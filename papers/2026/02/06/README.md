@@ -6,14 +6,16 @@
 **Books：** 纳入本次
 **检查时间：** 2026-10-03T00:15:53+08:00
 **补充窗口：** 2026-02-05 ～ 2026-02-05
+**冻结候选日期：** [补查前原档案](../_sources/daily-20260206/baseline-before-supplement-20261008.md)
 **窗口说明：** 用户授权仅补遗漏来源；保留原窗口、原候选日期/评分及有效审阅，不机械迁移旧材料。新增线索只按上述北京时间完整自然日、date-only核归属。
 **补查检查时间：** 2026-10-08T12:42:47+08:00
+**撤回核验时间：** 2026-11-10T10:17:23+08:00
 
 ## 1. 结论
 
-本日独立从原始来源重建，旧README仅原文备份于[LEGACY_README](../_sources/daily-20260206/LEGACY_README.md)，cmp一致；未用旧候选/评分/摘要反推准入。原目录非feb06_前缀均属legacy。14每日来源已有限停止，贡献队列与70家族候选清单冻结；75份新读取完整v1题摘不等于75候选。当前31实际Books POST、14具体已有覆盖、13仅报告与12中心争议终态保留；普通候选处置0，源核通过与机器检查仍不替代日级验收。首批准入/代表负侧、逐项必要原源和owner均按实际非作者范围记录，不授摘要宣传、注册即发布或覆盖保证。Books采用具体接口/反证与成本/回退，保持旧合理路径；未stage、commit或push。本日已完成到合同安全终态，jan02_v3独立六部分日级Gate通过；实际范围与未核权限见§6。
+本日独立从原始来源重建，旧README仅原文备份于[LEGACY_README](../_sources/daily-20260206/LEGACY_README.md)，cmp一致；未用旧候选/评分/摘要反推准入。原目录非feb06_前缀均属legacy。14每日来源已有限停止，贡献队列与69家族有效候选清单（另1后到撤回排除）已按撤回修正；75份新读取完整v1题摘不等于75候选。当前31实际Books POST、14具体已有覆盖、12仅报告与12中心争议终态保留；普通候选处置0，源核通过与机器检查仍不替代日级验收。首批准入/代表负侧、逐项必要原源和owner均按实际非作者范围记录，不授摘要宣传、注册即发布或覆盖保证。Books采用具体接口/反证与成本/回退，保持旧合理路径；未stage、commit或push。原日级有效层已到合同安全终态；2026-11-10后到OMG撤回清理已由本日root R24实际POST通过，jan02_v3独立六部分日级Gate通过；实际范围与未核权限见§6。
 
-本次遗漏增量补查：原70个唯一材料家族（70候选行、70同URL证据小节）及31整合/14已有覆盖/13仅报告/12中心保留的原处置不变；此前恢复停点中的99不属于这份已保存原报告的候选口径。新增确定落窗候选0；两项自然日内官方发布已与02-05有效同事件审阅去重，不重列或搬移日期。04742局部social/non-social评价反证已获root准入校准；另有限标题切片新增7个潜在机制线索，仅完整题摘初筛，经root第二批实际校准后连同04742合计8个日期保留项，均缺官方公开日期，尚未获当窗候选/证据完成权限。14每日入口有限停止，历史入口与日期限制明确保留，不据此声称零发布或绝无遗漏；无Books新写。本次root实际来源／准入与六部分日级验收通过，普通可执行待办0；八日期项及原历史／争议限制继续终态隔离，不授全部Coverage。旧完成声明没有替代本次验收。新增supplement-*及baseline-before-supplement文件不是旧legacy材料。
+本次遗漏增量补查：原Oct8验收的70家族/70候选行/70证据及31整合/14已有覆盖/13仅报告/12中心口径仅保历史范围；Nov10后到OMG撤回优先，当前69有效家族/69行/69证据、31/14/12/12，另1撤回排除，其余有效处置不变；此前恢复停点中的99不属于这份已保存原报告的候选口径。新增确定落窗候选0；两项自然日内官方发布已与02-05有效同事件审阅去重，不重列或搬移日期。04742局部social/non-social评价反证已获root准入校准；另有限标题切片新增7个潜在机制线索，仅完整题摘初筛，经root第二批实际校准后连同04742合计8个日期保留项，均缺官方公开日期，尚未获当窗候选/证据完成权限。14每日入口有限停止，历史入口与日期限制明确保留，不据此声称零发布或绝无遗漏；无Books新写。本次root实际来源／准入与六部分日级验收通过，普通可执行待办0；八日期项及原历史／争议限制继续终态隔离，不授全部Coverage。旧完成声明没有替代本次验收。新增supplement-*及baseline-before-supplement文件不是旧legacy材料。
 
 ## 2. 来源覆盖
 
@@ -67,7 +69,6 @@
 | [Adaptive Test-Time Compute Allocation v1](https://arxiv.org/abs/2602.03975v1) | 2026-02-05T09:00:00+08:00～2026-02-05T10:48:15+08:00 | 固定验证调用→feasibility/ranking与uncertainty调k→验证前筛选及调用分账；2+2+2=6 | 争议 | 暂缓：generation/verifier预算与结果映射中心争议，本窗终态隔离 |
 | [Monitorability as a Free Gift v1](https://arxiv.org/abs/2602.03978v1) | 2026-02-05T09:00:00+08:00～2026-02-05T10:48:20+08:00 | RLVR能力与monitorability变化分离→训练数据/条件人口/draft接口改变测量→升级能力不能静默迁移监测保证；3+2+3=8 | 深入完成 | 整合：PLATFORM-SECURITY，[Ch72](../../../../books/part-06-ai-infrastructure/72-security.md) 792/794两段/3014注；root actual POST通过 |
 | [Claude Opus 4.6 release](https://www.anthropic.com/news/claude-opus-4-6) | 2026-02-06T02:00:00+08:00 | 固定reasoning预算→adaptive thinking与developer effort接口→实际route/effort/stopping及成本身份需分账；2+2+2=6 | 标准完成 | 已有覆盖：INFER-SCHEDULING，[Ch56](../../../../books/part-05-inference-system/56-inference-scheduling.md) 319–337；仅公开接口边界，后期card条款隔离 |
-| [OMG v1](https://arxiv.org/abs/2602.04144v1) | 2026-02-05T09:00:00+08:00～2026-02-05T10:52:07+08:00 | 语言retrieval规划与双深度注入、Tweedie/task CE联合→共享语义预测与判别目标分责；1+2+2=5 | 标准完成 | 仅报告：局部模块组合与对照条件不支持新的通用表示合同 |
 | [Bi-directional Bias v1](https://arxiv.org/abs/2602.04398v1) | 2026-02-05T09:00:00+08:00～2026-02-05T10:58:00+08:00 | forward demographic entropy与backward stereotype cue JSD是不同观察对象→fairness指标不能互换；2+1+2=5 | 标准完成 | 仅报告：受限固定模板/神经元replacement诊断不识别全LM公平因果 |
 | [Guided Verifier v1](https://arxiv.org/abs/2602.04290v1) | 2026-02-05T09:00:00+08:00～2026-02-05T10:55:31+08:00 | policy仅latest guide而frozen verifier读完整reason steps→guidance输入与reward评价不同view；1+2+2=5 | 标准完成 | 仅报告：局部guidance/RL组合；不采用一般error理论或完整latency保证 |
 | [ORBIT v1](https://arxiv.org/abs/2602.04089v1) | 2026-02-05T09:00:00+08:00～2026-02-05T10:50:51+08:00 | 单episode采样→同task reset但保留跨episode history→训练单位与测试context适应分开；2+2+2=6 | 深入完成 | 整合：TRAIN-GRPO，[Ch33](../../../../books/part-04-training-system/33-grpo.md) 675段/2257注；root actual POST通过 |
@@ -221,10 +222,6 @@ Ch72原observable/canonical审计已列routing metadata，但未承载离散expe
 ### [Claude Opus 4.6 release](https://www.anthropic.com/news/claude-opus-4-6)
 
 采用官方release核心34/44的adaptive thinking与developer effort公开接口，不把产品排行、未披露内部决策或后期安全案例当新增机制。原datePublished=2026-02-05T18:00:00.000Z，dateModified=2026-09-09T21:28:45.000Z，[字段](../_sources/daily-20260206/feb06_opus_release_date_fields.json)支持本窗release归属；当前页面不证明初版逐句措辞。当前card p11四档仅辅助解释当前接口；p103+ overagentic/partial-prefill等条款事件时间不明，终态隔离不采为Feb5事实，不扩213页，重开需初版或具原始事件时间条款。root实际release34/44、currentcard p11及Ch56 319–337核通过，现route/effort policy、reasoning tokens/stopping、tool/harness身份与实际成本归因已具体承载，Existing只限此命题，不称全card已审或release全部能力已覆盖。
-
-### [OMG v1](https://arxiv.org/abs/2602.04144v1)
-
-采用exact-v1 §3.3–3.6及必要评测：planner/retriever形成外部特征，深/浅两路注入并用Tweedie恢复与task CE训练；cosine对齐不是物理恢复或正交独立保证。MOSI/MOSEI、BERT/Facet/COVAREP与五次运行的局部结果及mask recipe口径保留，不采用通用模态解耦或完整端到端成本。原[feb06_ambiguity_core](../_sources/daily-20260206/feb06_ambiguity_core.jsonl)；root实际必要方法/评价核后原5标准仅报告通过，局部组合不改变现有长期知识，不为案例另写Books。
 
 ### [Bi-directional Bias v1](https://arxiv.org/abs/2602.04398v1)
 
@@ -412,7 +409,9 @@ exact-v1 [PDF](https://arxiv.org/pdf/2602.04739v1)必要§3–7 p2–6、D1/D2 p
 
 ## 5. 缺口与下一步
 
-普通可执行：0。70家族/三维原分与来源停点已冻结，31实际POST、14具体已有覆盖、13仅报告、12中心终态保留；所有必要源、owner、实际写后处置及jan02_v3独立六部分日级Gate均安全闭合。STOP：不新增发现、不扩月目录/全文附件库存，普通待办0不消除下列历史覆盖和争议限制；共享窄锁已释放，来源/分数/改动数和机器检查仍不等无遗漏或性能保证。
+2026-11-10后到撤回纠正：OMG（2602.04144）在官方2026-11-09 replacement/current abs被作者撤回，理由为核心方法与范围已实质改变，旧稿不再准确代表其工作。现移除唯一候选/评分与§4正面证据，原Only不曾入Books，无Books删除。原75题摘工作量不变，当前69=31真实I/14NC/12Only/12H，另1撤回排除；原70口径只保历史范围。历史原件留旧_sources作排除身份，不再授当前证据。未来仅新的有效官方正文按真实新事件定点重开，不重跑其他69或历史来源。精确记录见[本日撤回清理](../../11/_sources/daily-20261110/OMG_WITHDRAWAL_PRE.md)，本日root [R24实际POST](../../11/_sources/daily-20261110/REVIEW.md)通过。
+
+普通可执行：0。69家族/三维原分与来源停点已冻结，31实际POST、14具体已有覆盖、12仅报告、12中心终态保留；另1项OMG后到撤回排除。其他必要源、owner、实际写后处置及jan02_v3独立六部分日级Gate均安全闭合。STOP：不新增发现、不扩月目录/全文附件库存，普通待办0不消除下列历史覆盖和争议限制；共享窄锁已释放，来源/分数/改动数和机器检查仍不等无遗漏或性能保证。
 
 终态保留项：12中心家族为04033指标单位、04521mask人口/config、03975generation/verifier账、04268entropy/queue、04278HVP空间、04337/04340loss方向、04170causal ring聚合，以及本批04739ASR/拟合人口、04811loss/IS/ablation、04856label/g/output/定位、04884loss方向/config。各精确重开条件见§4，只有绑定实际定义/配置与所报结果的澄清或勘误才定点重开；不用于正面证据、Books或无遗漏断言，不宣称全部实验伪。MetaJudge AP/RR matching与LiteToken配置、Spar索引公式子命题另明确隔离，不消除争议却也不挡已验证的有限qualitative接口采用。
 
@@ -428,9 +427,11 @@ exact-v1 [PDF](https://arxiv.org/pdf/2602.04739v1)必要§3–7 p2–6、D1/D2 p
 
 ## 6. 复核
 
+2026-11-10撤回清理复核：原下列Oct8/原日级70家族验收、70行逐字一致和连续§4保留均是历史终存范围，不是当前文件声明。OMG后到撤回现已去唯一行/专节与评分，当前69=31I/14NC/12Only/12H，另1撤回排除；原75题摘/窗口/补窗及其他69有效证据保持。当前差额经本日root [R24实际POST](../../11/_sources/daily-20261110/REVIEW.md)通过；不复用旧SHA证明当前文件、不重审历史研究。
+
 本次增量复核者：root（报告非作者）。首包实际完整04742v1题摘、CAKE/RPL完整v1题摘与MambaVF返回完整题摘通过准入／范围校准；root定点核02-05 GPT5.3-Codex及zero-days实际§3/4，通过同事件去重复用。第二包root实际读全部12份完整v1题摘，04081另独立完整题摘核过；最终保留八个精确date hold，不深化、不授Source/Owner或Books。04466和04764局部负面反证、04349局部token控制和05048主动澄清潜在准入通过；04454只保未证实reward差异的窄线索，04462只保采样／时间不变性表示解释。04167、04439、04271、04300因题摘所支持内容仅具体任务实现组合／监督方案而贡献前关闭，不能仅改名state/coupling进入；04687新群体一般bias观察与04441数据多样性headline亦关闭。准入前拟判断及具体校准修正保存在[第二包](../_sources/daily-20260206/supplement-second-calibration-20261008.md)，未删原始题摘、未因负面或局部结果共同关闭。
 
-本次增量结论：通过。root实际通读六部分diff、核八date hold身份／贡献校准、六贡献关闭与两官方发布有效去重；实际读取四主题及API start0/max50失败、CL有限切片／修正路由、Google February目录／DeepMind停止、Qwen40／Seed20／Hunyuan9原metadata，ZAI／ERNIE／MiMo／Moonshot／Meta／MiniMax窗口边界原件。DeepSeek /news由root fresh定点实际L7–13核Research10及动态边界一致，不是新全扫。原70只按授权去重复用，旧条件日期推定不扩成新增标准；终态限制不授全部Coverage。复用的旧70逐项有效必要Source/Books/原日级范围如下，不借增量校准补授原未核历史覆盖。新增0确定本窗候选、0 Books新写；八日期保留不算候选/审阅完成。本次完成态V3校验通过；原70候选行逐行一致、原§4连续保留、14来源行与六部分、169个本地引用目标检查通过，限定工作范围cached/unstaged diff空白检查通过。机器检查不替代root来源/六部分实际审。
+2026-10-08增量结论（历史范围）：通过。root实际通读六部分diff、核八date hold身份／贡献校准、六贡献关闭与两官方发布有效去重；实际读取四主题及API start0/max50失败、CL有限切片／修正路由、Google February目录／DeepMind停止、Qwen40／Seed20／Hunyuan9原metadata，ZAI／ERNIE／MiMo／Moonshot／Meta／MiniMax窗口边界原件。DeepSeek /news由root fresh定点实际L7–13核Research10及动态边界一致，不是新全扫。原70只按授权去重复用，旧条件日期推定不扩成新增标准；终态限制不授全部Coverage。复用的旧70逐项有效必要Source/Books/原日级范围如下，不借增量校准补授原未核历史覆盖。新增0确定本窗候选、0 Books新写；八日期保留不算候选/审阅完成。本次完成态V3校验通过；原70候选行逐行一致、原§4连续保留、14来源行与六部分、169个本地引用目标检查通过，限定工作范围cached/unstaged diff空白检查通过。机器检查不替代root来源/六部分实际审。
 
 协作验收停点：70家族身份/评分冻结，31实际整合POST、14具体已有覆盖、13仅报告、12中心终态保留，所有候选普通处置0；jan02_v3独立日级Gate通过。来源14有限停止、逐ID条件公开范围及具名原字段、负侧抽样保持实际范围；Spar/Meta/Lite子命题隔离不授正面结论。root/jan01_v3/jan02_v3的必要核与实际POST仅指下列采用范围，不声称全部正文/附件或代码复现已读。最终六部分由jan02_v3实际验收通过，范围及未抽样权限如下。
 

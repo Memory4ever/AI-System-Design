@@ -1,0 +1,622 @@
+[
+  {
+    "tag": "h5",
+    "id": "modal-title",
+    "text": "Report GitHub Issue"
+  },
+  {
+    "tag": "p",
+    "id": "selectedTextModalDescription",
+    "text": "Content selection saved. Describe the issue below:"
+  },
+  {
+    "tag": "h1",
+    "id": null,
+    "text": "GradRAG : Cross-Component Prompt Adaptation for Coordinated Multi-Agent RAG"
+  },
+  {
+    "tag": "p",
+    "id": "abstract1.1",
+    "text": "Retrieval-Augmented Generation (RAG) systems increasingly employ multiple LLM agents. Yet, most prior work optimizes components in isolation rather than coordinating improvements across the pipeline. We introduce GradRAG , a framework for cross-component prompt adaptation that models the RAG pipeline as a computational graph and propagates structured evaluation feedback to update upstream agents. An Evaluator critiques downstream answers and supporting evidence, producing actionable feedback that a Prompt Optimizer uses to iteratively update adaptive agents (e.g., retrievers, graph constructors, answerers). The Evaluator also triggers early stopping when the output is deemed satisfactory. We evaluate GradRAG on the SQuALITY and QMSum benchmarks under two retrieval paradigms: (i) flat (chunk-based) retrieval using IRCoT-style query refinement ( Trivedi et al., 2023 ) , and (ii) graph-based retrieval that constructs and iteratively enriches an entity–relation graph from the document. Across both settings, GradRAG consistently outperforms one-step refinement baselines that update only the final generator, achieving a 12–15 percentage point net preference margin in LLM-judged pairwise comparisons, with most gains realized within two refinement iterations."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "1 Introduction"
+  },
+  {
+    "tag": "p",
+    "id": "S1.p1.1",
+    "text": "Retrieval-Augmented Generation (RAG) has become a central paradigm for enabling large language models (LLMs) to reason over information beyond their parametric knowledge. Early RAG systems followed a simple retrieve-then-generate workflow in which a retriever selects relevant text and a generator produces an answer conditioned on it. More recently, RAG architectures have evolved into increasingly agentic systems, where multiple LLM-based components cooperate to formulate retrieval queries, organize evidence, perform multi-step reasoning, and evaluate or revise intermediate outputs."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p2.1",
+    "text": "Despite these advances, most RAG pipelines still optimize components in isolation. Refinements are typically applied locally—for example, through query rewriting, evidence filtering, or post-hoc answer editing via self-reflection or self-correction . Consequently, errors introduced early in the pipeline, such as incomplete retrieval or poorly structured evidence, often propagate downstream and limit overall performance. This reveals a coordination problem in multi-agent RAG pipelines: evaluation signals produced at the final generation stage are rarely used to improve upstream components such as retrievers or graph construction modules."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p3.1",
+    "text": "In this work, we study document-grounded query answering and query-focused summarization, where retrieval operates within a given document (or document set) by selecting relevant spans for each query. This setting corresponds to benchmarks such as SQuALITY and QMSum , where each query is paired with long documents. Although these documents fit within modern LLM context windows, our goal is not to compare RAG with full-context inference but to use these benchmarks as a controlled testbed for analyzing how different RAG pipelines behave and how coordination between their components can be improved."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p4.1",
+    "text": "We introduce GradRAG , a framework for cross-component prompt adaptation in agentic RAG systems (Figure 1 ). GradRAG models the RAG pipeline as a computational graph whose nodes correspond to agents such as the retriever, graph constructor, and answer generator. Instead of refining only the final answer, the framework propagates evaluation feedback to multiple upstream agents responsible for retrieval and evidence construction. At test time, an Evaluator agent analyzes the generated answer together with its supporting evidence and produces structured feedback identifying missing information, weak reasoning links, or irrelevant context. A Prompt Optimizer converts this feedback into prompt updates for adaptive agents across refinement iterations. The process operates entirely through prompt updates and does not modify model parameters."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p5.1",
+    "text": "By allowing downstream critiques to influence upstream decisions, GradRAG enables coordinated improvements beyond one-step answer rewriting. Rather than optimizing retrieval, structuring, and generation independently, the framework aligns their behavior through feedback-driven prompt refinement within a bounded test-time budget."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p6.1",
+    "text": "We evaluate GradRAG on SQuALITY and QMSum using two representative retrieval paradigms. The first is a flat (chunk-based) retrieval pipeline, where the system iteratively rewrites search queries and retrieves document chunks using a hybrid dense–lexical retriever following an IRCoT-style strategy ( Trivedi et al., 2023 ) . The second is a graph-based retrieval pipeline that extracts and iteratively enriches an entity–relation graph to assemble evidence for answering the query. Within each paradigm we compare GradRAG against controlled one-step refinement baselines in which only the final answer generator is updated, isolating the effect of cross-component prompt adaptation. Across both settings, GradRAG consistently outperforms these baselines, with most gains realized within the first two refinement iterations. Section 5 shows that cross-component prompt adaptation yields a 12–15 percentage point net preference margin in LLM-guided pairwise evaluations. GradRAG therefore provides a general framework for coordinating improvements across heterogeneous components in modular RAG pipelines. This work makes the following contributions:"
+  },
+  {
+    "tag": "p",
+    "id": "S1.I1.i1.p1.1",
+    "text": "We introduce a framework for cross-component prompt adaptation in agentic RAG, enabling evaluator feedback to update the prompts of multiple upstream agents at test time."
+  },
+  {
+    "tag": "p",
+    "id": "S1.I1.i2.p1.1",
+    "text": "We show that coordinated agent refinement via shared evaluative feedback improves alignment between retrieval, structuring, and generation."
+  },
+  {
+    "tag": "p",
+    "id": "S1.I1.i3.p1.1",
+    "text": "We propose a modular graph-based abstraction that applies the same feedback-driven optimization across both flat (chunk-based) and graph-based RAG pipelines."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "2 Related Work"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "2.1 Agentic Approaches and RAG"
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS1.p1.1",
+    "text": "Recent work in Retrieval-Augmented Generation (RAG) increasingly incorporates agentic components. Asai et al. (2023) introduce a reflection-based mechanism in which the model produces intermediate tokens representing retrieval decisions and evidence assessments, enabling iterative retrieval and answer refinement guided by a learned critic. This work established that RAG performance can benefit from multi-step, agentic decision-making."
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS1.p2.1",
+    "text": "Subsequent approaches distribute retrieval and reasoning across specialized components. For example, Jeong et al. (2024) and Lee et al. (2025) propose routing agents that decide whether and how extensively to retrieve and which backend to query. Trivedi et al. (2023) frame retrieval as a sequential decision process that iteratively refines search queries, while Jiang et al. (2025) use Monte Carlo Tree Search guided by learned reward models. In this literature, multi-agent typically refers to pipelines composed of multiple LLM calls with distinct prompts, each specializing in a subtask such as retrieval routing, evidence assessment, or answer synthesis."
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS1.p3.1",
+    "text": "Multi-agent retrieval optimization has become a common strategy. Yan et al. (2024) train a relevance judge that decides whether to continue querying or switch to generation, while Chang et al. (2025) generate partial answers from retrieved documents and use a judge to select the most informative ones. Despite their success, these approaches apply feedback locally, focusing on individual stages such as retrieval control or answer selection. Consequently, evaluation signals generated at the final answer stage rarely influence upstream components such as retrieval or evidence construction. In contrast, our work addresses this coordination problem directly: how feedback on downstream answer quality can be used to adapt multiple upstream components of a RAG pipeline in a unified manner."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "2.2 LLMs as Critic Agents and Prompt Optimizers"
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS2.p1.1",
+    "text": "The reflection pattern can be viewed as a three-stage loop of generation, evaluation, and adaptation. Early systems ( Madaan et al., 2023 ; Shinn et al., 2023 ) demonstrated inference-time refinement in which models iteratively revise outputs using self- or evaluator-generated critiques (later described as textual gradients by Yuksekgonul et al. (2024) , or verbal reinforcement ). These approaches treat natural-language critiques as optimization signals guiding subsequent reasoning steps."
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS2.p2.1",
+    "text": "This idea was later generalized into automatic prompt optimization , where an LLM searches for prompts that improve downstream performance Zhou et al. (2023) ; Opsahl-Ong et al. (2024) . Frameworks such as DSPy Khattab et al. (2023) and TextGrad Yuksekgonul et al. (2024) provide programming abstractions for this process: DSPy focuses on optimizing prompting structure and demonstrations, while TextGrad formalizes critique-driven prompt updates over computational graphs."
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS2.p3.1",
+    "text": "Our work builds on these foundations but focuses specifically on coordinating prompt adaptation across multiple components of a RAG pipeline. GradRAG instantiates critique-driven prompt optimization within agentic RAG systems and empirically evaluates how coordinating updates across retrieval, structuring, and generation components improves retrieval-augmented reasoning over long documents."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "3 Method: GradRAG"
+  },
+  {
+    "tag": "p",
+    "id": "S3.p1.1",
+    "text": "GradRAG is a test-time framework for coordinating multiple agents in Retrieval-Augmented Generation (RAG) pipelines through cross-component prompt adaptation . GradRAG builds on critique-driven prompt optimization and reflection-based approaches, instantiating them in agentic RAG systems where feedback on downstream answer quality is used to adapt multiple upstream components in a unified manner."
+  },
+  {
+    "tag": "h5",
+    "id": null,
+    "text": "Overview."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS0.SSS0.Px1.p1.1",
+    "text": "As illustrated in Figure 1 , GradRAG executes a RAG pipeline in iterative refinement cycles. Each cycle consists of a forward pass that produces intermediate artifacts (e.g., retrieved text chunks or extracted graph structures) and a final answer, followed by an evaluation step. An Evaluator agent reviews the answer together with its supporting evidence and produces structured natural-language feedback. If refinement is required, a Prompt Optimizer converts this feedback into updated prompts for one or more adaptive agents. The next cycle then runs with the updated prompts. This process operates entirely through prompt updates and does not modify model parameters. The full refinement loop is summarized in Algorithm 1 ."
+  },
+  {
+    "tag": "h5",
+    "id": null,
+    "text": "Computational graph abstraction."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS0.SSS0.Px2.p1.1",
+    "text": "GradRAG models the RAG workflow as a computational graph whose nodes represent agents, programs, or data artifacts, and whose edges represent computational transformations. Nodes corresponding to LLM-based agents are associated with prompts, which may be either fixed or adaptive. In our framework, adaptive agents are those whose prompts can be updated across refinement cycles based on evaluator feedback. This abstraction allows heterogeneous components — such as classical retrievers and LLM-based agents — to coexist within the same pipeline."
+  },
+  {
+    "tag": "h5",
+    "id": null,
+    "text": "Cross-component prompt adaptation."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS0.SSS0.Px3.p1.1",
+    "text": "Unlike one-step reflection approaches that refine only the final answer generator, GradRAG allows evaluator feedback to update the prompts of multiple upstream agents. For example, feedback indicating missing causal or explanatory information may trigger changes to both the retrieval strategy (to target more relevant evidence) and the answer generation style (to emphasize causal structure). Prompt updates are applied iteratively within a bounded test-time budget, enabling coordinated improvements across components."
+  },
+  {
+    "tag": "h5",
+    "id": null,
+    "text": "Early stopping."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS0.SSS0.Px4.p1.1",
+    "text": "Following prior reflection-based architectures ( Madaan et al., 2023 ; Shinn et al., 2023 ) , GradRAG employs an early-stopping mechanism. After each evaluation step, the Evaluator returns a discrete decision indicating whether the current output is satisfactory. Refinement cycles stop when the Evaluator signals satisfaction or when a maximum number of iterations is reached (Algorithm 1 , lines 6–8)."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "3.1 Vector RAG Technical Details"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS1.p1.1",
+    "text": "For flat retrieval, we implement a document-grounded Vector RAG pipeline in which the input document is segmented into overlapping text chunks. A Retrieval Agent follows an IRCoT-style strategy ( Trivedi et al., 2023 ) , iteratively generating sub-queries based on the context retrieved so far. Each sub-query triggers a hybrid retrieval step that combines dense similarity search and lexical matching to select relevant chunks."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS1.p2.1",
+    "text": "Within GradRAG , the Retrieval Agent is adaptive: its prompt may be updated across refinement cycles based on evaluator feedback. For instance, critiques indicating missing explanations or temporal relationships can lead the agent to generate more targeted sub-queries in subsequent iterations. Retrieved chunks are aggregated to form the context passed to the Answer Generation Agent, as specified in the forward pass of Algorithm 1 ."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "3.2 GraphRAG Technical Details"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS2.p1.1",
+    "text": "Our graph-based RAG pipeline builds on prior graph-oriented approaches ( Edge et al., 2025 ; Pedinotti and Santus, 2026 ) . The document is segmented into larger text spans, from which a Graph Extraction Agent identifies entities and relations. Extracted entities are merged into a consolidated graph, and community detection is performed using the Leiden algorithm to identify groups of related entities. For each community, the system generates a natural-language summary and a set of candidate answers, each annotated with a helpfulness score indicating relevance to the query. Only answers with positive scores are retained and concatenated to form the evidence context supplied to the Answer Generation Agent."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS2.p2.1",
+    "text": "As in the vector-based setting, both the Graph Extraction Agent and the Answer Generation Agent are adaptive. Evaluator feedback highlighting missing entities, relations, or explanatory structure is used to refine the extraction prompt, guiding subsequent graph enrichment toward information that is most useful for answering the query. Over successive refinement cycles, this feedback-driven adaptation effectively induces a task-oriented ontology, shaping which types of entities and relations are prioritized during graph construction ( Pedinotti and Santus, 2026 ; Pedinotti et al., 2026 ) . The resulting enriched graph is then used to assemble evidence for the final answer in the next forward pass (Algorithm 1 , lines 2–5)."
+  },
+  {
+    "tag": "h5",
+    "id": null,
+    "text": "Implementation."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS2.SSS0.Px1.p1.1",
+    "text": "All pipelines are implemented using the Microsoft AutoGen framework ( Wu et al., 2023 ) . The prompts are provided in Appendices A and B to support reproducibility."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "4 Experimental Setup"
+  },
+  {
+    "tag": "h5",
+    "id": null,
+    "text": "Research Questions."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS0.SSS0.Px1.p1.1",
+    "text": "We study whether coordinating prompt adaptation across multiple agents improves RAG pipelines. Specifically, we ask: (1) Does cross-component prompt adaptation — where evaluator feedback updates upstream agents such as retrievers or graph extractors — improve performance compared to one-step refinement that updates only the final answer generator? (2) Are these improvements consistent across different RAG architectures, including flat (chunk-based) and graph-based retrieval pipelines?"
+  },
+  {
+    "tag": "h5",
+    "id": null,
+    "text": "GradRAG Systems and Baselines."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS0.SSS0.Px2.p1.1",
+    "text": "To answer these questions, we evaluate GradRAG under two retrieval paradigms: flat (chunk-based) retrieval and graph-based retrieval . For each paradigm, we compare a one-step refinement baseline , in which feedback updates only the answer generator, against a full GradRAG variant that propagates feedback to multiple agents. The systems are:"
+  },
+  {
+    "tag": "p",
+    "id": "S4.I1.i1.p1.1",
+    "text": "IRCoT ( Trivedi et al., 2023 ) + One-Step Refinement: A vector-based RAG pipeline in which only the Answer Generation Agent is adaptive. The Retrieval Agent uses a fixed prompt, so improvements arise solely from iterative answer rewriting."
+  },
+  {
+    "tag": "p",
+    "id": "S4.I1.i2.p1.1",
+    "text": "Full GradRAG Vector: The same pipeline, but evaluator feedback updates both the Answer Generation Agent and the Retrieval Agent, enabling refinement of sub-query generation and evidence selection."
+  },
+  {
+    "tag": "p",
+    "id": "S4.I1.i3.p1.1",
+    "text": "GraphRAG ( Edge et al., 2025 ) + One-Step Refinement: A graph-based RAG pipeline where only the Answer Generation Agent is adaptive. The Graph Extraction Agent uses a fixed prompt, so improvements arise only from refining the final answer."
+  },
+  {
+    "tag": "p",
+    "id": "S4.I1.i4.p1.1",
+    "text": "Full GradRAG Graph: The same pipeline, but evaluator feedback updates both the Answer Generation Agent and the Graph Extraction Agent, enabling adaptive graph enrichment."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS0.SSS0.Px2.p3.1",
+    "text": "This setup forms a controlled ablation: within each retrieval paradigm, the baseline and GradRAG variants share the same architecture, model, and retrieval process, differing only in whether evaluator feedback updates upstream agents. This isolates the effect of cross-component prompt adaptation."
+  },
+  {
+    "tag": "h5",
+    "id": null,
+    "text": "Task."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS0.SSS0.Px3.p1.1",
+    "text": "We evaluate all systems on the Query-Focused Summarization (QFS) task. In QFS, the model receives a document (or document set) d and a query q , and must produce a summary that answers the query using information drawn from the document. The task lies at the intersection of abstractive summarization and question answering, requiring both global document understanding and targeted evidence selection."
+  },
+  {
+    "tag": "h5",
+    "id": null,
+    "text": "Datasets."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS0.SSS0.Px4.p1.1",
+    "text": "We conduct experiments on two standard QFS datasets: SQuALITY ( Wang et al., 2022 ) and QMSum ( Zhong et al., 2021 ) . These datasets represent complementary domains: narrative texts ( SQuALITY ) and long meeting transcripts ( QMSum ). Both datasets are also included in the ZeroSCROLLS ( Shaham et al., 2023 ) and LongBench ( Bai et al., 2024 ) benchmarks. Although these documents fit within the context windows of modern LLMs, we use these datasets as controlled benchmarks for studying the behavior of RAG pipelines and evaluating coordination between their components. Table 1 summarizes their main characteristics."
+  },
+  {
+    "tag": "table",
+    "id": "S4.T1.2.1",
+    "text": "| Dataset | Docs | Questions | Avg Doc Length | Avg Resp Length | SQuALITY | 52 | 260 | 4,995 words | 241 words | QMSum | 35 | 281 | 10,668 words | 65 words"
+  },
+  {
+    "tag": "h5",
+    "id": null,
+    "text": "Experimental Protocol."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS0.SSS0.Px5.p1.1",
+    "text": "GradRAG operates in a test-time refinement setting. For each test instance (query–document pair), the system executes an iterative loop consisting of a forward pass followed by evaluation and, if necessary, prompt adaptation. During refinement, an Evaluator Agent analyzes the generated answer together with its supporting evidence and produces structured feedback identifying missing information or reasoning gaps. Importantly, the Evaluator does not have access to the reference answer, preventing data leakage during optimization."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS0.SSS0.Px5.p2.1",
+    "text": "If the Evaluator determines that the answer is unsatisfactory, its critique is used to update the prompts of the adaptive agents, and another refinement cycle is executed. Otherwise, the process terminates through an early-stopping decision. Each test instance is processed independently and optimized prompts are reset after each example, ensuring that no information is carried across test instances."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS0.SSS0.Px5.p3.1",
+    "text": "This protocol enables a controlled comparison between one-step refinement and cross-component adaptation by isolating the effect of prompt updates within a single query. While this per-instance refinement increases computational cost, it avoids cross-example contamination. In deployment scenarios, efficiency could be improved by batching multiple instances before updating prompts, which we leave for future work."
+  },
+  {
+    "tag": "h5",
+    "id": null,
+    "text": "Evaluation Metrics."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS0.SSS0.Px6.p1.1",
+    "text": "Traditional evaluation metrics for query-focused summarization, such as ROUGE and BERTScore, correlate poorly with human judgments because they primarily measure lexical or embedding overlap rather than higher-level properties such as coherence, factuality, and reasoning ( Kryscinski et al., 2019 ; Liu et al., 2023 ; Nguyen et al., 2024 ) ."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS0.SSS0.Px6.p2.1",
+    "text": "During refinement, GradRAG uses an internal Evaluator Agent that analyzes generated answers together with their supporting evidence and produces critiques guiding prompt updates. This evaluator operates without access to gold reference answers to prevent data leakage. For final system comparison, we instead adopt an LLM-as-a-Judge evaluation paradigm in which an external LLM compares system outputs using a structured rubric. Given two candidate answers for the same input, the judge selects the better response based on overall answer quality and use of supporting evidence. We report win rates , defined as the proportion of pairwise comparisons in which one system is preferred over the other ( Liu et al., 2025 ) ."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS0.SSS0.Px6.p3.1",
+    "text": "To improve evaluation robustness, we follow recommendations from recent work on LLM-based evaluation ( Baumann et al., 2025 ) . Specifically, we report position consistency ( Shi et al., 2025 ) , which measures how often the judge’s preference remains unchanged when the order of candidate answers is reversed. We also apply a two-sided binomial sign test to assess statistical significance."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS0.SSS0.Px6.p4.1",
+    "text": "We also conduct human validation on a subset of examples. Annotators are shown the same pairwise outputs and asked to select the better response using the same rubric. Agreement between LLM and human preferences is measured using accuracy and Cohen’s κ computed on majority-vote labels."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS0.SSS0.Px6.p5.1",
+    "text": "Finally, to analyze refinement dynamics (Section 5 ), we track several per-iteration diagnostics: average response length , lexical density (content-word ratio), ROUGE-1 between the system response and the gold reference answer, and topic entropy , defined as the Shannon entropy of topic distributions obtained by fitting LDA to the set of system responses at each iteration."
+  },
+  {
+    "tag": "h5",
+    "id": null,
+    "text": "Implementation Details and Hyperparameters."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS0.SSS0.Px7.p1.1",
+    "text": "For flat (chunk-based) retrieval , documents are segmented into overlapping text chunks using fixed character lengths (default 400 characters with a 40-character overlap). Retrieval follows an IRCoT-style strategy ( Trivedi et al., 2023 ) , in which the Retrieval Agent iteratively generates sub-queries based on the context retrieved so far. Each sub-query triggers a retrieval step, where the Retrieval Agent selects the retrieval strategy to apply: dense similarity search via FAISS ( Douze et al., 2025 ) or lexical matching via BM25 ( Robertson et al., 1995 ) . We perform three retrieval iterations and select the top retrieved chunks at each step, aggregating them to form the final context passed to the Answer Generation Agent. The choice of retrieval strategy is controlled by the agent’s prompt and may change across refinement iterations as a result of evaluator feedback."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS0.SSS0.Px7.p2.1",
+    "text": "For graph-based retrieval , documents are segmented into larger overlapping spans (default 1000 characters with a 200-character overlap) to support more reliable entity and relation extraction. A Graph Extraction Agent identifies entities and relations from these spans, which are aggregated into a graph structure that is incrementally enriched across refinement iterations. The resulting graph is then used to assemble evidence for answer generation. Across all systems, the maximum number of refinement iterations is capped at three."
+  },
+  {
+    "tag": "h5",
+    "id": null,
+    "text": "Models."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS0.SSS0.Px8.p1.1",
+    "text": "All generation agents (Retriever, Graph Extractor, and Answer Generator) use Gemini-2.5-Flash ( Comanici et al., 2025 ) (June 2025 version) via the Google Generative Language API. 1 1 1 https://ai.google.dev/gemini-api/docs/models Repetitive subtasks—such as sub-query generation in flat retrieval, entity–relation extraction in graph retrieval, and community-level summarization and candidate-answer generation—use the more cost-efficient Gemini-2.5-Flash-Lite (July 2025 version) through the same API. For vector indexing, we use the text-embedding-3-small embedding model. 2 2 2 https://platform.openai.com/docs/guides/embeddings For evaluation, we use the open DeepSeek-V3.1 model ( DeepSeek-AI, 2025 ) as an external LLM judge. The prompts used by the system and the evaluator are provided in Appendices A and B to support reproducibility."
+  },
+  {
+    "tag": "h5",
+    "id": null,
+    "text": "Computational Cost."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS0.SSS0.Px9.p1.1",
+    "text": "We analyze the additional overhead introduced by cross-component prompt adaptation using the GraphRAG pipeline on a sample of 13 query–document pairs. A full refinement cycle requires on average 35s per query compared to 30.5s for the one-step baseline, corresponding to roughly a 10% increase. Most runtime (about 70%) is spent in the forward pipeline—graph extraction and answer generation—which is identical across systems. Token usage increases from 6,040 tokens per query in the baseline to 8,140 tokens in GradRAG , primarily due to critique processing during prompt updates."
+  },
+  {
+    "tag": "table",
+    "id": "S4.T2.2",
+    "text": "| Retrieval Paradigm | SQuALITY | QMSum | Flat (Vector RAG) | | | Full GradRAG win rate (%) | 56.5 | 56.0 | Position consistency (%) | 79.3 | 55.1 | p -value | 0.028 | 0.090 | Graph-based RAG | | | Full GradRAG win rate (%) | 57.5 | 55.8 | Position consistency (%) | 82.5 | 87.9 | p -value | 0.005 | 0.020"
+  },
+  {
+    "tag": "table",
+    "id": "S4.T3.2",
+    "text": "| Metric | SQuALITY | QMSum | Full GradRAG win rate (%) | 58.5 | 61.5 | Position consistency (%) | 79.3 | 59.7 | p -value | 0.0038 | 0.0007"
+  },
+  {
+    "tag": "table",
+    "id": "S4.T4.2",
+    "text": "| Method | SQuALITY | QMSum | Flat Retrieval | IRCoT + One-step refinement | 1.82 | 1.60 | Full GradRAG Vector | 1.84 | 1.63 | Graph Retrieval | GraphRAG + One-step refinement | 1.83 | 1.63 | Full GradRAG Graph | 1.72 | 1.68"
+  },
+  {
+    "tag": "table",
+    "id": "S4.T5.2",
+    "text": "| Retrieval Paradigm | SQuALITY | QMSum | Iteration 2 | Flat (Vector) GradRAG win rate (%) | 54.0 | 54.6 | Graph-based GradRAG win rate (%) | 53.6 | 55.6 | Iteration 3 | Flat (Vector) GradRAG win rate (%) | 56.5 | 56.0 | Graph-based GradRAG win rate (%) | 57.5 | 55.8"
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "5 Results"
+  },
+  {
+    "tag": "h5",
+    "id": null,
+    "text": "Human Validation."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS0.SSS0.Px1.p1.1",
+    "text": "Human evaluation results show substantial agreement between LLM-based judgments and human preferences. Across the annotated subset, the LLM achieves a 75.86 % agreement rate with human evaluators, a Cohen’s κ of 0.59 , and an F1 score of 0.8 . Human preferences exhibit moderate variability, with an average annotation entropy of 0.642 , indicating partial disagreement on more challenging examples, particularly those involving longer responses."
+  },
+  {
+    "tag": "h5",
+    "id": null,
+    "text": "Main Results."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS0.SSS0.Px2.p1.1",
+    "text": "Table 2 reports pairwise comparison results between one-step baselines and full GradRAG variants. Comparisons are performed within each retrieval paradigm (flat vs. graph-based), isolating the effect of cross-component prompt adaptation from differences in retrieval architecture."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS0.SSS0.Px2.p2.1",
+    "text": "Across both datasets and retrieval paradigms, full GradRAG variants consistently outperform their one-step counterparts. Win rates range between 55 % and 57 % , corresponding to a net preference margin of approximately 12 – 15 percentage points when compared with the corresponding baseline preferences (e.g., 56 % vs. 44 % ). These results indicate that allowing evaluator feedback to update multiple upstream agents yields consistent improvements over refining only the final answer generator."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS0.SSS0.Px2.p3.1",
+    "text": "Evaluation robustness diagnostics are reported alongside preferences (Section 4 ). Three of the four comparisons yield statistically significant differences at the p < 0.05 level. The remaining case—flat retrieval on QMSum —shows marginal significance, reflecting greater variability in evaluator preferences for this setting."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS0.SSS0.Px2.p4.1",
+    "text": "To further investigate this case, we run an additional refinement iteration for flat retrieval on QMSum . As shown in Table 3 , the additional iteration increases the performance gap and yields statistically significant results, suggesting that the earlier marginal outcome was likely due to insufficient refinement rather than instability in the evaluation procedure."
+  },
+  {
+    "tag": "h5",
+    "id": null,
+    "text": "Effect of Refinement Budget."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS0.SSS0.Px3.p1.1",
+    "text": "Table 4 reports the average number of refinement iterations before early stopping. Across systems, refinement typically terminates after fewer than two iterations, indicating that satisfactory outputs are often reached well before the maximum iteration budget."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS0.SSS0.Px3.p2.1",
+    "text": "Table 5 reports pairwise preference rates as a function of a fixed number of refinement iterations, evaluated without early stopping. For flat (chunk-based) retrieval, performance generally improves as additional refinement iterations are permitted, with win rates increasing from iteration 2 to iteration 3 on both datasets. Graph-based GradRAG shows a similar pattern, achieving preference rates above 50 % at both iteration limits across datasets. While gains are not strictly monotonic in all cases—most notably on QMSum , where the win rate slightly decreases from iteration 2 to iteration 3—the graph-based variant remains consistently preferred over the one-step baseline."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS0.SSS0.Px3.p3.1",
+    "text": "Overall, these results suggest that both flat and graph-based pipelines benefit from additional refinement under fixed budgets, while early stopping helps balance refinement gains against potential over-specialization in structured retrieval settings."
+  },
+  {
+    "tag": "h5",
+    "id": null,
+    "text": "Response Evolution Across Iterations."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS0.SSS0.Px4.p1.1",
+    "text": "Figure 2 illustrates how system outputs evolve across refinement iterations. Response length increases sharply after the first refinement and then stabilizes, while lexical density increases steadily across iterations. ROUGE-1 scores improve monotonically, and topic entropy decreases over time, indicating progressively more focused responses."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS0.SSS0.Px4.p2.1",
+    "text": "Taken together, these trends suggest that refinement primarily improves responses by increasing informational density and topical focus rather than by simply adding more content. This pattern is consistent across retrieval paradigms and supports the interpretation that cross-component prompt adaptation produces more targeted and coherent outputs."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "6 Conclusion"
+  },
+  {
+    "tag": "p",
+    "id": "S6.p1.1",
+    "text": "We introduced GradRAG , a framework for coordinating multiple agents in Retrieval-Augmented Generation (RAG) pipelines through cross-component prompt adaptation. By modeling RAG systems as computational graphs and propagating evaluation feedback across agents, GradRAG enables coordinated refinement of retrieval, evidence construction, and answer generation at test time."
+  },
+  {
+    "tag": "p",
+    "id": "S6.p2.1",
+    "text": "Across both vector- and graph-based retrieval settings, GradRAG achieves a 12–15 percentage point net preference margin in pairwise comparisons. These results indicate that allowing evaluation feedback to influence upstream components—rather than refining only the final answer—consistently improves system outputs. More broadly, our findings highlight the importance of coordinating adaptation across heterogeneous components in modular RAG pipelines."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "7 Limitations"
+  },
+  {
+    "tag": "p",
+    "id": "S7.p1.1",
+    "text": "While GradRAG introduces a general framework for agentic optimization in RAG systems, several aspects offer opportunities for further refinement:"
+  },
+  {
+    "tag": "p",
+    "id": "S7.I1.i1.p1.1",
+    "text": "Computational cost. The approach is computationally intensive, as both the forward execution and refinement phases rely on LLM generation. However, this cost scales predictably with the number of adaptive agents and remains manageable for moderate configurations. Moreover, efficiency gains can be achieved through parallelization."
+  },
+  {
+    "tag": "p",
+    "id": "S7.I1.i2.p1.1",
+    "text": "Evaluation vs. deployment gap. Our evaluation protocol — where each refinement cycle is triggered after a single forward execution — was designed to ensure data isolation and interpretability. While this setup is less reflective of deployment conditions, it provides a clean benchmark for studying agentic feedback dynamics. In contrast, recent approaches to automatic prompt optimization, such as DSPy ( Khattab et al., 2023 ) , derive optimized prompts from multiple examples. Future research may extend GradRAG to batch- or continual-feedback regimes to better approximate real-world usage."
+  },
+  {
+    "tag": "p",
+    "id": "S7.I1.i3.p1.1",
+    "text": "Evaluator configuration. The Evaluator Agent operates using general summarization principles (e.g., coherence, fluency) without external reward signals. This design isolates the intrinsic capability of LLMs to self-evaluate while avoiding data leakage. Future implementations could integrate additional supervision signals, such as reward models or heuristic metrics, to strengthen evaluation fidelity."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "References"
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Appendix A Prompts for Evaluator Agents"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "A.1 Flat Retrieval"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Response evaluator agent"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Answer Generation Agent critique prompt"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Answer generation prompt optimizer prompt"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Retrieval agent critique prompt"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Retrieval agent prompt optimizer"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "A.2 Graph Retrieval"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Response evaluator agent"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Answer generation critique prompt"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Answer generation prompt optimizer"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Graph Extraction agent critique prompt"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Graph Extraction agent prompt optimizer"
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Appendix B LLM-as-a-Judge Evaluation Details"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "Model"
+  },
+  {
+    "tag": "p",
+    "id": "A2.I1.i1.p1.1",
+    "text": "Model: deepseek-ai/DeepSeek-V3.1 with thinking mode enabled"
+  },
+  {
+    "tag": "p",
+    "id": "A2.I1.i2.p1.1",
+    "text": "Size: 685B parameters"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "Prompt Template"
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Instructions for reporting errors"
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the methods listed below:"
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "Tip: You can select the relevant text first, to include it in your report."
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "Our team has already identified the following issues . We appreciate your time reviewing and reporting rendering errors we may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability should not be a barrier to accessing research. Thank you for your continued support in championing open access for all."
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion , and welcome developer contributions ."
+  }
+]

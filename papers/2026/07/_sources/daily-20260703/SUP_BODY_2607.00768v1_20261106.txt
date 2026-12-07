@@ -1,0 +1,1063 @@
+RACORN-1: Adaptive Recall-Preserving Speedup for Low-Selectivity Filtered Vector Search
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract.
+1 Introduction
+2 Background
+2.1 HNSW
+2.2 ACORN-1
+3 Problem Analysis
+3.1 The ACORN-1 Collapse Point
+3.2 Structural Cause
+3.3 Prior Low-Selectivity Approaches and Their Limits
+3.4 Scope and Contribution Boundary
+3.5 Design Requirements
+4 RACORN-1: Adaptive Search Fallback
+4.1 Adaptive Search Fallback (ASF)
+4.2 Stride Sampling
+4.3 Pseudocode
+4.4 Cost Analysis
+4.4.1 Time Complexity (Base Layer, Small ss)
+4.4.2 Refinement
+4.5 Recall Analysis
+5 RACORN-1+: Complementing ACORN-1 with Adaptive Exact Fallback
+6 Experimental Setup
+6.1 Datasets
+6.2 Implementation and Environment
+6.3 Common Parameters
+6.4 Selectivity Grid and Query Correlation
+6.5 Measurement Protocol
+7 Evaluation
+7.1 Overall Performance: HNSW vs ACORN-1 vs RACORN-1 vs RACORN-1+
+7.2 RACORN-1 vs ACORN-1 with 3-Hop Expansion
+7.3 RACORN-1+ AEF Effect (Exact Switch Activation)
+7.4 Stride Sampling Ablation
+7.5 Query Correlation Effect (Pos/Neg)
+7.6 RACORN-1 Bridge Ratio (BR) Sensitivity
+7.6.1 No Correlation BR Sweep
+7.6.2 Negative Correlation BR Sensitivity (Counter-Intuitive)
+7.7 Effect of HNSW Parameters on RACORN-1
+7.8 QPS–Recall
+8 Limitations and Future Work
+9 Conclusion
+References
+License: arXiv.org perpetual non-exclusive license
+arXiv:2607.00768v1 [cs.DB] 01 Jul 2026
+RACORN-1: Adaptive Recall-Preserving Speedup for Low-Selectivity Filtered Vector Search
+Yoonseok Kim
+Affiliation: Naver Corporation, Seongnam, South Korea
+email: kys910524@gmail.com
+and
+Gyusik Choe
+Affiliation: Naver Corporation, Seongnam, South Korea
+email: kyusic@gmail.com
+Abstract.
+Filtered Vector Search (FVS), which combines vector embedding similarity with structured metadata predicates, has emerged as a core requirement in RAG and production retrieval systems. ACORN-1, the representative In-filtering algorithm that reuses an existing HNSW index, substantially reduces latency at low selectivity but suffers connectivity instability below 5% selectivity and recall collapse below 1%. We propose RACORN-1, an in-place extension of ACORN-1 that resolves this collapse via (i) Adaptive Search Fallback (ASF) — repurposing filter-failing nodes as transient bridges to detour around severed paths; bridge and two-hop candidate selection uses stride sampling for spatial diversity. While filter-first ACORN-family methods have a structural recall trade-off relative to distance-first HNSW, RACORN-1 improves the trade-off curve via ASF, minimizing recall loss while substantially reducing latency. Across three 1M-scale and one 40M-scale dataset, RACORN-1 delivers approximately 9–26×\times latency reduction over HNSW in the sweet spot (1%–0.3%), and recovers ACORN-1’s recall collapse from 0.45–0.72 (1%) and 0.03–0.10 (0.3%) to 0.70–0.96 and 0.77–0.98 respectively. For the extreme-low-selectivity regime where linear scan can outperform graph search, we combine RACORN-1 with (ii) Adaptive Exact Fallback (AEF) in a variant RACORN-1+, achieving recall 1.00 with 20–75×\times speedup at 1M ≤0.1%\leq 0.1\% and 13×\times speedup at 40M 0.01%. Under a Negative Correlation evaluation (K-means clusters), where ACORN-1 collapses (recall 0.08–0.41), RACORN-1 maintains recall 0.80–0.98 with a 5–9×\times latency advantage over HNSW. Together, RACORN-1 and RACORN-1+ form an ACORN-1-compatible mechanism robust to both extreme-low-selectivity and adversarial query–filter correlation.
+1. Introduction
+Vector search was initially deployed as pure similarity comparison without metadata filters. In recent production systems and Retrieval-Augmented Generation (RAG) (Lewis
+et al., 2020) pipelines, however, hybrid queries that combine vector embedding similarity with structured metadata predicates (price ranges, stock availability, categories, time windows) have emerged as a core requirement. This requirement is formalized as approximate nearest neighbor search restricted to the subset satisfying the predicate — namely, Filtered Vector Search (FVS) (Pan et al., 2024).
+Filtered vector search in HNSW implementations (hnswlib (Malkov
+et al., [n.d.]), USearch (Unum Cloud, [n.d.]), FAISS (Douze et al., 2024)) operates via In-filtering: a predicate check is performed per node during graph traversal — in HNSW, after the distance computation on each visited node. Under this design, latency grows sharply as selectivity decreases, because distance computations on filter-failing nodes accumulate as wasted work.
+ACORN-1 (Patel
+et al., 2024) addresses this structural inefficiency. ACORN-1 places the predicate check before the distance computation, skipping distance computations on filter-failing nodes; when the number of one-hop predicate-satisfying candidates is insufficient, it dynamically expands to two-hop neighbors (detailed pseudocode in §2.2). This design substantially reduces latency relative to HNSW in the 30%–5% selectivity range. ACORN-1 nevertheless has limits — below 5% selectivity, traversal paths progressively fragment and recall begins to degrade; below 1%, recall collapses. The structural cause of this collapse is that the count of predicate-satisfying candidates in the one-hop and two-hop neighborhoods shrinks proportionally with selectivity, severing traversal paths (analysis in §3).
+This paper proposes RACORN-1 (Resilient ACORN-1), which resolves the low-selectivity recall collapse. Our core insight is the identification that, in graph-based FVS, filter-failing nodes are not artifacts to be discarded but reusable resources for connectivity recovery — by reinterpreting the filter-failing nodes that ACORN-1 discards to avoid distance computation, a design space opens for maintaining a search frontier whose size is independent of selectivity. RACORN-1 realizes this insight as an in-place extension of ACORN-1, adding a single core mechanism (i) Adaptive Search Fallback (ASF) to the search phase — when one-hop and two-hop predicate-satisfying candidates are insufficient, filter-failing nodes are admitted into the search queue as transient bridges to detour around severed paths (§4.1). Bridge and two-hop candidate selection uses stride sampling to reinforce spatial diversity (§4.2). In §4.4, we derive RACORN-1’s ss-independent speedup through a region-wise cost analysis, and in §4.5 we provide a formal justification of the ss-independent expansion-size lower bound under a random graph model. Comprehensive validation is performed in §6–§7 via filter sweeps across four datasets, 21 selectivities, and 12–15 parameter variants per dataset, K-means cluster Positive/Negative Correlation evaluations, and QPS–Recall analysis. We further address the extreme-low-selectivity regime in which graph search becomes inefficient relative to linear scan via a variant RACORN-1+ that combines RACORN-1 with (ii) Adaptive Exact Fallback (AEF) in §5 — when the running predicate-pass ratio falls below a threshold, the system switches automatically to Exact Search.
+2. Background
+Graph-based ANN methods (Wang
+et al., 2021a) navigate a connected proximity graph by greedy descent toward the query. While we instantiate and evaluate RACORN-1 on HNSW (Malkov and
+Yashunin, 2018) (following ACORN-1 (Patel
+et al., 2024)), its core mechanism (ASF) operates at the graph-traversal level and applies in principle to other graph-based ANN methods such as NSG (Fu
+et al., 2019).
+2.1. HNSW
+HNSW is a graph-based ANN data structure organized as a hierarchical Navigable Small World graph, performing greedy traversal at each level and maintaining ef_search candidates at the bottom level to return the KK nearest neighbors. At construction, each node is connected to MM neighbors (2​M2M at the bottom level by convention); larger ef_construction yields higher-quality neighborhoods.
+Given a predicate FF, the In-filtering variant (the behavior of hnswlib and USearch) modifies the SearchLayer routine of (Malkov and
+Yashunin, 2018) as follows. We maintain a visited set VV, a candidate queue CC (min-heap by distance to query), and a result queue WW (max-heap, capped at 𝑒𝑓\mathit{ef}). We repeatedly extract the nearest node cc from CC and, for each unvisited neighbor ee, register it in VV and compute its distance to the query. ee enters CC if it is closer than WW’s furthest, and enters WW only if F⁡(e)F(e) is true. We terminate early once |W|≥𝑒𝑓|W|\geq\mathit{ef} and cc is farther than WW’s furthest. Two key properties follow: (a) distance computation occurs on every visited node, independent of FF, and (b) WW’s fill target is 𝑒𝑓\mathit{ef} passing nodes, so the visited count grows to approximately 𝑒𝑓/s\mathit{ef}/s as the selectivity (Selinger et al., 1979) ss decreases.
+The unfiltered HNSW search reduces to the routine above with F⁡(e)≡trueF(e)\equiv\mathrm{true}. Upper layers are traversed greedily with ef=1, and the routine runs at the bottom layer with ef=ef_search, returning the top-KK.
+2.2. ACORN-1
+ACORN (Patel
+et al., 2024) adopts a Predicate-Agnostic philosophy and formulates filtered search as real-time traversal over the Predicate Subgraph — the subgraph induced by predicate-satisfying nodes. ACORN-1, the basis of this work, reuses the existing HNSW graph at construction and performs two-hop dynamic expansion only at search time. Its construction time (TTI) matches HNSW’s, with no additional memory cost, making integration with existing systems straightforward.
+ACORN-1 reuses HNSW’s search structure with two modifications: (a) only predicate-satisfying nodes are admitted to the search/result queues, skipping distance computation on filter-failing nodes, and (b) when one-hop predicate-satisfying candidates are insufficient, two-hop dynamic expansion augments the candidate set (pseudocode adapted from (Patel
+et al., 2024)):
+Algorithm 1 ACORN-SEARCH-LAYER
+1:
+query qq, filter FF, enter point 𝑒𝑝\mathit{ep}, 𝑒𝑓\mathit{ef}
+2:
+𝑒𝑓\mathit{ef} closest neighbors to qq satisfying FF
+3:
+V←{𝑒𝑝}V\leftarrow\{\mathit{ep}\}; C←{𝑒𝑝}C\leftarrow\{\mathit{ep}\}
+4:
+W←{𝑒𝑝}W\leftarrow\{\mathit{ep}\} if F⁡(𝑒𝑝)F(\mathit{ep}) else ∅\emptyset
+5:
+while |C|>0|C|>0 do
+6:
+c←c\leftarrow extract nearest element from CC to qq
+7:
+f←f\leftarrow furthest element from WW to qq
+8:
+if |W|≥𝑒𝑓|W|\geq\mathit{ef} and 𝑑𝑖𝑠𝑡⁡(c,q)>𝑑𝑖𝑠𝑡⁡(f,q)\mathit{dist}(c,q)>\mathit{dist}(f,q) then
+9:
+break
+10:
+end if
+11:
+for all e∈ACORN1-Expand​(c,F,V)e\in\textsc{ACORN1-Expand}(c,F,V) do ⊳\triangleright (a), (b)
+12:
+V←V∪{e}V\leftarrow V\cup\{e\}
+13:
+f←f\leftarrow furthest element from WW to qq
+14:
+if 𝑑𝑖𝑠𝑡⁡(e,q)<𝑑𝑖𝑠𝑡⁡(f,q)\mathit{dist}(e,q)<\mathit{dist}(f,q) or |W|<𝑒𝑓|W|<\mathit{ef} then
+15:
+C←C∪{e}C\leftarrow C\cup\{e\}
+16:
+if F⁡(e)F(e) then ⊳\triangleright no-op for ACORN-1 (see Sec. 4)
+17:
+W←W∪{e}W\leftarrow W\cup\{e\}
+18:
+if |W|>𝑒𝑓|W|>\mathit{ef} then
+19:
+remove furthest element from WW to qq
+20:
+end if
+21:
+end if
+22:
+end if
+23:
+end for
+24:
+end while
+25:
+return WW
+ACORN1-EXPAND, the per-node expansion called in Algorithm 1, behaves as follows. At a visited node uu, it first collects the predicate-satisfying one-hop neighbors C1={v∈N⁡(u):F⁡(v)∧v∉V}C_{1}=\{v\in N(u):F(v)\land v\notin V\}. When |C1||C_{1}| is insufficient, two-hop expansion gathers the unvisited two-hop predicate-satisfying nodes C2={w:w∈N(v),v∈N(u),F(w),w∉V}C_{2}=\{w:w\in N(v),\,v\in N(u),\,F(w),\,w\notin V\}, capped at MM candidates if |C2|>M|C_{2}|>M. The union C1∪C2C_{1}\cup C_{2} is returned.
+3. Problem Analysis
+3.1. The ACORN-1 Collapse Point
+On GIST 1M baseline, ACORN-1’s recall and latency profile across selectivities is summarized in Table 1 (see §7.1 for the full 4-dataset baseline).
+Table 1. ACORN-1 collapse vs HNSW on GIST 1M baseline.
+Sel
+A1 lat (ms)
+A1 recall
+HNSW lat (ms)
+HNSW recall
+10%
+9.5
+0.86
+44.8
+0.92
+5%
+6.9
+0.81
+73.6
+0.95
+3%
+5.2
+0.74
+108.9
+0.95
+1%
+3.6
+0.48
+222.4
+0.97
+0.5%
+3.1
+0.21
+344.8
+0.97
+0.3%
+0.5
+0.03
+495.5
+0.98
+0.1%
+1.4
+0.01
+954.0
+0.98
+0.01%
+5.1
+0.00
+2265.9
+0.94
+Two collapse patterns emerge.
+(1)
+Accelerated recall decline below 5%, with a sharp collapse around 1% (0.48). As the majority of a visited node’s neighbors fail the predicate, even two-hop expansion fails to gather a sufficient number of valid candidates.
+(2)
+Recall near zero below 0.3%. As the majority of two-hop neighbors also fail the predicate, the traversal path is completely severed. Latency remains low, but the results are useless.
+On SIFT 1M (128d), the same pattern is observed (1% recall 0.72, converging to zero below 0.1%), though the high-dimensional GIST (960d) exhibits the most extreme collapse.
+3.2. Structural Cause
+In ACORN-1 search, only predicate-satisfying nodes enter the search queue, to avoid wasted distance computation. From each visited node, predicate-satisfying one-hop neighbors are collected first; two-hop expansion activates only when they are insufficient.
+At selectivity ss, the expected number of predicate-satisfying one-hop neighbors is approximately M⋅sM\cdot s, and inclusion of two-hop expansion yields only about M2⋅sM^{2}\cdot s. Below a critical selectivity, even two-hop expansion fails to secure enough predicate-satisfying candidates, the search queue is exhausted, and the traversal path is severed. This is the structural cause of the recall collapse observed in §3.1.
+The structural trade-off between filter-first and distance-first: ACORN-family methods adopt a filter-first strategy that admits only predicate-satisfying nodes into distance computation. This reduces low-selectivity latency but shrinks the candidate pool relative to the distance-first HNSW In-filtering strategy, lowering the recall ceiling. RACORN-1 mitigates this trade-off; §7 quantifies the effect.
+3.3. Prior Low-Selectivity Approaches and Their Limits
+Existing FVS systems are categorized (Pan et al., 2024) by when the predicate is processed: Pre-filtering (first extract the predicate-satisfying set, then brute-force similarity search over this subset), Post-filtering (run ANN search first, then apply the predicate to the result set; ef_search must be enlarged to secure enough predicate-satisfying candidates), and In-filtering (per-node predicate check during graph traversal). Pre-/Post-filtering has been common in vector databases such as Milvus (Wang
+et al., 2021b) and AnalyticDB-V (Wei
+et al., 2020), but Pre-filtering’s brute-force cost scales with the index size NN, and Post-filtering’s search-width overhead grows as selectivity decreases.
+This paper addresses the low-selectivity regime within the In-filtering family. Two existing remedies on top of ACORN-1 are multi-hop expansion (Vespa, [n.d.]; Elastic, [n.d.]) and the exact-search switch (Vespa, [n.d.]). Multi-hop expansion raises the hop count to secure additional predicate-satisfying candidates but does not guarantee directional diversity, leaving the traversal at risk of being trapped in a biased path (quantitative comparison in §7.2). The exact-search switch abandons graph search for an exhaustive scan once the predicate-pass rate falls below a threshold; switching too early sacrifices the graph-search latency advantage.
+This work adopts the exact-search switch in the form of Adaptive Exact Fallback (AEF), and refers to the variant combining RACORN-1 with AEF as RACORN-1+ — the detailed switching conditions are summarized in §5.
+3.4. Scope and Contribution Boundary
+This paper restricts its scope to in-place enhancements in the same spirit as ACORN-1 — approaches that reuse an existing HNSW index and improve only the search phase, with no additional build cost or memory. Approaches that incorporate predicate-awareness into the graph construction itself (e.g., Filtered DiskANN (Gollapudi et al., 2023) — a predicate-aware graph extension of DiskANN (Subramanya et al., 2019); ACORN-γ\gamma (Patel
+et al., 2024); NHQ (Wang
+et al., 2022); SeRF (Zuo
+et al., 2024) for range filtering) incur TTI and memory cost, and are outside our comparison scope. Likewise, IVF-like cluster/partition-based ANN families (e.g., Product Quantization (Jégou
+et al., 2011), ScaNN (Guo et al., 2020), SOAR (Sun
+et al., 2023), SPANN (Chen et al., 2021)) operate on a different index structure and are outside our scope, since RACORN-1’s mechanism is graph-traversal-level (§4). The adoption of ACORN-1-family methods by production engines such as Weaviate (Weaviate, 2024), Lucene/Elasticsearch (Elastic, [n.d.]), Vespa (Vespa, [n.d.]), and Qdrant (Qdrant, [n.d.]) supports the operational value of the in-place approach.
+3.5. Design Requirements
+The analysis above yields two requirements. R1 (essential) — provide a detour path when connectivity breaks because the supply of one-hop and two-hop predicate-satisfying candidates is exhausted by decreasing selectivity. R2 (auxiliary) — ensure spatial diversity in candidate selection so that the search does not concentrate on a particular one-hop neighbor. Our core proposal in §4, RACORN-1, satisfies R1 via Adaptive Search Fallback (§4.1) and R2 via stride sampling (§4.2) applied to bridge and two-hop candidate selection.
+4. RACORN-1: Adaptive Search Fallback
+Figure 1. Left: Adaptive Search Fallback (§4.1) — when one-hop predicate-satisfying candidates are insufficient, filter-failing nodes are recruited as transient bridges (yellow dashed) to detour around the severed path. RACORN-1’s core mechanism. Right: Stride sampling (§4.2) — uniform extraction at interval σ\sigma from the bridge/two-hop candidate pool, promoting radial spatial diversity. Applied at two call sites in RACORN1-EXPAND.
+4.1. Adaptive Search Fallback (ASF)
+When two-hop expansion still does not produce enough predicate-satisfying candidates, RACORN-1 admits the collected filter-failing nodes into the search queue as transient bridges (Figure 1), while excluding them from the final result set. That is, the two-hop traversal is split, in a single pass, into two streams: predicate-satisfying candidates (C2C_{2}) and a filter-failing bridge pool (BpoolB_{\text{pool}}). The maximum bridge count (target hereafter) is set to n×n\times bridge_ratio, where n=|N⁡(u)∖V|n=|N(u)\setminus V| is the number of unvisited one-hop neighbors of the current node uu (VV is the visited set of §2.2, and n≤Mn\leq M). The number of bridges actually needed is target minus the number of already-collected two-hop predicate-satisfying candidates |C2||C_{2}|. Here bridge_ratio is the per-unvisited-one-hop bridge allocation ratio (default 1.01.0 — one bridge per unvisited one-hop neighbor). The bridge count adapts to both the unvisited one-hop count nn and the two-hop predicate-satisfying count |C2||C_{2}|: zero if candidates are sufficient, and growing by the deficit otherwise. Bridges serve as “waypoints to reach valid nodes,” reconnecting severed graph paths.
+Intuition for bridge_ratio: within the range [0,M][0,M], it acts as a continuous interpolation knob between the behaviors of ACORN-1 and HNSW. As bridge_ratio →0\to 0, no bridges are added, and behavior converges to ACORN-1 (maximum benefit from skipping distance computations on filter-failing nodes, at the cost of low-selectivity recall collapse — §7.1). As bridge_ratio →M\to M, most filter-failing nodes within the two-hop region enter the search queue, and behavior approaches HNSW In-filtering (bridges as waypoints recover recall, at the cost of HNSW-level distance computation). The default of 1.01.0 is the minimum BR that defends against ACORN-1’s recall collapse while keeping the distance computation count well below 1/M1/M of HNSW’s (§4.4), thereby maximizing the latency advantage.
+Visited-set treatment of filter-failing nodes: Outside the ASF branch, RACORN-1 inherits ACORN-1’s behavior — filter-failing nodes are simply skipped from distance computation and not registered in VV. Inside the ASF branch (|C2|<target|C_{2}|<\text{target}), however, one-hop and two-hop filter-failing nodes are registered in VV (see §4.3 pseudocode, ASF branch), because: (i) without this registration, the same failing nodes would re-appear as evaluation candidates in subsequent expansions over the same region, accumulating wasted distance computations; (ii) the selected bridges already secure spatial diversity through stride sampling (§4.2) and continue exploration of the same region, so preserving the unselected nodes is redundant.
+ASF activation region: two-hop expansion examines ∼M2\sim M^{2} nodes with an expected predicate-pass count 𝔼⁡[|C2|]≈M2⋅s\mathbb{E}[|C_{2}|]\approx M^{2}\cdot s (under the regular-graph approximation n≈Mn\approx M). The activation condition |C2|<target|C_{2}|<\text{target} (≈M\approx M at the default BR=1) corresponds to selectivity s≲1/Ms\lesssim 1/M — ASF automatically activates exactly in the region where ACORN-1’s recall begins to collapse. (This s≲1/Ms\lesssim 1/M threshold assumes No Correlation; under Pos/Neg query–filter correlation the activation boundary shifts — see §7.5.)
+4.2. Stride Sampling
+When the available candidate pool PP exceeds a target size TT, RACORN-1 avoids simply truncating the prefix and instead samples uniformly at stride σ=⌊|P|/T⌋\sigma=\lfloor|P|/T\rfloor. Intuition: the two-hop pool is structured as concatenated blocks of each one-hop neighbor viv_{i}’s two-hop candidates (v1v_{1}’s two-hop →v2\to v_{2}’s two-hop →…\to\ldots), so prefix truncation could yield a subset biased toward specific directions. Stride sampling extracts candidates so that all one-hop neighbors’ two-hop candidates are represented proportionally — i.e., the candidate set exhibits radial diversity around the current node.
+Stride sampling is invoked at two points in RACORN1-EXPAND (§4.3 pseudocode):
+(1)
+Outside ASF (C2 cap): when one-hop and two-hop predicate-satisfying candidates total |C1|+|C2|>M|C_{1}|+|C_{2}|>M, C2C_{2} alone is stride-sampled down to M−|C1|M-|C_{1}| (C1C_{1} passes through unchanged; Algorithm 2 C2-cap step). This applies whether or not ASF triggers, replacing ACORN-1’s prefix truncation with diversity-preserving extraction.
+(2)
+Inside ASF (bridge selection): when the filter-failing pool |Bpool||B_{\text{pool}}| exceeds the required bridge count, bridges are selected by stride sampling (Algorithm 2 bridge selection step).
+Both call sites use the same sampling primitive; the quantitative effect of stride over prefix truncation is verified in the §7.4 ablation.
+4.3. Pseudocode
+Algorithm 2 RACORN1-EXPAND
+1:
+node uu, filter FF, visited set VV, result set WW, 𝑒𝑓\mathit{ef}
+2:
+C1∪C2C_{1}\cup C_{2} pass candidates ∪\cup bridges BB (bridges excluded from WW via filter guard in ACORN-SEARCH-LAYER)
+3:
+n←|{v∈N⁡(u):v∉V}|n\leftarrow|\{v\in N(u):v\notin V\}| ⊳\triangleright unvisited 1-Hop count
+4:
+C1←{v∈N⁡(u):F⁡(v)∧v∉V}C_{1}\leftarrow\{v\in N(u):F(v)\land v\notin V\} ⊳\triangleright 1-Hop pass
+5:
+C2←∅C_{2}\leftarrow\emptyset; B←∅B\leftarrow\emptyset; Bpool←∅B_{\text{pool}}\leftarrow\emptyset
+6:
+for all v∈N⁡(u)v\in N(u) do
+7:
+for all w∈N⁡(v)w\in N(v) do
+8:
+if w∈Vw\in V continue ⊳\triangleright skip visited 2-Hop
+9:
+if F⁡(w)F(w) then
+10:
+C2←C2∪{w}C_{2}\leftarrow C_{2}\cup\{w\} ⊳\triangleright 2-Hop pass
+11:
+else
+12:
+Bpool←Bpool∪{w}B_{\text{pool}}\leftarrow B_{\text{pool}}\cup\{w\} ⊳\triangleright 2-Hop fail
+13:
+end if
+14:
+end for
+15:
+end for
+16:
+𝑡𝑎𝑟𝑔𝑒𝑡←n⋅𝚋𝚛𝚒𝚍𝚐𝚎​_​𝚛𝚊𝚝𝚒𝚘\mathit{target}\leftarrow n\cdot\mathtt{bridge\_ratio}
+17:
+if |C2|<𝑡𝑎𝑟𝑔𝑒𝑡|C_{2}|<\mathit{target} then ⊳\triangleright Adaptive Search Fallback trigger
+18:
+V←V∪{v∈N⁡(u):¬F⁡(v)}V\leftarrow V\cup\{v\in N(u):\lnot F(v)\} ⊳\triangleright mark 1-Hop fails visited
+19:
+V←V∪BpoolV\leftarrow V\cup B_{\text{pool}} ⊳\triangleright mark 2-Hop fails visited
+20:
+if |W|<𝑒𝑓|W|<\mathit{ef} then ⊳\triangleright bridge skip gate when WW full
+21:
+𝑛𝑒𝑒𝑑𝑒𝑑←𝑡𝑎𝑟𝑔𝑒𝑡−|C2|\mathit{needed}\leftarrow\mathit{target}-|C_{2}|
+22:
+if |Bpool|>𝑛𝑒𝑒𝑑𝑒𝑑|B_{\text{pool}}|>\mathit{needed} then
+23:
+B←Stride-Sample​(Bpool,𝑛𝑒𝑒𝑑𝑒𝑑)B\leftarrow\textsc{Stride-Sample}(B_{\text{pool}},\mathit{needed})
+24:
+else
+25:
+B←BpoolB\leftarrow B_{\text{pool}}
+26:
+end if
+27:
+end if
+28:
+end if
+29:
+if |C1|+|C2|>M|C_{1}|+|C_{2}|>M then
+30:
+C2←Stride-Sample​(C2,M−|C1|)C_{2}\leftarrow\textsc{Stride-Sample}(C_{2},M-|C_{1}|)
+31:
+end if
+32:
+return C1∪C2∪BC_{1}\cup C_{2}\cup B ⊳\triangleright BB in candidate queue only, not in WW
+(Our implementation supports an optional high-selectivity early-exit on |C1||C_{1}| sufficiency; we omit it from the pseudocode since this paper’s evaluation focuses on the ≤10%\leq 10\% region where two-hop always activates.)
+RACORN-1 reuses ACORN-SEARCH-LAYER from §2.2 verbatim, replacing the call ACORN1-EXPAND(c,F,V)(c,F,V) with RACORN1-EXPAND(c,F,V,W,𝑒𝑓)(c,F,V,W,\mathit{ef}) (the additional arguments WW and 𝑒𝑓\mathit{ef} are required for the bridge-skip gate decision). The if F(e) guard in ACORN-SEARCH-LAYER is effectively a no-op for ACORN-1 — whose EXPAND returns only predicate-satisfying candidates — but becomes essential for RACORN-1: it excludes the bridges (whose F=falseF=\text{false}) returned by RACORN1-EXPAND from the result queue WW while still admitting them to the candidate queue CC, so they serve their path-reconnection role.
+4.4. Cost Analysis
+4.4.1. Time Complexity (Base Layer, Small ss)
+The analysis is performed on the base layer under the following assumptions:
+•
+The HNSW base layer is a regular graph of degree ≈M\approx M (same as A1 in §4.5).
+•
+The predicate FF exhibits No Correlation — the pass rate ss is independent of the query (same as A2 in §4.5; the effect of Pos/Neg correlation is evaluated separately in §7.5).
+•
+HNSW In-filtering follows the hnswlib / USearch implementation — search continues until the result queue is filled with 𝑒𝑓\mathit{ef} predicate-satisfying candidates, so the visited count expands by 𝑒𝑓/s\mathit{ef}/s.
+Notation: dd = dimensionality, ss = selectivity, CC = predicate-evaluation cost (a small constant), MM = graph connectivity (base-level degree per §6.2; M=2​Muser=32M=2M_{\text{user}}=32 at the default Muser=16M_{\text{user}}=16), NN = graph node count, 𝑒𝑓\mathit{ef} = ef_search, bb = bridge_ratio (the §4.1 bridge allocation ratio, default 1.01.0).
+Scope simplification: this analysis focuses on the distance cost and uses 𝑒𝑓\mathit{ef} as the expansion-count proxy (abstracting traversal length). Under the per-visit simplification, the resulting M/bM/b ratio matches the empirical visit-count amplification (HNSW visits / RACORN-1 visits) — empirically the dominant component of the speedup (see Table 3). The actual distance-cost ratio and latency speedup differ from M/bM/b by additional factors (per-visit distance count, per-node search overhead) that the model abstracts away, discussed after the table.
+Table 2. Time complexity comparison (base layer, small ss).
+Algorithm
+Complexity & Notes
+HNSW In-filt.
+O⁡((𝑒𝑓/s)⋅d+(𝑒𝑓/s)⋅C)O((\mathit{ef}/s)\cdot d+(\mathit{ef}/s)\cdot C); 1/s1/s inflation.
+ACORN-1
+O⁡(𝑒𝑓⋅d+(𝑒𝑓/s)⋅C)O(\mathit{ef}\cdot d+(\mathit{ef}/s)\cdot C); 1/s1/s removed from the distance term only (filter-failing nodes skip distance computation); predicate cost per the Simplified CC notation below. Valid only while two-hop connectivity holds (s≳1/Ms\gtrsim 1/M); below this, recall collapses.
+RACORN-1
+O⁡(𝑒𝑓⋅d+𝑒𝑓⋅M⋅b⋅d+(𝑒𝑓/s)⋅C)O(\mathit{ef}\cdot d+\mathit{ef}\cdot M\cdot b\cdot d+(\mathit{ef}/s)\cdot C); adds M⋅bM\cdot b bridges per expansion on top of ACORN-1’s distance term; predicate cost identical. Surface form assumes expansion count =𝑒𝑓=\mathit{ef}.
+Simplified CC notation: Table 2 unifies the predicate cost as (𝑒𝑓/s)⋅C(\mathit{ef}/s)\cdot C across all three algorithms, but the per-node predicate evaluation count is strictly different — CHNSW<CRACORN-1<CACORN-1C_{\text{HNSW}}<C_{\text{RACORN-1}}<C_{\text{ACORN-1}}. HNSW evaluates FF once per visited node; ACORN-1 evaluates FF broadly on one-hop and two-hop neighbors and, by not registering failing nodes in VV, may re-evaluate them on a re-entry through an adjacent expansion; RACORN-1 registers failing nodes in VV inside the ASF branch (§4.3 pseudocode), preventing re-evaluation. The focus of this analysis is the 1/s1/s dependence of the distance term, and CC is a small constant, so we collapse the notation to a single CC.
+ACORN-1’s distance computation cost eliminates the 1/s1/s factor because filter-failing nodes are skipped, but in the extreme-low-selectivity regime (s<1/Ms<1/M) where two-hop fails to secure MM predicate-satisfying neighbors, recall collapses (§3.1). RACORN-1 recovers connectivity at the cost of up to M⋅bM\cdot b additional distance computations per expansion (target = n⋅bn\cdot b, with n≤Mn\leq M unvisited one-hop neighbors, hence ≤M⋅b\leq M\cdot b in §4.1; at the default b=1b=1, ≤M\leq M bridges). The total latency is the sum of distance, predicate, and traversal overhead; thus the bb-proportional increase in the distance term is diluted in measured latency by the share of the distance term — e.g., switching BR from 1→21\to 2 doubles nominal distance computation, but measured latency in the 1% region increases by only 1.3×1.3\times to 1.6×1.6\times (§7.6.1).
+bridge_ratio extremes (consistent with the §4.1 intuition):
+•
+b→0b\to 0: the distance term reduces to the ACORN-1 form O⁡(𝑒𝑓⋅d)O(\mathit{ef}\cdot d) — ss-dependence returns, with low-selectivity recall collapse.
+•
+b→Mb\to M: the distance term grows to O⁡(𝑒𝑓⋅M2⋅d)O(\mathit{ef}\cdot M^{2}\cdot d) — approaching HNSW In-filtering cost.
+4.4.2. Refinement
+The distance term in Table 2 assumed an expansion count of 𝑒𝑓\mathit{ef}, but RACORN-1’s termination condition is the moment WW accumulates 𝑒𝑓\mathit{ef} pass results. The average number of passes admitted into WW per expansion is p¯≈M2⋅s\bar{p}\approx M^{2}\cdot s, so the actual expansion count is
+(1)
+Nexp≈𝑒𝑓M2⋅s.N_{\text{exp}}\approx\frac{\mathit{ef}}{M^{2}\cdot s}.
+Since distance computations per expansion are M⋅bM\cdot b (pass + bridge) and constant, RACORN-1’s total distance cost refines to
+(2)
+TRACORN-1dist≈Nexp⋅M⋅b⋅d=𝑒𝑓⋅b⋅dM⋅s,T_{\text{RACORN-1}}^{\text{dist}}\approx N_{\text{exp}}\cdot M\cdot b\cdot d=\frac{\mathit{ef}\cdot b\cdot d}{M\cdot s},
+and its ratio to HNSW’s 𝑒𝑓⋅d/s\mathit{ef}\cdot d/s becomes
+(3)
+TRACORN-1THNSW≈bM,\frac{T_{\text{RACORN-1}}}{T_{\text{HNSW}}}\approx\frac{b}{M},
+a constant independent of ss. At the default b=1b=1 and M=32M=32, this modeled ratio is ≈M/b=32×\approx M/b=32\times. Although the formula derives M/bM/b as a distance-cost ratio (under the per-visit simplification), measurement shows that M/bM/b also matches the visit-count amplification (HNSW visits per RACORN-1 visit) closely — see Table 3 (§7.6.1 BR sweep).
+Table 3. Empirical visit-count ratio (§7.1 & §7.6.1; HNSW visits / RACORN-1 visits; BR=1.0 / BR=2.0 per cell, 𝐸𝐹s=200\mathit{EF}_{s}=200; vs modeled M/bM/b = 32×\times / 16×\times).
+Selectivity
+SIFT 1M
+GIST 1M
+T2I 1M
+T2I 40M
+10%
+9.4 / 8.9
+9.4 / 8.8
+9.4 / 8.8
+9.3 / 8.9
+5%
+18.1 / 15.0
+18.2 / 15.3
+17.7 / 14.6
+17.9 / 15.7
+1%
+35.8 / 21.0
+35.3 / 21.0
+35.2 / 20.9
+39.6 / 24.3
+0.5%
+36.7 / 20.4
+35.2 / 19.5
+36.9 / 21.0
+42.2 / 24.5
+0.1%
+30.6 / 16.5
+26.6 / 13.8
+32.8 / 17.9
+41.2 / 22.9
+0.05%
+25.3 / 13.2
+20.2 / 10.2
+29.1 / 15.5
+39.9 / 22.1
+0.01%
+19.7 / 9.8
+13.9 / 6.2
+17.5 / 8.9
+36.9 / 20.2
+The quantitative accuracy of this formula varies by selectivity region (§7.1 measurement comparison):
+•
+Upper region (s≳b/Ms\gtrsim b/M) — outside the formula’s regime: the combined one-hop and two-hop predicate-pass count (M+M2)⋅s≥M⋅b(M+M^{2})\cdot s\geq M\cdot b, so ASF does not trigger and RACORN-1 behaves identically to ACORN-1 (per-expansion distance computations ≈M2⋅s\approx M^{2}\cdot s, total distance cost ≈O⁡(𝑒𝑓⋅d)\approx O(\mathit{ef}\cdot d) independent of ss). The speedup follows the ≈1/s\approx 1/s pattern, increasing as selectivity drops (visit ratio ∼9×\sim 9\times at 10%; see Table 3).
+•
+In-regime (α⋅𝑒𝑓/N≲s≲b/M\alpha\cdot\mathit{ef}/N\lesssim s\lesssim b/M) — matches measurement: measured visit ratio is essentially flat across selectivity and closely matches M/bM/b — confirming the formula’s “constant speedup” prediction at the visit-count level. Per-dataset variation is a factor of 1.1–1.2×1.1\text{--}1.2\times across the four datasets (absolute levels in Table 3); selectivity dependence is essentially absent within the in-regime band.
+•
+Lower region (s≲α⋅𝑒𝑓/Ns\lesssim\alpha\cdot\mathit{ef}/N) — outside the formula’s regime: HNSW’s visited count 𝑒𝑓/s\mathit{ef}/s approaches the graph size NN, capping its 1/s1/s inflation; the visit ratio thus departs from M/bM/b, falling as HNSW’s visited count flattens toward NN while RACORN-1’s continues to grow.
+In-regime measurements (1%–0.5%) closely match the modeled M/bM/b at both BR values: BR=1.0 yields visit ratio 35–42×35\text{--}42\times (vs M/b=32M/b=32), and BR=2.0 yields 20–25×20\text{--}25\times (vs M/b=16M/b=16) — confirming that the model’s visit-count amplification prediction holds in-regime. Note that the visit count is the per-query traversal length — the quantity §4.4’s Scope simplification abstracted in absolute terms; the empirical match confirms that the M/bM/b model captures the relative traversal-length advantage between the two algorithms even without modeling absolute path lengths. The empirical latency speedup is attenuated relative to the visit ratio by RACORN-1’s per-expansion search overhead (two-hop scan + ASF logic), which is a roughly dataset-independent per-node cost and does not scale with dd. As dd grows, distance computation dominates the overhead: GIST (d=960d=960) reaches latency ∼26×\sim 26\times at 1%; SIFT (d=128d=128) caps at ∼10×\sim 10\times (overhead fraction larger). In the lower region, visit ratio drops as HNSW saturates to NN; the onset scales with 𝑒𝑓/N\mathit{ef}/N, so larger-NN datasets defer saturation within the eval range.
+4.5. Recall Analysis
+If §4.4’s cost analysis established an ss-independent speedup advantage, this section formalizes the resulting connectivity preservation — a necessary condition for the recall stability empirically verified in §7.1. The analysis is performed on the base layer under the following assumptions:
+Assumptions:
+•
+(A1) The HNSW base layer is a regular graph of degree ≈M\approx M (approximately satisfied in practice).
+•
+(A2) The predicate FF exhibits No Correlation — the pass rate ss is independent of the query, and predicate-satisfying nodes are uniformly distributed over the graph.
+•
+(A3) bridge_ratio b>0b>0 is fixed.
+Under (A1) combined with (A2), the predicate-satisfying count among kk-hop neighbors of any node uu is approximated by Binomial (Mk,s)(M^{k},s) — i.e., the model is analytically equivalent to a random regular graph. The regular degree in (A1) derives from the HNSW graph structure, and the uniform distribution of predicate-satisfying nodes (the randomness needed for analysis) follows from (A2) No Correlation. In what follows, the algorithm’s unvisited one-hop count n=|N⁡(u)∖V|n=|N(u)\setminus V| is also treated under (A1) with the approximation n≈Mn\approx M for notational uniformity (the actual algorithm uses per-node nn; §4.3 pseudocode). We use expand⁡(u)\mathrm{expand}(u) to denote the expansion set returned by EXPAND at node uu — for RACORN-1: C1∪C2∪BC_{1}\cup C_{2}\cup B (§4.3 RACORN1-EXPAND return); for ACORN-1: C1∪C2C_{1}\cup C_{2} (§2.2 ACORN1-EXPAND prose).
+Theorem 1 (ss-Independent Lower Bound on RACORN-1 Expansion Size): under assumptions (A1)–(A2), the expected expansion size |expand⁡(u)||\mathrm{expand}(u)| of RACORN-1 at node uu satisfies
+(4)
+𝔼⁡[|expand⁡(u)|]≥M⋅b,for ​s<b/M.\mathbb{E}[|\mathrm{expand}(u)|]\geq M\cdot b,\quad\text{for }s<b/M.
+Proof sketch. By §4.1 and §4.3, the expansion size is |C1|+|C2|+|B||C_{1}|+|C_{2}|+|B|, and on ASF activation, |B|=max⁡(0,min⁡(M⋅b−|C2|,|Bpool|))|B|=\max(0,\min(M\cdot b-|C_{2}|,|B_{\text{pool}}|)) (with target =n⋅b≈M⋅b=n\cdot b\approx M\cdot b). For s<b/Ms<b/M, 𝔼⁡[|C2|]≈M2⋅s<M⋅b\mathbb{E}[|C_{2}|]\approx M^{2}\cdot s<M\cdot b, and 𝔼⁡[|Bpool|]≈M2⋅(1−s)≥M⋅b\mathbb{E}[|B_{\text{pool}}|]\approx M^{2}\cdot(1-s)\geq M\cdot b (within s≤1−b/Ms\leq 1-b/M; at M=32M=32, b=1b=1, this holds for s≤97%s\leq 97\%). Therefore, in expectation, the deficit M⋅b−|C2|M\cdot b-|C_{2}| is filled by bridges, and 𝔼⁡[|C1|+|C2|+|B|]≥𝔼⁡[|C1|]+M⋅b≥M⋅b\mathbb{E}[|C_{1}|+|C_{2}|+|B|]\geq\mathbb{E}[|C_{1}|]+M\cdot b\geq M\cdot b. □\square
+Theorem 2 (ACORN-1 Expansion Vanishing): under assumptions (A1)–(A2), in ACORN-1 (which omits bridges), |expand⁡(u)|=|C1|+|C2||\mathrm{expand}(u)|=|C_{1}|+|C_{2}|, and
+(5)
+𝔼⁡[|expand⁡(u)|]≈M⋅s⋅(1+M)→0as ​s→0.\mathbb{E}[|\mathrm{expand}(u)|]\approx M\cdot s\cdot(1+M)\to 0\quad\text{as }s\to 0.
+That is, ACORN-1’s expected expansion size shrinks to zero with selectivity, whereas RACORN-1’s stays ≥M⋅b\geq M\cdot b by Theorem 1.
+Together, Theorems 1 and 2 establish the connectivity preservation distinction: for s<b/Ms<b/M, RACORN-1’s traversal frontier does not stall (even in the s→0s\to 0 limit), while ACORN-1’s frontier stall is intrinsic.
+This structural difference is empirically confirmed in §7.1 by RACORN-1’s ss-independent recall stability (SIFT 1M baseline 0.96–0.99) versus ACORN-1’s recall collapse (0.72 →\to 0).
+Empirical validation (cross-reference to §7.1):
+•
+SIFT 1M baseline, s∈{1%,0.5%,0.1%,0.01%}s\in\{1\%,0.5\%,0.1\%,0.01\%\}:
+–
+ACORN-1 recall: 0.72→0.40→0.01→0.000.72\to 0.40\to 0.01\to 0.00 (converging to zero as s→0s\to 0, consistent with Theorem 2).
+–
+RACORN-1 recall: 0.96→0.97→0.99→0.980.96\to 0.97\to 0.99\to 0.98 (maintained within the ss-independent range 0.96∼0.990.96\sim 0.99, consistent with Theorem 1).
+•
+GIST, T2I 1M and 40M exhibit the same pattern (§7.1 and §7.2).
+This analysis shows that RACORN-1’s core design decision — repurposing filter-failing nodes as bridges — structurally removes selectivity dependence. ACORN-1’s recall collapse is the direct consequence of expansion stall (|expand⁡(u)|→0|\mathrm{expand}(u)|\to 0, Theorem 2), and is essentially unavoidable while preserving the algorithmic skeleton in which only predicate-satisfying nodes enter the search queue.
+5. RACORN-1+: Complementing ACORN-1 with Adaptive Exact Fallback
+RACORN-1 achieves an order-of-magnitude latency reduction over HNSW across most of the extreme-low-selectivity regime while substantially recovering recall relative to ACORN-1 (§4.4 and §7.1), but at extreme low selectivity graph search becomes slower than linear scan (Exact Search) — HNSW saturates to visiting all NN nodes in this regime (§4.4 lower region), and RACORN-1’s own bridge cost (distance computation on some filter-failing nodes) compounds with its uncapped 1/s1/s-growing traversal length. Linear scan computes distance only over predicate-satisfying nodes (N⋅sN\cdot s), so its cost is bounded by N⋅s⋅dN\cdot s\cdot d. In this regime, abandoning graph search and switching automatically to Exact Search — via the Adaptive Exact Fallback (AEF) mechanism — is operationally effective; we refer to RACORN-1 combined with AEF as RACORN-1+.
+Specifically, after a sufficient number of visited nodes has been collected, the running predicate-pass ratio (the fraction of predicate-satisfying nodes among the visited) is measured, and when it falls below a threshold, the system switches to Exact Search. After the switch, Pre-filtering (§3.3) guarantees recall 1.0. AEF itself is an option provided by Vespa (§3.3), but RACORN-1+’s AEF reuses the running-selectivity signal that RACORN-1’s ASF emits at every expansion as its trigger — sampling occurs only when ASF fires, and inside the branch the filter-failing nodes are also registered in VV (§4.3), so the pass rate is measured more accurately than in standalone ACORN-1 (which omits this VV registration). Moreover, ASF activates only in the extreme-low-selectivity regime, so AEF’s monitoring and switch decision are naturally restricted to that region, yielding an efficient operation targeted within the integration with RACORN-1.
+Observed RACORN-1+ exact-switch onset selectivity (M=16M=16, 𝐸𝐹s=200\mathit{EF}_{s}=200; the first selectivity at which exact switch activation improves recall/latency over RACORN-1): 1M datasets (SIFT / GIST / T2I) ∼0.3%\sim 0.3\%, T2I 40M ∼0.01%\sim 0.01\% (onset table in §7.3). Below 0.1% on 1M datasets, RACORN-1+ simultaneously achieves recall 1.00 and 20–75×\times speedup (§7.3 at 𝐸𝐹s=200\mathit{EF}_{s}=200 baseline). On 40M, since the AEF FB threshold is 1/101/10 of 1M’s, the exact switch activates only at deeper selectivities.
+AEF FB Threshold parameter: the AEF activation threshold (AEF FB Threshold) is a user-set parameter. In our experiments, we use 0.0030.003 (0.3%0.3\%) at 1M and 0.00030.0003 (0.03%0.03\%) at 40M, both at 𝐸𝐹s=200\mathit{EF}_{s}=200. Why the 40M threshold is 1/101/10 of the 1M threshold — a cost-benefit argument: on AEF activation, the brute-force cost is the sum of the predicate scan over all NN nodes and the distance evaluation over the N⋅sN\cdot s predicate-satisfying nodes — both proportional to NN. At 40M, 0.1%, the brute-force latency is ∼10×\sim 10\times RACORN-1’s graph search latency — in the region where graph search is favorable, triggering AEF would be a loss. Lowering the threshold restricts AEF activation to selectivities where brute-force is genuinely favorable (a 1.6×1.6\times advantage at 40M, 0.01%; §7.3). The proportional N↑⇒N\uparrow\Rightarrow threshold ↓\downarrow scaling is a direct consequence of this cost-benefit balance. The measured appropriate threshold also scales with 𝐸𝐹s\mathit{EF}_{s} — at 𝐸𝐹s=400\mathit{EF}_{s}=400, the appropriate values are ∼0.6%\sim 0.6\% (1M) and ∼0.06%\sim 0.06\% (40M), both doubled. We adopt a user-specified threshold in this paper; automatic determination based on NN and 𝐸𝐹s\mathit{EF}_{s} (closed-form formulation or dynamic calibration from operational statistics) is left as future work (§8(2)).
+The empirical RACORN-1+ AEF results (latency and recall effects in the cross-over region) are reported in §7.3.
+6. Experimental Setup
+6.1. Datasets
+Each dataset consists of NN vectors (dimension DD) and nqn_{q} queries (Table 4). We use SIFT 1M and GIST 1M (Jégou
+et al., 2011), and Text2Image 1M / 40M (Simhadri et al., 2022).
+Dataset characteristics (the origin of the difference in ACORN-1’s collapse pattern in §3.1 and §7.1): SIFT 1M and GIST 1M are in-distribution (base and query from the same distribution via hold-out), with GIST’s high dimensionality (960d) invoking the curse of dimensionality. Text2Image 1M / 40M is cross-modal (image-embedding base, text-embedding query), inducing a modality gap; the 40M variant additionally introduces large-scale effects.
+Table 4. Datasets used in evaluation.
+Dataset
+NN
+DD
+Metric
+nqn_{q}
+SIFT 1M
+1,000,000
+128
+L2
+992
+GIST 1M
+1,000,000
+960
+L2
+992
+Text2Image 1M
+1,000,000
+200
+Cosine
+992
+Text2Image 40M
+40,000,000
+200
+Cosine
+992
+6.2. Implementation and Environment
+We extend USearch (an open-source HNSW library) to implement ACORN-1 and RACORN-1 within a single binary; the HNSW baseline uses USearch HNSW + In-filtering. ACORN-1 and RACORN-1 operate on the base level (§2.1: 2​M=322M=32 connections per node). For brevity in subsequent analysis and notation, degree is denoted simply as MM. Hardware is AMD EPYC 7543 ×\times 2 (64 cores), RAM 1 TB (PC4-3200AA-R 32GB ×\times 32); the OS is Red Hat Enterprise Linux 8.6, with builds via g++ 14.2.1 + -O3 -DNDEBUG.
+6.3. Common Parameters
+K=100K=100, bridge_ratio (BR) =1.0=1.0, M=16M=16 (HNSW construction parameter; base-level degree 2​M=322M=32, denoted simply as MM in §4.4/§4.5 per §6.2), 𝐸𝐹c=100\mathit{EF}_{c}=100, 𝐸𝐹s=200\mathit{EF}_{s}=200, search threads =32=32 (NUMA-aware), Runs =10=10 (2-level median), Warmup =1=1. Unless otherwise noted, the baseline values above are used. Per-evaluation variants (BR sweep, 𝐸𝐹s\mathit{EF}_{s} sweep, m32, efc500, 3-hop, etc.) are defined in the introduction of each §7.x subsection.
+6.4. Selectivity Grid and Query Correlation
+21 selectivity buckets: 100%, 90%, 70%, 50%, 30%, 20%, 10%, 5%, 4%, 3%, 2%, 1%, 0.8%, 0.6%, 0.5%, 0.4%, 0.3%, 0.2%, 0.1%, 0.05%, 0.01%. We evaluate all three Query Correlation conditions — the primary evaluation uses No Correlation (query-independent modulo predicate, a neutral evaluation condition); §7.5 covers two additional conditions, Positive and Negative Correlation based on K-means clustering; and §7.6.2 measures BR sensitivity under negative correlation.
+The predicate FF in our experiments is implemented as a modulo operation over node IDs, chosen because (i) it is deterministic for a given ID, ensuring reproducibility; (ii) it is an O⁡(1)O(1) operation negligible relative to distance computation, simplifying cost analysis around the distance term; and (iii) selectivity can be controlled exactly by adjusting the modulo divisor.
+6.5. Measurement Protocol
+For each (case ×\times selectivity), 10 measurements are taken and a 2-level median is reported. Recall is the Top-K intersection ratio against exact ground truth. Latency is the per-query mean latency (32 threads, NUMA-aware, 992 queries — with 32 threads under equal partitioning).
+7. Evaluation
+Four datasets ×\times HNSW ⋅\cdot ACORN-1 ⋅\cdot RACORN-1 ⋅\cdot RACORN-1+ — a 4-way comparison. Chart selectivity ranges are 100%–0.1% for 1M and 100%–0.01% for 40M (a subset of the 21 buckets in §6).
+Recall baseline and comparison framing: HNSW and the ACORN family embody distinct design philosophies — distance-first (HNSW; filter-after-graph) and filter-first (ACORN-1, RACORN-1; filter-aware traversal). At low selectivity, HNSW’s distance-first traversal incurs heavy latency but maintains high recall on the small filter-passing set (even as the set shrinks), whereas filter-first methods cap traversal cost — yielding the family’s characteristic latency advantage — at the cost of a lower recall ceiling (cf. §3.2). Accordingly, our primary recall claim is the ACORN-1 →\to RACORN-1 recovery: RACORN-1 closes ACORN-1’s low-selectivity recall collapse while preserving the filter-first latency edge, not parity with HNSW. The reporting protocol that operationalizes this view — using HNSW@selectivity=100% recall (minus a 1%p tolerance) as a guardrail RACORN-1+ maintains across all selectivities — is detailed in §7.8.
+7.1. Overall Performance: HNSW vs ACORN-1 vs RACORN-1 vs RACORN-1+
+Under the baseline setting (M=16M=16, 𝐸𝐹c=100\mathit{EF}_{c}=100, 𝐸𝐹s=200\mathit{EF}_{s}=200, BR=1.0), latency and recall of the four modes are measured at nine selectivity buckets (10 / 5 / 3 / 1 / 0.5 / 0.3 / 0.1 / 0.05 / 0.01%).
+Figure 2. Baseline 4-way comparison across the four datasets.
+Figure 2 shows the Pareto curves across the four datasets, and Table 5 reports speedup ×\times recall (in parentheses) relative to HNSW for ACORN-1 / RACORN-1 / RACORN-1+. HNSW recall ranges 0.92–1.00 across all regions (SIFT / T2I 1M 0.99+, GIST 0.92–0.98, T2I 40M 0.94–0.98). Bold recall marks the ACORN-1 collapse; for cells with recall ≤0.5\leq 0.5, speedup is meaningless and is reported as “—”.
+Table 5. Speedup ×\times (recall) vs HNSW across selectivity, 4-way comparison.
+Dataset / Mode
+10%
+5%
+3%
+1%
+0.5%
+0.3%
+0.1%
+0.05%
+0.01%
+sift 1M ACORN-1
+2.6×\times (0.98)
+5.1×\times (0.97)
+8.4×\times (0.93)
+19.6×\times (0.72)
+— (0.40)
+— (0.10)
+— (0.01)
+— (0.00)
+— (0.00)
+sift 1M RACORN-1
+2.7×\times (0.98)
+5.7×\times (0.97)
+8.5×\times (0.95)
+10.4×\times (0.96)
+9.5×\times (0.97)
+8.9×\times (0.98)
+6.4×\times (0.99)
+5.6×\times (0.99)
+5.2×\times (0.98)
+sift 1M RACORN-1+
+2.7×\times (0.98)
+5.7×\times (0.97)
+8.5×\times (0.95)
+10.6×\times (0.96)
+9.5×\times (0.97)
+8.9×\times (1.00)
+20.2×\times (1.00)
+28.7×\times (1.00)
+51.1×\times (1.00)
+gist 1M ACORN-1
+4.7×\times (0.86)
+10.7×\times (0.81)
+20.9×\times (0.74)
+— (0.48)
+— (0.21)
+— (0.03)
+— (0.01)
+— (0.00)
+— (0.00)
+gist 1M RACORN-1
+4.8×\times (0.85)
+11.4×\times (0.80)
+19.2×\times (0.77)
+25.9×\times (0.80)
+22.9×\times (0.84)
+21.1×\times (0.87)
+13.7×\times (0.90)
+10.2×\times (0.90)
+7.3×\times (0.81)
+gist 1M RACORN-1+
+4.8×\times (0.85)
+11.4×\times (0.80)
+19.2×\times (0.77)
+26.6×\times (0.80)
+22.7×\times (0.84)
+19.6×\times (0.97)
+43.3×\times (1.00)
+49.3×\times (1.00)
+75.0×\times (1.00)
+t2i 1M ACORN-1
+3.2×\times (0.93)
+6.5×\times (0.89)
+11.0×\times (0.84)
+26.0×\times (0.56)
+— (0.25)
+— (0.04)
+— (0.00)
+— (0.00)
+— (0.00)
+t2i 1M RACORN-1
+3.4×\times (0.93)
+7.2×\times (0.89)
+11.0×\times (0.86)
+15.0×\times (0.84)
+15.0×\times (0.86)
+11.4×\times (0.88)
+9.5×\times (0.94)
+8.1×\times (0.97)
+5.8×\times (1.00)
+t2i 1M RACORN-1+
+3.4×\times (0.93)
+7.2×\times (0.89)
+11.1×\times (0.86)
+15.0×\times (0.84)
+15.0×\times (0.86)
+12.9×\times (0.98)
+24.6×\times (1.00)
+38.6×\times (1.00)
+61.8×\times (1.00)
+t2i 40M ACORN-1
+2.7×\times (0.83)
+5.3×\times (0.79)
+8.1×\times (0.72)
+— (0.45)
+— (0.17)
+— (0.03)
+— (0.00)
+— (0.00)
+— (0.00)
+t2i 40M RACORN-1
+2.8×\times (0.83)
+6.0×\times (0.79)
+8.9×\times (0.73)
+13.3×\times (0.70)
+11.4×\times (0.74)
+10.7×\times (0.77)
+9.7×\times (0.83)
+9.0×\times (0.86)
+8.4×\times (0.92)
+t2i 40M RACORN-1+
+2.8×\times (0.83)
+6.0×\times (0.79)
+9.3×\times (0.73)
+13.1×\times (0.70)
+11.3×\times (0.74)
+10.7×\times (0.77)
+9.7×\times (0.83)
+8.3×\times (0.88)
+13.1×\times (1.00)
+Above 3% selectivity, the three modes behave nearly identically — neither fallback nor exact switch is triggered — and RACORN-1 / RACORN-1+ deliver 2.7–19×\times speedup over HNSW. The picture shifts in the 1%–0.3% sweet spot, where ACORN-1’s recall begins collapsing to 0.45–0.72 while RACORN-1’s ASF recovers it by +0.24 to +0.32 at 1% and +0.74 to +0.88 at 0.3%; peak speedup reaches 26×\times on GIST at 1%, with T2I 1M / 40M attaining 15×\times / 11×\times at 0.5%. The RACORN-1+ exact switch begins partial activation around 0.3% on 1M (recall 0.87–0.98 →\to 0.97–1.00) and becomes decisive below 0.1%, sustaining recall 1.00 with 20–75×\times speedup (peak 75×\times on GIST at 0.01%); RACORN-1 alone yields 5–14×\times speedup with recall maintained at 0.81–1.00 as HNSW saturates to its NN-cap (§4.4 lower region). On T2I 40M, the AEF threshold delays activation until 0.01%, where RACORN-1+ fully kicks in (recall 1.00, 13×\times speedup; RACORN-1 attains 8.4×\times).
+7.2. RACORN-1 vs ACORN-1 with 3-Hop Expansion
+In §3.3 we argued qualitatively that multi-hop expansion (3-hop) does not guarantee directional diversity even when it increases the quantitative candidate count, and may be trapped in a biased traversal path. This section verifies the claim through a head-to-head comparison at 𝐸𝐹s=256\mathit{EF}_{s}=256 (other parameters per §6 baseline): ACORN-1 (3-hop) with 3-hop expansion only, against RACORN-1 with two-hop expansion + ASF fallback.
+Figure 3. RACORN-1 vs ACORN-1 3-hop across four datasets.
+Figure 3 compares RACORN-1 against the ACORN-1 3-hop variant across the four datasets. At selectivity ≥5%\geq 5\% the two algorithms are nearly equivalent (Δ\Deltarecall ≤0.02\leq 0.02) — candidate quantity is sufficient. From 1% down to 0.1% the 3-hop variant’s recall drops by 0.05–0.42 (SIFT −0.05-0.05 to −0.12-0.12; GIST −0.09-0.09 to −0.21-0.21; T2I 1M −0.07-0.07 to −0.30-0.30; T2I 40M −0.09-0.09 to −0.42-0.42), and at 0.05% and below it collapses sharply (SIFT 0.05% to 0.77, then essentially zero at 0.01%: 0.01–0.03 across all datasets). The interpretation is structural: 3-hop expansion enlarges the graph reach to increase the candidate count, but at extreme low selectivity even within the expanded reach the predicate-satisfying candidates themselves are insufficient or directionally skewed. RACORN-1’s fallback employs a different mechanism — repurposing filter-failing nodes as transient bridges (§4.1) — that bypasses this limit. The two recovery strategies are thus fundamentally different and cannot be substituted by simply increasing hop count.
+7.3. RACORN-1+ AEF Effect (Exact Switch Activation)
+This section quantifies the Adaptive Exact Fallback (AEF) of RACORN-1+ that was qualitatively introduced in §5. The central question: at what selectivity does the exact switch activate, and what is its effect relative to RACORN-1 alone? The AEF FB Threshold is 0.0030.003 at 1M and 0.00030.0003 at 40M (𝐸𝐹s=200\mathit{EF}_{s}=200; in QPS sweeps, the threshold is dynamically scaled proportionally to ef_search — see §7.8); other parameters follow the §6 baseline.
+Table 6. RACORN-1+ exact-switch onset across datasets.
+Dataset
+sel
+recall (R-1 →\to R-1+)
+speedup vs HNSW
+sift 1M
+0.3% (onset)
+0.98 →\to 1.00
+8.9×\times →\to 8.9×\times
+sift 1M
+0.1%
+0.99 →\to 1.00
+6.4×\times →\to 20.2×\times
+gist 1M
+0.3% (onset)
+0.87 →\to 0.97
+21.1×\times →\to 19.6×\times
+gist 1M
+0.1%
+0.90 →\to 1.00
+13.7×\times →\to 43.3×\times
+t2i 1M
+0.3% (onset)
+0.88 →\to 0.98
+11.4×\times →\to 12.9×\times
+t2i 1M
+0.1%
+0.94 →\to 1.00
+9.5×\times →\to 24.6×\times
+t2i 40M
+0.01% (onset)
+0.92 →\to 1.00
+8.4×\times →\to 13.1×\times
+Table 6 reports the AEF onset selectivity together with the recall/speedup change at onset across datasets: 1M datasets exhibit partial activation from 0.3% and full activation below 0.1% (recall 1.00). On 40M, the AEF FB threshold is 1/101/10 that of 1M, so onset is delayed to 0.01%.
+All 1M datasets exhibit first partial activation at 0.3% (recall ≥0.97\geq 0.97), the point at which the 1M AEF FB threshold (0.003) is reached. Below 0.1% the exact switch yields a latency reduction as well: RACORN-1’s graph-search cost grows as 1/s1/s (§4.4) while RACORN-1+’s exact switch caps cost at brute-force (N⋅s⋅dN\cdot s\cdot d), constant — resulting in a 2.6–10.6×\times latency reduction over RACORN-1 while guaranteeing recall 1.0 (R1+/R1 speedup ratio: 2.6–3.2×\times at 0.1%, 9.9–10.6×\times at 0.01%; see consolidated table in §7.1). On 40M, the AEF FB threshold (0.0003) is 1/101/10 of 1M’s, so the exact switch is not activated until deeper selectivities — activation at 0.01% yields recall 1.00 with 13×\times speedup. The cost-benefit rationale for the 40M’s 1/101/10 ratio is given in the AEF FB Threshold paragraph of §5.
+7.4. Stride Sampling Ablation
+The decisiveness of ASF (§4.1), RACORN-1’s core mechanism, is directly established by the §7.1 baseline: RACORN-1’s ASF-OFF behavior is equivalent to ACORN-1 at BR=0 (the fallback-deactivation flag), so the §7.1 ACORN-1 vs RACORN-1 recall delta (1%: +0.24 to +0.32; 0.3%: +0.74 to +0.88) is precisely ASF’s standalone contribution. Without ASF, recall regresses to ACORN-1’s collapse level, as the §7.1 measurements confirm.
+This section isolates the recall effect of stride sampling (§4.2) by comparing RACORN-1 default (stride ON) against a stride_off variant (other parameters per §6 baseline). The stride_off variant replaces stride sampling with prefix truncation at both call sites (bridge selection inside ASF; C2 cap).
+Stride’s standalone effect is most meaningful on T2I within our measurements: SIFT 1M (L2, 128d) and GIST 1M (L2, 960d) yield |Δ​recall|≤0.006|\Delta\text{recall}|\leq 0.006 (noise level), T2I 1M (cosine, 200d) shows −0.016-0.016 to −0.019-0.019 at 1%–0.5%, and T2I 40M (cosine, 200d) shows the largest effect, −0.028-0.028 to −0.042-0.042 at 1%–0.5%. The distributional characteristics of cosine embeddings could be more sensitive to the directional diversity of fallback bridges, with the large-scale variant (40M) appearing more affected than 1M. Combined with the §7.1 ACORN-1 vs RACORN-1 baseline, this stride ablation cleanly separates the two mechanism contributions: the M⋅bM\cdot b expansion-size lower bound in the §4.5 analysis is guaranteed by ASF, while stride sampling (§4.2) provides a smaller, cost-free auxiliary recall gain on top.
+7.5. Query Correlation Effect (Pos/Neg)
+In addition to the §6 No Correlation modulo predicate, this section measures the effect of query-filter correlation (Pos/Neg) on the ACORN family. We introduce a cluster-based predicate — assigning a K-means (MacQueen, 1967) cluster_id to each node, then positive: target = query’s cluster_id (predicate-satisfying nodes lie near the query); negative: target ≠\neq query’s cluster_id (a deterministic-seed selection of a different single cluster; predicate-satisfying nodes lie far from the query). Both modes preserve selectivity at ∼1/K\sim 1/K, but the spatial distribution of surviving nodes is semantically different.
+We measure two scenarios (K=10 with sel ∼10%\sim 10\%, K=100 with sel ∼1%\sim 1\%) ×\times 4 datasets with ef ∈{128,256,384,512}\in\{128,256,384,512\} (BR=1.0; other parameters per §6 baseline).
+Figure 4. Pareto curves under Pos vs Neg correlation, K=10/100 integrated.
+Figure 4 integrates K=10 and K=100 Pareto curves under both Pos and Neg correlation across the four datasets. At efs=256, the three algorithms diverge sharply under negative correlation. HNSW’s latency explodes because graph traversal becomes inefficient: K=100 negative latencies escalate to SIFT 615 ms, GIST 1237 ms, T2I 1M 501 ms, and T2I 40M 8691 ms (= 8.7 s), while recall is largely preserved (0.87–0.99) — eligible nodes lie far from the query, so query-directed greedy traversal must pass through ineligible regions to reach them, inflating the visited count and accumulating per-node distance computations. ACORN-1 alone becomes unusable: K=100 recall collapses to SIFT 0.161 (from 0.984), GIST 0.221 (from 0.867), T2I 1M 0.156 (from 0.785), and T2I 40M 0.080 (from 0.651), because two-hop expansion alone cannot reach eligible nodes when both one-hop and two-hop reside in the query’s cluster region. RACORN-1’s ASF acts as the safety net: recall is preserved at 0.82–0.98 with a 5–9×\times latency advantage over HNSW (SIFT K=100 5×\times, GIST 9×\times, T2I 1M 8×\times, T2I 40M 7×\times) — fallback directly explores the query-uncorrelated eligible pool and prevents expansion stall, consistent with §4.5 Theorem 1’s mechanism (bridges preserve |C2|≥M​b|C_{2}|\geq Mb regardless of where eligible nodes lie).
+The K=10 setting (sel ∼10%\sim 10\%) exhibits a latency-recall pattern comparable to K=100 (∼1%\sim 1\%) — e.g., SIFT K=10 negative HNSW latency ∼533​ms\sim 533\,\text{ms} with ACORN-1 recall 0.27 — confirming that correlation is a determining variable on par with selectivity. Finally, the BR sensitivity pattern reverses under negative correlation: BR↓\downarrow becomes the efficient frontier, quantified in §7.6.2.
+7.6. RACORN-1 Bridge Ratio (BR) Sensitivity
+In §4.1, BR was proposed as a continuous interpolation knob over 0≤BR≤M0\leq\text{BR}\leq M. This section sweeps BR to measure the recall–latency trade-off and recommended values — §7.6.1 covers BR↑\uparrow under No Correlation (default operational scenario); §7.6.2 covers BR↓\downarrow under negative correlation (an adversarial scenario with a counter-intuitive pattern). (BR=0 disables fallback and is equivalent to ACORN-1 — see §7.1 baseline; this section restricts attention to BR >0>0.)
+7.6.1. No Correlation BR Sweep
+Figure 5. BR sweep under No Correlation across four datasets.
+Figure 5 sweeps BR across the four datasets, and Table 7 reports the recall change from BR=1 to per-dataset BR_max at 1% selectivity.
+Table 7. BR=1 →\to BR_max recall change at 1% selectivity.
+Dataset
+BR set
+BR=1 (lat)
+BR_max (lat)
+Δ\Delta recall
+SIFT 1M
+{1,2}\{1,2\}
+0.96 (7.5 ms)
+0.98 (10.4 ms)
++0.02
+GIST 1M
+{1,2,4}\{1,2,4\}
+0.80 (8.6 ms)
+0.92 (20.8 ms)
++0.12
+T2I 1M
+{1,2,4}\{1,2,4\}
+0.84 (7.4 ms)
+0.91 (14.3 ms)
++0.07
+T2I 40M
+{1,2,4,8,16}\{1,2,4,8,16\}
+0.70 (11.8 ms)
+0.89 (55.5 ms)
++0.19
+BR_max recall gain scales with recall headroom: BR=1 →\to BR_max recall change is SIFT 1M +0.02 (BR_max=2), GIST 1M +0.12 (BR_max=4), T2I 1M +0.07 (BR_max=4), and T2I 40M +0.19 (BR_max=16) — the largest single-step recall gain across the entire sweep. The lower the baseline recall, the larger the headroom recovered at BR_max, at a 1.4–4.7×\times latency cost. At 0.3% and below on 1M, the BR effect tapers: RACORN-1+’s exact switch guarantees recall ≥0.97\geq 0.97 from 0.3% (full 1.0 from 0.1%; §7.3), so using RACORN-1+ in this region is more effective than BR↑\uparrow. 𝐸𝐹s×\mathit{EF}_{s}\times BR coupling is approximately additive — at 𝐸𝐹s\mathit{EF}_{s}=400 + BR=2.0 the two effects accumulate to yield a larger recall gain than BR alone (1% GIST 0.80 →\to 0.93, T2I 40M 0.70 →\to 0.87, with 2–3×\times latency cost).
+7.6.2. Negative Correlation BR Sensitivity (Counter-Intuitive)
+§7.6.1 showed under No Correlation that BR↑\uparrow supplies recall gain (+0.07 to +0.19) on datasets with lower baseline recall. Under §7.5’s negative correlation, the pattern reverses — this section quantifies it by sweeping RACORN-1 ×\times BR ∈{0.25,0.5,1.0}×{K=10,K=100}\in\{0.25,0.5,1.0\}\times\{K=10,K=100\}.
+Figure 6. BR sweep under negative correlation (K=10/100 integrated).
+Figure 6 shows the BR sweep under negative correlation across the four datasets. At efs=256, BR↓\downarrow emerges as the efficient frontier under negative, independent of K: at BR=0.25 recall stays within −0.02-0.02 of BR=1.0 while latency falls to 36–52% of BR=1.0 at K=100 and 38–54% at K=10. On SIFT K=100 neg, BR=0.25 (63.5 ms / 0.964) vs BR=1.0 (122.9 ms / 0.982) gives recall loss −0.018-0.018 with latency ratio 52%; the K=10 case mirrors this — SIFT BR=0.25 (59.6 ms / 0.953) vs BR=1.0 (111.7 ms / 0.953), recall loss 0.000, latency ratio 53%. At K=10 (sel ∼10%\sim 10\%), BR↑\uparrow recall gain essentially vanishes (SIFT Δ=0.000\Delta=0.000, GIST Δ=±0.005\Delta=\pm 0.005, T2I 1M Δ≤0.003\Delta\leq 0.003, T2I 40M Δ≤0.012\Delta\leq 0.012) — a stronger “BR↓\downarrow efficient” signal than K=100 (∼1%\sim 1\%), because at K=10 the eligible-node fraction is 10% so each bridge expansion is ∼10×\sim 10\times more likely to discover an eligible node; recall recovers with fewer bridges. At K=100 the eligible nodes are sparse, so more bridges are needed and BR↑\uparrow shows a visible effect.
+The mechanism is that under negative, fallback activates at every expansion, accumulating the per-expansion bridge cost of ∼n⋅b\sim n\cdot b distance computations. Lowering BR reduces bridges per expansion while fallback itself still operates (connectivity recovery); the recall ceiling is determined not by fallback activation frequency but by the eligible-region distribution reachable from bridges — hence the marginal recall gain from BR↑\uparrow is small. This reverses the No Correlation pattern: §7.6.1 showed BR↑\uparrow effective for recall on datasets with lower baseline recall (GIST 1M, T2I 40M), whereas under negative correlation BR=0.25–0.5 is latency-efficient. The direction of BR’s effect flips with correlation; unified automatic BR determination across both regimes is left to future work (§8(1)). Even at BR=0.25, T2I 40M neg retains a decisive HNSW advantage: K=100 recall 0.81 at latency 442 ms (20×\times faster than HNSW’s 8691 ms), K=10 recall 0.79 at 159 ms (20×\times faster than HNSW’s 3112 ms) — for large-scale indices under negative, fractional BR is core to RACORN-1’s operational advantage over HNSW, independent of K.
+7.7. Effect of HNSW Parameters on RACORN-1
+RACORN-1 operates on the HNSW graph, so changes in HNSW index and search parameters (MM, 𝐸𝐹c\mathit{EF}_{c}, 𝐸𝐹s\mathit{EF}_{s}) translate directly into RACORN-1 performance. Table 8 reports RACORN-1 recall ×\times latency at 1% selectivity for the baseline and three single-parameter variants.
+Table 8. RACORN-1 recall ×\times latency at 1% selectivity (baseline: M=16M{=}16, 𝐸𝐹c=100\mathit{EF}_{c}{=}100, 𝐸𝐹s=200\mathit{EF}_{s}{=}200).
+Parameter
+SIFT 1M
+GIST 1M
+T2I 1M
+T2I 40M
+baseline
+0.96 / 7.5 ms
+0.80 / 8.6 ms
+0.84 / 7.4 ms
+0.70 / 11.8 ms
+MM=32
+0.97 / 9.2 ms
+0.87 / 11.3 ms
+0.86 / 9.6 ms
+0.75 / 17.2 ms
+𝐸𝐹c\mathit{EF}_{c}=500
+0.97 / 7.9 ms
+0.89 / 11.0 ms
+0.86 / 8.6 ms
+0.74 / 13.0 ms
+𝐸𝐹s\mathit{EF}_{s}=400
+0.99 / 15.0 ms
+0.88 / 17.2 ms
+0.92 / 14.7 ms
+0.82 / 28.5 ms
+Among the three HNSW parameters, doubling MM (16 →\to 32) is most effective on GIST (+0.07 recall) and also gains +0.05 on T2I 40M, at the cost of 2×\times index memory. Increasing 𝐸𝐹c\mathit{EF}_{c} (100 →\to 500) has a comparable effect — significant on GIST (+0.09), moderate on T2I 40M (+0.04), and marginal on SIFT / T2I 1M (+0.01 to +0.02) — but with a 5×\times build-cost penalty. Doubling 𝐸𝐹s\mathit{EF}_{s} (200 →\to 400) is the most uniformly effective lever, delivering consistent recall improvement across all four datasets (+0.03 to +0.12) at 2.0–2.4×\times latency; it also activates RACORN-1+’s exact switch earlier because the AEF FB threshold scales with 𝐸𝐹s\mathit{EF}_{s}. GIST 1M is the dataset most responsive to all three, since index-quality reinforcement directly translates into recall in the high-dimensional setting. For T2I 40M, where the baseline 1% recall is the lowest (0.70), 𝐸𝐹s=400\mathit{EF}_{s}=400 lifts it to 0.82 (+0.12 at 2.4×\times latency), providing a trouble-zone mitigation option.
+7.8. QPS–Recall
+We sweep ef_search ∈{128,256,384,512}\in\{128,256,384,512\} and compare the Pareto curves in the recall–QPS plane (Aumüller et al., 2020). HNSW vs RACORN-1+ (per-dataset BR; criterion: RACORN-1+ recall at ef=256 ≥\geq HNSW@selectivity=100% recall at ef=256 −- 1%p (the guardrail), maintained across all 21 selectivities). For the QPS comparison, both algorithms are evaluated at matched ef=256; the four-point ef sweep is presented for the full Pareto in Figure 7.
+Figure 7. QPS–Recall Pareto curves at ≤10%\leq 10\% selectivity, HNSW vs RACORN-1+, 4-point ef sweep; yellow vertical line marks the HNSW@sel=100%@ef=256 reference.
+Per-dataset guardrail and BR (Table 9; guardrail = HNSW@sel=100%@ef=256 recall −- 1%p; RACORN-1+ min recall is the minimum across all 21 selectivities at the chosen BR):
+Table 9. Per-dataset guardrail and BR (RACORN-1+ min recall ≥\geq guardrail).
+Dataset
+HNSW sel=100%
+Guardrail
+BR
+Min recall (at sel)
+SIFT 1M
+0.9783
+0.9683
+1.5
+0.9752 (2%)
+GIST 1M
+0.8158
+0.8058
+1.0
+0.8069 (3%)
+T2I 1M
+0.9163
+0.9063
+2.5
+0.9142 (2%)
+T2I 40M
+0.8051
+0.7951
+2.5
+0.8051 (100%)
+Table 10. RACORN-1+ vs HNSW QPS ratio @ matched ef=256 (RACORN-1+ recall maintained ≥\geq guardrail across all selectivities; see Table 9 for per-dataset guardrails).
+Selectivity band
+SIFT 1M
+GIST 1M
+T2I 1M
+T2I 40M
+10–5%
+2.7–5.1×\times
+4.2–10.2×\times
+3.6–6.3×\times
+3.0–5.5×\times
+3–0.5% (ASF)
+6.9–7.8×\times
+17.0–22.9×\times
+7.8–8.6×\times
+6.8–7.6×\times
+0.3–0.01% (AEF, 1M)
+11.1–47.6×\times
+23.4–74.1×\times
+13.3–58.8×\times
+5.6–7.0×\times
+Dynamic scaling of the AEF FB Threshold: the AEF exact-switch threshold (hereafter “AEF FB threshold”) is scaled proportionally to ef_search with 𝐸𝐹s\mathit{EF}_{s}=200 as anchor — 1M: 0.003 * (ef/200); 40M: 0.003 * (ef/200) * 0.1 (= 0.0003 * (ef/200)). Across ef ∈{128,256,384,512}\in\{128,256,384,512\}, 1M threshold ranges 0.0019–0.0077, and 40M ranges 0.00019–0.00077. This dynamic scaling generalizes to the entire ef_search sweep the two empirical observations of the §7.3 AEF FB Threshold paragraph — (i) the 1/10 ratio between 1M and 40M (cost-benefit), and (ii) proportionality to 𝐸𝐹s\mathit{EF}_{s}.
+Table 10 consolidates the matched-ef QPS ratio across selectivity bands. Under the matched-ef QPS comparison (RACORN-1+@ef=256 / HNSW@ef=256), the advantage grows monotonically as selectivity falls. At 10–5% selectivity the filter-first cost cap already begins to dominate, yielding SIFT 2.7–5.1×\times, GIST 4.2–10.2×\times, T2I 1M 3.6–6.3×\times, and T2I 40M 3.0–5.5×\times. At 3–0.5% — the ASF region — the gap widens substantially: SIFT 6.9–7.8×\times, GIST 17.0–22.9×\times, T2I 1M 7.8–8.6×\times, T2I 40M 6.8–7.6×\times. In the AEF region on 1M (0.3–0.01%) RACORN-1+ recall reaches 1.00 and the QPS advantage scales further, with SIFT 11.1–47.6×\times, GIST 23.4–74.1×\times, and T2I 1M 13.3–58.8×\times. On T2I 40M (0.3–0.01%) the advantage is 5.6–7.0×\times with recall maintained ≥\geq guardrail; the AEF brute-force cost scales with NN, dampening the QPS gain relative to 1M.
+8. Limitations and Future Work
+(1)
+Automatic BR determination: this paper derives recommended BR values via static sweeps per dataset and per correlation regime (§7.5, §7.6), but production workloads exhibit query-correlation patterns and SLA priorities (recall vs latency) that vary dynamically. An integrated mechanism that continuously estimates selectivity at runtime and adaptively determines BR under SLA constraints is left as future work.
+(2)
+Automatic AEF FB Threshold determination: this paper treats it as a user-specified parameter (§5, §7.3), but the appropriate value is consistently observed to scale with both data scale NN and 𝐸𝐹s\mathit{EF}_{s} — the NN proportionality is determined by the cross-over between graph search latency and brute-force cost (N⋅s⋅dN\cdot s\cdot d), yielding 1M 0.0030.003 and 40M 0.00030.0003, and the 𝐸𝐹s\mathit{EF}_{s} proportionality doubles the appropriate value when 𝐸𝐹s\mathit{EF}_{s} goes from 200200 to 400400 (the §7.8 QPS sweep validates this with 𝐸𝐹s\mathit{EF}_{s}=200 as anchor via base * ef/200 dynamic scaling across ef_search ∈{128,256,384,512}\in\{128,256,384,512\}). A closed-form derivation θF​B=f⁡(N,𝐸𝐹s)\theta_{FB}=f(N,\mathit{EF}_{s}) or dynamic calibration from operational statistics is left as future work.
+9. Conclusion
+This work addressed the low-selectivity recall collapse of ACORN-1, the representative In-filtering algorithm, by proposing RACORN-1. Its core mechanism Adaptive Search Fallback (ASF) repurposes filter-failing nodes as transient bridges to reconnect severed graph paths, with stride sampling applied to bridge and two-hop candidate selection for spatial diversity. §4.4 and §4.5 develop, respectively, a region-wise cost analysis and an ss-independent expansion-size lower bound under a random graph model that together formalize ASF’s connectivity preservation. ASF’s decisive contribution is empirically established by the ACORN-1 vs RACORN-1 recall delta in the §7.1 baseline (1%: +0.24 to +0.32; 0.3%: +0.74 to +0.88); §7.4 isolates stride sampling (§4.2) as a cost-free auxiliary boost. Under the baseline setting (BR=1.0, 𝐸𝐹s\mathit{EF}_{s}=200; §7.1), RACORN-1 achieves 9–26×\times latency reduction over HNSW in the sweet spot (1%–0.3%) with a peak of 26×\times on GIST at 1%, recovering ACORN-1’s recall collapse — 1% 0.48–0.72, 0.3% 0.03–0.10 — to 1% 0.80–0.96, 0.3% 0.87–0.98 (1M; on 40M, 1% 0.70 and 0.3% 0.77).
+The newly introduced bridge_ratio knob enables additional recall in the ASF-activation region (≤5%\leq 5\%) (§7.6), supplying +0.12 to +0.19 recall gain on datasets with lower baseline recall. RACORN-1+ (RACORN-1 with AEF) handles the extreme-low-selectivity regime where graph search underperforms linear scan — at ≤0.1%\leq 0.1\% on 1M, recall 1.00 with 20–75×\times speedup, and at 0.01% on 40M, recall 1.00 with 13×\times speedup (§5, §7.3). The §7.8 QPS-Recall Pareto evaluation (criterion: RACORN-1+ recall ≥\geq HNSW@sel=100%@ef=256 −- 1%p at matched ef=256) reaffirms a 7–23×\times QPS advantage in the 3–0.5% ASF region and 11–74×\times in the AEF region on 1M (0.3–0.01%). Under adversarial query–filter correlation, §7.5 shows ACORN-1 collapsing (recall 0.08–0.41) while RACORN-1 maintains recall 0.80–0.98 with a 5–9×\times latency advantage over HNSW (§7.6.2 BR=0.25 tuning further yields up to a 20×\times speedup at T2I 40M). Together, RACORN-1 and RACORN-1+ defend recall across the extreme-low-selectivity and negative-correlation regimes where ACORN-1 fails.
+References
+Aumüller et al. (2020)
+Martin Aumüller, Erik
+Bernhardsson, and Alexander Faithfull.
+2020.
+ANN-Benchmarks: A Benchmarking Tool for
+Approximate Nearest Neighbor Algorithms.
+Information Systems 87
+(2020), 101374.
+https://arxiv.org/abs/1807.05614
+Chen et al. (2021)
+Qi Chen, Bing Zhao,
+Haidong Wang, Mingqin Li,
+Chuanjie Liu, Zengzhong Li,
+Mao Yang, and Jingdong Wang.
+2021.
+SPANN: Highly-Efficient Billion-Scale Approximate
+Nearest Neighborhood Search. In Advances in Neural
+Information Processing Systems (NeurIPS).
+https://arxiv.org/abs/2111.08566
+Douze et al. (2024)
+Matthijs Douze, Alexandr
+Guzhva, Chengqi Deng, Jeff Johnson,
+Gergely Szilvasy, Pierre-Emmanuel
+Mazaré, Maria Lomeli, Lucas
+Hosseini, and Hervé Jégou.
+2024.
+The Faiss Library.
+arXiv preprint arXiv:2401.08281
+(2024).
+https://arxiv.org/abs/2401.08281
+Elastic ([n.d.])
+Elastic.
+[n.d.].
+Filtered HNSW kNN Search.
+https://elastic.co/search-labs/blog/filtered-hnsw-knn-search
+Elastic Search Labs.
+Fu
+et al. (2019)
+Cong Fu, Chao Xiang,
+Changxu Wang, and Deng Cai.
+2019.
+Fast Approximate Nearest Neighbor Search with the
+Navigating Spreading-out Graph.
+Proceedings of the VLDB Endowment
+12, 5 (2019),
+461–474.
+https://arxiv.org/abs/1707.00143
+Gollapudi et al. (2023)
+Siddharth Gollapudi, Neel
+Karia, Varun Sivashankar, Ravishankar
+Krishnaswamy, Nikit Begwani, Swapnil
+Raz, Yiyong Lin, Yin Zhang,
+Neelam Mahapatro, Premkumar Srinivasan,
+Amit Singh, and Harsha Vardhan
+Simhadri. 2023.
+Filtered-DiskANN: Graph Algorithms for
+Approximate Nearest Neighbor Search with Filters. In
+Proceedings of the ACM Web Conference (WWW).
+https://harsha-simhadri.org/pubs/Filtered-DiskANN23.pdf
+Guo et al. (2020)
+Ruiqi Guo, Philip Sun,
+Erik Lindgren, Quan Geng,
+David Simcha, Felix Chern, and
+Sanjiv Kumar. 2020.
+Accelerating Large-Scale Inference with Anisotropic
+Vector Quantization. In Proceedings of the 37th
+International Conference on Machine Learning (ICML).
+https://arxiv.org/abs/1908.10396
+Jégou
+et al. (2011)
+Hervé Jégou,
+Matthijs Douze, and Cordelia Schmid.
+2011.
+Product Quantization for Nearest Neighbor Search.
+IEEE Transactions on Pattern Analysis and
+Machine Intelligence (2011).
+SIFT 1M / GIST 1M datasets: http://corpus-texmex.irisa.fr/.
+Lewis
+et al. (2020)
+Patrick Lewis, Ethan
+Perez, Aleksandra Piktus, et al.
+2020.
+Retrieval-Augmented Generation for
+Knowledge-Intensive NLP Tasks. In Advances in
+Neural Information Processing Systems (NeurIPS).
+https://arxiv.org/abs/2005.11401
+MacQueen (1967)
+J. MacQueen.
+1967.
+Some Methods for Classification and Analysis of
+Multivariate Observations. In Proceedings of the
+Fifth Berkeley Symposium on Mathematical Statistics and Probability,
+Vol. 1. 281–297.
+Malkov
+et al. ([n.d.])
+Yu. A. Malkov et al.
+[n.d.].
+hnswlib: Header-only C++/Python Library for Fast
+Approximate Nearest Neighbors.
+https://github.com/nmslib/hnswlib
+Malkov and
+Yashunin (2018)
+Yu. A. Malkov and D. A.
+Yashunin. 2018.
+Efficient and Robust Approximate Nearest Neighbor
+Search Using Hierarchical Navigable Small World Graphs.
+IEEE Transactions on Pattern Analysis and
+Machine Intelligence (2018).
+https://arxiv.org/abs/1603.09320
+Pan et al. (2024)
+James Jie Pan, Jianguo
+Wang, and Guoliang Li. 2024.
+Survey of Vector Database Management Systems.
+The VLDB Journal 33,
+5 (2024), 1591–1615.
+https://arxiv.org/abs/2310.14021
+Patel
+et al. (2024)
+Liana Patel, Peter
+Kassoumeh, Carlos Guibas, et al.
+2024.
+ACORN: Performant and Predicate-Agnostic Search
+Over Vector Embeddings and Structured Data.
+arXiv preprint arXiv:2403.04871
+(2024).
+https://arxiv.org/abs/2403.04871
+Qdrant ([n.d.])
+Qdrant.
+[n.d.].
+ACORN Algorithm in Qdrant 1.16.
+https://qdrant.tech/blog/qdrant-1.16.x/
+Qdrant Engineering Blog.
+Selinger et al. (1979)
+P. Griffiths Selinger,
+M. M. Astrahan, D. D. Chamberlin,
+R. A. Lorie, and T. G. Price.
+1979.
+Access Path Selection in a Relational Database
+Management System. In Proceedings of the ACM
+SIGMOD International Conference on Management of Data.
+https://doi.org/10.1145/582095.582099
+Simhadri et al. (2022)
+Harsha Vardhan Simhadri,
+George Williams, Martin Aumüller,
+et al. 2022.
+Results of the NeurIPS 2021 Challenge on
+Billion-Scale Approximate Nearest Neighbor Search.
+Proceedings of Machine Learning Research
+(2022).
+https://arxiv.org/abs/2205.03763
+Yandex Text-to-Image datasets:
+https://research.yandex.com/datasets/biganns.
+Subramanya et al. (2019)
+Suhas Jayaram Subramanya,
+Devvrit, Harsha Vardhan Simhadri,
+Ravishankar Krishnaswamy, and Rohan
+Kadekodi. 2019.
+DiskANN: Fast Accurate Billion-Point Nearest
+Neighbor Search on a Single Node. In Advances in
+Neural Information Processing Systems (NeurIPS).
+Sun
+et al. (2023)
+Philip Sun, David Simcha,
+Dave Dopson, Ruiqi Guo, and
+Sanjiv Kumar. 2023.
+SOAR: Improved Indexing for Approximate Nearest
+Neighbor Search. In Advances in Neural Information
+Processing Systems (NeurIPS).
+https://arxiv.org/abs/2404.00774
+Unum Cloud ([n.d.])
+Unum Cloud.
+[n.d.].
+USearch: Smaller and Faster Single-File Vector
+Search Engine.
+https://github.com/unum-cloud/USearch
+Vespa ([n.d.])
+Vespa.
+[n.d.].
+Additions to HNSW.
+https://blog.vespa.ai/additions-to-hnsw
+Vespa Engineering Blog.
+Wang
+et al. (2021b)
+Jianguo Wang, Xiaomeng
+Yi, Rentong Guo, Hai Jin,
+Peng Xu, Shengjun Li,
+Xiangyu Wang, Xiangzhou Guo,
+Chengming Li, Xiaohai Xu,
+Kun Yu, Yuxing Yuan,
+Yinghao Zou, Jiquan Long,
+Yudong Cai, Zhenxiang Li,
+Zhifeng Zhang, Yihua Mo,
+Jun Gu, Ruiyi Jiang, Yi
+Wei, and Charles Xie. 2021b.
+Milvus: A Purpose-Built Vector Data Management
+System. In Proceedings of the ACM SIGMOD
+International Conference on Management of Data.
+https://doi.org/10.1145/3448016.3457550
+Wang
+et al. (2022)
+Mengzhao Wang, Lingwei
+Lv, Xiaoliang Xu, Yuxiang Wang,
+Qiang Yue, and Jiongkang Ni.
+2022.
+Navigable Proximity Graph-Driven Native Hybrid
+Queries with Structured and Unstructured Constraints.
+arXiv preprint arXiv:2203.13601
+(2022).
+https://arxiv.org/abs/2203.13601
+Wang
+et al. (2021a)
+Mengzhao Wang, Xiaoliang
+Xu, Qiang Yue, and Yuxiang Wang.
+2021a.
+A Comprehensive Survey and Experimental Comparison
+of Graph-Based Approximate Nearest Neighbor Search.
+Proceedings of the VLDB Endowment
+14, 11 (2021),
+1964–1978.
+https://arxiv.org/abs/2101.12631
+Weaviate (2024)
+Weaviate.
+2024.
+Speed-up Filtered Vector Search.
+https://weaviate.io/blog/speed-up-filtered-vector-search
+Weaviate Engineering Blog.
+Wei
+et al. (2020)
+Chuangxian Wei, Bin Wu,
+Sheng Wang, Renjie Lou,
+Chaoqun Zhan, Feifei Li, and
+Yuxing Cai. 2020.
+AnalyticDB-V: A Hybrid Analytical Engine Towards
+Query Fusion for Structured and Unstructured Data.
+Proceedings of the VLDB Endowment
+(2020).
+https://doi.org/10.14778/3415478.3415541
+Zuo
+et al. (2024)
+Chaoji Zuo, Miao Qiao,
+Wenchao Zhou, Feifei Li, and
+Dong Deng. 2024.
+SeRF: Segment Graph for Range-Filtering
+Approximate Nearest Neighbor Search.
+Proceedings of the ACM on Management of
+Data 2, 1 (2024),
+Article 69.
+https://doi.org/10.1145/3639324
+SIGMOD.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

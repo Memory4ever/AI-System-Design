@@ -2,11 +2,18 @@
 
 **规范：** V3  
 **窗口：** 2026-09-21T09:00:00+08:00 ～ 2026-09-22T09:00:00+08:00  
+**窗口说明：** 按用户 2026-11-21 恢复授权，原滚动窗、候选日期、评分、URL 和有效证据保持不变；仅补查前一北京时间自然日。
+**补充窗口：** 2026-09-21 ～ 2026-09-21
+**冻结候选日期：** [补查前原报告](../_sources/daily-20260922/baseline-before-supplement-20261121.md)
 **状态：** 完成
 **Books：** 纳入本次  
-**检查时间：** 2026-10-01T00:34:35+08:00
+**检查时间：** 2026-11-21T23:10:38+08:00
 
 ## 1. 结论
+
+09-21 自然日补查新增 **1 个家族**，标准审阅已完成。受限的多相操纵仿真发现：即使在同一个实验里，动作条件和更丰富的接触观测也不是统一有益；比较应按对象尺寸和数据中可辨别的动作变化分层，不能凭平均值选择更复杂的预测器。Books 已有对应设计判断，不改书。另用官方 Replacement 恢复 `2609.12748v2` 的补窗归属；新日志说明有请求，不证明内容抵达或造成传播，既有 Books 未采用被撤回的因果解释。该纠错不增加候选家族。原 60 个家族不重审，合计 61 个；补查终审尚待完成。
+
+以下是原滚动窗的历史结论，不代表本次新增范围已验收。
 
 本窗公开批次是 arXiv recent Tue22→2026-09-22 08:00 北京时间。1746个身份发现线索=1003 New+183 Cross-only+560 Replacement-only，不是贡献候选或逐项深审分母。旧暂列68中的67个v1归09/21；原误置09/23的38个家族已将有效单篇证据及33项既有Books整合、5项已有覆盖迁入本日报，日期校正不推倒未变化的机制证据，也不继承旧Complete。H-Spec先在Harvard网页09/22 03:00公开核心机制，同日arXiv只是证据升级，独立家族计1。最初42工作池处理理论、Cross、重要revision、版本正确性及MiMo后为53家族；非作者同一19个分层排除样本发现7个具体漏收，局部改判并完成必要源/Books写后后，最终冻结60家族，也未把1746发现变全文队列。
 
@@ -16,27 +23,27 @@
 
 | 来源 | 检查范围与依据 | 结果 | 缺口 |
 | --- | --- | --- | --- |
-| SRC-OPENAI | 本轮官方News RSS实际1238项，逐`pubDate`过滤本窗得5条：第三方评估09/22 00UTC、标准09/21 10UTC、Higgsfield/数学顾问12UTC、Academy07UTC；前三核心说明实读后关闭，后二标题范围外；Sol/Luna与cache09/22 18/21UTC在窗后 | 已检查 | 旧机构记录漏5条，已局部补齐；第三方评估是范围/独立性原则提案，未发布新检测机制或实证；标准为治理倡议、Higgsfield为客户应用声明。Astra card仅09/22日级更正日期仍隔离，不由RSS断言card无更新 |
+| SRC-OPENAI | 原滚动窗官方News RSS实际1238项，逐`pubDate`得5条：第三方评估09/22 00UTC、标准09/21 10UTC、Higgsfield/数学顾问12UTC、Academy07UTC；Sol/Luna与cache09/22 18/21UTC在窗后。补窗重滤1421项得5条：不含第三方评估，另有09/21 08:00北京的[V7客户案例](https://openai.com/index/v7/)，实读后候选前关闭 | 已检查 | 旧第三方评估、治理倡议和客户应用的具体排除理由仍有效；V7没有可复核的新机制或评价协议。Astra card仅09/22日级更正原限制保留，不由RSS断言card无更新 |
 | SRC-ANTHROPIC | Research最新09/17；Newsroom Opus5.5公告与card仅09/22日级 | 已检查 | Opus5.5时刻不明，隔离且不评分；日级不能分配09:00两侧 |
-| SRC-GOOGLE-AI | DeepMind Blog最新相关09/15、publications09/01；Research Blog09/18；Research publications 2026过滤304项只有year/venue，sort/year尝试未补日级 | 受阻 | 年级目录无法支持日级覆盖；隔离这一路，不把可见文章stop升级全机构零论文 |
+| SRC-GOOGLE-AI | DeepMind Blog原检查最新相关09/15、publications09/01；Research Blog原检查09/18。补窗过滤两官方 Blog RSS 各100项，`pubDate` 范围均跨09/21，目标日均无命中；Research publications 2026过滤304项只有year/venue，sort/year尝试未补日级 | 受阻 | RSS只支持各自博客切片；年级论文目录不支持日级覆盖，不推断全机构零论文 |
 | SRC-META-AI | 官方results共2980，Publication首屏日期倒序09/07、09/06；Blog最新07/27，早于窗口即停止 | 已检查 | 有界官方替代入口，不宣称所有独立仓库无变更 |
-| SRC-QWEN | Research GET200约94KB SPA无可提取列表；搜索侧栏最新09/20仅旁证；[Code v0.24.3](https://github.com/QwenLM/qwen-code/releases/tag/v0.24.3) API `published_at=09/21 14:17:28Z`，正文31PR实读后候选前关闭 | 受阻 | 动态目录隔离，不支持无遗漏；Code中JDBC/session/lease等未改变已承载的状态与权限合同 |
+| SRC-QWEN | Research GET200约94KB SPA无可提取列表；搜索侧栏最新09/20仅旁证。补窗 Code npm 两个版本均晚于对应GitHub release；[v0.24.3](https://github.com/QwenLM/qwen-code/releases/tag/v0.24.3)沿用原日期/排除，夜版AudioWorklet唯一改动对应更早公开的[#12338](https://github.com/QwenLM/qwen-code/pull/12338)，不重计 | 受阻 | 动态目录继续隔离；正式版未改变已承载的状态与权限合同；夜版是局部浏览器采集路径兼容实现，非新的语音模型或执行协议 |
 | SRC-DEEPSEEK | 官网News最新已辨识V4.1 Flash09/10，早于窗口停止 | 已检查 | 无当前可继续的指定入口工作，不宣称所有外部渠道绝无更新 |
-| SRC-MOONSHOT | Kimi Blog最新2025/11/07；org43仓库有界release前10；CLI1.51.0 `published_at=09/21 16:02:35Z`，两个PR为CLI归档/installer入口，候选前关闭 | 已检查 | 仓库push只作有界线索，不等于全org release证明 |
-| SRC-TENCENT-HUNYUAN | Research“全部”官方publicList API page1,size30,render0：total8，一页闭合；最新publicAt1787896874为08/28 | 已检查 | 复用相同列表身份/内容的可核实结果；不扩读普通仓库活动 |
+| SRC-MOONSHOT | 原Kimi Blog最新2025/11/07；org43仓库有界release前10；原CLI1.51.0 `published_at=09/21 16:02:35Z`候选前关闭。补窗增查Kimi Code npm包`time`，2.0.2至2.1.0之间没有09/21北京时间发布；CLI1.51.0 是09/22北京时间，不移日期 | 已检查 | 仓库push只作有界线索，不等于全org release证明 |
+| SRC-TENCENT-HUNYUAN | 原滚动窗历史记录：Research“全部”官方publicList API page1,size30,render0：total8，一页闭合；最新publicAt1787896874为08/28。本次未复访动态Research，也未找替代入口 | 受阻 | 本次动态研究列表按授权停止并隔离；原列表证据不等于补窗完整覆盖 |
 | SRC-ZAI | Research动态列表索引首项08/26、08/14，只作旁证；New Released官方列表首项08/26；ZCode3.14.1/3.14.3为09/22日级 | 受阻 | Research动态列表不支持完整日级覆盖；ZCode时刻不明隔离 |
 | SRC-BYTEDANCE-SEED | Research/Blog与public papers最新可见08/18，早于窗口停止 | 已检查 | 约定模型/系统主题；不扩入暂缓的AI for Science |
 | SRC-BAIDU-ERNIE | 博客共2页，倒序第一页05/09、04/30即止；指定ERNIE release最新06/30 | 已检查 | 官方指定入口闭合；不将全Paddle org push视作模型发布 |
 | SRC-XIAOMI-MIMO | Paper完整1–8最新06/29；Blog01–14新V2.6仅09/22日级；MiMo-Code2456/2463/2455 PR API与核心代码实读，均本窗；0.1.15 release晚于本窗 | 受阻 | 模型公告日期隔离，不借Code时刻回填；工具控制family必要源/owner非作者通过，已写Ch78且非作者写后通过 |
 | SRC-MINIMAX | 中英Blog完整列表最新08/13；Code0.5.1 `published_at=09/21 11:01:44Z`，全文仅构建/checksum/Node22 Linux/macOS离线测试，候选前关闭 | 已检查 | 安装包与测试声明不等于新模型机制或本地复现实验 |
-| SRC-ARXIV | 十二目标分类官方Tue22 New/Cross/Replacement公告，1746去重身份线索；既有主题/同义词查询、有界相关标题补检与分页停止点见原始恢复§7.1–7.8 | 已检查 | 宽列表不作全学科逐项审阅；5首发日期待定隔离，具名重要修订处置及必要非作者核已完成；不将silent Replacement当全正文已读 |
+| SRC-ARXIV | 原滚动窗十二类Tue22公告1746去重身份线索，主题查询及停止点见原始恢复§7.1–7.8；补窗用官方Mon21 Catchup十二类定点核三篇完整题摘及决定准入的原文，并在cs.MA Replacement精确恢复`12748v2` | 已检查 | 宽列表不作全学科逐项审阅；保留原首发日期限制；本轮未审读silent Replacement全文，不宣称全部修订无遗漏 |
 | 表外：[Harvard Systems Group](https://systems.seas.harvard.edu/seminar/2026-09-22-weifan-jiang/) | H-Spec 官方研讨会页面原始发布时间元数据为本窗 09-22 03:00 北京时间；同家族后续 [arXiv v1](https://arxiv.org/html/2609.24197v1) 用于机制审阅 | 已检查 | 元数据证明网页标注的发布时间，不证明更早渠道绝无公开 |
 
-机构入口与停止点复用依据为[原始机构记录](../../_sources/daily-20260923/institution-screening.md)，只复用身份/内容/判断未变的单条检查，过滤其晚于本窗事件，不继承旧完成标签；本轮三个本窗release和MiMo PR另按官方API/正文核。OpenAI旧记录漏项不复用其零命中判断，本輪按[官方RSS](https://openai.com/news/rss.xml)精确pubDate与三篇核心正文局部补齐，原字段与排除理由见[接续说明](../_sources/daily-20260922/V3_RECONCILIATION_20260930.md#openai本窗漏项局部纠正)。来源隔离项不支持候选、Books或“无遗漏”断言。Weekly不在本日范围。
+原滚动窗机构入口、停止点及三版 release/MiMo PR 的依据见[原始机构记录](../../_sources/daily-20260923/institution-screening.md)和[接续说明](../_sources/daily-20260922/V3_RECONCILIATION_20260930.md#openai本窗漏项局部纠正)；补窗只复用对应入口、身份和判断仍适用的结果。补窗实际查询、窗口边界、停止点和四项关闭理由见[增量来源记录](../_sources/daily-20260922/DISCOVERY_20261121.md#补窗实际核验与停点)。来源隔离项不支持候选、Books或“无遗漏”断言。Weekly不在本日范围。
 
 ## 3. 候选与判断
 
-38项单篇结果按身份/精确版本/采用命题复用；官方Tue22公告时间修正为本日08:00。H-Spec以更早官方网页03:00为事件归属。最终表冻结60个唯一家族，包含5个重要revision与MiMo同family修正；原53逐项结果有效，末7因具体漏收恢复并完成必要源→actual owner与实际写后。最终54深入完成、5标准完成、1争议；49整合/8已有覆盖/2仅报告/1暂缓。
+原滚动窗 60 行原样保留，包含 54 深入完成、5 标准完成、1 争议；49 整合、8 已有覆盖、2 仅报告、1 暂缓。补窗只在末行追加新家族 `2609.21448v1`，合计 61：54 深入完成、6 标准完成、1 争议；49 整合、9 已有覆盖、2 仅报告、1 暂缓。`2609.12748v2` 是既有家族的纠错复核，不重列或重评分。
 
 | 材料 | 公开时间 | 项目贡献与评分 | 审阅结果 | Books决定 |
 | --- | --- | --- | --- | --- |
@@ -100,6 +107,7 @@
 | [Paragraph Boundaries Are Not White Space: Compression Depth as the Signature of Hierarchical Structure](https://arxiv.org/abs/2609.23551v1) | 2026-09-22T08:00:00+08:00 | 固定token/精确距离/random轴对照区分层级结构与mere compression；2 + 1 + 2 = 5 | 深入完成 | 整合：`MODEL-POSITION-ENCODING` [Ch13](../../../../books/part-02-model/13-position-encoding.md)（已落实，sep21实际写后通过） |
 | [AdaMem: Adaptive Memory Token Allocation for Soft Compression in Retrieval-Augmented Generation](https://arxiv.org/abs/2609.22100v1) | 2026-09-22T08:00:00+08:00 | 共享query forward的分数分配固定memory预算，候选bank成本不随最终token消失；2 + 2 + 2 = 6 | 深入完成 | 整合：`AGENT-RAG` [Ch76](../../../../books/part-07-agent/76-rag.md)（已落实，sep21实际写后通过） |
 | [Memory That Looks Forward: A Zero-Inference Prospective Term for Personal Memory Retrieval](https://arxiv.org/abs/2609.22091v1) | 2026-09-22T08:00:00+08:00 | open/resolved dated-trigger ledger离线链接转乘法rank，完美ledger不能替真实抽取；2 + 1 + 2 = 5 | 深入完成 | 整合：`AGENT-MEMORY` [Ch77](../../../../books/part-07-agent/77-memory.md)（已落实，sep21实际写后通过） |
+| [Robotic Multiphase Interaction: Manipulating Coupled Liquid and Solid Dynamics with a World Model](https://arxiv.org/abs/2609.21448v1) | 2026-09-21 | 仿真中逐步动作条件并非每组有效，加入载荷、接触与滑移的预测收益在最大尺寸组反转；2 + 1 + 2 = 5 | 标准完成 | 已有覆盖：`MULTIMODAL-WORLD-MODELS` [Ch25](../../../../books/part-03-multimodal-world-models/25-multimodal-world-models.md) |
 
 ## 4. 证据与知识整合
 
@@ -353,9 +361,15 @@ token-time 折扣简单，但会让长序列终局奖励在大量低信息 token
 
 `SF-2026-ARXIV-2609-22091` exact-v1 §3–6：open+firing ledger/乘法rank，不删除也不授权执行；oracle抽取层未建、resolved53仅有限negative、13/16 paraphrase触发，小W ceiling/负cos仍有边界。Ch77一般intervention/cue与15405尾trace未承载dated/resolved ledger离线链接与query算术rank；sep21源→owner通过，已在主动controller末/关联回忆前实际写入 Ch77:212/214 两段，sep21实际文字及邻接写后通过。
 
+### [Robotic Multiphase Interaction: Manipulating Coupled Liquid and Solid Dynamics with a World Model](https://arxiv.org/abs/2609.21448v1)
+
+`SF-2026-ARXIV-2609-21448`：[exact-v1](https://arxiv.org/html/2609.21448v1) §III-B、§IV–VI、Table II–V、S4–S5。模型在每个预测步读取当步命令，而非把完整后续动作块提前放入每个预测步；同架构对照移除命令，另用其他轨迹打乱命令配对。在0.64秒留出测试上，8/10/12 cm 三组的留水质量 MAE，state-only 对照为 9.42/9.02/17.03 g，逐步动作条件为 4.32/6.59/17.53 g，打乱命令为 15.28/15.68/18.49 g。12 cm 组动作收益不清楚；在该组同一动作条件架构内，只给固液状态是 8.41 g，再加入负载、接触与滑移后是 17.53 g。该分层反例支持在各对象条件下同时做无动作、打乱动作与观测消融；不支持把“尺寸本身导致反转”写成因果结论，也不证明加观测必然有害。
+
+评估是仿真、单一分组切分（seed 0），594 条轨迹中只有完成稳定抬升及挤压的 410 条用于学习；尺寸、孔隙率、保持力成组隔离，力/速度未独立变化，初始状态也未严格配对。完整动作块诊断不代表因果逐步预测；从八个提案中选择后的更低误差是评分器的预测，不是仿真重执行或真机闭环结果。评价不涉及 LLM token、量化或 SLO；硬件与运行/部署成本未据此主张。Ch25 的“Policy 支持内的续写，不等于任意干预下的动力学”已说明无动作支持时不能批准反事实；“视觉不可观测的接触状态需要独立 sensor provenance”已给出避免无谓传感器复杂度、用真实接触结果验收仿真预测的具体边界。此项是上述边界的受限例证，不新增长期机制段。
+
 ## 5. 缺口与下一步
 
-普通可执行工作：无。最终60家族已冻结，七项必要源→actual owner与实际两段写后均获sep21通过，全部指定锁已按授权落实，最终日级独立Gate通过，不新增扫描。原53全positive复用/风险negative与同19具名分层抽核保留，不重复展开；未将1746 discovery变全文队列。
+普通可执行工作为零：09-21 自然日新增候选、`12748v2` 日期恢复与纠错，以及补窗来源和分母已通过非作者终审。原滚动窗 60 家族及其语义复核保留；原 53 个正向结果、风险负项及 19 个具名分层样本不重复展开，原 1746 个发现身份不作全文队列。
 
 本窗终态保留：22125已由TyDe08/27官方同题报告证明更早公开，不作本窗first-public；若恢复PDF正式上线归属，仅重开该family早期owner。22195、22819、24144、24812的官方页/精确commit可读，但无first-public公开时钟，release API为空不能证明从未发布；有限官方入口尝试已止，不评分、不正面采用、不写Books、不支持零遗漏。接受作者正式公告/可信归档的精确范围后重开，24144还须区分核心paired-rollout与后续gradient事件。链接、现有证据和请求见[日期停点](../_sources/daily-20260922/V3_RECONCILIATION_20260930.md#日期停点有限终态0930本轮实际检查)。
 
@@ -363,12 +377,22 @@ Exactness24942中心必要性争议是本次安全终态，不阻止其他工作
 
 风险negative已必要核：16639v2官方withdrawn已删除Ch29唯一采用链，保留其他有效来源；15795v2 title typo/content unchanged与09646v2 reference/results unchanged候选前关闭。22419v3当前§5已核engine1.8.0三项修复及09/21验证，但fix在09/15，正文实验未变，普通数据库版本验证不提供本窗新AI机制；临床应用本身不因此准入，保留原workaround不再必要的纠正，无采用链待删。以上风险negative均已获sep21非作者必要核通过，实际清除16639依赖链已获root写后通过。
 
-窗外/归属未定：旧67个Mon21 v1归09/21，已交该日作者，保留原证据而不扩本窗。12748v2撤回传播因果解释，不是整篇withdrawn；v2 Fri18提交和目标Tue22公告未命中不能确定公开owner，有限archive恢复已止，日期隔离，不支持本日候选/新增Books。非作者实际命中Ch84既有段：共同substrate/启动波次不证明传播，缺read log不能推消费、缺outcome不能推效用；它仅承载事件身份、可见性≠消费≠因果合同，与v2纠正一致，不是新增v2正面采用，也无需删除该有效边界。v2 request仍不证明delivery或causal use；收到官方replacement archive后只重开该项。16639v3提交在本窗后，不凭其存在恢复本窗正面采用。跨日只核去重/归属，不扫描其他日报或Weekly。
+补窗日期恢复：[官方 cs.MA Mon21 Replacement](https://arxiv.org/catchup?subject=cs.MA&date=2026-09-21) 具名列 `2609.12748` 为 `(replaced)`、HTML 链接精确指 `v2`，故原滚动窗日期保留在补窗关闭；不是用 Fri18 提交时刻回填。实读 [v2 PDF](https://arxiv.org/pdf/2609.12748v2) 摘要与 §5.7、§6：修订撤回的是把请求关联解释成传播的因果说法，并未撤稿；请求不等于内容交付、消费或因果作用，仍缺运行端记录与真实任务结果。Ch84 既有段只承载事件身份和可见性≠消费≠因果，不依赖被撤回命题。保留纠错记录，不新增正面采用、不重列候选、不改 Books。
+
+补窗终态保留：混元动态 Research 按授权停止，不复访或使用替代入口；仅在重新授权且可获得带目标日可核日期及收尾边界的官方记录时重开该入口。不支持正面证据、Books 或无遗漏断言。原 Google／Qwen／Z.ai／MiMo 等受限面与有效证据保持，具体条件见上文。
+
+跨日只核去重/归属：旧67个Mon21 v1的原有处置不搬移；既有有效家族不重列，新增材料仅归补窗。16639v3提交在原滚动窗后，不凭其存在恢复正面采用；不扫描其他日报或Weekly。
 
 ## 6. 复核
 
-复核者：root（已完成的必要源、owner和写后范围）；sep21_resume_v3（原53正向结果复用、具名重要revision/风险negative、19分层样本与七项必要源/owner及实际写后及最终日级汇总已通过）。
+原滚动窗复核者：root（已完成的必要源、owner和写后范围）；sep21_resume_v3（原53正向结果复用、具名重要revision/风险negative、19分层样本与七项必要源/owner及实际写后及最终日级汇总已通过）。原结论：通过。
+
+复核者：独立复核（非作者）
 结论：通过
+
+补窗独立终审确认 `21448v1` 是尺寸分层的仿真反例，不能解释为真机闭环，Ch25 已覆盖且无需写入。VoiceChat、SpecQuant、Qwen 版本事实及 OpenAI V7 客户案例未扩大；官方清单的 `12748v2` 日期已恢复，撤回因果解释不等于论文撤稿，Ch84 保留原证据边界。原窗口、60 条候选及有效分析保留，机构目录限制不支持无遗漏断言。
+
+09-21 补窗作者检查：V3 校验、9 处新增本地路径/锚点、冻结原 60 条候选行逐行核对及本日报范围 `git diff --check` 通过。此结果不代替语义终审。
 
 最终60家族处置、实际Books与普通0均获独立确认；完整限定范围见[独立Gate](../_sources/daily-20260922/V3_SEP21_DAILY_GATE_20260922.md)。
 旧38逐篇证据与Books写后复核仅在身份、版本和采用命题未变时复用；日期归属错误已局部纠正，不继承旧整份完成标签。root已核NSP/SPLASH/SPECTRA/CKDA必要源、owner与实际写后及撤回清理，Exactness争议/MPS准入已校准。OpenAI本窗漏项补查、三核心说明贡献前关闭亦获校准，第三方评估只保留原则提案。22547/23570/13718v2/MiMo及22098/22101实际写后通过；七漏收必要源→owner及实际两段写后均获sep21通过，所有具体漏判已局部闭合；最终变化包与日级汇总已获sep21通过。当前表54深入完成、5标准完成、1争议，共60；实际49整合/8已有覆盖/2仅报告/1争议暂缓，作者普通待办0。未核全1746题摘、silent Replacement全正文或完整版本史，不能把抽样说成全量无遗漏。

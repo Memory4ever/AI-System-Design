@@ -1,0 +1,407 @@
+[
+  {
+    "tag": "h5",
+    "id": "modal-title",
+    "text": "Report GitHub Issue"
+  },
+  {
+    "tag": "p",
+    "id": "selectedTextModalDescription",
+    "text": "Content selection saved. Describe the issue below:"
+  },
+  {
+    "tag": "h1",
+    "id": null,
+    "text": "VibeVoice-ASR-BitNet Technical Report"
+  },
+  {
+    "tag": "p",
+    "id": "abstract1.1",
+    "text": "We present VibeVoice-ASR-BitNet, a compressed variant of VibeVoice-ASR optimized for real-time inference on edge CPUs. We apply heterogeneous quantization tailored to the computational characteristics of each stage: the VAE acoustic tokenizer uses full-pipeline INT8 quantization (I8_S) with kernel fusion and SIMD optimization, while the autoregressive language model adopts BitNet-style ternary weights (I2_S). To preserve accuracy under aggressive compression, we employ a progressive quantization-aware training strategy. For inference, we implement custom SIMD kernels and fused operators within the ggml framework targeting both ARM and x86 platforms, achieving real-time recognition with RTF < 1 using as few as 3 CPU threads. VibeVoice-ASR-BitNet is 1.6 – 2.3 × faster than Whisper.cpp at comparable model sizes ( ∼ 1.6 GB), with only modest accuracy degradation compared to the FP16 baseline."
+  },
+  {
+    "tag": "p",
+    "id": "p1.1",
+    "text": "Code: github.com/microsoft/VibeASR.cpp Models: huggingface.co/microsoft/VibeVoice-ASR/tree/cpu"
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "1 Introduction"
+  },
+  {
+    "tag": "p",
+    "id": "S1.p1.1",
+    "text": "Automatic Speech Recognition (ASR) has advanced rapidly in recent years, with two dominant paradigms emerging. Traditional lightweight approaches—such as transducer models [ 8 ] , CTC-based systems [ 7 ] , and compact encoder-decoder architectures like Conformer [ 9 ] and Zipformer [ 16 ] —offer fast inference suitable for streaming scenarios, but typically suffer from limited accuracy on diverse domains and lack robust multilingual capabilities. In contrast, Large Language Model (LLM)-based ASR systems [ 15 , 13 , 17 , 14 ] achieve state-of-the-art accuracy by leveraging the powerful sequence modeling capacity of billion-parameter transformers, but at the cost of significantly higher computational demands."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p2.1",
+    "text": "LLM-based ASR models are predominantly deployed on GPUs in cloud environments. Systems such as Whisper [ 15 ] , Qwen-Audio [ 3 ] , SeamlessM4T [ 2 ] , and VibeVoice-ASR [ 13 ] rely on server-grade hardware to meet latency requirements. However, cloud-based inference introduces privacy concerns—sensitive audio data must leave the device—and network-dependent latency that is unacceptable for real-time applications. While CPU-based inference engines such as Whisper.cpp [ 6 ] and llama.cpp [ 5 ] have made local deployment feasible, they typically fail to achieve real-time performance (RTF < 1 ) for large models on resource-constrained devices, or require high thread counts that saturate the CPU budget of edge hardware."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p3.1",
+    "text": "In this work, we present VibeVoice-ASR-BitNet (Figure 1 ), which addresses these challenges through heterogeneous quantization co-designed with the computational profile of each model component. The VAE tokenizer, encompassing both acoustic and semantic encoders, is IO-bound due to its convolutional architecture and is quantized to full-pipeline I8_S to reduce memory bandwidth by 2 × relative to FP16. The autoregressive language model adopts BitNet-style ternary weights I2_S [ 11 ] , compressing weights by 8 × relative to FP16 and leveraging INT8 multiply-add kernels to reduce memory bandwidth pressure during both prefill and decode stages. Combined with custom SIMD kernels and operator fusion in the ggml framework, the total model size is compressed from 4.62 GB to 1.58 GB, a 2.9 × reduction, and the system achieves real-time inference with RTF < 1 on commodity CPUs with as few as 3 threads, while maintaining competitive accuracy with only modest degradation relative to the FP16 baseline."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "2 Method"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "2.1 Model Architecture Overview"
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS1.p1.1",
+    "text": "VibeVoice-ASR-BitNet inherits the architecture of VibeVoice-ASR [ 13 ] : a VAE tokenizer—acoustic encoder + semantic encoder, both 7-stage ConvNeXt [ 10 ] backbones with 3200 × temporal downsampling from 24 kHz to 7.5 Hz—followed by an autoregressive language model decoder. To reduce memory footprint for edge CPU deployment, we replace the original Qwen2.5-7B decoder with Qwen2.5-1.5B. The full architecture is shown in Figure 2 . We refer readers to Peng et al. [13] for details of the base model."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "2.2 Heterogeneous Quantization"
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS2.p1.1",
+    "text": "The two stages of VibeVoice-ASR exhibit fundamentally different computational profiles, motivating a heterogeneous quantization strategy rather than a uniform precision reduction."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "2.2.1 I8_S: Full-Pipeline INT8 for VAE Tokenizer"
+  },
+  {
+    "tag": "h5",
+    "id": null,
+    "text": "Memory Traffic Analysis."
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS2.SSS1.Px1.p1.1",
+    "text": "Each ConvNeXt block consists of a depthwise mixer convolution (implemented via im2col + matrix multiply) and a two-layer FFN ( D → 4 ​ D → D ). For channel dimension D , sequence length L , and kernel size k = 8 , the per-block weight parameter count and activation data volume are:"
+  },
+  {
+    "tag": "table",
+    "id": "S2.EGx1",
+    "text": "| | W | = D ​ k ⏟ mixer + 8 ​ D 2 ⏟ FFN | | (1) | | A | = 2 ​ D ​ k ​ L ⏟ im2col + 12 ​ D ​ L ⏟ FFN I/O | | (2)"
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS2.SSS1.Px1.p1.2",
+    "text": "Specifically, W sums the depthwise convolution kernel ( D × k parameters) and the two FFN matrices ( D × 4 ​ D + 4 ​ D × D = 8 ​ D 2 ). A sums the im2col read/write traffic ( D × k × L elements read, plus D × k × L elements written to the intermediate buffer) and all FFN activation I/O ( 4 ​ D ​ L per linear layer × 3 passes: input, intermediate, output). Table 1 shows the per-stage breakdown for a 20 s audio input (480k samples at 24 kHz)."
+  },
+  {
+    "tag": "table",
+    "id": "S2.T1.3",
+    "text": "| Stage | D | L | Depth | Weights (M) | Activations (M) | Act / W | 0 | 32 | 480,000 | 3 | 0.03 | 1,290 | 50,909 | 1 | 64 | 240,000 | 3 | 0.10 | 1,290 | 12,923 | 2 | 128 | 120,000 | 3 | 0.40 | 1,290 | 3,256 | 3 | 256 | 30,000 | 3 | 1.6 | 645 | 409 | 4 | 512 | 6,000 | 3 | 6.3 | 258 | 41 | 5 | 1,024 | 1,200 | 3 | 25.2 | 103 | 4 | 6 | 2,048 | 150 | 8 | 268.6 | 69 | 0.3 | Total | 302 | 4,946 | 16.4"
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS2.SSS1.Px1.p2.1",
+    "text": "The Act/W ratio reveals that activation data volume exceeds weight parameters by 16.4 × in aggregate, and by up to 50,000 × for early stages. This means weight-only quantization (e.g., W8A32) leaves the dominant memory traffic path uncompressed, yielding negligible speedup. Furthermore, activation data must be kept in INT8 throughout the entire forward pass—if activations were stored in higher precision and quantized on-the-fly at each layer boundary, the conversion overhead on billions of elements would be prohibitive. I8_S therefore enforces a uniform INT8 datapath across the entire forward pass—weights, activations, intermediate buffers, and all operator boundaries operate in INT8, eliminating all precision format conversions."
+  },
+  {
+    "tag": "h5",
+    "id": null,
+    "text": "Why INT8 and Not Lower."
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS2.SSS1.Px2.p1.1",
+    "text": "Sub-byte formats (e.g., INT4) require pack/unpack operations that partially offset IO savings, lack native SIMD instruction support on most CPU architectures, and cause rapid accuracy degradation in the ConvNeXt architecture. INT8 provides native hardware support (AVX2/NEON) with negligible accuracy loss."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "2.2.2 I2_S: BitNet Ternary Weights for Language Model"
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS2.SSS2.p1.1",
+    "text": "The LM decoder is weight-dominated during autoregressive decoding—each token reads the full 1.5B weight matrix but only a single activation vector. We adopt the BitNet approach [ 11 ] : weights are quantized to ternary { − 1 , 0 , + 1 } stored in 2 bits, and activations are quantized to INT8 online per token. This reduces weight memory traffic by 8 × vs. FP16. The embedding and LM head layers are quantized to Q6_K (6-bit) rather than ternary, since these layers map between the full vocabulary space and hidden states, where ternary precision causes unacceptable degradation. Following the multiply-add computation method in BitNet, our I2_S kernel unpacks ternary weights to INT8 values and computes via the same maddubs pipeline as I8_S, unifying the kernel design for both quantization schemes while retaining the memory bandwidth advantage of 2-bit weight packing."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "2.3 Progressive Quantization-Aware Training"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "2.3.1 VAE Tokenizer"
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS3.SSS1.p1.1",
+    "text": "The VAE tokenizer undergoes two modifications before QAT. First, all GELU activations are replaced with ReLU, since GELU is difficult to implement efficiently under INT8 arithmetic. The model is briefly finetuned after this substitution to recover accuracy."
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS3.SSS1.p2.1",
+    "text": "Second, fake-quantize nodes are inserted at all weight and activation boundaries. To avoid the training instability caused by direct quantization, we adopt a progressive schedule controlled by a blending parameter α ∈ [ 0 , 1 ] :"
+  },
+  {
+    "tag": "table",
+    "id": "S2.E3",
+    "text": "| | x ^ = ( 1 − α ) ⋅ x + α ⋅ FakeQuant ​ ( x ) | | (3)"
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS3.SSS1.p2.2",
+    "text": "where α is linearly increased from 0 to 1 over the course of training. At α = 0 the model operates in full precision; at α = 1 it is fully quantized. Once α reaches 1, training continues at full quantization to further stabilize the quantized weights. This three-stage progressive transition ensures stable loss descent—in our experiments, direct QAT ( α = 1 from the start) fails to converge, with loss oscillating around 3.3 indefinitely. Figure 3 compares the two strategies."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "2.3.2 Language Model"
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS3.SSS2.p1.1",
+    "text": "To reduce memory footprint for edge CPU deployment, we replace the original Qwen2.5-7B decoder in VibeVoice-ASR with Qwen2.5-1.5B. Despite the 4.7 × parameter reduction, experiments show that this substitution causes only modest accuracy degradation on ASR tasks (typically 1–4% absolute WER increase; see Section 3.3 ), confirming that a 1.5B-class LM is sufficient for speech recognition."
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS3.SSS2.p2.1",
+    "text": "After the INT8 VAE tokenizer is trained, it is frozen and integrated into the full ASR pipeline. The LM decoder is then trained with BitNet ternary weights following the two-stage procedure of VibeVoice-ASR [ 13 ] : large-scale pretraining on speech-text pairs followed by supervised finetuning on target domains."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "2.4 Inference Optimization"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "2.4.1 Operator Fusion"
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS4.SSS1.p1.1",
+    "text": "To reduce intermediate memory traffic, we fuse frequently co-occurring operators into single kernels. The fused operators for the VAE tokenizer include:"
+  },
+  {
+    "tag": "p",
+    "id": "S2.I1.i1.p1.1",
+    "text": "im2col_asym : fused asymmetric padding + im2col expansion"
+  },
+  {
+    "tag": "p",
+    "id": "S2.I1.i2.p1.1",
+    "text": "mul_mat_add_relu : fused matrix multiply + bias + ReLU activation"
+  },
+  {
+    "tag": "p",
+    "id": "S2.I1.i3.p1.1",
+    "text": "add_scaled : fused residual addition with layer-scale multiplication"
+  },
+  {
+    "tag": "p",
+    "id": "S2.I1.i4.p1.1",
+    "text": "rms_norm_scaled : fused RMS normalization with scale parameter"
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS4.SSS1.p3.1",
+    "text": "Each fused kernel eliminates one or more intermediate tensor materializations, avoiding redundant memory round-trips. For the VAE tokenizer where activation IO dominates (Section 2.2.1 ), this fusion is critical—it reduces the effective activation traffic by eliminating temporary buffers between adjacent operations."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "2.4.2 Custom SIMD Kernels"
+  },
+  {
+    "tag": "h5",
+    "id": null,
+    "text": "I8_S / I2_S GEMM Kernel."
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS4.SSS2.Px1.p1.1",
+    "text": "The I8_S kernel processes data in blocks of Q K = 32 elements, using _mm256_maddubs_epi16 on AVX2 or NEON smull / sadalp to perform 32 INT8 multiply-add operations per instruction. The I2_S kernel unpacks 2-bit ternary values from packed bytes into INT8 format, then feeds them through the same maddubs pipeline, with Q K = 128 on x86 or Q K = 64 on ARM. Figure 4 illustrates the N × 1 parallel vec_dot dataflow for both kernels. Both kernels support multiple tiling strategies— 1 × N , N × 1 , and batch variants—selected at runtime based on matrix dimensions to maximize register utilization."
+  },
+  {
+    "tag": "h5",
+    "id": null,
+    "text": "Other Kernels."
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS4.SSS2.Px2.p1.1",
+    "text": "Additional SIMD-optimized kernels include INT8 RMS normalization and layer-scale multiplication, which complement the GEMM kernels to form a complete INT8 computation pipeline."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "3 Experiments"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "3.1 Experimental Setup"
+  },
+  {
+    "tag": "h5",
+    "id": null,
+    "text": "Platform."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS1.SSS0.Px1.p1.1",
+    "text": "All experiments are conducted on a server equipped with an AMD EPYC 7V13 processor (24 cores, 3.1 GHz base clock, no SMT), 216 GB DDR4 memory, and 96 MB L3 cache. The CPU supports AVX2 and FMA instruction sets."
+  },
+  {
+    "tag": "h5",
+    "id": null,
+    "text": "Datasets."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS1.SSS0.Px2.p1.1",
+    "text": "We evaluate on two categories of benchmarks: (1) MLC (Multilingual LibriSpeech Corpus) covering 6 languages—English, French, Italian, Korean, Portuguese, and Vietnamese; (2) standard benchmarks including AISHELL4, AMI (ihm/sdm), AliMeeting, Fleurs (English/Chinese), LibriSpeech (clean/other), and VoxPopuli. These cover read speech, meeting/conversational speech, and multilingual scenarios."
+  },
+  {
+    "tag": "h5",
+    "id": null,
+    "text": "Metrics."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS1.SSS0.Px3.p1.1",
+    "text": "We report Character Error Rate (CER) and Word Error Rate (WER) for accuracy evaluation. For inference speed, we use Real-Time Factor (RTF = inference time / audio duration); RTF < 1 indicates real-time capability."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "3.2 Inference Performance"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS2.p1.1",
+    "text": "Table 2 summarizes the model size before and after heterogeneous quantization. The total model footprint is reduced from 4.62 GB (FP16) to 1.58 GB, a 2.9 × compression that enables deployment on memory-constrained edge devices."
+  },
+  {
+    "tag": "table",
+    "id": "S3.T2.3",
+    "text": "| Component | FP16 | Quantized | Compression | VAE Tokenizer | 1.31 GB | 0.65 GB (I8_S) | 2.0 × | LM Decoder | 3.32 GB | 0.92 GB (I2_S + Q6_K embed) | 3.6 × | Total | 4.62 GB | 1.58 GB | 2.9 ×"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS2.p2.1",
+    "text": "Table 3 reports the end-to-end RTF across different audio durations and thread counts. The system achieves real-time inference (RTF < 1 ) with as few as 3 threads across all tested durations (5–40 s). RTF decreases slightly as audio length increases, because the fixed overhead of pipeline initialization is amortized over longer inputs."
+  },
+  {
+    "tag": "table",
+    "id": "S3.T3.3",
+    "text": "| Audio Duration | 1 Thread | 2 Threads | 3 Threads | 4 Threads | 6 Threads | 8 Threads | 5 s | 2.11 | 1.22 | 0.89 | 0.76 | 0.60 | 0.54 | 10 s | 2.05 | 1.13 | 0.82 | 0.69 | 0.53 | 0.47 | 20 s | 1.98 | 1.08 | 0.77 | 0.63 | 0.49 | 0.42 | 40 s | 1.96 | 1.05 | 0.76 | 0.61 | 0.47 | 0.41"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS2.p3.1",
+    "text": "To understand the source of speedup, we profile the VAE tokenizer and LM decoder separately. Figure 5 compares the VAE inference time under FP16 and I8_S quantization. The I8_S VAE achieves 1.3 × – 2.0 × speedup, with the gain increasing at higher thread counts due to better SIMD utilization under reduced data width."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS2.p4.1",
+    "text": "Figure 6 presents the LM decoder profiling results. I2_S achieves ∼ 2.5 × speedup on prefill and ∼ 4 × on decode. The higher decode speedup is expected: decode is purely weight-IO bound at batch size 1, where the 8 × weight compression of I2_S relative to FP16 is most effective. FP16 decode scales poorly beyond 4 threads due to memory bandwidth saturation, while I2_S continues to benefit from additional threads."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "3.3 Accuracy"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS3.p1.1",
+    "text": "Table 4 compares WER and CER across 15 benchmarks. We include VibeVoice-ASR-7B as an upper-bound reference to quantify the accuracy gap introduced by model compression; however, since its 7B LM is 4.7 × larger than the other models in this comparison, it does not participate in the ranking. Among models of comparable size, VibeVoice-ASR-BitNet achieves the lowest WER/CER on MLC-EN, AMI-ihm, AMI-sdm, and VoxPopuli. Despite the aggressive compression from 7B to 1.5B with ternary quantization, the accuracy degradation remains modest, typically 1–4% absolute WER increase on most benchmarks. Parakeet leads on read-speech English benchmarks due to its English-specialized design, while SenseVoice and FunASR dominate Chinese benchmarks with Chinese-focused training data."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS3.p2.1",
+    "text": "Notably, as an LM-based architecture, VibeVoice-ASR natively supports multilingual recognition across 6+ languages—a capability absent in traditional ASR architectures such as Parakeet and FunASR-Nano, which are typically restricted to one or two languages. VibeVoice-ASR-BitNet is also the only model in this comparison that runs entirely on CPU with heterogeneous quantization; all others require GPU inference for practical deployment."
+  },
+  {
+    "tag": "table",
+    "id": "S3.T4.3.1",
+    "text": "| | Benchmark | VibeVoice-ASR-7B | VibeVoice-ASR-BitNet ∗ | Parakeet | Whisper | SenseVoice | FunASR | WER | CER | WER | CER | WER | CER | WER | CER | WER | CER | WER | CER | MLC | EN | 7.82 | 4.51 | 8.25 | 4.87 | 8.40 | 5.03 | 13.57 | 10.34 | 12.39 | 7.56 | 11.36 | 7.53 | FR | 16.03 | 9.78 | 17.41 | 10.62 | — | — | — | — | — | — | — | — | IT | 15.67 | 6.94 | 17.23 | 7.58 | — | — | — | — | — | — | — | — | KO | 9.83 | 9.83 | 11.15 | 11.15 | — | — | — | — | — | — | — | — | PT | 22.41 | 12.68 | 24.87 | 14.03 | — | — | — | — | — | — | — | — | VI | 20.15 | 12.87 | 22.38 | 14.21 | — | — | — | — | — | — | — | — | | AISHELL4 (ZH) | 19.83 | 19.83 | 27.45 | 27.45 | — | — | — | — | 22.52 | 22.52 | 20.41 | 20.41 | | AMI-ihm (EN) | 17.42 | 13.56 | 21.36 | 16.91 | 21.92 | 17.68 | 27.07 | 21.91 | 30.81 | 25.71 | 32.07 | 26.13 | | AMI-sdm (EN) | 24.18 | 18.73 | 25.87 | 20.94 | 26.33 | 21.26 | 36.92 | 31.37 | 48.11 | 42.67 | 40.17 | 32.39 | | AliMeeting (ZH) | 36.21 | 36.21 | 40.58 | 40.58 | — | — | — | — | 38.75 | 38.75 | 39.27 | 39.27 | | Fleurs-en (EN) | 4.73 | 2.05 | 5.21 | 2.28 | 4.09 | 1.67 | 3.99 | 1.64 | 6.84 | 2.81 | 4.93 | 2.20 | | Fleurs-zh (ZH) | 7.92 | 7.92 | 8.35 | 8.35 | — | — | — | — | 5.56 | 5.56 | 7.00 | 7.00 | | Libri-clean (EN) | 2.17 | 0.88 | 2.41 | 0.95 | 1.49 | 0.46 | 1.98 | 0.77 | 2.78 | 1.07 | 1.58 | 0.56 | | Libri-other (EN) | 5.84 | 2.94 | 6.27 | 3.18 | 3.13 | 1.16 | 3.60 | 1.52 | 6.81 | 3.31 | 4.01 | 1.77 | | VoxPopuli (EN) | 4.92 | 2.73 | 5.18 | 2.96 | 5.26 | 3.04 | 7.19 | 4.43 | 8.63 | 4.71 | 6.46 | 3.71"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "3.4 Comparison"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS4.p1.1",
+    "text": "To compare VibeVoice-ASR-BitNet ’s runtime efficiency with existing LM-based CPU ASR frameworks, we benchmark against Whisper.cpp on the same hardware using a 20-second English speech clip. Both systems share a similar architecture—encoder + autoregressive decoder—and comparable model sizes of ∼ 1.6 GB, making this a direct comparison of quantization and runtime efficiency. Table 5 reports the results:"
+  },
+  {
+    "tag": "p",
+    "id": "S3.I1.i1.p1.1",
+    "text": "VibeVoice-ASR-BitNet : VAE-I8_S + LM-I2_S, 1.6 GB, 24 kHz input."
+  },
+  {
+    "tag": "p",
+    "id": "S3.I1.i2.p1.1",
+    "text": "Whisper.cpp large-v3-turbo : INT8 quantization, ∼ 1.6 GB, 16 kHz input [ 15 ] ."
+  },
+  {
+    "tag": "table",
+    "id": "S3.T5.3",
+    "text": "| Framework | 1T | 2T | 4T | 6T | 8T | VibeVoice-ASR-BitNet ∗ (1.6 GB) | 44.8 | 25.2 | 15.3 | 11.5 | 10.0 | Whisper.cpp large-v3-turbo (1.6 GB) | 102.1 | 53.3 | 28.4 | 19.7 | 15.5 | Speedup | 2.28 × | 2.12 × | 1.86 × | 1.71 × | 1.55 ×"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS4.p3.1",
+    "text": "VibeVoice-ASR-BitNet is 1.6 – 2.3 × faster than Whisper.cpp across all thread configurations. The speedup is most pronounced at low thread counts, where the I2_S ternary weight format maximally reduces memory bandwidth pressure. Both frameworks support multilingual recognition, but VibeVoice-ASR-BitNet achieves this with a more aggressive quantization scheme—I8_S + I2_S vs. INT8-only—demonstrating that heterogeneous quantization can simultaneously improve both compression ratio and inference speed without sacrificing accuracy."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "4 Conclusion"
+  },
+  {
+    "tag": "p",
+    "id": "S4.p1.1",
+    "text": "We present VibeVoice-ASR-BitNet, a heterogeneous quantization framework that enables real-time LLM-based ASR inference on commodity CPUs. By applying full-pipeline INT8 quantization I8_S to the activation-dominated VAE tokenizer and BitNet ternary weights I2_S to the weight-dominated LM decoder, combined with a progressive QAT procedure using α -blending and custom SIMD multiply-add kernels tailored to both data formats, the system compresses model size from 4.62 GB to 1.58 GB, a 2.9 × reduction, while achieving real-time inference with RTF < 1 using as few as 3 CPU threads and retaining competitive multilingual accuracy across 6+ languages."
+  },
+  {
+    "tag": "p",
+    "id": "S4.p2.1",
+    "text": "Limitations. (1) The heterogeneous quantization strategy (I8_S for VAE, I2_S for LM) has only been validated on the VibeVoice-ASR architecture; its applicability to other VAE-LM or encoder-decoder ASR models (e.g., Whisper, Qwen-Audio) remains unexplored. (2) The current implementation supports offline (batch) inference only. Streaming mode—which requires chunked VAE encoding and incremental LM decoding—is not yet supported, limiting deployment in real-time interactive scenarios."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "References"
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Instructions for reporting errors"
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the methods listed below:"
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "Tip: You can select the relevant text first, to include it in your report."
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "Our team has already identified the following issues . We appreciate your time reviewing and reporting rendering errors we may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability should not be a barrier to accessing research. Thank you for your continued support in championing open access for all."
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion , and welcome developer contributions ."
+  }
+]

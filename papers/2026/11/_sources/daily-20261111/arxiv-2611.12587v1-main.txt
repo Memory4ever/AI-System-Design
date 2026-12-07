@@ -1,0 +1,483 @@
+AgentOPSD: Turn-Level Credit Assignment via Recursive Belief Revision
+Yizhuo Li
+† † thanks: This manuscript is a rewritten, single-environment
+condensation of our earlier technical report (arXiv:2608.05987v1). The ALFWorld
+results reported here are reproduced from that work.
+Affiliation: Beijing Institute of Technology
+Abstract
+Reinforcement learning with verifiable rewards ordinarily spreads a single
+advantage over a whole trajectory, a granularity too coarse to isolate the
+few decisions on which success in a long, multi-turn interaction actually
+turns. Privileged self-distillation supplies denser supervision, but it
+leaves unanswered how a set of local teacher–student discrepancies should be
+converted into credit along a sequence. We introduce AgentOPSD ,
+a critic-free scheme that assigns credit recursively, one interaction turn at
+a time. Inside a turn, the token-level log-probability gaps between a
+skill-conditioned self-teacher and the student are summed, and that sum acts
+as evidence in a recursive Bayesian update carried out in log-odds space; the
+resulting revisions reallocate the outcome-derived advantage across turns
+through a multiplier that is bounded and preserves its sign. With Qwen2.5-3B
+and Qwen2.5-7B as policy backbones on ALFWorld, the method improves
+consistently on GRPO and on self-distillation baselines, and attains
+success at the 7B scale. Ablations attribute the gain to aggregating
+evidence at turn boundaries and to making the belief revision depend on
+history, rather than to the local gap by itself.
+Figure 1: Training dynamics and robustness to horizon of AgentOPSD
+on Qwen2.5-7B-Instruct / ALFWorld.
+(a) Validation success rate over the course of training.
+(b) How accuracy decays as the task horizon grows, quantified by OLS
+slopes of per-sub-task success against the mean number of turns taken by
+successful episodes.
+(c) Policy entropy over the course of training.
+1 Introduction
+Teaching large language models to act as agents has become a principal avenue for extending their capacity on difficult tasks ( Guo et al., 2025 ; Team et al., 2025 ; Yang et al., 2025 ; Comanici et al., 2025 ; Team et al., 2026b ) . The setting is not static single-turn reasoning: an agent inhabits a partially observable world and keeps acting, choosing from what it currently sees and then observing the world’s response before deciding again ( Shen et al., 2023 ; Shi et al., 2025 ; Jimenez et al., 2023 ) . Verification, moreover, often becomes possible only once a trajectory has finished, so a training procedure must infer the role of one intermediate step from a single sparse terminal signal. Yet steps inside a trajectory are far from interchangeable: a successful run can contain redundant, spurious or misleading actions, and a failing run can contain sensible reasoning.
+Group-relative policy optimization, with GRPO ( Shao et al., 2024 ; Yu et al., 2025 ) being the canonical instance alongside its agentic descendants ( Dong et al., 2025 ; Feng et al., 2025 ) , derives a single advantage for the whole trajectory from the outcome reward and applies it unchanged at every position. Credit that is spread this flatly cannot separate a handful of pivotal decisions from routine operations around them, and the distortion worsens as turns accumulate. Per-turn credit is therefore a prerequisite both for locating decisions that actually drive the outcome and for supervising long horizons at finer granularity.
+Denser token-level supervision has been pursued along a separate line. In on-policy distillation ( Ye et al., 2026 ; Yang et al., 2026 ; Team et al., 2026a ) , a student is trained under a teacher on rollouts of its own, while the self -distillation variants of this idea ( Zhao et al., 2026 ; He et al., 2026 ) do away with any separate teacher by conditioning one and the same policy on privileged information that exists only during training ( Lu et al., 2026b ) . Reinforcement learning has likewise used such signals as an auxiliary supervision source.
+Two mismatches appear once OPSD meets agentic reinforcement learning. The first concerns granularity: token-level signals sit awkwardly against an interaction in which many tokens jointly constitute one action and the environment reacts only when a turn ends. The second concerns memory: even step-aware methods score each turn separately ( Zhang et al., 2026 ) , leaving earlier evidence unused. What must be solved, then, is how local OPSD signals become turn-level credit that depends on history.
+We begin from the position that what should govern a turn’s credit is not its local signal taken on its own, but how far that signal moves the estimated probability of eventual success . Precision comes from reading the per-turn self-distillation gap as newly arrived evidence driving a Bayesian belief update ( Åström, 1965 ; Kaelbling et al., 1998 ) . The belief state is then the probability of eventual task success given the history so far.
+This observation leads us to AgentOPSD ( agentic on-policy self-distillation ), a method that assigns credit turn by turn in long-horizon agents. Token-level teacher–student log-probability gaps are first pooled by AgentOPSD into turn-level evidence. A Bayesian belief state, initialized at the mean group success rate, is then revised recursively turn after turn in log-odds space, with neither extra rollouts nor a learned critic required. The verifier fixes the direction of optimization globally, while the belief updates redistribute the trajectory-level learning signal over individual turns. AgentOPSD is evaluated on ALFWorld ( Shridhar et al., 2020 ) at two model scales, and Figure 1 shows it to outperform GRPO and strong self-distillation baselines consistently. The ablations point to two sources of the improvement: pooling token-level signals at the turn boundaries that coincide with environment transitions, and reframing a gap that stands on its own as a revision of belief that recurs along the trajectory.
+We summarize the contributions of this work below:
+•
+Credit at the level of a turn is cast as the amount by which one turn revises the estimated chance that the run ends in success. Carrying the recursion in log-odds space ties the evidence of one turn to a Bayesian update applied repeatedly, and makes plain that a self-distillation gap on its own does not amount to sequential credit.
+•
+We propose AgentOPSD , which collapses teacher–student log-probability gaps at the token level into turn-level evidence that lines up with environment transitions, then carries it recursively through the belief over trajectory success; neither extra rollouts nor a learned critic is required.
+•
+On ALFWorld, at two model scales, experiments together with ablations show AgentOPSD to outperform GRPO and strong self-distillation baselines consistently, and the ablations confirm that aggregating at turn boundaries and revising belief by recursion bring benefits that are complementary.
+Figure 2: An overview of AgentOPSD . Left: the loop in which the agent acts, exchanging with the environment across turns . Middle: in three steps, AgentOPSD turns the single sequence-level advantage of GRPO into advantages reshaped at the turn level: (1) the token-level teacher–student gaps are aggregated inside a turn, giving the turn-level gap ; (2) a belief state , started from the group success rate, is updated recursively, and its marginal revision is read off; (3) the sequence-level advantage is reshaped for each turn as . Right: vanilla GRPO instead sends one and the same to all tokens and turns. Every token of turn therefore takes on .
+2 Methodology
+2.1 Task, Interaction, and Notation
+Each episode opens with a task and an initial observation , so that the interaction starts from the state . At turn the policy emits an action conditioned on the interaction history that the agent can currently see; we denote that action by , its -th token by , and the token count of the action by . The observation returned by the environment then extends the history through . Chaining these steps over turns produces a trajectory , to which a verifier attaches a binary outcome reward .
+(1)
+Every task is handled by drawing trajectories under group-relative policy optimization, from whose rewards a sequence-level advantage is derived. Throughout, the index runs over these samples, and are the mean reward of the group and its standard deviation, and the small positive constant recurs everywhere as a guard against division by zero and against unbounded log-odds. The resulting advantage is handed to all tokens of trajectory in exactly the same form, so no distinction of credit between turns is ever drawn.
+(2)
+2.2 Turning Outcome Influence into Bayesian Turn Evidence
+The counterfactual influence of turn could be quantified head-on only by averaging the outcome reward over all continuations that might follow , and for interactions spanning many turns that marginalization is hopeless. Our stance is instead retrospective and evidential. Let denote the event in which the trajectory ends successfully. An action that advances the task should occur more often inside successful behavior than inside unsuccessful behavior, and Bayes’ rule turns this observation into a change of belief about , captured by a likelihood ratio on the action side ( Åström, 1965 ; Kaelbling et al., 1998 ) :
+(3)
+The map converts a probability into log-odds. What sits on the right is the ideal Bayes factor ( Kass and Raftery, 1995 ) , i.e., the ratio between the likelihood of under success and its likelihood under failure; its sign tells us at once whether the turn adds to the case for eventual success or subtracts from it.
+Neither outcome-conditional behavioral distribution can be inspected directly, so the Bayesian evidence has to be recovered after the fact. We obtain it from a per-turn self-distillation contrast that is actually computable: a privileged self-teacher, associated with success, is set against the ordinary student policy. The two share the parameters and both score the same action, as sampled from the student ( Zhao et al., 2026 ) . Such a contrast supplies a tractable stand-in for a belief update that would otherwise stay out of reach, and the quality of the stand-in, together with the assumptions that justify it, is examined below. The two branches are told apart only by the token context they receive:
+(4)
+In this notation is the prefix of tokens already emitted within turn , while is a skill retrieved at training time only, summarizing subgoals and action patterns of use for the task ( Xia et al., 2026 ) . The skill-conditioned branch stands in for success-associated behavior, whereas the branch that sees no skill supplies the background likelihood.
+For a generated token , the detached likelihood contrast is written as
+(5)
+Whenever is positive, the skill has made the generated token more probable than it would otherwise be. Summing the contrast over the tokens that make up the turn gives the turn-level evidence
+(6)
+The quantity therefore acts as a computable, retrospective surrogate for the ideal turn evidence of Eq. ( 3 ); Appendix A.1 states the conditions under which the two agree. Bayes’ rule also permits a more general identity:
+(7)
+Read this way, is an evidential score, and its sign records the direction in which moves the support for eventual success. Sign agreement of this kind is the very property that AgentOPSD draws on, which is why is treated here as an evidence proxy that is both tractable and Bayesian in spirit.
+2.3 Recursive Evidence State
+Taken on its own, a local score cannot tell whether the evidence it carries is decisive or whether earlier turns have already made it redundant. We therefore keep an accumulator of evidence that decays over turns, and score each turn according to how far it moves the support state maintained so far:
+(8)
+with and . The seed value is the proportion of successful trajectories in a group of size , namely , which is exactly the group mean GRPO already forms (Prop. 7 ); is then obtained by clipping that fraction into with , and the resulting log-odds remain finite even for a group that is uniformly correct or uniformly wrong. Evidence is gathered in , and discounts it geometrically as turns recede; the discount touches alone, since the prior enters every step unchanged. Setting gives back the plain, undiscounted sum of log-likelihood ratios familiar from sequential testing ( Wald, 1945 ) , whereas weights recent turns more heavily, so evidence gathered many turns ago can no longer pin the support level. Because is produced by the self-teacher (§ 2.2 ), is read as a relative level of support rather than as a calibrated probability of success.
+Turn importance is then defined through the marginal revision that a turn induces in this support:
+(9)
+What the increment contains is the newly arrived evidence once the decayed carry-over has been removed, and the increment is multiplied by the state sensitivity : evidence counts for most while support is still uncertain, and its effect fades as support approaches saturation. At the expression reduces to . We apply the recursion at turn boundaries, keeping a token-level variant purely as an ablation.
+Credit oriented by the outcome.
+The revision becomes outcome-aware once it is oriented by the terminal update, after which both its size and its direction can be read off:
+(10)
+The magnitude measures how large a revision the turn makes, while the sign records whether that revision matches the outcome signal supplied by the verifier. After the within-trajectory standardization described below, turns scoring above the average are amplified and turns scoring below it are attenuated; the multiplier itself stays strictly positive, so the direction of the GRPO update is never reversed.
+2.4 Bounded Multiplicative Reshaping
+What the raw credit is allowed to touch is the magnitude of the advantage derived from the verifier, and nothing else. Trajectory contributes turn-wise credits; we standardize them and pass the result through a bounded multiplier:
+(11)
+Here is the average credit inside trajectory and its standard deviation, is the credit after standardization, with keeping the normalization stable, the constant confines to , and sets how much reshaping is applied.
+Every token inherits the advantage of its own turn, , so that the training objective reads
+(12)
+In this expression is the clipped per-token surrogate, the mask selects the response tokens that count, returns the turn to which token belongs, is the importance ratio between the current policy and the rollout policy , fixes the clipping radius, and scales the final term. Nothing is added in the way of a separate distillation loss: the detached signal from the self-teacher reaches the objective through and through nothing else.
+Table 1:
+Results on ALFWorld.
+We report success rates (%) for each of the six task categories along
+with their sample-weighted average. All methods access skills at
+training time only, apart from those tagged with , which keep
+them at validation as well. AgentOPSD itself requires no skills at test time.
+Top and
+runner-up entries
+are marked per model scale.
+ALFWorld
+Method
+Pick
+Look
+Clean
+Heat
+Cool
+Pick2
+Avg
+Qwen2.5-3B-Instruct
+Vanilla
+44.4
+11.1
+6.2
+15.4
+28.6
+12.5
+21.9
+Skill-Prompt*
+51.7
+66.7
+48.4
+0.0
+4.3
+10.0
+28.9
+OPSD
+48.8
+41.7
+16.7
+0.0
+15.8
+16.7
+28.1
+GRPO
+91.2
+62.5
+96.2
+61.9
+65.0
+47.4
+75.0
+Skill-GRPO
+88.9
+71.4
+58.8
+70.6
+40.7
+29.2
+60.2
+Skill-GRPO*
+94.3
+57.1
+100
+66.7
+73.1
+57.1
+80.5
+GRPO+OPSD
+100
+82.4
+85.7
+75.0
+70.0
+60.0
+81.2
+StepOPSD
+82.4
+66.7
+82.6
+52.2
+73.7
+75.0
+73.4
+AgentOPSD
+100
+68.8
+86.4
+66.7
+84.6
+73.7
+84.4
+Qwen2.5-7B-Instruct
+Vanilla
+36.1
+22.2
+3.1
+0.0
+0.0
+0.0
+12.5
+Skill-Prompt*
+51.7
+50.0
+32.3
+5.3
+4.3
+0.0
+23.4
+OPSD
+50.0
+60.0
+22.7
+21.4
+17.6
+9.5
+32.8
+GRPO
+91.2
+87.5
+96.2
+81.0
+65.0
+57.9
+81.2
+Skill-GRPO
+88.5
+66.7
+65.2
+61.1
+57.7
+73.1
+69.5
+Skill-GRPO*
+100
+83.3
+96.4
+83.3
+75.0
+78.9
+88.3
+GRPO+OPSD
+91.4
+61.5
+100
+87.5
+76.5
+52.2
+80.4
+StepOPSD
+98.1
+75.0
+100
+90.5
+80.0
+63.2
+88.4
+AgentOPSD
+91.2
+87.5
+100
+90.5
+75.0
+84.2
+89.1
+3 Experiments
+3.1 Experimental Setup
+Benchmark.
+Every experiment reported here is run on
+ALFWorld ( Shridhar et al., 2020 ) , a benchmark in which embodied agents act through
+text. Its task suite is organized into six families of household activity: Pick and Place (Pick),
+Pick Two and Place (Pick2), Pick Clean then Place (Clean), Pick Cool then Place (Cool), Pick Heat
+then Place (Heat), and Look at Object in Light (Look).
+Training configuration.
+Qwen2.5-3B/7B-Instruct models are trained with
+H800 GPUs. Privileged skills are drawn from the SkillBank released with
+SkillRL ( Xia et al., 2026 ) and matched by keywords; they are supplied during training alone,
+and no external skill is consulted at inference. The prior is initialized to the share of
+successful rollouts within each GRPO group, which coincides with the usual group mean .
+Every remaining optimization detail is inherited from our common protocol. Full tables of training
+and AgentOPSD -specific hyperparameters are given in
+Table 3 of Appendix F .
+Compared methods.
+Three families of baselines enter the comparison.
+(1) No training: Vanilla , i.e. the backbone as released, and Skill-Prompt ,
+which concatenates retrieved skills onto the inference-time context.
+(2) Group-relative RL: GRPO ( Shao et al., 2024 ) ; Skill-GRPO ,
+for which skills are added to the training prompt and evaluation is run either with them
+( Skill-GRPO* ) or without.
+(3) Self-distillation RL: OPSD ( Zhao et al., 2026 ) ,
+StepOPSD ( Zhang et al., 2026 ) , and their combination GRPO+OPSD ; these three
+differ in the route by which the teacher–student gap reaches the policy. Backbone, data, and
+training budget are held identical across every row, and complete algorithmic descriptions are
+deferred to Appendix B .
+3.2 Main Results
+Gains trace to credit construction, not to privileged information.
+AgentOPSD and the privileged baselines consume an identical pool of retrieved skills, so what
+separates them is chiefly the way a skill-induced teacher–student discrepancy is converted into a
+learning signal. On ALFWorld, AgentOPSD beats every baseline it is compared against at both
+model scales. Holding the available information constant in this fashion localizes the origin of
+the improvement: a gap measured locally between teacher and student does not by itself amount to a
+dependable credit signal. Once that gap is accumulated into a belief state and credit is granted
+according to how the belief is revised, the turns that actually alter the predicted outcome are
+pinned down far more precisely.
+The margin widens as the interaction horizon lengthens.
+Because AgentOPSD is aimed at the setting in which a uniformly assigned credit does the
+greatest harm, a second question follows: how quickly does accuracy fall away when tasks need more
+turns? In Figure 1 (b), success on each sub-task is regressed against the
+empirical mean turn count of successful episodes on ALFWorld with Qwen2.5-7B, so that a fitted slope
+reads as the number of success points surrendered for each extra turn. GRPO, which broadcasts one
+advantage to all turns alike, sheds points per turn, whereas AgentOPSD stays markedly
+flatter at . Such a gap is what turn-level credit predicts: every added decision in a long trajectory
+must otherwise share a single broadcast advantage, so a revision conditioned on history pays off
+more as the horizon stretches.
+3.3 Ablating the Mechanism Components
+Table 2 takes up each design decision separately on ALFWorld with Qwen2.5-7B,
+removing or substituting one ingredient per row. With every ingredient present, success reaches
+.
+Ablated component
+Alteration
+ALFWorld
+AgentOPSD (full)
+bounded reshaping of turn-level credit,
+89.1
+Turn-level granularity of credit
+score tokens individually rather than turns
+85.9
+Recursive revision of the belief state ( 8 )
+use the raw local gap in place of
+82.8
+Outcome-signed credit direction ( 10 )
+keep only the magnitude and drop the outcome sign
+80.5
+Anchor at the state prior
+initialize without the empirical rate
+78.9
+Table 2:
+Component-wise ablation of AgentOPSD
+on ALFWorld with Qwen2.5-7B; values denote success rate (%).
+Each row removes or replaces exactly one mechanism while every
+other setting remains unchanged. Removing the outcome-signed
+direction or the anchor on the state prior causes the largest
+drop, whereas the
+recursive revision of the belief state and the turn-level
+granularity of credit bring smaller yet consistent improvements.
+Turn-level granularity and recursive revision.
+Belief tracking at the level of turns preserves the full-method score; when accumulation is instead
+done token by token, success drops to . Feedback from the environment is delivered for a whole
+action and never for an isolated token, so splitting a decision into token-sized units loosens the
+tie between the gap and the outcome. A further decline, to , follows from discarding the
+recursive revision in favour of the raw local gap . The raw quantity scores every
+turn on its own, whereas records the change that the gap induces in the belief
+assembled from all preceding turns; a local gap that looks decisive while the outcome is still
+undecided therefore turns redundant once the accumulated state already indicates how the episode
+will end. Isolating the recursion in this controlled manner substantiates the central claim of the
+paper, namely that a local gap is not yet sequential credit.
+Sign alignment with the verifier outcome.
+If the sign is dropped and only the magnitude is kept (Eq. 10 ), that is,
+if is standardized in place of the signed , success falls back to . A
+magnitude reveals that the belief state has shifted, yet it cannot say whether the shift agrees with
+the outcome returned by the verifier: one and the same upward revision is consistent with success
+and inconsistent with failure. Making the direction explicit separates those two cases, so that
+revisions agreeing with the outcome are rewarded more and revisions contradicting it are rewarded
+less.
+Anchoring to the state prior.
+Discarding the empirical prior term
+brings success down to . Before
+any trajectory-specific gap accumulates, the group success rate already supplies an estimate
+of task difficulty grounded in the verifier; beyond that, sets the initial log-odds and
+therefore the region in which the gate operates. Lacking such an anchor, the starting
+uncertainty of a trajectory is arbitrary, early revisions of the belief may be rescaled wrongly, and
+the early turns that look pivotal can be misjudged. Read together, the three ablations assign
+distinct roles: localizing credit is the task of belief revision, agreeing with the final outcome is
+the task of the signed direction, and holding the reference point steady is the task of prior
+anchoring.
+3.4 Hyperparameter Sensitivity
+The mechanism ablation has established that each component is necessary; the question here is how
+far AgentOPSD depends on the continuous hyperparameters. One knob is varied while all others stay
+at the full- AgentOPSD values
+(, , ; Appendix F ),
+and two configurations are examined in Figure 3 , namely Qwen2.5-7B on ALFWorld
+() and Qwen2.5-3B on ALFWorld (), with both checkpoints collected in the grid below.
+Figure 3: Sensitivity of AgentOPSD to its hyperparameters. Rows correspond to ALFWorld
+with Qwen2.5-7B and ALFWorld with Qwen2.5-3B. Each column varies a single knob (, ,
+) while the other two keep our values.
+Each curve is a rolling mean, and the shaded bands give a local standard deviation.
+Weight of the reshaping term .
+The sweep moves the objective from pure GRPO
+() towards fully reshaped beliefs. Of all the knobs this one matters most:
+gives the best result, and every smaller value costs accuracy ( at versus
+), as expected when a smaller weakens the bounded multiplier until
+turn-level credit is effectively discarded. We therefore keep everywhere.
+Decay of accumulated evidence .
+Turn-level evidence is accumulated geometrically, ; in log-odds form,
+is the offset plus the discounted sum
+.
+For the result moves by only a handful of points
+() with no monotone ordering, which indicates that the recursion does not hinge on
+the rate at which older evidence is discounted. All main results consequently adopt the mild choice
+.
+Clipping of the policy ratio .
+Holding fixed while
+is varied (clip-higher ( Yu et al., 2025 ) ),
+AgentOPSD barely moves ( for both and ), suggesting that the reshaped objective
+retains the trust-region robustness of GRPO. Taken as a whole, is the sole knob whose
+effect is systematic; at either ALFWorld scale examined here the remaining knobs stay within a few
+points of the full configuration, so AgentOPSD is insensitive to these secondary
+hyperparameters.
+4 Related Work
+4.1 Reinforcement Learning for Long-Horizon Agents
+Work on RL with verifiable rewards initially targeted single-turn
+reasoning ( Shao et al., 2024 ; Guo et al., 2025 ; Yu et al., 2025 ; Lu et al., 2026a ) ,
+then progressed toward agents that act across many steps in embodied
+text environments ( Shridhar et al., 2020 ; Lu et al., 2025 ) . Only a sparse
+terminal reward is available in such settings, so identifying the turns
+that merit credit becomes particularly hard. Vanilla GRPO avoids this
+question altogether: it spreads one trajectory-level advantage evenly
+across all turns. GiGPO ( Feng et al., 2025 ) improves matters on the
+reward side by pairing episode-level advantages with step-level
+counterparts estimated from anchor states that reappear across
+trajectories. AgentOPSD , by contrast, grounds its turn-level
+evidence in privileged teacher–student likelihood gaps, and
+apportions credit through recursive updates of a belief state. The two
+approaches therefore rely on complementary sources of
+information—environment rewards in the case of GiGPO,
+self-distillation evidence in the case of AgentOPSD .
+4.2 Distilling On-Policy Signals
+In on-policy distillation, a policy is optimized on its own rollouts
+with guidance from a
+teacher ( Agarwal et al., 2024 ; Gu et al., 2026 ; Wen et al., 2023 ) . Newer
+self-distillation variants drop the separate teacher entirely,
+conditioning the teacher branch instead on privileged information that
+is accessible only during
+training ( Zhao et al., 2026 ; He et al., 2026 ; Lu et al., 2026b ) . The
+teacher–student log-probability gap produced in this way has lately
+been brought into RLVR in the form of local supervision, where it may be
+reweighted, annealed on a schedule, or folded into a denser
+reward ( Xu et al., 2026 ; Wang et al., 2026 ; Ye et al., 2026 ; He et al., 2026 ) .
+Throughout this literature the gap is mostly handled as a token-level or
+step-level quantity. Yet such local signals align poorly with action
+turns, whose contribution depends on evidence gathered across earlier
+interactions. StepOPSD ( Zhang et al., 2026 ) moves in this direction
+by pooling the teacher–student signal across action-centered step
+spans, though each span is still scored by its local log-ratio.
+AgentOPSD abandons this local perspective: it pools token-level gaps
+within individual turns and then recursively incorporates that evidence
+into a running support state.
+4.3 Assigning Credit over Long Horizons
+Assigning credit over long horizons is a problem with a long history.
+PPO trains a value function and, through GAE, converts it into per-step
+temporal-difference signals ( Schulman et al., 2017 ; Schulman et al., 2016 ) .
+Under sparse, delayed rewards, two families of methods recover
+intermediate structure: return-decomposition approaches such as RUDDER
+push the terminal reward back onto the steps responsible for
+it ( Arjona-Medina et al., 2019 ) , whereas process reward models and
+Monte-Carlo credit schemes like VinePPO infer intermediate value from
+additional rollouts or a learned
+scorer ( Cui et al., 2025 ; Kazemnejad et al., 2024 ) . Both regain per-step
+resolution at exactly the cost GRPO was meant to avoid—an extra
+trained critic, reward model, or heavy rollout budget. AgentOPSD
+restores a per-turn value signal inside the critic-free, group-relative
+framework, and pays only for one teacher forward pass. Here the belief
+state plays a role analogous to GAE’s value baseline, and its per-turn
+revision parallels the TD signal, all without learning a value network.
+5 Conclusion
+This paper tackles credit assignment for long-horizon language agents,
+where a trajectory-level reward can hardly separate decisive actions
+from routine or redundant ones. The central claim of this work is that
+a turn’s credit should capture more than its local signal: it should
+capture the way in which that signal revises an accumulated belief about
+the trajectory’s eventual success. AgentOPSD realizes this idea by
+aggregating token-level self-distillation gaps within turn boundaries
+that follow the environment’s structure, and by recursively maintaining
+a belief about trajectory success in log-odds space. The resulting
+belief revisions spread the trajectory-level advantage across turns,
+requiring neither additional rollouts nor a learned critic. On ALFWorld and at two model scales, AgentOPSD
+consistently outperforms GRPO as well as strong self-distillation
+baselines, and ablations verify that turn-level aggregation and
+history-dependent belief revision both matter. Overall, these results
+suggest that recursive belief updating offers a simple yet effective
+route to recovering fine-grained temporal credit for critic-free
+agentic RL.
+6 Limitations
+The empirical evaluation is confined to one text-based embodied benchmark,
+ALFWorld, and to two checkpoints of a single model family. We therefore make
+no claim that the observed gains carry over to other environments, larger
+model scales, or other modalities. The formulation presupposes that turn
+boundaries can be read off the environment’s interaction structure and that
+a skill-conditioned self-teacher is available during training; settings with
+continuous feedback or without a usable teacher signal would call for a
+different construction. Group-relative advantages still require several
+rollouts per prompt, so the approach does not remove the sampling cost of
+GRPO-style training. The analysis in the appendix is developed under
+simplifying assumptions about the belief update and does not establish
+optimality or convergence of the complete training objective. Hyperparameter
+sensitivity is measured through one-dimensional sweeps around a single
+operating point; interactions between the knobs and behaviour at horizons
+beyond those present in ALFWorld remain unexamined. Finally, success rate is
+the only reported metric, and may not reflect other desiderata such as sample
+efficiency or robustness to distribution shift.

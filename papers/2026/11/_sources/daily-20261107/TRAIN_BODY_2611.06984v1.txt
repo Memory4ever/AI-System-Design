@@ -1,0 +1,641 @@
+Source: https://arxiv.org/html/2611.06984v1
+Extraction: HTML text before bibliography; figures omitted; section/table labels retained.
+1Introduction
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Problem and Opportunity
+2.1 Local Completion Does Not Release a Rank
+2.2 Two Primary Metrics
+2.3 Why Release Area Is a Planning Surrogate
+3 Resource-Efficient Planning
+3.1 History-Based Steps and a Calibrated Tail Guard
+3.2 Floor-Conditioned KV Admission
+3.3 Joint KV Safety and Completion Planning
+3.4 Quorum-Aware Matching and Floor Selection
+3.5 Bounded Repair and the Objective’s Scope
+4 Elastic EP Execution and Rank-Time Reuse
+4.1 Lossless Expert Availability and Residency Policies
+4.2 Progressive Detach and Full-World Restore
+4.3 Sidecar Admission and Resource Reuse
+4.4 Graph-Compatible Execution
+5 Evaluation
+5.1 Setup and Statistical Protocol
+5.2 Occupied Rank-Time Accounting
+5.3 Throughput and Rank-Time Resource Efficiency
+5.4 Mechanism Contributions
+Composition with Worker-Level Reuse.
+5.5 Configured Graph-Path Performance
+5.6 TailGuard and Rollout Quality
+Held-out Accuracy After Five Updates.
+5.7 Sidecar Rank-Time Reuse
+5.8 Additional Code-Generation Workload
+6 Related Work and Limitations
+7 Conclusion
+References
+A Scope and Frozen Capacity Matrix
+B Planner Formulation
+C Occupied Rank-Time Event Ledger
+Why restore must be charged.
+D Aggregation and Work Accounting
+E Supporting Timing, Release, and Quality Results
+F Graph and Native-Sleep Details
+G Reproduction and Scope
+H Controlled Quota-Planning Mechanism
+I Worker-Level and Within-Worker Reuse
+J Configured Eager and Graph Controls
+K Short-Training Held-Out Quality
+L Flex-N4 Graph Sidecar with a Strict 60-Second Gate
+Scoped sidecar graph-correctness evidence.
+Additional auxiliary models and answer scoring.
+M Completed Code-Generation Pair
+Coverage across completed experiments.
+License: CC BY 4.0
+arXiv:2611.06984v1 [cs.AI] 04 Nov 2026
+marginparsep has been altered.
+topmargin has been altered.
+marginparwidth has been altered.
+marginparpush has been altered.
+The page layout violates the ICML style.
+Please do not change the page layout, or include packages like geometry,
+savetrees, or fullpage, which change it for you.
+We’re not able to reliably undo arbitrary changes to the style. Please remove
+the offending package(s), or layout-changing commands and try again.
+Resource-Efficient Reinforcement Learning Post-Training through Elastic Expert Parallelism
+Jia Wei
+Ziyi Qiu
+Yi Xu
+Xuehai Qian *
+Department of Computer Science and Technology, Tsinghua University
+weijia4473@tsinghua.edu.cn , qiuzy21@mails.tsinghua.edu.cn
+xuyi23@mails.tsinghua.edu.cn , xuehaiq@tsinghua.edu.cn
+* Corresponding author, Xuehai Qian
+Abstract
+Reinforcement learning post-training improves the capabilities of large
+language models, but generating training responses is a major computational
+bottleneck. In mixture-of-experts models, workers that finish their assigned
+responses may remain occupied because their experts are still needed by
+workers processing longer responses. Consequently, approximately one-third
+of occupied worker time in the baseline occurs after local response
+generation finishes.
+Here we present FlexFloor, a system that enables earlier resource release
+during synchronous response generation while preserving the expert
+computation required by ongoing responses. FlexFloor jointly adapts response
+scheduling and the active group of workers. It uses historical response
+lengths and memory constraints to guide batching and prompt placement, then
+progressively releases workers while maintaining expert availability and
+correct communication. Compared with the verl baseline, FlexFloor generates
+approximately 65.40% more response tokens per unit of occupied computing
+time and increases response generation throughput by 52.74%, with little
+observed variation in rollout reward. By making reinforcement learning
+post-training more efficient, FlexFloor supports faster development and
+iterative improvement of large language models and AI agents.
+1 Introduction
+Reinforcement-learning (RL) post-training generates multiple responses to a
+prompt, scores them, and updates a shared policy
+( Ouyang et al., 2022 ; Shao et al., 2024 ) . Sparse mixture-of-experts (MoE)
+models increase parameter capacity while activating only selected experts for
+each token ( Shazeer et al., 2017 ; Lepikhin et al., 2021 ; Fedus et al., 2022 ) .
+Expert parallelism (EP) distributes those experts across cooperating ranks.
+Long-tail generation leaves locally finished ranks waiting for the rollout to end. It must nevertheless remain in expert dispatch, computation,
+and combine because unfinished responses elsewhere still require access to its experts.
+This coupled tail creates two related but distinct inefficiencies. Long
+responses extend rollout wall time. Completed ranks also remain allocated
+even when remaining responses fit on fewer ranks that collectively host the full expert set.
+We call this completed-but-coupled interval dummy run .
+The name describes allocation rather than claiming that every kernel is a
+no-op. Reclaiming the interval requires changing expert placement and
+collective membership, not simply declaring the device idle.
+We evaluate FlexFloor through two primary metrics. Rollout throughput
+counts generated response tokens per second. Rank-time resource
+efficiency counts the same response work per actually occupied rank-second.
+The second metric includes both faster execution and fewer occupied ranks.
+It charges preparation, transition, cleanup, and restoration whenever the
+primary job owns the rank. Releasing devices from dummy execution saves rank-time regardless of subsequent use.
+Tail-aware batching and prediction reduce response skew
+( Gao et al., 2026 ; He et al., 2026 ) , while worker-level reuse exploits slack
+between workers ( Hu et al., 2026 ) . FlexFloor targets the remaining coupling
+inside the EP group of an active worker. Three requirements must be
+satisfied together. Prompt placement must advance a completion quorum rather
+than merely minimize pairwise length gaps. Survivors must retain expert
+availability and sufficient KV capacity. Finally, the runtime must change and
+restore the distributed world without violating collective ordering or the
+assumptions of its decode graphs.
+FlexFloor combines historical length prediction and guarded epoch batching
+with floor-conditioned KV admission and quota-aware prompt matching. For
+each step it selects a feasible survivor ladder and maps prompt groups to
+physical rank roles. Its elastic runtime waits for observed completions,
+detaches finished ranks, and continues on fewer ranks hosting all model experts.
+Direct graph reuse is unsafe across these topology changes. We design
+topology-aware full-decode recapture and native-sleep lifecycle management for
+FlexFloor, keeping expert placement, communicators, weights, and KV state
+consistent with each capture.
+We implement two variants to trade throughput against rank-time resource
+efficiency. Natural constructs survivor resources on demand to favor resource
+reclamation, whereas Planned pre-provisions them to reduce transition overhead
+and favor throughput. On the same graph-enabled backend, the evaluated Planned
+variant improves throughput by 52.74% and rank-time resource
+efficiency by approximately 65.40% over the verl baseline.
+Both figures use the same configuration and generated-work accounting.
+Controlled experiments additionally isolate quota-aware placement,
+compare configured eager and graph paths, and demonstrate actual sidecar
+inference with exact paired primary outputs.
+An additional code workload improves throughput by 22.02% under
+matched frozen-policy rollout, with sampled pass@1 of 70/160 versus 71/160.
+The paper makes three contributions.
+•
+We identify EP-coupled rank occupancy as a resource-efficiency problem
+beyond rollout wall time and establish consistent throughput and occupied
+rank-time accounting.
+•
+We design a latency-guarded, KV-aware planner that jointly chooses
+completion quorums, prompt placement, and feasible EP floors.
+•
+We implement lossless elastic EP execution with topology-aware graph
+recapture and lifecycle management, and evaluate throughput, rank-time efficiency, and
+quality on mathematics and code workloads using a common backend.
+2 Problem and Opportunity
+2.1 Local Completion Does Not Release a Rank
+Consider an EP group of N N ranks and a step batch B t B_{t} containing b b
+prompts, with n n responses generated per prompt. An assignment partitions
+the batch into rank-local prompt groups.
+Let M r M_{r} be the local request-completion time. The generation tail is held
+by the slowest rank, but a locally finished rank cannot independently leave
+an EP collective or stop providing its resident experts.
+Figure 1 shows this dummy state in Worker4.
+FlexFloor waits for enough ranks to finish before continuing the remaining
+rollouts on a smaller EP group that still serves all experts. Memory-dependent
+reuse additionally waits for allocation release, not merely detachment from
+EP execution.
+2.2 Two Primary Metrics
+Let W W be the response tokens actually generated and retained, excluding
+prompt tokens, padding, and duplicate work from recomputation. Let
+T = ∑ s | I s | T=\sum_{s}|I_{s}| sum the measured rollout windows. For step s s , define a s , r ​ ( t ) = 1 a_{s,r}(t)=1 while the
+primary rollout occupies rank r r and zero during an eligible released
+interval. Occupied rank-time is
+H = ∑ s ∑ r = 1 N ∫ I s a s , r ​ ( t ) ​ 𝑑 t . H=\sum_{s}\sum_{r=1}^{N}\int_{I_{s}}a_{s,r}(t)\,dt.
+(1)
+The two primary outcomes are
+Q = W T , E = W H . Q=\frac{W}{T},\qquad E=\frac{W}{H}.
+(2)
+Q Q has units of response tokens/s and E E has units of response tokens/rank-s.
+For a fixed-world baseline, H = N ​ T H=NT . Writing the average occupied rank count as N ¯ = H / T \bar{N}=H/T gives
+E = Q N ¯ . E=\frac{Q}{\bar{N}}.
+(3)
+Lower average occupancy amplifies the resource-efficiency gain beyond the throughput gain. The two factors combine multiplicatively.
+Every occupied interval is charged. Preparation, prefill, decode, expert
+transitions, graph cleanup, and native sleep are included before release.
+If a rank later rejoins full-world restore, its renewed occupancy through the
+end of the window is also included. A first-detach timestamp is not a valid
+end of lifetime when the same rank is reacquired.
+For an evaluated method A A and reference baseline B B , relative throughput
+and resource-efficiency gains are
+G Q = Q ¯ A Q ¯ B − 1 , G E = E ¯ A E ¯ B − 1 , G_{Q}=\frac{\bar{Q}_{A}}{\bar{Q}_{B}}-1,\qquad G_{E}=\frac{\bar{E}_{A}}{\bar{E}_{B}}-1,
+(4)
+where bars denote means across independent seeds. For each seed, Q Q and E E
+are computed from total response tokens divided by total rollout time and
+total occupied rank-time, respectively. We report 100 ​ G Q 100G_{Q} and 100 ​ G E 100G_{E} as
+percentage improvements over B B .
+2.3 Why Release Area Is a Planning Surrogate
+For a ladder ⟨ f 0 = N , f 1 , … , f S ⟩ \langle f_{0}=N,f_{1},\ldots,f_{S}\rangle , an idealized release score is
+R ^ = ∑ j = 1 S ( f j − 1 − f j ) ​ ( T ^ − t ^ j ) . \widehat{R}=\sum_{j=1}^{S}(f_{j-1}-f_{j})(\widehat{T}-\widehat{t}_{j}).
+(5)
+For fixed predicted duration, larger R ^ \widehat{R} lowers the proxy
+H ^ = N ​ T ^ − R ^ \widehat{H}=N\widehat{T}-\widehat{R} . This motivates quorum-aware planning.
+It is not the final resource-accounting formula. Actual H H uses observed
+release-ready and reacquisition boundaries and includes transition costs.
+A smaller floor also concentrates expert state and KV on fewer survivors.
+Local completion order alone therefore cannot establish a useful release.
+FlexFloor must find a KV-feasible assignment that reaches the required quorums
+and is supported by the runtime. Graph validity adds an execution constraint
+at topology and allocation boundaries, which Section 4
+addresses.
+3 Resource-Efficient Planning
+FlexFloor plans at two levels. It first groups prompts with similar predicted
+completion times and applies TailGuard to control rollout tails. Within each
+batch, it jointly selects prompt placement and a memory-feasible shrink
+schedule to advance completion quorums and maximize predicted released
+rank-time.
+Figure 2 separates epoch shaping, floor-specific KV admission,
+and quorum-aware placement. Tail shaping limits repeated exposure to long
+prompts. Admission excludes groups that exceed survivor memory. Quorum
+matching advances collective shrink rather than merely balancing local
+completion times. The cached plan contains the assignment, caps, and ladder
+needed by the executor.
+3.1 History-Based Steps and a Calibrated Tail Guard
+For prompt i i in epoch k k , the observed tail is
+M i ( k ) = max j ≤ n ⁡ L i , j ( k ) M_{i}^{(k)}=\max_{j\leq n}L_{i,j}^{(k)} , where L i , j ( k ) L_{i,j}^{(k)} is the length
+of response j j . Long responses delay rank completion, making this maximum more relevant than the mean. The predictor uses
+M ^ i ( k + 1 ) = α ​ M ^ i ( k ) + ( 1 − α ) ​ M i ( k ) , 0 ≤ α < 1 . \widehat{M}_{i}^{(k+1)}=\alpha\widehat{M}_{i}^{(k)}+(1-\alpha)M_{i}^{(k)},\qquad 0\leq\alpha<1.
+(6)
+The latest observation receives weight 1 − α 1-\alpha . We retain the response-length
+multiset separately for KV estimation. Predictions are keyed by dataset item,
+not just prompt template. An initial rollout without shrinking bootstraps the
+length history, which is updated after each subsequent epoch for planning
+the next epoch.
+Sorting prompts by M ^ i \widehat{M}_{i} into steps of target size b b groups similar
+tails and reduces repeated exposure to long prompts. This inexpensive initial
+layout is refined by subsequent KV-aware prompt pairing and rank placement
+to advance completion quorums. When needed, bounded swaps between adjacent
+steps restore feasibility while limiting disruption to the tail-shaped layout.
+TailGuard bounds unexpectedly long responses in a predicted short step.
+Using one-sided historical ratios
+r i + = max ⁡ ( 1 , M i / ( M ^ i + ϵ ) ) r_{i}^{+}=\max(1,M_{i}/(\widehat{M}_{i}+\epsilon)) , it estimates the q q -quantile
+ρ q \rho_{q} over the recent K K epoch transitions. For step t t , let
+S t = max i ∈ B t ⁡ M ^ i S_{t}=\max_{i\in B_{t}}\widehat{M}_{i} . Its cap is
+C t = min ⁡ ( L max , max ⁡ ( C min , δ C ​ ⌈ ρ q ​ S t δ C ⌉ ) ) . C_{t}=\min\!\left(L_{\max},\max\!\left(C_{\min},\delta_{C}\left\lceil\frac{\rho_{q}S_{t}}{\delta_{C}}\right\rceil\right)\right).
+(7)
+The quantile q q , history window K K , minimum cap C min C_{\min} , rounding unit
+δ C \delta_{C} , and global limit L max L_{\max} are configurable. Naturally long
+steps retain the global limit. TailGuard limits response lengths in predicted
+short steps, while floor-conditioned KV admission determines memory-feasible
+prompt assignments.
+3.2 Floor-Conditioned KV Admission
+The pair-assignment formulation uses b = 2 ​ N b=2N , with configurable world size,
+response count, and floor ladders. Each candidate pair e = ( i , j ) e=(i,j) initially
+occupies one rank. Its
+predicted completion proxy is
+M e = max ⁡ ( M ^ i , M ^ j ) M_{e}=\max(\widehat{M}_{i},\widehat{M}_{j}) . For the pair’s historical response
+length multiset L e L_{e} , a response-side active-token peak is
+A e = max τ ⁡ ( τ ​ | { ℓ ∈ L e ∣ ℓ ≥ τ } | ) . A_{e}=\max_{\tau}\left(\tau\,|\{\ell\in L_{e}\mid\ell\geq\tau\}|\right).
+(8)
+This proxy counts tokens belonging to simultaneously unfinished responses.
+Prompt KV and allocation overhead require separate accounting. Before applying
+the test, lengths are inflated by a configurable safety factor μ ≥ 1 \mu\geq 1 and clipped to
+the applicable response cap. Let the resulting peak be A μ , e A_{\mu,e} .
+For floor f f and residency policy m m , the runtime supplies a calibrated
+effective budget C f , m eff C^{\mathrm{eff}}_{f,m} . The planner forms
+G t , f = ( B t , E t , f ) , E t , f = { e ∣ A μ , e ≤ C f , m eff } . G_{t,f}=(B_{t},E_{t,f}),\qquad E_{t,f}=\{e\mid A_{\mu,e}\leq C^{\mathrm{eff}}_{f,m}\}.
+(9)
+Illegal pairs never enter matching. The capacity profile reflects expert
+residency, communication workspaces, and usable KV, rather than dividing total
+HBM by KV bytes. Runtime admission also accounts for prompt tokens.
+Each residency policy supplies an admissible floor set
+ℱ m ⊆ { 1 , … , N } \mathcal{F}_{m}\subseteq\{1,\ldots,N\} . Planned residency reserves additional memory for prepared resources, changing both the KV budgets and feasible floors relative to Natural residency. Only floors supported by the runtime and its calibrated memory profile are candidates.
+If length variation, block granularity, or policy drift exhausts KV capacity after predicted admission, the scheduler preempts and recomputes requests. The runtime retains this normal recovery and charges its performance cost, distinguishing preemption from allocator failure.
+3.3 Joint KV Safety and Completion Planning
+Figure 3 separates the two obstacles using four ranks and two
+responses per prompt. Pairing p 3 p_{3} with p 4 p_{4} looks attractive because their
+maximum lengths, 50 and 52, are close. Yet at token position 39 all four
+responses remain live, producing a 156-token peak above the 144-token budget.
+Pairing p 0 p_{0} with p 3 p_{3} instead has a larger tail gap but a peak of only 78.
+Length proximity cannot replace a KV feasibility test.
+Even among KV-safe pairs, local skew does not determine release timing. The illustrated
+skew-oriented matching finishes its first rank at 22 but reaches the two-rank
+completion quorum only at 60. The release-oriented matching finishes its first
+rank later, at 50, but reaches that quorum at 52. Both retain the same tail of
+93. Their idealized released areas are 2 ​ ( 93 − 60 ) = 66 2(93-60)=66 and 2 ​ ( 93 − 52 ) = 82 2(93-52)=82 rank-time
+units. The gain comes from the quorum, not an earlier first completion or a
+shorter final response.
+3.4 Quorum-Aware Matching and Floor Selection
+EP communication libraries restrict the group sizes used to host the complete expert set. For example, Huawei CANN’s MoE dispatch operator requires the
+routed expert count to be divisible by the number of ranks hosting routed
+experts ( Huawei Technologies, n.d. ) . Without dedicated shared-expert ranks,
+this requires the EP group size to divide the routed expert count. Resource
+release therefore proceeds between admissible group sizes and requires enough
+ranks to finish their local responses before each transition.
+Local balance is therefore not the release objective. For an admissible ladder
+N = f 0 > f 1 > ⋯ > f S N=f_{0}>f_{1}>\cdots>f_{S} , reaching stage s s requires a completion quorum
+of N − f s N-f_{s} ranks. Given candidate quorum times
+τ 1 ≤ ⋯ ≤ τ S \tau_{1}\leq\cdots\leq\tau_{S} and step tail proxy T t T_{t} , the release score is
+R ^ f S ​ ( 𝝉 ) = ∑ s = 1 S ( f s − 1 − f s ) ​ ( T t − τ s ) . \widehat{R}_{f_{S}}(\boldsymbol{\tau})=\sum_{s=1}^{S}(f_{s-1}-f_{s})(T_{t}-\tau_{s}).
+(10)
+Quorum times come from distinct feasible pair-completion proxies. A binary matching
+variable x e x_{e} must satisfy
+∑ e ∋ i x e \displaystyle\sum_{e\ni i}x_{e}
+= 1 \displaystyle=1
+∀ i ∈ B t , \displaystyle\forall i\in B_{t},
+(11)
+∑ e | M e ≤ τ s x e \displaystyle\sum_{e\,\mid\,M_{e}\leq\tau_{s}}x_{e}
+≥ N − f s \displaystyle\geq N-f_{s}
+∀ s . \displaystyle\forall s.
+(12)
+The first constraint pairs every prompt once. The second requires enough
+completed pairs for each stage. For each candidate floor, FlexFloor examines
+shrink schedules in descending order of predicted release area and selects
+the first schedule whose completion quotas admit a KV-safe prompt matching.
+Within that schedule, a weighted matching cost favors smaller within-rank
+tail gaps, earlier pair completion, and lower active-token peaks while
+satisfying all completion quotas.
+When a lower floor’s higher expert residency tightens KV constraints, the planner revises prompt pairings. If these pairings delay earlier release stages, they offset the final shrink’s benefit.
+FlexFloor therefore selects the floor with the largest total predicted release
+area rather than always choosing the smallest floor. When release areas are
+equal, it selects the larger floor to reduce shrink transitions.
+The full N N -rank world remains the non-shrinking
+fallback. A multistage plan includes every preceding stage, not just its
+final shrink.
+The ILP determines how prompts are paired. The planner then assigns these
+pairs to physical ranks according to their predicted completion times. Pairs
+expected to finish earlier are assigned to ranks scheduled for earlier
+release, while longer-running pairs are assigned to ranks expected to remain
+active after the final shrink.
+Residency preparation and actual survivor selection are distinct decisions.
+Actual survivor selection follows observed unfinished requests, independently of the residency policy. A predicted completion never authorizes early exit. Observed
+completions and legal collectives govern execution.
+Under the same KV constraints and length predictions, FlexFloor considers
+admissible MinSkew matchings alongside other feasible pairings. It jointly selects pairs and a floor to maximize predicted release area under each stage’s completion quorum.
+3.5 Bounded Repair and the Objective’s Scope
+Epoch construction calls the complete step planner, not a weaker feasibility
+check. If a step has a feasible plan at any allowed floor, the planner retains
+the selected plan without changing its prompt membership, even if the smallest
+floor is infeasible. Otherwise, bounded swaps with the
+preceding sorted step reduce the rejected step’s KV demand while disturbing
+the sorted layout as little as possible. Affected caps and complete plans are
+recomputed. With b b prompt vertices, a pair graph has at most ( b 2 ) \binom{b}{2}
+candidate edges. Other group cardinalities require a corresponding grouping
+solver rather than unchanged pair matching. Planning is
+off the per-token path.
+More precisely, the examined safe layouts are ranked by
+lexmin π ∈ Π safe ( T ^ epoch ​ ( π ) , − R ^ ​ ( π ) ) . \operatorname*{lexmin}_{\pi\in\Pi_{\mathrm{safe}}}\big(\widehat{T}_{\mathrm{epoch}}(\pi),-\widehat{R}(\pi)\big).
+(13)
+This preserves the predicted latency objective while seeking release within
+the chosen layout. For a fixed predicted tail, release lowers the occupancy
+proxy in Section 2.2 . During execution, resource efficiency
+W / H W/H reflects the generated response work, the token-generation rate at each
+floor, and the rank-time spent preparing, releasing, and restoring resources.
+The elastic runtime carries out these transitions to realize the planned
+resource release.
+4 Elastic EP Execution and Rank-Time Reuse
+4.1 Lossless Expert Availability and Residency Policies
+Shrinking EP must preserve every logical expert available to remaining tokens.
+FlexFloor uses resident replicas prepared from the current policy weights.
+For X X logical experts in a layer, the average ownership per survivor
+increases to X / f X/f at floor f f . The KV profile counts all resident capacity, including redundant slots preallocated before shrink, rather than only primary expert rows. KV capacity is therefore
+determined by the memory occupied by all resident expert weights, including
+those not selected by the current tokens.
+Natural mode constructs survivor resources on demand. Planned residency
+uses preparation and a separate residency-aware capacity profile, with
+additional headroom charged against KV. Residency preparation does not by
+itself fix actual survivor identities. The planner uses the corresponding
+capacity graph while runtime completion still gates release. This design
+uses resident experts rather than assuming that on-demand CPU or remote
+expert loading has the same performance.
+4.2 Progressive Detach and Full-World Restore
+The driver installs the cached prompt placement, cap, and survivor plan before
+rollout. Ranks report whether they still own unfinished requests. A transition
+is legal only after observed completions satisfy its quorum and survivors satisfy full-expert coverage and KV admission. Execution follows the
+selected ladder N = f 0 > f 1 > ⋯ > f S N=f_{0}>f_{1}>\cdots>f_{S} . Ranks agree on group
+creation and switching order, including ranks that stop serving tokens.
+When prediction errors invalidate a planned transition, the runtime delays or skips shrinking without discarding unfinished requests.
+An exiting worker detaches from the active expert group but stays alive for
+restoration. Admitted sidecar tasks reuse its released compute capacity and reclaimed memory while survivors continue generation, improving resource utilization.
+Actual KV pressure is handled by normal
+scheduler admission and recomputation. All ranks return to the full world
+before reward processing and policy training require that topology. The next
+rollout uses the newly synchronized policy, including refreshed expert replicas.
+4.3 Sidecar Admission and Resource Reuse
+Sidecar admission checks the released compute capacity, the device memory
+actually reclaimed, and the time available before restoration. This check distinguishes free request-level blocks from backing KV storage still allocated on the device. Before restoring the full expert group,
+FlexFloor stops the sidecar and waits for confirmation that its resources have
+been released.
+4.4 Graph-Compatible Execution
+FlexFloor captures the full decode path, including Attention and MoE.
+Prefill, recomputation, floor decisions, group
+creation, and allocation remain outside the graph. This separates a dynamic
+control plane from a replayable data plane without requiring elastic decode
+to remain eager. FlexFloor adds topology- and allocation-aware orchestration
+on top of backend-provided capture and Attention operators.
+Graph validity depends on survivor identities, communicators, expert maps,
+current weights, and KV addresses, not only floor and batch size. The runtime
+installs the role plan, current weights, and applicable KV allocation before
+capture. A legal topology transition invalidates the old execution state and
+prepares a capture for the new world. Stable worlds replay their captures.
+A recapture request is acknowledged only after capture succeeds. Each rank
+has local captures for the required batch buckets and topology epochs, not a
+universal graph for an entire RL step.
+When releasing rollout memory for training, FlexFloor waits for pending device
+operations to finish, then releases the old decode graphs and their memory
+pools. Expert placement and active-expert metadata are retained for the next
+rollout. Before capturing new graphs, FlexFloor allocates KV storage and loads
+the updated policy weights, ensuring that each graph uses the current memory
+addresses and expert configuration.
+The planner selects decode buckets from historical active-batch traces to
+reduce predicted padding under a configurable capture budget. This trades
+padding against capture and memory costs. Audits check full-decode dispatch
+without silent eager fallback. Correctness additionally requires token/logit
+checks across wake, shrink, and restore. Section 5.5
+compares the configured eager and graph paths.
+5 Evaluation
+We primarily report rollout throughput Q Q and rank-time resource efficiency
+E E . All experiments run on vLLM 0.14.1.
+5.1 Setup and Statistical Protocol
+The platform has 16 software-visible Ascend devices with 64 GiB HBM each.
+The BF16 rollout model is Qwen3-30B-A3B with 128 experts per MoE layer,
+TP1, PP1, DP16, and EP16
+( Yang et al., 2025 ) . We use the vLLM 0.14.1 engine and local Ascend/VERL
+integration. Graph execution uses native FULL_DECODE_ONLY ,
+capturing both Attention and MoE during decode. We select the task-queue (TQ)
+setting with the best measured performance for each execution mode, using
+TQ1 for graph execution and TQ2 for eager execution. These settings apply
+throughout the evaluation, including sidecar inference, unless otherwise
+stated. Every primary method uses graph execution, native sleep2, explicit
+graph lifecycle management, KV-first wake, and history-only eight-bucket
+selection. Operator and allocator settings are common to the methods.
+Each epoch has 160 DeepScaleR mathematical reasoning prompts, arranged as
+five 32-prompt steps with 16 responses per prompt. Prompt and response limits
+are 1,024 and 16,384 tokens. Sampling uses temperature 0.9, top- p p 0.9, and
+top- k k 50. Every arm starts from a common permanent epoch0 checkpoint and
+history. Epochs1 and2 update the actor at learning rate 10 − 6 10^{-6} , with
+epoch2 continuing from that arm’s own checkpoint and observations.
+The pair-assignment solver places two prompts and 32 responses on each rank.
+We use EMA weight α = 0.3 \alpha=0.3 and KV safety factor μ = 1.16 \mu=1.16 .
+TailGuard uses q = 0.95 q=0.95 , K = 3 K=3 , C min = 4096 C_{\min}=4096 , and δ C = 512 \delta_{C}=512 ,
+with L max = 16384 L_{\max}=16384 .
+Rollout seeds are 0, 2, and 3, while actor, reference, and data seeds are 42.
+For each seed, we pool the work and time of its two epochs before computing
+Q Q and E E . We then compare
+means of the three seed-level metrics. Throughput gains and efficiency gains
+are ratios of these means, not averages of step-level percentages.
+The primary comparison contains 48 epochs, 240 steps, and 122,880 responses.
+The no-TailGuard control adds six epochs and 15,360 responses, reusing the
+already measured guarded control.
+Natural admits floors { 2 , 4 , 8 , 16 } \{2,4,8,16\} , while Planned admits { 4 , 8 , 16 } \{4,8,16\} .
+Both use realized unfinished ranks for survivor selection, including the P4
+residency configuration, rather than fixing predicted identities in advance.
+Full16 has 380,800 KV tokens per rank. Natural floor2 and floor4 have
+131,072 and 280,576. Planned floor4 has 133,120 after its residency reserve.
+The frozen matrix, including floor8 families, is in the appendix.
+Planned-F2 is budget-excluded before timing, not a measured OOM or a ninth
+timed arm.
+T T sums the logged rollout intervals. It includes rollout preparation and
+cleanup but excludes actor training, checkpoint serialization, and offline
+epoch planning.
+W W uses saved response masks, excluding a proven first padding EOS at short
+caps. Prompt tokens and retokenized text are not used as response work.
+Reward is task scoring on training rollouts, not held-out generalization.
+5.2 Occupied Rank-Time Accounting
+We reconstruct H H per rank and step from runtime events. A rank is charged
+from rollout start until shrink release completes, including the shrink RPC
+and local resource cleanup. Its released interval ends at the start of primary
+topology restoration or an earlier resource wake. We charge the remaining time
+within the rollout window, and the full window for ranks that never detach.
+Topology restoration follows completion of generation and rollout resource
+release. It rebuilds communication groups and expert mappings, while KV
+allocation and current-weight loading occur before the next rollout. Restore
+start is taken from an explicit request or reconstructed from the logged
+completion time and RPC duration, using the earlier time when both are
+available. Timestamp resolution gives lower and upper bounds for H H ,
+including preparation, cleanup, topology changes, and restoration.
+The primary and TailGuard accounting covers 54 epochs and 4,320 rank-step windows, including
+normal scheduler preemption in the Full16 controls and one Fixed-F4 step.
+It does not infer completion from response length or assume constant token
+latency. All 1,680 detached-rank windows show reacquisition for restoration
+within the measured rollout window. Omitting these tails would overstate
+efficiency. The appendix provides the event ledger and uncertainty equations.
+5.3 Throughput and Rank-Time Resource Efficiency
+The verl baseline retains Full16 without epoch tail shaping or shrink.
+LengthSort and LS+TG retain the same world while shaping tails. Fixed-F4
+uses a fixed floor policy. MinSkew changes within-step pairing without
+quota-aware release optimization. Flex-N4 and Flex-N2 use Natural residency,
+and Flex-P4 uses Planned residency. Each minimum floor is a lower bound, not a required shrink target.
+Figure 4 and Table 1 show the two
+benefits jointly. Flex-P4 achieves 5668.7 ± 42.8 5668.7\pm 42.8 response tokens/s against
+the verl baseline’s 3711.3 ± 33.0 3711.3\pm 33.0 , a 52.74% gain.
+Its rank-time efficiency is about 383.6 response tokens/rank-s against
+232.0 for the baseline. The reconstructed relative gain lies in
+[65.23%, 65.57%], summarized as approximately 65.40%.
+Both gains use the same configuration.
+Flex-P4 reduces rollout time from 4152.2 to 2710.1 s and mean occupied ranks
+from 16 to approximately 14.8. Both increase E = Q / N ¯ E=Q/\bar{N} . Occupied rank-time
+falls from 66,435.5 to approximately 40,003 to 40,083 rank-s per epoch,
+reducing occupied cost per response token by about 39.5%.
+The largest raw release area is not necessarily the best efficiency point.
+Natural-F2 exposes more raw release opportunity than Flex-P4 but has lower
+Q Q and mean E E . Natural-F4 has slightly higher mean E E , while Flex-P4 has
+the highest mean Q Q . Small mean differences do not establish statistical
+superiority or dominance across resource objectives.
+Flex-N2 reaches 5471.2 tokens/s with the corrected floor8 budget, a
+47.42% throughput gain. Its efficiency bounds imply a
+64.08% to 64.51% gain, including restoration reoccupation.
+5.4 Mechanism Contributions
+With H = 16 ​ T H=16T , Full16 methods have identical relative Q Q and E E gains. Lower mean occupancy additionally improves elastic methods’ efficiency.
+Against LS+TG, Flex-P4 improves throughput by 8.57% and
+rank-time resource efficiency by approximately 17.56%.
+Its corresponding rollout-time reduction is 7.9%.
+The paired seed-level time difference is 232.3 s, with a 95% Student- t t
+confidence interval of [123.9, 340.6] s ( NIST/SEMATECH, 2012 ) .
+We compare quota-aware assignment with MinSkew under identical Planned-F4
+weights, prompts, KV constraints, expert residency, and graph settings.
+Only prompt pairing and rank placement differ. Constructed response-length
+limits with EOS ignored fix work at 1,710,400 tokens across 32 prompts with
+16 responses each.
+MinSkew minimizes within-rank length differences, whereas quota-aware
+assignment advances completion across ranks. The first eight-rank quorum
+arrives at 194.29 s rather than 229.56 s. Waiting after local completion
+falls from 750.26 to 290.65 rank-s (61.26%). Earlier release
+raises E E from 356.93 to 383.59 tokens/rank-s (7.47%), while
+Q Q improves from 4358.73 to 4433.20 tokens/s (1.71%). Both windows
+include transitions, cleanup, and restoration but exclude initial loading
+and graph capture. Detailed protocol and waiting components are in the appendix.
+Composition with Worker-Level Reuse.
+We evaluate two EP8 rollout workers over five seed0 steps from the frozen
+common actor, with 16 prompts per worker per step and 16 responses per
+prompt. TLT-style worker-level reuse ( Hu et al., 2026 ) exposes
+1013.3 rank-s between worker completion times. FlexFloor adds
+3315.0 rank-s within unfinished workers. Together, these
+disjoint windows provide 4328.3 rank-s, or
+4.27 × \times worker-level reuse alone.
+5.5 Configured Graph-Path Performance
+We add seed0 eager controls for the verl baseline and Flex-P4, each with five
+real actor updates from the same epoch0. Ordered inputs and actual per-rank
+KV/floor settings match the corresponding graph epoch. Both paths retain
+native sleep2 and lifecycle management. Table 2 shows
+Q Q gains of 90.76% and 124.88%.
+Each updated-policy arm computes Q Q from its own response-token count. The main 52.74% result instead
+compares methods already sharing the graph backend.
+5.6 TailGuard and Rollout Quality
+We disable dynamic response guards and the auxiliary short-step cap in
+Flex-P4, keeping EOS stopping and the global 16,384-token limit. Epoch1
+prompt/rank assignments, floors, graph buckets, and non-cap plan fields
+match the guarded arm. Epoch2 follows each arm’s own updated policy and
+history. The ablation is not token-paired frozen-policy continuation.
+TailGuard improves mean throughput by 3.65% and mean resource
+efficiency by approximately 1.68%
+(Table 3 ). These are descriptive trends.
+The paired guarded-minus-unguarded rollout-time difference is − 94.5 -94.5 s
+with 95% interval [ − 231.9 -231.9 , 42.9 42.9 ] s. The reward difference is
++ 0.124 +0.124 percentage points with interval [ − 0.317 -0.317 , 0.564 0.564 ].
+Neither interval establishes significance or non-inferiority.
+No-TailGuard exposes more release opportunity but lower mean Q Q and E E .
+Cap-boundary counts and their interpretation are in the appendix.
+Held-out Accuracy After Five Updates.
+To assess model quality after training, we evaluate one checkpoint per
+training configuration after five additional policy updates. All checkpoints
+answer the same 256 questions excluded from training, using identical
+nonelastic eager serving with greedy n = 1 n=1 and native sleep2.
+Table 4 reports accuracies of 82.42% for the verl baseline,
+81.25% for Flex-P4, and 82.81% for Flex-N2. Relative to the baseline’s 211 correct answers, Flex-P4 answers three fewer and Flex-N2 one more. All three checkpoints produce nonempty answers.
+5.7 Sidecar Rank-Time Reuse
+We test three auxiliary models under the same seed0 Flex-N4 post-training
+protocol, each over two updated-policy epochs and ten steps.
+Both primary and sidecar use graph execution. Sidecar serves GSM8K
+with greedy n = 1 n=1 and a 4,096-token limit. A history-only predictor
+requires a forecast strictly greater than 60 s before lending eight
+inactive devices, without additional NPUs.
+Table 5 reports completed requests and answer
+accuracy. Counts include shutdown drain and exclude unfinished requests.
+Available windows differ across runs, so these are service demonstrations,
+not matched model benchmarks.
+Outputs match durable completion records and actual FULL replay. Physical
+process-group exit and matching ACK precede primary restoration. Each
+primary run produces 5,120 nonempty responses with 160 rank-step FULL
+audits and zero KV preemptions. These results establish additional service
+and safe handback. Layouts, scoring, and output recovery are in the appendix.
+5.8 Additional Code-Generation Workload
+We compare one frozen-policy seed401 epoch on 160 code problems from
+Eurus-2-RL, with five steps and 16 responses per problem. Both arms share
+the code epoch0 checkpoint, inputs, response limit 16,384, and graph backend
+with native sleep2. Flex-N2 improves response throughput by 22.02%
+and reduces rollout time by 17.77%, while generating
+0.34% more response tokens (Table 6 ).
+The baseline incurs 61 recovered KV preemptions versus zero for Flex-N2.
+Flex-N2 plans floors [ 4 , 16 , 16 , 16 , 16 ] [4,16,16,16,16] and actually shrinks through eight
+to four ranks in step1, releasing 12 ranks. Resource efficiency improves
+by approximately 30.35%. The four remaining steps retain Full16,
+limiting release opportunity. The earlier Flex-P4 control is also shown.
+Quality uses each problem’s prespecified sample0 answer under
+OS-isolated full test suites. We obtain 71/160 versus 70/160 passes. Failures and resource
+limits remain in the denominator. This is sampled pass@1, not best-of-16,
+RL convergence, or statistical equivalence. Judge schema repair and limits
+are documented in the appendix.
+6 Related Work and Limitations
+Tail-aware RL batching and prediction address synchronization skew
+( Gao et al., 2026 ; He et al., 2026 ) . TLT-style reuse exploits slack between
+workers ( Hu et al., 2026 ) . FlexFloor targets additional EP-coupled occupancy
+inside an active worker. MoE systems optimize expert dispatch, placement,
+and sparse computation
+( Rajbhandari et al., 2022 ; Hwang et al., 2023 ; Gale et al., 2023 ) .
+FlexFloor instead coordinates completion and expert-world transitions to
+release ranks. Paged KV and iteration-level serving improve inference
+( Kwon et al., 2023 ; Yu et al., 2022 ) , while RL frameworks coordinate
+training and inference ( Sheng et al., 2025 ; Hu et al., 2024 ) .
+Our contribution is planner/runtime co-design that reduces occupied rank-time per generated response token.
+Evaluation covers Qwen3-30B-A3B mathematics and code rollouts on 16 Ascend devices. Expert residency and KV capacity determine feasible floors. Separate controls characterize graph paths and isolate quorum-aware placement. Sidecars demonstrate additional inference service and safe handback. Short training and frozen-policy code experiments motivate broader validation.
+7 Conclusion
+FlexFloor coordinates response scheduling and elastic execution to accelerate
+MoE RL rollouts while releasing resources earlier. On a common graph-enabled
+backend, it improves throughput by 52.74% and rank-time resource
+efficiency by approximately 65.40%, with little observed
+variation in rollout reward. Beyond TLT-style reuse between workers,
+FlexFloor releases resources within unfinished workers, exposing
+complementary capacity for useful work. This finer-grained reuse turns
+long-tail slack into opportunities for productive computation. Faster
+response generation and lower occupied resource costs support more
+economical training iterations and the continued advancement of large
+language models and AI agents.
+Future work will explore more diverse sidecar tasks, deeper integration
+with speculative decoding, and extensions to agentic RL systems.

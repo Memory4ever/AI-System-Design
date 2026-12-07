@@ -1,0 +1,701 @@
+SepPrune: A Separator-based Pruning Framework for Efficient Multimodal Large Language Models
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+I Introduction
+II Related Work
+II- 1 Attention-based methods
+II- 2 Diversity-based methods
+III Method
+III-A SepPrune: Method Overview
+III-A 1 Separator as Unified Query
+III-A 2 Removing Positional Encoding for Bias Elimination
+IV Experiments
+IV- 1 Evaluation benchmarks
+IV- 2 Comparison methods
+IV-A Main results
+IV-B Efficiency Analysis
+IV-C Ablation study
+IV-C 1 Effectiveness of the Separator as a Query
+IV-C 2 Effectiveness of the Position-Free Encoding Strategy
+V Conclusion
+References
+License: CC BY 4.0
+arXiv:2607.25818v1 [cs.CV] 28 Jul 2026
+SepPrune: A Separator-based Pruning Framework for Efficient Multimodal Large Language Models
+Yuchen Wang
+Affiliation:  MoE Key Lab of BIPC, NEL-BITA, University of Science and Technology of China, Hefei, China
+Affiliation:  APKL of BIIP, IAI, Hefei Comprehensive National Science Center,
+Hefei, China
+  
+Qihui Zhu
+Affiliation:  MoE Key Lab of BIPC, NEL-BITA, University of Science and Technology of China, Hefei, China
+  
+Yang Liu
+Affiliation:  MoE Key Lab of BIPC, NEL-BITA, University of Science and Technology of China, Hefei, China
+Affiliation:  ChangXin Memory Technologies, Hefei, China{wangyuc, qh333666, lqly}@mail.ustc.edu.cn,
+wsy315@iai.ustc.edu.cn,
+sunxiaoyan@ustc.edu.cn
+  
+Xiaoyan Sun
+Affiliation:  MoE Key Lab of BIPC, NEL-BITA, University of Science and Technology of China, Hefei, China
+Affiliation:  APKL of BIIP, IAI, Hefei Comprehensive National Science Center,
+Hefei, China
+  
+Siying Wu
+Affiliation:  MoE Key Lab of BIPC, NEL-BITA, University of Science and Technology of China, Hefei, China
+Affiliation:  APKL of BIIP, IAI, Hefei Comprehensive National Science Center,
+Hefei, China
+Abstract
+Owing to the any-res vision encoder structure, vision tokens in the latest Multimodal Large Language Models (MLMMs, Qwen2.5-VL and InternVL3) are more than before, hindering efficiency and widespread applications. Although many vision token pruning methods have been proposed to alleviate this issue, none of them are entirely satisfactory. Text-dependent approaches that rely on cross-modal attention lack flexibility, cannot pre-prune before the prefill stage, while diversity-based methods incur substantial computational overhead.
+When analyzing the attention scores of vision and text tokens, we observed peaks at modality separator tokens (special tokens that separate visual and textual modalities), which implies separator tokens act as a bridge between different modalities.
+Inspired by this observation, we propose SepPrune, an efficient and plug-and-play vision token pruning method, which uses the separator token as a unified query to evaluate and select the most informative vision tokens. By reusing built-in parameters of the LLM itself as a projection matrix, our method prunes vision tokens without altering the LLM architecture.
+Experiments on widely used Qwen2.5-VL-7B demonstrate that our approach achieves state-of-the-art results, retaining 96.3% of the original accuracy when dropping 80.2% of vision tokens.
+Index Terms:  MLLM, Separator token
+* * footnotetext: Corresponding authors.
+I Introduction
+In recent years, the remarkable success of Large Language Models (LLMs)  [ 1 ] has propelled the field of artificial intelligence forward. This progress has led to the emergence of Multimodal Large Language Models (MLLMs)  [ 2 , 3 , 4 ] , which are capable of processing both text and visual information simultaneously. MLLMs have demonstrated powerful multimodal perception and cognitive capabilities in tasks like Visual Question Answering (VQA) and image captioning.
+However, the introduction of the visual modality also presents significant challenges. When processing high-resolution visual inputs, such as 4K/8K ultra-high-definition videos, high-megapixel photos from digital cameras, or detailed aerial imagery captured by drones, the vision encoder generates a vast number of vision tokens [ 5 ] . The massive number of tokens generated from visual inputs, far exceeding that of text, imposes substantial computational overhead and significant latency on the model’s inference process. Prior research [ 6 ] has indicated that a high degree of redundancy exists within these vision tokens. Consequently, to effectively reduce the inference costs of MLLMs, recent works [ 7 , 8 , 9 , 10 , 11 , 12 ] have focused on improving efficiency by pruning redundant vision tokens.
+(a) Input Sequences in LLM
+(b) Causal Attention Map
+Fig. 1 : (a) Illustration of the input sequence structure to the LLM when processing multiple images in Qwen2.5-VL-7B ;
+(b) The visualization for attention scores of different layers 0, 10, and 27, showing the evolution of attention distribution across different tokens in various layers.
+Existing vision token pruning methods primarily fall into two categories: attention-based and diversity-based strategies. The former [ 7 , 8 ] often conflicts with hardware-efficient operators like FlashAttention [ 13 , 14 ] or relies on architecture-specific designs like [CLS] tokens. The latter [ 15 , 16 ] , while addressing redundancy, typically incurs a quadratic time complexity of O ⁡ ( N 2 ) O(N^{2}) , which paradoxically increases latency.
+To explore a more efficient pruning mechanism, we first conducted an in-depth analysis of the attention distribution within LLM. Using the advanced Qwen2.5-VL-7B [ 2 ] model as a case study, we visualized its attention behavior when processing multi-image inputs. In typical MLLM input sequences, the structure follows: [System Prompt] [Separator] [vision tokens] [Separator] [vision tokens] [Separator] [User Text] (see Fig. 1a). As shown in Fig. 1b, we observed a surprising phenomenon: in the initial layers of LLM, attention was not primarily focused on semantically rich visual content tokens. Instead, significant attention peaks emerged at the positions of modality separators, between images and between image and text. These peaks gradually diminish with increasing network depth, indicating that separators play a crucial role in early-stage cross-modal interactions. To quantify the importance of separator, we conducted an ablation study by removing equal numbers of separator tokens, vision tokens, and text tokens. As shown in Fig. 2, compared to removing vision or text tokens, removing separators resulted in the most significant performance degradation. The phenomenon strongly suggests that modality separators are not merely boundary markers but function as cross-modal bridges, serving as key hubs that facilitate early-stage alignment and fusion between vision and language representations.
+Inspired by this insight, we propose SepPrune, a novel, efficient, and plug-and-play vision token pruning method that exploits the intrinsic bridging role of separators. Specifically, we utilize the separator token as a unified query and leverage the projection parameters from the first LLM layer to compute the attention scores for all vision tokens. Crucially, we exclude positional encodings during this scoring phase to eliminate location bias, ensuring that tokens are ranked solely based on their semantic importance. We then retain the top- k % k\% most informative tokens according to a predefined pruning ratio. Since all computations in SepPrune are performed prior to the LLM backbone, the method enables seamless compatibility with acceleration techniques such as FlashAttention and eliminates the need for complex KV-cache management.
+We validate SepPrune on leading MLLMs including Qwen2.5-VL-7B [ 2 ] and InternVL3 [ 3 ] , and conduct extensive experiments on multiple standard MLLM benchmarks. Results demonstrate that SepPrune can significantly reduce the number of vision tokens while maintaining model performance across all tasks.
+In summary, our main contributions are as follows:
+1.
+Through attention analysis, we reveal for the first time the role of modality separators as cross-modal bridges in MLLMs, deepening our understanding of multimodal fusion mechanisms within LLM.
+2.
+Based on this insight, we introduce SepPrune, a novel, lightweight, training-free, and plug-and-play vision token pruning strategy that can be seamlessly integrated with existing inference acceleration frameworks.
+3.
+Extensive experiments on multiple authoritative benchmarks demonstrate that SepPrune can substantially reduce inference costs while preserving strong model performance.
+Fig. 2 : Ablation study evaluating the impact of separately removing two tokens from each of the separator tokens, vision tokens, and system text tokens within the LLM input sequence. Experiments were conducted on ChartQA, MME, TestQA, HallBench, and RealWorldQA datasets.
+II Related Work
+Vision token pruning aims to enhance inference efficiency by removing redundant tokens. We categorize existing approaches into two streams: attention-based and diversity-based methods.
+II- 1 Attention-based methods
+These methods evaluate token importance via attention scores. A mainstream paradigm involves utilizing text-vision cross-attention within LLM layers, as seen in FastV [ 7 ] , FitPrune [ 17 ] , SparseVLM [ 18 ] , MustDrop [ 19 ] , and PDrop [ 20 ] . However, extracting these scores interrupts the computational flow, precluding the use of efficient attention kernels like FlashAttention [ 13 ] , which limits practical speedups.
+Alternatively, methods like HiRED [ 21 ] and LLaVA-PruMerge [ 9 ] perform pruning before the LLM by utilizing the [CLS] token as a global query. While avoiding the aforementioned latency issue, their applicability is restricted by the reliance on the [CLS] token, which is absent in many modern vision backbones.
+II- 2 Diversity-based methods
+These methods focus on reducing information redundancy rather than filtering by importance scores. ToMe [ 10 ] requires training to dynamically merge similar tokens. Conversely, training-free methods like DivPrune [ 15 ] , CDPruner [ 22 ] , and FiCoCo-V [ 23 ] employ inter-token similarity matrices to identify duplicates. Although versatile, calculating this matrix introduces a time complexity of O ⁡ ( N 2 ) O(N^{2}) , where N N is the number of vision tokens. This computational overhead often offsets the efficiency gains derived from pruning, resulting in suboptimal end-to-end latency.
+Fig. 3 : Illustration of SepPrune. We design an efficient vision token selection mechanism for the dynamic vision tokens pruning. This mechanism utilizes separator token as the Query and the vision tokens as Keys, leveraging the projection parameters from the first layer of the LLM to evaluate the saliency score of each visual token. Notably, no Rotary Position Embeddings (RoPE) operation is introduced into this process. Subsequently, we employ a top- k k algorithm to retain only the k k most salient vision tokens along with their original positional indices, and this sparsified sequence is then fed into the LLM for further processing.
+III Method
+Our analysis shows that the attention scores from both vision and text tokens peak at the modality separator in the shallow layers, while fading in deeper layers. Based on this phenomenon, we hypothesize that the separator acts as a bridge connecting different modalities. Experiments corroborate this hypothesis, as removing the separator significantly impairs the MLLM’s performance, thereby demonstrating the necessity of this bridging role.
+Inspired by the aforementioned observations, we propose SepPrune. The core methodology of SepPrune involves pruning vision tokens prior to their input into the LLM using the modality separator token. Our method utilizes the modality separator token to perform a unified query and evaluation across all vision tokens. Based on the resulting scores, the vision tokens are ranked, and those with lower scores are subsequently pruned. This approach significantly reduces the computational load on the MLLM during the prefill phase. The architecture of SepPrune is illustrated in Fig. 3.
+III-A SepPrune: Method Overview
+SepPrune can be applied immediately after vision tokens are generated. As illustrated in the Fig. 3, the structure of the complete input sequence is as follows:
+X i ​ n ​ p ​ u ​ t = [ T s ​ y ​ s , S l ​ e ​ f ​ t , V , S r ​ i ​ g ​ h ​ t , T u ​ s ​ r ] , X_{input}=[T_{sys},S_{left},V,S_{right},T_{usr}],
+(1)
+where T s ​ y ​ s T_{sys} represents the token sequence of the system prompt, S l ​ e ​ f ​ t S_{left} and S r ​ i ​ g ​ h ​ t S_{right} are the modality separator before and after vision tokens, V V is the sequence of vision tokens, and T u ​ s ​ r T_{usr} is the sequence of user text tokens.
+To elucidate our method, we first introduce the standard attention mechanism.
+In the standard Transformer attention computation, the Query ( Q Q ), Key ( K K ), and Value matrices are generated from input sequence X i ​ n ​ p ​ u ​ t X_{input} through linear
+projections firstly. In order to perceive the relative position of all tokens, modern
+architectures commonly adopt Rotary Position Embedding (RoPE) [ 24 ] .
+TABLE I : Performance comparison of different pruning methods on Qwen2.5-VL-7B. Score represents the average percentage of performance maintained.
+Method
+ChartQA
+MME
+AI2D
+TextVQA
+HallBench
+POPE
+MMB-EN
+MMB-CN
+RealWorldQA
+SQA
+Score
+Baseline Model
+Qwen2.5-VL-7B
+86.1
+2304
+80.4
+84.8
+46.8
+86.5
+82.8
+83.2
+68.2
+83.5
+100.0%
+Pruning ratio ( ↓ \downarrow 60.5%)
+FastV (ECCV24) [ 7 ]
+82.2
+2317
+78.8
+84.1
+42.4
+85.2
+82.0
+81.8
+68.1
+81.5
+97.7%
+DivPrune (CVPR25) [ 15 ]
+79.6
+2279
+78.6
+81.8
+43.3
+84.7
+81.6
+82.1
+67.1
+82.4
+97.0%
+CDPruner (NIPS25) [ 22 ]
+82.8
+2327
+78.9
+84.2
+42.5
+85.4
+82.2
+82.6
+67.4
+81.1
+97.9%
+SepPrune
+83.7
+2335
+79.8
+84.7
+45.0
+85.9
+82.5
+82.6
+68.5
+81.6
+99.0%
+Pruning ratio ( ↓ \downarrow 80.2%)
+FastV (ECCV24) [ 7 ]
+70.9
+2238
+76.2
+81.5
+39.0
+82.5
+79.6
+78.9
+64.2
+81.6
+93.2%
+DivPrune (CVPR25) [ 15 ]
+65.1
+2184
+76.5
+76.0
+36.4
+83.7
+80.0
+79.6
+63.9
+80.7
+91.2%
+CDPruner (NIPS25) [ 22 ]
+73.0
+2245
+77.5
+82.4
+40.1
+84.3
+80.9
+79.9
+62.0
+76.9
+93.6%
+SepPrune
+75.9
+2306
+78.2
+83.4
+43.9
+83.7
+80.8
+79.9
+65.9
+81.7
+96.3%
+Pruning ratio ( ↓ \downarrow 90.1%)
+FastV (ECCV24) [ 7 ]
+52.2
+2008
+71.4
+73.8
+33.8
+74.8
+72.9
+72.2
+56.1
+79.1
+83.4%
+DivPrune (CVPR25) [ 15 ]
+50.4
+2108
+72.1
+67.0
+32.6
+81.1
+77.8
+77.8
+59.1
+78.2
+85.0%
+CDPruner (NIPS25) [ 22 ]
+59.2
+2127
+74.0
+77.8
+37.2
+81.0
+76.2
+76.5
+55.7
+72.1
+87.0%
+SepPrune
+62.4
+2045
+73.5
+78.8
+37.0
+76.4
+72.6
+72.7
+60.0
+80.1
+87.2%
+We define this position encoding operation as a function, RoPE ​ ( ⋅ , p ​ o ​ s ) \text{RoPE}(\cdot,{pos}) ,
+which takes a vector (either a query or a key) and its position, p ​ o ​ s {pos} ,
+in the sequence as input. This function is applied to each token vector in the
+Q Q and K K matrices, respectively, yielding new position-encoded
+matrices, Q r ​ o ​ p ​ e Q_{rope} and K r ​ o ​ p ​ e K_{rope} .
+Subsequently, the final attention output is computed using these matrices that
+incorporate positional information:
+Q rope = RoPE ​ ( Q , p ​ o ​ s ) , K rope = RoPE ​ ( K , p ​ o ​ s ) Q_{\text{rope}}=\text{RoPE}(Q,{pos}),\qquad K_{\text{rope}}=\text{RoPE}(K,{pos})
+(2)
+AttnWeights = softmax ​ ( Q rope ⋅ K rope T d k ) , \text{AttnWeights}=\text{softmax}\left(\frac{Q_{\text{rope}}\cdot K_{\text{rope}}^{T}}{\sqrt{d_{k}}}\right),
+(3)
+Here, d k d_{k} is the dimension of the query and key vectors. To obtain a metric that effectively evaluates the importance of vision tokens
+at a minimal computational cost, SepPrune performs two key deconstructions
+and simplifications of the standard process described above.
+III-A 1 Separator as Unified Query
+Based on the previous analysis, we posit that the separator plays a crucial role in cross-modal interaction. Furthermore, due to the causal attention mask employed during training, only the separator located after the vision tokens S r ​ i ​ g ​ h ​ t S_{right} can access the complete image information. We use this separator as the unified query vector, Q s ​ e ​ p Q_{sep} , which interacts exclusively with the key vectors of all vision tokens, K visual K_{\text{visual}} .
+This design stems from a core assumption: as the bridge between the two
+modalities, the separator must have a global perception of
+the entire vision tokens sequence to effectively integrate vision information. Consequently,
+the attention scores between the separator and each vision token can be
+regarded as a global assessment of that token’s importance. This approach
+circumvents the substantial overhead of computing a full N × N N\times N attention
+matrix, significantly reducing the computational complexity from O ⁡ ( N 2 ) O(N^{2}) to O ⁡ ( N ) O(N) .
+III-A 2 Removing Positional Encoding for Bias Elimination
+When computing attention scores for pruning purposes, we deliberately omit the application of RoPE function. Although RoPE is crucial for the model’s final output, it introduces a positional bias when assessing the intrinsic importance of vision tokens, causing the Query vector to assign higher attention scores to adjacent vision tokens, which leads the pruning scheme to preferentially retain tokens from the bottom of the image while being prone to pruning tokens from the upper regions. Related research [ 25 ] also indicates that this local preference phenomenon, induced by position encoding, appears in the shallow layers and diminishes as the model depth increases. To obtain an assessment of importance that is position-agnostic and based purely on content, we remove the position encoding from this calculation.
+Integrating these two simplifications, the attention computation formula we use for pruning becomes:
+S ​ c ​ o ​ r ​ e prune = softmax ​ ( Q s ​ e ​ p ​ K visual T d k ) , Score_{\text{prune}}=\text{softmax}\left(\frac{Q_{sep}K_{\text{visual}}^{T}}{\sqrt{d_{k}}}\right),
+(4)
+where S ​ c ​ o ​ r ​ e prune Score_{\text{prune}} is a 1 × N 1\times N attention score vector, Q s ​ e ​ p Q_{sep} is the query vector of the separator, and K visual K_{\text{visual}} is the key vector matrix for all vision tokens.
+After obtaining the attention score vector, S ​ c ​ o ​ r ​ e prune Score_{\text{prune}} , we retain
+the top- k k vision tokens with the highest scores. These selected tokens
+constitute the pruned visual sequence, V ′ V^{\prime} . Finally, V ′ V^{\prime} is concatenated
+with separators and text tokens to form the final, shorter input
+sequence that is fed into the LLM.
+IV Experiments
+In this section, we conduct a series of extensive experiments to evaluate the effectiveness of SepPrune . We evaluate SepPrune on Qwen2.5-VL-7B and InternVL3-8B. Furthermore, we have designed detailed ablation studies to provide an in-depth analysis of the contributions of key components in SepPrune and to validate the rationale behind its core mechanism.
+IV- 1 Evaluation benchmarks
+We conduct experiments on 12 benchmarks covering three key capabilities: (1) General Image/Video VQA : MME, MMBench, ScienceQA, RealWorldQA, VideoMME, and WorldSense; (2) Hallucination : HallBench and POPE; and (3) Text-oriented VQA : TextVQA, OCRBench, ChartQA, and AI2D.
+IV- 2 Comparison methods
+We select two plug-and-play pre-pruning methods, DivPrune and CDPruner, as direct baselines. We also compare against FastV, an internal pruning approach, to validate the efficacy of our non-intrusive method.
+Please refer to the Supplementary Material for detailed experimental settings, as well as the full list of dataset citations and descriptions.
+TABLE II : Performance comparison of different pruning methods on InternVL3-8B. Score represents the average percentage of performance maintained.
+Method
+AI2D
+TextVQA
+ChartQA
+OCRBench
+HallBench
+MME
+MMB-EN
+MMB-CN
+Score
+Baseline Model
+InternVL3-8B
+85.2
+81.5
+85.1
+853
+50.0
+2394
+83.9
+82.6
+100.0%
+Retain 256 Tokens ( ↓ \downarrow 80.0%)
+FastV (ECCV24) [ 7 ]
+82.2
+74.4
+70.7
+632
+48.5
+2348
+83.6
+82.0
+92.4%
+DivPrune (CVPR25) [ 15 ]
+80.9
+64.7
+57.5
+477
+38.7
+2249
+80.8
+80.2
+82.8%
+CDPruner (NIPS25) [ 22 ]
+82.7
+75.7
+72.0
+640
+48.8
+2334
+83.5
+81.7
+92.9%
+SepPrune
+82.1
+77.1
+73.0
+646
+48.9
+2332
+82.5
+81.4
+93.1%
+Retain 128 Tokens ( ↓ \downarrow 90.0%)
+FastV (ECCV24) [ 7 ]
+77.3
+63.7
+46.9
+426
+42.5
+2250
+81.3
+80.2
+80.9%
+DivPrune (CVPR25) [ 15 ]
+76.4
+55.6
+42.7
+378
+37.7
+2166
+78.4
+77.6
+75.7%
+CDPruner (NIPS25) [ 22 ]
+79.9
+67.5
+50.8
+471
+44.6
+2282
+82.1
+80.3
+83.9%
+SepPrune
+76.4
+69.4
+52.6
+466
+44.3
+2166
+81.0
+80.3
+83.0%
+IV-A Main results
+We evaluate SepPrune on the Qwen2.5-VL-7B model across comprehensive image and video benchmarks.
+On image tasks (Table I ) , SepPrune consistently outperforms state-of-the-art methods (FastV, DivPrune, CDPruner) across all pruning ratios. Notably, at a 60.5% ratio, it retains 99.0% of the original performance. This advantage widens at 80.2% pruning, where SepPrune achieves an overall score of 96.3%, surpassing CDPruner by nearly 3 percentage points. Even under extreme compression (90.1%), our method exhibits superior robustness, particularly in information-dense tasks like TextVQA and ChartQA.
+On video benchmarks (Table III ) , SepPrune achieves the best performance on VideoMME and WorldSense at the 0.6 ratio and maintains a leading position on VideoMME (52.0) at the 0.8 ratio. This indicates that SepPrune effectively preserves critical spatiotemporal cues while filtering redundant vision tokens.
+To validate generalizability , we applied SepPrune to InternVL3-8B (Table II ). At 80% pruning, it significantly outperforms all baselines with a 93.1% relative score. While CDPruner shows marginal gains in overall score at the extreme 90% ratio, SepPrune remains dominant in complex reasoning tasks, confirming its adaptability and effectiveness in preserving core semantics across different MLLM architectures.
+TABLE III : Performance comparison on VideoMME and WorldSense benchmarks across different pruning ratios.
+VideoMME
+WorldSense
+Method
+0.6
+0.8
+0.9
+0.6
+0.8
+0.9
+No Pruning
+Qwen2.5-VL-7B
+53.2
+35.1
+Pruning Methods
+FastV [ 7 ]
+52.4
+50.9
+50.0
+34.4
+33.3
+32.1
+DivPrune [ 15 ]
+51.8
+51.0
+50.0
+34.3
+33.5
+32.8
+CDPruner [ 22 ]
+52.1
+51.1
+50.4
+32.6
+33.2
+32.4
+SepPrune
+52.7
+52.0
+50.1
+34.5
+33.4
+32.6
+IV-B Efficiency Analysis
+We evaluate the computational efficiency of SepPrune against DivPrune and CDPruner. Since all three methods prune vision tokens prior to the LLM input—ensuring identical downstream FLOPs reductions—we focus specifically on the algorithmic overhead (detailed complexity analysis provided in the Appendix). Theoretically, SepPrune scales linearly with the number of vision tokens, offering a fundamental advantage over the quadratic complexity of the baselines. This theoretical efficiency is empirically corroborated by MME benchmarks on an NVIDIA H20 GPU (Table IV ), where SepPrune achieves the lowest end-to-end latency (591.4s) compared to the unpruned baseline (760.4s) and competing methods, validating its superior scalability for high-resolution inputs.
+IV-C Ablation study
+To validate the effectiveness of the core designs in SepPrune, we conducted a series of ablation studies. The experiments were based on the Qwen2.5-VL-7B, with SepPrune achieving a pruning ratio of 80.2%.
+IV-C 1 Effectiveness of the Separator as a Query
+Due to the constraint of the causal attention mask used during training, only the separator token that appears after the vision token sequence can access the complete image information. Therefore, we use this post-vision separator as the query vector to evaluate and select visual information.
+TABLE IV : Effect of pruning 60.5% vision tokens on model complexity, MME performance, and end-to-end latency for Qwen2.5-VL-7B .
+Method
+Time Complexity
+MME
+Latency
+No Pruning
+Qwen2.5-VL-7B
+–
+2304
+760.4
+Pruning ratio ( ↓ \downarrow 60.5)
+DivPrune [ 15 ]
+O ⁡ ( N 2 ⋅ D ) O(N^{2}\cdot D)
+2279
+598.7
+CDPruner [ 22 ]
+O ⁡ ( N 2 ⋅ D + N ⋅ M ⋅ D ) O(N^{2}\cdot D+N\cdot M\cdot D)
+2327
+639.9
+SepPrune
+O ⁡ ( N ⋅ D 2 ) O(N\cdot D^{2})
+2335
+591.4
+To verify the superiority of SepPrune, we established two control groups for comparison: (1) using the last token of the LLM’s input sequence as the query, and (2) using the separator token that precedes the vision token sequence. The experimental results, as presented in Table V , demonstrate that our chosen query strategy captures the global visual representation more effectively.
+IV-C 2 Effectiveness of the Position-Free Encoding Strategy
+SepPrune removes positional encodings from the Query and Key when computing attention scores. We posit that the positional encodings in the native attention mechanism introduce a positional bias, which can interfere with the model’s ability to focus on the content itself.
+To validate this strategy, we compared it against the native Transformer attention mechanism, which includes positional encodings. As shown in Table V , the model’s performance improved upon the removal of positional encodings, thereby confirming the rationale of our design.
+TABLE V : Ablation studies of SepPrune on Qwen2.5-VL-7B. We analyze the impact of different Query Strategies (using the last token or the starting separator) and the Positional Encoding strategy (with RoPE).
+Method
+MME
+TextVQA
+HallBench
+SepPrune
+2306
+83.4
+43.9
+Query Strategy
+Last token
+2296 ( ↓ \downarrow 10)
+82.8 ( ↓ \downarrow 0.6)
+42.8 ( ↓ \downarrow 1.1)
+Starting Separator
+2292 ( ↓ \downarrow 14)
+82.9 ( ↓ \downarrow 0.5)
+41.7 ( ↓ \downarrow 2.2)
+Positional Encoding
+with RoPE
+2224 ( ↓ \downarrow 82)
+76.2 ( ↓ \downarrow 7.2)
+40.0 ( ↓ \downarrow 3.9)
+V Conclusion
+In this paper, we propose SepPrune, a plug-and-play method for vision token pruning in MLLMs. Through an in-depth investigation of the modality interaction mechanisms within MLLMs, we reveal the critical role played by the separator token. The attention scores of separator token peak in the shallow layers, bridging the vision tokens and text tokens. Building on this finding, SepPrune innovatively leverages the separator to evaluate and select the most informative vision tokens, all without altering the MLLM architecture. We conducted extensive experiments on Qwen2.5-VL-7B and InternVL3-8B across twelve mainstream multimodal benchmarks. The results demonstrate that SepPrune achieves state-of-the-art performance.
+Acknowledgment
+This work was in part supported by the National Natural Science Foundation of China under grants 62472399 and Open Fund of APKL of BIIP, IAI, Hefei Comprehensive National Science Center under grants 24YGXT003.
+References
+[1]
+Josh Achiam, Steven Adler, Sandhini Agarwal, Lama Ahmad, Ilge Akkaya,
+Florencia Leoni Aleman, Diogo Almeida, Janko Altenschmidt, Sam Altman,
+Shyamal Anadkat, et al.,
+“Gpt-4 technical report,”
+arXiv preprint arXiv:2303.08774 , 2023.
+[2]
+Shuai Bai, Keqin Chen, Xuejing Liu, Jialin Wang, Wenbin Ge, Sibo Song, Kai
+Dang, Peng Wang, Shijie Wang, Jun Tang, et al.,
+“Qwen2.5-vl technical report,”
+arXiv preprint arXiv:2502.13923 , 2025.
+[3]
+Jinguo Zhu, Weiyun Wang, Zhe Chen, Zhaoyang Liu, Shenglong Ye, Lixin Gu, Hao
+Tian, Yuchen Duan, Weijie Su, Jie Shao, et al.,
+“Internvl3: Exploring advanced training and test-time recipes for
+open-source multimodal models,”
+arXiv preprint arXiv:2504.10479 , 2025.
+[4]
+Haotian Liu, Chunyuan Li, Yuheng Li, and Yong Jae Lee,
+“Improved baselines with visual instruction tuning,”
+in CVPR , 2024.
+[5]
+Xiaoyi Dong et al.,
+“Internlm-xcomposer2-4khd: A pioneering large vision-language
+model handling resolutions from 336 pixels to 4k HD,”
+in NIPS , 2024.
+[6]
+Yongming Rao, Wenliang Zhao, Benlin Liu, Jiwen Lu, Jie Zhou, and Cho-Jui
+Hsieh,
+“Dynamicvit: Efficient vision transformers with dynamic token
+sparsification,”
+in NIPS , 2021.
+[7]
+Liang Chen, Haozhe Zhao, Tianyu Liu, Shuai Bai, Junyang Lin, Chang Zhou, and
+Baobao Chang,
+“An image is worth 1/2 tokens after layer 2: Plug-and-play inference
+acceleration for large vision-language models,”
+in ECCV , 2024.
+[8]
+Qizhe Zhang, Aosong Cheng, Ming Lu, Renrui Zhang, Zhiyong Zhuo, Jiajun Cao,
+Shaobo Guo, Qi She, and Shanghang Zhang,
+“Beyond text-visual attention: Exploiting visual cues for effective
+token pruning in VLMs,”
+arXiv preprint arXiv:2412.01818 , 2025.
+[9]
+Yuzhang Shang, Mu Cai, Bingxin Xu, Yong Jae Lee, and Yan Yan,
+“Llava-prumerge: Adaptive token reduction for efficient large
+multimodal models,”
+arXiv preprint arXiv:2403.15388 , 2024.
+[10]
+Daniel Bolya, Cheng-Yang Fu, Xiaoliang Dai, Peizhao Zhang, Christoph
+Feichtenhofer, and Judy Hoffman,
+“Token merging: Your vit but faster,”
+arXiv preprint arXiv:2210.09461 , 2022.
+[11]
+Ziyang Wang, Mengwei Li, Hao Yin, Wenhao Liu, and Zilei Wang,
+“Posprune: Visual token pruning with positional bias correction for
+efficient large vision-language models,”
+AAAI , 2026.
+[12]
+Hao Yin, Guangzong Si, and Zilei Wang,
+“Lifting the veil on visual information flow in mllms: Unlocking
+pathways to faster inference,”
+CVPR , 2025.
+[13]
+Tri Dao, Daniel Y. Fu, Stefano Ermon, Atri Rudra, and Christopher Ré,
+“FlashAttention: Fast and memory-efficient exact attention with
+IO-awareness,”
+in NIPS , 2022.
+[14]
+Tri Dao,
+“FlashAttention-2: Faster attention with better parallelism and
+work partitioning,”
+in ICLR , 2024.
+[15]
+Saeed Ranjbar Alvar, Gursimran Singh, Mohammad Akbari, and Yong Zhang,
+“Divprune: Diversity-based visual token pruning for large multimodal
+models,”
+in CVPR , 2025.
+[16]
+Zichen Wen, Yifeng Gao, Shaobo Wang, Junyuan Zhang, Qintong Zhang, Weijia Li,
+Conghui He, and Linfeng Zhang,
+“Stop looking for important tokens in multimodal language models:
+Duplication matters more,”
+arXiv preprint arXiv:2502.11494 , 2025.
+[17]
+Weihao Ye, Qiong Wu, Wenhao Lin, and Yiyi Zhou,
+“Fit and prune: Fast and training-free visual token pruning for
+multi-modal large language models,”
+in AAAI , 2025.
+[18]
+Yuan Zhang, Chun-Kai Fan, Junpeng Ma, Wenzhao Zheng, Tao Huang, Kuan Cheng,
+Denis Gudovskiy, Tomoyuki Okuno, Yohei Nakata, Kurt Keutzer, and Shanghang
+Zhang,
+“SparseVLM: Visual token sparsification for efficient
+vision-language model inference,”
+arXiv preprint arXiv:2410.04417 , 2025.
+[19]
+Ting Liu, Liangtao Shi, Richang Hong, Yue Hu, Quanjun Yin, and Linfeng Zhang,
+“Multi-stage vision token dropping: Towards efficient multimodal
+large language model,”
+arXiv preprint arXiv:2411.10803 , 2024.
+[20]
+Long Xing, Qidong Huang, Xiaoyi Dong, Jiajie Lu, Pan Zhang, Yuhang Zang, Yuhang
+Cao, Conghui He, Jiaqi Wang, Feng Wu, et al.,
+“Pyramiddrop: Accelerating your large vision-language models via
+pyramid visual redundancy reduction,”
+arXiv preprint arXiv:2410.17247 , 2024.
+[21]
+Kazi Hasan Ibn Arif, JinYi Yoon, Dimitrios S Nikolopoulos, Hans Vandierendonck,
+Deepu John, and Bo Ji,
+“Hired: Attention-guided token dropping for efficient inference of
+high-resolution vision-language models,”
+in AAAI , 2025.
+[22]
+Qizhe Zhang, Mengzhen Liu, Lichen Li, Ming Lu, Yuan Zhang, Junwen Pan, Qi She,
+and Shanghang Zhang,
+“Beyond attention or similarity: Maximizing conditional diversity
+for token pruning in mllms,”
+arXiv preprint arXiv:2506.10967 , 2025.
+[23]
+Yuhang Han, Xuyang Liu, Zihan Zhang, Pengxiang Ding, Donglin Wang, Honggang
+Chen, Qingsen Yan, and Siteng Huang,
+“Filter, correlate, compress: Training-free token reduction for mllm
+acceleration,”
+arXiv preprint arXiv:2411.17686 , 2024.
+[24]
+Jianlin Su, Yu Lu, Shengfeng Pan, Ahmed Murtadha, Bo Wen, and Yunfeng Liu,
+“RoFormer: Enhanced transformer with rotary position embedding,”
+arXiv preprint arXiv:2104.09864 , 2023.
+[25]
+Mark Endo, Xiaohan Wang, and Serena Yeung-Levy,
+“Feather the throttle: Revisiting visual token pruning for
+vision-language model acceleration,”
+arXiv preprint arXiv:2412.13180 , 2024.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues . We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion , and welcome developer contributions .
+We gratefully acknowledge support from our major funders ,
+member institutions , ,
+and all contributors.
+About &middot;
+Help &middot;
+Contact &middot;
+Subscribe &middot;
+Copyright &middot;
+Privacy &middot;
+Accessibility &middot;
+Operational Status (opens in new tab)

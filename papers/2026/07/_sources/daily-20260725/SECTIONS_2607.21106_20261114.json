@@ -1,0 +1,647 @@
+[
+  {
+    "tag": "h5",
+    "id": "modal-title",
+    "text": "Report GitHub Issue"
+  },
+  {
+    "tag": "p",
+    "id": "selectedTextModalDescription",
+    "text": "Content selection saved. Describe the issue below:"
+  },
+  {
+    "tag": "h1",
+    "id": null,
+    "text": "AttriMem: Attribution-Guided Process Feedback for Agent Memory Learning"
+  },
+  {
+    "tag": "p",
+    "id": "abstract1.1",
+    "text": "Effective memory is crucial for LLM agents, yet constructing it effectively remains challenging. A memory-construction policy decides what information to extract, store, update, compress, or discard as interactions accumulate. Heuristic memory methods rely on subjective, task-specific rules, which can misalign with downstream objectives and limit cross-task adaptability. RL-based methods, by contrast, learn from task feedback but mainly use outcome- or module-level rewards. These coarse signals indicate task success but cannot identify which intermediate memory contents support the final answer, creating a fine-grained credit-assignment bottleneck . However, constructing such process feedback is prohibitively difficult because intermediate memory decisions lack unique ground-truth targets, while the appropriate credit varies with the agent’s uncertain reasoning trajectory and therefore cannot be specified in advance. We propose AttriMem , an attribution-guided process-feedback framework for learning memory-construction policies with RL. AttriMem augments the global outcome reward with local rewards derived from token-level contributions to the final answer. Experiments on long-horizon dialogue question answering show that AttriMem outperforms retrieval-based, heuristic, and RL-based baselines, generalizes across benchmarks and answer models, stabilizes RL optimization."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "1 Introduction"
+  },
+  {
+    "tag": "p",
+    "id": "S1.p1.1",
+    "text": "As LLM agents are used in tasks with long interactions and large amounts of information, they need to remember and use past interactions to make good decisions ( Park et al., 2023 ; Zhong et al., 2024 ; Wu et al., 2024 ) . This is challenging because the information needed to answer questions is often scattered across sessions and mixed with irrelevant details ( Maharana et al., 2024 ; Liu et al., 2024 ) . To handle such long interaction histories, a memory-construction policy incrementally builds an external memory store by deciding what information to extract, store, update, merge, compress, or discard. Therefore, a key problem is how to learn such a memory-construction policy (i.e., memory learning) to preserve task-relevant information while filtering out unnecessary context."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p2.1",
+    "text": "However, as shown in Table 1 , existing approaches to constructing such memory remain limited in several important aspects. For example, heuristic memory methods ( Yan et al., 2025 ; Xu et al., 2026b ; Fang et al., 2025 ; Chhikara et al., 2025 ; Lewis et al., 2020 ) rely on manually designed rules to determine what information should be stored, retained, or retrieved, making memory construction highly subjective. On one hand, such subjectivity can easily lead to objective mismatch ( Zhang et al., 2026 ) : information that appears salient under the designer’s intuition may not actually matter for downstream decisions. On the other hand, these methods are often tightly coupled to a particular task setting, which limits their generalizability ( Zhou et al., 2026 ) . When the task objective changes, the original memory policy often fails to adapt flexibly, requiring further manual adjustment."
+  },
+  {
+    "tag": "table",
+    "id": "S1.T1.2.1",
+    "text": "| Paradigm (exemplar) | Task-Learned | Process Feedback | Additional Reward Signal | Token-Level Feedback | Heuristic Memory ( Zhong et al., 2024 ) | ✗ | - | - | - | Task-Performance RL ( Wang et al., 2025 ) | ✓ | ✗ | ✗ | ✗ | Outcome-Redistribute Rewards ( Yue et al., 2026 ) | ✓ | ✓ | ✗ | ✗ | QA-Derived Action Rewards ( Shen et al., 2026 ) | ✓ | ✓ | ✓ | ✗ | AttriMem (ours) | ✓ | ✓ | ✓ | ✓"
+  },
+  {
+    "tag": "p",
+    "id": "S1.p3.1",
+    "text": "RL-based memory-learning methods ( Yue et al., 2026 ; Shen et al., 2026 ; Wang et al., 2025 ) , by contrast, learn memory behavior from task-grounded feedback, enabling optimization of memory policies for diverse tasks. However, existing methods still largely rely on final task performance for supervision, leaving intermediate memory actions with sparse rewards and creating a fine-grained credit-assignment bottleneck that hinders effective policy learning: such signals only indicate whether the task succeeds but provide little guidance on which memory actions are responsible for success or failure. A representative paradigm is task-performance RL , which optimizes memory construction using downstream performance signals, such as answer correctness ( Wang et al., 2025 ) . Although such rewards make memory learning task-grounded, they offer little direct guidance for intermediate memory actions, because an answer-only signal cannot specify how each memory action contributed to that outcome. To provide feedback for intermediate processes, outcome-redistribute rewards methods , such as Mem-T ( Yue et al., 2026 ) , redistribute final feedback to intermediate nodes through sampled memory-action trees, thereby propagating the outcome rewards of leaf trajectories to their ancestor memory-action nodes. However, this feedback fundamentally remains a redistribution of the final feedback and does not introduce any additional information, leaving the feedback still sparse."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p4.1",
+    "text": "More advanced QA-derived action-reward methods , such as MemBuilder ( Shen et al., 2026 ) , synthesize auxiliary QA pairs and reward memory actions according to whether their contents are retrieved and help answer these questions correctly, thereby providing richer reward signals for memory learning. However, these rewards are still aggregated from final QA performance, rather than derived from direct evidence of how each intermediate memory action contributes to the answer, making the supervision insufficiently fine-grained. In particular, an action-level signal evaluates a memory action only as a whole and therefore provides no targeted guidance for improving its internal content, even though its utility may depend on only a few critical tokens or spans, such as an entity, value, or timestamp. This motivates finer-grained feedback that can evaluate and improve the specific content produced by each action, down to individual tokens."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p5.1",
+    "text": "These limitations expose a fundamental challenge in existing RL-based memory learning. Memory operations ideally require direct and fine-grained feedback, yet such feedback is intrinsically difficult to obtain because memory construction is itself a long-horizon problem over long contexts. The central difficulty is to determine which pieces of evidence actually support the ongoing reasoning trajectory and the final answer. First, existing memory benchmarks rarely provide ground-truth process signals for intermediate memory decisions. More fundamentally, constructing such ground-truth is prohibitively difficult , because intermediate memory decisions do not have a unique correct target: which memory evidence should receive credit depends on the reasoning trajectory taken by the agent, and this trajectory is highly uncertain. Consequently, no universal and static process ground-truth can faithfully supervise intermediate memory."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p6.1",
+    "text": "This motivates us to seek an alternative source of process supervision: can task performance be converted into dense, fine-grained token-level credit signals for memory-process outputs? Our key insight is to use the final answer to find the useful tokens in the intermediate memory process and convert their contributions into process rewards."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p7.1",
+    "text": "Building on this insight, we propose AttriMem, an attribution-guided process-feedback framework for RL-based memory learning. During training, AttriMem follows the standard memory learning pipeline: the policy constructs intermediate memory outputs, a fixed retrieval-and-answering interface produces the final answer, and an outcome reward evaluates overall task performance. Beyond this global reward, AttriMem quantifies how much each token in the intermediate memory outputs contributes to the final answer. Concretely, it masks different subsets of memory tokens and uses the resulting changes in the final-answer score to estimate each token’s contribution. These token-level scores are then mapped back to the memory process that produced them and converted into local process rewards. As a result, the policy receives feedback not only on overall task success, but also on the specific content within each memory action."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p8.1",
+    "text": "The contributions of our work are summarized as follows."
+  },
+  {
+    "tag": "p",
+    "id": "S1.I1.i1.p1.1",
+    "text": "We identify a fine-grained credit-assignment bottleneck in memory learning: existing RL-based methods provide only outcome- or action-level feedback, leaving the utility of specific memory contents under-specified."
+  },
+  {
+    "tag": "p",
+    "id": "S1.I1.i2.p1.1",
+    "text": "We analyze why fine-grained process supervision is difficult to obtain: memory benchmarks usually lack ground-truth process signals for intermediate memory, and such ground-truth is prohibitively difficult to construct."
+  },
+  {
+    "tag": "p",
+    "id": "S1.I1.i3.p1.1",
+    "text": "We propose AttriMem, an attribution-guided process-feedback framework that treats the final answer as a credit-assignment target and traces its supporting evidence back to intermediate memory process reward."
+  },
+  {
+    "tag": "p",
+    "id": "S1.I1.i4.p1.1",
+    "text": "Extensive experiments show that token-level attribution enables more effective memory-policy optimization than outcome-only or action-level rewards, allowing AttriMem to achieve stronger task performance and more reliable memory-construction behavior."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "2 Related Work"
+  },
+  {
+    "tag": "p",
+    "id": "S2.p1.1",
+    "text": "Training-free and heuristic memory. Retrieval-augmented methods query external memory at inference time ( Lewis et al., 2020 ) , and heuristic memory methods use hand-crafted rules or scoring functions for writing, retaining, or compressing ( Yan et al., 2025 ; Xu et al., 2026b ; Fang et al., 2025 ; Chhikara et al., 2025 ) . However, their memory policies are predefined, which can lead to an objective mismatch."
+  },
+  {
+    "tag": "p",
+    "id": "S2.p2.1",
+    "text": "Outcome-derived RL for memory learning. RL-based methods learn memory behavior from task rewards, making memory learning more task-grounded. Methods such as Mem- α ( Wang et al., 2025 ) optimize memory policies using task-performance-derived feedback, while Mem-T ( Yue et al., 2026 ) redistributes final rewards to intermediate nodes in sampled memory-operation trees. However, these signals remain outcome-derived: they indicate downstream success but provide limited evidence about which memory operation, content span, or token supports the final answer."
+  },
+  {
+    "tag": "p",
+    "id": "S2.p3.1",
+    "text": "QA-aggregated RL methods. The closest work to ours is MemBuilder ( Shen et al., 2026 ) , which uses synthetic session-level QA to evaluate the memory bank and forms action-level rewards from QA performance and retrieval usage. Although this provides denser supervision than final task success alone, the reward is still too coarse to identify which operation, memory entry, or content span should receive credit. In contrast, AttriMem derives token-level process feedback from answer contribution and aligns it with the specific content produced within each intermediate memory operation."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "3 Preliminaries"
+  },
+  {
+    "tag": "p",
+    "id": "S3.p1.1",
+    "text": "In this paper, we address the task of long-term dialogue question answering. Given a conversation history consisting of T sessions ℋ = { h t } t = 1 T , where each session h t comprises multi-turn utterances at timestamp t , and a question q posed after timestamp T , the goal is to generate an accurate answer based on information distributed across the entire history. The agent operates in two phases."
+  },
+  {
+    "tag": "p",
+    "id": "S3.I1.i1.p1.1",
+    "text": "Memory construction. An external memory bank ℳ compresses and organizes historical information for selective retrieval. At each session t , the agent updates ℳ t by choosing memory operations a t mem based on session h t and previous memory ℳ t − 1 . We denote by Δ ​ ℳ t the textual memory content produced or modified by this update."
+  },
+  {
+    "tag": "p",
+    "id": "S3.I1.i2.p1.1",
+    "text": "Question answering with memory retrieval. To answer question q , a fixed retriever retrieves from ℳ T and an answer model (e.g., Claude) generates an answer y ^ ."
+  },
+  {
+    "tag": "p",
+    "id": "S3.p2.1",
+    "text": "In this work, our goal is to improve question answering performance by improving the quality of memory construction; retrieval and answering provide evaluation and reward but are not optimized actions. The optimized rollout is the memory-construction trajectory"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E1",
+    "text": "| | τ mem ≔ { ( h t , ℳ t − 1 , a t mem , Δ ​ ℳ t ) } t = 1 T . | | (1)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.p2.2",
+    "text": "The core challenge is that the reward for each intermediate memory action is delayed (it arrives after fixed retrieval and answering), and final task success/failure provides no direct signal about which memory operation was beneficial or detrimental."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "3.1 Memory Architecture"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS1.p1.1",
+    "text": "Here we provide a general description of the generic memory architecture for question answering in the context of multi-turn, long-horizon conversations, since the designs of recent memory agents are homogeneous at the high-level ( Shen et al., 2026 ; Yue et al., 2026 ; Zhou et al., 2025 ) ."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS1.p2.1",
+    "text": "Following the design of Shen et al. (2026) , our memory architecture consists of four specialized memory types:"
+  },
+  {
+    "tag": "p",
+    "id": "S3.I2.i1.p1.1",
+    "text": "ℳ core : Core memory, fixed-size user profile (identity, preferences, relationships);"
+  },
+  {
+    "tag": "p",
+    "id": "S3.I2.i2.p1.1",
+    "text": "ℳ epi : Episodic memory, time-stamped event records with temporal chaining;"
+  },
+  {
+    "tag": "p",
+    "id": "S3.I2.i3.p1.1",
+    "text": "ℳ sem : Semantic memory, factual knowledge about user-specific entities;"
+  },
+  {
+    "tag": "p",
+    "id": "S3.I2.i4.p1.1",
+    "text": "ℳ proc : Procedural memory, step-by-step processes and workflows."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS1.p4.1",
+    "text": "Each component m ∈ { core , epi , sem , proc } has its own action space 𝒜 ( m ) (e.g., ADD , UPDATE , MERGE ) and is processed by the same LLM with type-specific prompts."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "3.2 Training a Memory Agent"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS2.p1.1",
+    "text": "Memory agent training with RL. We follow the general problem setup of MEM1 ( Zhou et al., 2025 ) and consider an interactive, memory-augmented agent. In our setting, the learned policy is the memory construction policy π θ ​ ( a t mem ∣ h t , ℳ t − 1 ) , whose likelihood is defined over memory operations rather than retrieval or answer-generation actions. After the memory trajectory τ mem is constructed, the retriever-reader produces y ^ and the final answer quality supplies the outcome reward. The learning problem can therefore be written as KL-constrained reward maximization over memory-construction rollouts:"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E2",
+    "text": "| | max θ 𝒥 ( θ ) = max θ 𝔼 ( q , ℋ ) ∼ 𝒟 , τ mem ∼ π θ ( ⋅ | ℋ ) [ R ( q , τ mem ) − β KL ( π θ ∥ π ref ) ] , | | (2)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS2.p1.2",
+    "text": "where 𝒟 is the training distribution over histories and questions, R ⁡ ( q , τ mem ) is the measurement for rollout quality and often includes outcome and process rewards, π ref is the reference model, and β is a constant."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS2.p2.1",
+    "text": "Memory agent training with GRPO. GRPO is commonly used for RL training for its efficiency since it does not require a value model ( Shao et al., 2024 ) . The outcome-only variant of GRPO is often used for RL with verifiable reward (RLVR) . For each training example, the policy samples G memory-construction trajectories. A frozen retriever then retrieves information from each resulting memory store, and a separate answer model (e.g., Claude) generates the final answer; neither component is part of the trained policy. The resulting answer rewards are normalized within the group:"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E3",
+    "text": "| | max θ ⁡ 𝒥 ⁡ ( θ ) = max θ 𝔼 ( q , ℋ ) ∼ 𝒟 , { τ i mem } i = 1 G ∼ π old ( ⋅ | ℋ ) [ 1 G ∑ i = 1 G 1 T ∑ t = 1 T min ( ρ i , t A ^ out i , clip ( ρ i , t , 1 − ϵ , 1 + ϵ ) A ^ out i ) − β KL ( π θ ∥ π ref ) ] , with ρ i , t ≔ π θ ​ ( a i , t mem | h i , t , ℳ i , t − 1 ) π old ​ ( a i , t mem | h i , t , ℳ i , t − 1 ) , A ^ out i = R i out − mean ⁡ ( { R j out } j = 1 G ) std ⁡ ( { R j out } j = 1 G ) , | | (3)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS2.p2.2",
+    "text": "where G is group size and π old is the old policy model. Under this formulation, GRPO with only outcome reward applies a single feedback to account for the quality of the entire trajectory. This reward sparsity often results in training inefficiency and could fail to penalize incorrect intermediate actions as long as the outcome is correct."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS2.p3.1",
+    "text": "Context attribution. We formulate context attribution following Cohen-Wang et al. (2024) . Given a context c and response y ∈ 𝒴 , we partition the context into a set of sources for attribution: 𝒵 = { z i } i = 1 | 𝒵 | . An attribution method is then defined as ϕ : 𝒵 × 𝒴 → ℝ | 𝒵 | , where ϕ ⁡ ( z i , y , c ) quantifies the importance (or contribution) of source z i on response y under full context c . Conceptually, the attribution score can be expressed as the change in response score when a source is removed:"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E4",
+    "text": "| | ϕ ⁡ ( z i , y , c ) ≈ F ⁡ ( y ∣ c ) − F ⁡ ( y ∣ c ∖ z i ) , | | (4)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS2.p3.2",
+    "text": "where F ⁡ ( y ∣ c ) denotes a measurement (e.g., model output logits) of response y under context c ."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "4 Method"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "4.1 Problem Formulation"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.p1.1",
+    "text": "We study long-term dialogue question answering with an explicit memory construction stage. Given a dialogue history ℋ = { h t } t = 1 T and a question q asked after the history, the system first constructs a memory store ℳ T from ℋ and then answers q using a fixed retrieval-and-reading interface over ℳ T . In this paper, AttriMem focuses on learning the memory construction policy : What information should be extracted, updated, merged, compressed, and retained in the memory store? Thus, performance improvements should be attributed to better memory construction; the learned policy produces memory records that are more complete, less noisy, and more useful for later retrieval, reasoning, and question answering. The retriever and answer generator are used for question answering, but they are not the target of our method."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.p2.1",
+    "text": "Formally, at each session t , a memory construction policy π θ observes the current session h t and the previous memory store ℳ t − 1 , and produces a memory-construction action a t mem . The action updates the memory store as"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E5",
+    "text": "| | ℳ t = U ⁡ ( ℳ t − 1 , h t , a t mem ) , | | (5)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.p2.2",
+    "text": "where U ⁡ ( ⋅ ) denotes the memory update operator. Let Δ ​ ℳ t denote the textual memory content produced or modified by this transition, yielding the memory-construction trajectory τ mem = { ( h t , ℳ t − 1 , a t mem , Δ ​ ℳ t ) } t = 1 T . After processing all sessions, a fixed retriever-reader interface produces an answer"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E6",
+    "text": "| | y ^ = G ⁡ ( q , Ret ⁡ ( q , ℳ T ) ) , | | (6)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.p2.3",
+    "text": "where G ⁡ ( ⋅ ) denotes the answer generator. The training signal is derived from the final answer quality, but optimized actions are the memory construction actions { a t mem } t = 1 T . This formulation isolates the central question of the paper: How can we train a model to build a better memory store?"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "4.2 Attribution-based Process Reward"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.p1.1",
+    "text": "To resolve reward impoverishment, we assign process rewards to intermediate memory actions sampled from the agent."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.p2.1",
+    "text": "Decomposed policy gradient. Our design of process rewards optimizes the memory construction policy. Based on the GRPO formulation, the policy gradient over memory-construction actions is as follows (ignoring the KL constraint term for simplicity):"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E7",
+    "text": "| | ∇ θ 𝒥 ​ ( θ ) = 𝔼 ( q , ℋ ) ∼ 𝒟 , { τ i mem } i = 1 G ∼ π old ( ⋅ | ℋ ) [ 1 G ∑ i = 1 G 1 T ∑ t = 1 T ρ i , t A ^ i , t ∇ θ log π θ ( a i , t mem | h i , t , ℳ i , t − 1 ) ] , where ρ i , t ≔ π θ ​ ( a i , t mem | h i , t , ℳ i , t − 1 ) π old ​ ( a i , t mem | h i , t , ℳ i , t − 1 ) , A ^ i , t ≔ A ^ out i + λ A ^ proc i , t . | | (7)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.p2.2",
+    "text": "where A ^ i out is the within-group outcome advantage, A ^ i , t proc is the within-group process advantage and is derived from r t according to GRPO advantage estimation, and λ controls the weight of the process signal. The outcome advantage broadcasts final-answer quality to all memory actions in the trajectory, as in outcome-only GRPO, while the process advantage gives local attribution-based credit to Δ ​ ℳ i , t ."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.p3.1",
+    "text": "Measuring the contribution of an action on the final answer. The intuition is to estimate the counterfactual contribution of intermediate steps: if a source (e.g., token, series of tokens) were not present in the trajectory, how much would the final outcome change?"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.p4.1",
+    "text": "Let Δ ​ ℳ t denote the textual memory content produced or modified by a t mem when updating ℳ t − 1 to ℳ t . To estimate the contribution of the t -th memory action, we measure the contribution of Δ ​ ℳ t to the generated answer y ^ . Since Δ ​ ℳ t is a direct consequence of action a t mem , attributing the contribution of Δ ​ ℳ t to the final answer provides a proxy for the quality of a t mem . We treat Δ ​ ℳ t as a collection of textual sources (e.g., memory records), which are further decomposed into tokens for attribution. Specifically, we compute ϕ ⁡ ( ( Δ ​ ℳ t ) ( i ) , y ^ , c ) for the i -th token of Δ ​ ℳ t , where ϕ is an attribution method, y ^ is the generated answer, and c is the attribution context."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.p5.1",
+    "text": "In this paper, we adopt ContextCite ( Cohen-Wang et al., 2024 ) , which fits a lightweight linear attribution model using randomly ablated context variants. Specifically, it approximates the response score as a linear function of whether each context source is retained. Although ContextCite evaluates 32 ablated variants, they can be processed in parallel, limiting the additional wall-clock latency to approximately one batched forward pass. We defer further implementation details to Appendix B ."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.p6.1",
+    "text": "Computing attribution rewards. We then derive process rewards based on the attribution results. Given Δ ​ ℳ t , we compute the reward for a t mem via r t = 1 l t ​ ∑ j = 1 l t ϕ ⁡ ( ( Δ ​ ℳ t ) ( j ) , y ^ , c ) , where l t is the token length of Δ ​ ℳ t . The normalization is designed to mitigate length bias towards longer memory updates."
+  },
+  {
+    "tag": "p",
+    "id": "Thmremarkx1.p1.1",
+    "text": "It is important to distinguish AttriMem from methods that merely add an auxiliary reward. The process reward in AttriMem is a credit-assignment mechanism : it provides information about the quality of intermediate decisions that is fundamentally unavailable in any outcome-based signal, regardless of how that signal is redistributed over time. By targeting each memory module with a reward derived from the causal contribution of its selected content to the final answer, AttriMem makes it possible to locally optimize individual memory components rather than relying on end-to-end RL to shape all modules jointly through a single scalar."
+  },
+  {
+    "tag": "table",
+    "id": "S4.T2.2.1",
+    "text": "| Method | LoCoMo | LongMemEval | PerLTQA | Training-Free Retrieval | RAG-Session † | 70.35 | 66.75 | 79.21 | RAG-Utterance † | 74.87 | 69.00 | 77.23 | Heuristic Memory Construction | Mem0 † | 51.64 | 47.00 | 62.04 | MIRIX † | 77.48 | 73.25 | 83.11 | MemoryOS | 52.92 | | 64.08 | A-Mem | 68.98 | 60.00 | 74.66 | LightMem | 80.53 | 63.50 | 80.30 | GAM | 79.50 | 73.25 | 81.59 | RL-based Memory Learning | Memory-R1 † | 62.74 | – | – | Mem-T | 75.67 | | 76.58 | MemBuilder (Qwen3-4B) | 69.74 | 56.00 | 78.33 | + SFT | 78.70 | 80.50 | 82.36 | + RL | 69.84 | 58.00 | 79.41 | + SFT + RL | 80.01 | 81.75 | 83.74 | Ours (Qwen3-4B) | 67.88 | 55.75 | 78.32 | + SFT | 78.40 | 80.25 | 81.52 | + RL Tok | 72.05 | 61.25 | 80.58 | + SFT + RL Tok | 82.48 | 83.25 | 84.49"
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "5 Experiments"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "5.1 Experimental Setup"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS1.p1.1",
+    "text": "Datasets and metric. We use LongMemEval ( Wu et al., 2024 ) as the training dataset, and evaluate AttriMem on long-horizon dialogue-based question answering using another two benchmarks: LoCoMo ( Maharana et al., 2024 ) and PerLTQA ( Du et al., 2024 ) . The two benchmarks are used for out-of-domain evaluation under a zero-shot transfer setting, enabling assessment of both in-domain memory policy learning and cross-domain generalization. We report accuracy as the primary evaluation metric across all benchmarks."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS1.p2.1",
+    "text": "Baselines. We compare AttriMem against three categories of baselines. Training-free retrieval methods include RAG-Session and RAG-Utterance ( Lewis et al., 2020 ) , which directly retrieve historical context at the session or utterance level. Heuristic-based memory methods include Mem0 ( Chhikara et al., 2025 ) , MIRIX ( Wang and Chen, 2025 ) , MemoryOS ( Kang et al., 2025 ) , A-Mem ( Xu et al., 2026a ) , and GAM ( Wu et al., 2026 ) , which construct memory using predefined prompts without task-driven policy optimization. RL-based memory methods include Memory-R1 ( Yan et al., 2026 ) , Mem-T ( Yue et al., 2026 ) , and MemBuilder ( Shen et al., 2026 ) , which optimize memory-construction policies using downstream task feedback or intermediate rewards. For MemBuilder and AttriMem, we additionally report the base, +SFT, +RL, and +SFT+RL variants to disentangle the effects of supervised initialization and RL optimization."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS1.p3.1",
+    "text": "Implementation details. Since MemBuilder ( Shen et al., 2026 ) is the most closely related recent work, we follow its backbone and memory architecture to enable a controlled comparison. Specifically, both MemBuilder and AttriMem use Qwen3-4B and undergo SFT warmup followed by GRPO-based RL ( Shao et al., 2024 ) . We keep the SFT initialization, optimization budget, shared hyperparameters, retrieval-and-answering interface, decoding configuration, and evaluation protocol consistent. We use 3,000 SFT steps and 400 RL steps, with detailed hyperparameters provided in Appendix B ."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "5.2 Main Results"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS2.p1.1",
+    "text": "Overall performance. We compare AttriMem with different baselines. As shown in Table 2 , the fine-grained attribution-based reward in AttriMem is consistently effective. Despite comparable SFT performance, after RL, AttriMem reaches 82.48, 83.25, and 84.49, outperforming MemBuilder by 2.47, 1.50, and 0.75 points on the three benchmarks, respectively. AttriMem achieves the best performance across all three benchmarks. It surpasses the strongest prior methods by 1.95 points on LoCoMo, 1.50 points on LongMemEval, and 0.75 points on PerLTQA. AttriMem also transfers effectively to out-of-domain benchmarks. Although trained only on LongMemEval, it reaches 82.48 on LoCoMo and 84.49 on PerLTQA, exceeding the strongest non-RL baselines."
+  },
+  {
+    "tag": "table",
+    "id": "S5.T3.2",
+    "text": "| Answer Model | LoCoMo | LongMemEval | PerLTQA | Claude 4.5 Sonnet | 82.48 | 83.25 | 84.49 | GPT-4.1 | 80.41 | 82.00 | 82.18 | Qwen3-4B Base | 76.69 | 65.00 | 80.46 | Qwen3-4B Ours | 77.64 | 78.75 | 82.61"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS2.p2.1",
+    "text": "Transfer across answer models. We next evaluate whether the learned memory remains useful across different answer models. The learned memory transfers effectively across answer models. As shown in Table 3 , replacing Claude 4.5 Sonnet with GPT-4.1 leads to only modest drops of 2.07, 1.25, and 2.31 points on LoCoMo, LongMemEval, and PerLTQA, respectively, showing that the memory utility is not tied to a particular answer model. The results further suggest an implicit alignment between the learned memory structure and the model’s reasoning patterns. When the AttriMem-trained Qwen3-4B is used as the answer model, it improves over the base Qwen3-4B by 0.95, 13.75, and 2.15 points, respectively, while remaining competitive with GPT-4.1."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS2.p3.1",
+    "text": "Case study. We compare MemBuilder and AttriMem on the same pre-RL output and examine their outputs after RL. AttriMem provides fact-specific reward that better preserves answer-critical details. As shown in Figure 2 , MemBuilder assigns one reward to the entire output, whereas AttriMem adds credit to exact times, durations, and quantities. After RL, AttriMem preserves these facts and removes distracting content, while MemBuilder omits commute details and changes “three books in two months” to “three books per month.”"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "5.3 Ablation Study"
+  },
+  {
+    "tag": "table",
+    "id": "S5.T4.2.1",
+    "text": "| Method | LoCoMo | LongMemEval | PerLTQA | Ours (Qwen3-4B) | 67.88 | 55.75 | 78.32 | + RL Out | 70.19 | 58.25 | 79.61 | + RL Act | 71.10 | 59.75 | 79.98 | + RL Tok | 72.05 | 61.25 | 80.58 | + SFT + RL Out | 79.46 | 81.50 | 83.69 | + SFT + RL Act | 81.32 | 82.00 | 84.05 | + SFT + RL Tok | 82.48 | 83.25 | 84.49"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS3.p1.1",
+    "text": "Effect of reward granularity. We compare outcome-only RL ( RL Out ), action-level attribution ( RL Act ), and token-level attribution ( RL Tok ). As shown in Table 4 , attribution-guided rewards consistently improve performance, with token-level credit yielding the strongest results. Without SFT, RL Tok improves the base model by 4.17, 5.50, and 2.26 points on LoCoMo, LongMemEval, and PerLTQA, respectively, outperforming RL Act by 0.95, 1.50, and 0.60 points. The same trend holds with SFT, where SFT+RL Tok achieves the best results and exceeds SFT+RL Act ."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS3.p2.1",
+    "text": "Complementarity between SFT and RL. We examine whether attribution-guided RL improves memory construction beyond SFT initialization. As shown in Table 2 , attribution-guided RL consistently improves performance with or without SFT. Across LoCoMo, LongMemEval, and PerLTQA, RL Tok improves the base model by 2.26–5.50 points and the SFT model by 2.97–4.08 points. Moreover, SFT+RL Tok achieves the best results, confirming that RL further optimizes memory construction beyond supervised imitation."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "5.4 Further analysis"
+  },
+  {
+    "tag": "table",
+    "id": "S5.T5.2.1",
+    "text": "| Comparison | LoCoMo | LongMemEval | PerLTQA | Ours Tok vs. Membuilder | 73.91 | 72.94 | 77.78 | Ours Tok vs. Ours Out | 61.11 | 68.05 | 71.43 | Ours Tok vs. Ours Act | 58.97 | 61.76 | 61.80"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS4.p1.1",
+    "text": "Intermediate memory quality. We use a GPT-based judge to compare intermediate memory, with details provided in Appendix B . As shown in Table 5 , token-level attribution improves the intermediate memory process itself. Across LoCoMo, LongMemEval, and PerLTQA, Ours Tok achieves win rates of 73.91%, 72.94%, and 77.78% over MemBuilder, respectively. It is also consistently preferred over Ours Out and Ours Act , with win rates of 61.11–71.43% and 58.97–61.80%."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS4.p2.1",
+    "text": "RL training dynamics. We track reward evolution during RL training. As shown in Figure 3 , token-level attribution provides a more stable and steadily improving optimization signal than aggregated rewards. AttriMem rises consistently, reaches a high-reward region midway through training, and remains stable. In contrast, MemBuilder plateaus after early gains and improves only through a sharp surge around step 320, indicating delayed and less stable optimization."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS4.p3.1",
+    "text": "Inference token efficiency. We report average end-to-end tokens per question, including amortized memory construction and question answering. As shown in Figure 4 , AttriMem achieves the best performance–efficiency trade-off and lies on the Pareto frontier. It attains the highest accuracy with token consumption comparable to MemBuilder and substantially lower than Mem-T and GAM. Although A-Mem uses fewer tokens, its accuracy is considerably lower."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "6 Discussion and Future Work"
+  },
+  {
+    "tag": "p",
+    "id": "S6.p1.1",
+    "text": "Computational overhead. Estimating token contributions requires evaluating randomly masked variants, introducing additional computation during training. However, this overhead is negligible. Since the variants are independent, they can be evaluated in parallel within a single batch, adding roughly the latency of only one batched forward pass."
+  },
+  {
+    "tag": "p",
+    "id": "S6.p2.1",
+    "text": "Dependence on attribution quality. AttriMem depends on accurate token-level attribution; thus, attribution errors may misassign credit, especially in long contexts. In our setting, this risk is limited because final answers usually rely on only a few retrieved records and their associated memory operations. Moreover, attribution rewards complement the global outcome reward and consistently improve the corresponding RL variants without observed regressions. Crucially, AttriMem is attribution-agnostic and can directly incorporate stronger long-context or white-box attribution methods."
+  },
+  {
+    "tag": "p",
+    "id": "S6.p3.1",
+    "text": "Token-representable memory. Our current framework assumes that intermediate memory-module outputs are represented as textual records that can be decomposed into tokens and aligned with attribution scores. This makes the method naturally suitable for text-based memory systems, but direct extension to latent, vector-based, or graph-structured memory requires additional alignment mechanisms."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "7 Conclusion"
+  },
+  {
+    "tag": "p",
+    "id": "S7.p1.1",
+    "text": "We presented AttriMem, an attribution-guided process-feedback framework for RL-based memory learning. AttriMem addresses the fine-grained credit-assignment bottleneck in existing memory-learning methods by tracing final-answer support back to intermediate memory contents and converting token-level contributions into local process rewards. Experiments on long-horizon dialogue question answering show that attribution-guided process feedback provides more precise and effective supervision than outcome-only or action-level rewards, improving overall performance, intermediate memory quality, and RL training stability."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "References"
+  },
+  {
+    "tag": "table",
+    "id": "A0.T6.2",
+    "text": "| Symbol | Meaning | a t mem | Memory-construction action sampled at session t . | h t ∈ ℋ | Session t in the conversation history. | τ mem | Memory-construction trajectory. | ℳ t | Memory store after processing session t . | Δ ​ ℳ t | Textual memory content produced or modified by a t mem . | π θ | Agent policy parameterized by θ . | G | GRPO group size. | q ∈ 𝒬 | Query from query set. | r ⁡ ( ⋅ ) | Reward function. | ϕ ⁡ ( z i , y , c ) | Attributed contribution of source z i on response y under full context c ."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Appendix A ContextCite Methodology Details"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p1.1",
+    "text": "We instantiate the attribution function ϕ with ContextCite ( Cohen-Wang et al., 2024 ) , adapting its source-level formulation to the token-level memory outputs used by AttriMem. ContextCite permits a source to be any subset of context tokens and also studies fine-grained word-level sources; here, we use individual model tokens as sources. For a generated answer y ^ , let the attribution context be c = ( z 1 , … , z d ) , where each source z j is a token from the textual memory content and retains its provenance to the memory action that produced or modified it. The objective is to estimate how retaining each source changes the answer model’s score for the fixed answer y ^ ."
+  },
+  {
+    "tag": "p",
+    "id": "A1.p2.1",
+    "text": "Context ablations. We represent an ablation by a binary inclusion vector v ∈ { 0 , 1 } d , where v j = 1 indicates that source z j is retained and v j = 0 indicates that it is removed. Let Ablate ⁡ ( c , v ) denote the context formed by retaining the selected sources in their original order. Following ContextCite, we independently retain each source with probability 1 / 2 , which is equivalent to sampling v uniformly from { 0 , 1 } d . For N sampled masks { v k } k = 1 N , the corresponding ablated contexts can be evaluated in one batch."
+  },
+  {
+    "tag": "p",
+    "id": "A1.p3.1",
+    "text": "Scoring the fixed answer. Let p ans denote the fixed answer model used to score y ^ = ( y ^ 1 , … , y ^ L ) . For each ablation vector, we evaluate the probability of the same generated answer under teacher forcing:"
+  },
+  {
+    "tag": "table",
+    "id": "A1.E8",
+    "text": "| | f ⁡ ( v k ) | ≔ p ans ​ ( y ^ ∣ q , Ablate ⁡ ( c , v k ) ) | | (8) | | | = ∏ ℓ = 1 L p ans ​ ( y ^ ℓ ∣ q , Ablate ⁡ ( c , v k ) , y ^ < ℓ ) . |"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p3.2",
+    "text": "As in ContextCite, we regress on the logit-transformed probability"
+  },
+  {
+    "tag": "table",
+    "id": "A1.E9",
+    "text": "| | g ⁡ ( v k ) ≔ σ − 1 ​ ( f ⁡ ( v k ) ) = log ⁡ f ⁡ ( v k ) 1 − f ⁡ ( v k ) , | | (9)"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p3.3",
+    "text": "rather than on the bounded probability itself. Holding y ^ fixed across ablations isolates how the included memory sources affect the model’s preference for the observed answer; it does not resample an answer for each ablated context."
+  },
+  {
+    "tag": "p",
+    "id": "A1.p4.1",
+    "text": "Sparse linear surrogate. ContextCite approximates g ⁡ ( v ) with a linear surrogate g ^ ​ ( v ) = b + w ⊤ ​ v . Given the ablation dataset { ( v k , g ⁡ ( v k ) ) } k = 1 N , we fit the surrogate with LASSO:"
+  },
+  {
+    "tag": "table",
+    "id": "A1.E10",
+    "text": "| | ( b ^ , w ^ ) = arg ​ min b , w ⁡ 1 2 ​ N ​ ∑ k = 1 N ( g ⁡ ( v k ) − b − w ⊤ ​ v k ) 2 + α ​ ∥ w ∥ 1 . | | (10)"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p4.2",
+    "text": "The sparsity penalty reflects the assumption that only a small subset of the context materially affects a particular answer and allows the surrogate to be estimated from substantially fewer masks than sources. Because the surrogate is linear in the inclusion indicators, its fitted coefficient for source z j is used directly as the attribution score:"
+  },
+  {
+    "tag": "table",
+    "id": "A1.E11",
+    "text": "| | ϕ ⁡ ( z j , y ^ , c ) ≔ w ^ j . | | (11)"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p4.3",
+    "text": "A positive coefficient means that retaining the source increases the score of y ^ under the local surrogate, whereas a negative coefficient indicates that retaining it decreases the score."
+  },
+  {
+    "tag": "p",
+    "id": "A1.p5.1",
+    "text": "Mapping attribution to process rewards. Each source index is mapped back to the memory update from which it originated. For update Δ ​ ℳ t , let I t ⊆ { 1 , … , d } denote its attributed token indices and let l t = | I t | . We aggregate their ContextCite coefficients to obtain the process reward"
+  },
+  {
+    "tag": "table",
+    "id": "A1.E12",
+    "text": "| | r t = { 1 l t ​ ∑ j ∈ I t w ^ j , l t > 0 , 0 , l t = 0 , | | (12)"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p5.2",
+    "text": "which is the reward used for memory action a t mem in section 4.2 . The square-root normalization reduces the tendency of longer memory updates to receive larger-magnitude rewards solely because they contain more tokens."
+  },
+  {
+    "tag": "p",
+    "id": "A1.p6.1",
+    "text": "Ablation budget. The original ContextCite experiments use 32 independently sampled ablations and LASSO regularization α = 0.01 . We use the same maximum ablation budget and increase the cumulative number of masks from 8 to 16 and then 32 at RL steps 0, 80, and 200, respectively. This schedule reduces attribution cost early in training while improving the fidelity of process rewards as the memory policy becomes stronger."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Appendix B Implementation Details"
+  },
+  {
+    "tag": "p",
+    "id": "A2.p1.1",
+    "text": "Memory policy and fixed QA interface. We use Qwen3-4B as the memory-construction policy for all AttriMem variants. At session t , the policy receives the current session h t and the previous memory store ℳ t − 1 and produces a memory action a t mem . The memory store contains core, episodic, semantic, and procedural modules; the same policy backbone is used with action-specific prompts and action spaces. After all sessions have been processed, a frozen retriever selects information from ℳ T and a separate answer model generates y ^ . The retriever and answer model are used to obtain training feedback but are not optimized as part of the memory policy."
+  },
+  {
+    "tag": "p",
+    "id": "A2.p2.1",
+    "text": "Two-stage training. We train the memory policy on LongMemEval in two stages. The SFT stage provides the initialization used by the SFT and SFT+RL variants and runs for 10 epochs (3,000 update steps), with learning rate 5 × 10 − 7 and batch size 32. Starting from either the base model or the SFT initialization, the RL stage applies GRPO for 400 update steps with learning rate 1 × 10 − 6 , effective batch size 256, group size G = 8 , and maximum sequence length 6,000. The GRPO objective includes KL regularization against the reference policy. For each training example, the old policy samples G memory-construction trajectories; the fixed retrieval-and-answering interface evaluates each resulting memory store, and the answer rewards are normalized within the group. The per-action advantage combines the resulting trajectory-level outcome advantage with the attribution-based process advantage defined in section 4.2 ."
+  },
+  {
+    "tag": "p",
+    "id": "A2.p3.1",
+    "text": "Attribution computation. We provide the complete ContextCite formulation and its token-level adaptation in Appendix A . For each generated answer, we keep the answer fixed while evaluating randomly ablated memory contexts, fit the sparse linear surrogate, and map each token coefficient back to the memory action that produced the token. The cumulative ablation budget increases from 8 to 16 and then 32 masks at RL steps 0, 80, and 200, respectively. All masks for an attribution estimate are evaluated in parallel as a batch."
+  },
+  {
+    "tag": "p",
+    "id": "A2.p4.1",
+    "text": "Controlled comparison and evaluation. Following MemBuilder ( Shen et al., 2026 ) , we use the same Qwen3-4B backbone, memory architecture, SFT initialization, optimization budget, shared hyperparameters, retrieval-and-answering interface, decoding configuration, and evaluation protocol for the controlled comparison. The designed difference is the RL reward: AttriMem supplements the outcome reward with attribution-based token-level process rewards. We train on LongMemEval and evaluate zero-shot transfer to LoCoMo and PerLTQA, reporting accuracy on all three benchmarks. The answer-model comparison additionally evaluates the learned memory with Claude 4.5 Sonnet, GPT-4.1, and Qwen3-4B readers, as reported in Table 3 ."
+  },
+  {
+    "tag": "p",
+    "id": "A2.p5.1",
+    "text": "LLM judge protocol (for section 5.4 ). The LLM judge receives the following context for each pairwise comparison: (1) the full original dialogue, (2) the question, (3) the gold answer, (4) the intermediate outputs of System A and System B at the specified stage (extraction / compression / retrieval). Method identities are replaced with “System A” and “System B”. Each pair is evaluated twice (order A-then-B and B-then-A); the final win rate averages both orderings. The actual prompt is shown in Figure 5 ."
+  },
+  {
+    "tag": "p",
+    "id": "A2.p6.1",
+    "text": "Hyperparameters. Table 7 lists all training hyperparameters."
+  },
+  {
+    "tag": "table",
+    "id": "A2.T7.2",
+    "text": "| Hyperparameter | Value | Backbone | Qwen3-4B | SFT learning rate | 5e-7 | RL learning rate | 1e-6 | SFT batch size | 32 | RL effective batch size | 256 | GRPO group size | 8 | Training steps (SFT) | 3000 | Training steps (RL) | 400 | Max sequence length | 6000"
+  },
+  {
+    "tag": "p",
+    "id": "A2.p7.1",
+    "text": "Compute. We use 4 × NVIDIA H800 (80GB) GPUs. For AttriMem, SFT training time is ∼ 30 hours while RL training time is ∼ 5 days."
+  },
+  {
+    "tag": "p",
+    "id": "A2.p8.1",
+    "text": "Reproducibility. Code and trained model checkpoints will be released upon acceptance. The LongMemEval, LoCoMo, and PerLTQA datasets are all publicly available; download instructions are included in the repository."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Appendix C Extended Related Work"
+  },
+  {
+    "tag": "p",
+    "id": "A3.p1.1",
+    "text": "Process rewards for agents via attribution. A significant challenge in long-horizon reasoning or agentic tasks is reward sparsity, since outcome rewards are more convenient to obtain than process rewards. Process rewards are important for removing redundancy, improving problem-solving efficiency and enforcing critical intermediate milestones. There are several common sources of process rewards and attribution is a mainstream direction, where we estimate the contribution of intermediate steps to final outcomes. Tree-branch reward approaches, represented by Agentic Reinforced Policy Optimization (ARPO) ( Dong et al., 2026 ) , assign rewards to intermediate steps based on how likely the downstream branches from a step are likely to lead to correct outcomes."
+  },
+  {
+    "tag": "p",
+    "id": "A3.p2.1",
+    "text": "Our work is among the first to adopt a context-attribution-based approach to process rewards. Leave-One-Turn Attribution for Policy Optimization (LOTAPO) ( Zhu and Wu, 2026 ) is especially relevant to our work and it estimates the contribution of a turn to final golden answer. One main distinction between LoTAPO and AttriMem is that, LOTAPO corresponds to action-level attribution-derived process rewards while we obtain token-level rewards at a finer granularity. We also show in Table 4 that token-level rewards is superior to action-level rewards."
+  },
+  {
+    "tag": "p",
+    "id": "A3.p3.1",
+    "text": "Attribution to reasoning steps. Pan et al. (2026) proposed recursive attribution to enable attribution to long reasoning traces in reasoning LLMs for faithful and efficient interpretability."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Instructions for reporting errors"
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the methods listed below:"
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "Tip: You can select the relevant text first, to include it in your report."
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "Our team has already identified the following issues . We appreciate your time reviewing and reporting rendering errors we may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability should not be a barrier to accessing research. Thank you for your continued support in championing open access for all."
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion , and welcome developer contributions ."
+  }
+]

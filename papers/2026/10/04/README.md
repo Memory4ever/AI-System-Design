@@ -2,15 +2,22 @@
 
 **规范：** V3
 **窗口：** 2026-10-03T09:00:00+08:00 ～ 2026-10-04T09:00:00+08:00
+**补充窗口：** 2026-10-03 ～ 2026-10-03
+**窗口说明：** 用户恢复既有日报的增量补查；仅新增自然日材料，原候选日期、评分、URL、原窗口及有效证据不改。
+**冻结候选日期：** [补查前原档](../_sources/daily-20261004/baseline-before-supplement-20261122.md)
 **状态：** 完成
 **Books：** 纳入本次
-**检查时间：** 2026-10-05T15:44:37+08:00
+**检查时间：** 2026-11-22T11:12:02+08:00
 
 ## 1. 结论
 
-本窗确认并完成受影响内容审阅的材料为 **3 个唯一家族**：DeepSeek Harness 的插件兼容契约，MiniMax OpenAgentCore 的部署入口、TLS 与管理密钥边界，以及 MiMo-Code 保留实例的 provider 刷新。它们提供具体版本变化，不提供训练收益、端到端性能或生产安全保证。三项均决定**仅报告**，没有 Books 写入或结构候选；这里不是“本次仅报告”任务，而是纳入 Books 判断后不把单版本实现差额直接提升为长期结论。
+原滚动窗 3 个家族均保持；自然日查漏补入 1 个精确版本事件，合计 4 个。新增差额是 Qwen Code 预发行把 Hosted Hook 原执行者与恢复确认显式分开：离线恢复包验真不产生执行权，副作用未结算时也不能任由新 owner 重做。只记版本证据，不改 Books。
 
-14 个日级来源均进行了本窗有界检查。目录条目、仓库更新时间及搜索结果只作为线索，不计为当天新论文；未统一归并原始命中数，因此不报告命中总量。正式候选 3、作者证据审阅完成 3、Books 改动 0。Qwen 文档翻译同步按具体贡献关闭；AutoClaw Law 在官方完整核心中未披露可采用的新增机制，按贡献关闭，不依搜索缓存日期准入。独立准入校准与报告写后总复核通过；外部覆盖限制仍按第 5 节隔离，不等于来源全部恢复。
+**补查授权与边界：** 用户要求只补遗漏，原时间、候选、评分、链接与有效证据保留。以下原滚动窗结论不替代补查验收。
+
+**原滚动窗结论：** 原窗确认并完成受影响内容审阅的材料为 **3 个唯一家族**：DeepSeek Harness 的插件兼容契约，MiniMax OpenAgentCore 的部署入口、TLS 与管理密钥边界，以及 MiMo-Code 保留实例的 provider 刷新。它们提供具体版本变化，不提供训练收益、端到端性能或生产安全保证。三项均决定**仅报告**，没有 Books 写入或结构候选；这里不是“本次仅报告”任务，而是纳入 Books 判断后不把单版本实现差额直接提升为长期结论。
+
+14 个日级来源均进行了原滚动窗有界检查。目录条目、仓库更新时间及搜索结果只作为线索，不计为当天新论文；未统一归并原始命中数，因此不报告命中总量。正式候选 3、作者证据审阅完成 3、Books 改动 0。Qwen 文档翻译同步按具体贡献关闭；AutoClaw Law 在官方完整核心中未披露可采用的新增机制，按贡献关闭，不依搜索缓存日期准入。原窗独立准入校准与报告写后总复核通过；外部覆盖限制仍按第 5 节隔离，不等于来源全部恢复。
 
 arXiv 本窗没有常规公告批次：已经实查 12 个相关分类的当前列表与官方公告规则，不以提交时间冒充公开时间，也没有据此推断其他官方来源“零进展”。官方常规公告为美国东部时间周日至周四 20:00；本窗对应东部夏令时周五 10/2 21:00 至周六 10/3 21:00，下一常规批次为北京时间 10/5 08:00，窗外。动态目录、年粒度出版目录与不可达入口的限制见第 5 节；这些保留项不支持无遗漏断言。
 
@@ -20,27 +27,31 @@ arXiv 本窗没有常规公告批次：已经实查 12 个相关分类的当前�
 
 | 来源 | 检查范围与依据 | 结果 | 缺口 |
 | --- | --- | --- | --- |
-| SRC-OPENAI | [Research](https://openai.com/research/) → [研究索引](https://openai.com/research/index/) 当前首批 9 条；最新为 9/29 模型及安全附录，后续可见日期至 9/3；在 Load more 前停止。[原始检查](../_sources/daily-20261004/WEB_CHRONOLOGY.txt) | 已检查 | 不声称未加载条目或全站无遗漏 |
-| SRC-ANTHROPIC | [Research](https://www.anthropic.com/research) 当前首批 10 条，最新 10/1，次为 9/30、9/29；See more 前停止；窗外不扩展核心库存。[记录](../_sources/daily-20261004/WEB_INITIAL.txt) | 已检查 | 仅当前首批，不外推全站 |
-| SRC-GOOGLE-AI | [DeepMind Research](https://deepmind.google/research/) 当前 Latest news 与 publications 入口；[Google publications](https://research.google/pubs/) 首批 1–15/11587，年排序含 2027/2026，不当作每日队列；补 [Research blog](https://research.google/blog/) 首批 12 条最新 10/2。`query=language model` 原入口及带年份尝试不可达，有限官方域日期/模型主题补检未恢复日级公告。[初查](../_sources/daily-20261004/WEB_INITIAL.txt)、[博客](../_sources/daily-20261004/WEB_GOOGLE_RECOVERY.txt)、[替代入口停止点](../_sources/daily-20261004/WEB_ROUTE_RECOVERY.txt) | 受阻 | 年粒度论文目录不能证明本窗新增；终态保留 G1 |
-| SRC-META-AI | [Research](https://ai.meta.com/research/) 返回空正文；[Publications](https://ai.meta.com/research/publications/) 不可达；[Blog](https://ai.meta.com/blog/) 当前一页 10 篇及 featured/latest 区，最新可见日为 7/27，非严格日期排序，Next 前停止；官方域 10/3、10/4 模型/研究补检未恢复对应事件。[博客与失败](../_sources/daily-20261004/WEB_FINAL_RECOVERY.txt)、[目录替代](../_sources/daily-20261004/WEB_ROUTE_RECOVERY.txt) | 受阻 | 不能把空目录/旧博客证明为零；终态保留 G2 |
-| SRC-QWEN | [旧博客](https://qwenlm.github.io/) 可见首批 5 条最新 2025-09-23，导向新站；新 [Blog](https://qwen.ai/blog)/Research 均空正文；[QwenLM](https://github.com/QwenLM) pinned/overview 前 10 个更新仓库作线索，仅定点恢复窗内 qwen-code-docs 翻译同步；其 releases 无条目、窗口 commits 返回 1 条。新站官方域日期补检未恢复研究公告。[入口](../_sources/daily-20261004/WEB_RECOVERY.txt)、[组织页](../_sources/daily-20261004/NATIVE_GITHUB.json)、[定点事件](../_sources/daily-20261004/TARGETED_GITHUB.json) | 受阻 | 旧博客不能替代新站全列表；终态保留 G3 |
-| SRC-DEEPSEEK | [官网](https://www.deepseek.com/) 当前入口；更新/新闻原入口及中英文有限替代不可达；[官方组织](https://github.com/deepseek-ai) overview 前 10 个仓库定位 harness；该项目最新 3 个 releases 与窗口过滤的首批 commits，只采用 release `published_at` 与完整发布核心，不逐项审查普通 PR。[入口](../_sources/daily-20261004/WEB_NATIVE.txt)、[定点发布](../_sources/daily-20261004/TARGETED_GITHUB.json) | 已检查 | 仓库有界替代不等于新闻全量恢复；终态保留 G4 |
-| SRC-MOONSHOT | [Kimi blog](https://platform.kimi.com/blog) 首查与有限重开均超时；[MoonshotAI](https://github.com/MoonshotAI) pinned/overview 前 10 个更新仓库，最新可见 kimi-code 10/2，其余更早；相关官方域日期/模型/Agent 补检未恢复本窗研究事件。[失败](../_sources/daily-20261004/WEB_RECOVERY.txt)、[组织页](../_sources/daily-20261004/NATIVE_GITHUB.json)、[最后有限替代](../_sources/daily-20261004/WEB_FINAL_RECOVERY.txt) | 受阻 | 组织更新时间不能排除未恢复博客发布；终态保留 G5 |
-| SRC-TENCENT-HUNYUAN | [Research 首查](https://hunyuan.tencent.com/research) 空正文，有限原入口替代失败，浏览器创建该入口等待 30 秒超时/reset，未循环重试；[Tencent-Hunyuan](https://github.com/Tencent-Hunyuan) pinned/overview 前 10 个仓库，可见最新 UniRL 10/5、其后 9/25 等，不将未来更新算本窗；相关官方研究日期补检未恢复“全部”目录。[失败](../_sources/daily-20261004/WEB_RECOVERY.txt)、[官方仓库范围](../_sources/daily-20261004/NATIVE_GITHUB.json) | 受阻 | 浏览器失败不是零命中；终态保留 G6 |
-| SRC-ZAI | [Research 首查](https://www.zhipuai.cn/zh/research) 及英文原入口不可达；[官方发布说明](https://docs.z.ai/release-notes/new-released) 当前最新 8/26；[zai-org](https://github.com/zai-org) overview 前 10 个仓库，最新 GLM-V 10/2；官方域日期补检定位 AutoClaw Law，完整官方核心后按贡献排除。搜索缓存 10/3 与当前页面 10/5 不混用。[恢复](../_sources/daily-20261004/WEB_RECOVERY.txt)、[排除核心](../_sources/daily-20261004/WEB_LAW.txt)、[组织页](../_sources/daily-20261004/NATIVE_GITHUB.json) | 受阻 | Law 非候选，不另追不影响处置的日期；目录终态保留 G7 |
-| SRC-BYTEDANCE-SEED | [Research](https://seed.bytedance.com/en/research)、[论文目录](https://seed.bytedance.com/en/public_papers) 首批 1–20/242、page 1/13，最新 8/18，Next 前停止；Research 未标日的 SeedRealtime 由 [主页 Latest updates](https://seed.bytedance.com/en) 恢复为 8/5，窗外关闭；不因宽目录存在扩扫其他领域。[目录](../_sources/daily-20261004/WEB_NATIVE.txt)、[日期恢复](../_sources/daily-20261004/WEB_SEED_DATE_RECOVERY.txt) | 已检查 | 非全年论文覆盖 |
-| SRC-BAIDU-ERNIE | [技术博客](https://ernie.baidu.com/blog/zh/) page 1/2、首批 10 条，最新 2026-05-09，Next 前停止；[ERNIE](https://github.com/PaddlePaddle/ERNIE) 官方 README Recent updates 最新标注 2025-11；官方域 10/3、10/4 相关主题补检无可采用的本窗发布。[博客](../_sources/daily-20261004/WEB_NATIVE.txt)、[官方 README](../_sources/daily-20261004/WEB_GITHUB_FALLBACK.txt) | 已检查 | 不外推所有开发历史 |
-| SRC-XIAOMI-MIMO | [主页](https://mimo.xiaomi.com/) Paper 区 8 条最新 6/29，Blog 区 15 个未标日链接仅作线索；代表最新 tool-call repetition 官方正文恢复为 9/27，非本窗；[XiaomiMiMo](https://github.com/XiaomiMiMo) overview 前 10 个仓库定位 MiMo-Code，最新 releases 返回 2 条（9/22、9/23），窗口过滤 commit 1 条，再恢复 PR #2603 官方核心与合并时刻。[入口](../_sources/daily-20261004/WEB_NATIVE.txt)、[窗外日期](../_sources/daily-20261004/WEB_MIMO_META.txt)、[版本事件](../_sources/daily-20261004/NARROW_EVENT_CORE.json) | 已检查 | 不把其余未标日链接当候选或声称全已排除；终态保留 G8 |
-| SRC-MINIMAX | [英文博客](https://www.minimax.io/blog) 首批 13 条最新 8/13，[中文博客](https://www.minimaxi.com/blog) 首批 10 条同类公告；[Agent Tech Blog](https://agent.minimax.io/docs/techblog) 当前可见 3 个入口；[MiniMax-AI](https://github.com/MiniMax-AI) overview 前 10 个仓库定位 OpenAgentCore。定点读取最新 3 个 releases、窗口过滤首批 30 commits 仅作版本/安全线索，停止后不扩普通 PR；三个发布合为 1 家族，必要配置与安全/纠错信号已核对。[入口](../_sources/daily-20261004/WEB_NATIVE.txt)、[发布](../_sources/daily-20261004/TARGETED_GITHUB.json)、[精确配置](../_sources/daily-20261004/PRECISE_VERSION_FILES.json) | 已检查 | 不声称首批 30 commits 等于该项目全窗口历史；未运行发布包 |
-| SRC-ARXIV | [官方公告规则](https://info.arxiv.org/help/availability.html) 与 cs.CL/LG/DC/AI/CV/RO/AR/PL/OS/PF/IR/MA 的 `/list/<category>/recent` 首页面，均实际 GET 200，日期段最新 10/5，容量较小分类后接 10/2；web 列表可见相关标题仅作日期/主题查漏。每类在首批 ≤50 处停止，不扩 10/5 窗外候选；三组 arxiv.org 域日期主题补检返回旧材料，无可采用当窗事件。[实际日期段](../_sources/daily-20261004/NATIVE_ARXIV_DATES.json)、[可见列表](../_sources/daily-20261004/WEB_ARXIV_AND_LAW.txt)、[补检限制](../_sources/daily-20261004/ARXIV_BOUNDED_SEARCH.txt) | 已检查 | native 标题字段解析为空，只采用其日期段，不将其称完整题摘筛选；不是全学科或所有站外首次公开召回 |
+| SRC-OPENAI | [Research](https://openai.com/research/) → [研究索引](https://openai.com/research/index/) 当前首批 9 条；最新为 9/29 模型及安全附录，后续可见日期至 9/3；在 Load more 前停止。[原始检查](../_sources/daily-20261004/WEB_CHRONOLOGY.txt) **补窗：** 官方 RSS 北京当日 1 条，GPT-6 指南完整核心因仅用法与客户案例关闭。 | 已检查 | 不声称未加载条目或全站无遗漏 |
+| SRC-ANTHROPIC | [Research](https://www.anthropic.com/research) 当前首批 10 条，最新 10/1，次为 9/30、9/29；See more 前停止；窗外不扩展核心库存。[记录](../_sources/daily-20261004/WEB_INITIAL.txt) **补窗：** 使用当时收集的日期倒序可见研究首批（最新 10-01），同一有日期的切片适用于整个补窗；当前官方域再定点查 10-03/04 未发现相反材料。不外推全站。 | 已检查 | 仅当前首批，不外推全站 |
+| SRC-GOOGLE-AI | [DeepMind Research](https://deepmind.google/research/) 当前 Latest news 与 publications 入口；[Google publications](https://research.google/pubs/) 首批 1–15/11587，年排序含 2027/2026，不当作每日队列；补 [Research blog](https://research.google/blog/) 首批 12 条最新 10/2。`query=language model` 原入口及带年份尝试不可达，有限官方域日期/模型主题补检未恢复日级公告。[初查](../_sources/daily-20261004/WEB_INITIAL.txt)、[博客](../_sources/daily-20261004/WEB_GOOGLE_RECOVERY.txt)、[替代入口停止点](../_sources/daily-20261004/WEB_ROUTE_RECOVERY.txt) **补窗：** 增量核官方 DeepMind / Research 两 RSS 各 100 条，按北京日期均为 0；两个博客切片不能替代年度 pubs。 | 受阻 | 年粒度论文目录不能证明本窗新增；终态保留 G1 |
+| SRC-META-AI | [Research](https://ai.meta.com/research/) 返回空正文；[Publications](https://ai.meta.com/research/publications/) 不可达；[Blog](https://ai.meta.com/blog/) 当前一页 10 篇及 featured/latest 区，最新可见日为 7/27，非严格日期排序，Next 前停止；官方域 10/3、10/4 模型/研究补检未恢复对应事件。[博客与失败](../_sources/daily-20261004/WEB_FINAL_RECOVERY.txt)、[目录替代](../_sources/daily-20261004/WEB_ROUTE_RECOVERY.txt) **补窗：** 10-03/04 官方域定点无可定位首发；旧 Blog 只按已见切片复用，仍无日级研究目录。 | 受阻 | 不能把空目录/旧博客证明为零；终态保留 G2 |
+| SRC-QWEN | [旧博客](https://qwenlm.github.io/) 可见首批 5 条最新 2025-09-23，导向新站；新 [Blog](https://qwen.ai/blog)/Research 均空正文；[QwenLM](https://github.com/QwenLM) pinned/overview 前 10 个更新仓库作线索，仅定点恢复窗内 qwen-code-docs 翻译同步；其 releases 无条目、窗口 commits 返回 1 条。新站官方域日期补检未恢复研究公告。[入口](../_sources/daily-20261004/WEB_RECOVERY.txt)、[组织页](../_sources/daily-20261004/NATIVE_GITHUB.json)、[定点事件](../_sources/daily-20261004/TARGETED_GITHUB.json) **补窗：** 补查当日精确 nightly 1 家族，官方发布早于 npm；相邻精确 head 的 27 条增量见证据。 | 受阻 | 旧博客不能替代新站全列表；终态保留 G3 |
+| SRC-DEEPSEEK | [官网](https://www.deepseek.com/) 当前入口；更新/新闻原入口及中英文有限替代不可达；[官方组织](https://github.com/deepseek-ai) overview 前 10 个仓库定位 harness；该项目最新 3 个 releases 与窗口过滤的首批 commits，只采用 release `published_at` 与完整发布核心，不逐项审查普通 PR。[入口](../_sources/daily-20261004/WEB_NATIVE.txt)、[定点发布](../_sources/daily-20261004/TARGETED_GITHUB.json) **补窗：** 补查此前早间主支页 15 条，止在 30 条首批且无 Next；10 月 3 日 07:44 合入的实验 mods 是原已收 alpha 阐述的同家族，保原发布归属。未见独立发布，早间另有后台 workflow 状态的真实修复，但只见 commit 日期且不在原 alpha.1 内，作为日期保留项，不纳候选。 | 受阻 | 仓库有界替代不等于新闻全量恢复（G4）；独立后台 workflow 状态修复日期隔离（G9） |
+| SRC-MOONSHOT | [Kimi blog](https://platform.kimi.com/blog) 首查与有限重开均超时；[MoonshotAI](https://github.com/MoonshotAI) pinned/overview 前 10 个更新仓库，最新可见 kimi-code 10/2，其余更早；相关官方域日期/模型/Agent 补检未恢复本窗研究事件。[失败](../_sources/daily-20261004/WEB_RECOVERY.txt)、[组织页](../_sources/daily-20261004/NATIVE_GITHUB.json)、[最后有限替代](../_sources/daily-20261004/WEB_FINAL_RECOVERY.txt) **补窗：** 补查官方包登记当日 0，独立于旧 blog 访问限制。 | 受阻 | 组织更新时间不能排除未恢复博客发布；终态保留 G5 |
+| SRC-TENCENT-HUNYUAN | [Research 首查](https://hunyuan.tencent.com/research) 空正文，有限原入口替代失败，浏览器创建该入口等待 30 秒超时/reset，未循环重试；[Tencent-Hunyuan](https://github.com/Tencent-Hunyuan) pinned/overview 前 10 个仓库，可见最新 UniRL 10/5、其后 9/25 等，不将未来更新算本窗；相关官方研究日期补检未恢复“全部”目录。[失败](../_sources/daily-20261004/WEB_RECOVERY.txt)、[官方仓库范围](../_sources/daily-20261004/NATIVE_GITHUB.json) **补窗：** 仅复用原始停止记录；按用户指示本次未访问、未重试、未走任何替代。不可外推补窗。 | 受阻 | 浏览器失败不是零命中；终态保留 G6 |
+| SRC-ZAI | [Research 首查](https://www.zhipuai.cn/zh/research) 及英文原入口不可达；[官方发布说明](https://docs.z.ai/release-notes/new-released) 当前最新 8/26；[zai-org](https://github.com/zai-org) overview 前 10 个仓库，最新 GLM-V 10/2；官方域日期补检定位 AutoClaw Law，完整官方核心后按贡献排除。搜索缓存 10/3 与当前页面 10/5 不混用。[恢复](../_sources/daily-20261004/WEB_RECOVERY.txt)、[排除核心](../_sources/daily-20261004/WEB_LAW.txt)、[组织页](../_sources/daily-20261004/NATIVE_GITHUB.json) **补窗：** 本次官网 Research 可见日期序首批止于查看更多，最新 08-26；恢复该切片，不代表所有主题/英语页/仓库。 | 受阻 | Law 非候选，不另追不影响处置的日期；目录终态保留 G7 |
+| SRC-BYTEDANCE-SEED | [Research](https://seed.bytedance.com/en/research)、[论文目录](https://seed.bytedance.com/en/public_papers) 首批 1–20/242、page 1/13，最新 8/18，Next 前停止；Research 未标日的 SeedRealtime 由 [主页 Latest updates](https://seed.bytedance.com/en) 恢复为 8/5，窗外关闭；不因宽目录存在扩扫其他领域。[目录](../_sources/daily-20261004/WEB_NATIVE.txt)、[日期恢复](../_sources/daily-20261004/WEB_SEED_DATE_RECOVERY.txt) **补窗：** 当时冻结的有序 20/242 切片最新 08-18、首页 Blog 最新 08-05，日期段可复用至补窗；不翻完整旧目录。 | 已检查 | 非全年论文覆盖 |
+| SRC-BAIDU-ERNIE | [技术博客](https://ernie.baidu.com/blog/zh/) page 1/2、首批 10 条，最新 2026-05-09，Next 前停止；[ERNIE](https://github.com/PaddlePaddle/ERNIE) 官方 README Recent updates 最新标注 2025-11；官方域 10/3、10/4 相关主题补检无可采用的本窗发布。[博客](../_sources/daily-20261004/WEB_NATIVE.txt)、[官方 README](../_sources/daily-20261004/WEB_GITHUB_FALLBACK.txt) **补窗：** 原有序首批最新 05-09（早于整个补窗），复用该日期段，未扫第二页。 | 已检查 | 不外推所有开发历史 |
+| SRC-XIAOMI-MIMO | [主页](https://mimo.xiaomi.com/) Paper 区 8 条最新 6/29，Blog 区 15 个未标日链接仅作线索；代表最新 tool-call repetition 官方正文恢复为 9/27，非本窗；[XiaomiMiMo](https://github.com/XiaomiMiMo) overview 前 10 个仓库定位 MiMo-Code，最新 releases 返回 2 条（9/22、9/23），窗口过滤 commit 1 条，再恢复 PR #2603 官方核心与合并时刻。[入口](../_sources/daily-20261004/WEB_NATIVE.txt)、[窗外日期](../_sources/daily-20261004/WEB_MIMO_META.txt)、[版本事件](../_sources/daily-20261004/NARROW_EVENT_CORE.json) **补窗：** 补早间 MiMo-Code 主支 0 条，不重列下午的原 PR #2603。只有主支范围。 | 已检查 | 不把其余未标日链接当候选或声称全已排除；终态保留 G8 |
+| SRC-MINIMAX | [英文博客](https://www.minimax.io/blog) 首批 13 条最新 8/13，[中文博客](https://www.minimaxi.com/blog) 首批 10 条同类公告；[Agent Tech Blog](https://agent.minimax.io/docs/techblog) 当前可见 3 个入口；[MiniMax-AI](https://github.com/MiniMax-AI) overview 前 10 个仓库定位 OpenAgentCore。定点读取最新 3 个 releases、窗口过滤首批 30 commits 仅作版本/安全线索，停止后不扩普通 PR；三个发布合为 1 家族，必要配置与安全/纠错信号已核对。[入口](../_sources/daily-20261004/WEB_NATIVE.txt)、[发布](../_sources/daily-20261004/TARGETED_GITHUB.json)、[精确配置](../_sources/daily-20261004/PRECISE_VERSION_FILES.json) **补窗：** 补早间 OpenAgentCore 主支 9 条、minimax-code 0 条，后续部署收口已见原发布链；保同日 gateway 草案与最终移除的版本顺序，不把草案重计为正式行为。 | 已检查 | 不声称首批 30 commits 等于该项目全窗口历史；未运行发布包 |
+| SRC-ARXIV | [官方公告规则](https://info.arxiv.org/help/availability.html) 与 cs.CL/LG/DC/AI/CV/RO/AR/PL/OS/PF/IR/MA 的 `/list/<category>/recent` 首页面，均实际 GET 200，日期段最新 10/5，容量较小分类后接 10/2；web 列表可见相关标题仅作日期/主题查漏。每类在首批 ≤50 处停止，不扩 10/5 窗外候选；三组 arxiv.org 域日期主题补检返回旧材料，无可采用当窗事件。[实际日期段](../_sources/daily-20261004/NATIVE_ARXIV_DATES.json)、[可见列表](../_sources/daily-20261004/WEB_ARXIV_AND_LAW.txt)、[补检限制](../_sources/daily-20261004/ARXIV_BOUNDED_SEARCH.txt) **补窗：** 补窗 10-03 12 个 [Catchup 分组](../_sources/daily-20261004/DISCOVERY_20261121.md) New/Cross/Replacement 全 0；这是周末无公告批次，不把 10-05 公告倒入补窗。 | 已检查 | native 标题字段解析为空，只采用其日期段，不将其称完整题摘筛选；不是全学科或所有站外首次公开召回 |
 
 无需启动周级或会议全站扫描。表内官方 GitHub 只是已列日级来源的有限替代与候选必要原源，没有另增每周发现任务。
+
+
+**增量核对：** [本日补查证据](../_sources/daily-20261004/SUPPLEMENT_20261122.md)。复用各来源原窗的实际查阅与停止点，不把旧快照扩大成完整自然日无遗漏；只恢复本次发现的可验证事件，不扫周源或重试混元。
 
 ## 3. 候选与判断
 
 | 材料 | 公开时间 | 项目贡献与评分 | 审阅结果 | Books决定 |
 | --- | --- | --- | --- | --- |
+| [Qwen Code v0.24.7-nightly.20261002.a011f66944](https://github.com/QwenLM/qwen-code/releases/tag/v0.24.7-nightly.20261002.a011f66944) | 2026-10-03 | 将持久 Hook 回执、原 owner 对账和离线恢复验真带入一个可取得的预发行版本；2 + 2 + 2 = 6 | 深入完成 | 仅报告：具体发布及失败条件；第81/84章已有回执及恢复授权分责 |
 | [DeepSeek Harness v0.2.1-alpha.1](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.2.1-alpha.1) | 2026-10-03T14:42:19+08:00 | 插件子路径元数据、诊断导出与扩展入口的破坏性兼容契约；1 + 1 + 1 = 3 | 深入完成 | 仅报告：alpha 版本迁移事实，不建立长期兼容机制结论 |
 | [OpenAgentCore v0.0.7–v0.0.9](https://github.com/MiniMax-AI/OpenAgentCore/releases/tag/v0.0.9) | 2026-10-03T12:38:03+08:00 | 将发布入口移至 Web、撤去容器内托管 TLS/Docker socket 与 host Core admin port，并调整 URL/密钥契约；1 + 2 + 1 = 4 | 深入完成 | 仅报告：版本拓扑与操作者责任，不证明生产安全或新授权理论 |
 | [MiMo-Code：Provider Refresh Without Instance Disposal，PR #2603](https://github.com/XiaomiMiMo/MiMo-Code/pull/2603) | 2026-10-03T19:11:41+08:00 | 保留 Instance 的 provider refresh：idle admission、先准备后统一发布、忙时不排队、closing-owner sampling 拒绝；1 + 1 + 2 = 4 | 深入完成 | 仅报告：局部 SDK/运行时契约及可复用约束的实现例证，不扩大为通用热更新保证 |
@@ -79,11 +90,19 @@ spec 的明确边界限制长期采用：只刷新 model/provider fields，cold 
 
 将其作为版本相关运行时契约完成处置，而不是沿 API 名字新建“热更新章节”；没有充分跨实现或真实负载证据把它提升为默认平台设计。Books 本窗不改，未声称已有具体正文全面承载这个实现。
 
+### [Qwen Code v0.24.7-nightly.20261002.a011f66944](https://github.com/QwenLM/qwen-code/releases/tag/v0.24.7-nightly.20261002.a011f66944)
+
+[官方发布字段](https://api.github.com/repos/QwenLM/qwen-code/releases/tags/v0.24.7-nightly.20261002.a011f66944)为 `2026-10-02T22:04:50Z`（北京时间 10-03 06:04:50）。两个原方案可分别满足进程内快速 Hook 调用、停机后只读搬运状态，但回执丢失时，仅凭调用返回或恢复包验真不能说明原副作用已终结。受影响的发布契约在 [#13129](https://github.com/QwenLM/qwen-code/pull/13129) 固定原执行身份与持久化回执，区分明确未开始和真正未知；后者保原 owner 与屏障。 [#13136](https://github.com/QwenLM/qwen-code/pull/13136) 只给冷恢复读取和新准入的重复工作定界，未撤掉损坏拒绝或全量校验；[#13138](https://github.com/QwenLM/qwen-code/pull/13138) 的离线验真把内容及授权兼容性分开，不激活新执行或回放。原 PR 合入和 npm 登记各有不同时间。作者的局部故障与跨进程测试不证明任意副作用只执行一次；未知可长期占用，回执、恢复校验和资源隔离都有成本。第81章的[持久执行与重放](../../../../books/part-07-agent/81-workflow.md#durable-execution-与-replay)和第84章的[事件日志与恢复授权分责](../../../../books/part-07-agent/84-agent-platform.md#长任务恢复依赖-event-log而不是-transcript)已有通用判断，未增加 Books 命题。
+
 ## 5. 缺口与下一步
 
-**尚可执行的本窗工作：** 无。全部 3 个候选已获得必要证据及 Books 判断，非作者写后总复核通过；无本日未落实的 Books 修改。
+本窗终态保留项不用于正面证据、Books 或无遗漏断言。定点重开条件如下；原处访问记录与本次的权限停止不可混淆。
 
-**本窗终态保留项（已隔离）：** 以下当前入口已做有限原始替代、官方仓库/公告或日期主题检索；继续同一空响应/超时不能产生证据，停止无界追查。它们不进入候选，不支持正面证据、Books 或无遗漏断言，也不支持性能/安全保证。恢复后只定点重开对应源的本窗事件，不重扫历史。
+**补查尚可执行的工作：** 无。非作者补查验收通过；原滚动窗保留项与原复核保留，不冒充新窗口的通过依据。
+
+**尚可执行的原滚动窗工作：** 无。全部 3 个候选已获得必要证据及 Books 判断，非作者写后总复核通过；无本日未落实的 Books 修改。
+
+**本窗终态保留项（已隔离）：** 下列 G1–G8 保留原滚动窗的历史访问证据；补窗具体已处理和仍未恢复的范围见 §2。同源 RSS、仓库或有序可见段只恢复该切片，不扩大早间动态目录覆盖。混元在补窗未复访。G7 原中文 Research 的有日期首批本次可读，限制只剩未导出研究索引或精确事件。其余同样只等该时段具名官方原件或有界导出后定点重开，不扫历史。
 
 - **G1 — Google publications 日级归属。** 首批 15 条以出版年排序且含未来年份；普通模型主题 query 原入口及有限替代不能访问。缺的是该窗口公开/重要修订的模型系统条目与原始时刻；可接受官方可读 dated research feed、论文页首次公开记录或归属明确的作者公告。恢复位置为 `research.google/pubs/` 对该窗口的主题切片，不以 `2026` 年标签或会议年份猜日。
 - **G2 — Meta Research/Publications。** Research 空正文、Publications 不可达，博客页与官方域补检未恢复本窗论文目录。缺该窗口的模型架构/训练原始公告及日期；可接受官方 dated publication export 或完整研究事件页，先恢复窗口条目再判断贡献，不把旧博客分页扩为历年筛选。
@@ -94,13 +113,21 @@ spec 的明确边界限制长期采用：只刷新 model/provider fields，cold 
 - **G7 — Z.ai Research。** 中英文研究入口不可达，release notes/组织首批/具体 Law 核心只能有限恢复。缺本窗相关论文事件和首公开日；可接受官方可读目录导出或 dated 原始技术报告。AutoClaw Law 已因具体贡献不足关闭，无须为其不影响处置的日期另开请求；不采用页面法规/个案真实性结论。
 - **G8 — MiMo Blog 索引日级日期。** 主页其余未标日链接没有形成可证明的本窗列表；已恢复的 9/27 repetition 和 #2603 不代表 15 个链接全量归属。缺能限定到本窗的 dated 博客列表，而不是要求逐篇读全部旧文。可接受官方 dated feed/公告；恢复窗口线索后才读具体核心，不把未标日标题凑成候选。
 
+**G9 — DeepSeek Harness 后台 workflow 修复的公开日期。** [精确提交 `a4af361e`](https://github.com/deepseek-ai/deepseek-harness/commit/a4af361e)记录运行开始的持久后台标志，使 Web 不以启动 step 结束推断后台运行被中断。非单纯文档；作者明示不倒推旧事件。仅有 10-03 02:16:21 的北京时间 commit 栏；无关联 PR 发布证据、引用 issue 不可取。[与 alpha.1 的 compare](https://api.github.com/repos/deepseek-ai/deepseek-harness/compare/a4af361e...dsh-v0.2.1-alpha.1)显示该提交不在版本中，后续 10-09 的 alpha.2 才有精确 tag 祖先资格。缺本窗真正公开的主支快照、原作者公告或精确合入/公开归属；如取得，仅重开该修复，不以 commit 时钟或后发行倒签主动布署。
+
 **不属于本窗：** MiMo tool-call repetition 的当前官方日期为 2026-09-27，仅记录真实归属，不移动到发现日，也不在本日启动 9/27 补跑。arXiv 10/5 公告批次属于其他日期，本日未为其中宽列表建立候选库存。
 
 ## 6. 复核
 
-复核者：root（非作者）。
+复核者：oct04_final_audit、oct_04_recheck（增量非作者）
 
 结论：通过
+
+两轮独立复核实际重开 Qwen 精确发版与三份所采用 PR，核原 owner、回执/准入成本、离线验真不激活和反侧；2+2+2=6 深入仅限发布边界。核 OpenAI 指南、arXiv 周末无公告、四个早间限定仓库切片、Qwen 相邻 27 条的具名差额及原三个候选冻结。非作者发现 DeepSeek 后台状态修复不是原 alpha.1 祖先，已按精确 compare 与无关联 PR 明确隔离 G9；实验 mods 是该 alpha 的实际祖先。将原滚动窗与补窗来源、日期和状态写清，外部保留项不签为无遗漏。回读第81/84章确认不改书。V3、目标相对链接与限定 diff 校验通过。
+
+原滚动窗复核者：root（非作者）。
+
+原滚动窗结论：通过
 
 作者为 oct04_daily；本记录由 root 实际完成报告写后复核后更新。
 

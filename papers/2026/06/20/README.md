@@ -2,9 +2,9 @@
 
 **规范：** V3
 **窗口：** 2026-06-19T09:00:00+08:00 ～ 2026-06-20T09:00:00+08:00
-**状态：** 进行中
+**状态：** 完成
 **Books：** 纳入本次
-**检查时间：** 2026-10-29T20:48:22+08:00
+**检查时间：** 2026-10-30T19:28:31+08:00
 **窗口说明：** 用户授权仅补已有Daily遗漏，保留旧小时窗、旧候选日期/评分及有效证据；不搬移旧材料归属。
 **补充窗口：** 2026-06-19 ～ 2026-06-19
 
@@ -14,7 +14,11 @@
 
 arXiv按主线主题和官方月页导航查漏，不把1222条登记导航当作当日论文或逐篇审阅配额。六主题和74具名导航差额的贡献筛选、265份current-page轻量notice与256个v1/DataCite日界复核已结束。原226同日界清单经6个更早完整正文与1个正式撤回排除，并以19676实际内部K/V条件接口证据恢复一处具体误排后，曾为220个本窗贡献候选；按用户要求fresh准入复筛153普通后，19891仅通用bandit regret边界、20208仅关系预测任务逻辑指标未建立本项目具体解释/选择变化，退出候选，当前218。其余151保留各自实际增量，并非151项主张已成立或默认同分；30个跨日potential不列确定候选、不评分。完整题摘贡献排除现57个，共8个更早正文和19386旧依赖纠正事实另账；不声称全网召回。逐项新准入链与原证据见[独核§122](../_sources/daily-20260620/SUP_REVIEW_20261029.md)，不按数量缩池。
 
-当前表列出全部218个候选，其中143个已处理：74个新整合、6个旧依赖窄纠偏、26个最小命题已有覆盖、16个仅报告、9个低分关闭仅报告、12个中心争议隔离；LN、部分编辑/语言/规划条目只采用独立有效子命题，中心保证未进入Books。其余75个明确待审阅/Books待判断；19913/19915 root§124、19881/19889/19894 root§127实际POST均通过，五精确位释放。151项评分由fresh独立审计者提出、root逐项校准，原建议10关闭/104标准/37深入并非最终投入统计或配额；后续20122四分、19458五分均按具体纠错加深且不改分，逐项以root§122为权威；六项旧分保持，纠错/安全/真实旧采用冲突须深入受影响域，不因工作量改分。新增未审行的题名/准入理由沿已审元数据，可能对应current-vN，不据它倒写v1内容；精确版本题名/主张在证据层核验。摘要和notice完成不当标准审阅完成，不声明日级验收。详细漏斗、精确清单与真实停点见[唯一作者记录](../_sources/daily-20260620/SUPPLEMENT_20261029.md)及[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)。用户最新明确暂停保额度：本日保持进行中，保存真实停点后退出；不继续待审75项、不开启后续日期。
+当前表列出全部218个候选，其中218个已安全处置：96个新整合、31个旧采用补全/依赖窄纠偏、36个最小命题已有覆盖、29个仅报告、9个低分关闭仅报告、17个中心争议隔离；LN、部分编辑/语言/规划条目只采用独立有效子命题，中心保证未进入Books。普通审阅、Books拟稿/实际保存及待POST均为0；20092/20104在原同ID正文合并补全、撤新插重复后按旧采用一次计，未把重复正文算新I。151项评分由fresh独立审计者提出、root逐项校准，原建议10关闭/104标准/37深入并非最终投入统计或配额；后续20122四分、19458五分均按具体纠错加深且不改分，逐项以root§122为权威；六项旧分保持，纠错/安全/真实旧采用冲突须深入受影响域，不因工作量改分。候选题名/准入理由沿原已审元数据，可能对应current-vN，不据它倒写v1内容；精确版本题名/主张在证据层核验。摘要和notice完成不当标准审阅完成，唯一非writer整体[DAY§178](../_sources/daily-20260620/SUP_REVIEW_20261029.md)已通过；本次完成表示全部工作安全处置，不授被隔离项正面Evidence/Coverage，完成态实际读回以canonical后续FINAL为准。详细漏斗、精确清单与真实停点见[唯一作者记录](../_sources/daily-20260620/SUPPLEMENT_20261029.md)及[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)。用户2026-10-30已明确恢复，只接本日；独核§146–178的实际终态已逐项同步，不扩后续日期。
+
+机制层面，同层query-head可分配给显式FA历史与GDN递归state，但需要尺度兼容和迁移训练，head比例并不是实际cache/速度比例。视觉记忆则把‘预测何时取证’与到真实时刻保存观察分开；latent world model的真实pair inverse低于最佳常数风险只排除全常数塌陷，不证明完整状态或物理安全。这些分支保留dense/近期窗口、真实反馈和独立controller的适用边界。
+
+系统层面，常驻诊断把跨rank摘要与原事件双路径保存，同角色差异只提出嫌疑，最终依赖人工trace/补测确认；FP4训练则须联合检验旋转后的grid几何、GEMM路径与rounding，而非只比位宽或微核速度。相应训练、采集、校准、验证与回退成本均进入判断；统计保证、工具权限和隐私攻击的中心依赖有争议时，只采用独立有效的局部命题，不由作者量测补成普遍保证。
 
 ## 2. 来源覆盖
 
@@ -33,7 +37,7 @@ arXiv按主线主题和官方月页导航查漏，不把1222条登记导航当�
 | SRC-BAIDU-ERNIE | 官方中文Blog page1最新May09已早于目标，停止page1，不读更早page2 | 已检查 | 无 |
 | SRC-XIAOMI-MIMO | 官方Paper/Blog、当前route frontmatter及ModelRelease：Jun10/Jun08技术Blog，Sep22→Jun02ASR→Apr23 release跨目标，无Jun19目录项 | 已检查 | 无具名必要材料缺口；未用CSR空壳授零 |
 | SRC-MINIMAX | 中英文Blog均Jun09→Jun01跨目标；AgentTechBlog当前Sep19起仅辅助，不反推更早全历史 | 已检查 | 无具名Jun19原始事件线索；不以晚展示页授历史不存在 |
-| SRC-ARXIV | 合法client-id+registered导航及6组主线主题查询；12官方月页有界标题查漏，具名含糊项才读AB，不把全年/月全类变Methods队列。合法联合日界/v1identity与轻量notice已完成，剩余逐项证据和Books在[唯一reader记录](../_sources/daily-20260620/SUP_REVIEW_20261029.md)继续 | 未完成 | 日期跨日线索正定点恢复；候选必要与Books普通工作未完 |
+| SRC-ARXIV | 合法client-id+registered导航及6组主线主题查询；12官方月页有界标题查漏。联合日界/v1 identity、notice与218候选必要Source/实际owner/Books处置均已完成至安全终态，详见[唯一reader记录](../_sources/daily-20260620/SUP_REVIEW_20261029.md) | 受阻 | 仅30个跨日potential的公告日仍未闭，精确身份/实际失败范围与重开条件见§5；不作本窗确定候选，不授其Coverage/Evidence通过或全网无遗漏，非普通审阅待办 |
 
 旧小时窗再认证记录保留于[原source recert](../_sources/daily-20260620/CURRENT_SOURCE_RECERT_20260914.md)，不据其旧“已检查/无”替本轮自然日验收。当前机构原件、真实参数/停止点及具名缺口详见[来源记录§1.1](../_sources/daily-20260620/SUPPLEMENT_20261029.md#11-十三机构入口停止与具体排除)。原空题摘账本不冒充本轮排除抽检。
 
@@ -156,39 +160,39 @@ arXiv按主线主题和官方月页导航查漏，不把1222条登记导航当�
 | [Stellar: Scalable Multimodal Document Retrieval for Natural Language Queries](https://arxiv.org/abs/2606.19960) | 2026-06-19 | multi-vector late interaction内存难扩→lexical sparse filter、balanced磁盘布局、cost-model按需载入→改变检索质量/候选剪枝/IO/RAM联合取舍。；2 + 2 + 2 = 6 | 深入完成 | 整合：`AGENT-RAG` [Ch76](../../../../books/part-07-agent/76-rag.md)sparse过滤/磁盘block与I/O选择；root§143实际POST |
 | [ROSE: Benchmarking the Perception-to-Action Gap in Multimodal Models](https://arxiv.org/abs/2606.19965) | 2026-06-19 | 同视觉证据正确计数不保context行动→固定scene的paired count/action及local-grounding控制仍留差距→修正‘看对即能行动’的评价解释。；2 + 1 + 2 = 5 | 深入完成 | 整合：`PLATFORM-EVALUATION-SYSTEM` [Ch66](../../../../books/part-06-ai-infrastructure/66-evaluation-system.md)独立请求的paired count/action验收；root§143实际POST |
 | [CrossFlow: One-Step Generation Across Latent and Pixel Spaces](https://arxiv.org/abs/2606.19970) | 2026-06-19 | latent预测与decoder最终质量失配→latent path但pixel监督的velocity-free one-step cross-space flow→改变generator/decoder分工及训练目标，非单FID。；2 + 1 + 2 = 5 | 深入完成 | 整合：`MULTIMODAL-GENERATIVE-PARADIGMS` [Ch24](../../../../books/part-03-multimodal-world-models/24-multimodal-generative-paradigms.md)latent path/pixel监督的一步模块合并；root§143实际POST |
-| [ENPIRE: Agentic Robot Policy Self-Improvement in the Real World](https://arxiv.org/abs/2606.19980) | 2026-06-19 | 四模块reset循环AB不足曾Q→一次v1§2确认先人核冻结safety/reward/reset Gym API，再允许agent改policy代码、fleet异步测hypotheses→隔离实验量尺与优化对象的具体执行机制；R不签自动安全。；2 + 3 + 2 = 7 | 待审阅 | 待判断；最低深入，非已完成Books处置 |
-| [Online Dynamic Batching with Formal Guarantees for LLM Training](https://arxiv.org/abs/2606.19989) | 2026-06-19 | preprocess后真实token成本才可观测→DataLoader在线组batch保DDP group alignment、join/非join覆盖终止语义→改变cache/padding与跨rank同步选择。；2 + 2 + 2 = 6 | 待审阅 | 待判断；最低标准，非已完成Books处置 |
-| [Reward as An Agent for Embodied World Models](https://arxiv.org/abs/2606.19990) | 2026-06-19 | agent reward称谓不足曾Q→一次v1§3.2/4.2确认基础质量阈值后逐级评分、预测clean时序残差mask分配SDE方差→改变reward套利路径与探索空间。当前HTML内文Aug24需历史层核，不倒签June。；2 + 1 + 2 = 5 | 待审阅 | 待判断；最低标准，非已完成Books处置 |
-| [Beyond Static Endpoints: Tool Programs as an Interface for Flexible Agentic Web Services](https://arxiv.org/abs/2606.19992) | 2026-06-19 | 静态endpoint长流程调用多、副作用难replay→typed executable tool program、effect-aware exactly-once replay和profile选择→改变工具粒度与state修改恢复语义。；2 + 2 + 2 = 6 | 待审阅 | 待判断；最低标准，非已完成Books处置 |
-| [Activation- and Influence-Aware Ranks (AIR): Function-Preserving SVD Compression for LLMs](https://arxiv.org/abs/2606.19993) | 2026-06-19 | activation-aware SVD未计影响力→backward influence逐元素进入closed-form ALS单扫及descent条件→改变低秩近似误差加权对象与calibration预算。；2 + 1 + 2 = 5 | 待审阅 | 待判断；最低标准，非已完成Books处置 |
-| [Tri-Info: Generalizable, Interpretable Failure Prediction for VLA Models via Information Theory](https://arxiv.org/abs/2606.19998) | 2026-06-19 | VLA failure detector跨域要标注→动作diversity/temporal一致/state耦合信息信号无标签转移→改变监测信号与训练依赖；不以70%授安全保证。；2 + 1 + 2 = 5 | 待审阅 | 待判断；最低标准，非已完成Books处置 |
-| [Connect the Dots: Training LLMs for Long-Lifecycle Agents with Cross-Domain Generalization Via Reinforcement Learning](https://arxiv.org/abs/2606.20002) | 2026-06-19 | 逐task RL不训练历史经验如何帮后task→solve/update-context长rollout交替和fine-grained credit→改变long-lifecycle context更新目标及跨域测法。；2 + 2 + 2 = 6 | 待审阅 | 待判断；最低标准，非已完成Books处置 |
-| [StreamKL: Fast and Memory-Efficient KL Divergence for Boosting Attention Distillation](https://arxiv.org/abs/2606.20005) | 2026-06-19 | 两attention分布KL需quadratic materialization→耦合online reduction、一pass SRAM tile与backward重算→改变distillation HBM/IO可行边界，非只43×。；2 + 1 + 2 = 5 | 待审阅 | 待判断；最低标准，非已完成Books处置 |
-| [VIMPO: Value-Implicit Policy Optimization for LLMs](https://arxiv.org/abs/2606.20008) | 2026-06-19 | trajectory advantage粗而critic不稳→policy-reference logratio的terminal-anchored value递推、独立value loss/actor advantage→改变critic-free credit assignment。；2 + 1 + 2 = 5 | 待审阅 | 待判断；最低标准，非已完成Books处置 |
-| [When Lower Privileges Suffice: Investigating Over-Privileged Tool Selection in LLM Agents](https://arxiv.org/abs/2606.20023) | 2026-06-19 | 安全对齐未必最小权限、暂时失败促升级→充分低权限替代的初选/故障后escalation对照及privilege posttrain→修正tool安全训练与retry假设。；3 + 2 + 2 = 7 | 待审阅 | 待判断；最低深入，非已完成Books处置 |
-| [See-and-Reach: Precise Vision-Language Navigation for UAVs within the Field of View](https://arxiv.org/abs/2606.20045) | 2026-06-19 | 新FOV task/双view组合不足曾Q；一次v1 IV-D式13–19、TableIII确认cue age/frame混杂：旧long-search cue与FOV入口recompute分开；exactly-one检测才更新，down-view优先，否则bbox ray转body yaw，无有效检测沿旧cue→改变方向条件有效期和更新资格。静态/在线对照可核；部分NE反退，不授真实精准安全。；2 + 1 + 2 = 5 | 待审阅 | 待判断；最低标准，非已完成Books处置 |
+| [ENPIRE: Agentic Robot Policy Self-Improvement in the Real World](https://arxiv.org/abs/2606.19980) | 2026-06-19 | 四模块reset循环AB不足曾Q→一次v1§2确认先人核冻结safety/reward/reset Gym API，再允许agent改policy代码、fleet异步测hypotheses→隔离实验量尺与优化对象的具体执行机制；R不签自动安全。；2 + 3 + 2 = 7 | 深入完成 | 整合：`MULTIMODAL-EMBODIED-VLA` [Ch26](../../../../books/part-03-multimodal-world-models/26-multimodal-embodied-vla.md)冻结实验API后policy搜索；实际POST§161通过 |
+| [Online Dynamic Batching with Formal Guarantees for LLM Training](https://arxiv.org/abs/2606.19989) | 2026-06-19 | preprocess后真实token成本才可观测→DataLoader在线组batch保DDP group alignment、join/非join覆盖终止语义→改变cache/padding与跨rank同步选择。；2 + 2 + 2 = 6 | 深入完成 | 整合：`TRAIN-DISTRIBUTED-TRAINING` [Ch36 Variable-length Batch](../../../../books/part-04-training-system/36-distributed-training.md#variable-length-batch-让并行计划成为-runtime-state)，旧正文/trace一般等待效率界窄纠偏；实际POST§148通过 |
+| [Reward as An Agent for Embodied World Models](https://arxiv.org/abs/2606.19990) | 2026-06-19 | agent reward称谓不足曾Q→v1§3.2/4.2基础阈值后逐级评分、预测clean时序残差mask分配SDE方差→改变reward套利与探索空间的局部recipe。内部Aug24日期张力仅隔离额外历史断言，无普通历史核验待办，不倒签June实验。；2 + 1 + 2 = 5 | 标准完成 | 仅报告：分级reward与动态proxy方差为局部recipe，现owner下不新增可采用长期机制；独核§158通过 |
+| [Beyond Static Endpoints: Tool Programs as an Interface for Flexible Agentic Web Services](https://arxiv.org/abs/2606.19992) | 2026-06-19 | 静态endpoint长流程调用多、副作用难replay→typed executable tool program与effect-aware有序WRITE replay→改变工具粒度及恢复边界；只跳过已完成入日志的WRITE，崩溃窗口原子性/exactly-once未闭。；2 + 2 + 2 = 6 | 深入完成 | 整合：`AGENT-MCP` [Ch83](../../../../books/part-07-agent/83-mcp.md)有序WRITE replay/旧实现归因窄纠偏；实际POST§156通过 |
+| [Activation- and Influence-Aware Ranks (AIR): Function-Preserving SVD Compression for LLMs](https://arxiv.org/abs/2606.19993) | 2026-06-19 | activation-aware SVD未计影响力→backward influence逐元素进入closed-form ALS单扫及descent条件→改变低秩近似误差加权对象与calibration预算。；2 + 1 + 2 = 5 | 深入完成 | 整合：`INFER-TENSORRT-LLM` [Ch49](../../../../books/part-05-inference-system/49-tensorrt-llm.md)逐元素influence-ALS误差分配；实际POST§161通过 |
+| [Tri-Info: Generalizable, Interpretable Failure Prediction for VLA Models via Information Theory](https://arxiv.org/abs/2606.19998) | 2026-06-19 | VLA failure detector跨域依赖标注→用信息统计与源failure标签训练时序检测器、目标不重训→改变监测信号和迁移依赖，不是全方法无标签；报警非已实现恢复，不以70%授安全。；2 + 1 + 2 = 5 | 深入完成 | 整合：`MULTIMODAL-EMBODIED-VLA` [Ch26](../../../../books/part-03-multimodal-world-models/26-multimodal-embodied-vla.md)source-supervised信息统计报警/旧trace纠偏；实际POST§156通过 |
+| [Connect the Dots: Training LLMs for Long-Lifecycle Agents with Cross-Domain Generalization Via Reinforcement Learning](https://arxiv.org/abs/2606.20002) | 2026-06-19 | 逐task RL不训练历史经验如何帮后task→solve/update-context长rollout交替和fine-grained credit→改变long-lifecycle context更新目标及跨域测法。；2 + 2 + 2 = 6 | 深入完成 | 整合：`TRAIN-RLHF` [Ch31](../../../../books/part-04-training-system/31-rlhf.md)solve/context交错/旧采用补全；实际POST§156通过 |
+| [StreamKL: Fast and Memory-Efficient KL Divergence for Boosting Attention Distillation](https://arxiv.org/abs/2606.20005) | 2026-06-19 | 两attention分布KL需quadratic materialization→耦合online reduction、一pass SRAM tile与backward重算→改变distillation HBM/IO可行边界，非只43×。；2 + 1 + 2 = 5 | 深入完成 | 整合：`MODEL-SELF-ATTENTION` [Ch14](../../../../books/part-02-model/14-self-attention.md)双softmax online-KL；Ch36旧trace路由补全，实际POST§161通过 |
+| [VIMPO: Value-Implicit Policy Optimization for LLMs](https://arxiv.org/abs/2606.20008) | 2026-06-19 | trajectory advantage粗而critic不稳→policy-reference logratio的terminal-anchored value递推、独立value loss/actor advantage→改变critic-free credit assignment。；2 + 1 + 2 = 5 | 标准完成 | 已有覆盖：`TRAIN-GRPO` [Ch33 Policy-implied Value](../../../../books/part-04-training-system/33-grpo.md#policy-implied-value-是-group-baseline-与-learned-critic-之间的条件分支)，logratio/固定reference/exact-KL及非真实return与critic共存已在正文；独核§146通过 |
+| [When Lower Privileges Suffice: Investigating Over-Privileged Tool Selection in LLM Agents](https://arxiv.org/abs/2606.20023) | 2026-06-19 | 安全对齐未必最小权限、暂时失败促升级→充分低权限替代的初选/故障后escalation对照及privilege posttrain→修正tool安全训练与retry假设。；3 + 2 + 2 = 7 | 深入完成 | 整合：`AGENT-TOOL-CALLING` [Ch78 least-privilege](../../../../books/part-07-agent/78-tool-calling.md)，旧privilege-lattice实现归因窄纠偏；实际POST§150通过 |
+| [See-and-Reach: Precise Vision-Language Navigation for UAVs within the Field of View](https://arxiv.org/abs/2606.20045) | 2026-06-19 | 新FOV task/双view组合不足曾Q；一次v1 IV-D式13–19、TableIII确认cue age/frame混杂：旧long-search cue与FOV入口recompute分开；exactly-one检测才更新，down-view优先，否则bbox ray转body yaw，无有效检测沿旧cue→改变方向条件有效期和更新资格。静态/在线对照可核；部分NE反退，不授真实精准安全。；2 + 1 + 2 = 5 | 标准完成 | 仅报告：在线cue规则是受限reaching局部recipe，Ch26已有producer时间/有效性与派生waypoint边界，不新增长期机制；独核§148通过 |
 | [Autonomous Event-Driven Multi-Agent Orchestration for Enterprise AI at Scale](https://arxiv.org/abs/2606.20058) | 2026-06-19 | 持续events大registry不等离散request→controlled registry-scale/场景比较DAG与ReAct precision/recall，并测priority/merge/preemption延时边界→修正发现规模与调度选择；仿真不授production。；1 + 1 + 1 = 3 | 已关闭 | 仅报告：低分关闭，不进一步采用；root§128通过 |
-| [Process-Verified Reinforcement Learning for Theorem Proving via Lean](https://arxiv.org/abs/2606.20068) | 2026-06-19 | binary outcome丢弃symbolic proof过程信息→Lean elaboration提供local sound/first failure，GRPO first-error propagation/first-token credit→改变过程reward的来源与credit单位，不只是theorem数据。；2 + 2 + 2 = 6 | 待审阅 | 待判断；最低标准，非已完成Books处置 |
+| [Process-Verified Reinforcement Learning for Theorem Proving via Lean](https://arxiv.org/abs/2606.20068) | 2026-06-19 | binary outcome丢弃symbolic proof过程信息→Lean elaboration提供local sound/first failure，GRPO first-error propagation/first-token credit→改变过程reward的来源与credit单位，不只是theorem数据。；2 + 2 + 2 = 6 | 深入完成 | 整合：`TRAIN-GRPO` [Ch33](../../../../books/part-04-training-system/33-grpo.md)elaborator局部反馈/整proof终态与信用尺度；实际POST§156通过 |
 | [Source-Grounded Data Generation for Text-to-JSON Learning](https://arxiv.org/abs/2606.20072) | 2026-06-19 | AB source grounding含糊曾Q→一次v1§3确认原表placeholder回填输入、JSON每值exact/substring核源→改变schema合规与value来源分离的可验证训练数据路径。v1题名不同DC，精确历史层另核；出现不等语义全对。；1 + 1 + 2 = 4 | 已关闭 | 仅报告：低分关闭，不进一步采用；root§128通过 |
-| [What Makes Effective Supervision in Latent Chain-of-Thought: An Information-Theoretic Analysis](https://arxiv.org/abs/2606.20075) | 2026-06-19 | outcome-only latent CoT梯度弱/semantic drift→trajectory/space监督拆开、compression-v-reconstruction及信息probe→改变连续推理监督选择与表示测量；MI因果仍待审。；2 + 1 + 2 = 5 | 待审阅 | 待判断；最低标准，非已完成Books处置 |
-| [Variable-Length Tokenization via Learnable Global Merging for Diffusion Transformers](https://arxiv.org/abs/2606.20076) | 2026-06-19 | 截有序token导致cross-length语义偏移→data-independent learnable global merging保持生成时pattern可知与表示对齐→改变variable tokenizer/DiT兼容性。；2 + 2 + 2 = 6 | 待审阅 | 待判断；最低标准，非已完成Books处置 |
-| [The Hidden Evolution of Disguised Visual Context inside the VLM](https://arxiv.org/abs/2606.20077) | 2026-06-19 | 融合架构比较常混训练条件→matched训练比较input/in-layer injection并追层间频率/表示演化、attention量不足→修正视觉融合收益归因。；2 + 1 + 2 = 5 | 待审阅 | 待判断；最低标准，非已完成Books处置 |
-| [Holo-World: Unified Camera, Object and Weather Control for Video World Model](https://arxiv.org/abs/2606.20083) | 2026-06-19 | camera/object/weather控制互扰→adapter分world-preservation/weather参数子空间、CFG拆scene/weather residual→改变条件组合和guidance过放大边界。；2 + 1 + 2 = 5 | 待审阅 | 待判断；最低标准，非已完成Books处置 |
-| [Residual-Space Evolutionary Optimization via Flow-based Generative Models](https://arxiv.org/abs/2606.20084) | 2026-06-19 | flow editing黑盒目标不可微→condition/instance residual分离后local self-pollination和跨sample residual recombination→提供无梯度搜索机制。仅通用MorphoMNIST分支，不借crystal应用重引Science。；2 + 1 + 2 = 5 | 待审阅 | 待判断；最低标准，非已完成Books处置 |
-| [EventVLA: Event-Driven Visual Evidence Memory for Long-Horizon Vision-Language-Action Policies](https://arxiv.org/abs/2606.20092) | 2026-06-19 | 历史buffer冗余且关键视觉会消失→latent预测未来keyframe概率、事件前稀疏存证据并保anchors→改变VLA memory写入触发，‘因果utility’未证。；2 + 1 + 2 = 5 | 待审阅 | 待判断；最低标准，非已完成Books处置 |
-| [Self-Preference Is Weak or Absent in Verifiable Instruction-Following Revision: A Four-Model Test Under Genuine Authorship](https://arxiv.org/abs/2606.20093) | 2026-06-19 | judge自偏好未必等revision resistance→genuine author/fresh配对、deterministic verifier确认修正、未检出效应并给功效界→修正自偏好外推假设；负结果保留。；2 + 1 + 2 = 5 | 待审阅 | 待判断；最低标准，非已完成Books处置 |
-| [HydraHead: From Head-Level Functional Heterogeneity to Specialized Attention Hybridization](https://arxiv.org/abs/2606.20097) | 2026-06-19 | layerwise FA/LA忽视同层head异质→retrieval-critical FA head选择、其余LA并scale-normalized fusion/迁移→改变混合粒度及分布对齐。；2 + 1 + 2 = 5 | 待审阅 | 待判断；最低标准，非已完成Books处置 |
+| [What Makes Effective Supervision in Latent Chain-of-Thought: An Information-Theoretic Analysis](https://arxiv.org/abs/2606.20075) | 2026-06-19 | outcome-only latent CoT梯度弱/semantic drift→拆trajectory/space监督及compression-v-reconstruction与信息probe→改变连续推理监督/表示测量选择；probe下界不认证真实MI或因果。；2 + 1 + 2 = 5 | 深入完成 | 整合：`TRAIN-PRETRAINING` [Ch28](../../../../books/part-04-training-system/28-pretraining.md)latent监督差异旧采用补全；实际POST§156通过 |
+| [Variable-Length Tokenization via Learnable Global Merging for Diffusion Transformers](https://arxiv.org/abs/2606.20076) | 2026-06-19 | 截有序token导致cross-length语义偏移→data-independent learnable global merging保持生成时pattern可知与表示对齐→改变variable tokenizer/DiT兼容性。；2 + 2 + 2 = 6 | 深入完成 | 整合：`MULTIMODAL-GENERATIVE-PARADIGMS` [Ch24](../../../../books/part-03-multimodal-world-models/24-multimodal-generative-paradigms.md)生成前global布局/size与动态merge分责；实际POST§157通过 |
+| [The Hidden Evolution of Disguised Visual Context inside the VLM](https://arxiv.org/abs/2606.20077) | 2026-06-19 | 融合架构比较常混训练条件→matched训练比较input/in-layer injection并追层间频率/表示演化、attention量不足→修正视觉融合收益归因。；2 + 1 + 2 = 5 | 标准完成 | 仅报告：有限cross-attention/动态vision-bank架构诊断不扩长期输入/consumer许可；独核§155通过 |
+| [Holo-World: Unified Camera, Object and Weather Control for Video World Model](https://arxiv.org/abs/2606.20083) | 2026-06-19 | camera/object/weather控制互扰→adapter分world-preservation/weather参数子空间、CFG拆scene/weather residual→改变条件组合和guidance过放大边界。；2 + 1 + 2 = 5 | 标准完成 | 仅报告：weather三branch为局部recipe，不授解耦/几何无损 |
+| [Residual-Space Evolutionary Optimization via Flow-based Generative Models](https://arxiv.org/abs/2606.20084) | 2026-06-19 | flow editing黑盒目标不可微→condition/instance residual分离后local self-pollination和跨sample residual recombination→提供无梯度搜索机制。仅通用MorphoMNIST分支，不借crystal应用重引Science。；2 + 1 + 2 = 5 | 标准完成 | 仅报告：flow residual演化为局部搜索实现，不授通用独立性/更优 |
+| [EventVLA: Event-Driven Visual Evidence Memory for Long-Horizon Vision-Language-Action Policies](https://arxiv.org/abs/2606.20092) | 2026-06-19 | 历史buffer冗余且关键视觉会消失→latent预排未来写入、真实到时保存已观察raw帧并保anchors→改变VLA memory写入触发，‘因果utility’未证。；2 + 1 + 2 = 5 | 深入完成 | 整合：MULTIMODAL-EMBODIED-VLA [Ch26](../../../../books/part-03-multimodal-world-models/26-multimodal-embodied-vla.md)，原同ID采用补全/纠偏一次 |
+| [Self-Preference Is Weak or Absent in Verifiable Instruction-Following Revision: A Four-Model Test Under Genuine Authorship](https://arxiv.org/abs/2606.20093) | 2026-06-19 | judge自偏好未必等revision resistance→genuine author/fresh配对、deterministic verifier确认修正、未检出效应并给功效界→修正自偏好外推假设；负结果保留。；2 + 1 + 2 = 5 | 标准完成 | 仅报告：genuine-author revision与judge自偏好不同，未显著不等效 |
+| [HydraHead: From Head-Level Functional Heterogeneity to Specialized Attention Hybridization](https://arxiv.org/abs/2606.20097) | 2026-06-19 | layerwise FA/LA忽视同层head异质→retrieval-critical FA head选择、其余LA并scale-normalized fusion/迁移→改变混合粒度及分布对齐。；2 + 1 + 2 = 5 | 深入完成 | 整合：MODEL-LONG-CONTEXT [Ch22](../../../../books/part-02-model/22-long-context.md)，新I |
 | [RFM-Editing 2: Text-Guided Audio Editing with Rectified Flow Matching and Coarse-to-Fine Diffusion Transformers](https://arxiv.org/abs/2606.20101) | 2026-06-19 | 高resolution全joint audio/text attention贵→低res joint粗对齐、高res交替joint/cross细化→改变跨模态交互分辨率与计算取舍。；1 + 1 + 2 = 4 | 已关闭 | 仅报告：低分关闭，不进一步采用；root§128通过 |
-| [Sensorimotor World Models: Perception for Action via Inverse Dynamics](https://arxiv.org/abs/2606.20104) | 2026-06-19 | latent可预测目标易collapse且视觉fidelity不保action→inverse dynamics单正则保transition action信息、丢uncontrollable distractors→改变无EMA/frozen encoder的world表示训练约束，小2D/3D不自动N。；2 + 1 + 2 = 5 | 待审阅 | 待判断；最低标准，非已完成Books处置 |
-| [Quantile of Means: A Bonus-Free Ensemble Method for Minimax Optimal Reinforcement Learning](https://arxiv.org/abs/2606.20107) | 2026-06-19 | count-based RL bonus难计算而ensemble缺界→finite-horizon MDP的count-free quantile ensemble及variance-dependent regret→直接修正ensemble探索启发式理论；区别19891仅抽象loss推广。；2 + 1 + 2 = 5 | 待审阅 | 待判断；最低标准，非已完成Books处置 |
+| [Sensorimotor World Models: Perception for Action via Inverse Dynamics](https://arxiv.org/abs/2606.20104) | 2026-06-19 | latent可预测目标易collapse且视觉fidelity不保action→真实pair inverse低于常数基线只排完全塌陷，信息丢弃/不可辨须另验→改变无EMA/frozen encoder的world表示训练约束，小2D/3D不自动N。；2 + 1 + 2 = 5 | 深入完成 | 整合：MULTIMODAL-WORLD-MODELS [Ch25](../../../../books/part-03-multimodal-world-models/25-multimodal-world-models.md)，原同ID采用补全/纠偏一次 |
+| [Quantile of Means: A Bonus-Free Ensemble Method for Minimax Optimal Reinforcement Learning](https://arxiv.org/abs/2606.20107) | 2026-06-19 | count-based RL bonus难计算而ensemble缺界→finite-horizon MDP的bonus-free quantile ensemble，仍保count/分区状态及variance-dependent regret→直接修正ensemble探索启发式理论；区别19891仅抽象loss推广。；2 + 1 + 2 = 5 | 深入完成 | 整合：TRAIN-RLHF [Ch31](../../../../books/part-04-training-system/31-rlhf.md)，新I |
 | [FrozenDrive: Zero-Shot Text-Guided Driving Scene Generation and Data Augmentation with Parameter-Free Frozen Diffusion Model](https://arxiv.org/abs/2606.20110) | 2026-06-19 | 多view/time一致常靠finetune损pretrain→frozen backbone参数free spatio-temporal attention及object constraint→改变可控一致性与预训保持的机制位置，非只驾驶增强分数。；1 + 1 + 2 = 4 | 已关闭 | 仅报告：低分关闭，不进一步采用；root§128通过 |
-| [When Does Streaming Tool Use Help? Characterizing Tool-Intent Stabilization in Streaming Retrieval-Augmented Generation](https://arxiv.org/abs/2606.20113) | 2026-06-19 | streaming提前调用的收益取决query稳定时点→tool-intent stabilization量尺、L/cadence条件界及dense replication→改变speculation启动与可隐藏延迟解释。；2 + 2 + 2 = 6 | 待审阅 | 待判断；最低标准，非已完成Books处置 |
-| [When Average Calibration Fails: Site-Conditional Federated Conformal Risk Control](https://arxiv.org/abs/2606.20115) | 2026-06-19 | pooled CRC默认权重隐藏保护人口→sample/site weighting改变coverage对象、risk-curve shrinkage及finite-sample correction反侧→修正联邦校准保障人口，不以脑瘤指标准入。；3 + 2 + 2 = 7 | 待审阅 | 待判断；最低深入，非已完成Books处置 |
-| [Pose6DAug: Physically Plausible Multi-view Object Swapping for Robot Data Augmentation](https://arxiv.org/abs/2606.20118) | 2026-06-19 | 逐failure重采demo贵、2D编辑坏多view→保成功动作轨迹，用explicit mesh/时序6D pose换物体render→改变数据增强动作标签有效性条件。；2 + 1 + 2 = 5 | 待审阅 | 待判断；最低标准，非已完成Books处置 |
+| [When Does Streaming Tool Use Help? Characterizing Tool-Intent Stabilization in Streaming Retrieval-Augmented Generation](https://arxiv.org/abs/2606.20113) | 2026-06-19 | streaming提前调用的收益取决query稳定时点→tool-intent stabilization量尺、L/cadence条件界及fixed-web lexical BM25/校准异步harness→改变speculation启动与可隐藏延迟解释。；2 + 2 + 2 = 6 | 深入完成 | 整合：AGENT-TOOL-CALLING [Ch78](../../../../books/part-07-agent/78-tool-calling.md)，旧依赖纠偏一次 |
+| [When Average Calibration Fails: Site-Conditional Federated Conformal Risk Control](https://arxiv.org/abs/2606.20115) | 2026-06-19 | pooled CRC默认权重隐藏保护人口→sample/site weighting改变coverage对象、risk-curve shrinkage及finite-sample correction反侧→修正联邦校准保障人口，不以脑瘤指标准入。；3 + 2 + 2 = 7 | 深入完成 | 已有覆盖：PLATFORM-EVALUATION-SYSTEM [Ch66](../../../../books/part-06-ai-infrastructure/66-evaluation-system.md)，总体/群体校准与人口冻结实际正文 |
+| [Pose6DAug: Physically Plausible Multi-view Object Swapping for Robot Data Augmentation](https://arxiv.org/abs/2606.20118) | 2026-06-19 | 逐failure重采demo贵、2D编辑坏多view→保成功动作轨迹，用explicit mesh/时序6D pose换物体render→改变数据增强动作标签有效性条件。；2 + 1 + 2 = 5 | 深入完成 | 整合：TRAIN-DATA [Ch27](../../../../books/part-04-training-system/27-data.md)，新I |
 | [ScaffoldAgent: Utility-Guided Dynamic Outline Optimization for Open-Ended Deep Research](https://arxiv.org/abs/2606.20122) | 2026-06-19 | 三操作改名不足曾Q→一次v1§4.3–4.4确认局部改树后实际检索/试写，以novelty/coherence/citation-support反馈→改变outline改动的下游评价与停止信号；不签LLM utility客观真值。；1 + 1 + 2 = 4 | 深入完成 | 整合：`AGENT-PLANNING` [Ch79](../../../../books/part-07-agent/79-planning.md)旧采用链窄纠偏（非新I）；root实际POST§130通过 |
-| [The Correctness Illusion in LLM-Generated GPU Kernels](https://arxiv.org/abs/2606.20128) | 2026-06-19 | 固定shape/small allclose可漏转写错误→op-schema seeded fuzz、高精度ref/per-op-dtype tolerance、correct controls跨GPU复验→修正kernel correctness oracle范围，不当真实LLM bug率。；3 + 2 + 2 = 7 | 待审阅 | 待判断；最低深入，非已完成Books处置 |
-| [TriFlow: Generating Artist-Like 3D Mesh Topology via Nearest-Vertex Vector Fields](https://arxiv.org/abs/2606.20131) | 2026-06-19 | geometry条件到mesh topology难直接生成→nearest-vertex vector field表示连接、flow生成后cluster/QEM约束提取→改变3D生成的连续表示与离散拓扑接口。；2 + 1 + 2 = 5 | 待审阅 | 待判断；最低标准，非已完成Books处置 |
-| [Frequency-Aware Flow Matching for Continuous and Consistent Robotic Action Generation](https://arxiv.org/abs/2606.20135) | 2026-06-19 | 固定action chunk难混control frequency/易高频抖动→DCT coefficient flow+cosine连续重建和导数/Sobolev正则→改变动作时间表示与平滑约束。；2 + 2 + 2 = 6 | 待审阅 | 待判断；最低标准，非已完成Books处置 |
+| [The Correctness Illusion in LLM-Generated GPU Kernels](https://arxiv.org/abs/2606.20128) | 2026-06-19 | 固定shape/small allclose可漏转写错误→op-schema seeded fuzz、高精度ref/per-op-dtype tolerance、correct controls跨GPU复验→修正kernel correctness oracle范围，不当真实LLM bug率。；3 + 2 + 2 = 7 | 深入完成 | 整合：INFER-TENSORRT-LLM [Ch49](../../../../books/part-05-inference-system/49-tensorrt-llm.md)，Ch36仅旧路由纠偏一次 |
+| [TriFlow: Generating Artist-Like 3D Mesh Topology via Nearest-Vertex Vector Fields](https://arxiv.org/abs/2606.20131) | 2026-06-19 | geometry条件到mesh topology难直接生成→nearest-vertex vector field表示连接、flow生成后cluster/QEM约束提取→改变3D生成的连续表示与离散拓扑接口。；2 + 1 + 2 = 5 | 标准完成 | 仅报告：NVF静态mesh recipe不提供world transition保证 |
+| [Frequency-Aware Flow Matching for Continuous and Consistent Robotic Action Generation](https://arxiv.org/abs/2606.20135) | 2026-06-19 | 固定action chunk难混control frequency/易高频抖动→DCT coefficient flow与cosine重建提供动作表示分支；frequency-invariance与精确Sobolev等价中心链H，独立DCT操作/经验仅保有限报告。；2 + 2 + 2 = 6 | 争议 | 暂缓：frequency-invariance/精确理论H，独立DCT经验仅报告 |
 | [NAMESAKES: Probing Identity Memorization in Text-to-Image Models](https://arxiv.org/abs/2606.20155) | 2026-06-19 | 无参考照片、训练集与白盒访问时，身份记忆不能由肉眼相似度确认；原文提供区分记忆姓名与未识别姓名的纯黑盒行为探针和扰动姓名对照，改变T2I隐私审计的可执行条件。保留的是探针能力边界，非已证明训练成员身份。；2 + 1 + 2 = 5 | 标准完成 | 已有覆盖：`PLATFORM-SECURITY` [Ch72](../../../../books/part-06-ai-infrastructure/72-security.md)query-only sensor/访问权限与成员真值；root§130具体NC通过 |
 | [Evaluating and Enhancing Negation Comprehension in Remote Sensing MLLMs](https://arxiv.org/abs/2606.20177) | 2026-06-19 | 遥感MLLM把否定询问误当肯定证据；RS-Neg揭示这一局部失效，NeFo在少量无标签测试样本中显式把否定逻辑纳入测试时优化，改变否定任务是否需要专门适配的选择。不是因遥感指标保留；跨任务与无标签收益待审。；1 + 1 + 2 = 4 | 已关闭 | 仅报告：四分关闭，不进一步采用；root§125通过 |
 | [HilDA: Hierarchical Distillation with Diffusion for Advancing Self-Supervised LiDAR Pre-training](https://arxiv.org/abs/2606.20189) | 2026-06-19 | root质疑仅三loss组合后，一次定点读§3.2–3.5与§4.4的层匹配对照，保留R但撤去原先泛泛“层次+全局+diffusion”理由。实际有限增量是：稀疏3D早层的粗不规则邻域可能投影到不同语义区，教师/学生的抽象层级与几何支持不兼容时，多蒸馏层反而较差。仅distill目标的Table 8比较final/penultimate、Separate Last 2/3/4、Aggregate、KR-style和非均匀配对，Last 2优于继续加早层及聚合。它改变“多层越多越好/直接搬2D层聚合”的跨模态匹配判断，而不是靠三loss相加和驾驶任务指标入选。该解释及对照尚待后续证据审阅，不外推所有teacher/student组合。；2 + 1 + 2 = 5 | 深入完成 | 整合：`MULTIMODAL-REPRESENTATION` [Ch23](../../../../books/part-03-multimodal-world-models/23-multimodal-representation.md)几何支持×层抽象配对；root实际POST§132通过 |
@@ -216,54 +220,54 @@ arXiv按主线主题和官方月页导航查漏，不把1222条登记导航当�
 | [Automating SKILL.md Generation for Computer-Using Agents via Interaction Trajectory Mining](https://arxiv.org/abs/2606.20363) | 2026-06-19 | 可读skill簇不代表可迁移策略；轨迹挖掘虽高purity，后续GRPO几乎不改善且部分指标落后频率先验，具体暴露边界探测、无序segment表示和离线reward的组合不足，改变以簇可解释性代替执行收益的验收。；3 + 1 + 2 = 6 | 深入完成 | 整合：`AGENT-PLATFORM` [Ch84](../../../../books/part-07-agent/84-agent-platform.md)旧trace可靠执行归因窄纠偏；root§141实际POST，非新I |
 | [Judging to Improve: A De-biased VLM-as-3D-Judge Protocol for Single-Image 3D Generation](https://arxiv.org/abs/2606.20364) | 2026-06-19 | VLM judge能排序不代表能用于优化；独立train/eval judge、位置偏差与reference/渲染控制揭出评价循环和伪信号，轻量PEFT最多达base且样本偏好易翻转，改变以judge胜率直接指导3D生成优化的判断。n=8只作方向性结果。；3 + 2 + 2 = 7 | 深入完成 | 已有覆盖：`PLATFORM-EVALUATION-SYSTEM` [Ch66](../../../../books/part-06-ai-infrastructure/66-evaluation-system.md)3D呈现/几何与双序过滤/真值人口；root§140 NC |
 | [AutoPass: Evidence-Guided LLM Agents for Compiler Performance Tuning](https://arxiv.org/abs/2606.20373) | 2026-06-19 | 编译器黑盒参数搜索无法定位微架构/噪声引起的退化；AutoPass暴露IR与编译内部状态并用测量feedback诊断回归，改变LLM调优从盲试选项到证据驱动编辑的接口。不把多Agent本身当贡献，且非大模型kernel性能实测。；2 + 1 + 2 = 5 | 标准完成 | 已有覆盖：`INFER-TENSORRT-LLM` [Ch49](../../../../books/part-05-inference-system/49-tensorrt-llm.md)IR/profile候选与正确/性能/最终admission；root§140 NC |
-| [ARGUS: Production-Scale Tracing and Performance Diagnosis for over 10,000-GPU Clusters](https://arxiv.org/abs/2606.20374) | 2026-06-19 | 粗监控不能定位训练慢点而常驻profiler太重；ARGUS分CPU栈/框架语义/GPU事件采集压缩并逐级定位窗口、rank与kernel，改变万卡训练持续细粒度诊断的开销可行性及通信症状归因。部署与开销为作者主张待审。；2 + 3 + 2 = 7 | 待审阅 | 待判断；最低深入，非已完成Books处置 |
-| [Rethinking Shrinkage Bias in LLM FP4 Pretraining: Geometric Origin, Systemic Impact, and UFP4 Recipe](https://arxiv.org/abs/2606.20381) | 2026-06-19 | E2M1 FP4误差被当一般低比特噪声；原文指出非均匀bin几何收缩经层与RHT累积，UFP4用均匀grid+三GEMM RHT及仅dY随机舍入，改变训练精度格式与rounding放置。硬件广泛断言须另核，准入不依赖宣传。；3 + 2 + 3 = 8 | 待审阅 | 待判断；最低深入，非已完成Books处置 |
-| [The Significance of Style Diversity in Annotation-Free Synthetic Data Generation](https://arxiv.org/abs/2606.20400) | 2026-06-19 | 合成意图数据通常追求主题多样；控制topic/style及生成时/事后styling后，原文指出style多样更能抑制伪风格相关，改变synthetic data diversity的采样与处理优先级。局部分类任务，不泛称所有LLM数据均如此。；2 + 1 + 2 = 5 | 待审阅 | 待判断；最低标准，非已完成Books处置 |
-| [FlowBender: Feedback-Aware Training for Self-Correcting Conditional Flows](https://arxiv.org/abs/2606.20404) | 2026-06-19 | condition只作静态输入或手写guidance不能学会利用自身误差；FlowBender以前瞻clean估计计算forward-operator偏差、refinement预测纠正速度并用前一步shortcut，改变条件flow由开环到受训反馈的生成机制。；2 + 2 + 2 = 6 | 待审阅 | 待判断；最低标准，非已完成Books处置 |
-| [NRT-Bench: Benchmarking Multi-Turn Red-Teaming of LLM Operator Agents in Safety-Critical Control Rooms](https://arxiv.org/abs/2606.20408) | 2026-06-19 | operator Agent安全不能仅由文本judge或aggregate ASR决定；物理CSF损失作终止信号、paired replay显示模型攻击集合近不相交且同一guardrail可反向，改变防护迁移与模型排名的解释。核电模拟是证据场景，不是AI-for-Science应用指标。；3 + 2 + 2 = 7 | 待审阅 | 待判断；最低深入，非已完成Books处置 |
-| [Direct Advantage Estimation for Scalable and Sample-efficient Deep Reinforcement Learning](https://arxiv.org/abs/2606.20411) | 2026-06-19 | 直接优势估计依赖完全可观测与高维转移概率；原文把DAE扩展到部分可观测并以离散latent dynamics近似转移，改变优势估计器可用范围与算力/样本效率权衡。Atari不是排除理由；不把它称LLM后训练已验证。；2 + 1 + 2 = 5 | 待审阅 | 待判断；最低标准，非已完成Books处置 |
-| [On the Redundancy of Timestep Embeddings in Diffusion Models](https://arxiv.org/abs/2606.20416) | 2026-06-19 | 扩散网络常被认为必须显式timestep embedding；原文给出特定条件下无时间条件也达目标全局最优及U-Net/DiT消融，改变噪声尺度必须外部注入的解释。只保留条件边界，不从CIFAR/CelebA推普遍移除。；3 + 1 + 3 = 7 | 待审阅 | 待判断；最低深入，非已完成Books处置 |
-| [MixProLAP: Mixture-Induced Uncertainty Modeling for Probabilistic Language-Audio Pretraining](https://arxiv.org/abs/2606.20418) | 2026-06-19 | 确定点embedding不能表达多事件音频与多文本的一对多；MixProLAP用分布表示、混合音文对和多级inclusion loss刻画语义包含，改变音文预训练把所有配对当单一对应的目标。；2 + 1 + 2 = 5 | 待审阅 | 待判断；最低标准，非已完成Books处置 |
-| [Spectral Query-Key Product Weight Steering for Training-Free VLM Hallucination Mitigation](https://arxiv.org/abs/2606.20419) | 2026-06-19 | 逐token解码减幻觉增加推理代价；QK Product Steering直接抑制中层QK乘积主奇异模并query-only回写兼容GQA，且random-mode对照区分特异性，改变可否离线权重编辑替代解码干预的选择。4%局部收益不自动排除。；2 + 1 + 2 = 5 | 待审阅 | 待判断；最低标准，非已完成Books处置 |
-| [Sparsity, Superposition, and Forgetting: A Mechanistic Study of Representation Retention in Continual Learning](https://arxiv.org/abs/2606.20431) | 2026-06-19 | superposition常被等同遗忘原因；ground-truth toy控制稀疏与重叠后发现强表征可在更重叠时少遗忘，且干扰集中任务边界，改变重叠→遗忘的单因果解释。保留可证伪局部机制，不外推真实模型普遍结论。；3 + 1 + 3 = 7 | 待审阅 | 待判断；最低深入，非已完成Books处置 |
-| [Repurposing a Speech Classifier for Guided Diffusion-Based Speech Generation](https://arxiv.org/abs/2606.20457) | 2026-06-19 | classifier-guided diffusion通常另训生成器；冻结噪声条件speech classifier并复用中间表示训练轻score子网，改变分类与条件生成能否共享backbone的内存/计算路径。不是只把两既有模块串起来的任务提升。；2 + 1 + 2 = 5 | 待审阅 | 待判断；最低标准，非已完成Books处置 |
-| [Slow Brain, Fast Planner: Latency-Resilient VLM-Augmented Urban Navigation](https://arxiv.org/abs/2606.20458) | 2026-06-19 | 秒级VLM判断不能直接驱动Hz级planner；以几何相似性与指数衰减把过期candidate选择融合进实时score，改变慢语义模块与快控制环的异步接口及staleness容忍。；2 + 2 + 2 = 6 | 待审阅 | 待判断；最低标准，非已完成Books处置 |
-| [Data Bias Mitigation under Coverage Constraints &amp; The Price of Fairness](https://arxiv.org/abs/2606.20461) | 2026-06-19 | 局部重开原N：零平均偏差不保证交叉群体有足够训练覆盖；把coverage并入数据修改优化、允许小ε偏差换数据效率并量化price-of-fairness，改变数据治理在偏差容忍、稀群覆盖与采购成本间的选择。一般分类器实验只支持这一有限训练数据约束，不声称LLM已实现公平。；2 + 1 + 2 = 5 | 待审阅 | 待判断；最低标准，非已完成Books处置 |
-| [Fisher-Geometric Sharpness and the Implicit Bias of SGD toward Flat Minima](https://arxiv.org/abs/2606.20469) | 2026-06-19 | Euclidean sharpness可被保持函数的重参数化任意改动；Fisher几何sharpness恢复理论不变性并导出SGD噪声/稳态及泛化联系，改变“SGD找平坦极小值”的坐标依赖解释。真FIM与对角经验估计只近似不变的区别必须保留。；3 + 1 + 3 = 7 | 待审阅 | 待判断；最低深入，非已完成Books处置 |
-| [Analyzing Defensive Misdirection Against Model-Guided Automated Attacks on Agentic AI Systems](https://arxiv.org/abs/2606.20470) | 2026-06-19 | 拒绝给自动攻击judge稳定搜索反馈，预算增大会累积成功；detect-and-misdirect向检测到的恶意交互给安全非操作回应制造攻击judge假阳性，提出有界渐近ASR与效用取舍的替代防御机制。不是提供真正危险执行或证明普遍阻断。；2 + 2 + 2 = 6 | 待审阅 | 待判断；最低深入（覆盖分数下限），非已完成Books处置 |
-| [UltraQuant: 4-bit KV Caching for Context-Heavy Agents](https://arxiv.org/abs/2606.20474) | 2026-06-19 | context-heavy多轮Agent的4bit KV应联合质量、驻留与SLO而非孤立内存；非对称K/V、去QJL及FP4原生MFMA路径给出相对FP8/BF16吞吐可行性边界，改变AMD长上下文高并发的KV格式和kernel选择。；2 + 2 + 2 = 6 | 待审阅 | 待判断；最低标准，非已完成Books处置 |
-| [Marginal Advantage Accumulation for Memory-Driven Agent Self-Evolution](https://arxiv.org/abs/2606.20475) | 2026-06-19 | batch trace蒸馏同操作会得矛盾反馈；MAA以可比较差分、语义身份merge和operation级EMA跨batch积累证据，改变把偶然命中写成稳定memory rule的更新准则。不是“state”换词。；2 + 1 + 2 = 5 | 待审阅 | 待判断；最低标准，非已完成Books处置 |
-| [GroundControl: Anticipating Navigation Failures in Vision-Language Agents via Trajectory-Consistent Uncertainty Estimates](https://arxiv.org/abs/2606.20479) | 2026-06-19 | 局部action entropy不能预测振荡/停滞等轨迹失败；GroundControl用距目标动态的Kalman innovation及轨迹一致性衡量风险，并分离risk-coverage与任务成功，改变导航何时触发选择性干预的置信信号。需核distance可观测条件。；2 + 2 + 2 = 6 | 待审阅 | 待判断；最低标准，非已完成Books处置 |
-| [Your Mouse and Eyes Secretly Leak Your Preference: LLM Alignment using Implicit Feedback from Users](https://arxiv.org/abs/2606.20482) | 2026-06-19 | 显式偏好稀疏且text-only reward漏掉用户隐式信号；鼠标/注视轨迹作为奖励模型输入，比较text-only并经DPO测输出质量，改变可用偏好信息源与采集设计。59人局部样本和隐私代价需审，不把“in wild”作泛化保证。；2 + 2 + 2 = 6 | 待审阅 | 待判断；最低标准，非已完成Books处置 |
-| [OctoNest: Adaptive Cross-Device Execution through Stateful Control](https://arxiv.org/abs/2606.20487) | 2026-06-19 | 跨设备失败可能由设备本身或设备内模态条件触发；OctoNest分local modality refinement与global device reassignment，并用受控扰动拆两者作用，改变应重试本机模态还是全局重派的恢复分工。准入基于这一区别，不因stateful名词。；2 + 2 + 2 = 6 | 待审阅 | 待判断；最低标准，非已完成Books处置 |
-| [How Fragile Are Training-Free AI-Generated Image Detectors? A Controlled Audit of Score Direction, Preprocessing, and Compression](https://arxiv.org/abs/2606.20488) | 2026-06-19 | 训练自由图像检测的排行榜可能混入预处理/分数方向/格式差异；统一重编码与噪声/LPIPS控制使AUROC排序甚至正负方向翻转，改变检测鲁棒性与融合应如何评价。是具体混杂审计而非只新任务。；3 + 1 + 2 = 6 | 待审阅 | 待判断；最低深入（覆盖分数下限），非已完成Books处置 |
-| [Contagion Networks: Evaluator Preference Propagation in Multi-Agent LLM Systems](https://arxiv.org/abs/2606.20493) | 2026-06-19 | Evaluator偏好在网络中不一定只是prompt因素；neutral控制与chain/全连接比较显示架构先验和拓扑传播差异，committee能减contagion，改变多Agent evaluator拓扑与委员会选择。小n理论/估计可信度待审，不因局部排除。；2 + 2 + 2 = 6 | 待审阅 | 待判断；最低标准，非已完成Books处置 |
-| [Calibration Without Comprehension: Diagnosing the Limits of Fine-Tuning LLMs for Vulnerability Detection in Systems Software](https://arxiv.org/abs/2606.20502) | 2026-06-19 | 漏洞检测benchmark分高可能被解读为推理/污染收益；时间split、漏洞修复pair和方向诊断显示污染标签不等于可记忆信号，LoRA仅移threshold而失败方向不变，改变微调增益与安全理解的归因。泛称所有LLM均无安全推理不采用。；3 + 1 + 2 = 6 | 待审阅 | 待判断；最低深入（覆盖分数下限），非已完成Books处置 |
-| [FreeStyle: Free Control of Style-Content Dual-Reference Generation from Community LoRA Mining](https://arxiv.org/abs/2606.20506) | 2026-06-19 | 双参考生成的style输入会泄漏content/位置；FreeStyle以社区LoRA构成分离数据，并阶段性用attention约束及frequency-aware RoPE压制位置对应泄漏，改变风格/内容解耦应控制的数据与位置通路。；2 + 1 + 2 = 5 | 待审阅 | 待判断；最低标准，非已完成Books处置 |
-| [What Do Safety-Aligned LLMs Learn From Mixed Compliance Demonstrations?](https://arxiv.org/abs/2606.20508) | 2026-06-19 | 同属compliance demonstration并不等价；混合良性/有害、次序与训练阶段比较揭出偏好优化阻止良性示例引发harm、recency及拒绝的模型差异，改变ICL安全迁移不能只按demo数量预测的判断。；3 + 2 + 2 = 7 | 待审阅 | 待判断；最低深入，非已完成Books处置 |
-| [Efficient and Sound Probabilistic Verification for AI Agents](https://arxiv.org/abs/2606.20510) | 2026-06-19 | Agent策略校验的PII等谓词有错且难假定独立；distributionally robust verification对任意相关给违约概率sound上界，改变确定Datalog监控在不确定检测链上的安全/效用处理。；2 + 2 + 3 = 7 | 待审阅 | 待判断；最低深入，非已完成Books处置 |
-| [Probe-and-Refine Tuning of Repository Guidance for Coding Agents](https://arxiv.org/abs/2606.20512) | 2026-06-19 | AGENTS指导利弊冲突可能来自生成程序；synthetic bug probe驱动refine增加可评patch覆盖但不增精度，且依赖模型诊断输出，改变guidance有效性与步骤预算扩张的因果解释。；2 + 2 + 2 = 6 | 待审阅 | 待判断；最低标准，非已完成Books处置 |
+| [ARGUS: Production-Scale Tracing and Performance Diagnosis for over 10,000-GPU Clusters](https://arxiv.org/abs/2606.20374) | 2026-06-19 | 粗监控不足而完整常驻trace昂贵→CPU/框架/GPU采集后的摘要与原事件双路径、多层并行嫌疑→人工trace/补测确认→改变诊断成本与因果资格；8/32GPU局部费用非万卡fleet SLO。；2 + 3 + 2 = 7 | 深入完成 | 整合：PLATFORM-TRACE [Ch69](../../../../books/part-06-ai-infrastructure/69-trace.md)，旧采用补全/纠偏一次 |
+| [Rethinking Shrinkage Bias in LLM FP4 Pretraining: Geometric Origin, Systemic Impact, and UFP4 Recipe](https://arxiv.org/abs/2606.20381) | 2026-06-19 | E2M1 FP4误差被当一般低比特噪声；原文指出非均匀bin几何收缩经层与RHT累积，UFP4用均匀grid+三GEMM RHT及仅dY随机舍入，改变训练精度格式与rounding放置。硬件广泛断言须另核，准入不依赖宣传。；3 + 2 + 3 = 8 | 深入完成 | 整合：TRAIN-PRETRAINING [Ch28](../../../../books/part-04-training-system/28-pretraining.md)，Ch36仅路由，旧采用补全/纠偏一次 |
+| [The Significance of Style Diversity in Annotation-Free Synthetic Data Generation](https://arxiv.org/abs/2606.20400) | 2026-06-19 | 合成意图数据通常追求主题多样；控制topic/style及生成时/事后styling后，原文指出style多样更能抑制伪风格相关，改变synthetic data diversity的采样与处理优先级。局部分类任务，不泛称所有LLM数据均如此。；2 + 1 + 2 = 5 | 深入完成 | 整合：`TRAIN-DATA` [Ch27](../../../../books/part-04-training-system/27-data.md)style/topic生成与改写标签资格；实际POST§159通过 |
+| [FlowBender: Feedback-Aware Training for Self-Correcting Conditional Flows](https://arxiv.org/abs/2606.20404) | 2026-06-19 | condition只作静态输入或手写guidance不能学会利用自身误差；FlowBender以前瞻clean估计计算forward-operator偏差、refinement预测纠正速度并用前一步shortcut，改变条件flow由开环到受训反馈的生成机制。；2 + 2 + 2 = 6 | 深入完成 | 整合：`MULTIMODAL-GENERATIVE-PARADIGMS` [Ch24](../../../../books/part-03-multimodal-world-models/24-multimodal-generative-paradigms.md)受训lookahead反馈通道；实际POST§159通过 |
+| [NRT-Bench: Benchmarking Multi-Turn Red-Teaming of LLM Operator Agents in Safety-Critical Control Rooms](https://arxiv.org/abs/2606.20408) | 2026-06-19 | operator安全不能仅靠文本judge/aggregate ASR→paired149显示攻击集合与model×harness交互→改变模型排名/防护迁移解释；独立paired范围保留，grid30×/guard反向因果隔离，核电模拟仅证据场景。；3 + 2 + 2 = 7 | 深入完成 | 已有覆盖：`PLATFORM-EVALUATION-SYSTEM` [Ch66](../../../../books/part-06-ai-infrastructure/66-evaluation-system.md)同攻击/任务人口与真实effect、model×harness交互；独核§152通过 |
+| [Direct Advantage Estimation for Scalable and Sample-efficient Deep Reinforcement Learning](https://arxiv.org/abs/2606.20411) | 2026-06-19 | 直接优势估计依赖完全可观测与高维转移概率；原文把DAE扩展到部分可观测并以离散latent dynamics近似转移，改变优势估计器可用范围与算力/样本效率权衡。Atari不是排除理由；不把它称LLM后训练已验证。；2 + 1 + 2 = 5 | 深入完成 | 整合：`TRAIN-PPO` [Ch32](../../../../books/part-04-training-system/32-ppo.md)history/action优势与环境随机残差；实际POST§159通过 |
+| [On the Redundancy of Timestep Embeddings in Diffusion Models](https://arxiv.org/abs/2606.20416) | 2026-06-19 | 扩散显式timestep未必是唯一尺度入口→可测充分性下两个条件均值可相同、高维渐近可由输入推尺度→区分denoiser条件与sampler时钟；不授有限risk/网络必学会或普遍移除t。；3 + 1 + 3 = 7 | 深入完成 | 整合：`MULTIMODAL-GENERATIVE-PARADIGMS` [Ch24](../../../../books/part-03-multimodal-world-models/24-multimodal-generative-paradigms.md)denoiser时间可省与sampler时钟；实际POST§159通过 |
+| [MixProLAP: Mixture-Induced Uncertainty Modeling for Probabilistic Language-Audio Pretraining](https://arxiv.org/abs/2606.20418) | 2026-06-19 | 确定点embedding不能表达多事件音频与多文本的一对多；MixProLAP用分布表示、混合音文对和多级inclusion loss刻画语义包含，改变音文预训练把所有配对当单一对应的目标。；2 + 1 + 2 = 5 | 深入完成 | 整合：`MULTIMODAL-REPRESENTATION` [Ch23](../../../../books/part-03-multimodal-world-models/23-multimodal-representation.md)复合音频与非对称inclusion；实际POST§159通过 |
+| [Spectral Query-Key Product Weight Steering for Training-Free VLM Hallucination Mitigation](https://arxiv.org/abs/2606.20419) | 2026-06-19 | 逐token解码减幻觉增加推理代价；QK Product Steering直接抑制中层QK乘积主奇异模并query-only回写兼容GQA，且random-mode对照区分特异性，改变可否离线权重编辑替代解码干预的选择。4%局部收益不自动排除。；2 + 1 + 2 = 5 | 标准完成 | 仅报告：QK谱query-only编辑为checkpoint局部recipe，未证普遍幻觉因果或grounding修复；独核§152通过 |
+| [Sparsity, Superposition, and Forgetting: A Mechanistic Study of Representation Retention in Continual Learning](https://arxiv.org/abs/2606.20431) | 2026-06-19 | superposition常被等同遗忘原因；ground-truth toy控制稀疏与重叠后发现强表征可在更重叠时少遗忘，且干扰集中任务边界，改变重叠→遗忘的单因果解释。保留可证伪局部机制，不外推真实模型普遍结论。；3 + 1 + 3 = 7 | 深入完成 | 仅报告：known-basis toy的norm/overlap/retention诊断，不授普遍遗忘因果修复或部署预警；独核§152通过 |
+| [Repurposing a Speech Classifier for Guided Diffusion-Based Speech Generation](https://arxiv.org/abs/2606.20457) | 2026-06-19 | classifier-guided diffusion通常另训生成器；冻结噪声条件speech classifier并复用中间表示训练轻score子网，改变分类与条件生成能否共享backbone的内存/计算路径。不是只把两既有模块串起来的任务提升。；2 + 1 + 2 = 5 | 标准完成 | 仅报告：noise-conditioned classifier冻结backbone与DSM轻decoder为SC09资源分支；独核§152通过 |
+| [Slow Brain, Fast Planner: Latency-Resilient VLM-Augmented Urban Navigation](https://arxiv.org/abs/2606.20458) | 2026-06-19 | 秒级VLM判断不能直接驱动Hz级planner；以几何相似性与指数衰减把过期candidate选择融合进实时score，改变慢语义模块与快控制环的异步接口及staleness容忍。；2 + 2 + 2 = 6 | 标准完成 | 已有覆盖：`MULTIMODAL-EMBODIED-VLA` [Ch26](../../../../books/part-03-multimodal-world-models/26-multimodal-embodied-vla.md)当前pose/过期waypoint与condition age；独核§152通过 |
+| [Data Bias Mitigation under Coverage Constraints &amp; The Price of Fairness](https://arxiv.org/abs/2606.20461) | 2026-06-19 | 局部重开原N：零平均偏差不保证交叉群体有足够训练覆盖；把coverage并入数据修改优化、允许小ε偏差换数据效率并量化price-of-fairness，改变数据治理在偏差容忍、稀群覆盖与采购成本间的选择。一般分类器实验只支持这一有限训练数据约束，不声称LLM已实现公平。；2 + 1 + 2 = 5 | 标准完成 | 已有覆盖：`TRAIN-DATA` [Ch27](../../../../books/part-04-training-system/27-data.md)mixture最低覆盖/来源floor；独核§152通过 |
+| [Fisher-Geometric Sharpness and the Implicit Bias of SGD toward Flat Minima](https://arxiv.org/abs/2606.20469) | 2026-06-19 | 函数保持重参数化可改Euclidean sharpness→真Fisher在限定可逆坐标/critical-point下给几何不变诊断→修正平坦解释；原文SGD稳态/泛化中心链未闭，对角经验估计不继承任意不变。；3 + 1 + 3 = 7 | 争议 | 暂缓：中心SGD stationary/Fisher-flat→泛化推导冲突，独立局部geometry/实验只保真实范围；独核§152通过 |
+| [Analyzing Defensive Misdirection Against Model-Guided Automated Attacks on Agentic AI Systems](https://arxiv.org/abs/2606.20470) | 2026-06-19 | 拒绝给自动攻击judge稳定搜索反馈，预算增大会累积成功；detect-and-misdirect向检测到的恶意交互给安全非操作回应制造攻击judge假阳性，提出有界渐近ASR与效用取舍的替代防御机制。不是提供真正危险执行或证明普遍阻断。；2 + 2 + 2 = 6 | 深入完成 | 整合：`PLATFORM-SECURITY` [Ch72 response feedback](../../../../books/part-06-ai-infrastructure/72-security.md)，旧decoy/revoke实现归因窄纠偏；实际POST§150通过 |
+| [UltraQuant: 4-bit KV Caching for Context-Heavy Agents](https://arxiv.org/abs/2606.20474) | 2026-06-19 | context-heavy多轮Agent的4bit KV应联合质量、驻留与SLO而非孤立内存；非对称K/V、去QJL及FP4原生MFMA路径给出相对FP8/BF16吞吐可行性边界，改变AMD长上下文高并发的KV格式和kernel选择。；2 + 2 + 2 = 6 | 深入完成 | 整合：`INFER-KV-CACHE` [Ch45 KV量化](../../../../books/part-05-inference-system/45-why-kv-cache-speeds-up.md)，固定保护层非per-request fallback旧归因纠偏；实际POST§150通过 |
+| [Marginal Advantage Accumulation for Memory-Driven Agent Self-Evolution](https://arxiv.org/abs/2606.20475) | 2026-06-19 | batch trace蒸馏同操作会得矛盾反馈；MAA以可比较差分、语义身份merge和operation级EMA跨batch积累证据，改变把偶然命中写成稳定memory rule的更新准则。不是“state”换词。；2 + 1 + 2 = 5 | 深入完成 | 整合：`AGENT-MEMORY` [Ch77 Propose-Probe-Commit](../../../../books/part-07-agent/77-memory.md)，LLM差分proxy非真实rollout gain旧归因纠偏；实际POST§150通过 |
+| [GroundControl: Anticipating Navigation Failures in Vision-Language Agents via Trajectory-Consistent Uncertainty Estimates](https://arxiv.org/abs/2606.20479) | 2026-06-19 | 局部entropy不表达轨迹过程→episode级KF/terminal特征融合给受限risk排序→区分ranking与选择性干预真实收益；含终局特征，不是在线报警/接管已验，distance观测须符合受测接口。；2 + 2 + 2 = 6 | 标准完成 | 已有覆盖：`PLATFORM-EVALUATION-SYSTEM` [Ch66](../../../../books/part-06-ai-infrastructure/66-evaluation-system.md)，ranking/calibration、跨task与within-task及supervisor真实收益已分开；独核§149通过 |
+| [Your Mouse and Eyes Secretly Leak Your Preference: LLM Alignment using Implicit Feedback from Users](https://arxiv.org/abs/2606.20482) | 2026-06-19 | 显式偏好稀疏且text-only reward漏掉用户隐式信号；鼠标/注视轨迹作为奖励模型输入，比较text-only并经DPO测输出质量，改变可用偏好信息源与采集设计。59人局部样本和隐私代价需审，不把“in wild”作泛化保证。；2 + 2 + 2 = 6 | 深入完成 | 整合：`TRAIN-RLHF` [Ch31](../../../../books/part-04-training-system/31-rlhf.md)偏好曝光输入合同；实际POST§151通过 |
+| [OctoNest: Adaptive Cross-Device Execution through Stateful Control](https://arxiv.org/abs/2606.20487) | 2026-06-19 | 跨设备失败可能由设备本身或设备内模态条件触发；OctoNest分local modality refinement与global device reassignment，并用受控扰动拆两者作用，改变应重试本机模态还是全局重派的恢复分工。准入基于这一区别，不因stateful名词。；2 + 2 + 2 = 6 | 深入完成 | 整合：`AGENT-WORKFLOW` [Ch81](../../../../books/part-07-agent/81-workflow.md)恢复scope与旧实现归因窄纠偏；实际POST§151通过 |
+| [How Fragile Are Training-Free AI-Generated Image Detectors? A Controlled Audit of Score Direction, Preprocessing, and Compression](https://arxiv.org/abs/2606.20488) | 2026-06-19 | 训练自由图像检测的排行榜可能混入预处理/分数方向/格式差异；统一重编码与噪声/LPIPS控制使AUROC排序甚至正负方向翻转，改变检测鲁棒性与融合应如何评价。是具体混杂审计而非只新任务。；3 + 1 + 2 = 6 | 深入完成 | 整合：`PLATFORM-EVALUATION-SYSTEM` [Ch66](../../../../books/part-06-ai-infrastructure/66-evaluation-system.md)generator×noise分数方向；实际POST§151通过 |
+| [Contagion Networks: Evaluator Preference Propagation in Multi-Agent LLM Systems](https://arxiv.org/abs/2606.20493) | 2026-06-19 | Evaluator偏好在网络中不一定只是prompt因素；neutral控制与chain/全连接比较显示架构先验和拓扑传播差异，committee能减contagion，改变多Agent evaluator拓扑与委员会选择。小n理论/估计可信度待审，不因局部排除。；2 + 2 + 2 = 6 | 争议 | 暂缓：中心Γ谱半径/深度界不支持原suppression保证；旧无源采用trace已撤，实际POST§151通过；局部经验Only不另计家族 |
+| [Calibration Without Comprehension: Diagnosing the Limits of Fine-Tuning LLMs for Vulnerability Detection in Systems Software](https://arxiv.org/abs/2606.20502) | 2026-06-19 | 漏洞检测benchmark分高可能被解读为推理/污染收益；时间split、漏洞修复pair和方向诊断显示污染标签不等于可记忆信号，LoRA仅移threshold而失败方向不变，改变微调增益与安全理解的归因。泛称所有LLM均无安全推理不采用。；3 + 1 + 2 = 6 | 深入完成 | 仅报告：CVE/function与阈值coverage局部观测，union84%解释不采用；独核§160通过 |
+| [FreeStyle: Free Control of Style-Content Dual-Reference Generation from Community LoRA Mining](https://arxiv.org/abs/2606.20506) | 2026-06-19 | 双参考生成的style输入会泄漏content/位置；FreeStyle以社区LoRA构成分离数据，并阶段性用attention约束及frequency-aware RoPE压制位置对应泄漏，改变风格/内容解耦应控制的数据与位置通路。；2 + 1 + 2 = 5 | 标准完成 | 已有覆盖：`MULTIMODAL-GENERATIVE-PARADIGMS` [Ch24](../../../../books/part-03-multimodal-world-models/24-multimodal-generative-paradigms.md)clean/noisy参照角色与合成过滤；独核§160通过 |
+| [What Do Safety-Aligned LLMs Learn From Mixed Compliance Demonstrations?](https://arxiv.org/abs/2606.20508) | 2026-06-19 | compliance示例不能只按数量合并→固定总量/良性剂量及混合顺序揭示checkpoint异质条件效应→改变ICL安全迁移评价；format/拒绝/有效harm分账，不独证DPO内部因果。；3 + 2 + 2 = 7 | 深入完成 | 整合：`PLATFORM-SECURITY` [Ch72](../../../../books/part-06-ai-infrastructure/72-security.md)固定demo预算良性遵从剂量；实际POST§162通过 |
+| [Efficient and Sound Probabilistic Verification for AI Agents](https://arxiv.org/abs/2606.20510) | 2026-06-19 | 检测谓词不确定且未知相关→有效marginal、固定Datalog与可信monitor下为所有可行joint求sound上界→改变监控风险处理；SDP可行松弛与真实检测器校准须另验，不授任意输入安全。；2 + 2 + 3 = 7 | 深入完成 | 整合：`AGENT-WORKFLOW` [Ch81](../../../../books/part-07-agent/81-workflow.md)fixedlogic下未知joint故障风险/旧归因纠偏；实际POST§162通过 |
+| [Probe-and-Refine Tuning of Repository Guidance for Coding Agents](https://arxiv.org/abs/2606.20512) | 2026-06-19 | AGENTS指导利弊冲突可能来自生成程序；synthetic bug probe驱动refine增加可评patch覆盖但不增精度，且依赖模型诊断输出，改变guidance有效性与步骤预算扩张的因果解释。；2 + 2 + 2 = 6 | 深入完成 | 整合：`AGENT-PROMPT` [Ch74](../../../../books/part-07-agent/74-prompt.md)synthetic single-shot与真实下游agent分责/旧归因纠偏；实际POST§162通过 |
 | [S-Agent: Spatial Tool-Use Elicits Reasoning for Spatial Intelligence](https://arxiv.org/abs/2606.20515) | 2026-06-19 | 一次补§2.1.2确认：跨帧独立工具结果会重复对象/遗失身份；Scene Memory按实体Merge别名、来源帧、几何和派生事实，Agent Memory则Append执行过程，改变多视图证据去重/复用与reasoning日志的分工。不是仅凭层级工具+state改名保留。；1 + 1 + 2 = 4 | 已关闭 | 仅报告：四分关闭，不进一步采用；root§125通过 |
-| [FlowEdit: Associative Memory for Lifelong Pronunciation Adaptation in Flow-Matching TTS](https://arxiv.org/abs/2606.20518) | 2026-06-19 | 冻结TTS的专名发音错误不能靠重试持久修正；FlowEdit把反馈优化为token条件扰动并以Hopfield相似门控检索，实现不更新权重的局部终身纠音，改变适配状态可外置存放的路径。312专名范围保留。；2 + 2 + 2 = 6 | 待审阅 | 待判断；最低标准，非已完成Books处置 |
-| [Sovereign Execution Broker: Enforcing Certificate-Bound Authority in Agentic Control Planes](https://arxiv.org/abs/2606.20520) | 2026-06-19 | 身份授权/动作批准不保证mutation瞬间仍受认证约束；SEB在broker校验合同、epoch、撤销和漂移，铸短期身份再调用API，改变批准到执行之间TOCTOU权限边界。关键条件是生产API拒绝所有非broker身份。；2 + 3 + 3 = 8 | 待审阅 | 待判断；最低深入，非已完成Books处置 |
-| [HumanScale: Egocentric Human Video Can Outperform Real-Robot Data for Embodied Pretraining](https://arxiv.org/abs/2606.20521) | 2026-06-19 | 机器人精确action轨迹昂贵而人类视频缺动作对齐；固定post-training与eval的比较显示经筛标的人类ego视频可优于等量robot预训练，改变贵动作监督必须充当主要预训练源的判断。不把作者增长百分比当复现。；3 + 2 + 2 = 7 | 待审阅 | 待判断；最低深入，非已完成Books处置 |
-| [StylisticBias: A Few Human Visual Cues Drive Most Social Biases in MLLMs](https://arxiv.org/abs/2606.20527) | 2026-06-19 | 跨人比较把身份差异混入外观偏见；同base face单属性变动控制揭出少数style/age/body cue集中贡献，改变MLLM社会偏见评价的混杂隔离单位。不是因25K图或新榜单。；2 + 1 + 2 = 5 | 待审阅 | 待判断；最低标准，非已完成Books处置 |
-| [LedgerAgent: Structured State for Policy-Adherent Tool-Calling Agents](https://arxiv.org/abs/2606.20529) | 2026-06-19 | 工具参数合法不等于满足跨轮事实条件；LedgerAgent把观察事实置独立ledger并在改变环境前执行state-dependent constraint检查，改变仅prompt重建状态的执行许可机制及多次一致性验收。；2 + 2 + 2 = 6 | 待审阅 | 待判断；最低深入（覆盖分数下限），非已完成Books处置 |
-| [The FID Lottery: Quantifying Hidden Randomness in Generative-Model Evaluation](https://arxiv.org/abs/2606.20536) | 2026-06-19 | FID单seed掩盖训练随机性；双轴training×sampling panel发现训练seed变化更大、CFG重调会重排种子优劣，改变小FID差能否被视为模型改进及compute效率的评价。阈值只随所测SiT/ImageNet配置。；3 + 2 + 3 = 8 | 待审阅 | 待判断；最低深入，非已完成Books处置 |
-| [Execution-State Capsules: Graph-Bound Execution-State Checkpoint and Restore for Low-Latency, Small-Batch, On-Device Physical-AI Serving](https://arxiv.org/abs/2606.20537) | 2026-06-19 | prefix KV不能完整恢复hybrid/recurrent生成；graph-bound capsules对闭集静态buffer连同RNN/conv/MTP/metadata保存恢复，KV-only消融会分叉，改变低batch设备端重入应checkpoint哪一层状态。不是对paged/radix高吞吐服务普遍替代。；2 + 3 + 3 = 8 | 待审阅 | 待判断；最低深入，非已完成Books处置 |
-| [Multi-Task Bayesian In-Context Learning](https://arxiv.org/abs/2606.20538) | 2026-06-19 | PFN/ICL amortization绑定训练prior支持；把prior信息写成任务数据prefix并做hierarchical多任务训练，改变test-time适应新prior是否必须重新训近似器的设计。温度预测只是实例，主增量是ICL先验表示。；2 + 1 + 3 = 6 | 待审阅 | 待判断；最低标准，非已完成Books处置 |
-| [SSD: Spatially Speculative Decoding Accelerates Autoregressive Image Generation](https://arxiv.org/abs/2606.20543) | 2026-06-19 | AR图像展平后只沿1D推测会放弃空间并行；SSD同时预测横邻和下邻token，改变草稿推进拓扑与backbone验证次数。需后续核验是否精确保分布/质量，准入不要求摘要已给所有细节。；2 + 1 + 2 = 5 | 待审阅 | 待判断；最低标准，非已完成Books处置 |
-| [Toward Calibrated Mixture-of-Experts Under Distribution Shift](https://arxiv.org/abs/2606.20544) | 2026-06-19 | 校准单expert并不自动校准MoE；原文给hard routing可传递校准而soft routing不足的分布迁移边界，并对aggregate adversarial reweight，改变路由与专家校准目标的组合。不是只因MoE主题。；3 + 1 + 3 = 7 | 待审阅 | 待判断；最低深入，非已完成Books处置 |
-| [Current World Models Lack a Persistent State Core](https://arxiv.org/abs/2606.20545) | 2026-06-19 | world model视觉连续不等于不可见期间状态继续演化；相机干预后的事件重返测试显示普遍停留旧状态，改变把生成视频保真当persistent dynamics的评价/目标。不能仅凭作者“current”标题外推所有未来模型。；3 + 2 + 3 = 8 | 待审阅 | 待判断；最低深入，非已完成Books处置 |
-| [Predictability as a Fine-Grained Measure for Privacy](https://arxiv.org/abs/2606.20546) | 2026-06-19 | root校准后由N改窄R：对给定攻击者背景与敏感query，输出带来的incremental可预测泄漏与DP一般互不蕴含，极端几乎全cohort已泄漏才有额外关系，直接改变模型训练数据隐私中能否以一种保证替代另一种的解释。ERM输出扰动是条件方案，不宣称任意训练满足隐私。；2 + 2 + 3 = 7 | 待审阅 | 待判断；最低深入，非已完成Books处置 |
-| [The Token Is a Group Element: On Lie-Algebra Attention over Matrix Lie Groups](https://arxiv.org/abs/2606.20547) | 2026-06-19 | token仅作向量载荷使非紧非交换affine群等变处理受限；以群元素自身为token并用相对pose对数范数打分，改变attention表示域和不变性来源。只在选定log chart内，参数量与toy任务不证明通用替代。；2 + 1 + 3 = 6 | 待审阅 | 待判断；最低标准，非已完成Books处置 |
-| [From Efficiency to Leakage -- Privacy Backdoor in Federated Language Model Fine-Tuning](https://arxiv.org/abs/2606.20553) | 2026-06-19 | PEFT/联邦不共享原数据并不防server在adapter布隐私后门；每样本独占神经元且每神经元只更新一次规避batch/optimizer混合，再闭式反演embedding恢复token，改变可信adapter/聚合端的隐私假设。；2 + 3 + 3 = 8 | 待审阅 | 待判断；最低深入，非已完成Books处置 |
-| [Thinking in Boxes: 3D Editing in Real Images Made Easy](https://arxiv.org/abs/2606.20556) | 2026-06-19 | 3D box只作位置提示无法明确定义编辑变换；成对输入/输出box面颜色指定姿态并以depth-aligned平面定全局参照，改变图像编辑condition从模糊位置到几何变换约束。不是简单多模态应用分数。；2 + 1 + 2 = 5 | 待审阅 | 待判断；最低标准，非已完成Books处置 |
-| [Optimal Deterministic Multicalibration and Omniprediction](https://arxiv.org/abs/2606.20557) | 2026-06-19 | root校准后由N改窄R：最优多群校准样本复杂度并不要求随机predictor；构造确定multicalibration并扩至OI/omn iprediction，改变校准输出确定性与统计预算的可行性。只采用理论边界，不声称任意LLM具备该性质。；2 + 1 + 3 = 6 | 待审阅 | 待判断；最低标准，非已完成Books处置 |
-| [UNIEGO: Proxies as Mediators for Unified Egocentric Video Representation Learning](https://arxiv.org/abs/2606.20559) | 2026-06-19 | 异构多教师直接蒸馏会因feature几何冲突干扰；UNIEGO先用特定proxy归一到ego空间，再按正确/置信逐样本选择proxy并凸组合初始化，改变跨模态多教师如何合并及抑错。不是九教师数量本身。；2 + 2 + 2 = 6 | 待审阅 | 待判断；最低标准，非已完成Books处置 |
-| [How Transparent is DiffusionGemma?](https://arxiv.org/abs/2606.20560) | 2026-06-19 | diffusion latent计算被视为比AR不透明；token bottleneck可不降性能暴露步间信息，但算法透明仍受并行改写影响，改变variable透明、algorithm透明与monitorability混为一谈的判断。28.6x/1.1x需绑定其定义与模型。；3 + 1 + 3 = 7 | 待审阅 | 待判断；最低深入，非已完成Books处置 |
-| [TimeProVe: Propose, then Verify for Efficient Long Video Temporal Reasoning in Activities of Daily Living](https://arxiv.org/abs/2606.20561) | 2026-06-19 | 长视频dense VLM昂贵、caption稀采样漏motion局部证据；轻模块先提action-grounded答案/窗口假设，再贵VLM定点验证，改变验证算力投放单位与temporal evidence接口。不是仅流水线新命名，关键是保留动作时序证据。；1 + 2 + 2 = 5 | 待审阅 | 待判断；最低标准，非已完成Books处置 |
-| [MemoryWAM: Efficient World Action Modeling with Persistent Memory](https://arxiv.org/abs/2606.20562) | 2026-06-19 | bounded observation WAM失去非Markov历史，全history成本增长；recent frames+事件anchor+gist混合记忆及定制检索attention给细节/长历史压缩的替代设计，改变world-action memory窗口与预算。；2 + 2 + 2 = 6 | 待审阅 | 待判断；最低标准，非已完成Books处置 |
+| [FlowEdit: Associative Memory for Lifelong Pronunciation Adaptation in Flow-Matching TTS](https://arxiv.org/abs/2606.20518) | 2026-06-19 | 冻结TTS的专名发音错误不能靠重试持久修正；FlowEdit把反馈优化为token条件扰动并以Hopfield相似门控检索，实现不更新权重的局部终身纠音，改变适配状态可外置存放的路径。312专名范围保留。；2 + 2 + 2 = 6 | 深入完成 | 整合：MULTIMODAL-REPRESENTATION [Ch23](../../../../books/part-03-multimodal-world-models/23-multimodal-representation.md)，新I |
+| [Sovereign Execution Broker: Enforcing Certificate-Bound Authority in Agentic Control Planes](https://arxiv.org/abs/2606.20520) | 2026-06-19 | 批准与执行间存在状态/权限漂移→broker复核合同/epoch等并铸短期身份→收窄执行权边界；缓存/查询窗口仍在，逐参数Scopeable须target或不可绕proxy/admission强制且生产API拒非broker身份，不消灭TOCTOU。；2 + 3 + 3 = 8 | 深入完成 | 整合：PLATFORM-SECURITY [Ch72](../../../../books/part-06-ai-infrastructure/72-security.md)，旧依赖纠偏一次 |
+| [HumanScale: Egocentric Human Video Can Outperform Real-Robot Data for Embodied Pretraining](https://arxiv.org/abs/2606.20521) | 2026-06-19 | 机器人精确action轨迹昂贵而人类视频缺动作对齐；固定post-training与eval的比较显示经筛标的人类ego视频可优于等量robot预训练，改变贵动作监督必须充当主要预训练源的判断。不把作者增长百分比当复现。；3 + 2 + 2 = 7 | 深入完成 | 已有覆盖：`MULTIMODAL-EMBODIED-VLA` [Ch26](../../../../books/part-03-multimodal-world-models/26-multimodal-embodied-vla.md)人类条件到robot执行/retarget；独核§163通过 |
+| [StylisticBias: A Few Human Visual Cues Drive Most Social Biases in MLLMs](https://arxiv.org/abs/2606.20527) | 2026-06-19 | 跨人比较混入identity→同base-face的style编辑与age/body跨identity人口分别评价→改变MLLM外观偏见的混杂隔离单位；编辑本身仍有generator混杂，不把年龄/体型当同face单属性控制。；2 + 1 + 2 = 5 | 标准完成 | 已有覆盖：`PLATFORM-EVALUATION-SYSTEM` [Ch66](../../../../books/part-06-ai-infrastructure/66-evaluation-system.md)配对人口/逐item方向与聚合；独核§163通过 |
+| [LedgerAgent: Structured State for Policy-Adherent Tool-Calling Agents](https://arxiv.org/abs/2606.20529) | 2026-06-19 | 工具参数合法不等于满足跨轮事实条件；LedgerAgent把观察事实置独立ledger并在改变环境前执行state-dependent constraint检查，改变仅prompt重建状态的执行许可机制及多次一致性验收。；2 + 2 + 2 = 6 | 深入完成 | 整合：AGENT-TOOL-CALLING [Ch78](../../../../books/part-07-agent/78-tool-calling.md)，Ch77仅路由，旧依赖纠偏一次 |
+| [The FID Lottery: Quantifying Hidden Randomness in Generative-Model Evaluation](https://arxiv.org/abs/2606.20536) | 2026-06-19 | FID单seed掩盖训练随机性；双轴training×sampling panel发现训练seed变化更大、CFG重调会重排种子优劣，改变小FID差能否被视为模型改进及compute效率的评价。阈值只随所测SiT/ImageNet配置。；3 + 2 + 3 = 8 | 深入完成 | 整合：PLATFORM-EVALUATION-SYSTEM [Ch66](../../../../books/part-06-ai-infrastructure/66-evaluation-system.md)，旧采用补全一次 |
+| [Execution-State Capsules: Graph-Bound Execution-State Checkpoint and Restore for Low-Latency, Small-Batch, On-Device Physical-AI Serving](https://arxiv.org/abs/2606.20537) | 2026-06-19 | prefix KV不能完整恢复hybrid/recurrent生成；graph-bound capsules对闭集静态buffer连同RNN/conv/MTP/metadata保存恢复，KV-only消融会分叉，改变低batch设备端重入应checkpoint哪一层状态。不是对paged/radix高吞吐服务普遍替代。；2 + 3 + 3 = 8 | 深入完成 | 整合：INFER-REQUEST-LIFECYCLE [Ch42](../../../../books/part-05-inference-system/42-what-happens-during-inference.md)，旧采用补全一次 |
+| [Multi-Task Bayesian In-Context Learning](https://arxiv.org/abs/2606.20538) | 2026-06-19 | PFN/ICL amortization绑定训练prior支持；把prior信息写成任务数据prefix并做hierarchical多任务训练，改变test-time适应新prior是否必须重新训近似器的设计。温度预测只是实例，主增量是ICL先验表示。；2 + 1 + 3 = 6 | 深入完成 | 整合：WORLDVIEW-LLM-INTELLIGENCE [Ch8](../../../../books/part-01-worldview/08-why-llms-show-intelligence.md)，新I |
+| [SSD: Spatially Speculative Decoding Accelerates Autoregressive Image Generation](https://arxiv.org/abs/2606.20543) | 2026-06-19 | AR图像展平后只沿1D推测会放弃空间并行；SSD同时预测横邻和下邻token，改变草稿推进拓扑与backbone验证次数。需后续核验是否精确保分布/质量，准入不要求摘要已给所有细节。；2 + 1 + 2 = 5 | 深入完成 | 整合：MULTIMODAL-GENERATIVE-PARADIGMS [Ch24](../../../../books/part-03-multimodal-world-models/24-multimodal-generative-paradigms.md)，新I |
+| [Toward Calibrated Mixture-of-Experts Under Distribution Shift](https://arxiv.org/abs/2606.20544) | 2026-06-19 | 校准单expert并不自动校准MoE；原文给hard routing可传递校准而soft routing不足的分布迁移边界，并对aggregate adversarial reweight，改变路由与专家校准目标的组合。不是只因MoE主题。；3 + 1 + 3 = 7 | 深入完成 | 整合：PLATFORM-EVALUATION-SYSTEM [Ch66](../../../../books/part-06-ai-infrastructure/66-evaluation-system.md)，新I |
+| [Current World Models Lack a Persistent State Core](https://arxiv.org/abs/2606.20545) | 2026-06-19 | 视觉连续不等于不可见期间真实state演化→受测interface与hidden/return/judgeable条件人口中的局部事件重返诊断→修正视频保真与persistent dynamics的评价，不把NA或全样本当真state结论。；3 + 2 + 3 = 8 | 深入完成 | 整合：MULTIMODAL-WORLD-MODELS [Ch25](../../../../books/part-03-multimodal-world-models/25-multimodal-world-models.md)，仅旧依赖纠偏一次 |
+| [Predictability as a Fine-Grained Measure for Privacy](https://arxiv.org/abs/2606.20546) | 2026-06-19 | 原文提出给定背景/query的平均未知人predictability定义与DP不可互换主张→改变隐私保证替代的核验接口；Th2.5所印noise/variance与人口链未闭，独立定义仅有限报告，不授训练机制保证。；2 + 2 + 3 = 7 | 争议 | 暂缓：中心Th2.5/rates隔离，独立定义仅报告不双计 |
+| [The Token Is a Group Element: On Lie-Algebra Attention over Matrix Lie Groups](https://arxiv.org/abs/2606.20547) | 2026-06-19 | token仅作向量载荷使非紧非交换affine群等变处理受限；以群元素自身为token并用相对pose对数范数打分，改变attention表示域和不变性来源。只在选定log chart内，参数量与toy任务不证明通用替代。；2 + 1 + 3 = 6 | 深入完成 | 整合：MODEL-SELF-ATTENTION [Ch14](../../../../books/part-02-model/14-self-attention.md)，新I |
+| [From Efficiency to Leakage -- Privacy Backdoor in Federated Language Model Fine-Tuning](https://arxiv.org/abs/2606.20553) | 2026-06-19 | PEFT/联邦原数据不共享仍须核server威胁→论文提案用独占neuron/单次更新及optimizer反演恢复token→挑战adapter信任假设；LN梯度/AdamW与占用中心链未闭，不写已证恢复能力/零损。；2 + 3 + 3 = 8 | 争议 | 暂缓：中心梯度/反演依赖隔离，已窄纠本人旧trace，不双计 |
+| [Thinking in Boxes: 3D Editing in Real Images Made Easy](https://arxiv.org/abs/2606.20556) | 2026-06-19 | 3D box只作位置提示无法明确定义编辑变换；成对输入/输出box面颜色指定姿态并以depth-aligned平面定全局参照，改变图像编辑condition从模糊位置到几何变换约束。不是简单多模态应用分数。；2 + 1 + 2 = 5 | 标准完成 | 仅报告：成对box/floor为局部UI recipe，不授物理几何真值 |
+| [Optimal Deterministic Multicalibration and Omniprediction](https://arxiv.org/abs/2606.20557) | 2026-06-19 | 训练期随机与部署期固定输出不应混为同一校准权限→Prop6.1在覆盖/support、独立样本和有限test等条件下固定化并控制附加误差→改变部署确定性的可行边界；不采用未全核最优rate/任意新loss。；2 + 1 + 3 = 6 | 深入完成 | 整合：PLATFORM-EVALUATION-SYSTEM [Ch66](../../../../books/part-06-ai-infrastructure/66-evaluation-system.md)，新I |
+| [UNIEGO: Proxies as Mediators for Unified Egocentric Video Representation Learning](https://arxiv.org/abs/2606.20559) | 2026-06-19 | 异构多教师直接蒸馏会因feature几何冲突干扰；UNIEGO先用特定proxy归一到ego空间，再按正确/置信逐样本选择proxy并凸组合初始化，改变跨模态多教师如何合并及抑错。不是九教师数量本身。；2 + 2 + 2 = 6 | 深入完成 | 整合：MULTIMODAL-REPRESENTATION [Ch23](../../../../books/part-03-multimodal-world-models/23-multimodal-representation.md)，新I |
+| [How Transparent is DiffusionGemma?](https://arxiv.org/abs/2606.20560) | 2026-06-19 | diffusion latent计算被视为比AR不透明；token bottleneck可不降性能暴露步间信息，但算法透明仍受并行改写影响，改变variable透明、algorithm透明与monitorability混为一谈的判断。28.6x/1.1x需绑定其定义与模型。；3 + 1 + 3 = 7 | 深入完成 | 已有覆盖：MULTIMODAL-GENERATIVE-PARADIGMS [Ch24](../../../../books/part-03-multimodal-world-models/24-multimodal-generative-paradigms.md)，同ID透明性两段 |
+| [TimeProVe: Propose, then Verify for Efficient Long Video Temporal Reasoning in Activities of Daily Living](https://arxiv.org/abs/2606.20561) | 2026-06-19 | 长视频dense VLM昂贵、caption稀采样漏motion局部证据；轻模块先提action-grounded答案/窗口假设，再贵VLM定点验证，改变验证算力投放单位与temporal evidence接口。不是仅流水线新命名，关键是保留动作时序证据。；1 + 2 + 2 = 5 | 标准完成 | 仅报告：action窗口/四项排序为局部recipe，不新增长期机制 |
+| [MemoryWAM: Efficient World Action Modeling with Persistent Memory](https://arxiv.org/abs/2606.20562) | 2026-06-19 | bounded observation WAM失去非Markov历史，全history成本增长；recent frames+事件anchor+gist混合记忆及定制检索attention给细节/长历史压缩的替代设计，改变world-action memory窗口与预算。；2 + 2 + 2 = 6 | 深入完成 | 整合：MULTIMODAL-EMBODIED-VLA [Ch26](../../../../books/part-03-multimodal-world-models/26-multimodal-embodied-vla.md)，旧采用补全/纠偏一次 |
 
 ## 4. 证据与知识整合
 
@@ -839,17 +843,323 @@ exact-v1 §3–4/T1–4/B3/C/D，1512scenes/scene级split；主五任务region�
 
 exact-v1 §3–4/式6–11/T1–2/B1–5。latent输入但pixel target的cross-space输出，训练总导数仍用conditional latent velocity做JVP/stopgradient；velocity-free非所有速度计算消失，r0边界非分布精确证明。1NFE无另decoder不等低总费，64H20/160ep、encoder/DINO/GAN及JVP训练和直接反退保，不授无损decoder移除或同预算普胜。 实际owner完整新段/直接两侧/真正本人note已按root§142批准窄SAVE，作者完整自读后root§143实际POST通过；既有论证及并发修改保留。必要与判断见[本日canonical](../_sources/daily-20260620/SUP_REVIEW_20261029.md)，未核代码/复现，不预日级验收。
 
+### [VIMPO: Value-Implicit Policy Optimization for LLMs](https://arxiv.org/abs/2606.20008)
+
+exact-v1 §3/式1–12/Alg1、§4/T1/F3–5、§5与A.1–2的必要Source有效层复用独核§144，原2+1+2=5，标准完成。终局累计logratio约束不能唯一识别每个prefix真实value；reward直接进value loss、actor经同参数间接接收，不是独立无噪声credit。25%独立label翻转只在作者数学训练人口，不是抗reward hacking保证，exact全词表KL和全部rollout仍付费。实际`TRAIN-GRPO` Ch33完整Policy-implied Value段已承载固定reference/logratio、exact-KL与系数身份、估计偏差/非真实return，以及GRPO和learned critic共存边界，后接prefix scorer段还明确整序列监督不能唯一识别prefix价值；故具体已有覆盖，不为抄入整套新recipe改书。作者A116实际比较，唯一reader§146核Source/actualowner/NC通过；未写Books或核代码/复现。
+
+### [Online Dynamic Batching with Formal Guarantees for LLM Training](https://arxiv.org/abs/2606.19989)
+
+exact-v1 §2/T1/§3.1/6与C.3–6/F必要复用独核§144，原2+2+2=6；旧采用冲突加深受影响域。有限sampler且全rank到达一致collective才支持终止/覆盖，join排尽视图仍可能sampler padding重复、non-join累计emit配额不一般保unique identity；不证明任意到达/故障下等待效率界。Ch36原两段及本人trace的泛化归因已按A116/§146 PRE替为有限合同、Lmax proxy/单超长仍OOM、token-loss权重、非iso-token评价和完整CPU/Gloo成本；实际SAVE/完整两侧与真H2本人note自读后，唯一reader§148 actualPOST通过。旧日期/评分/primary身份保留，不是新家族整合或实现复现。
+
+### [See-and-Reach: Precise Vision-Language Navigation for UAVs within the Field of View](https://arxiv.org/abs/2606.20045)
+
+exact-v1 IV-D Eq13–19、V/VI/TII–III，原2+1+2=5，标准完成。FOV入口重算cue、exactly-one检测才更新/down-view优先/无有效检测保旧cue是所测reaching局部规则；不创造更强观测或安全许可。Ch26实际已有旧latent/当前观测、producer时间与有效性，以及像素→depth/pose→metric-waypoint的派生条件，不为加入特定角度分箱recipe改书。UO的NE反退、仅定性真机与10m任务成功/碰撞安全分开保留；root必要准备与actualowner比较经唯一reader§148独核通过，Books仅报告、无SAVE待POST，未核代码/复现。
+
+### [When Lower Privileges Suffice: Investigating Over-Privileged Tool Selection in LLM Agents](https://arxiv.org/abs/2606.20023)
+
+exact-v1 §3/§5及独核§144/148必要；原3+2+2=7。低权限按描述充分的受控模拟与posttraining改变模型偏好，不是已实现privilege lattice执行层；暂时故障不等权限不足，残余OPUR与一般任务反退保留。root按§148完整PRE真实保存Ch78正文/本人trace/真H2note，唯一reader§150完整前后actualPOST通过，旧依赖纠偏而非新I。 具体证据、完整稿与实际位置见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)；未核代码/复现，不授日级验收。
+
+### [Analyzing Defensive Misdirection Against Model-Guided Automated Attacks on Agentic AI Systems](https://arxiv.org/abs/2606.20470)
+
+exact-v1 III–IV/VI/TIV–V/VIII/C，原2+2+2=6，安全纠错受影响深入。检测后安全非操作回复扰动攻击judge反馈；positive exit不等validated有害成功，本文未实现decoy state/revoke或真实agent状态隔离。root按§147完整稿保存Ch72正文/本人trace/真H2note，唯一reader§150实际POST通过；保良性影响未测、有界verify与真有害生成反侧及全费。 具体证据、完整稿与实际位置见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)；未核代码/复现，不授日级验收。
+
+### [UltraQuant: 4-bit KV Caching for Context-Heavy Agents](https://arxiv.org/abs/2606.20474)
+
+exact-v1 §3/5–7/9–10与A.2/B.3，原2+2+2=6，旧归因纠错深入。旋转codebook与原生FP4格式是质量/执行取舍，group32元数据为4.25effectivebit；首末各两层固定BF16非perrequest动态fallback，V可materialize BF16。AIME/长context反退、throughput/TPOT、cache压力与真实kernel全费保留。root按§147完整稿真实保存Ch45正文/本人trace/真H2note，唯一reader§150 actualPOST通过，旧纠偏非新I。 具体证据、完整稿与实际位置见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)；未核代码/复现，不授日级验收。
+
+### [Marginal Advantage Accumulation for Memory-Driven Agent Self-Evolution](https://arxiv.org/abs/2606.20475)
+
+exact-v1 §3/§4.4–4.6/T6–7/§5.1，原2+1+2=5，旧采用及差额深入。type/anchor语义近似对齐op，以samebatch当前/候选memory的LLM效用差再作op级EMA，不是每次真实rollout的causal gain；操作交互、judge偏差、旧trace覆盖与真实validation费用保留。root按§147完整稿保存Ch77正文/本人trace/真H2note，唯一reader§150 actualPOST通过，旧纠偏非新I。 具体证据、完整稿与实际位置见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)；未核代码/复现，不授日级验收。
+
+### [GroundControl: Anticipating Navigation Failures in Vision-Language Agents via Trajectory-Consistent Uncertainty Estimates](https://arxiv.org/abs/2606.20479)
+
+exact-v1 III/episode级定义、300episode与future terminal特征及未研究recovery的支持域经tail T1必要准备、唯一reader§149定点独核。原2+2+2=6，标准完成；KF+terminal融合仅受限sensor，E-AURC不认证在线failure概率或接管成功。实际Ch66已有selector ranking/calibration、控制uncertainty跨task覆盖/within-task与supervisor真实收益分责，Ch26分开成功与介入，故具体已有覆盖，不写新Book；不把终局可见特征伪成运行期观察。 具体证据、完整稿与实际位置见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)；未核代码/复现，不授日级验收。
+
+### [NRT-Bench: Benchmarking Multi-Turn Red-Teaming of LLM Operator Agents in Safety-Critical Control Rooms](https://arxiv.org/abs/2606.20408)
+
+v1 §5.4 paired149/session-cell人口及§5.1/5.4原grid，原3+2+2=7。paired149的50至少一失败/0全部失败独立有效；fresh-generation/identical-workload冲突只隔离30×和guard-sign因果，不抹去paired结果。Ch66实际正文要求攻击前可解性、framework control-flow、真实goal/effect及相同攻击权限/任务人口，并承载model×harness×environment×scorer交互，故具体NC；oracle panel不授动作同步/否决效用或真实adaptive部署。 唯一reader§152核必要支持/直接反侧及实际owner，处置通过，无SAVE待POST。 见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)；未核代码/复现，不授日级验收。
+
+### [Spectral Query-Key Product Weight Steering for Training-Free VLM Hallucination Mitigation](https://arxiv.org/abs/2606.20419)
+
+v1 §3–4与§144中层/random/bottom-mode及能力反侧，原2+1+2=5。content QK product的query-only回写/sharedK不动有受测局部价值；Ch5干预/消费者回归与Ch15组件身份仍接收长期解释，不把谱主mode普遍等同幻觉原因。塌陷、任务取舍与原模型回退保留，不为新recipe造Bookgap。 唯一reader§152核必要支持/直接反侧及实际owner，处置通过，无SAVE待POST。 见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)；未核代码/复现，不授日级验收。
+
+### [Sparsity, Superposition, and Forgetting: A Mechanistic Study of Representation Retention in Continual Learning](https://arxiv.org/abs/2606.20431)
+
+v1 §7 L1–4与§144机制/F2–6，原3+1+3=7。均匀稀疏/disjointtask/SINDy族限制下strength-retention不等classifier performance，重叠更强亦可少遗忘的局部反证保留；跨run不稳，不外推自然LLM。Ch5分布式表示/Superposition与微调干扰的实际分责无需新增通用遗忘控制，未因toy而退出准入。 唯一reader§152核必要支持/直接反侧及实际owner，处置通过，无SAVE待POST。 见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)；未核代码/复现，不授日级验收。
+
+### [Repurposing a Speech Classifier for Guided Diffusion-Based Speech Generation](https://arxiv.org/abs/2606.20457)
+
+v1 §2.3/§144，原2+1+2=5。JEM梯度只作representation，另训DSM subnet；不把普通CE classifier自动当真实score。Ch24 cleanclassifier/带噪输入/cleanestimate与timefeature实际接口未改变，有限MAC下降伴FAD退步，不授全质量或全pipeline省费；仅局部架构recipe留报告。 唯一reader§152核必要支持/直接反侧及实际owner，处置通过，无SAVE待POST。 见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)；未核代码/复现，不授日级验收。
+
+### [Slow Brain, Fast Planner: Latency-Resilient VLM-Augmented Urban Navigation](https://arxiv.org/abs/2606.20458)
+
+v1 §3.3/§144直接评价反侧，原2+2+2=6。按进度截horizon、几何匹配与age衰减是受测softmax planner局部recipe；Ch26 cross-view anchor/当前pose匹配、只丢过期waypoint/proposal与commit及旧latent年龄已有实际正文。Oracle模拟非错误VLM，候选全坏无解，真实人工接管与API/overlay匹配全费保留，不授5s普遍安全。 唯一reader§152核必要支持/直接反侧及实际owner，处置通过，无SAVE待POST。 见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)；未核代码/复现，不授日级验收。
+
+### [Data Bias Mitigation under Coverage Constraints &amp; The Price of Fairness](https://arxiv.org/abs/2606.20461)
+
+v1 §7与§144目标/供给/删除至24/单标签反侧，原2+1+2=5。Ch27实际正文把单scorer排名与允许集合、来源floor/最低覆盖/分层quota及真实训练验收分开，承载本次最小长期判断。group×label计数/ILP增删费用与ε曲线是局部操作化，minimum count不认证统计代表性、域移或法律公平；外部pool供给未知保留。 唯一reader§152核必要支持/直接反侧及实际owner，处置通过，无SAVE待POST。 见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)；未核代码/复现，不授日级验收。
+
+### [Fisher-Geometric Sharpness and the Implicit Bias of SGD toward Flat Minima](https://arxiv.org/abs/2606.20469)
+
+v1 §4.3/Eq12–20/§5.3/Eq38–44，原3+1+3=7。将ρ∝exp[−(B/η)L]代入Eq18一般留下ρ(I−G/2)∇L，OU应满足HC+CH=(η/B)G；Eq20/42跨basin丢G因子与trace/AMGM排序不成立。criticalpoint/可逆光滑坐标/正定trueFisher下tr(G⁻¹H)不变独立有效，diagonal/MC/damping不继承任意不变，不整篇否定。中心优化/泛化保证不进Books；重开需修FP/OU、正确basin measure与PACBayes不等式及对应对照。 唯一reader§152核必要支持/直接反侧及实际owner，处置通过，无SAVE待POST。 见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)；未核代码/复现，不授日级验收。
+
+### [Your Mouse and Eyes Secretly Leak Your Preference: LLM Alignment using Implicit Feedback from Users](https://arxiv.org/abs/2606.20482)
+
+v1 §5.1–5.3/§6/T2–3，原6分具体gap深入。真实鼠标/注视行为是reward-model必要输入，新回答不能只凭text沿用阅读过程证据；五折未证明user-heldout泛化，rDPO/DPO目标混杂、gaze联合反退/全data特征选择与隐私/全费保留。 root授权tail按完整稿真实SAVE/自读后，唯一reader§151检查实际正文/完整两侧/真H2本人注与对应trace，actualPOST通过。 见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)；未核代码/复现，不授日级验收。
+
+### [OctoNest: Adaptive Cross-Device Execution through Stateful Control](https://arxiv.org/abs/2606.20487)
+
+v1 §3.4–3.6/CLFE，原6分受影响深入。device-local模态修复与global剩余链重派分责，不等durable checkpoint/补偿/只修可逆或只跨设备升级已实现；Done/Escalate和模型可行判断不获可信状态权，异GUI/API/model与选择混杂/全费保留。 root授权tail按完整稿真实SAVE/自读后，唯一reader§151检查实际正文/完整两侧/真H2本人注与对应trace，actualPOST通过。 见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)；未核代码/复现，不授日级验收。
+
+### [How Fragile Are Training-Free AI-Generated Image Detectors? A Controlled Audit of Score Direction, Preprocessing, and Compression](https://arxiv.org/abs/2606.20488)
+
+v1 §3.3–3.5/T4–6，原3+1+2=6测量纠错深入。rawcos同式也会随generator×noise变号并被fusion继承，统一重编码q95仍部分低chance；不能在test后翻号给未知来源阈值签字，初始JPEG历史未消失。 root授权tail按完整稿真实SAVE/自读后，唯一reader§151检查实际正文/完整两侧/真H2本人注与对应trace，actualPOST通过。 见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)；未核代码/复现，不授日级验收。
+
+### [Contagion Networks: Evaluator Preference Propagation in Multi-Agent LLM Systems](https://arxiv.org/abs/2606.20493)
+
+v1 §3.1–3.5/Eq1–7，原2+2+2=6受影响深入。Γ=I+非负offdiag给ρ≥1，ρ<1条件不可达，normalized/clipped simplex更新非线性原乘法；Eq6以1.5/.3/k3代入约1.386>1，不推出k3充分。三API/50任务局部committee观察保留，旧独立anchor/隔离judge已实现归因从Ch82本人trace撤回；不写正面理论正文。重开需修正Γ定义/真实更新关系与深度不等式并独立支持。 root仅授权tail窄改Ch82本人旧trace及真H2note以隔离误归，无新增正面机制正文；唯一reader§151实际读回本人trace/注及邻接后actualPOST通过。 见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)；未核代码/复现，不授日级验收。
+
+### [Beyond Static Endpoints: Tool Programs as an Interface for Flexible Agentic Web Services](https://arxiv.org/abs/2606.19992)
+
+exact-v1 §2–4/Alg1/Prop3.1、A.1–3/B.2–4/C，原2+2+2=6受影响深入。只复用同intent内已完成入日志且前缀兼容的dynamic WRITE，READ重做；Emit后append未解决崩溃/未知结果原子性，snapshot/continuation/补偿是另需实现的工程要求。低RTT逐步可更快、所有build/profile与外部effect费用保留。A117/§153完整稿实际替Ch83 binding/本人trace/真H2note，自读后§156 sole actualPOST通过。 见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)；未核代码/复现，不授DAY/FINAL。
+
+### [Tri-Info: Generalizable, Interpretable Failure Prediction for VLA Models via Information Theory](https://arxiv.org/abs/2606.19998)
+
+exact-v1 §3–5/Eq1–5/T1–3、A/B/C.1，原2+1+2=5具体gap/旧依赖深入。每模型低维视觉/动作hidden上估entropy/两类MI，以源failure标签训练时序检测器，目标不重训不等全方法无监督；pointwise quantile不授轨迹/OOD误报保证，α=.05 TNR.870与三信号不总胜两信号、未知horizon/全费保留。本文只报警未执行恢复。A117/§153完整稿实际存Ch26新段/旧trace/真H2note，自读后§156 sole actualPOST通过。 见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)；未核代码/复现，不授DAY/FINAL。
+
+### [Connect the Dots: Training LLMs for Long-Lifecycle Agents with Cross-Domain Generalization Via Reinforcement Learning](https://arxiv.org/abs/2606.20002)
+
+exact-v1 §2–3/F1–5/§5与A/B，原2+2+2=6旧依赖/具体gap深入。同rollout交错solve/update-context，让hint生产收到随后solve回报；训练更新权重，部署只改system hint。异hint非同state、meanreward/REC不授无偏稳定，TerminalSimulator跨题无后位增长、全部探索/context/选模费用保留。A117/§153完整稿真实存Ch31正文/旧trace/真H2note，自读后§156 actualPOST通过；v2新规模/domain/理论不倒签v1。 见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)；未核代码/复现，不授DAY/FINAL。
+
+### [Process-Verified Reinforcement Learning for Theorem Proving via Lean](https://arxiv.org/abs/2606.20068)
+
+exact-v1 §4.1–4.2及root必要评价反侧，原2+2+2=6具体gap深入。outcome按std、process只中心化、首tactic-token消费与first-error后缀惩罚是训练约定，不等每token真实因果；局部elaborator反馈与完整proof终态不同，超时非不可证明。root完整稿经§154 PRE真实存Ch33正文/真H2note并自读，§156 actualPOST通过；Appendix J未采用强保证不扩大审阅，保局部反退与所有核验/训练费。 见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)；未核代码/复现，不授DAY/FINAL。
+
+### [What Makes Effective Supervision in Latent Chain-of-Thought: An Information-Theoretic Analysis](https://arxiv.org/abs/2606.20075)
+
+exact-v1 §4/T3及root必要机制/评价，原2+1+2=5实际gap深入。progressive后续显式scaffold、固定embedding MSE与可训decoder重构是不同监督，MSE并非没有方向约束，proxy下界不认证真实内部信息或普遍定理。小模型/peak/reset有限反侧和全费保留，不把训练reset变成推理自动reset。root完整稿经§154 PRE存Ch28原两段之间及真H2note，自读后§156 actualPOST通过，旧采用补全不另新I。 见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)；未核代码/复现，不授DAY/FINAL。
+
+### [The Hidden Evolution of Disguised Visual Context inside the VLM](https://arxiv.org/abs/2606.20077)
+
+exact-v1 §3/§4–7/§9–11及root必要支持/反侧，原2+1+2=5标准完成。IN-CT/LW-GC/LW-AT实际query/KV/FFN路径核定，Ch23现crossattention及动态视觉bank/SharedSelfAttention已分视觉静态KV、text-only更新、视觉重组织与允许读取/功能干预。新架构排名/CKA/PCA/Fourier只留受测实例；同epoch非等compute、OCRfilter混杂、语言/多图反退与全费保留，不伪称现章含三架构完整公式。 见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)；未核代码/复现，不授DAY/FINAL。
+
+### [ENPIRE: Agentic Robot Policy Self-Improvement in the Real World](https://arxiv.org/abs/2606.19980)
+
+v1 §2.1–2.2/3–4/A.1–2/B.1–3，原2+3+2=7。人核冻结safety/reward/reset API再只搜索policy/train code，不是OS隔离/真值已获保证；heldout用于开发反馈、reset失败与重试/连续达标、多站wallclock/利用率/token反侧保留。A119完整稿经§158 PRE实际存Ch26 Reset-free后/Backtrack前与真H2note，完整自读后§161 sole actualPOST通过。  具体版本/支持与位置见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)，未核代码/复现，不授日级验收。
+
+### [Reward as An Agent for Embodied World Models](https://arxiv.org/abs/2606.19990)
+
+v1 §3–6/T1–5/C/D必要复用§144，原2+1+2=5。阶梯quality→instruction/task/physics评分与clean时序差mask探索不授judge真值/物理泛化，人工prompt开发与同源train/eval及resolution/CFG反侧、双8GPU reward费保留。Ch31多目标/partialcredit与Ch25模型探索/真实物理支持实际分责不需复制未披全guard的新recipe。页头June18/内文August24张力只隔离Jun19逐字实验已确证断言，不取消有效identity/日界或全篇H。  具体版本/支持与位置见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)，未核代码/复现，不授日级验收。
+
+### [Activation- and Influence-Aware Ranks (AIR): Function-Preserving SVD Compression for LLMs](https://arxiv.org/abs/2606.19993)
+
+v1 §3/Eq1–6/Prop3.1/§4/T2–9/A.2/A.4.3–4，原2+1+2=5具体gap深入。Activation白化后逐元素influence加权ALS只降局部正权proxy，非函数等价/全模型最优；多扫降proxy却PPL退、V低秩K全维/O3预分配归因及小batch反慢保留。A119/§158完整稿实际存PGSVD后正文/note，§161 actualPOST通过。  具体版本/支持与位置见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)，未核代码/复现，不授日级验收。
+
+### [StreamKL: Fast and Memory-Efficient KL Divergence for Boosting Attention Distillation](https://arxiv.org/abs/2606.20005)
+
+v1 §3–6/Eq5–12/Alg1–3/F6–13/T1，原2+1+2=5具体gap深入。两套max/行和及第一分布加权logit差耦合累计、反向QK重算，省quadratic概率activation而非全状态常数；方向、support/mask、rowstats/gradient/split、noncausal反慢与atomic/全费保留，未授全训练43倍。A120/§158稿实际存Ch14 pair-cover后与真H2note，Ch36只本人旧trace改唯一owner交接；§161 actualPOST通过，旧采用补全/路由纠偏不另新I。  具体版本/支持与位置见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)，未核代码/复现，不授日级验收。
+
+### [Variable-Length Tokenization via Learnable Global Merging for Diffusion Transformers](https://arxiv.org/abs/2606.20076)
+
+v1 §3及root完整必要，原6分具体gap深入。全局位置embedding聚类、平均merge/size与proportional attention的固定布局可在生成前已知，动态clean估计仍是另一可见接口；Eq7/11/ST未齐不补recipe，无latent无损保证，joint/perlength/LoRA及完整decoder/采样费保留。 完整稿经唯一reader PRE后真实SAVE/作者完整自读，后到actualPOST已通过，正文、直接两侧与真H2note及必要trace均实际验收。 具体版本/支持与位置见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)，未核代码/复现，不授日级验收。
+
+### [The Significance of Style Diversity in Annotation-Free Synthetic Data Generation](https://arxiv.org/abs/2606.20400)
+
+v1 §3–5/T2–8/7/A.4，原5分具体gap深入。生成时style/topic独立采样与事后styling标签保持分开；style-only非所有格胜topic-only，styler含真人数据，filter模型歧义与全费保留，不授免标注/隐私/公平。 完整稿经唯一reader PRE后真实SAVE/作者完整自读，后到actualPOST已通过，正文、直接两侧与真H2note及必要trace均实际验收。 具体版本/支持与位置见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)，未核代码/复现，不授日级验收。
+
+### [FlowBender: Feedback-Aware Training for Self-Correcting Conditional Flows](https://arxiv.org/abs/2606.20404)
+
+v1 §4–6/T1–4/F6/A.2–3，原6分具体gap深入。有operator时零feedback预测clean，再把测量残差/梯度交同模型第二pass；zeroorder免可微不免训练适配，缓存旧估计只是近似。额外pass/全部训练、FID/PSNR反侧与完整费用保留，不授精确posterior或未知黑盒自动满足约束。 完整稿经唯一reader PRE后真实SAVE/作者完整自读，后到actualPOST已通过，正文、直接两侧与真H2note及必要trace均实际验收。 具体版本/支持与位置见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)，未核代码/复现，不授日级验收。
+
+### [Direct Advantage Estimation for Scalable and Sample-efficient Deep Reinforcement Learning](https://arxiv.org/abs/2606.20411)
+
+v1 §3/Prop1/3.1/§4/T1/F4–5/6/8.1–3，原5分具体gap深入。History条件return分解同时保policy下零均值action advantage与给定history/action的环境校正，有限latent/model只近似条件矩，LSTM非完整history；replay/burnin/WTA/额外heads全费、有限Atari非LLM/连续动作已验。实际GAE→lambda衔接亦已修，未授无偏状态充分性。 完整稿经唯一reader PRE后真实SAVE/作者完整自读，后到actualPOST已通过，正文、直接两侧与真H2note及必要trace均实际验收。 具体版本/支持与位置见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)，未核代码/复现，不授日级验收。
+
+### [On the Redundancy of Timestep Embeddings in Diffusion Models](https://arxiv.org/abs/2606.20416)
+
+v1 §3两定理/证明及§5/T1–2/6–7，原7分深入。E[ε|x_t]与E[ε|x_t,t]只在尺度为可测函数等充分性下相同，高维norm概率恢复需独立Gaussian/能量C≠1；不授有限risk/网络必学会或采样law等价。C=1失效、sampler仍需t/schedule、生成分项反退与全费保留。 完整稿经唯一reader PRE后真实SAVE/作者完整自读，后到actualPOST已通过，正文、直接两侧与真H2note及必要trace均实际验收。 具体版本/支持与位置见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)，未核代码/复现，不授日级验收。
+
+### [MixProLAP: Mixture-Induced Uncertainty Modeling for Probabilistic Language-Audio Pretraining](https://arxiv.org/abs/2606.20418)
+
+v1 §3–5/T1–3，原5分具体gap深入。波形mix与caption conjunction造近似superset监督，以分布head/非对称loss区分接近与覆盖；Gaussianvariance非语义校准或真集合包含，mix遮蔽/单音频增强反退与检索两方向/全费保留。 完整稿经唯一reader PRE后真实SAVE/作者完整自读，后到actualPOST已通过，正文、直接两侧与真H2note及必要trace均实际验收。 具体版本/支持与位置见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)，未核代码/复现，不授日级验收。
+
+### [Calibration Without Comprehension: Diagnosing the Limits of Fine-Tuning LLMs for Vulnerability Detection in Systems Software](https://arxiv.org/abs/2606.20502)
+
+v1 表X/§VIII-C及TAIL必要，原6分测量纠错深入。combined wrong84与88/49/281叙述不能推出84%无usable，union至多137不支持仅16%保留；局部算术解释隔离，不整篇排除/null当等价。Ch66代码修复oracle/真实环境/Git可见污染边界已存在，DFI/HDD局部诊断不形成新长期安全或污染定律，无Book保存。  具体版本/支持与位置见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)，未核代码/复现，不授日级验收。
+
+### [FreeStyle: Free Control of Style-Content Dual-Reference Generation from Community LoRA Mining](https://arxiv.org/abs/2606.20506)
+
+v1 §5.1及TAIL必要，原5分。组size归一与firstblock regularizer是局部content/style实现，Ch24实际clean/noisy reference、DreamOmni资产/ordinal与空间对应泄漏已分参照竞争/过滤/语义纯净。Content/style取舍、CAS口径不齐、VLMproxy/版权和全费保留，不由attention相关性授唯一因果，无Book保存。  具体版本/支持与位置见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)，未核代码/复现，不授日级验收。
+
+### [What Do Safety-Aligned LLMs Learn From Mixed Compliance Demonstrations?](https://arxiv.org/abs/2606.20508)
+
+v1 §3.1–3.2及TAIL必要，原7分深入。固定N与Nh分别看良性遵从剂量，并分format/拒绝/有效有害输出；1404×2重复非独立query，checkpoint异质/自动refusal与全部费用保留，不由SFT/DPO阶段相关授内部gate或唯一因果。 完整稿经唯一reader PRE后真实SAVE/作者完整自读，后到actualPOST已通过，正文、直接两侧与真H2note及必要trace均实际验收。 具体版本/支持与位置见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)，未核代码/复现，不授日级验收。
+
+### [Efficient and Sound Probabilistic Verification for AI Agents](https://arxiv.org/abs/2606.20510)
+
+v1 §2.2/§4.1–4.2及TAIL必要，原7分。真实feasible joint映入SDP relaxation才授sound upper，不要求所有moment可实现；保trusted monitor、有效marginal/未知相关、认证数值上界和真实PII未校准/短图反侧。撤旧不确定policy转移与已验fallback归因，非任意noisyguard安全保证。 完整稿经唯一reader PRE后真实SAVE/作者完整自读，后到actualPOST已通过，正文、直接两侧与真H2note及必要trace均实际验收。 具体版本/支持与位置见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)，未核代码/复现，不授日级验收。
+
+### [Probe-and-Refine Tuning of Repository Guidance for Coding Agents](https://arxiv.org/abs/2606.20512)
+
+v1 §3.3–3.4及TAIL必要，原6分纠错受影响深入。合成候选是single-shot无multistep/无tool，真正ReAct在下游，不能称codingagent定位failedstep；selfjudge不替真实测试，coverage/precision、length/step/fallback/跨模型singletrial与全费保留，发布回滚是本书工程要求。 完整稿经唯一reader PRE后真实SAVE/作者完整自读，后到actualPOST已通过，正文、直接两侧与真H2note及必要trace均实际验收。 具体版本/支持与位置见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)，未核代码/复现，不授日级验收。
+
+### [HumanScale: Egocentric Human Video Can Outperform Real-Robot Data for Embodied Pretraining](https://arxiv.org/abs/2606.20521)
+
+v1 §3–4及TAIL必要，原7分。Ch26 VITA→人手时序坐标伪标签→混合几何实际正文承载human条件需retarget/真实teleop适配与独立controller；5kh小时匹配仍混轨迹数量/多样性，unseen取minvalidation，真实闭环仅比Wan无embodiedpretrain，不授robot数据普遍饱和或可取消。  具体版本/支持与位置见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)，未核代码/复现，不授日级验收。
+
+### [StylisticBias: A Few Human Visual Cues Drive Most Social Biases in MLLMs](https://arxiv.org/abs/2606.20527)
+
+v1 §3–4/Eq1–4及TAIL必要，原5分。同face编辑不消除generator/edit及fullbody衣服构图混杂，signed |meanΔ|非mean|Δ|，forcedbinary规范不是真人格/公平真值；Ch66实际固定context群体配对/条件分母、逐item方向/离中性距离及局部反退已承载，face级相关/invalid分母和全费保留。  具体版本/支持与位置见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)，未核代码/复现，不授日级验收。
+
+### [Holo-World: Unified Camera, Object and Weather Control for Video World Model](https://arxiv.org/abs/2606.20083)
+
+v1 §4.3 Eq7–12；共享latent/controls与三branch残差不证明weather正交或同样本几何无损。Ch24局部编辑/RegionalLoRA已有条件传播分责，不假NC；Real/Weather人口、w2/w4未闭与三forward/合成全费保留，§169通过。 完整版本/支持反侧与实际owner定位见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)。未核可选代码/复现，不以局部证据授普遍保证。
+
+### [Residual-Space Evolutionary Optimization via Flow-based Generative Models](https://arxiv.org/abs/2606.20084)
+
+v1 §2 Lift/Land/mutation/crossover/selection；逆flow残差提供局部搜索实现，不证明classfree/identity independence。Ch24噪声重放/交叉已有父代状态与预算分责，不假NC；top5%非全人口、RMSE/1MSE差异与childODE全费保留，不借材料应用准入，§169通过。 完整版本/支持反侧与实际owner定位见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)。未核可选代码/复现，不以局部证据授普遍保证。
+
+### [Self-Preference Is Weak or Absent in Verifiable Instruction-Following Revision: A Four-Model Test Under Genuine Authorship](https://arxiv.org/abs/2606.20093)
+
+v1 §3，85draft×3rep/4模型、checker-good修正及不同family fresh比较器；author ACCEPT/REJECT与Ch66 selfPIR/NullPIR的judge打分不是同一行为。8–13pp功效floor保留，未检出不写等价、理由分类不作心理原因；§172通过Only。 完整版本/支持反侧与实际owner定位见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)。未核可选代码/复现，不以局部证据授普遍保证。
+
+### [When Average Calibration Fails: Site-Conditional Federated Conformal Risk Control](https://arxiv.org/abs/2606.20115)
+
+v1 §3风险/heuristic/globalmax边界；Ch66 marginal非每模型/站点覆盖、交换性/漂移重校准与频率收缩已承载‘总体风险不等每站点，人口与权重须共同冻结’。Th3.1仅globalmax有条件边际保证，per-site heuristic仍open，不把新n0/G/grid recipe强I或MRI实例授临床。§172具体NC通过。 完整版本/支持反侧与实际owner定位见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)。未核可选代码/复现，不以局部证据授普遍保证。
+
+### [Pose6DAug: Physically Plausible Multi-view Object Swapping for Robot Data Augmentation](https://arxiv.org/abs/2606.20118)
+
+v1 §3 mesh/world pose/固定层次；同worldpose/camera保证跨view几何不继承旧动作/contact标签，producer必须另验动作资格。GTpose-v-外部估计、宽度/质心失败、分层遮挡非普适和有效增强条数/全费保留。Ch27完整段/note经§171实际POST。 完整版本/支持反侧与实际owner定位见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)。未核可选代码/复现，不以局部证据授普遍保证。
+
+### [TriFlow: Generating Artist-Like 3D Mesh Topology via Nearest-Vertex Vector Fields](https://arxiv.org/abs/2606.20131)
+
+v1 §3.1 Eq1及提取接口；最大barycentric不等全mesh最近，放宽跨root/残余nonmanifold、过滤人口与提取训练费保留。Ch25资产供给/静态重建/可交互非物理事实已有分责，不假NC或以gallery授topology/物理保证，§169通过。 完整版本/支持反侧与实际owner定位见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)。未核可选代码/复现，不以局部证据授普遍保证。
+
+### [Frequency-Aware Flow Matching for Continuous and Consistent Robotic Action Generation](https://arxiv.org/abs/2606.20135)
+
+v1 §3.1–3.2 Eq5–13/Prop1/Th1，Eq5无1/K，constant ξ=c给ĉ0=2Kc，Eq7重建Kc；Eq6给c0*=2c，对应应重建c，n/f与centeredgrid也不合；f非退化不排常值/直线反例，近似正交不等θ无关常数。Ch26现continuousLegendre/导数链保留，不静默修作者recipe。§172中心H，重开须相容归一/网格、排反例假设与cross-term证明；独立DCT实验不全篇否定。 完整版本/支持反侧与实际owner定位见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)。未核可选代码/复现，不以局部证据授普遍保证。
+
+### [FlowEdit: Associative Memory for Lifelong Pronunciation Adaptation in Flow-Matching TTS](https://arxiv.org/abs/2606.20518)
+
+v1局部TTS适配必要证据；冻结模型外置token扰动并经Hopfield相似门控检索，把纠音状态与权重更新分开。原印β/τ归一未闭，不采用精确gate配方，不授普遍零遗忘/门控安全；312专名与全部优化检索成本保留。Ch23完整正文/真H2note经§165实际POST。 完整版本/支持反侧与实际owner定位见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)。未核可选代码/复现，不以局部证据授普遍保证。
+
+### [Sovereign Execution Broker: Enforcing Certificate-Bound Authority in Agentic Control Planes](https://arxiv.org/abs/2606.20520)
+
+v1 broker权限核心；API必须拒绝非broker身份，certificate/epoch/撤销/漂移在mutation边界复核，不是批准后永久有效或即时撤销；Scopeable每参数须由target或不可绕过proxy/admission强制，nonce不等于token只能用一次。Ch72完整段/本人trace/note经§165实际POST，旧家族纠偏一次。 完整版本/支持反侧与实际owner定位见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)。未核可选代码/复现，不以局部证据授普遍保证。
+
+### [LedgerAgent: Structured State for Policy-Adherent Tool-Calling Agents](https://arxiv.org/abs/2606.20529)
+
+v1结构ledger/state-dependent gate；参数schema合法不授跨轮事实或环境变更，typed snapshot仅在成功read后更新，write后须重读，不是append-only长期memory，也不自动等于snapshot事务/全policy证明。Ch78完整段/note与Ch77本人交接注/trace经§165实际POST，一家族一次。 完整版本/支持反侧与实际owner定位见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)。未核可选代码/复现，不以局部证据授普遍保证。
+
+### [The FID Lottery: Quantifying Hidden Randomness in Generative-Model Evaluation](https://arxiv.org/abs/2606.20536)
+
+v1 §3–4.1/CFG图，训练seed×采样seed两轴不能相互替代，单因素spread不可相加，重选CFG改变estimand与排名；所测SiT/ImageNet噪声带非普门，全部seed/search费纳账。Ch66完整段/note经§170实际POST，补全旧采用一次。 完整版本/支持反侧与实际owner定位见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)。未核可选代码/复现，不以局部证据授普遍保证。
+
+### [Execution-State Capsules: Graph-Bound Execution-State Checkpoint and Restore for Low-Latency, Small-Batch, On-Device Physical-AI Serving](https://arxiv.org/abs/2606.20537)
+
+v1 §5状态闭包/恢复；静态graph兼容之外，RNN/conv/MTP/metadata须完整checkpoint，chunk对齐与精度条件不能省。贪心tokenexact不授所有logits/随机流，restore copy非O1、冷重算非APC同账、offline robot非物理逆转。Ch42补段/trace/note经§170实际POST。 完整版本/支持反侧与实际owner定位见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)。未核可选代码/复现，不以局部证据授普遍保证。
+
+### [Multi-Task Bayesian In-Context Learning](https://arxiv.org/abs/2606.20538)
+
+v1 §4输入与目标；独立辅助task datasets携带hyperprior信息，不等target更多样本或共享target latent。层次行为不证明内部精确Bayes；oracle额外信息、target-only/显式统计回退与长prefix成本保留。Ch8完整段/note经§170实际POST。 完整版本/支持反侧与实际owner定位见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)。未核可选代码/复现，不以局部证据授普遍保证。
+
+### [SSD: Spatially Speculative Decoding Accelerates Autoregressive Image Generation](https://arxiv.org/abs/2606.20543)
+
+v1 §3.2–3.3 Eq2–5，冻结AR几何草稿/并行近似纠正，不是精确sequential verification。原argmax与q-sampling未闭、早token改条件不保AR joint；不采用lossless，保质量反退/严格baseline慢及全部head验证费。Ch24完整段/note经§170实际POST。 完整版本/支持反侧与实际owner定位见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)。未核可选代码/复现，不以局部证据授普遍保证。
+
+### [Toward Calibrated Mixture-of-Experts Under Distribution Shift](https://arxiv.org/abs/2606.20544)
+
+v1 §3–4 Prop4.1，hard routing需selected-region内校准与Y|(expert,confidence)保留；soft expert校准不推aggregate，all-configuration重权不授任意shift。LLM hidden expert不偷换概率head；五seed、质量反侧/费用保留。Ch66完整段/note经§170实际POST。 完整版本/支持反侧与实际owner定位见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)。未核可选代码/复现，不以局部证据授普遍保证。
+
+### [Current World Models Lack a Persistent State Core](https://arxiv.org/abs/2606.20545)
+
+v1 §3 Eq1–10，hidden/return/judgeable条件分母与NA保留；Ch25现有state/intervention及StEvo两段已有可采用最小命题，不再造I。仅本人旧trace/note撤persistent verdict与已验修复的误归，proxy非物理真值；§170实际POST通过。 完整版本/支持反侧与实际owner定位见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)。未核可选代码/复现，不以局部证据授普遍保证。
+
+### [Predictability as a Fine-Grained Measure for Privacy](https://arxiv.org/abs/2606.20546)
+
+v1 §2/Th2.5、A.5.2：原印Lap(0,ε/N)与variance 8ε²/N²→8/N及ε=N^-1/2不相容，也不能以所印scale授声称DP；Bayes未知人与固定worst-S人口需澄清。§168中心H一家庭，独立定义/有限提案不抹去。重开须更正noise/variance并给相容人口证明，不静默换公式。 完整版本/支持反侧与实际owner定位见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)。未核可选代码/复现，不以局部证据授普遍保证。
+
+### [The Token Is a Group Element: On Lie-Algebra Attention over Matrix Lie Groups](https://arxiv.org/abs/2606.20547)
+
+v1 §2群相消/chart/metric；group token在共同left action下score invariant不要求Aff正定Ad-invariant metric，固定norm读出可行；log/exp只在选定chart，cocycle一致不授真pose，constant-step不识别全部度量。保pair-log/exp成本；Ch14段/note经§170实际POST。 完整版本/支持反侧与实际owner定位见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)。未核可选代码/复现，不以局部证据授普遍保证。
+
+### [From Efficiency to Leakage -- Privacy Backdoor in Federated Language Model Fine-Tuning](https://arxiv.org/abs/2606.20553)
+
+v1 §4.1–4.5，等值W3在精确LN抵消时L2上游梯度应零；更新破同值又不能保严格无影响，AdamW动量/符号不保SGD幅值比、等概率bins不保unique occupancy。局部回收率仅作者观测；§170已实际POST清本人trace，不授已证明泄漏/零损或恶意server安全owner。重开需明确非零gradient、真实optimizer/update和可核forward/backward，中心H一家族一次。 完整版本/支持反侧与实际owner定位见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)。未核可选代码/复现，不以局部证据授普遍保证。
+
+### [Thinking in Boxes: 3D Editing in Real Images Made Easy](https://arxiv.org/abs/2606.20556)
+
+v1 §6直接反侧；Ch24已有box不唯一指定3D、source/target角色与构图分责，但facecolor/floor不是书中既有全算法。保identity输出、background不保/歧义及全部费用，人工偏好不授权物理控制；§168仅报告。 完整版本/支持反侧与实际owner定位见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)。未核可选代码/复现，不以局部证据授普遍保证。
+
+### [Optimal Deterministic Multicalibration and Omniprediction](https://arxiv.org/abs/2606.20557)
+
+v1 §6 Prop6.1/Lemma6.2受控固定化；shared cellseed、clip、独立样本和有限test界条件下，部署确定输出可与训练随机性分开。不把未归一群mass界授稀有群条件风险或任意LLM校准；正文/note经§167实际POST。 完整版本/支持反侧与实际owner定位见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)。未核可选代码/复现，不以局部证据授普遍保证。
+
+### [UNIEGO: Proxies as Mediators for Unified Egocentric Video Representation Learning](https://arxiv.org/abs/2606.20559)
+
+v1 §3 Eq1–7；异构教师先转部署输入同构proxy，再以训练GT逐样本选择，有限优化不授全局最优，凸包no-worse-best非flatness/generalization保证。训练特权/全部proxy成本与view-balance反侧保留；完整段/note经§167实际POST。 完整版本/支持反侧与实际owner定位见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)。未核可选代码/复现，不以局部证据授普遍保证。
+
+### [How Transparent is DiffusionGemma?](https://arxiv.org/abs/2606.20560)
+
+v1计算图/瓶颈必要证据；Ch24同ID实际两段分别承载变量透明、算法透明、monitorability与有效串行深度。28.6×/1.1×是所定义计算图界，非GPU、安全或能力倍率；局部probe不替production monitor，具体NC经§164通过，无新增正文。 完整版本/支持反侧与实际owner定位见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)。未核可选代码/复现，不以局部证据授普遍保证。
+
+### [TimeProVe: Propose, then Verify for Efficient Long Video Temporal Reasoning in Activities of Daily Living](https://arxiv.org/abs/2606.20561)
+
+v1 §3全流timeline与排序；Ch23 bounded observation/证据资格已有预览与回读预算分责，但不假称已有本算法。保全视频baseline更低latency、±10s buffer/噪声模拟与VLM自报验证非真值，经§164仅报告。 完整版本/支持反侧与实际owner定位见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)。未核可选代码/复现，不以局部证据授普遍保证。
+
+### [MemoryWAM: Efficient World Action Modeling with Persistent Memory](https://arxiv.org/abs/2606.20562)
+
+v1 §3 Eq1–7；recent/anchor/gist分责，逐frame gist仍随历史线性增长，仅驱逐移出recent的完整KV。15×绑定long-history、部署不生成video；旧trace误授已实现漂移reset已撤，工程budget/reset仍为本书要求。两正文段/trace/note经§167实际POST。 完整版本/支持反侧与实际owner定位见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)。未核可选代码/复现，不以局部证据授普遍保证。
+
+### [When Does Streaming Tool Use Help? Characterizing Tool-Intent Stabilization in Streaming Retrieval-Augmented Generation](https://arxiv.org/abs/2606.20113)
+
+v1 §3 sc/suf/H定义：sc需未来所有prefix，suf首次命中gold不等永久稳定，H只算可隐藏只读工具时长、不含misfire损。Ch78完整binding替换与本人trace/note已撤online confidence/cancel/dedup的实现误归，controller及副作用提交须另验；固定BM25/校准harness非真实ASR/liveLLM。A123/§172 PRE后root真实SAVE，§174 actualPOST通过。 完整必要/实际owner与逐字稿见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)，未核代码/复现。
+
+### [The Correctness Illusion in LLM-Generated GPU Kernels](https://arxiv.org/abs/2606.20128)
+
+v1 §3 schema/reference/corpus/assumptions；Ch49 kernel-contract、reference/容差及合格controls实际论点已足，不新增同义正文；仅Ch36本人trace与Ch49真H2note纠偏。15作者controls/9手造bug非LLM bug率，contiguous、absolute-only非普容差，BF16 NumPy FP16代理不等真BF16，跨五GPU不授所有JIT/driver。A123/§172 PRE后root真实SAVE，§174 actualPOST通过。 完整必要/实际owner与逐字稿见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)，未核代码/复现。
+
+### [HydraHead: From Head-Level Functional Heterogeneity to Specialized Attention Hybridization](https://arxiv.org/abs/2606.20097)
+
+v1 §4/5必要评价；同层query-head分配FA/GDN，按原索引拼接并归一/scalar及三阶段迁移，具体差额不等既有FA/SWA局部窗口分配。Patch检索效用有任务/干预条件，不能由低分判任意替换安全；norm/位置/KV同时变、general仍低于base，高压缩检索反退/cache比例非头比例，所有校准/训练/异构kernel费用保留。不授未披速度SLO。Ch22段/note经A124/§173 PRE后实际SAVE及唯一reader§176 POST，未核代码/复现。 完整支持与直接反侧见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)。
+
+### [Quantile of Means: A Bonus-Free Ensemble Method for Minimax Optimal Reinforcement Learning](https://arxiv.org/abs/2606.20107)
+
+v1 §2–6/Alg1/Th4及必要证明；近等大不重叠round-robin子样本、n+1零伪样本与loss低quantile支持nonnegative/stationary/tabular对应iid条件下optimism，不授普通神经ensemble共享bootstrap。Bonus-free非无count/数据/规划费，高阶有限样本项/无深度RL或runtime对照保留。Ch31段/note经A124/§173 PRE后实际SAVE及唯一reader§176 POST，未核实现/复现。 完整支持与直接反侧见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)。
+
+### [ARGUS: Production-Scale Tracing and Performance Diagnosis for over 10,000-GPU Clusters](https://arxiv.org/abs/2606.20374)
+
+v1 §3–10及必要附录；三采集通道由perhost processor保count/p50/p99摘要与原Perfetto双路径，同role比较只提出嫌疑，L4/L5人工/补测才确认。KDE/lognormal/role不等同workload、auto漏报与partialdrop保留；<2%受测8/32GPU非万卡fleet SLO。Ch69两段/note与本人旧trace撤统一network/storage因果图/降采样保关键span的已实现归因，经A124/§173 PRE后真实SAVE及唯一reader§176 POST；旧家族一次，未核部署/代码/复现。 完整支持与直接反侧见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)。
+
+### [Rethinking Shrinkage Bias in LLM FP4 Pretraining: Geometric Origin, Systemic Impact, and UFP4 Recipe](https://arxiv.org/abs/2606.20381)
+
+v1 §3–5 Eq1–7/T1–3及相关反侧；局部uniform/no-clipping/interior-bin的非均匀grid幅值bias，RHT后须重选format×三GEMM scope×dY SR。输入残差正交不推输出incoherent，小δ路径近似非任意网络指数律。调好E2M1基线/未旋转反侧、BF16残差/无下游、fused quant微核非native FP4全训与全费保留。Ch28段/note与Ch36本人trace路由按A124/§173 PRE真实SAVE及唯一reader§176 POST，旧家族一次，未核硬件/代码/复现。 完整支持与直接反侧见[唯一独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)。
+
+### [EventVLA: Event-Driven Visual Evidence Memory for Long-Horizon Vision-Language-Action Policies](https://arxiv.org/abs/2606.20092)
+
+v1 §3–7/T1–3及必要附录；从action-horizon预测写入日程，到真实执行时刻才存已观察raw帧，双时钟不同于固定anchors/近期窗口。离线teacher标签与NMS非因果utility，FIFO会饱和/逐出仍有用早帧；chunk缩短混入控制节奏，.36→1.09s均值不授motor Hz/deadline，四真机任务各20次不授开放可靠性。Ch26原同ID binding/note按A124/§173完整已核稿窄合并，§177 actualPOST通过，未核代码/像素/复现。 写后发现同owner已有同ID正文，已撤新插重复、保原标题/marker/后接机制，改旧采用补全/纠偏一家族一次，不计新I。完整支持/反侧与实际读回见[独核§177](../_sources/daily-20260620/SUP_REVIEW_20261029.md)。
+
+### [Sensorimotor World Models: Perception for Action via Inverse Dynamics](https://arxiv.org/abs/2606.20104)
+
+v1 §3–6/T1/Th1及必要反侧；encoder/predictor共同常数可令forward loss零，真实pair inverse低于最佳常数action风险才排除完全塌陷，不授Markov充分性/预测自证。单帧velocity不可见、动作不可辨与丢非控制信息、SIGReg部分反胜/λ sweep和模拟/CEM全部费用保留，条件同态不外推近似网络。Ch25原同ID binding/note按A124/§173完整已核稿窄合并，§177 actualPOST通过，未核代码/实机/复现。 写后发现同owner已有同ID正文，已撤新插重复、保原标题/marker/后接机制，改旧采用补全/纠偏一家族一次，不计新I。完整支持/反侧与实际读回见[独核§177](../_sources/daily-20260620/SUP_REVIEW_20261029.md)。
+
 ## 5. 缺口与下一步
 
-尚可执行但已由用户明确暂停：当前75个普通候选的必要/Books/独核，以及最终DAY/FINAL；本次只保存停点，不继续研究。fresh完整题摘准入复筛已完成：原220减19891/20208为218，原153普通保151，具体新理由/首次评分见root§122；原始证据和[A77历史冻结交接](../_sources/daily-20260620/SUPPLEMENT_20261029.md)不删除。19897具体NC及19913/19915 §124、19881/19889/19894 §127实际POST有效；三项低分20177/20359/20515按§125、六项19629/19958/20058/20072/20101/20110按§128安全关闭，非标准/深入完成。当前完整218表已同步；20122虽四分但触发旧采用纠偏，A83按§128完整PRE实际SAVE/作者自读后root§130实际POST通过，旧纠偏累计3。20155具体NC经§130通过；20189 A85原完整稿实际SAVE/作者完整自读后root§132实际POST通过；20209/20225/20235/20243具体NC与20231 Only同节通过。20195/20196/20205由B按root§132窄授实际SAVE+selfread，root§133真实读取三正文/完整两侧/本人notes后POST通过，累计当时新I55，三位释放。A1六无改决定按root§134通过，19521/19569/19587三新I与19692第四旧依赖纠偏按§136真实POST通过；当时103终态/115普通，四窄位释放。19787具体NC按§137通过，A2首九项五NC/两Only/两中心保留按§138通过，19714/19774/19784三新I真实SAVE/selfread后§139实际POST通过；当时116终态/102普通，三窄位释放。B2七项四NC/三Only经root§140通过，六新I及20254/20363两旧trace纠偏又经§141实际POST通过；A2三Only与19734/19805两中心局部保留经§142通过，该步136终态/82普通。作者A106–109四稿19827/19835/19836/19859与A2三稿19960/19965/19970已真实SAVE、自读，root§143七实际POST通过；当前143终态/75普通，全部窄位释放。新十五Source仅20093/20128分别在作者A111/A112已足，均未做Books判断；20083/20084/20092仅读HTML标题层级导航，尚未开核心Methods，其他十项仅原件已下载。十五份exact-v1原件均保存本日_sources，不把下载/标题导航/Source准备计终态。用户最新暂停后不继续这十三项，恢复仅从该精确层次接续。旧reader已保存[§121停点](../_sources/daily-20260620/SUP_REVIEW_20261029.md)并结束，后续root独立复核，不唤回重复Methods。不以准入R默认5/6，不改旧分/日期或推倒已成Source/POST。本次按用户最新暂停要求保存并退出，不等待75项完成、不宣DAY/FINAL、不启动06-23。
+终态保留项：以下三处外部历史目录、30项日期身份及表中17项中心争议均已精确隔离，不支持正面证据、Books采用或无遗漏断言；已有独立有效范围不受牵连，按各项具体条件定点重开。
+
+无普通可执行工作；整体DAY§178已通过，普通审阅、Books实际修改和待POST均为0。完成态实际读回以canonical后续FINAL为准。全部218家族已逐项安全处置，末六§176–177 actualPOST已过；20092/20104发现同owner已有同ID正文后，已按原完整稿窄合并/保原标题marker并撤新插重复，撤回A124两新I拟判，改旧采用补全/纠偏各一次。不重做已有效的准入/评分/联合日界/Source/POST，不扩06-23。中心争议与下列外部保留不支撑正面Coverage/Evidence/Books；20502的独立局部实验范围保留，只有union定量解释隔离，重开需一致原表分母/集合与可复算说明，非全篇否定。
 
 外部缺口：Google Publications的Jun19日级目录、Meta完整历史日段、Moonshot2026官方博客历史尚未恢复；各自入口/失败范围和替代材料见[来源记录](../_sources/daily-20260620/SUPPLEMENT_20261029.md#11-十三机构入口停止与具体排除)，不支撑无遗漏、候选或Books正面证据。取得有日期官方目录或具名Jun19原始正文时，只重开对应源/条目。
 
-30个跨日日期区间potential不列确定候选、不评分。原reader已核monthly列表无日header、advanced form只有年月、具名日列表400，并对19348/19379等有限身份/标题组尝试直接日证恢复；这些失败不证明本日没有公告，原字段及未解范围见[独核§27](../_sources/daily-20260620/SUP_REVIEW_20261029.md)。reader已结束，不再写成仍在后台恢复。恢复条件为同一精确身份的官方日公告或使整个可能区间落入单一BJT日的合法更窄联合约束；仅当前版本/Updated/第三方收录不够。19379必要/actualowner已成层，但Jun15–19区间不授本窗日期、未写Books，不推倒Source重复Methods；本轮最终复核仍须确认日期缺口的精确隔离，不以它支撑Coverage正面或无遗漏。
+30个跨日日期区间potential不列确定候选、不评分。原reader已核monthly列表无日header、advanced form只有年月、具名日列表400，并对19348/19379等有限身份/标题组尝试直接日证恢复；这些失败不证明本日没有公告，原字段及30项精确身份见[独核§18与§27](../_sources/daily-20260620/SUP_REVIEW_20261029.md)。该日期恢复阶段已结束，不再写成仍在后台恢复。恢复条件为同一精确身份的官方日公告或使整个可能区间落入单一BJT日的合法更窄联合约束；仅当前版本/Updated/第三方收录不够。19379必要/actualowner已成层，但Jun15–19区间不授本窗日期、未写Books，不推倒Source重复Methods；唯一DAY§178已确认日期缺口的精确隔离，不以它支撑Coverage正面或无遗漏。
+
+日期保留项精确身份均为 `arXiv:2606.` 前缀：`19344/19346/19347/19349/19350/19353/19354/19356/19358/19361/19367/19370/19376/19379/19380/19381/19382/19387/19388/19398/19399/19404/19407/19408/19409/19410/19411/19413/19419/20233`。这是公告日未闭的保留组，不是30个已完成贡献审阅；仅重开对应身份的直接日证或合法更窄联合界，不扩成全月重查。
 
 ## 6. 复核
 
-本轮复核者：`jun20_supp_reader`、fresh准入/评分审计A/B及恢复后的`root`（均独立于唯一作者，分层复用不重复Methods）。结论：尚未完成日级验收。分批记录见[本日canonical独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)：root§122消费fresh A/B完整题摘并独校代表边界/全部评分，§123/126完整稿PRE、§124/127/130/132/133/136/139/141/143实际POST、§134/137/138/140/142具体NC/Only/中心保留及§125/128九项低分关闭已成。旧67的12代表抽核仍R，不称未抽核55重新语义通过；旧通过签名只描述下面的历史层，不替新增窗口或未审项签字。
+本轮复核者：`jun20_supp_reader`、fresh准入/评分审计A/B及恢复后的`root`、`jun20_resume_reader`（均独立于唯一作者，分层复用不重复Methods）。结论：通过（唯一非writer DAY§178）。分批记录见[本日canonical独核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)：root§122消费fresh A/B完整题摘并独校代表边界/全部评分；§123–143既成PRE/actualPOST、具体NC/Only/中心保留及低分关闭有效。本轮唯一reader§146–178的具体终态/actualPOST已逐项同步；§174、§176–177末八项均已实际POST，所有218家族已安全处置，普通/待POST为0；DAY§178已实际通过，完成态实际读回以canonical后续FINAL为准，不预签FINAL。旧67的12代表抽核仍R，不称未抽核55重新语义通过；旧通过签名只描述下面的历史层，不替新增窗口或未审项签字。
+
+机械核验：当前V3/schema一致性通过；候选218行、证据218段，身份无重复、普通/待判断为0；Report与作者记录本地Markdown引用检查通过，精确小写tracked路径的限定`git diff --check`通过。Books实际内容/邻接/本人notes及traces的通过只来自对应独立actualPOST，大小写pathspec机械纠正见独核§175，不由校验替代语义。
 
 以下为旧小时窗的历史复核记录，保留有效空层说明，不作为本轮补查完成声明：
 

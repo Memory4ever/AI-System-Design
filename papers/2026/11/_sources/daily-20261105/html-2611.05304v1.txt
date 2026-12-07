@@ -1,0 +1,1775 @@
+1Introduction
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Preliminaries
+Looped language models.
+Vector quantization of the KV cache.
+Codebook calibration.
+3 Motivation
+Redundancy along the loop axis.
+Unequal quantization sensitivity across loop steps.
+4 Method
+4.1 Loop-axis vector quantization
+4.2 Loop-aware codebook fine-tuning
+4.3 System implementation
+Cache layout.
+Encoding.
+Attention.
+5 Experiments
+5.1 Experimental setup
+Models.
+Methods.
+Calibration.
+Benchmarks.
+Implementation and hardware.
+5.2 Main results
+General benchmarks.
+Long chain-of-thought reasoning.
+Long-context retrieval.
+5.3 System efficiency
+Prefill and decoding latency.
+Batched throughput.
+6 Discussion
+6.1 Ablation study
+Components.
+Calibration corpus.
+Calibration-set size.
+6.2 Reasoning stability
+7 Related work
+Quantization of LLMs.
+Quantization of looped transformers.
+8 Conclusion
+References
+A Analysis of loop-aware fine-tuning
+A.1 Limitation of weighted k k -means
+The objective couples coded vectors.
+A weighted k k -means objective cannot express the cross terms.
+A.2 Gradient with respect to the codebook entries
+B Orthogonal application with TaSQ
+Formulation.
+Grouping under loop coupling.
+Calibration and bitwidth.
+C Optimizing pre-RoPE vector quantization serving efficiency
+D Additional experiment results
+D.1 Efficiency results on an A100 (40 GB) GPU
+D.2 Efficiency results on Ouro-2.6B-Thinking
+D.3 Time profile breakdown
+D.4 Reasoning stability across models and bitwidths
+D.5 LongBench results
+License: CC BY 4.0
+arXiv:2611.05304v1 [cs.LG] 03 Nov 2026
+marginparsep has been altered.
+topmargin has been altered.
+marginparwidth has been altered.
+marginparpush has been altered.
+The page layout violates the ICML style.
+Please do not change the page layout, or include packages like geometry,
+savetrees, or fullpage, which change it for you.
+We’re not able to reliably undo arbitrary changes to the style. Please remove
+the offending package(s), or layout-changing commands and try again.
+LoopVQ: Sub 1-bit KV Cache Quantization for Looped Transformers
+Minsoo Cheong
+Seoul National University
+icycle0409@snu.ac.kr
+Sungjoo Yoo
+Seoul National University
+sungjoo@gmail.com
+Code : https://github.com/mscheong01/LoopVQ
+Abstract
+Looped transformers are a parameter-efficient alternative to standard transformers for language
+modeling. By reapplying the same layers across multiple loop steps, recent looped language models match the performance of non-looped models several times their size. While this architecture effectively reduces parameter memory, each loop step still stores its
+own keys and values, so the key-value (KV) cache grows linearly with the number of loop steps and
+becomes the main memory bottleneck. We observe that the KV cache of looped models is highly redundant along the
+loop axis and that the loop steps differ substantially in their sensitivity to quantization. Based
+on these observations, we propose LoopVQ , a KV cache vector quantization method for
+looped transformers that codes channels of multiple loop steps jointly, and fine-tunes the codebooks to match the output of the full-precision model. At 0.5 bits per element, LoopVQ outperforms existing KV cache vector quantization
+methods for standard LLMs on general, long chain-of-thought reasoning, and long-context retrieval
+tasks with Ouro and Huginn models. Its design is orthogonal to these methods, and combined with
+TaSQ, it retains much of the BF16 accuracy even at 0.25 bits per element. We also implement LoopVQ in SGLang,
+where it nearly halves the decode latency at a 32K-token context and raises the peak serving
+throughput by up to 4.3 × 4.3\times and 6.1 × 6.1\times on the 1.4B and 2.6B Ouro models compared to
+the BF16 baseline.
+1 Introduction
+Looped transformers Dehghani et al. (2018) ; Giannou et al. (2023) ; Saunshi et al. (2025) ; Zhu et al. (2025) ; Geiping et al. (2026)
+apply the same layers over multiple loop steps, effectively reusing the same parameters across multiple iterations. Built on this parameter-efficient architecture, Ouro-1.4B performs on par with non-looped
+models several times its size Zhu et al. (2025) .
+This parameter efficiency, however, does not extend to the key-value (KV) cache. Although the
+loop steps share their weights, each loop step stores its own keys and values, so the KV cache
+grows linearly with the number of loop steps. As Figure a shows,
+Ouro-1.4B requires six times the per-token KV cache of Llama-3.1-8B Grattafiori et al. (2024) , and the model’s KV cache exceeds its
+weights in memory even at moderate context lengths. This limits the batch size and context length at which the looped models can be served, making KV cache compression a promising way to improve their efficiency.
+Among various KV cache compression methods, quantization compresses the KV cache by storing each key and value at lower precision, without
+discarding any tokens. It has been widely studied for standard
+LLMs, with both scalar Liu et al. (2024) ; Hooper et al. (2024) ; Ashkboos et al. (2024) and vector quantization Zhang et al. (2024) ; Cheong et al. (2026b) ; Son et al. (2026) .
+These methods can also be applied to looped models, but they do not exploit the redundancy of
+the cache across loop steps, and below one bit per element they lose much of their accuracy
+(Figure b).
+We find that the keys and values of a layer are strongly correlated across loop steps. Grouping
+channels of several loop steps into one sub-vector exploits this correlation and substantially
+reduces the reconstruction error at the same bitwidth, which makes the loop dimension an
+additional axis for vector quantization, complementary to the channel axis used by existing
+methods. We also find that quantization errors at different loop steps affect the model output to
+very different degrees.
+Based on these observations, we propose LoopVQ, a KV cache quantization method for looped
+models with two components. Loop-axis vector quantization codes channels of several loop
+steps jointly, so that one index is shared by multiple loop steps with no additional cost in bits.
+Loop-aware codebook fine-tuning refines the codebooks to match the output of the
+full-precision model, accounting for the unequal sensitivity of the loop steps.
+We evaluate LoopVQ on general benchmarks with Ouro-1.4B, Ouro-2.6B Zhu et al. (2025) , and
+Huginn-3.5B Geiping et al. (2026) , and on long chain-of-thought reasoning and
+needle-in-a-haystack (NIAH) tasks with the two Ouro models.
+Combined with TaSQ Cheong et al. (2026b) , which exploits structure along the channel axis,
+LoopVQ comes close to the BF16 baseline at 0.5 bit. We further implement LoopVQ in
+SGLang Zheng et al. (2023) , where the loop steps share the same indices and each reads them
+through its own slice of the codebook.
+Our contributions are as follows:
+•
+We show that the KV cache of looped models is highly redundant along the loop axis and
+that the loop steps differ substantially in their sensitivity to quantization.
+•
+We propose LoopVQ, which combines loop-axis vector quantization with loop-aware codebook
+fine-tuning and is orthogonal to channel-axis methods such as TaSQ. At 0.5 and 0.25 bits per
+element, LoopVQ outperforms vector quantization baselines designed for non-looped LLMs on
+general, reasoning, and long-context benchmarks.
+•
+We implement LoopVQ in SGLang, where the quantized cache stores one index row for several loop steps. It
+nearly halves the decode latency at long contexts and increases the peak throughput by up to
+4.3 × 4.3\times and 6.1 × 6.1\times on the 1.4B and 2.6B Ouro models compared to the BF16 baseline.
+2 Preliminaries
+Looped language models.
+A looped transformer Zhu et al. (2025) ; Geiping et al. (2026) applies the same L b L_{b} decoder
+layers T T times, where the first layer of each loop step takes the previous loop step’s output as its input. Starting from the embedded sequence h ( 0 ) 1 : N h^{(0)}_{1:N} , loop step t ∈ { 1 , … , T } t\in\{1,\dots,T\}
+computes
+h 1 : N ( t ) = F θ ( h 1 : N ( t − 1 ) ) , h^{(t)}_{1:N}\;=\;F_{\theta}\bigl(h^{(t-1)}_{1:N}\bigr),
+(1)
+where F θ F_{\theta} denotes the L b L_{b} layers, shared across loop steps. The output distribution p j p_{j} is
+read from the final hidden state h j ( T ) h^{(T)}_{j} . Each layer stores a separate KV
+cache at every loop step. Token j j produces a key k j , h ( t , ℓ ) ∈ ℝ D k^{(t,\ell)}_{j,h}\in\mathbb{R}^{D} and a value
+v j , h ( t , ℓ ) ∈ ℝ D v^{(t,\ell)}_{j,h}\in\mathbb{R}^{D} for each loop step t t , layer ℓ \ell and KV head h ≤ H h\leq H .
+The cache is T T times larger than that of a
+non-looped model with the same weights.
+Vector quantization of the KV cache.
+Prior work compresses the KV cache with vector quantization Zhang et al. (2024) . Every cached vector
+x ∈ ℝ D x\in\mathbb{R}^{D} ( x = k x=k or v v of one loop step, layer, and head) is split into D / G D/G sub-vectors
+z ∈ ℝ G z\in\mathbb{R}^{G} of G G contiguous channels. Each sub-vector is stored as the index of its
+nearest entry in a codebook ℬ = { e 1 , … , e K } ⊂ ℝ G \mathcal{B}=\{e_{1},\dots,e_{K}\}\subset\mathbb{R}^{G} of K = 2 b K=2^{b}
+entries,
+a ⁡ ( z ) = arg ⁡ min r ≤ K ⁡ ‖ z − e r ‖ 2 2 , z ^ = e a ⁡ ( z ) , a(z)\;=\;\arg\min_{r\leq K}\;\|z-e_{r}\|_{2}^{2},\qquad\hat{z}=e_{a(z)},
+(2)
+at a cost of b / G b/G bits per element. Keys are quantized before the rotary embedding (RoPE), so
+attention reconstructs each key from its indices and applies RoPE to it, reading D / G D/G indices per
+cached vector. When these methods are applied to a looped model, codebooks are learned per loop step and layer ( t , ℓ ) (t,\ell) , and the
+T T loop steps of a layer are quantized as unrelated caches.
+Figure 2: The KV cache of a looped LM is redundant along the loop axis.
+(a) Pre-RoPE keys of one head of Ouro-1.4B at each loop step.
+(b) Mean absolute correlation between (loop step, channel) pairs within a
+16-channel group, averaged over all groups, heads, and layers of Ouro-1.4B.
+(c) k k -means reconstruction error at equal bitwidth when each 8-bit code
+spans G G channels of one loop step (channel) or G / 4 G/4 channels across four loop steps (loop),
+both with plain k k -means.
+Codebook calibration.
+Codebooks are learned offline from sub-vectors { z n } \{z_{n}\} collected on a small calibration set,
+typically by k k -means on their squared reconstruction error. This objective treats all
+sub-vectors alike, although the error in some may affect the model output more than others. To address this, prior work weights each sub-vector by its sensitivity
+ω n = ‖ ∂ ℒ / ∂ z n ‖ 2 2 \omega_{n}=\|\partial\mathcal{L}/\partial z_{n}\|_{2}^{2} to the next-token loss ℒ \mathcal{L} , which
+equals the sum of the diagonal empirical Fisher information over its coordinates:
+min ⁡ ∑ n ℬ ⁡ ω n ​ min r ≤ K ​ ‖ z n − e r ‖ 2 2 . \min_{\mathcal{B}}\;\sum_{n}\omega_{n}\,\min_{r\leq K}\bigl\|z_{n}-e_{r}\bigr\|_{2}^{2}.
+(3)
+This gradient-based weighting has been reported to improve over unweighted k k -means in KV cache
+quantization Zhang et al. (2024) ; Hooper et al. (2024) . It only shapes the codebooks; encoding remains the nearest-entry
+rule ( 2 ).
+3 Motivation
+Unlike the caches of different layers in a non-looped model, the T T caches of a layer in a
+looped model are produced by applying the same parameters. We investigate whether this property can be used
+to compress the cache beyond what is achievable for a non-looped model.
+Redundancy along the loop axis.
+The keys and values of a layer are highly similar across loop steps, as they are computed by the
+same projection weights from hidden states of the same token ( 1 ). In
+Figure 2 a, the keys of one head show nearly the same channel pattern at
+all four loop steps. Averaged over all layers and heads of Ouro-1.4B, the correlation between
+adjacent loop steps increases from 0.69 0.69 between the first two loop steps to 0.94 0.94 between the
+last two.
+This redundancy runs along a different axis from the one that existing vector quantization methods exploit.
+Figure 2 b shows the correlation between every pair of (loop step,
+channel) coordinates within a 16-channel sub-vector. A key channel correlates with the same
+channel at the adjacent loop step at | r | = 0.85 |r|=0.85 on average, but with the other channels of its
+own sub-vector at only 0.16 0.16 , and the gap is even wider for values.
+Figure 2 c measures how much this matters for quantization. At the same bitwidth and with the same
+number of codebooks, we only change which coordinates share a code: G G channels of one loop step, or
+G / 4 G/4 channels at each of four consecutive loop steps. With plain k k -means, the second grouping
+roughly halves the reconstruction error of Ouro-1.4B at 0.5 bit, and reduces it substantially
+for both models at every bitwidth.
+Quantized loop step
+Bitwidth
+1
+2
+3
+4
+0.5 bit
+0.069
+0.018
+0.013
+0.030
+0.25 bit
+0.123
+0.029
+0.026
+0.065
+Table 1: KL divergence from the full-precision output of Ouro-1.4B when only one loop step is
+quantized (loop-axis grouping, Fisher-weighted k k -means codebooks, sequences not used for calibration).
+Figure 3: Overview of LoopVQ. Each loop step of a looped LM writes its own KV cache.
+LoopVQ codes G / T c G/T_{c} channels across T c T_{c} loop steps, so one index serves all of them at the
+same bitwidth as coding each loop step separately, and fine-tunes the codebooks against the full-precision output
+through the loop. At inference, each loop step reads the shared indices through its own slice
+ℬ t \mathcal{B}_{t} of the codebook.
+Unequal quantization sensitivity across loop steps.
+Grouping along the loop axis places coordinates from different loop steps in one sub-vector,
+which is then encoded by a single index. However, the loop steps do not affect the output
+equally. An error in the cache of an early loop step perturbs the hidden state passed to all later loop
+steps ( 1 ), whereas an error at the last loop step affects only that loop step.
+Table 1 confirms this. We quantize the cache of a single loop step with
+loop-axis codebooks calibrated by ( 3 ), keep all other loop steps in full precision,
+and measure the KL divergence of the output distribution from that of the full-precision model.
+The sensitivity varies by roughly a factor of five across loop steps: quantizing the first loop step is by
+far the most harmful, and the third loop step the least.
+The calibration objective ( 3 ) cannot express this difference within a coupled
+sub-vector. Its weight ω n \omega_{n} is a single scalar per sub-vector, and its distance is the
+unweighted squared error, so an error is penalized equally regardless of the loop step on which
+it falls. The codebooks allocate the same precision to every loop step of a sub-vector,
+although errors at some loop steps affect the output far more than errors at others.
+Existing KV cache quantization methods do not account for two properties of the looped structure: the cache is highly redundant along the loop axis, and the loop steps differ
+substantially in how strongly their quantization errors affect the output.
+Section 4 builds on both observations.
+4 Method
+LoopVQ builds on the two properties identified in Section 3 : the redundancy of
+the cache along the loop axis (Section 4.1 ) and the unequal sensitivity of the loop
+steps (Section 4.2 ). Figure 3 gives an overview.
+4.1 Loop-axis vector quantization
+LoopVQ partitions the T T loop steps into blocks of T c T_{c} consecutive loop steps, where T c T_{c} divides
+both T T and G G ; block β \beta contains the loop steps β ​ T c + m + 1 \beta T_{c}+m+1 with m < T c m<T_{c} . A code then covers
+c = G / T c c=G/T_{c} channels at each of the T c T_{c} loop steps of a block. For x ∈ { k , v } x\in\{k,v\} , layer ℓ \ell , head h h ,
+and channel group g < D / c g<D/c , the coupled vector of token j j is
+[ z j ( β , ℓ , h , g ) ] i ​ T c + m = x j , h , g ​ c + i ( β ​ T c + m + 1 , ℓ ) , i < c , m < T c . \bigl[z^{(\beta,\ell,h,g)}_{j}\bigr]_{iT_{c}+m}=x^{(\beta T_{c}+m+1,\,\ell)}_{j,h,\,gc+i},\quad i<c,\;m<T_{c}.
+(4)
+As in existing KV cache vector quantization methods, LoopVQ quantizes the keys before RoPE is applied, and attention applies RoPE to the reconstructed keys (Section 2 ). The
+coupled vector is encoded by its nearest entry ( 2 ) in a codebook
+ℬ β , ℓ , h , g ⊂ ℝ G \mathcal{B}_{\beta,\ell,h,g}\subset\mathbb{R}^{G} , and loop step β ​ T c + m + 1 \beta T_{c}+m+1 is reconstructed from
+its share of that entry:
+x ^ j , h , g ​ c + i ( β ​ T c + m + 1 , ℓ ) = [ e a ⁡ ( z j ) ] i ​ T c + m . \hat{x}^{(\beta T_{c}+m+1,\,\ell)}_{j,h,\,gc+i}\;=\;\bigl[e_{a(z_{j})}\bigr]_{iT_{c}+m}.
+(5)
+One index serves T c T_{c} loop steps, and the bitwidth remains b / G b/G bits per element. The codebooks
+are initialized with Fisher-weighted k k -means ( 3 ), where
+ω n = ‖ ∂ ℒ / ∂ z n ‖ 2 2 \omega_{n}=\|\partial\mathcal{L}/\partial z_{n}\|_{2}^{2} sums the squared gradients over all T c T_{c} loop steps
+covered by z n z_{n} .
+Figure 4: KL divergence from the full-precision Ouro-1.4B during fine-tuning, starting from the
+k k -means codebooks (circles). One iteration processes one calibration sequence (48 iterations = 4 epochs).
+4.2 Loop-aware codebook fine-tuning
+We refine the k k -means codebooks by matching the output of the quantized model to that of the
+original model, as in knowledge distillation Hinton et al. (2015) and the end-to-end
+fine-tuning of vector-quantized LLM weights Egiazarian et al. (2024) ; Malinovskii et al. (2024) . For a calibration sequence s s , let C C be the cache of the unquantized forward
+pass and p j p_{j} its output distribution at position j j . Let C ^ ​ ( ℬ ) \hat{C}(\mathcal{B}) be the cache
+reconstructed from the codes of C C by ( 2 ) and ( 5 ), where ℬ \mathcal{B}
+collects all key and value codebooks, and let q j ​ ( ℬ ) q_{j}(\mathcal{B}) be the output when all T T loop
+steps attend to C ^ ​ ( ℬ ) \hat{C}(\mathcal{B}) instead of C C . With the model weights frozen, we minimize
+𝒥 ( ℬ ) = 𝔼 s [ 1 N ∑ j KL ( p j ∥ q j ( ℬ ) ) ] , \mathcal{J}(\mathcal{B})\;=\;\mathbb{E}_{s}\Bigl[\tfrac{1}{N}\textstyle\sum_{j}\mathrm{KL}\bigl(p_{j}\,\big\|\,q_{j}(\mathcal{B})\bigr)\Bigr],
+(6)
+where the sum runs over the N N positions after the bf16 sink tokens.
+Fisher-weighted k k -means ( 3 ), like any weighted k k -means objective, penalizes the
+error of each coded vector independently. It cannot account for the interaction between
+the errors of different loop steps, which propagate to later loop steps and combine
+(Appendix A.1 ); its weights also treat all T c T_{c} loop steps of a coupled vector
+equally, although they differ in sensitivity (Section 3 ). Minimizing ( 6 )
+retains both effects. On Ouro-1.4B, fine-tuning
+roughly halves the KL divergence from the full-precision output (Figure 4 ).
+The entries are trained by backpropagating ( 6 ) through the reconstruction
+(Appendix A.2 ). We recompute the assignments with the current codebooks at every
+iteration, so the codebooks are always trained under the encoder used at inference.
+Figure 5: Serving LoopVQ in SGLang. The KV cache keeps the sink and recent tokens in
+bf16 at every loop step, and all other tokens as codebook indices shared across loop steps. At loop step t t , the LoopVQ attention kernel loads ℬ t \mathcal{B}_{t} , the slice of the
+codebook entries for loop step t t , into shared memory once and looks up the keys and values of
+each token from its indices in registers; the bf16 kernel reads the bf16 keys and values of
+loop step t t directly. Both attend with the query q ( t ) q^{(t)} of the new token, and their outputs are merged.
+The key and value of each new token are written in bf16, and after every 8 generated tokens the
+oldest recent page is encoded into indices.
+Algorithm 1 LoopVQ attention kernel. Decode attention at loop step t t for one head and one
+split 𝒮 \mathcal{S} .
+0:
+query q ( t ) q^{(t)} ; codebook slices ℬ t k \mathcal{B}^{k}_{t} , ℬ t v \mathcal{B}^{v}_{t} ; key and value
+indices a n k a^{k}_{n} , a n v a^{v}_{n} of each token n ∈ 𝒮 n\in\mathcal{S}
+0:
+partial output o o and its logsumexp λ \lambda
+1:
+load ℬ t k \mathcal{B}^{k}_{t} into shared memory
+2:
+for n ∈ 𝒮 n\in\mathcal{S} in parallel do
+3:
+k ^ n ← ℬ t k ​ [ a n k ] \hat{k}_{n}\leftarrow\mathcal{B}^{k}_{t}[a^{k}_{n}] ⊳ \triangleright D / c D/c indices
+4:
+s n ← q ( t ) ⋅ RoPE ⁡ ( k ^ n , n ) / D s_{n}\leftarrow q^{(t)}\cdot\mathrm{RoPE}(\hat{k}_{n},n)/\sqrt{D}
+5:
+end for
+6:
+μ ← max n ⁡ s n \mu\leftarrow\max_{n}s_{n} , p n ← e s n − μ p_{n}\leftarrow e^{s_{n}-\mu} , Z ← ∑ n p n Z\leftarrow\sum_{n}p_{n}
+7:
+load ℬ t v \mathcal{B}^{v}_{t} into shared memory
+8:
+o ← 1 Z ​ ∑ n ∈ 𝒮 p n ​ ℬ t v ​ [ a n v ] o\leftarrow\frac{1}{Z}\sum_{n\in\mathcal{S}}p_{n}\,\mathcal{B}^{v}_{t}[a^{v}_{n}]
+9:
+return o o , λ = μ + log ⁡ Z \lambda=\mu+\log Z
+4.3 System implementation
+We implement LoopVQ in SGLang Zheng et al. (2023) (Figure 5 ). Coupling loop
+steps affects how the codes are stored, when a token can be encoded, and how attention at one loop
+step reads codes shared by several loop steps.
+Cache layout.
+The first n s n_{s} tokens (sink) and the most recent n r n_{r} tokens of a request are kept in bf16,
+and all other tokens are stored as codebook indices. The cache is organized in pages of 8
+tokens, and n s n_{s} and n r n_{r} are multiples of 8, so every page is either bf16 or quantized as a
+whole. Since one index is shared across T c T_{c} loop steps ( 5 ), a quantized page stores one
+index row per block of T c T_{c} loop steps, and LoopVQ occupies the same memory
+per token as coding each loop step separately at the same G G .
+Encoding.
+A coupled vector ( 4 ) can be encoded only once all T c T_{c} loop steps of its block have been
+computed. During prefill, the keys and values of each loop step are held until
+the last loop step of their block, and the block is then encoded by computing the distances to all
+codebook entries as a matrix product on tensor cores. During
+decoding, the key and value of each new token are written to the bf16 recent window, where all
+its loop steps are available by the end of the forward pass. After every 8 generated tokens, the
+oldest page of the window is encoded across all layers and loop steps into one quantized page, so
+the window holds n r n_{r} to n r + 7 n_{r}+7 tokens.
+Attention.
+At loop step t t , one kernel attends to the bf16 pages and another to the quantized pages
+(Algorithm 1 ). The quantized kernel looks up each index in ℬ t \mathcal{B}_{t} , the slice of every entry that holds the
+coordinates of loop step t = β ​ T c + m + 1 t=\beta T_{c}+m+1 , i.e., [ e ] i ​ T c + m \bigl[e\bigr]_{iT_{c}+m} for i < c i<c ( 5 ),
+cut once when the model is loaded. Each loop step uses an ordinary vector quantizer with groups
+of c c channels, and the baselines, which code each loop step separately, run on the same kernel. Keys are cached before the rotary
+embedding, which the kernel applies to the reconstructed keys. At each loop step, the kernel
+reads D / c D/c indices per head and token. As in Flash-Decoding Dao et al. (2023) , the
+quantized tokens are divided into splits processed by separate thread blocks, and the partial
+outputs of all splits are combined using the logsumexp of their attention scores Dao (2024) , which recovers
+the exact softmax over all tokens. The bf16 pages are attended by SGLang’s Triton decoding kernel,
+which uses the same scheme, and its splits are combined with those of the quantized kernel. For
+batched decoding, the quantized kernel is optimized to process multiple requests per thread block, sharing
+the loads of the rotary coefficients and codebooks (Appendix C ).
+Table 2: General performance under low-bit KV cache quantization. All results use greedy decoding. Bold denotes the best quantized result; higher is better.
+Model
+Bitwidth
+Method
+Bits (K/V)
+GSM8K
+MATH500
+HumanEval
+MBPP
+Avg.
+Ouro-1.4B
+BF16
+16/16
+78.77
+77.20
+73.17
+73.54
+75.67
+0.5 bit
+CQ
+0.5/0.5
+46.78
+17.80
+14.63
+50.00
+32.30
+TaSQ
+0.508/0.5
+57.32
+38.80
+24.39
+53.97
+43.62
+LoopVQ
+0.5/0.5
+75.82
+69.40
+63.41
+64.55
+68.29
+TaSQ+ LoopVQ
+0.508/0.5
+77.56
+75.20
+70.12
+71.43
+73.58
+0.25 bit
+CQ
+0.25/0.25
+42.99
+12.20
+10.98
+46.56
+28.18
+TaSQ
+0.258/0.25
+44.88
+12.80
+12.20
+48.41
+29.57
+LoopVQ
+0.25/0.25
+58.91
+41.20
+25.61
+54.50
+45.05
+TaSQ+ LoopVQ
+0.258/0.25
+70.96
+63.40
+55.49
+59.26
+62.28
+Ouro-2.6B
+BF16
+16/16
+86.13
+77.40
+81.10
+81.22
+81.46
+0.5 bit
+CQ
+0.5/0.5
+54.06
+24.60
+14.63
+57.41
+37.67
+TaSQ
+0.508/0.5
+69.07
+49.20
+31.10
+61.38
+52.69
+LoopVQ
+0.5/0.5
+85.22
+74.60
+75.00
+75.93
+77.69
+TaSQ+ LoopVQ
+0.508/0.5
+85.37
+78.60
+78.66
+78.57
+80.30
+0.25 bit
+CQ
+0.25/0.25
+47.46
+14.60
+12.80
+53.70
+32.14
+TaSQ
+0.258/0.25
+52.99
+17.60
+14.02
+56.08
+35.18
+LoopVQ
+0.25/0.25
+70.20
+52.00
+28.66
+60.05
+52.73
+TaSQ+ LoopVQ
+0.258/0.25
+81.80
+68.60
+62.80
+69.58
+70.70
+Huginn-3.5B
+BF16
+16/16
+34.04
+12.80
+17.07
+35.98
+24.97
+0.5 bit
+CQ
+0.5/0.5
+19.03
+5.40
+6.71
+23.54
+13.67
+TaSQ
+0.503/0.5
+19.11
+5.80
+10.37
+23.81
+14.77
+LoopVQ
+0.5/0.5
+32.37
+9.40
+12.80
+34.92
+22.37
+TaSQ+ LoopVQ
+0.503/0.5
+33.13
+12.20
+12.20
+36.51
+23.51
+0.25 bit
+CQ
+0.25/0.25
+19.11
+7.20
+4.27
+21.16
+12.93
+TaSQ
+0.253/0.25
+19.18
+6.60
+4.88
+21.16
+12.96
+LoopVQ
+0.25/0.25
+25.02
+8.20
+13.41
+27.78
+18.60
+TaSQ+ LoopVQ
+0.253/0.25
+28.13
+9.80
+13.41
+32.54
+20.97
+Table 3: Long CoT reasoning performance under low-bit KV cache quantization. All results are averaged over three sampling seeds (mean ± \pm std). Bold denotes the best quantized result; higher is better.
+Model
+Bitwidth
+Method
+Bits (K/V)
+AIME’24
+AIME’25
+GPQA-D
+HumanEval+
+MBPP+
+Avg.
+Ouro-1.4B-Thinking
+BF16
+16/16
+47.78 ± \pm 5.09
+32.22 ± \pm 5.09
+45.12 ± \pm 2.28
+84.55 ± \pm 0.70
+72.49 ± \pm 1.32
+56.43 ± \pm 1.54
+0.5 bit
+CQ
+0.5/0.5
+1.11 ± \pm 1.92
+2.22 ± \pm 1.92
+11.78 ± \pm 1.05
+27.85 ± \pm 0.70
+35.27 ± \pm 2.31
+15.65 ± \pm 0.76
+TaSQ
+0.508/0.5
+4.44 ± \pm 1.92
+5.56 ± \pm 1.92
+12.12 ± \pm 2.31
+35.16 ± \pm 2.14
+40.12 ± \pm 2.72
+19.48 ± \pm 0.99
+LoopVQ
+0.5/0.5
+38.89 ± \pm 5.09
+31.11 ± \pm 3.85
+40.57 ± \pm 1.27
+75.81 ± \pm 1.27
+67.64 ± \pm 1.19
+50.80 ± \pm 1.35
+TaSQ+ LoopVQ
+0.508/0.5
+45.56 ± \pm 8.39
+34.44 ± \pm 5.09
+42.76 ± \pm 3.04
+81.50 ± \pm 1.53
+70.11 ± \pm 0.70
+54.87 ± \pm 2.08
+0.25 bit
+CQ
+0.25/0.25
+0.00 ± \pm 0.00
+1.11 ± \pm 1.92
+11.62 ± \pm 3.07
+25.61 ± \pm 2.79
+33.86 ± \pm 0.00
+14.44 ± \pm 0.92
+TaSQ
+0.258/0.25
+2.22 ± \pm 1.92
+1.11 ± \pm 1.92
+11.45 ± \pm 3.79
+27.03 ± \pm 2.82
+32.01 ± \pm 0.26
+14.76 ± \pm 1.09
+LoopVQ
+0.25/0.25
+7.78 ± \pm 3.85
+8.89 ± \pm 3.85
+14.48 ± \pm 4.08
+31.50 ± \pm 1.27
+37.13 ± \pm 1.46
+19.95 ± \pm 1.41
+TaSQ+ LoopVQ
+0.258/0.25
+36.67 ± \pm 3.33
+26.67 ± \pm 5.77
+36.53 ± \pm 4.58
+76.63 ± \pm 2.31
+63.84 ± \pm 0.85
+48.07 ± \pm 1.69
+Ouro-2.6B-Thinking
+BF16
+16/16
+57.78 ± \pm 11.71
+51.11 ± \pm 5.09
+54.04 ± \pm 3.31
+86.18 ± \pm 0.93
+75.49 ± \pm 0.81
+64.92 ± \pm 2.65
+0.5 bit
+CQ
+0.5/0.5
+3.33 ± \pm 0.00
+5.56 ± \pm 1.92
+7.24 ± \pm 3.04
+30.08 ± \pm 2.75
+36.68 ± \pm 1.10
+16.58 ± \pm 0.93
+TaSQ
+0.508/0.5
+10.00 ± \pm 3.33
+12.22 ± \pm 1.92
+22.73 ± \pm 3.31
+43.90 ± \pm 2.79
+52.73 ± \pm 1.99
+28.32 ± \pm 1.23
+LoopVQ
+0.5/0.5
+47.78 ± \pm 5.09
+35.56 ± \pm 1.92
+47.81 ± \pm 2.04
+84.76 ± \pm 1.61
+74.34 ± \pm 1.32
+58.05 ± \pm 1.24
+TaSQ+ LoopVQ
+0.508/0.5
+61.11 ± \pm 3.85
+43.33 ± \pm 5.77
+51.01 ± \pm 4.63
+88.21 ± \pm 0.93
+75.49 ± \pm 1.50
+63.83 ± \pm 1.71
+0.25 bit
+CQ
+0.25/0.25
+2.22 ± \pm 1.92
+3.33 ± \pm 3.33
+8.25 ± \pm 1.54
+30.89 ± \pm 1.96
+38.80 ± \pm 2.90
+16.70 ± \pm 1.09
+TaSQ
+0.258/0.25
+1.11 ± \pm 1.92
+5.56 ± \pm 1.92
+10.94 ± \pm 0.77
+33.33 ± \pm 0.93
+39.42 ± \pm 0.26
+18.07 ± \pm 0.60
+LoopVQ
+0.25/0.25
+10.00 ± \pm 3.33
+5.56 ± \pm 1.92
+13.13 ± \pm 3.31
+43.50 ± \pm 2.14
+48.50 ± \pm 1.25
+24.14 ± \pm 1.13
+TaSQ+ LoopVQ
+0.258/0.25
+43.33 ± \pm 3.33
+34.44 ± \pm 5.09
+48.15 ± \pm 1.27
+82.72 ± \pm 0.35
+71.43 ± \pm 1.15
+56.02 ± \pm 1.27
+5 Experiments
+5.1 Experimental setup
+Models.
+We evaluate Ouro-1.4B and Ouro-2.6B Zhu et al. (2025) ( L b = 24 L_{b}=24 and 48 48 , T = 4 T=4 , H = 16 H=16 ,
+D = 128 D=128 ), using their Thinking variants for reasoning tasks, and Huginn-3.5B Geiping et al. (2026) ,
+which iterates a four-layer core block r = 32 r=32 times between a two-layer prelude and coda
+(132 KV caches per token, 55 heads of dimension 96).
+Methods.
+All methods quantize keys and values with 8-bit codes ( K = 256 K=256 ) and G ∈ { 16 , 32 } G\in\{16,32\} , i.e., 0.5 or
+0.25 bits per element. The baselines are CQ Zhang et al. (2024) , with a separate Fisher-weighted k k -means
+codebook ( 3 ) per loop step and layer, and TaSQ Cheong et al. (2026b) , which transforms the
+keys before coding each loop step. LoopVQ couples T c = 4 T_{c}=4 consecutive loop steps, so a code spans c = G / T c c=G/T_{c}
+channels ( c = 4 c=4 at 0.5 bit, c = 8 c=8 at 0.25 bit); on Huginn, the 32 loop steps form eight blocks,
+and the prelude and coda, which have no loop axis, are coded per layer as in CQ. TaSQ+LoopVQ
+applies TaSQ’s key transforms before coupling (Appendix B ); its per-token key scale
+adds 0.008 bits per key element (0.003 on Huginn). Every method keeps the first and the most recent tokens in bf16:
+8 and 64 on the general benchmarks, 64 and 256 on the reasoning and long-context benchmarks.
+Calibration.
+All codebooks are fitted separately for each model, including the Thinking variants, on 16 sequences of 2,048 tokens from the GPQA main set excluding the Diamond subset,
+which does not overlap with the evaluation set. LoopVQ fine-tunes the k k -means codebooks on 12 of
+these sequences with Adam (learning rate 10 − 3 10^{-3} , one sequence per iteration) for four epochs and
+keeps the epoch with the lowest KL on the other four. On one RTX 6000 Ada GPU, the k k -means calibration and the fine-tuning take 6.1 and 2.3
+minutes for Ouro-1.4B and 14.3 and 5.9 minutes for Ouro-2.6B.
+Benchmarks.
+We evaluate three settings, all with accuracy (%) as the metric.
+General benchmarks : the base models are evaluated with greedy decoding on
+GSM8K Cobbe et al. (2021) (3-shot chain of thought, flexible extraction),
+MATH500 Lightman et al. (2024) (zero-shot), and HumanEval Chen et al. (2021) and
+MBPP Austin et al. (2021) (pass@1).
+Long chain-of-thought reasoning : the Thinking models are evaluated with thinking enabled on
+AIME’24, AIME’25 Mathematical Association of America (2025) , GPQA-Diamond Rein et al. (2023) ,
+HumanEval+, and MBPP+ Liu et al. (2023) , with the decoding settings of the model card (temperature 1.0,
+top- p p 0.7, up to 32,768 generated tokens), averaged over three sampling seeds.
+Long-context retrieval : the base models are evaluated on the eight needle-in-a-haystack (NIAH) tasks
+of RULER Hsieh et al. (2024) at context lengths from 4K to 64K tokens, the maximum context length
+of Ouro, with 200 examples per length, averaged over three seeds for the haystack and needle
+placement.
+Figure 6: RULER needle-in-a-haystack (NIAH) accuracy of Ouro-1.4B and Ouro-2.6B versus context length under 0.5- and 0.25-bit KV cache quantization (8-bit codes, G = 16 G{=}16 and 32 32 ).
+Each point averages the eight NIAH tasks over three seeds.
+Implementation and hardware.
+All methods run in SGLang Zheng et al. (2023) and store the quantized tokens as code
+indices. Decoding attends to the codes through a custom attention kernel; prefill attends
+to the exact keys and values of the current chunk and encodes each block of T c T_{c} loop steps once its
+last loop step is computed.
+Efficiency is measured on an NVIDIA RTX 6000 Ada GPU (48 GB), and results on A100 (40 GB) are
+reported in Appendix D.1 .
+5.2 Main results
+General benchmarks.
+Table 2 reports the results on the base models. CQ and TaSQ lose much of
+the BF16 accuracy already at 0.5 bit, especially on MATH500 and HumanEval. LoopVQ substantially
+outperforms both baselines at both bitwidths, and TaSQ+LoopVQ further improves on LoopVQ, nearly
+matching BF16 at 0.5 bit. At 0.25 bit, the advantage of TaSQ+LoopVQ over LoopVQ becomes larger.
+LoopVQ and TaSQ+LoopVQ also outperform both baselines on Huginn-3.5B.
+Long chain-of-thought reasoning.
+Table 3 reports the results on the Thinking models. The baselines degrade
+more severely than on the general benchmarks and fall far below BF16 at both bitwidths. LoopVQ retains most of the
+BF16 accuracy at 0.5 bit, and combined with TaSQ it preserves much of the reasoning ability even at
+0.25 bit, achieving the best result on every benchmark.
+Long-context retrieval.
+Figure 6 shows the NIAH results, which follow the same
+ordering. The baselines remain far below BF16 at every context length, while LoopVQ retrieves a large fraction of
+the needles at 0.5 bit. TaSQ+LoopVQ achieves the highest accuracy at every context length and bitwidth.
+Results on LongBench, which follow the same trend, are reported in Appendix D.5 .
+Figure 7: End-to-end throughput of LoopVQ on Ouro-1.4B-Thinking with one RTX 6000 Ada
+GPU, versus batch size up to the largest batch that fits in memory.
+Figure 8: Latency of LoopVQ at 0.5 and 0.25 bit on Ouro-1.4B-Thinking with one RTX 6000
+Ada GPU. (a) Prefill latency and (b) decode latency per token at batch size 1, each with the change
+relative to BF16.
+5.3 System efficiency
+We measure the serving efficiency of LoopVQ on Ouro-1.4B-Thinking with one RTX 6000 Ada GPU,
+keeping 8 sink and 64 recent tokens in bf16; results on an A100 GPU are reported in
+Appendix D.1 .
+Prefill and decoding latency.
+Prefill with LoopVQ is slightly slower than with BF16, because of the encoding of each block
+of T c T_{c} loop steps, and the overhead decreases with the context length
+(Figure 8 a). During decoding, the kernel reads D / c D/c indices per head and token at
+each loop step, 8 × 8\times and 16 × 16\times fewer bytes than the bf16 keys and values. As decoding at
+long contexts is bound by reading the cache, the reduction in decode latency grows with the context
+length, reaching about half of the BF16 latency at 32K tokens (Figure 8 b). Appendix D.3 breaks down the GPU time by kernel
+type.
+Batched throughput.
+For long generation, the batch size is limited by the KV cache (Figure 7 ). With BF16, only a few requests fit
+in memory, while LoopVQ can serve tens to over a hundred concurrent requests. At the same batch size LoopVQ is also faster, for the same reason as its lower decode latency. As a result, the peak throughput of LoopVQ exceeds that of BF16 by 3.2 × 3.2\times to 4.3 × 4.3\times , with the gap widening as the output grows longer and the BF16 batch shrinks. On Ouro-2.6B-Thinking,
+the BF16 cache holds even fewer requests, and the gain reaches 5.0 × 5.0\times to 6.1 × 6.1\times
+(Appendix D.2 ).
+6 Discussion
+6.1 Ablation study
+We ablate LoopVQ on Ouro-1.4B with GSM8K and HumanEval; all other settings follow
+Section 5.1 .
+GSM8K
+HumanEval
+Base
++ Coupling
++ FT
+0.5
+0.25
+0.5
+0.25
+CQ
+46.8
+43.0
+14.6
+11.0
+✓
+75.4
+57.5
+61.6
+23.8
+✓
+48.7
+42.5
+14.6
+11.0
+✓
+✓
+75.8
+58.9
+63.4
+25.6
+TaSQ
+57.3
+44.9
+24.4
+12.2
+✓
+77.5
+68.7
+70.1
+50.6
+✓
+59.7
+47.1
+31.7
+14.0
+✓
+✓
+77.6
+71.0
+70.1
+55.5
+Table 4: Loop-axis coupling and loop-aware fine-tuning (FT) applied to CQ and TaSQ on
+Ouro-1.4B at 0.5 and 0.25 bits per element. With both, CQ and TaSQ become LoopVQ and
+TaSQ+LoopVQ. BF16: 78.8 (GSM8K) and 73.2 (HumanEval).
+Components.
+To isolate the contribution of each component, we apply loop-axis coupling and loop-aware
+fine-tuning separately to CQ and TaSQ (Table 4 ). Coupling accounts for most
+of the gain at both bitwidths. Fine-tuning has little effect on GSM8K, whereas on HumanEval it tends
+to improve accuracy, most clearly with TaSQ. Combining both components gives the best or tied-best
+result in every setting. At 0.25 bit, coupling benefits TaSQ more than CQ.
+Figure 9: Accuracy of Ouro-1.4B at 0.25 bit with every method calibrated on a different
+corpus. GPQA is the calibration set of the main experiments.
+Calibration corpus.
+We next test whether LoopVQ depends on the choice of calibration data by recalibrating every
+method on WikiText-2, C4, or SlimPajama (Figure 9 ). The corpus noticeably
+affects the baselines, with CQ varying by up to 11 points on GSM8K. TaSQ+LoopVQ is less
+sensitive overall, varying by at most 4 points on GSM8K and 1 point on HumanEval, and remains the best
+method on every corpus.
+GSM8K
+HumanEval
+Sequences
+8
+16
+32
+8
+16
+32
+LoopVQ
+57.5
+58.9
+60.8
+22.6
+25.6
+28.0
+TaSQ+LoopVQ
+69.3
+71.0
+71.9
+49.4
+55.5
+59.8
+Table 5: Accuracy of Ouro-1.4B at 0.25 bit versus the number of 2,048-token GPQA
+calibration sequences (16 in the main experiments).
+Calibration-set size.
+We then vary the number of 2,048-token GPQA calibration sequences from 8 to 32
+(Table 5 ). Accuracy improves consistently as the set grows, most markedly on
+HumanEval, and even the smallest set keeps both variants well ahead of the baselines. As
+calibration takes only minutes (Section 5.1 ), the set can be enlarged at little cost.
+6.2 Reasoning stability
+Figure 10: Generation length on GPQA-Diamond of Ouro-1.4B-Thinking under 0.5-bit KV cache
+quantization, with the share of problems that reach the 32K-token budget.
+When evaluating quantization methods, efficiency is usually measured as throughput or latency per generated token ignoring how many
+tokens are needed to reach an answer. Compression errors can lengthen reasoning or keep it from terminating, significantly wasting computation and decoding time ( Liu et al., 2025 ; Cheong et al., 2026a ) . On GPQA-Diamond, CQ and TaSQ exhaust the
+32K-token budget on most problems and generate about twice as many tokens as BF16, whereas LoopVQ
+and TaSQ+LoopVQ follow the length distribution of BF16 (Figure 10 ). As a result, the throughput gains of LoopVQ
+(Section 5.3 ) carry over to the time needed to answer.
+Appendix D.4 extends this analysis, including early termination, to both models and bitwidths.
+7 Related work
+Quantization of LLMs.
+Weight quantization methods for LLMs include scalar quantization with error compensation or
+activation-aware scaling Frantar et al. (2022) ; Lin et al. (2024) , joint quantization of weights and
+activations Xiao et al. (2023) ; Ashkboos et al. (2024) , and vector quantization with
+codebooks Tseng et al. (2024) ; Egiazarian et al. (2024) . For the KV cache, scalar methods quantize keys
+and values per channel or per token Liu et al. (2024) ; Hooper et al. (2024) ; Ashkboos et al. (2024) , and
+vector quantization methods code groups of channels jointly Zhang et al. (2024) ; Cheong et al. (2026b) ; Son et al. (2026) .
+These methods target non-looped models, where each layer writes one cache, and quantize the caches
+of different layers independently.
+Quantization of looped transformers.
+The recurrence of looped transformers has motivated quantization methods tailored to it. LoopQ Fang et al. (2026) , LoopQuant Zhao et al. (2026) , and
+Loopy Li et al. (2026) quantize the weights and activations of the shared block, accounting for
+the distribution shift and error accumulation across loop steps. For the KV cache, which dominates
+the memory of a looped model (Figure a), FlashLoop Yang and Liu (2026) and
+ResidualQuant Kim et al. (2026) apply scalar quantization at 2 to 4 bits per
+element. LoopVQ instead applies vector quantization along the loop axis to a pretrained
+model, so that one index codes several loop steps, and compresses the KV cache below one bit per
+element.
+8 Conclusion
+We presented LoopVQ, a KV cache quantization method for looped transformers. LoopVQ groups
+channels of multiple loop steps into a sub-vector that shares one index, and fine-tunes the
+codebooks to match the output of the full-precision model, accounting for the different
+quantization sensitivities of the loop steps. We showed that, at 0.5 and 0.25 bits
+per element, LoopVQ outperforms existing vector quantization methods on general, reasoning, and
+long-context benchmarks, and that our SGLang implementation reduces the decode latency and raises
+the serving throughput over the BF16 baseline. The appendix
+provides further analysis of the fine-tuning objective, implementation and kernel optimization details, and additional experiment results.
+References
+Ashkboos et al. (2024)
+S. Ashkboos, A. Mohtashami, M. L. Croci, B. Li, P. Cameron, M. Jaggi, D. Alistarh, T. Hoefler, and J. Hensman
+Quarot: outlier-free 4-bit inference in rotated llms .
+Advances in Neural Information Processing Systems 37 , pp. 100213–100240 .
+Cited by: §1 ,
+§7 .
+Austin et al. (2021)
+J. Austin, A. Odena, M. Nye, M. Bosma, H. Michalewski, D. Dohan, E. Jiang, C. Cai, M. Terry, Q. Le, and C. Sutton
+Program Synthesis with Large Language Models .
+arXiv e-prints , pp. arXiv:2108.07732 .
+External Links: Document ,
+2108.07732
+Cited by: §5.1 .
+Bai et al. (2023)
+Y. Bai, X. Lv, J. Zhang, H. Lyu, J. Tang, Z. Huang, Z. Du, X. Liu, A. Zeng, L. Hou, Y. Dong, J. Tang, and J. Li
+LongBench: A Bilingual, Multitask Benchmark for Long Context Understanding .
+arXiv e-prints , pp. arXiv:2308.14508 .
+External Links: Document ,
+2308.14508
+Cited by: §D.5 .
+Chen et al. (2021)
+M. Chen, J. Tworek, H. Jun, Q. Yuan, H. Ponde de Oliveira Pinto, J. Kaplan, H. Edwards, Y. Burda, N. Joseph, G. Brockman, A. Ray, R. Puri, G. Krueger, M. Petrov, H. Khlaaf, G. Sastry, P. Mishkin, B. Chan, S. Gray, N. Ryder, M. Pavlov, A. Power, L. Kaiser, M. Bavarian, C. Winter, P. Tillet, F. Petroski Such, D. Cummings, M. Plappert, F. Chantzis, E. Barnes, A. Herbert-Voss, W. Hebgen Guss, A. Nichol, A. Paino, N. Tezak, J. Tang, I. Babuschkin, S. Balaji, S. Jain, W. Saunders, C. Hesse, A. N. Carr, J. Leike, J. Achiam, V. Misra, E. Morikawa, A. Radford, M. Knight, M. Brundage, M. Murati, K. Mayer, P. Welinder, B. McGrew, D. Amodei, S. McCandlish, I. Sutskever, and W. Zaremba
+Evaluating Large Language Models Trained on Code .
+arXiv e-prints , pp. arXiv:2107.03374 .
+External Links: Document ,
+2107.03374
+Cited by: §5.1 .
+Cheong et al. (2026a)
+M. Cheong, W. Lim, V. Yun, and S. Yoo
+KV-rescue: recovering reasoning language model kv eviction loss via stepwise interleaving .
+arXiv preprint arXiv:2608.15797 .
+Cited by: §6.2 .
+Cheong et al. (2026b)
+M. Cheong, D. Son, and S. Yoo
+Tailoring the quantization space for 1-bit kv cache compression .
+arXiv preprint arXiv:2610.03027 .
+Cited by: Appendix B ,
+§1 ,
+§1 ,
+§5.1 ,
+§7 .
+Cobbe et al. (2021)
+K. Cobbe, V. Kosaraju, M. Bavarian, M. Chen, H. Jun, L. Kaiser, M. Plappert, J. Tworek, J. Hilton, R. Nakano, C. Hesse, and J. Schulman
+Training Verifiers to Solve Math Word Problems .
+arXiv e-prints , pp. arXiv:2110.14168 .
+External Links: Document ,
+2110.14168
+Cited by: §5.1 .
+Dao et al. (2023)
+T. Dao, D. Haziza, F. Massa, and G. Sizov
+Flash-decoding for long-context inference .
+Note: https://crfm.stanford.edu/2023/10/12/flashdecoding.html
+Cited by: §4.3 .
+Dao (2024)
+T. Dao
+Flashattention-2: faster attention with better parallelism and work partitioning .
+In International Conference on Learning Representations ,
+Vol. 2024 , pp. 35549–35562 .
+Cited by: §4.3 .
+Dehghani et al. (2018)
+M. Dehghani, S. Gouws, O. Vinyals, J. Uszkoreit, and Ł. Kaiser
+Universal transformers .
+arXiv preprint arXiv:1807.03819 .
+Cited by: §1 .
+Egiazarian et al. (2024)
+V. Egiazarian, A. Panferov, D. Kuznedelev, E. Frantar, A. Babenko, and D. Alistarh
+Extreme compression of large language models via additive quantization .
+arXiv preprint arXiv:2401.06118 .
+Cited by: §4.2 ,
+§7 .
+Fang et al. (2026)
+R. Fang, H. Chen, C. Cheng, and M. Chen
+LoopQ: Quantization for Looped Language Models .
+arXiv e-prints , pp. arXiv:2605.16343 .
+External Links: Document ,
+2605.16343
+Cited by: §7 .
+Frantar et al. (2022)
+E. Frantar, S. Ashkboos, T. Hoefler, and D. Alistarh
+Gptq: accurate post-training quantization for generative pre-trained transformers .
+arXiv preprint arXiv:2210.17323 .
+Cited by: §7 .
+Geiping et al. (2026)
+J. Geiping, S. McLeish, N. Jain, J. Kirchenbauer, S. Singh, B. Bartoldson, B. Kailkhura, A. Bhatele, and T. Goldstein
+Scaling up test-time compute with latent reasoning: a recurrent depth approach .
+Advances in Neural Information Processing Systems 38 , pp. 41340–41391 .
+Cited by: §1 ,
+§1 ,
+§2 ,
+§5.1 .
+Giannou et al. (2023)
+A. Giannou, S. Rajput, J. Sohn, K. Lee, J. D. Lee, and D. Papailiopoulos
+Looped transformers as programmable computers .
+In International Conference on Machine Learning ,
+pp. 11398–11442 .
+Cited by: §1 .
+Grattafiori et al. (2024)
+A. Grattafiori, A. Dubey, A. Jauhri, A. Pandey, A. Kadian, A. Al-Dahle, A. Letman, A. Mathur, A. Schelten, A. Vaughan, A. Yang, A. Fan, A. Goyal, A. Hartshorn, A. Yang, A. Mitra, A. Sravankumar, A. Korenev, A. Hinsvark, A. Rao, A. Zhang, A. Rodriguez, A. Gregerson, A. Spataru, B. Roziere, B. Biron, B. Tang, B. Chern, C. Caucheteux, C. Nayak, C. Bi, C. Marra, C. McConnell, C. Keller, C. Touret, C. Wu, C. Wong, C. Canton Ferrer, C. Nikolaidis, D. Allonsius, D. Song, D. Pintz, D. Livshits, D. Wyatt, D. Esiobu, D. Choudhary, D. Mahajan, D. Garcia-Olano, D. Perino, D. Hupkes, E. Lakomkin, E. AlBadawy, E. Lobanova, E. Dinan, E. M. Smith, F. Radenovic, F. Guzmán, F. Zhang, G. Synnaeve, G. Lee, G. L. Anderson, G. Thattai, G. Nail, G. Mialon, G. Pang, G. Cucurell, H. Nguyen, H. Korevaar, H. Xu, H. Touvron, I. Zarov, I. Arrieta Ibarra, I. Kloumann, I. Misra, I. Evtimov, J. Zhang, J. Copet, J. Lee, J. Geffert, J. Vranes, J. Park, J. Mahadeokar, J. Shah, J. van der Linde, J. Billock, J. Hong, J. Lee, J. Fu, J. Chi, J. Huang, J. Liu, J. Wang, J. Yu, J. Bitton, J. Spisak, J. Park, J. Rocca, J. Johnstun, J. Saxe, J. Jia, K. Vasuden Alwala, K. Prasad, K. Upasani, K. Plawiak, K. Li, K. Heafield, K. Stone, K. El-Arini, K. Iyer, K. Malik, K. Chiu, K. Bhalla, K. Lakhotia, L. Rantala-Yeary, L. van der Maaten, L. Chen, L. Tan, L. Jenkins, L. Martin, L. Madaan, L. Malo, L. Blecher, L. Landzaat, L. de Oliveira, M. Muzzi, M. Pasupuleti, M. Singh, M. Paluri, M. Kardas, M. Tsimpoukelli, M. Oldham, M. Rita, M. Pavlova, M. Kambadur, M. Lewis, M. Si, M. K. Singh, M. Hassan, N. Goyal, N. Torabi, N. Bashlykov, N. Bogoychev, N. Chatterji, N. Zhang, O. Duchenne, O. Çelebi, P. Alrassy, P. Zhang, P. Li, P. Vasic, P. Weng, P. Bhargava, P. Dubal, P. Krishnan, P. Singh Koura, P. Xu, Q. He, Q. Dong, R. Srinivasan, R. Ganapathy, R. Calderer, R. Silveira Cabral, R. Stojnic, R. Raileanu, R. Maheswari, R. Girdhar, R. Patel, R. Sauvestre, R. Polidoro, R. Sumbaly, R. Taylor, R. Silva, R. Hou, R. Wang, S. Hosseini, S. Chennabasappa, S. Singh, S. Bell, S. S. Kim, S. Edunov, S. Nie, S. Narang, S. Raparthy, S. Shen, S. Wan, S. Bhosale, S. Zhang, S. Vandenhende, S. Batra, S. Whitman, S. Sootla, S. Collot, S. Gururangan, S. Borodinsky, T. Herman, T. Fowler, T. Sheasha, T. Georgiou, T. Scialom, and T. Speckbacher
+The Llama 3 Herd of Models .
+arXiv e-prints , pp. arXiv:2407.21783 .
+External Links: Document ,
+2407.21783
+Cited by: §1 .
+Hinton et al. (2015)
+G. Hinton, O. Vinyals, and J. Dean
+Distilling the knowledge in a neural network .
+arXiv preprint arXiv:1503.02531 .
+Cited by: §4.2 .
+Hooper et al. (2024)
+C. Hooper, S. Kim, H. Mohammadzadeh, M. W. Mahoney, Y. S. Shao, K. Keutzer, and A. Gholami
+Kvquant: towards 10 million context length llm inference with kv cache quantization .
+Advances in Neural Information Processing Systems 37 , pp. 1270–1303 .
+Cited by: §1 ,
+§2 ,
+§7 .
+Hsieh et al. (2024)
+C. Hsieh, S. Sun, S. Kriman, S. Acharya, D. Rekesh, F. Jia, Y. Zhang, and B. Ginsburg
+RULER: what’s the real context size of your long-context language models? .
+arXiv preprint arXiv:2404.06654 .
+Cited by: §5.1 .
+Kim et al. (2026)
+H. Kim, J. Lee, S. Cho, D. Han, I. Han, and S. Kim
+ResidualQuant: kv cache quantization for looped transformers with 2-bit residuals .
+arXiv preprint arXiv:2610.10381 .
+Cited by: §7 ,
+Limitations .
+Li et al. (2026)
+Z. Li, Y. Zhang, J. Cheng, X. Li, and W. Zhang
+Loopy: Low-Bit Quantization Framework for Looped Language Models .
+arXiv e-prints , pp. arXiv:2610.05265 .
+External Links: Document ,
+2610.05265
+Cited by: §7 .
+Lightman et al. (2024)
+H. Lightman, V. Kosaraju, Y. Burda, H. Edwards, B. Baker, T. Lee, J. Leike, J. Schulman, I. Sutskever, and K. Cobbe
+Let’s verify step by step .
+In International Conference on Learning Representations ,
+Vol. 2024 , pp. 39578–39601 .
+Cited by: §5.1 .
+Lin et al. (2024)
+J. Lin, J. Tang, H. Tang, S. Yang, W. Chen, W. Wang, G. Xiao, X. Dang, C. Gan, and S. Han
+Awq: activation-aware weight quantization for on-device llm compression and acceleration .
+Proceedings of machine learning and systems 6 , pp. 87–100 .
+Cited by: §7 .
+Liu et al. (2023)
+J. Liu, C. S. Xia, Y. Wang, and L. Zhang
+Is your code generated by chatgpt really correct? rigorous evaluation of large language models for code generation .
+Advances in neural information processing systems 36 , pp. 21558–21572 .
+Cited by: §5.1 .
+Liu et al. (2025)
+M. Liu, A. Palnitkar, T. Rabbani, H. Jae, K. Rui Sang, D. Yao, S. Shabihi, F. Zhao, T. Li, C. Zhang, F. Huang, and K. Zhang
+Hold Onto That Thought: Assessing KV Cache Compression On Reasoning .
+arXiv e-prints , pp. arXiv:2512.12008 .
+External Links: Document ,
+2512.12008
+Cited by: §6.2 .
+Liu et al. (2024)
+Z. Liu, J. Yuan, H. Jin, S. Zhong, Z. Xu, V. Braverman, B. Chen, and X. Hu
+Kivi: a tuning-free asymmetric 2bit quantization for kv cache .
+arXiv preprint arXiv:2402.02750 .
+Cited by: §1 ,
+§7 .
+Malinovskii et al. (2024)
+V. Malinovskii, D. Mazur, I. Ilin, D. Kuznedelev, K. Burlachenko, K. Yi, D. Alistarh, and P. Richtarik
+Pv-tuning: beyond straight-through estimation for extreme llm compression .
+Advances in Neural Information Processing Systems 37 , pp. 5074–5121 .
+Cited by: §4.2 .
+Mathematical Association of America (2025)
+Mathematical Association of America
+American invitational mathematics examination (AIME) .
+Note: https://maa.org/math-competitions/american-invitational-mathematics-examination-aime
+Cited by: §5.1 .
+Rein et al. (2023)
+D. Rein, B. L. Hou, A. C. Stickland, J. Petty, R. Y. Pang, J. Dirani, J. Michael, and S. R. Bowman
+Gpqa: a graduate-level google-proof q&a benchmark .
+arXiv preprint arXiv:2311.12022 .
+Cited by: §5.1 .
+Saunshi et al. (2025)
+N. Saunshi, N. Dikkala, Z. Li, S. Kumar, and S. J Reddi
+Reasoning with latent thoughts: on the power of looped transformers .
+In International Conference on Learning Representations ,
+Vol. 2025 , pp. 14855–14881 .
+Cited by: §1 .
+Son et al. (2026)
+D. Son, E. Choi, and S. Yoo
+NSNQuant: a double normalization approach for calibration-free low-bit vector quantization of kv cache .
+Advances in Neural Information Processing Systems 38 , pp. 43124–43159 .
+Cited by: §1 ,
+§7 .
+Tseng et al. (2024)
+A. Tseng, J. Chee, Q. Sun, V. Kuleshov, and C. De Sa
+Quip#: even better llm quantization with hadamard incoherence and lattice codebooks .
+Proceedings of machine learning research 235 , pp. 48630 .
+Cited by: §7 .
+Xiao et al. (2023)
+G. Xiao, J. Lin, M. Seznec, H. Wu, J. Demouth, and S. Han
+Smoothquant: accurate and efficient post-training quantization for large language models .
+In International conference on machine learning ,
+pp. 38087–38099 .
+Cited by: §7 .
+Yang and Liu (2026)
+W. Yang and S. Liu
+FlashLoop: fast and memory-efficient looped transformers via lazy updates .
+arXiv preprint arXiv:2609.29812 .
+Cited by: §7 ,
+Limitations .
+Zhang et al. (2024)
+T. Zhang, J. Yi, Z. Xu, and A. Shrivastava
+Kv cache is 1 bit per channel: efficient large language model inference with coupled quantization .
+Advances in Neural Information Processing Systems 37 , pp. 3304–3331 .
+Cited by: §1 ,
+§2 ,
+§2 ,
+§5.1 ,
+§7 .
+Zhao et al. (2026)
+Z. Zhao, Z. Xu, X. Hu, L. Liu, G. Sun, and D. Yang
+LoopQuant: accurate and efficient post-training quantization for looped transformers .
+arXiv preprint arXiv:2610.16368 .
+Cited by: §7 .
+Zheng et al. (2023)
+L. Zheng, L. Yin, Z. Xie, C. Sun, J. Huang, C. Hao Yu, S. Cao, C. Kozyrakis, I. Stoica, J. E. Gonzalez, C. Barrett, and Y. Sheng
+SGLang: Efficient Execution of Structured Language Model Programs .
+arXiv e-prints , pp. arXiv:2312.07104 .
+External Links: Document ,
+2312.07104
+Cited by: §1 ,
+§4.3 ,
+§5.1 .
+Zhu et al. (2025)
+R. Zhu, Z. Wang, K. Hua, T. Zhang, Z. Li, H. Que, B. Wei, Z. Wen, F. Yin, H. Xing, L. Li, J. Shi, K. Ma, S. Li, T. Kergan, A. Smith, X. Qu, M. Hui, B. Wu, Q. Min, H. Huang, X. Zhou, W. Ye, J. Liu, J. Yang, Y. Shi, C. Lin, E. Zhao, T. Cai, G. Zhang, W. Huang, Y. Bengio, and J. Eshraghian
+Scaling Latent Reasoning via Looped Language Models .
+arXiv e-prints , pp. arXiv:2510.25741 .
+External Links: Document ,
+2510.25741
+Cited by: §1 ,
+§1 ,
+§2 ,
+§5.1 .
+Limitations
+Our efficiency evaluation compares LoopVQ with BF16 serving in SGLang and does not include the
+baseline quantization methods. The serving efficiency of each method depends on kernels optimized
+for its own cache format, and it is difficult to determine a comparable level of optimization for
+every method. To avoid a comparison biased toward the method we optimized most, we compare against
+BF16 serving, which SGLang already supports with highly optimized kernels.
+We also do not compare accuracy with FlashLoop Yang and Liu (2026) and
+ResidualQuant Kim et al. (2026) , the existing KV cache quantization methods for looped
+transformers. Both apply scalar quantization, which stores at least one bit per element and cannot
+reach the sub-1-bit regime that LoopVQ targets. They are designed for 2 to 4 bits per element and
+do not specify a configuration for lower bitwidths, so they cannot be compared with LoopVQ at
+matched bitwidths.
+Appendix A Analysis of loop-aware fine-tuning
+This appendix supports two statements of Section 4.2 . First, the shortcomings of
+Fisher-weighted k k -means cannot be removed by changing its weights, which is why we optimize the
+output objective ( 6 ) directly (Appendix A.1 ). Second, although code
+assignment is discrete, the codebook entries receive an exact gradient and can be trained by
+ordinary backpropagation (Appendix A.2 ).
+Throughout, s s is a calibration sequence, C C the cache of its unquantized forward pass, and
+δ = C ^ ​ ( ℬ ) − C \delta=\hat{C}(\mathcal{B})-C the quantization error, viewed as one vector over all tokens, loop
+steps, layers, heads, and channels.
+A.1 Limitation of weighted k k -means
+A natural alternative to fine-tuning is to improve the weighted k k -means calibration itself ( 3 ). We show that
+no choice of weights can represent the fine-tuning objective ( 6 ).
+The objective couples coded vectors.
+For small δ \delta , the KL divergence is quadratic in the error,
+𝒥 ⁡ ( ℬ ) ≈ 1 2 ​ 𝔼 s ​ [ δ ⊤ ​ F ​ δ ] , F = 1 N ​ ∑ j F j , \mathcal{J}(\mathcal{B})\approx\tfrac{1}{2}\,\mathbb{E}_{s}\bigl[\delta^{\top}F\delta\bigr],\qquad F=\tfrac{1}{N}\textstyle\sum_{j}F_{j},
+(7)
+where F j F_{j} is the Fisher information of q j q_{j} with respect to the cache. Splitting δ \delta into the
+errors δ n = e a ⁡ ( z n ) − z n \delta_{n}=e_{a(z_{n})}-z_{n} of the individual coded vectors ( 4 ),
+δ ⊤ ​ F ​ δ = \displaystyle\delta^{\top}F\delta={}
+∑ n δ n ⊤ ​ F n ​ n ​ δ n \displaystyle\textstyle\displaystyle\sum_{n}\delta_{n}^{\top}F_{nn}\,\delta_{n}
+(8)
++ ∑ n ≠ n ′ δ n ⊤ F n ​ n ′ δ n ′ , \displaystyle+\textstyle\sum_{n\neq n^{\prime}}\delta_{n}^{\top}F_{nn^{\prime}}\,\delta_{n^{\prime}},
+where F n ​ n ′ F_{nn^{\prime}} is the block of F F that pairs vectors n n and n ′ n^{\prime} . The cross terms
+F n ​ n ′ F_{nn^{\prime}} connect, among others, the codes of a token at different loop steps and layers: by the
+recurrence ( 1 ), the error of an early loop step propagates to the later loop steps and interacts with
+their errors.
+A weighted k k -means objective cannot express the cross terms.
+Any weighted k k -means objective, Fisher-weighted k k -means included, is a sum of terms that each
+depend on a single coded vector, ∑ n δ n ⊤ ​ W n ​ δ n \sum_{n}\delta_{n}^{\top}W_{n}\delta_{n} ; Fisher-weighted k k -means sets
+W n = ω n ​ I W_{n}=\omega_{n}I . Since each term involves only one vector, k k -means can assign every vector to its
+nearest entry independently of the others and update each entry from the vectors assigned to it.
+For the same reason, such an objective can at best match the diagonal blocks F n ​ n F_{nn}
+of ( 8 ) and always drops the cross terms. A better W n W_{n} could account for the unequal sensitivity of the loop
+steps within a coded vector (Section 3 ), but not for the interaction between
+coded vectors. Fine-tuning minimizes ( 6 ) itself, which keeps both and, unlike any
+quadratic surrogate, also holds for large errors.
+A.2 Gradient with respect to the codebook entries
+Vector quantization selects entries by an arg ⁡ min \arg\min , which has no useful derivative. We show that
+the codebook entries nevertheless receive an exact gradient, because the selection does not need
+to be differentiated.
+The reconstruction C ^ ​ ( ℬ ) \hat{C}(\mathcal{B}) depends on ℬ \mathcal{B} through the assignments
+a ⁡ ( z j ) a(z_{j}) and the decoding ( 5 ). The coupled vectors z j z_{j} are formed from the
+unquantized cache C C and do not depend on ℬ \mathcal{B} . Each assignment a ⁡ ( z j ) a(z_{j}) is constant as
+long as the nearest entry of z j z_{j} does not change, i.e., everywhere except on the measure-zero
+set of codebooks for which z j z_{j} is equidistant from two entries. Off that set,
+∂ a ⁡ ( z j ) / ∂ ℬ = 0 \partial a(z_{j})/\partial\mathcal{B}=0 , and ( 5 ), which copies coordinate i ​ T c + m iT_{c}+m of
+the selected entry into the reconstruction of loop step β ​ T c + m + 1 \beta T_{c}+m+1 , is linear in that entry. For an
+entry e r e_{r} of ℬ β , ℓ , h , g \mathcal{B}_{\beta,\ell,h,g} , the chain rule gives
+[ ∂ 𝒥 ∂ e r ] i ​ T c + m = ∑ j : a ⁡ ( z j ) = r ∂ 𝒥 ∂ x ^ j , h , g ​ c + i ( β ​ T c + m + 1 , ℓ ) \Bigl[\frac{\partial\mathcal{J}}{\partial e_{r}}\Bigr]_{iT_{c}+m}=\sum_{j:\,a(z_{j})=r}\frac{\partial\mathcal{J}}{\partial\hat{x}^{(\beta T_{c}+m+1,\ell)}_{j,h,gc+i}}
+(9)
+for i < c i<c and m < T c m<T_{c} , where the sum runs over the calibration tokens assigned to e r e_{r} . Each entry accumulates the
+gradient of every token assigned to it, at each of the T c T_{c} loop steps it covers. Because the
+coupled vectors z j z_{j} do not depend on ℬ \mathcal{B} , no straight-through estimator is needed.
+In practice, the backward pass runs in two stages: through the network down to the reconstructed
+cache, and then from the cache to the entries via ( 9 ), in chunks of tokens. This
+yields the same gradient as a single backward pass through one graph while bounding the memory of
+the second stage. After each update, the assignments are recomputed with the current codebooks.
+Appendix B Orthogonal application with TaSQ
+TaSQ Cheong et al. (2026b) improves key quantization along the channel axis: it transforms the channels of
+each key so that those sharing a code are correlated and the reconstruction error reflects the
+attention logits. LoopVQ is orthogonal
+to it, as it shares codes along the loop axis. TaSQ+LoopVQ applies TaSQ’s transform before
+loop-axis coupling, so that each code groups correlated channels across correlated loop steps.
+Formulation.
+TaSQ maps the pre-RoPE key of loop step t t in block β \beta , layer ℓ \ell , and head h h to
+u j , h ( t , ℓ ) = P β , ℓ , h ​ w h ( t , ℓ ) ⊙ k j , h ( t , ℓ ) σ j ( t , ℓ ) , u^{(t,\ell)}_{j,h}=P_{\beta,\ell,h}\,\frac{w^{(t,\ell)}_{h}\odot k^{(t,\ell)}_{j,h}}{\sigma^{(t,\ell)}_{j}},
+(10)
+where w h ( t , ℓ ) w^{(t,\ell)}_{h} weights each channel by the second moment M M of the post-RoPE queries that
+read this cache, w i 2 ∝ M i ​ i w_{i}^{2}\propto M_{ii} , σ j ( t , ℓ ) \sigma^{(t,\ell)}_{j} is the root mean square of
+w ⊙ k w\odot k over all heads and channels of token j j , and P β , ℓ , h P_{\beta,\ell,h} is a channel
+permutation. TaSQ+LoopVQ builds the coupled key vectors ( 4 ) from u u instead of k k ,
+[ z j ( β , ℓ , h , g ) ] i ​ T c + m = u j , h , g ​ c + i ( β ​ T c + m + 1 , ℓ ) , i < c , m < T c , \bigl[z^{(\beta,\ell,h,g)}_{j}\bigr]_{iT_{c}+m}=u^{(\beta T_{c}+m+1,\,\ell)}_{j,h,\,gc+i},\quad i<c,\;m<T_{c},
+(11)
+so that each code spans c c channels chosen by P P along the channel axis and T c T_{c} loop steps along
+the loop axis.
+Grouping under loop coupling.
+In TaSQ, P P groups channels with high covariance into the same code, keeping each RoPE pair
+{ i , i + D / 2 } \{i,i+D/2\} together so that RoPE can be applied after decoding. Under ( 11 ),
+a code contains the same channels at all T c T_{c} loop steps, so the grouping must be shared by the loop steps
+of a block. We compute P β , ℓ , h P_{\beta,\ell,h} from the covariance of the transformed keys of
+the whole block,
+Σ β , ℓ , h = Cov j ​ [ k ~ j , h ( β ​ T c + 1 , ℓ ) ; … ; k ~ j , h ( β ​ T c + T c , ℓ ) ] , \Sigma_{\beta,\ell,h}=\mathrm{Cov}_{j}\bigl[\tilde{k}^{(\beta T_{c}+1,\ell)}_{j,h};\dots;\tilde{k}^{(\beta T_{c}+T_{c},\ell)}_{j,h}\bigr],
+(12)
+a T c ​ D × T c ​ D T_{c}D\times T_{c}D matrix over the stacked loop steps with k ~ = w ⊙ k / σ \tilde{k}=w\odot k/\sigma , and group RoPE pairs taken at all T c T_{c} loop steps ( 2 ​ T c 2T_{c} coordinates)
+until a group holds G = c ​ T c G=cT_{c} coordinates. This grouping accounts for the correlation between
+channels both within and across loop steps.
+Calibration and bitwidth.
+The Fisher weights of ( 3 ) are computed with respect to u u . During
+fine-tuning (Section 4.2 ), w w and P P are fixed and σ \sigma is recomputed from the keys.
+Storing σ \sigma in fp16 costs 16 / ( H ​ D ) 16/(HD) bits per key element, about 0.008 0.008 on Ouro and 0.003 0.003 on
+Huginn, which gives the key bitwidths of TaSQ and TaSQ+LoopVQ in Table 2 .
+Appendix C Optimizing pre-RoPE vector quantization serving efficiency
+LoopVQ, like CQ and TaSQ, quantizes keys before the rotary embedding (RoPE)
+(Section 2 ), since RoPE rotates the same key differently at every position and
+would spread the keys of one channel group over many more codebook entries. The decode attention
+kernel then has to apply RoPE to every reconstructed key (Algorithm 1 ), which requires the
+cosine and sine of D / 2 D/2 frequencies at the position of each cached token. Evaluating them in the
+kernel adds transcendental operations for every token and frequency, so the kernel reads them from
+a table precomputed for all positions, one row of D D values per position.
+With one request per thread block, every block reads the table row of each token it attends to,
+and the blocks of different requests read the same rows again. At large batch sizes these reads
+account for about 40% of the kernel time. Since a token’s RoPE position depends only on its
+index in the sequence, the rows needed by two requests coincide wherever both requests have a
+token. The kernel assigns two requests to each thread block and cuts both into splits at
+the same boundaries, sized by the longer request, so that one load of a table row serves the
+tokens of both requests at the same index. The two requests also share the codebook slices
+ℬ t k \mathcal{B}^{k}_{t} and ℬ t v \mathcal{B}^{v}_{t} staged in shared memory, which halves the codebook loads per
+request. The shared-memory buffers of each request are halved accordingly, so a block uses the same
+shared memory as with one request. Each lane further handles the two channel groups that share the
+same frequencies, so that it loads their cosines and sines with single vector loads. At batch size 1
+the kernel processes one request per block.
+On an RTX 6000 Ada GPU with Ouro-1.4B-Thinking, this kernel reduces the decode
+attention time at batch size 64 and a 6K-token context by 37% and 48% at 0.5 and 0.25 bit
+compared with one request per block, and
+raises the end-to-end throughput at batch size 64 with 2K-token prompts and 1K-token outputs by
+46% and 63%.
+Appendix D Additional experiment results
+D.1 Efficiency results on an A100 (40 GB) GPU
+Figure 11: Latency of LoopVQ at 0.5 and 0.25 bit on Ouro-1.4B-Thinking with one A100 (40 GB) GPU.
+(a) Prefill latency and (b) decode latency per token at batch size 1, each with the change
+relative to BF16.
+Figure 12: End-to-end throughput of LoopVQ on Ouro-1.4B-Thinking with one A100 (40 GB) GPU, versus
+batch size up to the largest batch that fits in memory.
+We repeat the measurements of Section 5.3 on one NVIDIA A100 (40 GB) GPU with the
+same settings. The results follow the same trends as on the RTX 6000 Ada. The prefill overhead
+of LoopVQ decreases with the context length, and the reduction in decode latency grows with it,
+reaching about half of the BF16 latency at 32K tokens (Figure 11 ). As BF16
+fits only a few long requests in memory, the peak throughput of LoopVQ exceeds that of BF16 by
+2.8 × 2.8\times to 3.7 × 3.7\times (Figure 12 ). On the A100, the k k -means calibration and the fine-tuning take 5.5 and 2.0
+minutes for Ouro-1.4B and 11.2 and 4.6 minutes for Ouro-2.6B.
+D.2 Efficiency results on Ouro-2.6B-Thinking
+Figure 13: Latency of LoopVQ at 0.5 and 0.25 bit on Ouro-2.6B-Thinking with one RTX 6000 Ada
+GPU. (a) Prefill latency and (b) decode latency per token at batch size 1, each with the change
+relative to BF16.
+Figure 14: End-to-end throughput of LoopVQ on Ouro-2.6B-Thinking with one RTX 6000 Ada GPU, versus
+batch size up to the largest batch that fits in memory.
+We repeat the measurements of Section 5.3 on Ouro-2.6B-Thinking with the same GPU
+and settings. Prefill with LoopVQ is 5 to 9% slower than with BF16, and the decode latency at
+16K tokens is about 35% lower (Figure 13 ). As Ouro-2.6B has twice as many
+layers as Ouro-1.4B, BF16 fits only one to three long requests in memory, and the peak throughput
+of LoopVQ exceeds that of BF16 by 5.0 × 5.0\times to 6.1 × 6.1\times (Figure 14 ).
+Figure 15: GPU time of LoopVQ and BF16 on Ouro-1.4B-Thinking with one RTX 6000 Ada GPU, by
+kernel type. (a) Decode time per token at batch size 1. (b) Decode time per generated token at
+batch size 16 with 2K-token prompts. (c) Prefill time. Attention includes the bf16 window, the
+LoopVQ kernel, and the merge of their splits.
+D.3 Time profile breakdown
+Figure 15 breaks down the GPU time by kernel type, measured with the PyTorch
+profiler under the settings of Section 5.3 . During decoding, the linear layers
+take the same time in all methods, and the difference comes from attention. With BF16, attention
+grows with the context length and accounts for most of the decode time at 32K tokens, whereas
+with LoopVQ it stays below the time of the linear layers. At batch size 16, attention takes
+1.87 ms per generated token with BF16 and 0.63 and 0.54 ms with LoopVQ at 0.5 and 0.25 bit.
+Encoding takes under 1% of the decode time and 5 to 7% of the prefill time.
+Figure 16: Generation length on GPQA-Diamond of Ouro-1.4B-Thinking and Ouro-2.6B-Thinking under
+0.5- and 0.25-bit KV cache quantization, with the share of problems that reach the 32K-token
+budget.
+D.4 Reasoning stability across models and bitwidths
+Figure 16 extends Figure 10 to both Thinking models and both
+bitwidths. CQ and TaSQ exhaust the generation budget on a large share of problems in every setting.
+TaSQ+LoopVQ follows the length distribution of BF16 in all four settings, and LoopVQ does so at
+0.5 bit.
+Quantization errors can also end the reasoning early. With BF16, 16% and 22% of the generations
+of Ouro-1.4B-Thinking and Ouro-2.6B-Thinking end within 2K tokens. At 0.25 bit, this share rises to
+33% and 59% with CQ and to 30% and 47% with TaSQ, whereas it stays at or below 30% with
+LoopVQ and TaSQ+LoopVQ in every setting.
+D.5 LongBench results
+Table 6: LongBench performance of Ouro-1.4B and Ouro-2.6B under low-bit KV cache quantization on the
+16 English tasks, with the official metric of each task. All results use greedy decoding. Bold
+denotes the best quantized result; higher is better.
+Model
+Bitwidth
+Method
+Single-doc QA
+Multi-doc QA
+Summarization
+Few-shot
+Synthetic
+Code
+Avg.
+NrtvQA
+Qasper
+MF-en
+HotpotQA
+2WikiMQA
+Musique
+GovReport
+QMSum
+MultiNews
+TREC
+TriviaQA
+SAMSum
+PCount
+PRe
+Lcc
+RB-P
+Ouro-1.4B
+BF16
+7.81
+23.56
+34.75
+33.17
+19.75
+13.15
+26.94
+20.52
+23.08
+64.50
+88.57
+36.18
+1.50
+32.50
+19.99
+28.72
+29.67
+0.5 bit
+CQ
+4.93
+10.38
+22.10
+20.18
+16.35
+8.08
+16.88
+17.44
+15.72
+44.00
+79.12
+33.07
+1.50
+4.50
+19.68
+27.95
+21.37
+TaSQ
+7.02
+13.39
+25.05
+24.90
+17.46
+9.22
+18.38
+17.88
+16.58
+47.00
+81.79
+34.07
+1.00
+4.50
+21.85
+27.87
+23.00
+LoopVQ
+7.31
+19.29
+30.71
+32.63
+19.23
+12.82
+23.73
+18.94
+21.06
+58.50
+87.80
+35.61
+2.00
+16.00
+22.09
+29.60
+27.33
+TaSQ+ LoopVQ
+8.11
+22.84
+33.34
+34.56
+18.89
+12.60
+26.07
+19.68
+22.15
+64.00
+89.03
+36.09
+1.50
+23.00
+22.16
+30.55
+29.04
+0.25 bit
+CQ
+4.29
+9.22
+21.13
+20.51
+16.83
+7.17
+15.79
+17.11
+14.96
+44.50
+78.44
+33.01
+1.00
+4.50
+20.55
+28.45
+21.09
+TaSQ
+5.69
+10.46
+21.65
+20.73
+16.56
+6.76
+16.50
+17.22
+15.69
+45.00
+79.20
+31.98
+1.00
+4.50
+20.54
+27.69
+21.32
+LoopVQ
+5.81
+13.18
+22.98
+24.18
+17.05
+9.30
+19.16
+17.79
+17.00
+45.00
+82.50
+34.21
+1.50
+4.50
+21.69
+28.97
+22.80
+TaSQ+ LoopVQ
+6.40
+19.61
+30.48
+32.57
+18.71
+12.67
+22.88
+18.36
+19.77
+56.50
+87.09
+34.39
+1.00
+6.50
+22.05
+29.69
+26.17
+Ouro-2.6B
+BF16
+9.90
+31.54
+47.80
+42.38
+39.16
+28.00
+28.08
+23.53
+25.73
+72.00
+88.76
+13.50
+0.00
+70.00
+36.95
+37.46
+37.18
+0.5 bit
+CQ
+7.49
+15.86
+31.73
+26.29
+31.49
+13.42
+17.58
+19.18
+16.70
+48.50
+81.28
+12.04
+0.00
+7.00
+38.91
+33.60
+25.07
+TaSQ
+8.41
+17.82
+35.24
+32.51
+33.24
+20.24
+19.03
+19.17
+17.74
+52.00
+85.74
+11.25
+0.00
+9.00
+40.47
+35.81
+27.35
+LoopVQ
+10.21
+25.53
+45.30
+41.84
+35.03
+23.20
+22.61
+21.32
+22.39
+62.00
+88.93
+13.21
+0.00
+27.00
+40.38
+39.22
+32.39
+TaSQ+ LoopVQ
+9.83
+29.41
+48.46
+43.18
+38.93
+26.11
+25.80
+22.38
+24.39
+72.00
+89.01
+12.87
+0.00
+49.00
+39.73
+39.93
+35.69
+0.25 bit
+CQ
+7.48
+15.22
+31.20
+25.60
+30.73
+12.91
+16.84
+18.84
+15.17
+47.00
+81.12
+12.07
+0.00
+7.50
+38.51
+33.85
+24.63
+TaSQ
+6.93
+15.19
+31.54
+26.27
+31.36
+14.86
+17.13
+18.66
+15.96
+47.50
+82.37
+11.04
+0.00
+7.50
+39.37
+34.48
+25.01
+LoopVQ
+8.93
+18.13
+35.29
+30.69
+32.35
+16.59
+19.27
+19.49
+18.64
+50.50
+86.14
+12.56
+0.00
+8.00
+38.81
+36.40
+26.99
+TaSQ+ LoopVQ
+8.90
+23.42
+43.60
+41.73
+34.72
+25.40
+21.62
+20.29
+20.93
+66.50
+88.51
+12.24
+0.00
+28.50
+40.64
+38.56
+32.22
+We also evaluate the base models on the 16 English tasks of LongBench ( Bai et al., 2023 ) ,
+using the official prompts and metrics, greedy decoding, and prompts truncated in the middle to
+64K tokens. As in the other long-context experiments, 64 sink and 256 recent tokens are kept in
+bf16. CQ and TaSQ fall 7 to 13 points below the BF16 average (Table 6 ).
+LoopVQ outperforms both baselines on average in every setting, and TaSQ+LoopVQ comes within
+1.5 points of BF16 at 0.5 bit and achieves the highest average at both bitwidths.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues . We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion , and welcome developer contributions .
+We gratefully acknowledge support from our major funders ,
+member institutions , ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

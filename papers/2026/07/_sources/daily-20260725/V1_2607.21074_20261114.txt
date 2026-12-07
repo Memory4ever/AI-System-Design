@@ -1,0 +1,3320 @@
+Spectral Transformation for Layer-wise Global Rank Discovery in Federated LoRA for Vision Transformers
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1
+Introduction
+2
+Preliminaries and Motivation
+2.1
+Federated Fine-Tuning with LoRA
+2.2
+Federated LoRA Aggregation Methods
+3
+Proposed Method: SpecTraL
+3.1
+Motivating Observation
+3.2
+Methodology
+3.3
+Complexity Analysis
+4
+Experiments
+4.1
+Experimental Setup
+4.2
+Main Results
+4.3
+Ablation Study: Initialization Strategies
+4.4
+Computational Heterogeneity
+5
+Conclusion
+References
+License: CC BY 4.0
+arXiv:2607.21074v1 [cs.LG] 23 Jul 2026
+Spectral Transformation for Layer-wise Global Rank Discovery in Federated LoRA for Vision Transformers
+Hariharan Ramesh
+Jyotikrishna Dass
+Affiliation:
+Department of Electrical and Computer Engineering
+Affiliation:
+University of Arizona, Tucson, AZ 85719
+Affiliation:
+{hariharanr, jdass}@arizona.edu
+Abstract
+Fine-tuning Vision Transformers (ViTs) with low-rank adapters (LoRA) promises better communication efficiency under federated setup, yet existing aggregation strategies face fundamental limitations. Independently averaging these LoRA factors is mathematically inconsistent, introducing cross-term aggregation error. In contrast, approaches that preserve heterogeneous client ranks by concatenating local adapters on the server substantially increase download cost and often require merging global LoRA updates into pretrained weights on the clients, leading to reinitialization lag, and unstable convergence. Other approaches further increase server-side overhead by reconstructing dense weight updates or training auxiliary models for refinement of aggregation error on the server. In this work, we propose
+SpecTraL
+, spectral transformation for layer-wise global rank discovery, that resolves these challenges within a unified design. SpecTraL stacks local LoRA modules from clients and performs orthonormal Householder Transformation of the stacked adapters directly in the low-rank latent space, eliminating the need for dense reconstruction of global model update and any additional refinement or auxillary training on the server. By leveraging the Spiked Covariance Model from Random Matrix Theory, SpecTraL analytically separates the global consensus signal from non-IID noise, discovering optimal layer-wise global ranks without manual hyperparameter tuning. To match local ranks and encourage stable fine-tuning for subsequent rounds of local updates on the clients, we introduce a padding-aware initialization framework that allows them to incorporate residual LoRA dimensions without re-merging those into pre-trained base model. Experiments on federated fine-tuning of ViT-B/16 and ViT-L/16 over DomainNet and NICO++ demonstrate improved accuracy–communication trade-offs, reduced server computation, and elimination of hyperparameter search for rank selection. Our code is publicly available at
+https://github.com/DASS-Lab-Group/SpecTraL
+.
+1
+Introduction
+Vision Transformers (ViTs)
+Dosovitskiy et al. (2021)
+pre-trained on large-scale datasets
+Radford et al. (2021)
+;
+Oquab et al. (2024)
+have become the dominant paradigm for visual recognition, yet adapting them to downstream tasks through full fine-tuning remains computationally expensive. Parameter-efficient fine-tuning (PEFT) methods
+Houlsby et al. (2019)
+;
+Hu et al. (2021)
+address this by updating only a small number of additional parameters while keeping the backbone frozen. Among them, Low-Rank Adaptation (LoRA)
+Hu et al. (2021)
+is widely adopted: it injects trainable low-rank matrices
+𝐁
+∈
+ℝ
+m
+×
+r
+\mathbf{B}\in\mathbb{R}^{m\times r}
+and
+𝐀
+∈
+ℝ
+r
+×
+n
+\mathbf{A}\in\mathbb{R}^{r\times n}
+into frozen Transformer layers, greatly reducing memory and compute requirements. When training data is distributed across institutions or edge devices, Federated Learning (FL)
+McMahan et al. (2017)
+enables collaborative fine-tuning by training locally on clients and aggregating updates at a central server. Combining LoRA with FL provides a communication-efficient solution for distributed fine-tuning, but introduces new challenges arising from
+data heterogeneity
+Li et al. (2020)
+;
+Karimireddy et al. (2020)
+;
+Li et al. (2021)
+;
+Acar et al. (2021)
+(differences in local data distributions) and
+computational heterogeneity
+Cho et al. (2024)
+;
+Nguyen et al. (2022)
+;
+Diao et al. (2021)
+(differences in client resources). Recent work has begun integrating LoRA into FL frameworks
+Zhang et al. (2023)
+;
+Sun et al. (2024)
+;
+He et al. (2024)
+;
+Bai et al. (2024)
+;
+Ramesh and Dass (2025)
+, but effective aggregation of LoRA adapters remains challenging.
+An effective federated LoRA aggregation mechanism must simultaneously satisfy five requirements:
+(1)
+exact aggregation
+, recovering the true update
+𝚫
+​
+𝐖
+∗
+=
+∑
+k
+p
+k
+​
+𝐁
+k
+​
+𝐀
+k
+\mathbf{\Delta W^{*}}=\sum_{k}p_{k}\mathbf{B}_{k}\mathbf{A}_{k}
+;
+(2) support for
+computational heterogeneity
+via different client ranks;
+(3)
+communication efficiency
+through compact global adapters;
+(4)
+tractable server computation
+; and
+(5)
+spectral noise suppression
+, since non-IID client drift introduces spurious directions in the aggregated spectrum.
+Figure 1:
+Overview of SpecTraL: spectral transformation and layer-wise rank discovery for federated LoRA aggregation.
+Existing methods satisfy only subsets of these requirements. FedIT
+Zhang et al. (2023)
+averages
+B
+B
+and
+A
+A
+independently, producing
+𝐁
+¯
+​
+𝐀
+¯
+≠
+1
+K
+​
+∑
+k
+𝐁
+k
+​
+𝐀
+k
+\mathbf{\bar{B}}\mathbf{\bar{A}}\neq\frac{1}{K}\sum_{k}\mathbf{B}_{k}\mathbf{A}_{k}
+and introducing cross-term noise. FFA-LoRA
+Sun et al. (2024)
+restores exact aggregation by freezing
+A
+A
+, but halves the trainable parameter space and eliminates rank heterogeneity. FLoRA
+He et al. (2024)
+preserves the exact update via stacking (
+𝚫
+​
+𝐖
+∗
+=
+𝐁
+stack
+​
+𝐀
+stack
+\mathbf{\Delta W^{*}}=\mathbf{B_{\mathrm{stack}}}\mathbf{A_{\mathrm{stack}}}
+) and supports heterogeneous ranks, but broadcasts the full stacked adapters to all clients, inflating communication and requiring reinitialization of local adapters. LoRA-FAIR
+Bian et al. (2025)
+attempts to correct averaging bias by optimizing a residual
+Δ
+​
+B
+\Delta B
+at the server, increasing computation and abandoning rank heterogeneity while leaving signal and noise entangled in the spatial domain. FlexLoRA
+Bai et al. (2024)
+reconstructs the dense update
+𝚫
+​
+𝐖
+∈
+ℝ
+m
+×
+n
+\mathbf{\Delta W}\in\mathbb{R}^{m\times n}
+and applies SVD to redistribute components according to client ranks, incurring prohibitive server cost and truncating singular values to match capacity rather than remove noise. FLoRIST
+Ramesh and Dass (2025)
+improves efficiency by performing SVD in a compact stacked space and applying energy-based thresholding, revealing that the intrinsic dimensionality of aggregated updates is far smaller than the stacked rank. However, its empirically tuned threshold
+τ
+\tau
+varies across models and datasets, leaving principled noise separation unresolved.
+We propose
+Spec
+tral
+Tra
+nsformation for
+L
+ayer-wise global rank discovery (
+SpecTraL
+), a federated LoRA aggregation framework that satisfies all five requirements. SpecTraL builds upon stacking-based aggregation, preserving exact updates and heterogeneous ranks. To recover the spectral structure of the aggregated update efficiently, it performs Householder QR decompositions of stacked factors (
+𝐁
+stack
+=
+𝐐
+𝐁
+​
+𝐑
+𝐁
+\mathbf{B_{\mathrm{stack}}}=\mathbf{Q_{B}}\mathbf{R_{B}}
+,
+𝐀
+stack
+T
+=
+𝐐
+𝐀
+​
+𝐑
+𝐀
+\mathbf{A_{\mathrm{stack}}}^{T}=\mathbf{Q_{A}}\mathbf{R_{A}}
+) and computes a single SVD of the compact interaction matrix
+𝐂
+=
+𝐑
+𝐁
+​
+𝐑
+𝐀
+T
+\mathbf{C}=\mathbf{R_{B}}\mathbf{R_{A}}^{T}
+, yielding the exact singular values of
+𝚫
+​
+𝐖
+∗
+\mathbf{\Delta W^{*}}
+at substantially lower cost than SVD on the stacked matrices.
+SpecTraL then applies the ScreeNOT estimator
+Donoho et al. (2023)
+, a random-matrix-theory-based method that identifies the MSE-optimal cutoff between signal and noise in the singular spectrum without manual tuning. The resulting threshold separates consensus directions shared across clients from incoherent components introduced by heterogeneous data. Because this procedure operates per layer and per weight matrix, SpecTraL naturally discovers layer-adaptive ranks reflecting the intrinsic dimensionality of each aggregated update. The resulting adapters are compact, improving communication efficiency as a consequence of principled denoising. When thresholding produces global adapters smaller than a client’s local rank, a padding-aware initialization strategy introduces exploratory directions in the orthogonal complement of the retained signal subspace, enabling stable local optimization.
+Contributions.
+Our main contributions are:
+1.
+QR-accelerated spectral aggregation.
+We introduce an efficient aggregation pipeline that replaces SVD on stacked adapters with Householder QR decompositions followed by a compact SVD.
+2.
+Principled spectral denoising.
+We apply the ScreeNOT estimator to federated LoRA aggregation, replacing manually tuned energy thresholds with statistically grounded noise separation.
+3.
+Layer-adaptive rank discovery.
+We demonstrate that ViT layers exhibit distinct intrinsic dimensionalities and automatically determine per-layer ranks from the aggregated spectrum.
+4.
+Adapter re-initialization strategies:
+We conduct a systematic study of five initialization methods for mapping compressed global updates back to client capacities. Our findings identify
+Gaussian
+as superior for maintaining exploratory capacity efficiently, while demonstrating that the standard
+Zero-padding
+approach significantly bottlenecks convergence.
+5.
+Extensive federated evaluation.
+We evaluate SpecTraL on ViT-B/16 and ViT-L/16 across DomainNet and NICO++ under realistic non-IID heterogeneity, outperforming FedIT, FFA-LoRA, FLoRA, FlexLoRA, FLoRIST, and LoRA-FAIR.
+2
+Preliminaries and Motivation
+2.1
+Federated Fine-Tuning with LoRA
+LoRA.
+Given a pre-trained weight matrix
+𝐖
+𝟎
+∈
+ℝ
+m
+×
+n
+\mathbf{W_{0}}\in\mathbb{R}^{m\times n}
+, Low-Rank Adaptation
+Hu et al. (2021)
+freezes
+𝐖
+0
+\mathbf{W}_{0}
+and introduces a trainable update
+𝚫
+​
+𝐖
+=
+𝐁𝐀
+\mathbf{\Delta W}=\mathbf{B}\mathbf{A}
+, where
+𝐁
+∈
+ℝ
+m
+×
+r
+\mathbf{B}\in\mathbb{R}^{m\times r}
+,
+𝐀
+∈
+ℝ
+r
+×
+n
+\mathbf{A}\in\mathbb{R}^{r\times n}
+, and
+r
+≪
+min
+⁡
+(
+m
+,
+n
+)
+r\ll\min(m,n)
+. The forward pass becomes
+𝐲
+=
+(
+𝐖
+𝟎
++
+𝐁𝐀
+)
+​
+𝐱
+\mathbf{y}=(\mathbf{W_{0}}+\mathbf{B}\mathbf{A})\mathbf{x}
+, reducing trainable parameters from
+m
+​
+n
+mn
+to
+r
+⁡
+(
+m
++
+n
+)
+r(m+n)
+. By convention,
+𝐁
+\mathbf{B}
+is initialized to zero and
+𝐀
+\mathbf{A}
+is drawn from a Gaussian distribution.
+Federated LoRA.
+In a federation of
+K
+K
+clients, each client
+k
+k
+holds a dataset
+𝒟
+k
+\mathcal{D}_{k}
+and trains local adapters
+(
+𝐁
+k
+,
+𝐀
+k
+)
+(\mathbf{B}_{k},\mathbf{A}_{k})
+with rank
+r
+k
+r_{k}
+. After local training, clients upload their adapters to a server, which must produce a global update representing the collective learning. The ideal aggregated update is
+𝚫
+​
+𝐖
+∗
+=
+∑
+k
+=
+1
+K
+p
+k
+​
+𝐁
+k
+​
+𝐀
+k
+,
+p
+k
+=
+|
+𝒟
+k
+|
+∑
+j
+=
+1
+K
+|
+𝒟
+j
+|
+\mathbf{\Delta W^{*}}=\sum_{k=1}^{K}p_{k}\,\mathbf{B}_{k}\mathbf{A}_{k},\qquad p_{k}=\frac{|\mathcal{D}_{k}|}{\sum_{j=1}^{K}|\mathcal{D}_{j}|}
+(1)
+The server then broadcasts global adapters for the next round. The challenge is to compute
+𝚫
+​
+𝐖
+∗
+\mathbf{\Delta W^{*}}
+accurately, represent it compactly, and distribute it efficiently under heterogeneous client ranks.
+2.2
+Federated LoRA Aggregation Methods
+(i) Independent Averaging (FedIT
+Zhang et al. (2023)
+).
+FedIT averages LoRA factors independently:
+𝐁
+¯
+=
+∑
+k
+p
+k
+​
+𝐁
+k
+\mathbf{\bar{B}}=\sum_{k}p_{k}\mathbf{B}_{k}
+and
+𝐀
+¯
+=
+∑
+k
+p
+k
+​
+𝐀
+k
+\mathbf{\bar{A}}=\sum_{k}p_{k}\mathbf{A}_{k}
+. The resulting update
+𝐁
+¯
+​
+𝐀
+¯
+=
+∑
+k
+p
+k
+2
+​
+𝐁
+k
+​
+𝐀
+k
++
+∑
+i
+≠
+j
+p
+i
+​
+p
+j
+​
+𝐁
+i
+​
+𝐀
+j
+\bar{\mathbf{B}}\bar{\mathbf{A}}=\sum_{k}p_{k}^{2}\mathbf{B}_{k}\mathbf{A}_{k}+\sum_{i\neq j}p_{i}p_{j}\mathbf{B}_{i}\mathbf{A}_{j}
+contains cross-term noise that introduces spurious directions accumulating across rounds. FedIT also assumes uniform ranks; heterogeneous ranks require zero-padding
+Cho et al. (2024)
+, increasing communication cost.
+(ii) Freezing (FFA-LoRA
+Sun et al. (2024)
+).
+FFA-LoRA removes cross-terms by fixing
+A
+A
+to its initialization
+A
+init
+A_{\mathrm{init}}
+, so averaging
+B
+B
+alone exactly recovers
+𝚫
+​
+𝐖
+∗
+\mathbf{\Delta W^{*}}
+. However, freezing
+A
+A
+halves the trainable parameter space and prevents heterogeneous ranks.
+(iii) Stacking (FLoRA
+He et al. (2024)
+).
+FLoRA avoids cross-term noise by stacking adapters:
+𝐁
+stack
+=
+[
+𝐁
+1
+​
+|
+⋯
+|
+​
+𝐁
+K
+]
+,
+𝐀
+stack
+=
+[
+p
+1
+​
+𝐀
+1
+p
+K
+​
+𝐀
+K
+]
+\mathbf{B_{\mathrm{stack}}}=[\mathbf{B}_{1}|\cdots|\mathbf{B}_{K}],\quad\mathbf{A_{\mathrm{stack}}}=\begin{bmatrix}p_{1}\mathbf{A}_{1}\\
+\vdots\\
+p_{K}\mathbf{A}_{K}\end{bmatrix}
+with
+r
+=
+∑
+k
+r
+k
+r=\sum_{k}r_{k}
+. This guarantees
+𝐁
+stack
+​
+𝐀
+stack
+=
+𝚫
+​
+𝐖
+∗
+\mathbf{B_{\mathrm{stack}}}\mathbf{A_{\mathrm{stack}}}=\mathbf{\Delta W^{*}}
+, enabling exact aggregation with heterogeneous rank support. However, the full stacked adapters are broadcast to all clients, so download cost grows linearly with
+K
+K
+. Because no spectral mixing occurs in this representation, clients cannot truncate adapters to their local rank and must merge them into base weights,
+𝐖
+𝟎
+←
+𝐖
+𝟎
++
+𝐁
+stack
+​
+𝐀
+stack
+\mathbf{W_{0}}\leftarrow\mathbf{W_{0}}+\mathbf{B_{\mathrm{stack}}}\mathbf{A_{\mathrm{stack}}}
+, before reinitializing local adapters.
+(iv) Reconstruction + SVD (FlexLoRA
+Bai et al. (2024)
+).
+FlexLoRA reconstructs the dense update
+𝚫
+​
+𝐖
+∈
+ℝ
+m
+×
+n
+\mathbf{\Delta W}\in\mathbb{R}^{m\times n}
+and applies SVD to redistribute truncated adapters to each client. This incurs
+O
+⁡
+(
+min
+⁡
+(
+m
+,
+n
+)
+⋅
+m
+​
+n
+)
+O(\min(m,n)\cdot mn)
+cost and requires storing the full matrix. More importantly, truncation matches client capacity (
+r
+k
+r_{k}
+) rather than the intrinsic dimensionality of the update.
+(v) Efficient SVD + Energy Thresholding (FLoRIST
+Ramesh and Dass (2025)
+).
+FLoRIST retains stacking but recovers singular values in a compact space. It then selects the smallest rank
+r
+∗
+r^{*}
+satisfying
+∑
+i
+=
+1
+r
+∗
+σ
+i
+2
+∑
+i
+=
+1
+r
+σ
+i
+2
+≥
+τ
+\frac{\sum_{i=1}^{r^{*}}\sigma_{i}^{2}}{\sum_{i=1}^{r}\sigma_{i}^{2}}\geq\tau
+producing compact global adapters. While this reveals that the intrinsic dimensionality is far smaller than the stacked rank,
+τ
+\tau
+must be manually tuned and varies widely across models, datasets, and heterogeneity levels.
+(vi) Residual Correction (LoRA-FAIR
+Bian et al. (2025)
+).
+LoRA-FAIR stays within the averaging framework but learns a residual correction
+min
+𝚫
+​
+𝐁
+⁡
+𝒮
+⁡
+(
+𝚫
+​
+𝐖
+∗
+,
+(
+𝐁
+¯
++
+𝚫
+​
+𝐁
+)
+​
+𝐀
+¯
+)
++
+ϑ
+​
+‖
+𝚫
+​
+𝐁
+‖
+\min_{\mathbf{\Delta B}}\mathcal{S}\!\left(\mathbf{\Delta W^{*}},(\mathbf{\bar{B}}+\mathbf{\Delta B})\mathbf{\bar{A}}\right)+\vartheta\|\mathbf{\Delta B}\|
+(2)
+where
+𝒮
+⁡
+(
+⋅
+,
+⋅
+)
+\mathcal{S}(\cdot,\cdot)
+denotes cosine similarity. While this reduces aggregation bias and initialization lag, it introduces iterative server optimization, increases computation, and abandons heterogeneous rank support.
+The missing piece.
+The progression from averaging (FedIT) to stacking (FLoRA) to spectral compression (FLoRIST) has steadily improved federated LoRA aggregation, yet one key question remains:
+given the singular value spectrum of the aggregated update, where does the task-relevant signal end and the noise begin?
+FLoRIST shows that aggressive rank reduction can improve performance, suggesting that trailing singular values correspond to harmful directions, but relies on manually tuned thresholds and provides no principled way to identify the signal–noise boundary. Moreover, this spectral structure varies across layers and weight matrices, while existing methods enforce a fixed rank or global threshold. SpecTraL is designed to close these gaps.
+3
+Proposed Method: SpecTraL
+We present SpecTraL in three parts: a motivating empirical observation (§
+3.1
+), the full methodology (§
+3.2
+), and a complexity analysis (§
+3.3
+).
+3.1
+Motivating Observation
+To understand why principled rank selection is necessary, we examine the singular value spectrum of the aggregated update
+𝚫
+​
+𝐖
+∗
+\mathbf{\Delta W^{*}}
+across different layers and weight types. Figure
+2
+plots the singular values of the core matrix
+𝐂
+\mathbf{C}
+for attention and MLP weight matrices at two layers of ViT-L/16 on Nico++. Three observations motivate our design.
+Different layers and weight types exhibit significantly different intrinsic dimensionalities.
+As shown in Figure
+2
+, the rank required to capture a specific amount of signal variance fluctuates substantially across the model.
+For instance, at an energy threshold of
+τ
+=
+0.90
+\tau=0.90
+, the attention matrix in Layer 1 requires a rank of
+r
+∗
+=
+10
+r^{*}=10
+, whereas the same component in Layer 8 requires only
+r
+∗
+=
+7
+r^{*}=7
+, a 30% reduction in necessary parameters for the same relative information.
+Across the entire grid for
+τ
+=
+0.90
+\tau=0.90
+, the optimal rank varies from
+r
+∗
+=
+7
+r^{*}=7
+to
+18
+18
+.
+Even the automated ScreeNOT selector identifies non-uniform dimensionalities (e.g.,
+r
+∗
+=
+15
+r^{*}=15
+for Layer 1 Attention vs.
+r
+∗
+=
+12
+r^{*}=12
+for Layer 8 MLP).
+These fluctuations confirm that a fixed rank applied uniformly to all layers, the default strategy for nearly all existing methods, inevitably leads to a sub-optimal trade-off: it either wastes communication bandwidth on over-parameterized layers or discards critical signal in layers with higher intrinsic dimensionality.
+Figure 2:
+Singular value spectrum of the core matrix
+𝐂
+\mathbf{C}
+(which shares the singular values of
+𝚫
+​
+𝐖
+∗
+\mathbf{\Delta W^{*}}
+; see §
+3.2
+) for two representative layers of ViT-L/16 on Nico++ under heterogeneous client ranks. Columns correspond to attention and MLP weight matrices; rows to layers 1 and 8. Vertical lines mark the ranks selected by energy thresholds
+τ
+=
+0.90
+\tau=0.90
+(orange, dashed) and
+τ
+=
+0.99
+\tau=0.99
+(red, dash-dot), ScreeNOT (purple, dashed), the minimum client rank (green, 4), and the maximum client rank (blue, 64). ScreeNOT consistently identifies the elbow between signal and noise without manual tuning.
+Fixed energy thresholds are unreliable.
+At
+τ
+=
+0.90
+\tau=0.90
+, the attention matrix in Layer 8 retains only
+r
+∗
+=
+7
+r^{*}=7
+components, cutting well into the signal region and losing information. At
+τ
+=
+0.99
+\tau=0.99
+, the same layer retains
+r
+∗
+=
+17
+r^{*}=17
+, preserving noise components that degrade accuracy. No single
+τ
+\tau
+works well across all layers simultaneously: FLoRIST’s reported optimal threshold varies from 0.80 to 0.99 depending on the model, dataset, and heterogeneity level
+Ramesh and Dass (2025)
+, requiring exhaustive search for each configuration.
+ScreeNOT identifies the signal–noise boundary automatically.
+Across all four panels, ScreeNOT places its threshold at the elbow where dominant singular values transition into a slowly decaying tail. This elbow corresponds to the boundary between directions of inter-client consensus (the task-relevant signal) and incoherent, client-specific directions amplified by non-IID data heterogeneity. The effectiveness of this automatic separation is validated empirically: SpecTraL with ScreeNOT achieves the highest average accuracy across all model–dataset combinations in our experiments (Table
+1
+).
+3.2
+Methodology
+SpecTraL operates in four steps per communication round: (1) spectral transformation of heterogeneous local LoRA updates via Householder QR, (2) discovery of layer-wise global ranks via ScreeNOT, (3) efficient construction and broadcast of compact global adapters, and (4) residual initialization of local LoRA to match client ranks for subsequent rounds.
+Step 1: Spectral Transformation via Householder QR.
+Like FLoRA
+He et al. (2024)
+and FLoRIST
+Ramesh and Dass (2025)
+, SpecTraL begins with noise-free stacking-based aggregation, producing
+𝐁
+stack
+∈
+ℝ
+m
+×
+r
+\mathbf{B}_{\mathrm{stack}}\in\mathbb{R}^{m\times r}
+and
+𝐀
+stack
+∈
+ℝ
+r
+×
+n
+\mathbf{A}_{\mathrm{stack}}\in\mathbb{R}^{r\times n}
+with
+r
+=
+∑
+k
+r
+k
+r=\sum_{k}r_{k}
+, where
+r
+≪
+max
+⁡
+{
+m
+,
+n
+}
+r\ll\max\{m,n\}
+. Our goal is to recover the singular values of the true aggregated update
+𝚫
+​
+𝐖
+∗
+=
+𝐁
+stack
+​
+𝐀
+stack
+\mathbf{\Delta W^{*}}=\mathbf{B}_{\mathrm{stack}}\mathbf{A}_{\mathrm{stack}}
+without forming the full
+m
+×
+n
+m\times n
+matrix. FLoRIST achieves this by performing thin SVD on
+𝐁
+stack
+\mathbf{B}_{\mathrm{stack}}
+and
+𝐀
+stack
+\mathbf{A}_{\mathrm{stack}}
+independently. We observe that SVD is more expensive than necessary: QR decomposition suffices to extract orthonormal bases at lower cost.
+We compute thin QR decompositions via Householder reflectors
+Golub and Van Loan (2013)
+:
+𝐁
+stack
+=
+𝐐
+B
+​
+𝐑
+B
+,
+𝐀
+stack
+T
+=
+𝐐
+A
+​
+𝐑
+A
+,
+\mathbf{B}_{\mathrm{stack}}=\mathbf{Q}_{B}\mathbf{R}_{B},\qquad\mathbf{A}_{\mathrm{stack}}^{T}=\mathbf{Q}_{A}\mathbf{R}_{A},
+(3)
+where
+𝐐
+B
+∈
+ℝ
+m
+×
+r
+\mathbf{Q}_{B}\in\mathbb{R}^{m\times r}
+and
+𝐐
+A
+∈
+ℝ
+n
+×
+r
+\mathbf{Q}_{A}\in\mathbb{R}^{n\times r}
+have orthonormal columns, and
+𝐑
+B
+,
+𝐑
+A
+∈
+ℝ
+r
+×
+r
+\mathbf{R}_{B},\mathbf{R}_{A}\in\mathbb{R}^{r\times r}
+are upper triangular. The Householder variant stores the orthonormal factors implicitly as products of
+r
+r
+reflectors, never forming
+𝐐
+\mathbf{Q}
+explicitly. Each thin QR costs
+O
+⁡
+(
+m
+​
+r
+2
+)
+O(mr^{2})
+and
+O
+⁡
+(
+n
+​
+r
+2
+)
+O(nr^{2})
+flops, respectively.
+We then form the core matrix:
+𝐂
+=
+𝐑
+B
+​
+𝐑
+A
+T
+∈
+ℝ
+r
+×
+r
+.
+\mathbf{C}=\mathbf{R}_{B}\,\mathbf{R}_{A}^{T}\in\mathbb{R}^{r\times r}.
+(4)
+This
+r
+×
+r
+r\times r
+matrix captures all the spectral information of
+𝚫
+​
+𝐖
+∗
+\mathbf{\Delta W^{*}}
+. To see why, substitute Eq.
+3
+into the aggregated update:
+𝚫
+​
+𝐖
+∗
+=
+𝐐
+B
+​
+𝐑
+B
+​
+(
+𝐐
+A
+​
+𝐑
+A
+)
+T
+=
+𝐐
+B
+​
+(
+𝐑
+B
+​
+𝐑
+A
+T
+)
+⏟
+𝐂
+​
+𝐐
+A
+T
+.
+\mathbf{\Delta W^{*}}=\mathbf{Q}_{B}\mathbf{R}_{B}(\mathbf{Q}_{A}\mathbf{R}_{A})^{T}=\mathbf{Q}_{B}\,\underbrace{(\mathbf{R}_{B}\mathbf{R}_{A}^{T})}_{\mathbf{C}}\,\mathbf{Q}_{A}^{T}.
+(5)
+Since
+𝐐
+B
+\mathbf{Q}_{B}
+and
+𝐐
+A
+\mathbf{Q}_{A}
+have orthonormal columns, the singular values of
+𝚫
+​
+𝐖
+∗
+\mathbf{\Delta W^{*}}
+are exactly the singular values of
+𝐂
+\mathbf{C}
+. We compute the SVD of this small matrix:
+𝐂
+=
+𝐔
+C
+​
+𝚺
+C
+​
+𝐕
+C
+T
+,
+\mathbf{C}=\mathbf{U}_{C}\,\mathbf{\Sigma}_{C}\,\mathbf{V}_{C}^{T},
+(6)
+where
+𝚺
+C
+=
+diag
+⁡
+(
+σ
+1
+,
+…
+,
+σ
+r
+)
+\mathbf{\Sigma}_{C}=\mathrm{diag}(\sigma_{1},\ldots,\sigma_{r})
+with
+σ
+1
+≥
+⋯
+≥
+σ
+r
+≥
+0
+\sigma_{1}\geq\cdots\geq\sigma_{r}\geq 0
+. This SVD costs
+O
+⁡
+(
+r
+3
+)
+O(r^{3})
+, independent of the model dimensions
+m
+m
+and
+n
+n
+. The diagonal entries
+σ
+i
+\sigma_{i}
+are the exact singular values of the aggregated LoRA update
+𝚫
+​
+𝐖
+∗
+\mathbf{\Delta W^{*}}
+, computed without ever forming
+𝚫
+​
+𝐖
+∗
+\mathbf{\Delta W^{*}}
+itself.
+Step 2: Discovering Layer-wise Global LoRA Rank via ScreeNOT.
+The singular values
+{
+σ
+i
+}
+i
+=
+1
+r
+\{\sigma_{i}\}_{i=1}^{r}
+of
+𝐂
+\mathbf{C}
+reflect a superposition of two components: a low-rank signal matrix
+𝚫
+​
+𝐖
+signal
+\mathbf{\Delta W}_{\mathrm{signal}}
+encoding the directions of inter-client consensus (the task-relevant update), and a perturbation matrix
+𝚫
+​
+𝐖
+noise
+\mathbf{\Delta W}_{\mathrm{noise}}
+comprising incoherent, client-specific directions amplified by non-IID data heterogeneity. In random matrix theory, this structure is formalized as the
+spiked covariance model
+Johnstone (2001)
+: the observed matrix
+𝐂
+\mathbf{C}
+is modeled as a low-rank signal corrupted by noise whose singular values follow a compactly supported distribution (e.g., Marchenko–Pastur). The leading singular values of
+𝐂
+\mathbf{C}
+that “spike” above this noise distribution correspond to the signal, while the bulk corresponds to noise.
+The challenge is to identify the cutoff
+θ
+^
+\hat{\theta}
+that separates the two. In our federated setting, the noise in
+𝐂
+\mathbf{C}
+is
+not
+white: heterogeneous clients with different data distributions, training durations, and local ranks produce correlated perturbations whose covariance structure is unknown. ScreeNOT
+Donoho et al. (2023)
+is designed precisely for this scenario. Given the observed singular values
+σ
+1
+≥
+⋯
+≥
+σ
+r
+\sigma_{1}\geq\cdots\geq\sigma_{r}
+of
+𝐂
+\mathbf{C}
+, the matrix dimensions, and a loose upper bound
+k
+k
+on the signal rank, ScreeNOT returns the MSE-optimal hard threshold
+θ
+^
+SN
+\hat{\theta}_{\mathrm{SN}}
+. The resulting rank:
+r
+∗
+=
+|
+{
+i
+:
+σ
+i
+>
+θ
+^
+SN
+}
+|
+r^{*}=\big|\{i:\sigma_{i}>\hat{\theta}_{\mathrm{SN}}\}\big|
+(7)
+is the number of singular components to retain. ScreeNOT guarantees that the reconstructed signal
+𝚫
+​
+𝐖
+^
+signal
+=
+∑
+i
+=
+1
+r
+∗
+σ
+i
+​
+𝐮
+i
+​
+𝐯
+i
+T
+\mathbf{\hat{\Delta W}}_{\mathrm{signal}}=\sum_{i=1}^{r^{*}}\sigma_{i}\,\mathbf{u}_{i}\mathbf{v}_{i}^{T}
+achieves the lowest possible MSE among all hard-threshold estimators:
+∥
+𝚫
+​
+𝐖
+^
+signal
+−
+𝚫
+𝐖
+signal
+∥
+F
+2
+=
+min
+θ
+∥
+∑
+i
+:
+σ
+i
+>
+θ
+σ
+i
+𝐮
+i
+𝐯
+i
+T
+−
+𝚫
+𝐖
+signal
+∥
+F
+2
+,
+\big\|\mathbf{\hat{\Delta W}}_{\mathrm{signal}}-\mathbf{\Delta W}_{\mathrm{signal}}\big\|_{F}^{2}=\min_{\theta}\Big\|\sum_{i:\sigma_{i}>\theta}\sigma_{i}\,\mathbf{u}_{i}\mathbf{v}_{i}^{T}-\mathbf{\Delta W}_{\mathrm{signal}}\Big\|_{F}^{2},
+(8)
+with probability tending to 1 as the matrix dimensions grow
+Donoho et al. (2023)
+. The computational cost of ScreeNOT is
+O
+⁡
+(
+r
+​
+log
+⁡
+r
+)
+O(r\log r)
+(dominated by sorting), negligible compared to the QR and SVD steps.
+Because ScreeNOT operates on the singular values of
+𝐂
+\mathbf{C}
+independently at each layer
+l
+l
+and each weight matrix type (
+𝐖
+attn
+\mathbf{W}_{\mathrm{attn}}
+,
+𝐖
+mlp
+\mathbf{W}_{\mathrm{mlp}}
+) at every communication round
+t
+t
+, SpecTraL automatically produces a layer-specific rank
+r
+l
+∗
+​
+(
+t
+)
+r_{l}^{*}(t)
+that reflects the intrinsic dimensionality of that layer’s aggregated update at that round. No global rank hyperparameter is needed. This is the
+layer-wise global rank discovery
+that gives SpecTraL its name.
+Step 3: Efficient Construction and Broadcast of Global LoRA.
+Having identified the optimal rank
+r
+∗
+r^{*}
+, we construct compact global adapters
+without
+explicitly forming the orthonormal matrices
+𝐐
+B
+\mathbf{Q}_{B}
+or
+𝐐
+A
+\mathbf{Q}_{A}
+. Let
+𝐔
+~
+=
+(
+𝐔
+C
+)
+:
+,
+1
+:
+r
+∗
+∈
+ℝ
+r
+×
+r
+∗
+\tilde{\mathbf{U}}=(\mathbf{U}_{C})_{:,1:r^{*}}\in\mathbb{R}^{r\times r^{*}}
+and
+𝐕
+~
+=
+(
+𝐕
+C
+)
+:
+,
+1
+:
+r
+∗
+∈
+ℝ
+r
+×
+r
+∗
+\tilde{\mathbf{V}}=(\mathbf{V}_{C})_{:,1:r^{*}}\in\mathbb{R}^{r\times r^{*}}
+denote the leading
+r
+∗
+r^{*}
+columns of the SVD factors from Step 1. The global adapters are:
+𝐁
+g
+=
+𝒬
+B
+(
+𝐔
+~
+)
+⋅
+(
+𝚺
+C
+)
+1
+:
+r
+∗
+,
+1
+:
+r
+∗
+∈
+ℝ
+m
+×
+r
+∗
+,
+𝐀
+g
+=
+(
+𝒬
+A
+(
+𝐕
+~
+)
+)
+T
+∈
+ℝ
+r
+∗
+×
+n
+,
+\mathbf{B}_{g}=\mathcal{Q}_{B}(\tilde{\mathbf{U}})\cdot(\mathbf{\Sigma}_{C})_{1:r^{*},\,1:r^{*}}\in\mathbb{R}^{m\times r^{*}},\qquad\mathbf{A}_{g}=\big(\mathcal{Q}_{A}(\tilde{\mathbf{V}})\big)^{T}\in\mathbb{R}^{r^{*}\times n},
+(9)
+where
+𝒬
+B
+​
+(
+⋅
+)
+\mathcal{Q}_{B}(\cdot)
+denotes the application of the stored Householder reflectors from
+𝐁
+stack
+\mathbf{B}_{\mathrm{stack}}
+’s QR factorization to a given matrix (i.e., computing
+𝐐
+B
+​
+𝐔
+~
+\mathbf{Q}_{B}\tilde{\mathbf{U}}
+implicitly), and
+𝒬
+A
+​
+(
+⋅
+)
+\mathcal{Q}_{A}(\cdot)
+is defined analogously for
+𝐀
+stack
+T
+\mathbf{A}_{\mathrm{stack}}^{T}
+. In practice, this corresponds to a call to
+DORMQR
+, which applies the reflectors to the
+r
+×
+r
+∗
+r\times r^{*}
+matrix
+𝐔
+~
+\tilde{\mathbf{U}}
+at a cost of
+O
+⁡
+(
+m
+​
+r
+⋅
+r
+∗
+)
+O(mr\cdot r^{*})
+, significantly cheaper than forming the full
+m
+×
+r
+m\times r
+matrix
+𝐐
+B
+\mathbf{Q}_{B}
+at
+O
+⁡
+(
+m
+​
+r
+2
+)
+O(mr^{2})
+when
+r
+∗
+≪
+r
+r^{*}\ll r
+.
+The resulting adapters satisfy
+𝐁
+g
+​
+𝐀
+g
+≈
+𝚫
+​
+𝐖
+∗
+\mathbf{B}_{g}\mathbf{A}_{g}\approx\mathbf{\Delta W^{*}}
+, with the approximation error consisting precisely of the thresholded noise components. The server broadcasts the compact pair
+(
+𝐁
+g
+,
+𝐀
+g
+)
+(\mathbf{B}_{g},\mathbf{A}_{g})
+to all clients. Because
+r
+∗
+r^{*}
+reflects the true signal complexity rather than an arbitrary hyperparameter, the broadcast cost is naturally minimized: communication efficiency improves as a direct consequence of principled denoising.
+Step 4: Residual Initialization of Local LoRA.
+After receiving the global adapters
+(
+𝐁
+g
+,
+𝐀
+g
+)
+(\mathbf{B}_{g},\mathbf{A}_{g})
+of rank
+r
+∗
+r^{*}
+, each client
+k
+k
+must resume local training at its full rank
+r
+k
+r_{k}
+. Since typically
+r
+∗
+≪
+r
+k
+r^{*}\ll r_{k}
+after aggressive spectral denoising, the client pads the received adapters with
+r
+k
+−
+r
+∗
+r_{k}-r^{*}
+additional dimensions. We initialize the padded rows of
+𝐀
+\mathbf{A}
+with random Gaussian vectors while zero-padding
+𝐁
+\mathbf{B}
+:
+𝐁
+k
+=
+[
+𝐁
+g
+∣
+𝟎
+m
+×
+(
+r
+k
+−
+r
+∗
+)
+]
+,
+𝐀
+k
+=
+[
+𝐀
+g
+𝐀
+new
+]
+,
+𝐀
+new
+∼
+𝒩
+⁡
+(
+0
+,
+σ
+A
+2
+)
+,
+\mathbf{B}_{k}=[\mathbf{B}_{g}\mid\mathbf{0}_{m\times(r_{k}-r^{*})}],\qquad\mathbf{A}_{k}=\begin{bmatrix}\mathbf{A}_{g}\\
+\mathbf{A}_{\mathrm{new}}\end{bmatrix},\quad\mathbf{A}_{\mathrm{new}}\sim\mathcal{N}(0,\sigma_{A}^{2}),
+(10)
+where
+σ
+A
+\sigma_{A}
+is set to match the standard deviation of the existing rows of
+𝐀
+g
+\mathbf{A}_{g}
+. This design has two important properties. First, the initial forward-pass contribution
+𝚫
+​
+𝐖
+=
+𝐁
+k
+​
+𝐀
+k
+=
+𝐁
+g
+​
+𝐀
+g
+\mathbf{\Delta W}=\mathbf{B}_{k}\mathbf{A}_{k}=\mathbf{B}_{g}\mathbf{A}_{g}
+remains unchanged because the zero columns in
+𝐁
+k
+\mathbf{B}_{k}
+annihilate the Gaussian rows in
+𝐀
+k
+\mathbf{A}_{k}
+, preserving the denoised global signal exactly. Second, unlike zero-padding (which provides no gradient signal to the new dimensions), the Gaussian rows in
+𝐀
+k
+\mathbf{A}_{k}
+provide diverse exploratory directions that receive immediate gradient updates through
+𝐁
+k
+\mathbf{B}_{k}
+, enabling the client to adapt locally beyond the global signal subspace from the first step of training. We refer to this as
+residual initialization
+because the padded dimensions represent the residual capacity available for client-specific exploration on top of the globally shared signal. Alternative initialization strategies (zero-padding, orthogonal complement, pretrained-SVD) are compared in the ablation study (§
+4.3
+).
+3.3
+Complexity Analysis
+The full SpecTraL pipeline for one communication round is summarized in Algorithm
+1
+. We analyze the per-round server-side cost below.
+Step 1 (QR + core matrix + SVD).
+Two thin Householder QR factorizations (without forming
+𝐐
+\mathbf{Q}
+) cost
+2
+​
+(
+m
++
+n
+)
+​
+r
+2
+−
+4
+3
+​
+r
+3
+2(m+n)r^{2}-\tfrac{4}{3}r^{3}
+flops. Forming
+𝐂
+=
+𝐑
+B
+​
+𝐑
+A
+T
+\mathbf{C}=\mathbf{R}_{B}\mathbf{R}_{A}^{T}
+costs
+O
+⁡
+(
+r
+3
+)
+O(r^{3})
+. The SVD of the
+r
+×
+r
+r\times r
+matrix
+𝐂
+\mathbf{C}
+costs
+O
+⁡
+(
+r
+3
+)
+O(r^{3})
+.
+Step 2 (ScreeNOT).
+Computing the threshold costs
+O
+⁡
+(
+r
+​
+log
+⁡
+r
+)
+O(r\log r)
+, dominated by sorting the singular values.
+Step 3 (Reconstruction).
+Applying stored Householder reflectors to the
+r
+×
+r
+∗
+r\times r^{*}
+matrices
+𝐔
+~
+\tilde{\mathbf{U}}
+and
+𝐕
+~
+\tilde{\mathbf{V}}
+costs
+O
+⁡
+(
+(
+m
++
+n
+)
+​
+r
+⋅
+r
+∗
+)
+O((m+n)r\cdot r^{*})
+.
+Total server cost per layer.
+Summing the dominant terms:
+2
+​
+(
+m
++
+n
+)
+​
+r
+2
+−
+4
+3
+​
+r
+3
+⏟
+QR factorization
++
+O
+⁡
+(
+r
+3
+)
+⏟
+core SVD
++
+O
+⁡
+(
+(
+m
++
+n
+)
+​
+r
+⋅
+r
+∗
+)
+⏟
+reconstruction
+.
+\underbrace{2(m+n)r^{2}-\tfrac{4}{3}r^{3}}_{\text{QR factorization}}+\underbrace{O(r^{3})}_{\text{core SVD}}+\underbrace{O\big((m+n)r\cdot r^{*}\big)}_{\text{reconstruction}}.
+(11)
+For comparison, FLoRIST’s server cost is dominated by two thin SVDs on the stacked factors at
+14
+​
+(
+m
++
+n
+)
+​
+r
+2
++
+16
+​
+r
+3
+14(m+n)r^{2}+16r^{3}
+flops plus
+O
+⁡
+(
+r
+3
+)
+O(r^{3})
+for the interaction matrix SVD. The QR factorization step alone is over
+7
+×
+7\times
+cheaper in the leading
+(
+m
++
+n
+)
+​
+r
+2
+(m+n)r^{2}
+term, and the reconstruction cost is further reduced when
+r
+∗
+≪
+r
+r^{*}\ll r
+(as is typical after ScreeNOT thresholding). FlexLoRA’s cost of
+O
+⁡
+(
+min
+⁡
+(
+m
+,
+n
+)
+⋅
+m
+​
+n
+)
+O(\min(m,n)\cdot mn)
+for full dense SVD is orders of magnitude higher. Since
+r
+=
+∑
+k
+r
+k
+r=\sum_{k}r_{k}
+is typically
+≪
+min
+⁡
+(
+m
+,
+n
+)
+\ll\min(m,n)
+for LoRA configurations and
+r
+∗
+≪
+r
+r^{*}\ll r
+after thresholding, SpecTraL’s server computation remains tractable even for large Vision Transformers.
+Algorithm 1
+SpecTraL: One Communication Round
+1:
+Clients
+{
+1
+,
+…
+,
+K
+}
+\{1,\ldots,K\}
+with adapters
+{
+(
+𝐁
+k
+,
+𝐀
+k
+)
+}
+\{(\mathbf{B}_{k},\mathbf{A}_{k})\}
+, ScreeNOT upper bound
+k
+k
+2:
+Global adapters
+(
+𝐁
+g
+,
+𝐀
+g
+)
+(\mathbf{B}_{g},\mathbf{A}_{g})
+for each adapted layer
+3:
+for
+each adapted layer
+l
+l
+do
+4:
+Stack:
+𝐁
+stack
+←
+[
+𝐁
+1
+​
+∣
+⋯
+∣
+​
+𝐁
+K
+]
+\mathbf{B}_{\mathrm{stack}}\leftarrow[\mathbf{B}_{1}\mid\cdots\mid\mathbf{B}_{K}]
+,
+𝐀
+stack
+←
+[
+p
+1
+​
+𝐀
+1
+;
+…
+;
+p
+K
+​
+𝐀
+K
+]
+\mathbf{A}_{\mathrm{stack}}\leftarrow[p_{1}\mathbf{A}_{1};\ldots;p_{K}\mathbf{A}_{K}]
+5:
+QR:
+𝐁
+stack
+→
+Householder
+𝐑
+B
+\mathbf{B}_{\mathrm{stack}}\xrightarrow{\text{Householder}}\mathbf{R}_{B}
+,
+𝐀
+stack
+T
+→
+Householder
+𝐑
+A
+\mathbf{A}_{\mathrm{stack}}^{T}\xrightarrow{\text{Householder}}\mathbf{R}_{A}
+(reflectors stored implicitly)
+6:
+Core:
+𝐂
+←
+𝐑
+B
+​
+𝐑
+A
+T
+\mathbf{C}\leftarrow\mathbf{R}_{B}\mathbf{R}_{A}^{T}
+7:
+SVD:
+𝐂
+=
+𝐔
+C
+​
+𝚺
+C
+​
+𝐕
+C
+T
+\mathbf{C}=\mathbf{U}_{C}\,\mathbf{\Sigma}_{C}\,\mathbf{V}_{C}^{T}
+,   singular values
+σ
+1
+≥
+⋯
+≥
+σ
+r
+\sigma_{1}\geq\cdots\geq\sigma_{r}
+8:
+ScreeNOT:
+θ
+^
+←
+ScreeNOT
+⁡
+(
+σ
+1
+,
+…
+,
+σ
+r
+,
+r
+,
+k
+)
+\hat{\theta}\leftarrow\mathrm{ScreeNOT}(\sigma_{1},\ldots,\sigma_{r};\,r,\,k)
+,
+r
+∗
+←
+|
+{
+i
+:
+σ
+i
+>
+θ
+^
+}
+|
+r^{*}\leftarrow|\{i:\sigma_{i}>\hat{\theta}\}|
+9:
+Reconstruct:
+𝐁
+g
+←
+𝒬
+B
+(
+(
+𝐔
+C
+)
+:
+,
+1
+:
+r
+∗
+)
+⋅
+(
+𝚺
+C
+)
+1
+:
+r
+∗
+,
+1
+:
+r
+∗
+\mathbf{B}_{g}\leftarrow\mathcal{Q}_{B}\!\big((\mathbf{U}_{C})_{:,1:r^{*}}\big)\cdot(\mathbf{\Sigma}_{C})_{1:r^{*},1:r^{*}}
+,
+𝐀
+g
+←
+(
+𝒬
+A
+(
+(
+𝐕
+C
+)
+:
+,
+1
+:
+r
+∗
+)
+)
+T
+\mathbf{A}_{g}\leftarrow\big(\mathcal{Q}_{A}\!\big((\mathbf{V}_{C})_{:,1:r^{*}}\big)\big)^{T}
+(apply reflectors)
+10:
+end
+for
+11:
+Broadcast
+(
+𝐁
+g
+,
+𝐀
+g
+)
+(\mathbf{B}_{g},\mathbf{A}_{g})
+per layer to all clients
+12:
+for
+each client
+k
+k
+do
+13:
+Pad:
+𝐁
+k
+←
+[
+𝐁
+g
+∣
+𝟎
+]
+\mathbf{B}_{k}\leftarrow[\mathbf{B}_{g}\mid\mathbf{0}]
+,
+𝐀
+k
+←
+[
+𝐀
+g
+;
+𝐀
+new
+]
+\mathbf{A}_{k}\leftarrow[\mathbf{A}_{g};\,\mathbf{A}_{\mathrm{new}}]
+with
+𝐀
+new
+∼
+𝒩
+⁡
+(
+0
+,
+σ
+A
+2
+)
+\mathbf{A}_{\mathrm{new}}\sim\mathcal{N}(0,\sigma_{A}^{2})
+(Gaussian init)
+14:
+Train:
+(
+𝐁
+k
+,
+𝐀
+k
+)
+←
+LocalUpdate
+⁡
+(
+𝐖
+0
+,
+𝐁
+k
+,
+𝐀
+k
+,
+𝒟
+k
+,
+E
+)
+(\mathbf{B}_{k},\mathbf{A}_{k})\leftarrow\mathrm{LocalUpdate}(\mathbf{W}_{0},\mathbf{B}_{k},\mathbf{A}_{k},\mathcal{D}_{k},E)
+15:
+end
+for
+4
+Experiments
+We evaluate SpecTraL on federated fine-tuning of Vision Transformers across two large-scale benchmarks under realistic non-IID heterogeneity. We first describe the experimental setup (§
+4.1
+), present the main performance comparison (§
+4.2
+), report ablation studies on initialization strategies (§
+4.3
+) and evaluate SpecTraL under computational heterogeneity (§
+4.4
+).
+4.1
+Experimental Setup
+Table
+1
+reports per-domain accuracy on DomainNet and NICO++ with ViT-B/16 and ViT-L/16.
+Table 1:
+Per-domain accuracy (%) under feature and label non-IID with client rank
+r
+=
+32
+r\!=\!32
+(100 clients, 75 rounds). Best in
+bold
+, second-best
+underlined
+. SpecTraL uses ScreeNOT + Gaussian initialization.
+Model
+Dataset
+Method
+Per-Domain Accuracy (%)
+Avg.
+Clipart
+Infograph
+Painting
+Quickdraw
+Real
+Sketch
+ViT-B/16
+DomainNet
+FFA-LoRA
+70.18
+39.41
+74.50
+40.28
+87.85
+60.59
+62.13
+FedIT
+82.01
+51.91
+79.88
+72.64
+90.86
+77.34
+75.77
+FLoRA
+73.02
+40.50
+75.58
+53.45
+88.69
+66.73
+66.33
+FlexLoRA
+81.98
+51.64
+79.60
+74.10
+90.63
+78.27
+76.04
+LoRA-FAIR
+53.02
+21.94
+47.96
+55.61
+68.62
+42.09
+48.21
+FLoRIST
+81.80
+50.20
+79.10
+72.69
+90.35
+77.34
+75.25
+SpecTraL
+82.29
+51.94
+79.74
+74.14
+90.72
+77.61
+76.21
+Autumn
+Dim
+Grass
+Outdoor
+Rock
+Water
+NICO++
+FFA-LoRA
+89.33
+83.46
+91.26
+88.04
+87.52
+87.34
+87.83
+FedIT
+90.65
+88.39
+93.16
+89.99
+89.78
+90.60
+90.43
+FLoRA
+89.49
+83.94
+91.39
+88.31
+88.34
+87.50
+88.16
+FlexLoRA
+91.03
+88.91
+93.67
+90.71
+89.56
+90.60
+90.75
+LoRA-FAIR
+74.71
+69.61
+79.56
+77.53
+74.64
+76.07
+75.35
+FLoRIST
+91.14
+88.83
+93.77
+90.44
+89.83
+89.76
+90.63
+SpecTraL
+91.58
+88.19
+93.65
+90.86
+89.92
+90.96
+90.86
+Clipart
+Infograph
+Painting
+Quickdraw
+Real
+Sketch
+ViT-L/16
+DomainNet
+FFA-LoRA
+77.75
+45.18
+79.82
+55.87
+88.86
+71.45
+69.82
+FedIT
+84.23
+58.06
+84.30
+76.35
+91.11
+81.50
+79.26
+FLoRA
+77.96
+44.74
+80.11
+59.95
+89.27
+71.68
+70.62
+FlexLoRA
+84.88
+58.32
+84.25
+76.54
+91.31
+81.58
+79.48
+LoRA-FAIR
+84.41
+57.88
+84.22
+76.16
+91.11
+81.37
+79.19
+FLoRIST
+84.60
+57.09
+84.25
+75.51
+91.11
+80.92
+78.91
+SpecTraL
+85.07
+58.97
+84.36
+76.64
+91.32
+81.74
+79.68
+Autumn
+Dim
+Grass
+Outdoor
+Rock
+Water
+NICO++
+FFA-LoRA
+91.20
+87.79
+92.62
+90.53
+89.60
+89.22
+90.16
+FedIT
+93.51
+90.75
+94.56
+91.82
+92.27
+91.69
+92.43
+FLoRA
+91.42
+87.87
+92.69
+90.44
+89.24
+88.88
+90.09
+FlexLoRA
+94.00
+92.51
+95.17
+92.48
+92.36
+92.58
+93.18
+LoRA-FAIR
+90.87
+85.94
+93.26
+88.94
+88.79
+88.96
+89.46
+FLoRIST
+93.73
+92.03
+94.44
+92.24
+92.45
+92.11
+92.83
+SpecTraL
+93.73
+92.39
+95.13
+92.86
+92.95
+93.02
+93.35
+A
+Models.
+We use two Vision Transformer architectures: ViT-B/16 and ViT-L/16
+Dosovitskiy et al. (2021)
+, both pre-trained on ImageNet-21k and loaded from the
+timm
+library
+Wightman (2019)
+. LoRA adapters are applied to all attention projection matrices (
+W
+q
+W_{q}
+,
+W
+k
+W_{k}
+,
+W
+v
+W_{v}
+,
+W
+o
+W_{o}
+) and MLP layers (
+W
+fc1
+W_{\mathrm{fc1}}
+,
+W
+fc2
+W_{\mathrm{fc2}}
+) in each Transformer block. All clients train LoRA adapters at rank
+r
+=
+32
+r=32
+.
+Datasets.
+We evaluate on two real-world image classification benchmarks used in prior federated LoRA studies
+Bian et al. (2025)
+:
+DomainNet
+Peng et al. (2019)
+, a large-scale multi-domain dataset containing
+∼
+600
+{\sim}600
+k images across 345 categories distributed over six visual domains (clipart, infograph, painting, quickdraw, real, sketch), where we use the first 100 categories following
+Bian et al. (2025)
+; and
+NICO++
+He et al. (2021)
+, an enhanced non-IID image classification dataset containing
+∼
+90
+{\sim}90
+k images across 60 categories representing six visual styles (autumn, dim, grass, outdoor, rock, water).
+Federated configuration.
+Our setup consists of 100 clients, with 10 randomly sampled each round. We use a
+feature and label non-IID
+partition following
+Bian et al. (2025)
+: clients are grouped by domain (or style), with approximately 16–17 clients per domain. Within each group, label distributions are further skewed using a Dirichlet distribution with concentration parameter
+α
+=
+0.5
+\alpha=0.5
+Li et al. (2022)
+. All experiments run for 75 communication rounds with 1 local epoch per round, using SGD with learning rate 0.01 and mini-batch size 128.
+Baselines.
+We compare against six methods that represent the major paradigms in federated LoRA aggregation:
+FedIT
+Zhang et al. (2023)
+(independent averaging of
+B
+B
+and
+A
+A
+),
+FFA-LoRA
+Sun et al. (2024)
+(freezes
+A
+A
+, averages only
+B
+B
+),
+FLoRA
+He et al. (2024)
+(stacking-based exact aggregation),
+FlexLoRA
+Bai et al. (2024)
+(full dense reconstruction + SVD),
+LoRA-FAIR
+Bian et al. (2025)
+(averaging with server-side residual correction,
+λ
+=
+0.01
+\lambda=0.01
+), and
+FLoRIST
+Ramesh and Dass (2025)
+(efficient SVD on stacked adapters with energy threshold
+τ
+=
+0.95
+\tau=0.95
+and zero-padding initialization).
+SpecTraL configuration.
+All SpecTraL results use ScreeNOT thresholding with Gaussian initialization of padded
+A
+A
+rows, which we identify as the strongest combination in our ablation study (§
+4.3
+). ScreeNOT requires no hyperparameter tuning; it takes only the observed singular values and matrix dimensions as input.
+Evaluation.
+We report per-domain (or per-style) classification accuracy on held-out test sets, following the protocol of
+Bian et al. (2025)
+.
+4.2
+Main Results
+SpecTraL consistently achieves the best average accuracy.
+Across all four model–dataset combinations, SpecTraL outperforms prior methods and achieves the highest average accuracy while maintaining strong performance across nearly every individual domain. These gains demonstrate that spectral denoising improves aggregation quality rather than favoring a subset of domains. As shown in Figure
+3
+, SpecTraL also maintains the highest accuracy throughout training, indicating faster and more stable convergence compared to existing aggregation methods.
+Principled thresholding improves over empirical energy thresholds.
+The comparison with FLoRIST isolates the effect of rank selection, as both methods use stacking-based aggregation. FLoRIST applies a fixed energy threshold (
+τ
+=
+0.95
+\tau=0.95
+) selected via binary search, whereas SpecTraL uses ScreeNOT to automatically determine the signal–noise boundary from the singular value spectrum. SpecTraL consistently outperforms FLoRIST across all settings without any threshold tuning, indicating that random-matrix-theory-based thresholding separates signal from noise more effectively than a fixed energy criterion.
+Figure 3:
+Training convergence on DomainNet with ViT-B/16 under homogeneous rank settings. SpecTraL consistently achieves higher accuracy throughout training and converges faster than existing federated LoRA aggregation methods.
+Benefits increase with model scale.
+The performance gap between SpecTraL and FLoRIST widens on ViT-L/16 compared to ViT-B/16. Larger models produce richer singular value spectra across more adapted layers, making principled spectral denoising increasingly important.
+Averaging-based methods degrade under large heterogeneous federations.
+LoRA-FAIR collapses on ViT-B/16 DomainNet and remains below SpecTraL even on ViT-L/16, suggesting that server-side residual optimization cannot fully correct aggregation bias at scale. FFA-LoRA also underperforms across settings due to freezing half of the trainable parameters.
+Stacking alone is insufficient.
+While FLoRA avoids cross-term noise through stacking, its lack of spectral processing leads to weaker performance. Because the stacked representation lacks spectral mixing, clients must reinitialize local adapters each round, slowing convergence. SpecTraL instead broadcasts compact spectrally denoised adapters that clients directly use for initialization.
+4.3
+Ablation Study: Initialization Strategies
+We ablate the client-side initialization strategy for padded adapter dimensions using ScreeNOT
+Donoho et al. (2023)
+for rank discovery. After thresholding, the global rank
+r
+∗
+r*
+is often smaller than the client rank
+r
+k
+r_{k}
+. While columns of
+B
+B
+are zero-padded, we investigate five strategies for the
+r
+k
+−
+r
+∗
+r_{k}-r*
+additional rows of
+A
+A
+:
+(i)
+Zero-padding
+: provides no exploratory directions;
+(ii)
+Gaussian
+:
+𝒩
+⁡
+(
+0
+,
+σ
+A
+2
+)
+\mathcal{N}(0,\sigma_{A}^{2})
+noise to provide random exploration;
+(iii)
+Orthogonal complement
+: projects noise onto the orthogonal complement of
+A
+g
+A_{g}
+for non-redundant directions;
+(iv)
+Pretrained-SVD
+: samples from the trailing right singular vectors of
+W
+0
+W_{0}
+to leverage pretrained structure; and
+(v)
+Trained-
+A
+A
+: reuses the client’s previous local
+A
+A
+for continuity.
+Analysis.
+Table
+2
+shows that
+Pretrained-SVD
+achieves the highest accuracy (91.08%), likely by leveraging task-relevant directions from the foundation model. However,
+Gaussian
+initialization (90.86%) is a close second and offers a more practical default as it requires no access to
+W
+0
+W_{0}
+or stale local state and no additional compute cost. Conversely,
+Zero-padding
+is consistently the weakest (89.86%), confirming that exploratory directions are vital when aggressive thresholding yields low-rank global updates. Notably, all initialization strategies except zero-padding outperform FLoRIST (90.63%), demonstrating that principled rank discovery via ScreeNOT is the primary driver of SpecTraL’s performance.
+Table 2:
+Ablation of initialization strategies with ScreeNOT thresholding on NICO++ (ViT-B/16,
+r
+=
+32
+r\!=\!32
+, 75 rounds). Best and second-best results are
+bolded
+and
+underlined
+.
+Initialization
+Autumn
+Dim
+Grass
+Outdoor
+Rock
+Water
+Avg.
+Zero-padding
+90.76
+86.86
+93.26
+89.81
+89.15
+89.29
+89.86
+Gaussian
+91.58
+88.19
+93.65
+90.86
+89.92
+90.96
+90.86
+Trained-
+A
+A
+91.20
+88.91
+93.48
+90.68
+89.74
+90.60
+90.77
+Pretrained-SVD
+91.75
+89.27
+93.63
+90.62
+90.60
+90.62
+91.08
+Orthogonal compl.
+90.81
+88.79
+93.97
+90.53
+90.19
+90.23
+90.75
+4.4
+Computational Heterogeneity
+Figure 4:
+Convergence on DomainNet (ViT-L/16, heterogeneous ranks, 100 clients). SpecTraL matches or exceeds all baselines throughout training, while FLoRA lags due to reinitialization.
+To evaluate SpecTraL under computational heterogeneity, we adopt the heavy-tail–light rank distribution of
+Ramesh and Dass (2025)
+: among 100 clients, 40 use rank 4, 20 use rank 8, 20 use rank 16, 10 use rank 32, and 10 use rank 64. We compare against methods that natively support rank heterogeneity: HetLoRA
+Cho et al. (2024)
+, FLoRA, FlexLoRA, and FLoRIST.
+Figure
+4
+shows the convergence of average top-1 accuracy on ViT-L/16 DomainNet. SpecTraL tracks the leading methods from early rounds onward and matches or slightly exceeds HetLoRA, FLoRIST, and FlexLoRA at convergence (
+∼
+77
+{\sim}77
+–
+78
+%
+78\%
+). FLoRA lags throughout, reaching only
+∼
+71
+%
+{\sim}71\%
+by round 40, a consequence of its reinitialization strategy that discards learned adapter states each round. The results confirm that SpecTraL’s spectral denoising pipeline generalizes to the heterogeneous setting: even when client ranks vary by a factor of 16, principled thresholding produces global adapters that support effective local training across all capacity levels. Further gains may be achievable through heterogeneity-aware rank redistribution, which we leave as future work.
+5
+Conclusion
+In this work, we presented
+SpecTraL
+, a principled framework for federated LoRA fine-tuning that optimizes the trade-off between aggregation exactness and communication efficiency. By introducing a
+QR-accelerated spectral pipeline
+, we enable the server to recover the exact singular value spectrum of global updates at a fraction of the computational cost required by dense reconstruction or full SVD. Through the first application of the
+ScreeNOT
+estimator to this domain, SpecTraL replaces manual, heuristic energy thresholds with an automated, statistically grounded mechanism that adapts to the unique spectral signature of each transformer layer. Our extensive evaluation on vision benchmarks confirms that SpecTraL consistently achieves a superior accuracy compared to state-of-the-art baselines. Ultimately, our findings suggest that the intrinsic dimensionality of model updates is a dynamic, layer-dependent property; by treating federated aggregation as an adaptive spectral denoising problem, SpecTraL provides a robust and scalable foundation for the collaborative fine-tuning of large-scale foundation models.
+Acknowledgment
+This work was supported by the NVIDIA Academic Grant Program using NVIDIA A100 (80 GiB) GPUs accessed via the NVIDIA Brev cloud.
+References
+[1]
+A. Dosovitskiy, L. Beyer, A. Kolesnikov, D. Weissenborn, X. Zhai, T. Unterthiner, M. Dehghani, M. Minderer, G. Heigold, S. Gelly, J. Uszkoreit, and N. Houlsby
+(2021)
+An image is worth 16x16 words: transformers for image recognition at scale
+.
+In
+ICLR
+,
+Cited by:
+§1
+,
+§4.1
+.
+[2]
+A. Radford, J. W. Kim, C. Hallacy, A. Ramesh, G. Goh, S. Agarwal, G. Sastry, A. Askell, P. Mishkin, J. Clark,
+et al.
+(2021)
+Learning transferable visual models from natural language supervision
+.
+In
+ICML
+,
+Cited by:
+§1
+.
+[3]
+M. Oquab, T. Darcet, T. Moutakanni, H. Vo, M. Szafraniec, V. Khalidov, P. Fernandez, D. Haziza, F. Massa, A. El-Nouby,
+et al.
+(2024)
+DINOv2: learning robust visual features without supervision
+.
+TMLR
+.
+Cited by:
+§1
+.
+[4]
+N. Houlsby, A. Giurgiu, S. Jastrzebski, B. Morrone, Q. De Laroussilhe, A. Gesmundo, M. Attariyan, and S. Gelly
+(2019)
+Parameter-efficient transfer learning for nlp
+.
+In
+ICML
+,
+Cited by:
+§1
+.
+[5]
+E. J. Hu, Y. Shen, P. Wallis, Z. Allen-Zhu, Y. Li, S. Wang, L. Wang, and W. Chen
+(2021)
+LoRA: low-rank adaptation of large language models
+.
+arXiv preprint arXiv:2106.09685
+.
+Cited by:
+§1
+,
+§2.1
+.
+[6]
+B. McMahan, E. Moore, D. Ramage, S. Hampson, and B. A. y Arcas
+(2017)
+Communication-efficient learning of deep networks from decentralized data
+.
+In
+Artificial Intelligence and Statistics
+,
+pp. 1273–1282
+.
+Cited by:
+§1
+.
+[7]
+T. Li, A. K. Sahu, M. Zaheer, M. Sanjabi, A. Talwalkar, and V. Smith
+(2020)
+Federated optimization in heterogeneous networks
+.
+MLSys
+2
+,
+pp. 429–450
+.
+Cited by:
+§1
+.
+[8]
+S. P. Karimireddy, S. Kale, M. Mohri, S. Reddi, S. Stich, and A. T. Suresh
+(2020)
+SCAFFOLD: stochastic controlled averaging for federated learning
+.
+In
+ICML
+,
+pp. 5132–5143
+.
+Cited by:
+§1
+.
+[9]
+Q. Li, B. He, and D. Song
+(2021)
+Model-contrastive federated learning
+.
+In
+CVPR
+,
+pp. 10713–10722
+.
+Cited by:
+§1
+.
+[10]
+D. A. E. Acar, Y. Zhao, R. Matas, M. Mattina, P. Whatmough, and V. Saligrama
+(2021)
+Federated learning based on dynamic regularization
+.
+In
+ICLR
+,
+Cited by:
+§1
+.
+[11]
+Y. J. Cho, L. Liu, Z. Xu, A. Fahrezi, and G. Joshi
+(2024)
+Heterogeneous lora for federated fine-tuning of on-device foundation models
+.
+In
+EMNLP
+,
+Cited by:
+§1
+,
+§2.2
+,
+§4.4
+.
+[12]
+J. Nguyen, K. Malik, H. Zhan, A. Yousefpour, M. Rabbat, M. Malek, and D. Huba
+(2022)
+Federated learning with buffered asynchronous aggregation
+.
+In
+AISTATS
+,
+pp. 3581–3607
+.
+Cited by:
+§1
+.
+[13]
+E. Diao, J. Ding, and V. Tarokh
+(2021)
+HeteroFL: computation and communication efficient federated learning for heterogeneous clients
+.
+In
+ICLR
+,
+Cited by:
+§1
+.
+[14]
+J. Zhang, S. Vahidian, M. Kuo, C. Li, R. Zhang, T. Yu, G. Wang, and Y. Chen
+(2023)
+Towards building the federatedgpt: federated instruction tuning
+.
+In
+FL@NeurIPS Workshop
+,
+Cited by:
+§1
+,
+§1
+,
+§2.2
+,
+§4.1
+.
+[15]
+Y. Sun, Z. Li, Y. Li, and B. Ding
+(2024)
+Improving lora in privacy-preserving federated learning
+.
+In
+ICLR
+,
+Cited by:
+§1
+,
+§1
+,
+§2.2
+,
+§4.1
+.
+[16]
+Y. He, A. Li, L. Lyu, Z. Shen, G. Sun, H. Wang, and Z. Wang
+(2024)
+FLoRA: federated fine-tuning large language models with heterogeneous low-rank adaptations
+.
+Cited by:
+§1
+,
+§1
+,
+§2.2
+,
+§3.2
+,
+§4.1
+.
+[17]
+J. Bai, D. Chen, B. Qian, L. Yao, and Y. Li
+(2024)
+Federated fine-tuning of large language models under heterogeneous tasks and client resources
+.
+In
+NeurIPS
+,
+Cited by:
+§1
+,
+§1
+,
+§2.2
+,
+§4.1
+.
+[18]
+H. Ramesh and J. Dass
+(2025)
+FLoRIST: singular value thresholding for efficient and accurate federated fine-tuning of large language models
+.
+arXiv preprint arXiv:2506.09199
+.
+Cited by:
+§1
+,
+§1
+,
+§2.2
+,
+§3.1
+,
+§3.2
+,
+§4.1
+,
+§4.4
+.
+[19]
+J. Bian, L. Wang, L. Zhang, and J. Xu
+(2025)
+LoRA-fair: federated lora fine-tuning with aggregation and initialization refinement
+.
+In
+ICCV
+,
+Cited by:
+§1
+,
+§2.2
+,
+§4.1
+,
+§4.1
+,
+§4.1
+,
+§4.1
+.
+[20]
+D. Donoho, M. Gavish, and E. Romanov
+(2023)
+ScreeNOT: exact mse-optimal singular value thresholding in correlated noise
+.
+Annals of Statistics
+.
+Cited by:
+§1
+,
+§3.2
+,
+§3.2
+,
+§4.3
+.
+[21]
+G. H. Golub and C. F. Van Loan
+(2013)
+Matrix computations - 4th edition
+.
+edition
+,
+Johns Hopkins University Press
+,
+Philadelphia, PA
+.
+External Links:
+Document
+,
+Link
+,
+https://epubs.siam.org/doi/pdf/10.1137/1.9781421407944
+Cited by:
+§3.2
+.
+[22]
+I. M. Johnstone
+(2001)
+On the distribution of the largest eigenvalue in principal components analysis
+.
+Annals of Statistics
+29
+(
+2
+),
+pp. 295–327
+.
+Cited by:
+§3.2
+.
+[23]
+R. Wightman
+(2019)
+PyTorch image models
+.
+GitHub
+.
+Note:
+https://github.com/rwightman/pytorch-image-models
+Cited by:
+§4.1
+.
+[24]
+X. Peng, Q. Bai, X. Xia, Z. Huang, K. Saenko, and B. Wang
+(2019)
+Moment matching for multi-source domain adaptation
+.
+In
+ICCV
+,
+pp. 1406–1415
+.
+Cited by:
+§4.1
+.
+[25]
+Y. He, Z. Shen, and P. Cui
+(2021)
+Towards non-iid image classification: a dataset and baselines
+.
+Pattern Recognition
+110
+,
+pp. 107383
+.
+Cited by:
+§4.1
+.
+[26]
+Q. Li, Y. Diao, Q. Chen, and B. He
+(2022)
+Federated learning on non-iid data silos: an experimental study
+.
+In
+ICDE
+,
+pp. 965–978
+.
+Cited by:
+§4.1
+.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+      methods listed below:
+Click the "Report Issue"
+(
+)
+button, located in the page header.
+Tip:
+You can select the relevant text first, to include it in your report.
+Our team has already identified
+the following issues
+. We appreciate your time reviewing and reporting rendering errors we
+      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+      should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+      all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a
+list of packages that need conversion
+, and welcome
+developer contributions
+.
+We gratefully acknowledge support from our
+major funders
+,
+member institutions
+,
+,
+        and all contributors.
+About
+·
+Help
+·
+Contact
+·
+Subscribe
+·
+Copyright
+·
+Privacy
+·
+Accessibility
+·
+Operational Status
+(opens in new tab)

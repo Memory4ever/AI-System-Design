@@ -1,0 +1,65 @@
+Source: https://arxiv.org/html/2611.07820v1#A4.SS3
+Targeted appendix D.3 exact section text; necessary counterevidence only.
+D.3 Gate behavior: routing collapse, a single-adapter control, and axis-supervised routing
+This appendix analyzes what the learned gate of § 4.1 actually does during and after training, reports a single-adapter control that isolates the source of the mean gain, and shows that a light axis supervision on the gate realizes the per-query routing that motivates the design.
+The free gate collapses to one branch per encoder.
+Although the gate is queried per example, its learned weights degenerate: averaged over queries, a single axis branch receives nearly all routing mass, and which branch wins varies across random seeds (on Qwen3-Embedding-0.6B, the four paper seeds collapse onto EVENT, SPATIAL, ENTITY, and ENTITY respectively). The collapsed gate carries no per-query signal, giving time-labeled questions no more TEMPORAL weight than other questions (Table 16 ). The gate is still not vestigial at inference: on Qwen3-0.6B, routing with the collapsed learned gate beats uniform mixing over the same branches ( + 1.28 +1.28 vs. + 0.98 +0.98 pp 4-benchmark mean over Base), because it selects exactly the branch that absorbed the training signal.
+Why training admits correct routing but does not select it.
+The collapse is not due to a missing learning signal. Writing the training score as score ⁡ ( q , m ) = sim b ​ ( q , m ) + α ​ ∑ A w A ​ ( q ) ​ sim A ​ ( q , m ) \mathrm{score}(q,m)=\mathrm{sim}_{b}(q,m)+\alpha\sum_{A}w_{A}(q)\,\mathrm{sim}_{A}(q,m) , the InfoNCE gradient with respect to w A ​ ( q ) w_{A}(q) is proportional to the margin sim A ​ ( q , m + ) − sim A ​ ( q , CF ) \mathrm{sim}_{A}(q,m^{+})-\mathrm{sim}_{A}(q,\mathrm{CF}) , i.e., to how well branch A A separates the positive from the axis-labeled counterfactual of that example. An axis-aligned assignment, where each branch specializes on its axis and the gate routes accordingly, is therefore an optimum of the objective. It is, however, not the optimum that training reaches. All branches start identical (LoRA initialization), so the gate gradient initially distinguishes nothing; as soon as one branch pulls ahead, its margins grow on counterfactuals of every axis, the gate shifts mass to it on all examples, and the branch monopolizes the gradient. This winner-take-all dynamic mirrors the routing collapse documented for mixture-of-experts training, and the gate temperature annealing of § 4.1 (designed to give every branch early signal) delays but does not prevent it: keeping the final temperature high ( τ g → 1.0 \tau_{g}\to 1.0 instead of 0.5 0.5 ) still collapses onto a single axis on every seed ( + 1.09 ± 0.34 +1.09{\scriptstyle\,\pm 0.34} pp).
+A single-adapter control isolates the source of the mean gain.
+The collapsed configuration effectively scores with one jointly-trained branch. We make this exact with a control that routes every training example to a single branch (the other branches remain at the KD anchor) and scores with that branch alone, i.e., one adapter, no per-axis structure, no gate, trained on the full AxisCF set. Table 15 compares 4-benchmark mean gains over Base across the three encoders ( 4 4 seeds).
+Table 15: Gate analysis, Δ \Delta 4-benchmark mean R@10 (pp) over Base, 4 4 -seed means. Top: single-adapter control vs. Axis-LoRA vs. the axis-supervised gate (the loss of Table 14 at λ gate = 0.05 \lambda_{\mathrm{gate}}{=}0.05 with sparsemax retained), with the supervised branches also read out under uniform routing. Bottom: routing decomposition on Qwen3-0.6B.
+MiniLM
+bge-base
+Qwen3-0.6B
+Single adapter (control)
++ 1.50 +1.50
++ 1.16 +1.16
++ 1.59 +1.59
+Axis-LoRA (paper)
++ 1.56 +1.56
++ 1.38 \mathbf{+1.38}
++ 1.28 +1.28
++ axis-sup. gate
++ 1.49 +1.49
++ 0.93 +0.93
++ 1.54 +1.54
+same, uniform routing
++ 1.55 +1.55
++ 1.09 +1.09
++ 1.63 \mathbf{+1.63}
+Qwen3-0.6B routing decomposition
+free gate: learned / uniform
++ 1.28 +1.28 / + 0.98 +0.98
+axis-sup.: learned / uniform
++ 1.54 +1.54 / + 1.63 +1.63
+hard label routing / single adapter
++ 1.35 +1.35 / + 1.59 +1.59
+The single adapter matches the cross-encoder mean of the full method ( + 1.42 +1.42 vs. + 1.41 +1.41 pp). The mean improvement is therefore driven by the axis-counterfactual training signal and adapter capacity rather than by routing per se (replacing the axis counterfactuals with generic negatives erases the full method’s gain, Table 9 ), consistent with the phrasing of § 5.4 . The gated per-axis structure matches the control at no average cost while adding what a single adapter cannot provide: encoder-level axis selection where it pays off (on bge-base the full method leads the control by + 0.22 +0.22 pp overall and by + 0.93 +0.93 pp on LongMemEval), per-axis representations (the axis-anchored evaluations of Appendix D.4 require per-axis branches), and a routing space that supervision can activate, as follows.
+Axis supervision realizes per-query routing.
+AxisCF already labels which axis each training example edits. Adding the gate cross-entropy of Table 14 toward these labels with a small weight ( λ gate = 0.05 \lambda_{\mathrm{gate}}=0.05 ), while keeping the paper’s sparsemax gate, changes the training dynamics qualitatively: the routing mass spreads over all four branches with a seed-stable distribution (TEMPORAL ≈ .43 \approx.43 , EVENT ≈ .28 \approx.28 , ENTITY ≈ .16 \approx.16 , SPATIAL ≈ .13 \approx.13 on Qwen3-0.6B), and genuine per-query behavior appears. Time-labeled questions receive measurably more TEMPORAL weight than other questions on LoCoMo for all three encoders and on LME for Qwen3-0.6B (Table 16 ); MiniLM shows no alignment on LME, the same cell where the supervised gate trails uniform routing. On Qwen3-0.6B the supervised gate lifts the mean to + 1.54 +1.54 ( + 1.63 +1.63 with uniform readout) while halving the single regressing cell (ATM-Normal − 1.24 → − 0.67 -1.24\to-0.67 pp). Teacher-forcing the labels as hard one-hot routing, which trains each branch in isolation, recovers less of the gain ( + 1.35 ± 0.25 +1.35{\scriptstyle\,\pm 0.25} vs. + 1.63 ± 0.16 +1.63{\scriptstyle\,\pm 0.16} for the soft supervised mixture), suggesting branches benefit from learning to cooperate under the mixed routing used at inference. The effect of supervision is encoder-dependent, mirroring the encoder-level specialization above: it helps Qwen3-0.6B, ties MiniLM, and trades away bge-base’s specialization advantage ( + 0.93 +0.93 vs. + 1.38 +1.38 pp). We therefore report it as an analysis variant rather than a change to the method.
+Table 16: Per-query alignment: mean TEMPORAL gate weight of the axis-supervised gate on time-labeled questions vs. all other questions ( 4 4 -seed means). The freely trained gate shows no time-vs-other differential on any encoder ( ≤ .006 \leq.006 ); the supervised gate does on LoCoMo for all three encoders and on LME for Qwen3-0.6B.
+LoCoMo ( temporal , n = 320 n{=}320 )
+LME ( temp.-reasoning , n = 133 n{=}133 )
+time
+other
+time
+other
+MiniLM
+.308 \mathbf{.308}
+.186 .186
+.601 .601
+.603 .603
+bge-base
+.483 \mathbf{.483}
+.256 .256
+.653 .653
+.627 .627
+Qwen3-0.6B
+.408 \mathbf{.408}
+.338 .338
+.682 \mathbf{.682}
+.637 .637
+Summary.
+The free gate degenerates into an encoder-level axis selector; this costs nothing on average, and its selection is what the learned-vs-uniform ablation of Table 9 measures. The mean gain itself comes from training on joint four-axis counterfactuals, which a single adapter can absorb. The per-axis gated structure earns its place by matching that control on average while enabling encoder-level specialization, per-axis representations, and, under light axis supervision, the per-query routing that motivates the design.
+

@@ -1,0 +1,2883 @@
+X3-OPD: Distilling Reasoning into Large Audio-Language Models via On-Policy Alignment
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1
+Introduction
+2
+Related Work
+2.1
+Reasoning in Large Audio Language Models
+2.2
+Knowledge Distillation for Large Language Models
+3
+Preliminaries
+3.1
+Problem Setting
+3.2
+Offline Distillation and its Limitation
+Perception–text divergence
+Exposure bias across modalities
+4
+Method
+4.1
+Three-Tier Symmetric Data Construction
+Tier 1: Textual reasoning rendered into speech.
+Tier 2: Audio reasoning grounded in captions.
+Tier 3: Spoken dialogue with prosody-aware captions.
+4.2
+Offline Warm-start
+4.3
+Cross-modal On-policy Distillation
+On-policy Multi-path Rollout.
+Cross-Modal Teacher Scoring.
+Cross-Modal Distillation Objective.
+5
+Experiments
+5.1
+Experimental Setup
+Backbones.
+Training data.
+Training configuration.
+Evaluation benchmarks.
+5.2
+Main Results
+Significant Enhancements in Cross-Modal Reasoning.
+Mitigating Perceptual Regression via On-Policy Distillation.
+Residual Gaps on Perceptual Axes.
+5.3
+CoT-quality Evaluation
+5.4
+Capability Preservation under Domain Shift
+6
+Conclusion
+References
+A
+Additional Experiment Details
+Training Setup and Hyperparameters.
+Implementation Details.
+B
+Baseline Descriptions
+B.1
+Closed-Source LALMs
+GPT-4o-Audio
+(
+OpenAI, 2024
+)
+.
+Gemini-3-Flash
+(
+Comanici et al., 2025
+)
+.
+B.2
+Open-Weight LALMs
+Qwen2-Audio-Instruct
+(
+Xu et al., 2025a
+)
+.
+GLM-4-Voice
+(
+Zeng et al., 2024
+)
+.
+Qwen2.5-Omni-7B
+(
+Xu et al., 2025b
+)
+.
+Qwen3-Omni-Instruct
+(
+Xu et al., 2025c
+)
+.
+Qwen3-Omni-Thinking
+(
+Xu et al., 2025c
+)
+.
+B.3
+Reasoning-Specialized LALMs (Section
+, Table
+)
+Audio-Reasoner
+(
+Xie et al., 2025
+)
+.
+Step-Audio-R1
+(
+Tian et al., 2025
+)
+.
+C
+Ablation Study
+Contribution of individual data tiers.
+Impact of SFT warm-start duration.
+Exposure bias in full-corpus warm-starts.
+D
+Prompt Templates
+P1: Teacher chain-of-thought prompt (OPD stage).
+P2: Tier-1 spoken-style rewriting prompt.
+P3: Tier-2 caption reconstruction prompt.
+License: CC BY-NC-ND 4.0
+arXiv:2607.21550v1 [cs.LG] 23 Jul 2026
+X
+3
+-OPD: Distilling Reasoning into Large Audio-Language Models via On-Policy Alignment
+Dongjie Fu
+Affiliation:
+Tencent Hunyuan
+Affiliation:
+Zhejiang University
+Di Cao
+Affiliation:
+Tencent Hunyuan
+Xize Cheng
+Affiliation:
+Zhejiang University
+Zihan Zhang
+Affiliation:
+Zhejiang University
+Wenxu Jia
+Affiliation:
+Zhejiang University
+Yifu Chen
+Affiliation:
+Zhejiang University
+Shengpeng Ji
+Affiliation:
+Tencent Hunyuan
+Affiliation:
+Zhejiang University
+Yu Zhang
+Affiliation:
+Zhejiang University
+Tao Jin
+†
+†
+thanks:
+Corresponding author.
+Affiliation:
+Zhejiang University
+Abstract
+While audio large language models have achieved remarkable progress in auditory perception, they still lag behind text-based large language models in deep logical reasoning capabilities. This performance disparity primarily stems from the scarcity of high-quality audio reasoning data. To bridge this modality gap, we propose a novel cross-modal on-policy distillation framework. Our approach leverages a powerful text model as a teacher to provide dynamic correction and guidance to the audio foundational model during on-policy exploration. Furthermore, we construct a three-tier symmetric dataset encompassing logical reasoning, complex audio reasoning, and speech dialogue. By dynamically aligning the student model’s reasoning trajectories within the high-noise auditory space with the teacher model’s prior knowledge in the clean text space, our method effectively distills robust reasoning capabilities into the audio domain. Extensive experiments demonstrate that our model achieves substantial improvements on the audio and speech understanding benchmarks, paving a new path for comprehensive audio-language understanding.
+1
+Introduction
+Recent advances in Large Audio-Language Models (LALMs) mark a significant shift from the traditional cascaded paradigm of pairing Automatic Speech Recognition with text-only Large Language Models (LLMs)
+(
+Zhang et al., 2023
+;
+Tang et al., 2023
+;
+Xu et al., 2025a
+)
+. At the perceptual level, LALMs natively model continuous acoustic signals and thereby preserve paralinguistic and environmental cues, including intonation, emotion, speaker turns, and sound events, that are irreversibly lost in intermediate transcription. More fundamentally, this native interface also reshapes the reasoning paradigm: instead of inferring over a sanitized textual transcript, the model can ground its inferences directly in the acoustic signal, leveraging prosodic emphasis, ambient context, and temporally structured sound events that have no faithful textual surrogate
+(
+Xu et al., 2025c
+;
+Tian et al., 2025
+)
+. In doing so, LALMs open a path toward comprehensive audio-language understanding, in which perception and reasoning are unified end-to-end rather than fractured across a lossy transcription boundary.
+Despite this perceptual advantage, a substantial reasoning gap persists between LALMs and text-only LLMs. The root cause is a fundamental data asymmetry: while modern LLMs are optimized over trillions of logically dense textual tokens
+(
+OpenAI et al., 2024
+;
+Guo et al., 2025
+)
+, audio foundation models are trained predominantly on shallow alignment objectives such as transcription, captioning, or short-form question answering. Eliciting multi-step reasoning over acoustic input therefore demands large-scale Audio Chain-of-Thought supervision, yet manually annotating step-wise logical trajectories over highly variable continuous audio is computationally intractable and prohibitively costly. A natural alternative is to transfer reasoning capability from a strong text teacher into an acoustic student via knowledge distillation, exploiting the abundance of textual logical supervision that LLMs already encode.
+Early attempts in this direction adopt offline distillation, in which a frozen text teacher generates static reasoning trajectories that the student is trained to imitate
+(
+Xie et al., 2025
+)
+. The supervision is then strictly tied to states the student never produces, and once the student’s acoustic perception diverges from the teacher’s textual premise, the offline target is out of distribution exactly where the student needs corrective signal the most. This cross-modal exposure bias is what motivates a recent line of on-policy distillation work in the audio–text setting
+(
+Cao et al., 2026
+;
+Hu et al., 2026
+)
+, which lets the student roll out under its own acoustic conditioning and aligns the resulting trajectories with the teacher through token-level KL-style supervision.
+Despite these algorithmic advances, the cross-modal regime addressed by existing on-policy methods remains narrow. The teacher signal is sourced almost exclusively from text-only logical reasoning corpora, so the resulting student inherits chain-of-thought competence over textually transcribable content but remains under-supervised on two reasoning regimes that are constitutive of audio understanding: reasoning grounded in non-linguistic acoustic events whose evidence is not recoverable from a transcript, and reasoning conditioned on paralinguistic cues such as prosody, hesitation, and emotional shifts in spoken dialogue. Therefore, closing the audio-text reasoning gap demands a unified approach: advancing the distillation algorithm while fundamentally expanding the supervision distribution to encompass the regimes unique to the acoustic modality.
+This work addresses both fronts jointly under a single framework,
+X
+3
+-OPD
+, targeting three distinct tiers of audio reasoning. On the data side, a three-tier symmetric corpus is constructed—spanning textual reasoning rendered into speech, caption-grounded audio-event reasoning, and prosody-aware spoken dialogue—so that every instance admits both a text-side and an audio-side input under a uniform
+(
+x
+t
+,
+x
+a
+,
+q
+,
+a
+⋆
+)
+(x_{t},x_{a},q,a^{\star})
+schema. On the algorithmic side, a cross-modal on-policy distillation procedure is built on top of this corpus: the acoustic student rolls out reasoning trajectories conditioned on its own acoustic perception of
+x
+a
+x_{a}
+, while the text teacher scores those trajectories token-by-token under the matched
+x
+t
+x_{t}
+. Crucially, the teacher is granted privileged access to the ground-truth answer alongside
+x
+t
+x_{t}
+, allowing it to guide the student along a provably correct reasoning path. Furthermore, for open-ended queries, this token-level scoring allows the teacher to dynamically impart its own robust reasoning trace, rather than rigidly forcing the student to memorize a static target. This dynamic realignment occurs exactly at the steps where the student’s perceptual premise drifts off the teacher’s logical manifold. The two components are complementary: on-policy rollouts ensure the supervision lands at states the student actually visits, while the three-tier paired corpus ensures the teacher’s supervision remains applicable across logical, acoustic, and paralinguistic reasoning alike.
+•
+A three-tier symmetric reasoning corpus
+covering textual reasoning, audio-event reasoning, and paralinguistic spoken dialogue with paired text and audio inputs, extending cross-modal distillation supervision beyond the text-logical regime of prior on-policy methods.
+•
+A cross-modal on-policy distillation framework
+that scores trajectories from the student’s acoustic-conditioned policy using the text teacher under matched text inputs, anchoring supervision at on-policy states while preserving robust text-conditioned signals.
+•
+Comprehensive empirical evidence
+on MMAU, MMSU, and BIG Bench Audio demonstrating substantial gains over strong offline and on-policy baselines, alongside text-domain capability preservation and robustness analyses isolating the contributions of cross-modal alignment.
+2
+Related Work
+2.1
+Reasoning in Large Audio Language Models
+The transition from cascaded speech systems to LALMs has fundamentally transformed the modality interface, preserving rich acoustic and paralinguistic nuances within continuous representations
+(
+Ji et al., 2024
+;
+Luo et al., 2026
+;
+Fu et al., 2025
+)
+.
+Early systems
+(
+Zhang et al., 2023
+;
+Huang et al., 2024
+)
+couple discrete speech tokens or expert audio modules with an LLM, while end-to-end models
+(
+Chu et al., 2023
+;
+Chu et al., 2024
+;
+Tang et al., 2023
+;
+Kong et al., 2024
+)
+align continuous audio encoders with pretrained LLMs via lightweight adapters. More recent omni-modal systems
+(
+Xu et al., 2025a
+;
+Xu et al., 2025c
+;
+OpenAI, 2024
+;
+Comanici et al., 2025
+)
+unify speech, audio, vision and text in a single backbone.
+The remarkable reasoning capabilities of Large Language Models
+(
+Yang et al., 2025
+;
+OpenAI et al., 2024
+)
+have catalyzed a paradigm shift in LALMs, extending the research focus from fundamental audio perception to complex reasoning. CoT prompting, which has demonstrated profound efficacy in textual reasoning, is increasingly recognized as equally pivotal for audio-centric tasks
+(
+Guo et al., 2026
+)
+. Unlike purely text-based reasoning, audio reasoning necessitates extrapolating answers from continuous acoustic cues, such as speech emotion, prosody, and audio events. To address this, some existing methodologies construct audio-specific CoT datasets for Supervised Fine-Tuning (SFT)
+(
+Xie et al., 2025
+;
+Li et al., 2026
+)
+. Moreover, Reinforcement Learning (RL) techniques have been recently introduced to encourage models
+(
+Tian et al., 2025
+;
+Zhong et al., 2025
+)
+, which aim to cultivate genuine audio-driven reasoning, mitigating the model’s over-reliance on textual priors.
+However, the heavy reliance on SFT is bottlenecked by the prohibitive cost and complexity of audio CoT annotation, while biased data distributions further degrade generalization. Meanwhile, RL approaches are still hindered by sparse rewards
+(
+Fan et al., 2025
+)
+. Therefore, exploring new training paradigms for reasoning in LALMs remains an urgent necessity.
+2.2
+Knowledge Distillation for Large Language Models
+Knowledge distillation (KD)
+(
+Hinton et al., 2015
+)
+has traditionally served to transfer large teacher capabilities into compact students. Early text-domain extensions adopted offline forms, where students learned from static, teacher-generated corpora or reasoning traces
+(
+Kim and Rush, 2016
+;
+Sanh et al., 2020
+)
+. Such supervision is strictly tied to sequences the student never produces, exposing the student to a train–inference distribution mismatch—commonly referred to as exposure bias—whose errors compound at test time. This motivates on-policy distillation, in which the student samples its own continuations and receives per-token teacher feedback at the states it actually visits. Generalized Knowledge Distillation (GKD)
+(
+Tan et al., 2023
+)
+and MiniLLM
+(
+Gu et al., 2026
+)
+formalize this view and show that on-policy updates substantially mitigate exposure bias and provide a strictly stronger supervision signal once the inference policy drifts from any static training distribution. More recent work further unifies the dense token-level supervision of distillation with the on-policy nature of reinforcement learning, achieving substantial efficiency gains over reward-only RL while retaining its trajectory-level objective
+(
+Lu and Lab, 2025
+;
+Song and Zheng, 2026
+)
+.
+The speech and audio community, by contrast, has historically employed distillation primarily for representation compression or self-distillation
+(
+Chang et al., 2022
+;
+Baevski et al., 2022
+)
+, with limited engagement with generative reasoning. Although recent LALMs have extended distillation to speech-to-text generation
+(
+Milbich et al., 2020
+;
+Li et al., 2026
+)
+, they still rely on static, offline teacher traces and therefore inherit the exposure bias documented in the textual setting, which manifests as a pronounced reasoning gap between LALMs and their text-only counterparts. Very recent works begin to lift on-policy distillation beyond the unimodal text setting. X-OPD
+(
+Cao et al., 2026
+)
+addresses the cross-modal case, aligning the two modalities through token-level KL on the student’s on-policy rollouts. CORD
+(
+Hu et al., 2026
+)
+applies an importance-weighted reverse-KL at the token level to prioritize critical early-step deviations. Both methods establish that on-policy KL-based supervision can effectively bridge the audio-text reasoning gap.
+However, these advances are largely confined to distilling text-based logical reasoning, neglecting the fundamental essence of audio models: perception and reasoning grounded in continuous acoustic signals. When the student ingests an acoustic signal, the supervisory boundary becomes genuinely cross-modal, requiring the student’s trajectories to be corrected under residual perceptual uncertainty, a regime that existing on-policy distillation methods fail to explicitly account. To bridge this critical gap,
+X
+3
+-OPD
+is proposed to systematically extend the on-policy distillation paradigm into the cross-modal regime, aligning the student’s reasoning trajectories directly within the continuous acoustic space.
+3
+Preliminaries
+3.1
+Problem Setting
+This work targets reasoning distillation across the text–audio modality boundary. Let
+π
+T
+(
+⋅
+∣
+x
+t
+,
+q
+,
+a
+⋆
+;
+θ
+T
+)
+\pi_{T}(\cdot\mid x_{t},q,a^{\star};\theta_{T})
+denote a frozen text teacher with parameters
+θ
+T
+\theta_{T}
+, taking a text input
+x
+t
+x_{t}
+, a question
+q
+q
+and ground truth answer
+a
+⋆
+a^{\star}
+and let
+π
+S
+(
+⋅
+∣
+x
+a
+,
+q
+;
+θ
+S
+)
+\pi_{S}(\cdot\mid x_{a},q;\theta_{S})
+denote a trainable audio student with parameters
+θ
+S
+\theta_{S}
+, taking an acoustic input
+x
+a
+x_{a}
+and the same question. Throughout this work, a symmetric sample is a tuple
+(
+x
+t
+,
+x
+a
+,
+q
+,
+a
+⋆
+)
+(x_{t},x_{a},q,a^{\star})
+in which
+x
+t
+x_{t}
+and
+x
+a
+x_{a}
+encode the same underlying content in their respective modalities, and
+a
+⋆
+a^{\star}
+is the ground truth. A reasoning trajectory
+y
+=
+(
+y
+1
+,
+…
+,
+y
+L
+)
+y=(y_{1},\dots,y_{L})
+is the concatenation of an intermediate chain-of-thought and a final answer, sampled autoregressively from either
+π
+T
+\pi_{T}
+or
+π
+S
+\pi_{S}
+.
+Figure 1:
+Overview of
+X
+3
+-OPD
+.
+Left:
+a three-tier symmetric corpus—Logical (text + TTS speech),
+Audio (audio + refined caption), and Dialogue (dialogue + prosody-aware
+meta-caption)—providing
+(
+x
+t
+,
+x
+a
+,
+q
+,
+a
+⋆
+)
+(x_{t},x_{a},q,a^{\star})
+for every instance.
+Right:
+an offline warm-start (
+ℒ
+off
+\mathcal{L}_{\mathrm{off}}
+,
+Eq.
+1
+) followed by cross-modal on-policy distillation,
+where the student rolls out under
+(
+x
+a
+,
+q
+)
+(x_{a},q)
+and the frozen teacher
+scores the same trajectories under
+(
+x
+t
+,
+q
+,
+a
+⋆
+)
+(x_{t},q,a^{\star})
+to compute
+ℒ
+on
+\mathcal{L}_{\mathrm{on}}
+(Eq.
+3
+).
+3.2
+Offline Distillation and its Limitation
+The standard offline distillation objective trains the student to imitate teacher trajectories sampled once and held fixed:
+ℒ
+off
+​
+(
+θ
+S
+)
+\displaystyle\mathcal{L}_{\mathrm{off}}(\theta_{S})
+=
+𝔼
+(
+x
+t
+,
+x
+a
+,
+q
+)
+∼
+𝒟
+\displaystyle=\;\mathbb{E}_{(x_{t},x_{a},q)\sim\mathcal{D}}
+(1)
+𝔼
+y
+∼
+π
+T
+(
+⋅
+∣
+x
+t
+,
+q
+)
+[
+−
+log
+π
+S
+(
+y
+∣
+x
+a
+,
+q
+;
+θ
+S
+)
+]
+.
+\displaystyle\mathbb{E}_{y\sim\pi_{T}(\cdot\mid x_{t},q)}\!\left[-\log\pi_{S}(y\mid x_{a},q;\theta_{S})\right].
+In the unimodal text setting, where
+x
+t
+=
+x
+a
+x_{t}=x_{a}
+and
+π
+T
+\pi_{T}
+,
+π
+S
+\pi_{S}
+share an input space, Eq. (
+1
+) is a faithful proxy for the population KL between teacher and student. Once the input modalities diverge, two issues emerge with this offline objective that neither standard unimodal distillation nor prior on-policy work in text
+(
+Lu and Lab, 2025
+)
+is equipped to handle.
+Perception–text divergence
+The student’s input
+x
+a
+x_{a}
+is an acoustic signal whose semantic content is recovered only up to a posterior
+p
+⁡
+(
+s
+∣
+x
+a
+)
+p(s\mid x_{a})
+over latent percepts
+s
+s
+. The teacher reasons over
+x
+t
+x_{t}
+, which is by construction a single point in this posterior; its trajectories therefore implicitly assume a perceptual premise that the student rarely matches token-for-token at training time and almost never matches under noise or accent shift at test time.
+Exposure bias across modalities
+Because the teacher trajectories in Eq. (
+1
+) are independent of
+θ
+S
+\theta_{S}
+, the student is supervised only at states it would not have visited on its own. As soon as the student commits to a different intermediate token, which frequently occurs when its acoustic perception diverges from
+x
+t
+x_{t}
+, the offline target is out of distribution with respect to the student’s induced state distribution, a cross-modal instance of the exposure bias studied in sequence modeling
+(
+Bengio et al., 2015
+)
+. The supervisory signal is then strongest exactly where it is least informative.
+A direct consequence of these two failure modes is that
+ℒ
+off
+\mathcal{L}_{\mathrm{off}}
+cannot teach the student how to reason given that its own perception may be wrong. Section
+4
+addresses both by sampling trajectories from
+π
+S
+\pi_{S}
+itself and scoring them with
+π
+T
+\pi_{T}
+on the matched text input.
+4
+Method
+The proposed framework has three components: (i) a three-tier modality-paired corpus that establishes a uniform
+(
+x
+t
+,
+x
+a
+,
+q
+,
+a
+⋆
+)
+(x_{t},x_{a},q,a^{\star})
+schema across textual reasoning, audio-event reasoning, and spoken dialogue; (ii) a cross-modal on-policy distillation objective that scores student rollouts under the matched text input; and (iii) a training recipe that combines a brief offline warm-start with on-policy optimization. An overview is given in Figure
+1
+.
+4.1
+Three-Tier Symmetric Data Construction
+To comprehensively enhance the model’s reasoning capabilities in multimodal environments, we construct a dataset encompassing three distinct levels of difficulty and modal emphases. Specifically, this dataset defines a three-tier hierarchy of reasoning tasks: pure logical reasoning based on textual semantic transcription, audio event reasoning grounded in complex acoustic scenes, and spoken dialogue interaction reasoning contingent on paralinguistic and social cues. Through this three-tier data construction, we aim to guide the model to progressively transition from fundamental semantic and logical understanding to the deep parsing of real-world physical acoustic scenes.
+Tier 1: Textual reasoning rendered into speech.
+Large-scale text-only reasoning corpora
+Lambert et al. (2025)
+;
+Shao et al. (2023)
+provide the textual side
+x
+t
+x_{t}
+, the question
+q
+q
+, and the gold answer
+a
+⋆
+a^{\star}
+. To ensure the naturalness of the data, the generation of the acoustic side
+x
+a
+x_{a}
+undergoes a rigorous pipeline: first, the original text corpora are rewritten into a format more suitable for spoken expression. Subsequently, they are rendered using a high-fidelity text-to-speech (TTS) system and subjected to closed-loop validation via an automatic speech recognition (ASR) system to filter out audio data with poor generation quality. This tier supplies dense logical supervision and serves as the primary foundational source for the model’s reasoning signals.
+Tier 2: Audio reasoning grounded in captions.
+Tier 2 samples real audio clips paired with structured captions that describe salient acoustic events, sound sources, and temporal structures. These captions initially derive from existing open-source datasets
+(
+Drossos et al., 2019
+;
+Kim et al., 2019
+)
+and are subsequently reconstructed using advanced captioning models
+(
+Xu et al., 2025c
+)
+, followed by rigorous human verification to ensure the precision and dimensional richness of the acoustic feature descriptions. On this basis, we strictly filter the data according to the logical consistency among the acoustic descriptions, questions, and answers, removing samples with unreasonable reasoning chains or factual errors. The teacher model is queried with these high-quality captions as
+x
+t
+x_{t}
+to generate a chain-of-thought that explicitly cites acoustic evidence at each reasoning step; conversely, the student model directly receives the raw audio as
+x
+a
+x_{a}
+alongside the same question
+q
+q
+.
+Tier 3: Spoken dialogue with prosody-aware captions.
+Tier 3 covers reasoning that hinges on paralinguistic cues—such as turn boundaries, hesitations, emphases, tonal shifts, and subtle emotional fluctuations—complex semantic dimensions that ordinary plain-text transcripts fail to convey. Each instance pairs a multi-turn spoken dialogue from a real-world scenario with a meta-caption, which deeply augments the transcript with precise prosodic and turn-level annotations. The teacher model processes the meta-caption as
+x
+t
+x_{t}
+, enabling it to capture the underlying subtext behind the dialogue; the student model learns directly from the raw speech waveform as
+x
+a
+x_{a}
+. The design of this tier requires the model not only to understand what is said but also to comprehend how it is said, significantly enhancing the model’s empathic capacity and its acuity in recognizing dialogue intentions within complex human-computer interaction scenarios.
+During the actual training process, data from these three distinct tiers are fully shuffled and mixed. This joint optimization strategy allows the student model to seamlessly integrate textual logical reasoning, audio feature parsing, and spoken dialogue interaction capabilities under a single training objective, effectively facilitating knowledge transfer across different modal features.
+4.2
+Offline Warm-start
+On-policy optimization is unstable when the student’s initial rollouts are far from the teacher’s distribution. To stabilize the early phase,
+π
+S
+\pi_{S}
+is first fine-tuned for a short SFT pass on Eq. (
+1
+) using teacher-generated trajectories. The warm-start is deliberately short, to seat the student inside the teacher’s reasoning style, but not long enough to entrench the offline failure modes analyzed in Section 3.
+4.3
+Cross-modal On-policy Distillation
+On-policy Multi-path Rollout.
+For each symmetric sample, the student model first performs autoregressive generation under its current policy
+π
+S
+​
+(
+θ
+S
+)
+\pi_{S}(\theta_{S})
+, conditioned on its own acoustic perception
+x
+a
+x_{a}
+and the question
+q
+q
+. To mitigate the high variance inherent in gradient estimation from single-trajectory rollouts and to explore the policy space more extensively, we independently sample
+K
+K
+candidate trajectories
+Y
+=
+{
+y
+(
+1
+)
+,
+y
+(
+2
+)
+,
+…
+,
+y
+(
+K
+)
+}
+Y=\{y^{(1)},y^{(2)},\dots,y^{(K)}\}
+for each input. Because these trajectories are drawn directly from the student model, they accurately reflect the actual state space visited under the current acoustic premise, ensuring that the subsequent supervisory signals strictly adhere to on-policy conditions.
+Cross-Modal Teacher Scoring.
+To ensure that the student model
+π
+S
+\pi_{S}
+faithfully inherits the logical reasoning capabilities of the teacher model
+π
+T
+\pi_{T}
+, we introduce a cross-modal advantage function. For the
+k
+k
+-th sampled trajectory
+y
+(
+k
+)
+y^{(k)}
+, let
+y
+t
+(
+k
+)
+y_{t}^{(k)}
+be the
+t
+t
+-th token. The highly capable teacher model evaluates this exact trajectory token-by-token, conditioned on the matched text input
+x
+t
+x_{t}
+together with the gold answer
+a
+⋆
+a^{\star}
+, so that its token-level log-probabilities form a high-confidence reference distribution anchored to the correct conclusion.
+The cross-modal advantage
+A
+⁡
+(
+y
+t
+(
+k
+)
+)
+A(y_{t}^{(k)})
+is defined to bridge the log-probability gap between the teacher’s text-driven logical distribution and the student’s speech-conditioned output:
+A
+⁡
+(
+y
+t
+(
+k
+)
+)
+=
+log
+⁡
+π
+T
+​
+(
+y
+t
+(
+k
+)
+∣
+x
+t
+,
+q
+,
+a
+∗
+,
+y
+<
+t
+(
+k
+)
+)
+−
+log
+⁡
+π
+S
+​
+(
+y
+t
+(
+k
+)
+∣
+x
+a
+,
+q
+,
+y
+<
+t
+(
+k
+)
+)
+\begin{split}A(y_{t}^{(k)})&=\log\pi_{T}(y_{t}^{(k)}\mid x_{t},q,a^{*},y_{<t}^{(k)})\\
+&\quad-\log\pi_{S}(y_{t}^{(k)}\mid x_{a},q,y_{<t}^{(k)})\end{split}
+(2)
+By calculating this advantage, the text-driven teacher model provides real-time cross-modal guidance signals at the exact states where the student’s acoustic representations push it off the correct logical manifold.
+Cross-Modal Distillation Objective.
+Integrating the multi-path rollout and the cross-modal advantage, we formulate a policy gradient-based distillation loss. Utilizing the
+K
+K
+sampled trajectories, the optimization objective is formulated to maximize the expected cross-modal advantage, achieving cross-modal reasoning transfer:
+ℒ
+on
+​
+(
+θ
+S
+)
+=
+−
+𝔼
+(
+x
+t
+,
+x
+a
+,
+q
+)
+[
+1
+K
+∑
+k
+=
+1
+K
+1
+|
+y
+(
+k
+)
+|
+∑
+t
+=
+1
+|
+y
+(
+k
+)
+|
+r
+k
+,
+t
+(
+θ
+S
+)
+A
+(
+y
+t
+(
+k
+)
+)
+]
+\begin{split}\mathcal{L}_{\mathrm{on}}(\theta_{S})&=-\mathbb{E}_{(x_{t},x_{a},q)}\Bigg[\frac{1}{K}\sum_{k=1}^{K}\frac{1}{|y^{(k)}|}\\
+&\quad\sum_{t=1}^{|y^{(k)}|}r_{k,t}(\theta_{S})A(y_{t}^{(k)})\Bigg]\end{split}
+(3)
+where
+r
+k
+,
+t
+​
+(
+θ
+S
+)
+=
+π
+S
+​
+(
+y
+t
+(
+k
+)
+∣
+x
+a
+,
+q
+,
+y
+<
+t
+(
+k
+)
+;
+θ
+S
+)
+π
+o
+​
+l
+​
+d
+​
+(
+y
+t
+(
+k
+)
+∣
+x
+a
+,
+q
+,
+y
+<
+t
+(
+k
+)
+)
+r_{k,t}(\theta_{S})=\frac{\pi_{S}(y_{t}^{(k)}\mid x_{a},q,y_{<t}^{(k)};\theta_{S})}{\pi_{old}(y_{t}^{(k)}\mid x_{a},q,y_{<t}^{(k)})}
+represents the probability ratio between the current policy
+π
+S
+\pi_{S}
+and the sampling policy
+π
+o
+​
+l
+​
+d
+\pi_{old}
+. This formulation yields a single, highly efficient objective: it is strictly on-policy and suited for open-ended instructional data lacking gold standard answers, enabling the student model to internalize the teacher’s open-ended reasoning capabilities purely through cross-modal alignment.
+5
+Experiments
+5.1
+Experimental Setup
+Backbones.
+The student is initialized from Qwen3-Omni-30B-A3B-Thinking
+(
+Xu et al., 2025c
+)
+, whose acoustic encoder and LLM backbone are kept jointly trainable while the speech tokenizer is frozen. The teacher is Qwen3-235B-A22B-Thinking
+(
+Yang et al., 2025
+)
+, held frozen throughout. The teacher reads
+x
+t
+x_{t}
+and the student reads
+x
+a
+x_{a}
+under the modality-paired schema of Section
+4.1
+.
+Training data.
+The three-tier corpus contains 27.8K Tier-1, 32K Tier-2, and 12K Tier-3 instances, fully shuffled at the batch level. Tier-1 takes text prompts from Tulu 3
+(
+Lambert et al., 2025
+)
+and NaturalReasoning
+(
+Yuan et al., 2025
+)
+, rewrites them into spoken style with Gemini-3-Flash-Preview, synthesizes audio via CosyVoice 3
+(
+Du et al., 2025
+)
+at
+24
+24
+kHz, and filters with SenseVoice
+(
+SpeechTeam, 2024
+)
+ASR back-translation at WER
+≤
+5
+%
+\!\leq\!5\%
+. Tier-2 draws audio and captions from AudioCaps
+(
+Kim et al., 2019
+)
+and Clotho v2.1
+(
+Drossos et al., 2019
+)
+, with captions reconstructed by Qwen3-Omni-30B-A3B-Captioner and human-verified on a
+5
+%
+5\%
+subset before caption–question–answer consistency filtering. Tier-3 is built on dyadic and multi-party spoken dialogues from IEMOCAP
+(
+Busso et al., 2008
+)
+and MELD
+(
+Poria et al., 2019
+)
+, augmented with prosody- and turn-level meta-captions.
+The offline warm-start SFT pass uses a 12K subset sampled under a tier ratio of
+:
+:
+2
+5\!:\!3\!:\!2
+, deliberately over-weighting Tier-1 and Tier-3 to anchor the model’s logical reasoning format and sensitivity to paralinguistic cues before the RL stage.
+Training configuration.
+Offline warm-start:
+1
+1
+epoch, batch size
+128
+128
+, learning rate
+×
+10
+−
+5
+1\!\times\!10^{-5}
+, cosine schedule. Cross-modal on-policy stage:
+K
+=
+4
+K\!=\!4
+rollouts per sample, AdamW with constant learning rate
+×
+10
+−
+6
+2\!\times\!10^{-6}
+. Rollouts use
+vLLM
+(
+Kwon et al., 2023
+)
+at temperature
+1.0
+1.0
+. All runs are in the verl
+(
+Sheng et al., 2025
+)
+framework on
+×
+32\!\times\!
+NVIDIA H20.
+For a fair comparison, we additionally train two baselines, all initialized from the same Qwen3-Omni-30B-A3B-Thinking student checkpoint:
+(1) Standard SFT, fine-tuned on a supervised corpus in which each prompt is paired with a reasoning trace produced offline by the text-only teacher Qwen3-235B-A22B-Thinking together with the ground-truth answer, so that the student learns to imitate the teacher’s chain-of-thought and to emit the correct final response;
+(2) Generalized Knowledge Distillation (GKD)
+(
+Tan et al., 2023
+)
+,
+which optimizes the student policy against the same teacher under the forward KL divergence on on-policy student rollouts.
+MMSU
+MMAU
+BIG Bench
+Model
+Sem.
+Phon.
+Style
+Traits
+Sound
+Speech
+Music
+Audio
+Closed-Source LALMs
+GPT-4o-Audio
+(
+OpenAI, 2024
+)
+59.7
+41.6
+21.4
+39.7
+64.6
+66.7
+56.3
+88.5
+Gemini-3-Flash
+(
+Comanici et al., 2025
+)
+70.2
+53.6
+38.5
+46.1
+75.4
+80.6
+71.0
+80.8
+Open-Weight LALMs
+Qwen2-Audio-Instruct
+(
+Xu et al., 2025a
+)
+38.5
+29.4
+21.7
+26.1
+55.0
+42.0
+51.0
+32.5
+GLM-4-Voice
+(
+Zeng et al., 2024
+)
+41.2
+31.8
+24.5
+28.4
+52.4
+50.6
+49.1
+35.2
+Qwen2.5-Omni-7B
+(
+Xu et al., 2025b
+)
+55.1
+37.3
+39.4
+42.5
+67.9
+59.8
+69.2
+62.2
+Qwen3-Omni-Instruct
+(
+Xu et al., 2025c
+)
+81.6
+70.0
+54.0
+35.3
+80.5
+78.1
+74.3
+85.7
+Qwen3-Omni-Thinking
+(
+Xu et al., 2025c
+)
+81.8
+73.2
+65.2
+42.7
+85.7
+81.5
+74.9
+87.9
+Ablation Baselines
+SFT (
+ℒ
+off
+\mathcal{L}_{\mathrm{off}}
+)
+82.1
+69.7
+62.4
+42.8
+86.4
+81.9
+70.7
+86.7
+GKD
+80.2
+68.4
+63.1
+41.1
+85.1
+82.3
+69.2
+84.3
+X
+3
+-OPD
+(ours)
+83.7
+72.1
+64.2
+42.9
+88.3
+82.9
+72.4
+93.6
+Table 1:
+Main evaluation results on MMSU, MMAU, and BIG Bench Audio. MMSU evaluation dimensions include Semantics (Sem.), Phonology (Phon.), Style, and Traits.
+Bold
+indicates the best performance in each column.
+Evaluation benchmarks.
+We evaluate our framework across three levels of domain shift. The in-domain evaluation covers benchmarks that directly probe audio-grounded reasoning: MMSU
+(
+Wang et al., 2026
+)
+along its four axes (Semantics, Phonology, Style, Traits), MMAU
+(
+Sakshi et al., 2024
+)
+on Sound/Speech/Music, and BIG Bench Audio aggregating acoustic QA, multi-event reasoning, audio-temporal grounding, and paralinguistic inference. We then stress-test intermediate reasoning quality on the held-out MMAR benchmark, where we evaluate two CoT-quality metrics,
+Rubrics
+and
+CRS
+. Finally, we evaluate out-of-distribution generalization on benchmarks with significant domain shifts, including the audio-visual WorldSense
+(
+Xu et al., 2025c
+)
+, video reasoning DailyOmni.
+5.2
+Main Results
+Table
+1
+contrasts
+X
+3
+-OPD
+with state-of-the-art closed- and open-source systems, as well as controlled in-house baselines. We summarize our core observations below.
+Significant Enhancements in Cross-Modal Reasoning.
+Built upon the Qwen3-Omni-Thinking baseline,
+X
+3
+-OPD
+demonstrates substantial improvements in complex audio-grounded reasoning. Compared to its base model,
+X
+3
+-OPD
+not only pushes the BIG Bench Audio (BAB) score from
+87.9
+87.9
+to
+93.6
+93.6
+(a
++
+5.7
++5.7
+improvement) but also achieves solid gains in semantic and acoustic event understanding (e.g.,
++
+1.9
++1.9
+on MMSU-Semantics and
++
+2.6
++2.6
+on MMAU-Sound). Furthermore,
+X
+3
+-OPD
+exhibits highly competitive performance against proprietary systems, surpassing GPT-4o-Audio on BAB by
++
+5.1
++5.1
+points.
+Mitigating Perceptual Regression via On-Policy Distillation.
+A comparison with off-policy methods reveals a structural exposure bias in static alignment. While off-policy SFT slightly improves high-signal semantic tasks over the Qwen3-Omni-Thinking baseline, it actively regresses on low-signal perceptual axes (Phonology
+−
+3.5
+-3.5
+, Style
+−
+2.8
+-2.8
+, Music
+−
+4.2
+-4.2
+).
+X
+3
+-OPD
+effectively mitigates this degradation. By allowing the student to receive teacher feedback on its own trajectory, on-policy distillation substantially reduces these performance drops on perceptual tasks while achieving remarkable gains on reasoning-heavy axes like BAB.
+Residual Gaps on Perceptual Axes.
+Despite the overall improvements,
+X
+3
+-OPD
+still slightly trails the base model on three purely perceptual axes: MMSU-Phonology, MMSU-Style, and MMAU-Music. We attribute this to the intrinsic properties of cross-modal distillation: the reward signals provided by the text-side teacher propagate predominantly along semantic and logical pathways, leaving non-semantic acoustic representations (such as music and pure paralinguistic style) with insufficient gradient updates during optimization. Remarkably, even though the model is trained on synthesized data streams specifically designed to elicit logical reasoning—presenting an inevitable distribution shift—the performance degradation on these pure perception benchmarks remains exceptionally minimal (drop
+≤
+2.6
+\leq 2.6
+).
+5.3
+CoT-quality Evaluation
+To rigorously assess the intermediate reasoning quality of the model on multi-step audio tasks, we evaluate
+X
+3
+-OPD
+on the MMAR benchmark
+(
+Ma et al., 2025
+)
+. Our evaluation specifically focuses on the unambiguous Sound and Speech splits, with a primary emphasis on assessing the quality of the CoT itself. Beyond standard accuracy, we adopt the Rubrics and CRS (Correct Reasoning Score) metrics
+(
+Ma et al., 2026
+)
+to quantify whether the generated reasoning steps are well-grounded in the acoustic premise. As shown in Table
+2
+,
+X
+3
+-OPD
+steadily improves accuracy over the Qwen3-Omni-Thinking baseline (Sound
++
+1.6
++1.6
+, Speech
++
+1.3
++1.3
+) while simultaneously elevating the CoT quality scores (Rubrics
++
+2.4
++2.4
+, CRS
++
+0.01
++0.01
+). This concurrent gain in both correct predictions and reasoning structure confirms that on-policy distillation genuinely anchors intermediate steps to the acoustic input, rather than merely exploiting statistical shortcuts to reach a final answer. Furthermore, compared to contemporary baselines like Step-Audio-R1—which suffers a severe performance collapse on the non-speech Sound split (
+32.5
+%
+32.5\%
+) due to speech-biased reward signals—
+X
+3
+-OPD
+maintains robust and balanced audio reasoning capabilities, demonstrating that it effectively enhances
+how
+to reason without relying on any MMAR-specific domain supervision.
+MMAR Acc. (%)
+CoT Quality
+Model
+Sound
+Speech
+Rubrics
+CRS
+Step-Audio-R1
+32.5
+68.7
+46.6
+0.79
+Audio-Reasoner
+42.4
+42.5
+28.4
+0.68
+Qwen3-Omni-Thinking
+64.2
+79.3
+58.0
+0.85
+X
+3
+-OPD
+(ours)
+65.8
+80.6
+60.4
+0.86
+Table 2:
+MMAR results and CoT-quality scores.
+Bold
+marks the best result in each column.
+5.4
+Capability Preservation under Domain Shift
+A critical concern when fine-tuning on modality-specific data is the catastrophic forgetting of unobserved domains. Table
+3
+stress-tests the models on two out-of-distribution benchmarks absent from our corpus: audio-visual reasoning (WorldSense) and video reasoning (DailyOmni). We report both the raw score and the absolute performance drop (
+Δ
+\Delta
+) relative to the base model.
+The results demonstrate that off-policy imitation methods suffer from severe cross-modal degradation. Both SFT and GKD lose substantial ground across visual and video tasks, dropping by
+5.3
+5.3
+to
+6.6
+6.6
+points. This indicates that static token-level imitation of a text teacher induces a global policy drift within the shared LLM backbone. In contrast,
+X
+3
+-OPD
+preserves the base model’s initialization almost perfectly, with marginal variations (
+−
+1.2
+-1.2
+and
+−
+2.3
+-2.3
+). By dynamically scoring the student’s on-policy rollouts using the cross-modal advantage (Eq.
+3
+),
+X
+3
+-OPD
+inherently minimizes the reverse-KL divergence against the highly capable, frozen text teacher. Because this teacher maintains strong general-purpose reasoning capabilities across unobserved domains, its dense token-level feedback acts as a continuous capability anchor, effectively restricting the student from drifting into degenerate, modality-specific shortcuts. This confirms that advanced audio reasoning can be cultivated without paying a multimodal tax on pre-existing vision or video capabilities.
+WorldSense
+DailyOmni
+Model
+Score
+Δ
+\Delta
+Score
+Δ
+\Delta
+Qwen3-Omni-Thinking
+54.0
+—
+75.8
+—
+SFT (
+ℒ
+off
+\mathcal{L}_{\mathrm{off}}
+)
+48.7
+−
+5.3
+-5.3
+69.2
+−
+6.6
+-6.6
+GKD
+47.9
+−
+6.1
+-6.1
+69.5
+−
+6.3
+-6.3
+X
+3
+-OPD
+(ours)
+52.8
+−
+1.2
+\mathbf{-1.2}
+73.5
+−
+2.3
+\mathbf{-2.3}
+Table 3:
+Capability preservation under domain shift. WorldSense (audio-visual) and DailyOmni (video) represent modalities completely absent from our fine-tuning corpus.
+6
+Conclusion
+In this work, we introduced
+X
+3
+-OPD
+, a novel cross-modal on-policy distillation framework designed to bridge the reasoning gap between text-based Large Language Models and Large Audio-Language Models (LALMs). To address the exposure bias and perception-text divergence inherent in standard offline distillation, our approach dynamically aligns the student’s acoustic-conditioned reasoning trajectories with the teacher’s text-grounded prior knowledge. Supported by a newly constructed three-tier symmetric corpus—spanning textual reasoning, audio-event understanding, and paralinguistic spoken dialogue—
+X
+3
+-OPD
+provides comprehensive supervision across multiple acoustic reasoning regimes. Extensive experiments demonstrate that our framework achieves substantial gains on major audio-reasoning benchmarks while mitigating catastrophic forgetting, ultimately establishing a robust paradigm for cross-modal reasoning directly from continuous acoustic signals.
+Limitations
+While
+X
+3
+-OPD
+significantly advances audio-grounded reasoning, several limitations remain to be addressed in future work. First, our current three-tier symmetric corpus does not yet encompass the full spectrum of acoustic phenomena. Specifically, complex musical reasoning and highly specialized, non-linguistic soundscapes are underrepresented in the training data, which is reflected in the residual performance gaps on purely perceptual axes like MMAU-Music. Expanding the dataset construction pipeline to encompass a broader diversity of audio domains is a critical next step.
+Second, the current framework relies exclusively on a text-based teacher’s token-level log-probabilities as the supervisory signal. Because the text teacher is inherently blind to non-semantic acoustic cues that cannot be perfectly captured by captions or transcripts, this reward signal is somewhat constrained. It tends to bias the learning process toward semantic logic while under-penalizing perceptual errors in pure acoustic or paralinguistic contexts. To overcome this limitation, future work must introduce more multi-dimensional reward mechanisms. Incorporating direct audio-based reward models (RM), environmental verifiers, or rule-based multi-objective signals will be vital for cultivating a truly comprehensive and autonomous reasoning capability in LALMs.
+References
+Baevski
+et al.
+(2022)
+A. Baevski, W. Hsu, Q. Xu, A. Babu, J. Gu, and M. Auli
+Data2vec: a general framework for self-supervised learning in speech, vision and language
+.
+External Links:
+2202.03555
+,
+Link
+Cited by:
+§2.2
+.
+Bengio
+et al.
+(2015)
+S. Bengio, O. Vinyals, N. Jaitly, and N. Shazeer
+Scheduled sampling for sequence prediction with recurrent neural networks
+.
+External Links:
+1506.03099
+,
+Link
+Cited by:
+§3.2
+.
+Busso
+et al.
+(2008)
+C. Busso, M. Bulut, C. Lee, A. Kazemzadeh, E. Mower, S. Kim, J. N. Chang, S. Lee, and S. S. Narayanan
+IEMOCAP: interactive emotional dyadic motion capture database
+.
+Language resources and evaluation
+42
+,
+pp. 335–359
+.
+Cited by:
+§5.1
+.
+Cao
+et al.
+(2026)
+D. Cao, D. Fu, H. Yu, S. Zheng, X. Tan, and T. Jin
+X-opd: cross-modal on-policy distillation for capability alignment in speech llms
+.
+External Links:
+2603.24596
+,
+Link
+Cited by:
+§1
+,
+§2.2
+.
+Chang
+et al.
+(2022)
+H. Chang, S. Yang, and H. Lee
+DistilHuBERT: speech representation learning by layer-wise distillation of hidden-unit bert
+.
+External Links:
+2110.01900
+,
+Link
+Cited by:
+§2.2
+.
+Chu
+et al.
+(2024)
+Y. Chu, J. Xu, Q. Yang, H. Wei, X. Wei, Z. Guo, Y. Leng, Y. Lv, J. He, J. Lin,
+et al.
+Qwen2-audio technical report
+.
+arXiv preprint arXiv:2407.10759
+.
+Cited by:
+§2.1
+.
+Chu
+et al.
+(2023)
+Y. Chu, J. Xu, X. Zhou, Q. Yang, S. Zhang, Z. Yan, C. Zhou, and J. Zhou
+Qwen-audio: advancing universal audio understanding via unified large-scale audio-language models
+.
+arXiv preprint arXiv:2311.07919
+.
+Cited by:
+§2.1
+.
+Comanici
+et al.
+(2025)
+G. Comanici, E. Bieber, M. Schaekermann, I. Pasupat, N. Sachdeva, I. Dhillon, M. Blistein, O. Ram, D. Zhang, E. Rosen,
+et al.
+Gemini 2.5: pushing the frontier with advanced reasoning, multimodality, long context, and next generation agentic capabilities
+.
+arXiv preprint arXiv:2507.06261
+.
+Cited by:
+§B.1
+,
+§2.1
+,
+Table 1
+.
+Drossos
+et al.
+(2019)
+K. Drossos, S. Lipping, and T. Virtanen
+Clotho: an audio captioning dataset
+.
+External Links:
+1910.09387
+,
+Link
+Cited by:
+§4.1
+,
+§5.1
+.
+Du
+et al.
+(2025)
+Z. Du, C. Gao, Y. Wang, F. Yu, T. Zhao, H. Wang, X. Lv, H. Wang, X. Shi, K. An,
+et al.
+CosyVoice 3: towards in-the-wild speech generation via scaling-up and post-training
+.
+arXiv preprint arXiv:2505.17589
+.
+Cited by:
+§5.1
+.
+Fan
+et al.
+(2025)
+J. Fan, R. Ren, J. Li, R. Pandey, P. G. Shivakumar, I. Bulyko, A. Gandhe, G. Liu, and Y. Gu
+Incentivizing consistent, effective and scalable reasoning capability in audio llms via reasoning process rewards
+.
+External Links:
+2510.20867
+,
+Link
+Cited by:
+§2.1
+.
+Fu
+et al.
+(2025)
+D. Fu, X. Cheng, L. Li, X. Yang, L. Yang, and T. Jin
+PACHAT: persona-aware speech assistant for multi-party dialogue
+.
+In
+Proceedings of the 2025 Conference on Empirical Methods in Natural Language Processing
+,
+C. Christodoulopoulos, T. Chakraborty, C. Rose, and V. Peng (Eds.)
+,
+Suzhou, China
+,
+pp. 29325–29342
+.
+External Links:
+Link
+,
+Document
+,
+ISBN 979-8-89176-332-6
+Cited by:
+§2.1
+.
+Gu
+et al.
+(2026)
+Y. Gu, L. Dong, F. Wei, and M. Huang
+MiniLLM: on-policy distillation of large language models
+.
+External Links:
+2306.08543
+,
+Link
+Cited by:
+§2.2
+.
+Guo
+et al.
+(2025)
+D. Guo, D. Yang, H. Zhang, J. Song, R. Zhang, R. Xu, Q. Zhu, S. Ma, P. Wang, X. Bi,
+et al.
+Deepseek-r1: incentivizing reasoning capability in llms via reinforcement learning
+.
+arXiv preprint arXiv:2501.12948
+.
+Cited by:
+§1
+.
+Guo
+et al.
+(2026)
+Z. Guo, W. Cui, G. Lin, D. Tan, J. Li, Q. Zheng, D. Wang, J. Xiong, H. Shi, J. Jia, and I. King
+A survey of audio reasoning in multimodal foundation models
+.
+External Links:
+2605.21008
+,
+Link
+Cited by:
+§2.1
+.
+Hinton
+et al.
+(2015)
+G. Hinton, O. Vinyals, and J. Dean
+Distilling the knowledge in a neural network
+.
+External Links:
+1503.02531
+,
+Link
+Cited by:
+§2.2
+.
+Hu
+et al.
+(2026)
+J. Hu, D. Zhu, X. Luo, D. Zhang, S. He, Y. Lei, H. Zheng, S. Feng, J. He, Y. Sun, H. Wu, and H. Wang
+CORD: bridging the audio-text reasoning gap via weighted on-policy cross-modal distillation
+.
+External Links:
+2601.16547
+,
+Link
+Cited by:
+§1
+,
+§2.2
+.
+Huang
+et al.
+(2024)
+R. Huang, M. Li, D. Yang, J. Shi, X. Chang, Z. Ye, Y. Wu, Z. Hong, J. Huang, J. Liu,
+et al.
+Audiogpt: understanding and generating speech, music, sound, and talking head
+.
+In
+Proceedings of the AAAI Conference on Artificial Intelligence
+,
+Vol.
+38
+,
+pp. 23802–23804
+.
+Cited by:
+§2.1
+.
+Ji
+et al.
+(2024)
+S. Ji, Y. Chen, M. Fang, J. Zuo, J. Lu, H. Wang, Z. Jiang, L. Zhou, S. Liu, X. Cheng,
+et al.
+Wavchat: a survey of spoken dialogue models
+.
+arXiv preprint arXiv:2411.13577
+.
+Cited by:
+§2.1
+.
+Kim
+et al.
+(2019)
+C. D. Kim, B. Kim, H. Lee, and G. Kim
+AudioCaps: generating captions for audios in the wild
+.
+In
+Proceedings of the 2019 Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Technologies, Volume 1 (Long and Short Papers)
+,
+J. Burstein, C. Doran, and T. Solorio (Eds.)
+,
+Minneapolis, Minnesota
+,
+pp. 119–132
+.
+External Links:
+Link
+,
+Document
+Cited by:
+§4.1
+,
+§5.1
+.
+Kim and Rush (2016)
+Y. Kim and A. M. Rush
+Sequence-level knowledge distillation
+.
+External Links:
+1606.07947
+,
+Link
+Cited by:
+§2.2
+.
+Kong
+et al.
+(2024)
+Z. Kong, A. Goel, R. Badlani, W. Ping, R. Valle, and B. Catanzaro
+Audio flamingo: a novel audio language model with few-shot learning and dialogue abilities
+.
+arXiv preprint arXiv:2402.01831
+.
+Cited by:
+§2.1
+.
+Kwon
+et al.
+(2023)
+W. Kwon, Z. Li, S. Zhuang, Y. Sheng, L. Zheng, C. H. Yu, J. E. Gonzalez, H. Zhang, and I. Stoica
+Efficient memory management for large language model serving with pagedattention
+.
+External Links:
+2309.06180
+,
+Link
+Cited by:
+Appendix A
+,
+§5.1
+.
+Lambert
+et al.
+(2025)
+N. Lambert, J. Morrison, V. Pyatkin, S. Huang, H. Ivison, F. Brahman, L. J. V. Miranda, A. Liu, N. Dziri, X. Lyu, Y. Gu, S. Malik, V. Graf, J. D. Hwang, J. Yang, R. L. Bras, O. Tafjord, C. Wilhelm, L. Soldaini, N. A. Smith, Y. Wang, P. Dasigi, and H. Hajishirzi
+Tulu 3: pushing frontiers in open language model post-training
+.
+In
+Second Conference on Language Modeling
+,
+External Links:
+Link
+Cited by:
+§4.1
+,
+§5.1
+.
+Li
+et al.
+(2026)
+L. Li, H. Chen, Z. Li, Q. Hu, J. Kang, J. Li, L. Xie, and Y. Li
+Audio-cogito: towards deep audio reasoning in large audio language models
+.
+External Links:
+2604.12527
+,
+Link
+Cited by:
+§2.1
+,
+§2.2
+.
+Lu and Lab (2025)
+K. Lu and T. M. Lab
+On-policy distillation
+.
+Thinking Machines Lab: Connectionism
+.
+Note:
+https://thinkingmachines.ai/blog/on-policy-distillation
+External Links:
+Document
+Cited by:
+Appendix C
+,
+§2.2
+,
+§3.2
+.
+Luo
+et al.
+(2026)
+K. Luo, Z. Zhou, L. Wang, L. Lin, Y. Xiao, T. Shao, Y. Zhang, Y. Li, M. Yu, K. Lyu, J. Zhang, D. Liu, L. Sun, Y. Wu, K. Li, T. Dang, X. Jia, R. K. Das, X. Li, S. Liang, Q. Wang, X. Ma, J. Chen, K. Wang, J. Dong, D. Zou, Y. Cheng, X. Hu, Z. Zeng, S. Su, Y. Liu, Y. Jiang, P. S. Yu, and Y. Ong
+A survey of large audio language models: generalization, trustworthiness, and outlook
+.
+External Links:
+2605.20266
+,
+Link
+Cited by:
+§2.1
+.
+Ma
+et al.
+(2025)
+Z. Ma, Y. Ma, Y. Zhu, C. Yang, Y. Chao, R. Xu, W. Chen, Y. Chen, Z. Chen, J. Cong,
+et al.
+Mmar: a challenging benchmark for deep reasoning in speech, audio, music, and their mix
+.
+arXiv preprint arXiv:2505.13032
+.
+Cited by:
+§5.3
+.
+Ma
+et al.
+(2026)
+Z. Ma, R. Xu, Y. Ma, C. H. Yang, B. Li, J. Kim, J. Xu, J. Li, C. Busso, K. Yu, E. S. Chng, and X. Chen
+The interspeech 2026 audio reasoning challenge: evaluating reasoning process quality for audio reasoning models and agents
+.
+External Links:
+2602.14224
+,
+Link
+Cited by:
+§5.3
+.
+Milbich
+et al.
+(2020)
+T. Milbich, K. Roth, H. Bharadhwaj, S. Sinha, Y. Bengio, B. Ommer, and J. P. Cohen
+DiVA: diverse visual feature aggregation for deep metric learning
+.
+External Links:
+2004.13458
+,
+Link
+Cited by:
+§2.2
+.
+OpenAI
+et al.
+(2024)
+OpenAI, J. Achiam, S. Adler, S. Agarwal, L. Ahmad, I. Akkaya, F. L. Aleman, D. Almeida, J. Altenschmidt, S. Altman, S. Anadkat, R. Avila, I. Babuschkin, S. Balaji, V. Balcom, P. Baltescu, H. Bao, M. Bavarian, J. Belgum, I. Bello, J. Berdine, G. Bernadett-Shapiro, C. Berner, L. Bogdonoff, O. Boiko, M. Boyd, A. Brakman, G. Brockman, T. Brooks, M. Brundage, K. Button, T. Cai, R. Campbell, A. Cann, B. Carey, C. Carlson, R. Carmichael, B. Chan, C. Chang, F. Chantzis, D. Chen, S. Chen, R. Chen, J. Chen, M. Chen, B. Chess, C. Cho, C. Chu, H. W. Chung, D. Cummings, J. Currier, Y. Dai, C. Decareaux, T. Degry, N. Deutsch, D. Deville, A. Dhar, D. Dohan, S. Dowling, S. Dunning, A. Ecoffet, A. Eleti, T. Eloundou, D. Farhi, L. Fedus, N. Felix, S. P. Fishman, J. Forte, I. Fulford, L. Gao, E. Georges, C. Gibson, V. Goel, T. Gogineni, G. Goh, R. Gontijo-Lopes, J. Gordon, M. Grafstein, S. Gray, R. Greene, J. Gross, S. S. Gu, Y. Guo, C. Hallacy, J. Han, J. Harris, Y. He, M. Heaton, J. Heidecke, C. Hesse, A. Hickey, W. Hickey, P. Hoeschele, B. Houghton, K. Hsu, S. Hu, X. Hu, J. Huizinga, S. Jain, S. Jain, J. Jang, A. Jiang, R. Jiang, H. Jin, D. Jin, S. Jomoto, B. Jonn, H. Jun, T. Kaftan, Ł. Kaiser, A. Kamali, I. Kanitscheider, N. S. Keskar, T. Khan, L. Kilpatrick, J. W. Kim, C. Kim, Y. Kim, J. H. Kirchner, J. Kiros, M. Knight, D. Kokotajlo, Ł. Kondraciuk, A. Kondrich, A. Konstantinidis, K. Kosic, G. Krueger, V. Kuo, M. Lampe, I. Lan, T. Lee, J. Leike, J. Leung, D. Levy, C. M. Li, R. Lim, M. Lin, S. Lin, M. Litwin, T. Lopez, R. Lowe, P. Lue, A. Makanju, K. Malfacini, S. Manning, T. Markov, Y. Markovski, B. Martin, K. Mayer, A. Mayne, B. McGrew, S. M. McKinney, C. McLeavey, P. McMillan, J. McNeil, D. Medina, A. Mehta, J. Menick, L. Metz, A. Mishchenko, P. Mishkin, V. Monaco, E. Morikawa, D. Mossing, T. Mu, M. Murati, O. Murk, D. Mély, A. Nair, R. Nakano, R. Nayak, A. Neelakantan, R. Ngo, H. Noh, L. Ouyang, C. O’Keefe, J. Pachocki, A. Paino, J. Palermo, A. Pantuliano, G. Parascandolo, J. Parish, E. Parparita, A. Passos, M. Pavlov, A. Peng, A. Perelman, F. de Avila Belbute Peres, M. Petrov, H. P. de Oliveira Pinto, Michael, Pokorny, M. Pokrass, V. H. Pong, T. Powell, A. Power, B. Power, E. Proehl, R. Puri, A. Radford, J. Rae, A. Ramesh, C. Raymond, F. Real, K. Rimbach, C. Ross, B. Rotsted, H. Roussez, N. Ryder, M. Saltarelli, T. Sanders, S. Santurkar, G. Sastry, H. Schmidt, D. Schnurr, J. Schulman, D. Selsam, K. Sheppard, T. Sherbakov, J. Shieh, S. Shoker, P. Shyam, S. Sidor, E. Sigler, M. Simens, J. Sitkin, K. Slama, I. Sohl, B. Sokolowsky, Y. Song, N. Staudacher, F. P. Such, N. Summers, I. Sutskever, J. Tang, N. Tezak, M. B. Thompson, P. Tillet, A. Tootoonchian, E. Tseng, P. Tuggle, N. Turley, J. Tworek, J. F. C. Uribe, A. Vallone, A. Vijayvergiya, C. Voss, C. Wainwright, J. J. Wang, A. Wang, B. Wang, J. Ward, J. Wei, C. Weinmann, A. Welihinda, P. Welinder, J. Weng, L. Weng, M. Wiethoff, D. Willner, C. Winter, S. Wolrich, H. Wong, L. Workman, S. Wu, J. Wu, M. Wu, K. Xiao, T. Xu, S. Yoo, K. Yu, Q. Yuan, W. Zaremba, R. Zellers, C. Zhang, M. Zhang, S. Zhao, T. Zheng, J. Zhuang, W. Zhuk, and B. Zoph
+GPT-4 technical report
+.
+External Links:
+2303.08774
+,
+Link
+Cited by:
+§1
+,
+§2.1
+.
+OpenAI (2024)
+OpenAI
+GPT-4o system card
+.
+https://cdn.openai.com/gpt-4o-system-card.pdf
+.
+Cited by:
+§B.1
+,
+§2.1
+,
+Table 1
+.
+Poria
+et al.
+(2019)
+S. Poria, D. Hazarika, N. Majumder, G. Naik, E. Cambria, and R. Mihalcea
+MELD: a multimodal multi-party dataset for emotion recognition in conversations
+.
+External Links:
+1810.02508
+,
+Link
+Cited by:
+§5.1
+.
+Sakshi
+et al.
+(2024)
+S. Sakshi, U. Tyagi, S. Kumar, A. Seth, R. Selvakumar, O. Nieto, R. Duraiswami, S. Ghosh, and D. Manocha
+MMAU: a massive multi-task audio understanding and reasoning benchmark
+.
+External Links:
+2410.19168
+,
+Link
+Cited by:
+§5.1
+.
+Sanh
+et al.
+(2020)
+V. Sanh, L. Debut, J. Chaumond, and T. Wolf
+DistilBERT, a distilled version of bert: smaller, faster, cheaper and lighter
+.
+External Links:
+1910.01108
+,
+Link
+Cited by:
+§2.2
+.
+Shao
+et al.
+(2023)
+Y. Shao, L. Li, J. Dai, and X. Qiu
+Character-llm: a trainable agent for role-playing
+.
+External Links:
+2310.10158
+,
+Link
+Cited by:
+§4.1
+.
+Sheng
+et al.
+(2025)
+G. Sheng, C. Zhang, Z. Ye, X. Wu, W. Zhang, R. Zhang, Y. Peng, H. Lin, and C. Wu
+Hybridflow: a flexible and efficient rlhf framework
+.
+In
+Proceedings of the Twentieth European Conference on Computer Systems
+,
+pp. 1279–1297
+.
+Cited by:
+Appendix A
+,
+§5.1
+.
+Song and Zheng (2026)
+M. Song and M. Zheng
+A survey of on-policy distillation for large language models
+.
+External Links:
+2604.00626
+,
+Link
+Cited by:
+§2.2
+.
+SpeechTeam (2024)
+T. SpeechTeam
+FunAudioLLM: voice understanding and generation foundation models for natural interaction between humans and llms
+.
+arXiv preprint arXiv:2407.04051
+.
+Cited by:
+§5.1
+.
+Tan
+et al.
+(2023)
+S. Tan, W. L. Tam, Y. Wang, W. Gong, Y. Yang, H. Tang, K. He, J. Liu, J. Wang, S. Zhao, P. Zhang, and J. Tang
+GKD: a general knowledge distillation framework for large-scale pre-trained language model
+.
+External Links:
+2306.06629
+,
+Link
+Cited by:
+§2.2
+,
+§5.1
+.
+Tang
+et al.
+(2023)
+C. Tang, W. Yu, G. Sun, X. Chen, T. Tan, W. Li, L. Lu, Z. Ma, and C. Zhang
+Salmonn: towards generic hearing abilities for large language models
+.
+arXiv preprint arXiv:2310.13289
+.
+Cited by:
+§1
+,
+§2.1
+.
+Tian
+et al.
+(2025)
+F. Tian, X. T. Zhang, Y. Zhang, H. Zhang, Y. Li, D. Liu, Y. Deng, D. Wu, J. Chen, L. Zhao, C. Yao, H. Liu, E. S. Chng, X. Yang, X. Zhang, D. Jiang, and G. Yu
+Step-audio-r1 technical report
+.
+External Links:
+2511.15848
+,
+Link
+Cited by:
+§B.3
+,
+§1
+,
+§2.1
+.
+Wang
+et al.
+(2026)
+D. Wang, J. Li, J. Wu, D. Yang, X. Chen, T. Zhang, and H. Meng
+MMSU: a massive multi-task spoken language understanding and reasoning benchmark
+.
+External Links:
+2506.04779
+,
+Link
+Cited by:
+§5.1
+.
+Xie
+et al.
+(2025)
+Z. Xie, M. Lin, Z. Liu, P. Wu, S. Yan, and C. Miao
+Audio-reasoner: improving reasoning capability in large audio language models
+.
+External Links:
+2503.02318
+,
+Link
+Cited by:
+§B.3
+,
+§1
+,
+§2.1
+.
+Xu
+et al.
+(2025a)
+J. Xu, Z. Guo, J. He, H. Hu, T. He, S. Bai, K. Chen, J. Wang, Y. Fan, K. Dang,
+et al.
+Qwen2. 5-omni technical report
+.
+arXiv preprint arXiv:2503.20215
+.
+Cited by:
+§B.2
+,
+§1
+,
+§2.1
+,
+Table 1
+.
+Xu
+et al.
+(2025b)
+J. Xu, Z. Guo, J. He, H. Hu, T. He, S. Bai, K. Chen, J. Wang, Y. Fan, K. Dang, B. Zhang, X. Wang, Y. Chu, and J. Lin
+Qwen2.5-omni technical report
+.
+arXiv preprint arXiv:2503.20215
+.
+Cited by:
+§B.2
+,
+Table 1
+.
+Xu
+et al.
+(2025c)
+J. Xu, Z. Guo, H. Hu, Y. Chu, X. Wang, J. He, Y. Wang, X. Shi, T. He, X. Zhu,
+et al.
+Qwen3-omni technical report
+.
+arXiv preprint arXiv:2509.17765
+.
+Cited by:
+§B.2
+,
+§B.2
+,
+§1
+,
+§2.1
+,
+§4.1
+,
+§5.1
+,
+§5.1
+,
+Table 1
+,
+Table 1
+.
+Yang
+et al.
+(2025)
+A. Yang, A. Li, B. Yang, B. Zhang, B. Hui, B. Zheng, B. Yu, C. Gao, C. Huang, C. Lv,
+et al.
+Qwen3 technical report
+.
+arXiv preprint arXiv:2505.09388
+.
+Cited by:
+§2.1
+,
+§5.1
+.
+Yuan
+et al.
+(2025)
+W. Yuan, J. Yu, S. Jiang, K. Padthe, Y. Li, I. Kulikov, K. Cho, D. Wang, Y. Tian, J. E. Weston,
+et al.
+Naturalreasoning: reasoning in the wild with 2.8 m challenging questions
+.
+arXiv preprint arXiv:2502.13124
+.
+Cited by:
+§5.1
+.
+Zeng
+et al.
+(2024)
+A. Zeng, Z. Du, M. Liu, K. Wang, S. Jiang, L. Zhao, Y. Dong, and J. Tang
+Glm-4-voice: towards intelligent and human-like end-to-end spoken chatbot
+.
+arXiv preprint arXiv:2412.02612
+.
+Cited by:
+§B.2
+,
+Table 1
+.
+Zhang
+et al.
+(2023)
+D. Zhang, S. Li, X. Zhang, J. Zhan, P. Wang, Y. Zhou, and X. Qiu
+Speechgpt: empowering large language models with intrinsic cross-modal conversational abilities
+.
+arXiv preprint arXiv:2305.11000
+.
+Cited by:
+§1
+,
+§2.1
+.
+Zhong
+et al.
+(2025)
+H. Zhong, M. Zhu, Z. Du, Z. Huang, C. Zhao, M. Liu, W. Wang, H. Chen, and C. Shen
+Omni-r1: reinforcement learning for omnimodal reasoning via two-system collaboration
+.
+External Links:
+2505.20256
+,
+Link
+Cited by:
+§2.1
+.
+Appendix A
+Additional Experiment Details
+Training Setup and Hyperparameters.
+We implement our training framework using
+verl
+(
+Sheng et al., 2025
+)
+on top of Megatron-LM, with
+vLLM
+(
+Kwon et al., 2023
+)
+serving as the rollout engine. To accommodate both the
+30
+30
+B student and the
+235
+235
+B teacher models within a
+×
+32\!\times\!
+H20 GPU budget, we employ hybrid parallelism (PP
+=
+2
+=2
+, TP
+=
+4
+=4
+, EP
+=
+4
+=4
+, CP
+=
+1
+=1
+) alongside memory optimizations, including teacher parameter offloading and full activation recomputation.
+During the on-policy optimization stage, we use a batch size of
+256
+256
+and a micro-batch size of
+4
+4
+per GPU. We bypass Generalized Advantage Estimation (GAE) and instead use a
+naive
+advantage estimator, utilizing the per-token signal from our cross-modal log-ratio (Eq.
+3
+). During generation, we sample
+K
+=
+4
+K=4
+responses per prompt at a temperature of
+1.0
+1.0
+.
+Implementation Details.
+To maintain mathematical consistency with Eq.
+3
+when rollouts and updates are asynchronous, we explicitly track and compute the importance ratio
+r
+k
+,
+t
+r_{k,t}
+rather than collapsing it to one. Furthermore, to mitigate precision discrepancies in log-probabilities between
+vLLM
+inference and the training engine, we exactly recompute all teacher and student log-probabilities within the training engine during the update phase.
+Appendix B
+Baseline Descriptions
+For completeness, we provide a concise description of every baseline that appears in the main results (Table
+1
+) and the CoT-quality evaluation (Table
+2
+). Baselines are grouped according to the role they play in our comparison.
+B.1
+Closed-Source LALMs
+GPT-4o-Audio
+(
+OpenAI, 2024
+)
+.
+The audio-enabled variant of OpenAI’s GPT-4o family, accepting raw speech and audio as a native input modality and producing text (and, in its real-time variant, speech) outputs. It serves as a strong proprietary reference for general audio-language understanding and is queried through the public API in single-turn, non-streaming mode.
+Gemini-3-Flash
+(
+Comanici et al., 2025
+)
+.
+A latency-oriented member of Google’s Gemini 3 family with native multimodal input over audio, vision, and text. We use it as a representative high-capacity proprietary LALM and evaluate it via its public API under the same single-turn protocol as GPT-4o-Audio.
+B.2
+Open-Weight LALMs
+Qwen2-Audio-Instruct
+(
+Xu et al., 2025a
+)
+.
+A widely adopted open-source LALM that couples a Whisper-style audio encoder with a Qwen2 LLM backbone via an audio adapter. Trained predominantly on perception-oriented tasks (ASR, captioning, short-form QA), it is a natural reference for the pre-reasoning generation of LALMs.
+GLM-4-Voice
+(
+Zeng et al., 2024
+)
+.
+An end-to-end speech-text model built on the GLM-4 backbone that natively tokenizes speech and integrates it with a unified LLM decoder. It is included to contrast a discrete-speech-token paradigm against continuous-audio LALMs.
+Qwen2.5-Omni-7B
+(
+Xu et al., 2025b
+)
+.
+A 7B omni-modal model that jointly handles audio, vision, and text. It represents the previous generation of the Qwen-Omni line and provides a smaller-scale, instruction-tuned reference under the same model family as our student.
+Qwen3-Omni-Instruct
+(
+Xu et al., 2025c
+)
+.
+The instruction-tuned 30B-A3B (MoE) variant of Qwen3-Omni. It is the closest non-thinking sibling of our student and isolates the contribution of
+explicit thinking
+from the contribution of our distillation procedure.
+Qwen3-Omni-Thinking
+(
+Xu et al., 2025c
+)
+.
+The thinking-mode 30B-A3B variant of Qwen3-Omni and the exact initialization of our student model. It is therefore the primary base-model anchor against which all
+X
+3
+-OPD
+improvements should be read.
+B.3
+Reasoning-Specialized LALMs (Section
+5.3
+, Table
+2
+)
+For the CoT-quality evaluation we additionally compare against two recent LALMs that are explicitly designed to produce extended chain-of-thought reasoning over audio.
+Audio-Reasoner
+(
+Xie et al., 2025
+)
+.
+A Qwen2-Audio-based LALM fine-tuned on
+CoTA
+, a 1.2M-sample structured chain-of-thought corpus. Audio-Reasoner adopts a fixed four-stage reasoning template—
+Planning
+→
+\rightarrow
+Captioning
+→
+\rightarrow
+Reasoning
+→
+\rightarrow
+Summary
+—and is trained purely by supervised fine-tuning on offline teacher traces, making it a strong representative of the static offline-CoT paradigm.
+Step-Audio-R1
+(
+Tian et al., 2025
+)
+.
+A 33B audio reasoning model built on a Qwen2 audio encoder and a Qwen2.5-32B decoder. Step-Audio-R1 explicitly targets the “textual-surrogate reasoning” problem via its Modality-Grounded Reasoning Distillation (MGRD) framework, an iterative self-distillation procedure that filters reasoning traces grounded in acoustic cues, followed by Reinforcement Learning with Verified Rewards. It represents the strongest currently public competitor that combines distillation and RL for audio CoT reasoning.
+Together, these two baselines bracket the reasoning-LALM design space: Audio-Reasoner relies entirely on offline structured-CoT SFT, whereas Step-Audio-R1 augments distillation with on-policy RL but remains uni-source (self-distilled). Neither one performs
+cross-modal
+on-policy distillation across a modality-paired symmetric corpus, which is the gap
+X
+3
+-OPD
+closes.
+Appendix C
+Ablation Study
+To attribute the empirical gains of
+X
+3
+-OPD
+to its individual design choices, we perform a systematic ablation along two axes: the composition of the three-tier symmetric corpus (Section
+4.1
+) and the training-recipe choice between offline warm-start and pure on-policy distillation (Section
+4.3
+). All variants share the identical student initialization, optimizer, schedule, and rollout budget as the full model, so that any observed difference is attributable solely to the ablated component. To best expose tier-specific contributions, we report four representative columns: MMSU-Sem., MMAU-Sound, MMAU-Music, and BIG Bench Audio.
+Variant
+MMSU-Sem.
+MMAU-Sound
+MMAU-Music
+BAB
+X
+3
+-OPD
+(full)
+83.7
+88.3
+72.4
+93.6
+Data composition (drop one tier from the symmetric corpus)
+w/o Tier-1 (textual reasoning
+→
+\to
+TTS)
+80.6 (
+−
+3.1
+-3.1
+)
+87.5 (
+−
+0.8
+-0.8
+)
+71.6 (
+−
+0.8
+-0.8
+)
+89.1 (
+−
+4.5
+-4.5
+)
+w/o Tier-2 (audio + caption)
+82.9 (
+−
+0.8
+-0.8
+)
+84.2 (
+−
+4.1
+-4.1
+)
+69.5 (
+−
+2.9
+-2.9
+)
+90.4 (
+−
+3.2
+-3.2
+)
+w/o Tier-3 (prosody-aware dialogue)
+80.4 (
+−
+3.3
+-3.3
+)
+87.6 (
+−
+0.7
+-0.7
+)
+71.9 (
+−
+0.5
+-0.5
+)
+91.0 (
+−
+2.6
+-2.6
+)
+Training recipe
+w/o warm-start (pure on-policy)
+81.8 (
+−
+1.9
+-1.9
+)
+86.0 (
+−
+2.3
+-2.3
+)
+70.7 (
+−
+1.7
+-1.7
+)
+90.5 (
+−
+3.1
+-3.1
+)
+full-data warm-start
+→
+\to
+OPD
+83.2 (
+−
+0.5
+-0.5
+)
+89.1
+(
++
+0.8
++0.8
+)
+68.2 (
+−
+4.2
+-4.2
+)
+92.4 (
+−
+1.2
+-1.2
+)
+Table 4:
+Ablation of the three-tier symmetric corpus and the training recipe. Numbers in parentheses indicate the absolute drop relative to the full
+X
+3
+-OPD
+model.
+Contribution of individual data tiers.
+Removing Tier-1 (textual reasoning rendered into speech) causes the largest drop on MMSU-Sem. (
+−
+3.1
+-3.1
+) and BAB (
+−
+4.5
+-4.5
+), but only marginal regressions on MMAU-Sound/Music. This is the expected signature of Tier-1: it provides the densest source of logical chain-of-thought supervision, and without it the student loses the very capability that the framework is designed to distill. Removing Tier-2 (audio-event reasoning grounded in captions) flips the picture: MMAU-Sound drops by
+4.1
+4.1
+points and MMAU-Music by
+2.9
+2.9
+points, while MMSU-Sem. is essentially preserved. This confirms that caption-grounded audio reasoning is responsible for binding the teacher’s logical signal to non-linguistic acoustic events. Removing Tier-3 (prosody-aware spoken dialogue) yields a surprisingly steep drop on MMSU-Sem. (
+−
+3.3
+-3.3
+), alongside a significant regression on BAB (
+−
+2.6
+-2.6
+). This indicates that prosody and conversational context are not merely stylistic wrappers, but rather essential structural cues for deeply parsing the underlying semantics of spoken interactions. Without them, the model’s textual-logical reasoning fails to ground properly in real-world conversational audio.
+Impact of SFT warm-start duration.
+Removing the offline warm-start entirely (
+w/o warm-start
+) costs
+1.9
+1.9
+points on MMSU-Sem. and
+3.1
+3.1
+on BAB. Inspecting the training curves, we observe that pure on-policy training without an SFT phase is markedly more unstable in the early phase: the initial rollouts are far enough from the teacher’s distribution that the cross-modal advantage in Eq. (
+3
+) is dominated by high-variance corrective terms. The warm-start mitigates this by seating the student inside the teacher’s reasoning style before on-policy optimization begins.
+Exposure bias in full-corpus warm-starts.
+A straightforward alternative is to first SFT the student on the entire three-tier corpus and then run the OPD stage on top (“full-data warm-start
+→
+\to
+OPD”). Interestingly, this variant pushes MMAU-Sound even higher than the full model (
++
+0.8
++0.8
+) but triggers a severe collapse on the held-out MMAU-Music axis (
+−
+4.2
+-4.2
+). We interpret this dual effect through two mechanisms. First, as discussed in Section 3, a long offline pass on the full corpus over-fits the student to teacher trajectories under teacher-side inputs
+x
+t
+x_{t}
+, entrenching states that the student’s acoustic-side rollouts rarely revisit, thereby weakening the corrective signal of the subsequent on-policy phase. Second, extensive SFT on a highly structured, domain-specific corpus inevitably induces catastrophic forgetting of out-of-distribution acoustic domains. While the model over-fits and excels on in-domain sound events, it overwrites the broader perceptual representations (e.g., music) inherited from its pre-training. In future work, expanding the data to a more general distribution may unlock the scaling potential of full-data warm-starts without sacrificing generalizability
+(
+Lu and Lab, 2025
+)
+.
+Appendix D
+Prompt Templates
+This appendix collects the three prompt templates that play a non-trivial role in the
+X
+3
+-OPD
+pipeline: (i) the teacher-side reasoning prompt used during cross-modal on-policy distillation, (ii) the Tier-1 spoken-style rewriting prompt used to convert textual reasoning corpora into TTS-compatible utterances, and (iii) the Tier-2 caption-reconstruction prompt used to upgrade existing audio-caption datasets into reasoning-ready acoustic descriptions. Table
+5
+summarizes where each prompt is used in the pipeline, and the verbatim templates follow.
+Prompt
+Stage
+Consumer
+P1: Teacher CoT
+OPD scoring (Sec.
+4.3
+)
+Qwen3-235B-A22B-Thinking
+P2: Tier-1 TTS rewrite
+Tier-1 data construction (Sec.
+4.1
+)
+Gemini-3-Flash-Preview
+P3: Caption reconstruction
+Tier-2 data construction (Sec.
+4.1
+)
+Qwen3-Omni-Captioner
+Table 5:
+Summary of prompt templates used in the
+X
+3
+-OPD
+pipeline.
+P1: Teacher chain-of-thought prompt (OPD stage).
+During on-policy distillation, every student rollout
+y
+(
+k
+)
+y^{(k)}
+is re-scored token-by-token by the frozen text teacher under the matched text input
+x
+t
+x_{t}
+, the question
+q
+q
+, and the gold answer
+a
+⋆
+a^{\star}
+. The prompt is designed so that the teacher’s resulting per-token log-probabilities form a high-confidence, answer-anchored reference distribution against which the student trajectory is contrasted (Eq.
+3
+).
+Prompt 1: Teacher Chain-of-Thought
+You are an expert reasoning teacher. You will be given a description of an acoustic scene or utterance (TEXT), a question about it (QUESTION), and the verified correct answer (ANSWER).
+Your task is to produce a faithful, step-by-step chain-of-thought that leads from the TEXT and QUESTION to the ANSWER.
+Strict requirements:
+1. Reason
+only
+from evidence available in TEXT. Do not invent acoustic content that is not stated.
+2. Cite the specific cue (event, prosody, lexical content, speaker turn, temporal order) you rely on at each step.
+3. The reasoning chain must terminate in the exact ANSWER provided; do not propose an alternative.
+4. Keep the chain concise and logically tight; avoid filler, restatement, or hedging.
+Output format:
+<think> … step-by-step reasoning … </think>
+<answer> … ANSWER … </answer>
+TEXT: {x_t}
+QUESTION: {q}
+ANSWER: {a
+⋆
+}
+P2: Tier-1 spoken-style rewriting prompt.
+Tier-1 takes prompts from Tulu 3 and NaturalReasoning, which are written in dense textual style with punctuation, formulae, URLs, and markdown that do not survive TTS rendering. The following prompt is used with Gemini-3-Flash-Preview to normalize each instance into a form that the downstream TTS engine can voice naturally, and that the closed-loop ASR re-checker can verify.
+Prompt 2: Spoken-Style Rewriting
+You are an expert in text normalization for TTS (Text-to-Speech) systems. Your task is to process the user’s input text according to the following strict rules:
+1. Language Check: If the primary language of the text is neither Chinese (ZH) nor English (EN), output exactly the digit
+0
+and nothing else.
+2. TTS Normalization: Identify special characters, symbols, numbers, abbreviations, URLs, or markdown formatting and convert them into their natural spoken equivalents in the corresponding language. Remove pure visual symbols that have no spoken meaning.
+3. Keep it Original: Do NOT rewrite, summarize, or translate regular words. If the original text is already fully suitable for TTS reading, output the original text exactly as it is.
+4. Output Format: Output ONLY the final processed text or
+0
+. Do not include any explanations, quotes, or markdown formatting.
+P3: Tier-2 caption reconstruction prompt.
+The original AudioCaps and Clotho captions are written for short captioning evaluation and are typically a single under-specified sentence. To turn them into reasoning-ready descriptions, every audio clip is re-captioned by Qwen3-Omni-30B-A3B-Captioner under the following structured prompt. The reconstructed caption is then used as the teacher-side input
+x
+t
+x_{t}
+for Tier-2.
+Prompt 3: Caption Reconstruction
+You are an expert audio annotator. You will receive a short audio clip together with its existing reference caption.
+Your task is to produce a single, well-formed acoustic description that is precise enough to support multi-step reasoning over the clip.
+The description must explicitly cover, in this order, whenever the relevant evidence is present in the audio:
+1.
+Scene
+: the overall acoustic environment (indoor / outdoor / studio / vehicle / crowd / nature, etc.).
+2.
+Sound events
+: every salient event, with a concrete noun-phrase label (e.g. “glass breaking”, “female laughter”, “electric guitar riff”).
+3.
+Sources
+: the inferred source of each event (human / animal / mechanical / musical / environmental) and, if applicable, the speaker’s gender or age band.
+4.
+Temporal structure
+: the temporal order and relative duration of events (sequential / overlapping / continuous / one-shot).
+5.
+Salient acoustic attributes
+: pitch, loudness, timbre, tempo, or prosodic cues that are informative for reasoning.
+Strict requirements:
+a) Describe only what is audibly present. Do not infer external context, intent, or narrative.
+b) Do not copy the reference caption verbatim; use it only as a sanity check.
+c) If an attribute cannot be determined from the audio, omit it rather than guess.
+d) Output one paragraph of plain text, no bullet points, no markdown.
+REFERENCE CAPTION: {caption_ref}
+AUDIO: <audio clip>
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+      methods listed below:
+Click the "Report Issue"
+(
+)
+button, located in the page header.
+Tip:
+You can select the relevant text first, to include it in your report.
+Our team has already identified
+the following issues
+. We appreciate your time reviewing and reporting rendering errors we
+      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+      should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+      all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a
+list of packages that need conversion
+, and welcome
+developer contributions
+.
+We gratefully acknowledge support from our
+major funders
+,
+member institutions
+,
+,
+        and all contributors.
+About
+·
+Help
+·
+Contact
+·
+Subscribe
+·
+Copyright
+·
+Privacy
+·
+Accessibility
+·
+Operational Status
+(opens in new tab)

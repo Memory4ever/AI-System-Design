@@ -2,40 +2,49 @@
 
 **规范：** V3
 **窗口：** 2026-08-30T09:00:00+08:00 ～ 2026-08-31T09:00:00+08:00
+**窗口说明：** 按 2026-11-21 恢复授权只补遗漏，保留原滚动窗、37 个候选的日期、评分、链接和有效证据。
+**补充窗口：** 2026-08-30 ～ 2026-08-30
+**冻结候选日期：** [补查前窗口与候选存档](../_sources/daily-20260831/baseline-before-supplement-20260831.md)
 **状态：** 完成
 **Books：** 纳入本次
-**检查时间：** 2026-09-07T19:57:33+08:00
+**检查时间：** 2026-11-21T21:08:41+08:00
 
 ## 1. 结论
+
+原滚动窗检查于 2026-09-07T19:57:33+08:00 完成；下列原始结论只描述该滚动窗和当时的验收：
 
 本窗重新按 14 个每日来源检查，arXiv 以官方 `new` 公告而非作者提交时间归属；2026-08-31 08:00 的公告批次包含 457 个去重身份。完整巡检标题，对含义不明确或可能改变大模型/大模型 Infra 长期判断的条目阅读完整摘要后，独立复筛最终保留 37 个材料家族；入选精确版本未见 withdrawn 标记。研究机构入口与官方仓库没有发现另一个满足准入门槛、且首次公开时间落入本窗的独立家族。
 
 最重要的变化不是某个单点 benchmark，而是四组系统边界被进一步收窄：近似推理必须保留 exact verifier 或明确质量合同；安全、隐私与路由评测必须把可观察状态、攻击预算和下游栈写入 evaluation identity；模型压缩、MoE 与长上下文的优化都必须回到真实 data movement、request energy 和 deployment artifact；Agent 的可信执行还要把 policy、telemetry、effect 与 recoverable state 放在模型之外。独立复筛纠正了原稿的过早关闭：最终保留 37 项而非 16 项，均已完成与评分相称的证据审阅和 Books 对读。18 项长期增量已经写入对应 owner，19 项由现有章节实质承载；写后独立复核确认新增正文的机制边界与相邻衔接成立。
 
+**补查结论：** 08-30 是周日，arXiv 的 12 类官方日页均无当日 New、Cross 或 Replacement 批次。原报告的 457 个身份来自 08-31 08:00 公告，仍归原滚动窗，不能算成 08-30 发布。对可定日的机构目录、RSS 和制品记录补查后，没有新增达到准入要求的材料家族，不新增标准／深入审阅，也不改 Books；不据此推断未恢复目录或独立制品入口没有发布。覆盖限制列在 §5；本轮独立复核通过。
+
 ## 2. 来源覆盖
+
+下表只描述 08-30 补充窗。原滚动窗 14 源及 457 → 37 的覆盖依据见[原窗存档](../_sources/daily-20260831/baseline-before-supplement-20260831.md)。
 
 | 来源 | 检查范围与依据 | 结果 | 缺口 |
 | --- | --- | --- | --- |
-| SRC-OPENAI | Research/Index 与相邻公开记录按事件日期检查；本窗无新机制正文 | 已检查 | 无 |
-| SRC-ANTHROPIC | Research 与 Alignment Science 日期列表检查至窗口末 | 已检查 | 无 |
-| SRC-GOOGLE-AI | DeepMind Blog/Publications 与 Google Research publication 入口按日期检查 | 已检查 | 无 |
-| SRC-META-AI | 官方 Research/Results 日期列表检查至窗口末 | 已检查 | 无 |
-| SRC-QWEN | 官方文章、模型与论文列表按首次公开日期检查，并与 arXiv 家族去重 | 已检查 | 无 |
-| SRC-DEEPSEEK | 官网研究入口和官方仓库发布面按日期检查 | 已检查 | 无 |
-| SRC-MOONSHOT | Kimi Blog、Research 与官方仓库事件按首次公开日期检查 | 已检查 | 无 |
-| SRC-TENCENT-HUNYUAN | Research“全部”列表与官方仓库逐项检查至 Aug28 后的窗口水位 | 已检查 | 无 |
-| SRC-ZAI | Research、发布说明与官方仓库按日期检查 | 已检查 | 无 |
-| SRC-BYTEDANCE-SEED | Research、Blog 与论文目录按日期检查，并与 arXiv 去重 | 已检查 | 无 |
-| SRC-BAIDU-ERNIE | 官方技术博客与仓库发布入口按日期检查 | 已检查 | 无 |
-| SRC-XIAOMI-MIMO | 官方论文、博客与仓库按日期检查 | 已检查 | 无 |
-| SRC-MINIMAX | Research/Blog 与官方仓库按日期检查 | 已检查 | 无 |
-| SRC-ARXIV | 2026-08-31 官方 `new` 公告批次；457 个去重身份完成全标题巡检，含糊/高信号项完整题摘筛选；独立复筛将候选从 16 项校正为 37 项 | 已检查 | 无 |
+| SRC-OPENAI | [Research Index](https://openai.com/research/index/)可见首屏及[官方 RSS](https://openai.com/news/rss.xml) 1,421 条按发布时间转北京时间，RSS 无目标日项 | 已检查 | 仅可见索引与 RSS，不等于全部研究记录 |
+| SRC-ANTHROPIC | [Alignment](https://www.anthropic.com/research/team/alignment) 09-09 → 08-28；[新闻日期表](https://www.anthropic.com/news?s=08) 08-31 → 08-27；两边原文核日期，未见 08-30 事件 | 已检查 | 只覆盖公开 Research／新闻切片 |
+| SRC-GOOGLE-AI | [DeepMind Publications](https://deepmind.google/research/publications/)第 1 页 09-01 → 08-26；DeepMind 和 Google Research 的 RSS 各 100 条均无 08-30 项；[Google Research Publications](https://research.google/pubs/)当前主要是年份、会议口径 | 受阻 | Google Research 论文目录日级切片未恢复；不判其为零 |
+| SRC-META-AI | [Research](https://ai.meta.com/research/)精选、[Blog](https://ai.meta.com/blog/)可见近界 07-27；模型／训练主题窄搜未取得当日官方原件 | 受阻 | 没有可审的 8 月目标日截面，不判零 |
+| SRC-QWEN | [模型目录](https://qwen.ai/api/v2/article/retrieval?type=qwen_ai&language=en-US) 41 条按原 `extra.date` 排序，08-26 → 09-03；[Code npm](https://registry.npmjs.org/@qwen-code%2Fqwen-code)按真实制品时钟无 08-30 项 | 已检查 | 仅官方可见目录及该制品注册表 |
+| SRC-DEEPSEEK | [官网](https://www.deepseek.com/)研究系列及[官方更新](https://api-docs.deepseek.com/updates/) 09-10 → 08-21 → 08-13，未见 08-30 事件 | 已检查 | 公告目录不代表全部制品 |
+| SRC-MOONSHOT | [旧平台](https://platform.kimi.com/blog)、[现行研究列表](https://www.kimi.com/en/blog/) 10-24 → 07-16；[Kimi Code](https://www.kimi.com/code/docs/en/kimi-code/whats-new.html)及 [npm](https://registry.npmjs.org/@moonshot-ai%2Fkimi-code)定日，无 08-30 项 | 已检查 | 未用 GitHub 更新时间推断发布日期 |
+| SRC-TENCENT-HUNYUAN | 官方动态 Research「全部」按既有平台停止边界不复访、亦不换渠道绕行 | 受阻 | 未取得目标日列表，不判零 |
+| SRC-ZAI | [Research](https://www.zhipuai.cn/zh/research)和[发布说明](https://docs.z.ai/release-notes/new-released)可见最近事件均为 08-26，GLM-5.3-Flash 不在补窗 | 已检查 | 只覆盖可见官方研究／发布目录 |
+| SRC-BYTEDANCE-SEED | [Research](https://seed.bytedance.com/en/research)精选及[公开论文](https://seed.bytedance.com/zh/public_papers)第 1 页 09-01 → 08-31 → 08-26 → 08-18；两条 08-31 论文不入补窗 | 已检查 | 目录日期不是 arXiv 公告日期；只查目标时段与主题 |
+| SRC-BAIDU-ERNIE | [Research](https://ernie.baidu.com/research/)及[技术博客](https://ernie.baidu.com/blog/zh/) 11-05 → 05-09 → 04-30；[ERNIE Releases](https://github.com/PaddlePaddle/ERNIE/releases)没有可据以确认该日的 2026 发布序列 | 已检查 | 可见技术目录无目标日项；不外推仓库制品史 |
+| SRC-XIAOMI-MIMO | [Paper／Blog](https://mimo.xiaomi.com/)的 Paper 最新 06-29；核两篇 Blog 原文日期 06-10、09-27，并限域补检模型与推理 | 受阻 | 可见 Blog 列表缺 8 月日级覆盖，两个样本不能证明中间无发布 |
+| SRC-MINIMAX | [英文](https://www.minimax.io/blog)／[中文技术目录](https://www.minimax.cn/blog) 10-19 → 08-13 → 07-31；[Agent Tech Blog](https://agent.minimax.io/docs/techblog)可见最早 09-19 | 已检查 | 只覆盖有日期的公开技术条目 |
+| SRC-ARXIV | [08-30 官方日页](https://arxiv.org/catchup?subject=cs.CL&date=2026-08-30)按 12 类核到日页尾，皆无 New、Cross 或 Replacement；08-28 阳性对照；DataCite 同登记方 08-29 与 08-30 各 0、08-31 1,131 | 已检查 | 登记量只作独立对照，不是公开量或跨来源零发布证明 |
 
-本窗没有触发需要额外扫描的按需来源。
+实际查询、日期边界和停止点见[周末发现记录](../_sources/daily-20260831/DISCOVERY_20261121.md)和[机构补查依据](../_sources/daily-20260831/SUPPLEMENT_20261121.md)。未触发额外按需来源，未扫描每周来源。
 
 ## 3. 候选与判断
 
-下表公开时间表示材料进入本窗的官方 `new` 公告时段，不是作者提交时间。
+本轮无新增候选。下表 37 项为原滚动窗的已验候选；公开时间是原官方 `new` 公告时段，不是作者提交时间。
 
 | 材料 | 公开时间 | 项目贡献与评分 | 审阅结果 | Books决定 |
 | --- | --- | --- | --- | --- |
@@ -229,11 +238,22 @@ Logos 将 capability 变成独立进程，router 只持 routing table，append-o
 
 ## 5. 缺口与下一步
 
-无
+原滚动窗缺口为“无”。补充窗的外部终态保留项不用于正面证据、Books 或无遗漏断言。定点重开条件如下：
+
+- 混元官方 Research「全部」：目标日动态目录未取得；继续遵守平台停止边界。仅在平台恢复并允许查看或取得用户提供的有日期官方原件后，核 08-30 条目。
+- Google Research 论文目录、Meta／FAIR 和 MiMo：目前分别缺日级论文切片或完整可审的 8 月日期截面。需要能辨认 08-30 公开事件身份的官方目录记录或具名、可定日的原文；检索无命中不能替代。
+- 官方仓库抽样接口遇公共速率限制，只在取得可访问的 08-30 官方 release 记录或制品发布时间时重开该具名事件，不做全库重扫。
+
+窗外线索不阻塞本日：Seed 的 S³Gym／Aspire 在官方中文目录标 08-31，日期核对见[补查依据](../_sources/daily-20260831/SUPPLEMENT_20261121.md)。它们没有在本补窗审阅；arXiv v1 提交不用于断言公告日。当前无待执行的候选证据审阅或 Books 修改。
 
 ## 6. 复核
 
-复核者：fresh-context independent reviewer（非报告作者）
+复核者：独立复核（非作者）
 结论：通过
+
+补窗终审独立打开 arXiv 官方周日日页（日期正确、无批次）和 Seed 目录（08-26 → 08-31，S³Gym / Aspire 不在 08-30），并核对 Anthropic 08-31 新闻原件。核对了 14 个日频来源的实际停止依据；未恢复目录、停访和仓库抽样限流均不作零命中断言。原 37 行、原窗口和 §4 证据与补前逐字一致；补窗无拟入选项、无新增 Books 写入。V3 结构及日期检查、链接和差额检查通过；未重审原窗 457 条身份。
+
+原滚动窗复核者：fresh-context independent reviewer（非报告作者）
+原滚动窗结论：通过
 
 复核重读 457 条全标题与全部 high-signal/含糊题摘，确认原有 16 项无误收、exact-v1 均可访问且未见 withdrawn；将 21 个此前过早关闭的家族恢复为候选。原有 6 项 Books 写回的机制命题、证据边界和 Stable Node owner 与正文一致，其中 2608.27460 的 Design Delta 从 3 校正为 2。新增 12 项长期增量也已逐项写入对应 owner；复核确认 source-family marker 唯一，正文位置处于所属机制链与小结之前，且保留了 workload、证据范围、代价、失败边界或回退条件。37 项均已有最终 disposition，报告、Evidence、Books Decision 与写后正文闭环。

@@ -2,11 +2,20 @@
 
 **规范：** V3
 **窗口：** 2026-09-13T09:00:00+08:00 ～ 2026-09-14T09:00:00+08:00
+**窗口说明：** 按 2026-11-21 恢复授权，保留原滚动窗、既有候选与有效证据，只补查前一北京时间自然日的漏源和新增事件。
+**补充窗口：** 2026-09-13 ～ 2026-09-13
+**冻结候选日期：** [补查前原报告](../_sources/daily-20260914/baseline-before-supplement-20260914.md)
 **状态：** 完成
 **Books：** 纳入本次
-**检查时间：** 2026-09-14T23:30:00+08:00
+**检查时间：** 2026-11-21T22:27:00+08:00
 
 ## 1. 结论
+
+补充窗新增 **1 个发布家族、深入审阅 1 项、仅报告 1 项，不改 Books**。Qwen Code 夜间预发行修正命令 hook 的超时单位：原来配置描述写秒、运行时读毫秒；此版将短值按秒解释，同时以数值阈值保留常见旧毫秒设置。阈值无法恢复用户真实意图，因此这是升级兼容性案例，不是推荐的通用迁移机制。证据只到固定源码、文档和作者测试，本次未运行。
+
+补充窗为周日，arXiv 的 12 个目标分类均无官方公告组；不是所有来源的零事件结论。原滚动窗 109 个候选和证据不改，新增后分别是原窗 109 项、补充窗 1 项；补查已通过独立终审。
+
+### 原滚动窗结论
 
 本窗处理了十四个每日来源：十二个完成窗口检查，Meta 与 MiMo 两个来源因缺少稳定的日级完整枚举而受阻，并已隔离为不支持候选、Books 或“当窗绝对零事件”断言的终态保留项。arXiv 在北京时间 09-14 约 08:00 公布 Monday new-submission batch；十二个目标分类合并后得到 375 个唯一 identity，375/375 均完成 title + abstract 语义筛选。官方 `cs.LG/new` 将 `2609.11956` 列为本次 Monday new submission，因此 375 个当窗 identity 最终冻结为 109 个候选与 266 个候选前关闭。29.1% 的保留率只是审计结果，不是反向控制候选数量的配额。
 
@@ -16,24 +25,26 @@
 
 ## 2. 来源覆盖
 
+原滚动窗的十四个来源保存在[冻结原报告](../_sources/daily-20260914/baseline-before-supplement-20260914.md#2-来源覆盖)。下表只记补充窗；[原始查询、停止点、筛选和精确制品记录](../_sources/daily-20260914/SUPPLEMENT_20261121.md)区分目录限制和真实无命中。本次没有实际触发的按需来源，不扫描每周来源。
+
 | 来源 | 检查范围与依据 | 结果 | 缺口 |
 | --- | --- | --- | --- |
-| SRC-OPENAI | Research/RSS；窗口内 09-14 08:00 客户案例已读并因未披露可复核的新系统机制在候选前关闭 | 已检查 | 无 |
-| SRC-ANTHROPIC | Research 列表按窗口检查；最新相关条目早于起点 | 已检查 | 无当窗事件 |
-| SRC-GOOGLE-AI | DeepMind Research 与 Google Research publication 入口按窗口检查 | 已检查 | 无当窗事件 |
-| SRC-META-AI | FAIR/Research 公开入口与可见条目按窗口检查 | 受阻 | 目录缺稳定的日级完整枚举；不能据此证明当窗绝对零事件，取得带发布时间的完整列表后定点重开 |
-| SRC-QWEN | Qwen Blog/Research 目录按窗口检查 | 已检查 | 无当窗事件 |
-| SRC-DEEPSEEK | 官方 Research/发布入口按窗口检查 | 已检查 | 无当窗事件 |
-| SRC-MOONSHOT | Kimi Blog 与 MoonshotAI 公开仓库发布事件按窗口检查 | 已检查 | 无改变机制或接口的当窗事件 |
-| SRC-TENCENT-HUNYUAN | 官方 Research“全部”列表及公开仓库按窗口检查 | 已检查 | 最新可见研究早于本窗 |
-| SRC-ZAI | 智谱 Research 列表、发布说明与公开仓库按窗口检查 | 已检查 | 无当窗事件 |
-| SRC-BYTEDANCE-SEED | Seed Research、论文目录与公开仓库按窗口检查 | 已检查 | 无当窗事件 |
-| SRC-BAIDU-ERNIE | ERNIE 技术博客与公开仓库按窗口检查 | 已检查 | 无当窗事件 |
-| SRC-XIAOMI-MIMO | MiMo 论文卡片与公开仓库按窗口检查 | 受阻 | 公开卡片缺稳定日级发布时间；获得日级列表或唯一新材料身份后定点重开 |
-| SRC-MINIMAX | 中英文 Blog、Research 与公开仓库按窗口检查；页面 `dateModified` 未当作材料事件 | 已检查 | 实际内容日期早于本窗 |
-| SRC-ARXIV | Monday new list；`cs.CL/LG/DC/AI/CV/RO/AR/PL/OS/PF/IR/MA`，跨分类去重 375 项；375/375 题摘语义筛选，冻结为 109 候选、266 候选前关闭 | 已检查 | 无 |
+| SRC-OPENAI | [Research/RSS](https://openai.com/news/rss.xml) 的 1,421 条日期字段按当日 UTC 边界筛选，无本日命中 | 已检查 | 只限可见 RSS 档案；09-14 客户案例仍只在原窗 |
+| SRC-ANTHROPIC | [Research](https://www.anthropic.com/research) 与 [News](https://www.anthropic.com/news) 的目标主题；News 跨 09-10/09-15，定点线索为前日的监督安排，未识别本日新增研究 | 已检查 | 目录与定点查询不等于全档 |
+| SRC-GOOGLE-AI | [DeepMind Research](https://deepmind.google/research/) 与 [Google Research Publications](https://research.google/pubs/) 按主线主题；两份官方 Blog RSS 各 100 项无日内命中 | 已检查 | RSS 不能替代全出版目录 |
+| SRC-META-AI | [Research](https://ai.meta.com/research/) 及 Publications/Blog 可见页面和日期定向查 | 受阻 | 缺可核验的当日历史档案，不能证明无相关事件 |
+| SRC-QWEN | [研究目录](https://qwen.ai/api/v2/article/retrieval?type=qwen_ai&language=en-US)的日期跨 09-03/09-18；相邻 nightly 与 CLI npm 核到 1 个当日预发行 | 已检查 | 不把模型仓库创建日期、前版同机制或独立 SDK 算为本日发布 |
+| SRC-DEEPSEEK | [官方更新日志](https://api-docs.deepseek.com/zh-cn/updates/) 9 月切片；V4.1 Flash 09-10 公开，09-14 API 安排亦不在本日 | 已检查 | 限官方可见档案 |
+| SRC-MOONSHOT | [Kimi 官方更新](https://www.kimi.com/code/docs/kimi-code/whats-new.html)跨 09-11/09-14；CLI release 首屏及 npm 119 个日期字段，无当日制品 | 已检查 | 限定点项目，不扫全组织提交 |
+| SRC-TENCENT-HUNYUAN | 按停止指示，未复访动态 Research，也未请求替代路径；原滚动窗记录不作补充窗依据 | 受阻 | 外部保留；仅明确解除停止要求后才能针对此日处理 |
+| SRC-ZAI | [Research](https://www.zhipuai.cn/zh/research) 的可见研究卡片及模型发布说明，未识别日内研究事件 | 已检查 | 限列明的可见档案，不用页面更新时间代替发行 |
+| SRC-BYTEDANCE-SEED | [研究与论文入口](https://seed.bytedance.com/en/public_papers)可见档案跨 09-19/09-01，VeOmni release 首屏跨 09-30/09-09 | 已检查 | 限目标主题卡片和指定发行 |
+| SRC-BAIDU-ERNIE | [技术博客](https://ernie.baidu.com/blog/zh/)与 Research 可见动态；ERNIE release 仅可见 2025-06 项，未核出当日具名发布 | 已检查 | 限可见档案 |
+| SRC-XIAOMI-MIMO | [Paper / Blog](https://mimo.xiaomi.com/) 与 MiMo-Code tags 首屏跨 09-22/09-02 | 受阻 | Blog 日级历史档案仍不足，不能凭 tags 排除全部发布 |
+| SRC-MINIMAX | [中英文 Blog](https://www.minimax.io/blog)日期跨 08-13/10-19、Agent Tech Blog 最早可见 09-19；两具名仓库 release 查至空第 3 页 | 已检查 | 限列明档案 |
+| SRC-ARXIV | [官方 09-13 Catchup](https://arxiv.org/catchup/cs.CL/2026-09-13) 的 12 个目标分类均返回目标日且无公告分组；09-11 同入口有三类公告 | 已检查 | 只证明官方公告，不改变原滚动窗 Monday 批次归属 |
 
-Meta 与 MiMo 的目录限制只限制“当窗绝对零事件”的断言，不构成任何候选的 Blocked 状态，也不支持从不可见内容推断机制或写回 Books。
+Meta、MiMo 与混元的日级限制不等于候选级阻塞，不从不可见内容推断机制或写回 Books。
 
 ## 3. 候选与判断
 
@@ -152,6 +163,7 @@ Meta 与 MiMo 的目录限制只限制“当窗绝对零事件”的断言，不
 | [Embodied-BenchForge: A Closed-Loop Agentic Workflow for Embodied Benchmark Construction（arXiv:2609.13082）](https://arxiv.org/html/2609.13082v1) | 2026-09-14T08:00:00+08:00 | 把 benchmark construction 表成 typed artifact dependency graph，而不是一次性 prompt chain；3 + 2 + 3 = 8。 | 深入完成 | 整合：`PLATFORM-EVALUATION-SYSTEM` [Ch66](../../../../books/part-06-ai-infrastructure/66-evaluation-system.md) |
 
 | [Performance, Efficiency and Collapse — Advantages and Challenges in Offline Post-training of Code LLMs（arXiv:2609.11956）](https://arxiv.org/html/2609.11956v1) | 2026-09-14T08:00:00+08:00 | 固定离线偏好对上的 repeated policy-gradient update 会令 policy 离开数据支持域，并出现 ratio、log-prob variance 与正负 likelihood drift 失控；3 + 2 + 3 = 8。 | 深入完成 | 整合：`TRAIN-GRPO` [Ch33](../../../../books/part-04-training-system/33-grpo.md) |
+| [Qwen Code nightly `v0.23.3-nightly.20260912.54aa66834b`](https://github.com/QwenLM/qwen-code/releases/tag/v0.23.3-nightly.20260912.54aa66834b) | 2026-09-13 | 命令 hook 超时单位由仅执行毫秒改为秒加旧值兼容分支；更新用户已有配置前须核值的来源和解释边界；2 + 1 + 2 = 5 | 深入完成 | 仅报告：该版本配置迁移的工程事实，不将数值猜测推广成通用版本协商 |
 
 ## 4. 证据与知识整合
 
@@ -1367,9 +1379,20 @@ Multimodal Influence Mapping 同时观察 image/instruction 改变引起的 repr
 
 **Books 落点：** `TRAIN-GRPO` [Ch33](../../../../books/part-04-training-system/33-grpo.md) 的 offline distillation 与 outcome-routed update 之间。长期命题是：固定离线 support 的 policy-gradient 重复更新必须同时 gate epoch、learning rate、ratio/log-prob variance 与正负 likelihood drift，不能把数据可重放误写为可无限安全优化。
 
+### [Qwen Code nightly `v0.23.3-nightly.20260912.54aa66834b`](https://github.com/QwenLM/qwen-code/releases/tag/v0.23.3-nightly.20260912.54aa66834b)
+
+这条是公开发行，不是补丁首次披露：GitHub 预发行在北京时间 09-13 06:03:27；同提交的 CLI npm 晚约 11 分钟。前一 nightly 的 [设置描述](https://github.com/QwenLM/qwen-code/blob/881b35c3dd426822dbfcf01e569897edc4da8815/packages/cli/src/config/settingsSchema.ts#L243-L247)写秒，[运行时](https://github.com/QwenLM/qwen-code/blob/881b35c3dd426822dbfcf01e569897edc4da8815/packages/core/src/hooks/hookRunner.ts#L40-L46)和命令 hook 指南用毫秒。新版本的[固定解析实现](https://github.com/QwenLM/qwen-code/blob/c812796415583177b231c4a61abb6863d2ff5500/packages/core/src/hooks/hook-timeout.ts#L99-L132)把低于 1000 的有限正值按秒、高于或等于 1000 按旧毫秒解释，可解析的数值字符串维持兼容，省略或无效时回退到 **60 秒**；兼容和无效值警告限可写的调试日志。[固定测试](https://github.com/QwenLM/qwen-code/blob/c812796415583177b231c4a61abb6863d2ff5500/packages/core/src/hooks/hook-timeout.test.ts#L40-L125)针对默认、数值边界与告警，没有本机重跑；PR 初稿的 600 秒和后续 [#11688](https://github.com/QwenLM/qwen-code/pull/11688) 不当作已发行。
+
+**证据边界与 Books：** 旧的小毫秒值和新写入的大秒值具有歧义，告警也可能不可见。升级或回退要对照此前配置单位，在目标版本验证代表值，不能盲目跨版复制整数。只涉及命令 hook 的本地配置和 runner，不证明其他 hook 类型、全局执行期限、进程回收或外部副作用的语义。该修正涉及已发布配置兼容，虽 5 分仍按例外深入；作为 `AGENT-PLATFORM` [Ch84](../../../../books/part-07-agent/84-agent-platform.md) 的版本案例仅报告，不写入 Books。
+
 ## 5. 缺口与下一步
 
-Meta 和 MiMo 的目录限制是本窗终态保留项，不支持正面证据、Books 写回或无遗漏断言。定点重开条件是取得带日级时间的完整官方列表或唯一新材料身份；届时只重开相应来源与本窗归属，不扩扫无关历史。109 项当窗候选中没有 Blocked、Withdrawn 或 Disputed，普通证据、Books 写回和独立复核待办均为零。
+补充窗无普通待办。本窗终态保留项不用于正面证据、Books 或无遗漏断言。定点重开条件如下：
+
+- [Meta Research](https://ai.meta.com/research/)和 [MiMo Paper / Blog](https://mimo.xiaomi.com/)缺可归属 09-13 的稳定历史目录；取得带日级日期的官方历史记录、原文存档或唯一具名材料后，仅重开该来源的 09-13 归属。
+- 混元动态 Research 按停止指示未复访、未绕路。须明确解除停止且取得可核对日级范围的官方研究列表，才定点重开 09-13；旧可见记录不能补足该日。
+
+原滚动窗 109 项候选无阻塞、撤回或争议，原证据、Books 写回及独立复核不重做。下列关闭和仓库改动是原滚动窗记录。
 
 ### 候选前关闭（266 项）
 
@@ -1433,6 +1456,11 @@ Meta 和 MiMo 的目录限制是本窗终态保留项，不支持正面证据、
 - [OpenAI Research](https://openai.com/research/)、[Anthropic Research](https://www.anthropic.com/research)、[Google DeepMind Research](https://deepmind.google/research/) 及第2节列出的其余官方每日入口；访问日期 2026-09-14。
 
 ## 6. 复核
+
+复核者：独立复核（非作者）
+结论：通过
+
+查 14 源停止点，独立复核官方周日日期页无公告及相邻阳性对照。Qwen 精确预发行 UTC 09-12 22:03:27 落北京时间 09-13，较同一 npm 工件早；按相邻预发行只采用命令 hook 的配置兼容变化，不把已经处理的 peer、provenance 和测试变化当第二次发布。确切版本保 60 秒缺省，小数值/大数值的兼容不能推知用户原意；这是局部版本事实，不写 Books。原 109 行、原证据段及原窗口逐字对照；V3、链接及限定差分通过。以下为原滚动窗验收。
 
 复核者：非作者独立语义复核（Codex / `semantic_review_sep_w37`）
 

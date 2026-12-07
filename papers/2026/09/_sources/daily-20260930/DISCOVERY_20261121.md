@@ -1,0 +1,8 @@
+# 2026-09-30 Daily：增量查漏初始发现
+
+仅补 2026-09-29 北京自然日。原窗口、候选、日期、评分、链接和有效证据保留。
+
+- [当日官方 arXiv Catchup](https://arxiv.org/catchup?subject=cs.CL&date=2026-09-29) 十二个分类原始分组（New/Cross/Replacement）：CL 234/160/230、LG 645/368/511、AI 456/519/474、CV 460/107/251、DC 47/29/25、RO 191/52/109、AR 10/6/6、PL 9/9/5、OS 3/1/2、PF 2/18/2、IR 31/25/30、MA 12/38/27。多类可重复，仅作主题定位，不是候选分母；原报告已经有效处置的身份不重审。初步题名定位 [2609.32610](https://arxiv.org/abs/2609.32610)、[2609.33301](https://arxiv.org/abs/2609.33301)、[2609.33409](https://arxiv.org/abs/2609.33409)、[2609.33652](https://arxiv.org/abs/2609.33652)、[2609.33759](https://arxiv.org/abs/2609.33759)、[2609.34234](https://arxiv.org/abs/2609.34234)、[2609.34447](https://arxiv.org/abs/2609.34447)、[2609.35210](https://arxiv.org/abs/2609.35210)、[2609.31678](https://arxiv.org/abs/2609.31678)、[2609.31893](https://arxiv.org/abs/2609.31893)；不是准入决定，须读题摘和去重。
+- 官方 RSS 日期记录：[OpenAI](https://openai.com/news/rss.xml)（1421 项中 4 项日期命中）：[DevDay 2026 Recap](https://openai.com/index/devday-2026-recap)；[Introducing dots](https://openai.com/index/introducing-dots)；[How we will do better for Australia](https://openai.com/index/how-we-will-do-better-for-australia)；[Towards safety cases for frontier AI training](https://openai.com/index/towards-safety-cases-for-frontier-ai-training)。[DeepMind](https://deepmind.google/blog/rss.xml)（100 项中 0 项日期命中）。[Google Research](https://research.google/blog/rss/)（100 项中 0 项日期命中）；需分辨新机制、旧家族后续、客户案例和政策。
+- 官方包登记日期线索（时间为 UTC，仅定位 exact release）：[Qwen Code](https://registry.npmjs.org/@qwen-code%2Fqwen-code) `0.24.7` 2026-09-29T14:23:39.669Z；[Kimi Code](https://registry.npmjs.org/@moonshot-ai%2Fkimi-code) 无命中。按先公开原件而非 npm 转发时间归属，普通 nightly 或测试版不自动入选。
+- 其他日频或确有触发项仍按当日实际覆盖核验。不扫周源；混元动态 Research 保留外部限制，不复访或换入口。

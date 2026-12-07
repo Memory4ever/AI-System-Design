@@ -2,17 +2,18 @@
 
 **规范：** V3
 **窗口：** 2026-09-20T09:00:00+08:00 ～ 2026-09-27T09:00:00+08:00
-**状态：** 进行中
+**窗口说明：** 按 2026-11-22 年度来源补查授权保留原归档窗口与既有候选日期；新增来源以当前 2026-09-20～09-26 七个北京时间自然日核对，边界差异单列，不搬动旧候选。
+**状态：** 完成
 **Books：** 纳入本次
-**检查时间：** 2026-09-27T10:00:00+08:00
+**检查时间：** 2026-11-22T14:42:27+08:00
 
 ## 1. 结论
 
-本周是周日09:00截点的完整七天窗口，不是自然Monday～Sunday。09/26缺失日报和09/27当日日报已补齐并通过独立语义验收：分别有两项前分母关闭、零确认新事件，均无必要Books改动。它们没有把上一批arXiv或旧机构文章搬到周末。
+原周按周日 09:00 截点。09 月首次补齐 09/26、09/27 两份 Daily 时没有确认新事件；现有自然日补查已另验收，当前记录以其完整六部分为准，不把首次结论沿用至今。
 
 29个每周来源的新增检查已结束在具名停止位置或隔离限制。有限来源审阅从五个提议收窄为四个贡献候选：verl的IPC释放回执、FlashInfer的调优资产身份、nccl4py的同步会话/调用身份、KServe的独立退出清理；METR评估经原文与具体现有命题对照后在分母前关闭，不因机构或模型名强留。四项必要增量已写进Ch36、Ch49、Ch61的原论证，实际写后验收汇总见§6。它们不是四种取代旧方案的新框架，而是不同边界上的资源复用与控制责任。
 
-**整周尚未闭环。** 七份Daily当前有113个具名候选表行；按arXiv ID或原始URL检查未见键碰撞，但这不是113个最终周候选的证明，不能直接相加后冻结。09/22的来源身份/未决证据仍未恢复完，本轮官方列表对齐又发现09/21～23的arXiv公告日期及覆盖存在实际冲突；具体源级恢复正在进行。保留有效原文与Books机制证据，只重开受影响日期与判断，不重跑全年、不删除已经成立的知识。当前没有完成最终周分母、跨日技术关系与全周独立验收，故不标记完成。
+11 月补查复用 09/21～27 七份已验收 Daily，不以旧版 113 行衡量当前覆盖。现有 393 个事件表行合并成 391 个精确键（不是周级新增分母）；同题的发表、修订、相同 PDF/abs 链接及运行版本不重记机制。新增三项精确周内证据：Opus 系统卡的缺文件任务与完整任务对照、Astra 系统卡的评估更正、EverOS 发布的单写者和重试边界；Google 具名白皮书复用已有的精确 PDF 与日级写后证据，不二次整合。三项已独立复核，均仅报告。[补查证据](./_sources/SUPPLEMENT_20261122.md)另记录 Ai2 和 Qwen 目录仍不足以证明的范围。
 
 ## 2. 来源覆盖
 
@@ -26,21 +27,21 @@
 | 来源 | 检查范围与依据 | 结果 | 缺口 |
 | --- | --- | --- | --- |
 | SRC-OPENAI | 七日官方目录/RSS与报告所列实际停点；周末最新八项核日期 | 已检查 | 09/26业务案例关闭；各日受限声明不外推零遗漏 |
-| SRC-ANTHROPIC | 七日Research与具名公告；周末公开字段和Nine Loops原文 | 已检查 | Opus5.5 system card的日级日期可在周窗定点重新判断，不能用METR评价替代厂商机制 |
-| SRC-GOOGLE-AI | 复用DeepMind/Research各日查询与原文 | 受阻 | 年级Publications不能证明日级零新增；09/24 private-memory必要白皮书仍不可用 |
-| SRC-META-AI | 复用各日目录/替代results与09/25 MaD-RL线索 | 受阻 | MaD-RL仍需可读原文；周末目录不可达不归零 |
-| SRC-QWEN | 七日官方目录/artifact及09/27恢复的60/40条列表 | 未完成 | 09/24空壳身份与09/22目录重建尚须定点reconciliation，不能以当前列表抹去旧缺口 |
+| SRC-ANTHROPIC | 七日 Research 和具名公告；本轮定点核 09/22 厂商原卡 §6.2.2 / §6.4 | 已检查 | 09/22 官方日期落在周窗；不挪入任一旧日报 |
+| SRC-GOOGLE-AI | 复用 DeepMind/Research 及 09/24 日报已恢复的 Private AI Compute 白皮书和 Ch72 写后复核 | 受阻 | 具名白皮书已闭；仅标年份的 Publications 未证逐日完整 |
+| SRC-META-AI | 复用日级目录；定点核 MaD-RL 机构页显示 09/24 | 受阻 | 页面日期不证明绑定同核心 v1 正文；尚缺本周可核同核心原件 |
+| SRC-QWEN | 七日官方目录/artifact及09/27恢复的60/40条列表；本轮具名核对空壳条目与09/22有界性 | 受阻 | 09/24空壳无正文，09/22缺带日期历史目录；可见卡片及已验版本不证明完整目录 |
 | SRC-DEEPSEEK | 各日报News、研究索引与周末可见十项 | 受阻 | 查看全部/API Docs入口未恢复范围被隔离 |
 | SRC-MOONSHOT | 七日平台博客、明确发布与具名artifact | 已检查 | 仅覆盖记录所列仓库/版本，不外推全部branch |
-| SRC-TENCENT-HUNYUAN | 复用publicList、UniRL等具名原始事件 | 已检查 | 显示日、publicAt和更早arXiv需分别理解；迟发博客不重复评分 |
+| SRC-TENCENT-HUNYUAN | 保留旧 publicList、UniRL 等已验收原始事件；本轮全源停止，无请求、重试或委派 | 受阻 | 旧证据保留，不授本轮增量覆盖 |
 | SRC-ZAI | 复用Research/notes/release；周末15项完整目录 | 已检查 | 既有ZCode日级事件在周窗定点对齐，不重新扫描全站 |
 | SRC-BYTEDANCE-SEED | 复用论文/Blog目录，周末官方API返回数量与publish字段 | 已检查 | 只用PublishDate，不用UpdateTime冒充首发 |
 | SRC-BAIDU-ERNIE | 复用Blog窗口停止点与明确release | 已检查 | 不扫描普通Paddle活动 |
-| SRC-XIAOMI-MIMO | 七日Paper/Blog与contract事件，周末恢复无日期卡片 | 未完成 | 较早日级Date Hold的实际归属及旧window内机制须定点核，不从当前零命中倒推 |
+| SRC-XIAOMI-MIMO | 七日 Paper/Blog 与协议事件；复用已经验收的晚发现 V2.6 具名证据与 10/10 机制记录 | 已检查 | 分开报告披露和已采用机制，不调整原材料归属 |
 | SRC-MINIMAX | 复用Blog/明确release，Agent壳目录已由llms.txt恢复 | 已检查 | 只恢复实际关联入口，不全面审所有commit |
-| SRC-ARXIV | 复用12分类各日列表；09/26～27无常规公告，09/22具名恢复另执行 | 未完成 | 09/21～23列表标签与北京时间对齐、旧身份/排除依据和必要证据尚未闭合，见§5 |
+| SRC-ARXIV | 复用 09/21～27 当前日报及其补查证据，包括旧时段的 09/21～23 定点恢复 | 已检查 | 晚恢复材料按原候选不改期；周级家族归并不等于再抓日频分类，见 §5 |
 | SRC-MISTRAL | News可见顶部日期段，最新09/16，停于09/10～08 | 已检查 | 未逐按钮遍历87篇历史正文 |
-| SRC-AI2 | Papers首页1～10、Latest research及官方域名补检 | 受阻 | 只标年份，Next未执行；需要当窗dated archive或具名论文公开日，不证明零新增 |
+| SRC-AI2 | Papers 年度页与 [Latest research 第二页](https://allenai.org/research?o=9) 的带日期列表（10/01→09/01） | 已检查 | 该带日期列表跨越窗口，无本周条目；不把部分出版物索引外推为机构全量 |
 | SRC-BLACK-FOREST-LABS | Research三张卡至尾，最新03/03 | 已检查 | 限该公开入口 |
 | SRC-PHYSICAL-INTELLIGENCE | 主页/Blog/Research/裸域及官方域名补检 | 受阻 | 403或抓取失败，未恢复可采用本窗原文 |
 | SRC-WORLD-LABS | Blog研究与News可见卡至尾，最新09/01 | 已检查 | 旧Atlas不重入选 |
@@ -53,7 +54,7 @@
 | SRC-RECURSIVE | Recent Stories与具名置顶研究日期06/11 | 已检查 | 窗外研究未全文重审 |
 | SRC-MIND-LAB | 重定向后的Publications六项、Updates09/22→09/02与V1.1核心 | 已检查 | 局部产品迭代未分离替代解释，关闭 |
 | SRC-SAND-AI | 组织11仓到尾、三相关release/News，MAGI-2核08/05 | 已检查 | 普通push不是新研究 |
-| SRC-EVERMIND | EverCore两卡恢复01月/04月论文版本身份 | 已检查 | 未标日期新产品的覆盖限制，不算窗内候选 |
+| SRC-EVERMIND | EverCore 两卡窗外；补查 [EverOS 官方 Releases](https://github.com/EverMind-AI/EverOS/releases) 及 09/24 的 v1.4.0／v1.4.1 正文 | 已检查 | 新增一项发行事件家族；依赖修版不重复评分及不冒充新内存机制 |
 | SRC-METR | Research/Risk Assessment与Opus5.5原文核心 | 已检查 | 具体已有评价合同，无独立长期增量；私有生产率不采用 |
 | SRC-PYTORCH | releases69项到尾，最新09/02 | 已检查 | 不扫描普通PR |
 | SRC-MEGATRON-LM | releases46项到尾，最新09/18；README顶部News | 已检查 | README月级旧条目不重计 |
@@ -73,7 +74,7 @@
 
 ## 3. 候选与判断
 
-以下四个**每周来源新增处置家族**已确认贡献与发布事件。rc/正式版本归同家族；PR的更早机制日期保留，精确身份检索未在已有9月报告找到相同采用事件，不把迟到发现写成新算法。Daily候选仍按各自原文记录复用，但受影响日期完成恢复前不冻结整周分母，不将113表格行与四项机械相加为最终候选数。
+下表保留四项原有周级证据和原公开时间，并增列两项评价证据和一项 EverOS 发布。本周只增列新的发布事件与实质修订；PR 的更早机制日期保留，不把迟到发现写成新算法。七份 Daily 候选仍按各自已验收原记录复用，不将表行与周新增机械相加为最终家族数。
 
 | 材料 | 公开时间 | 项目贡献与评分 | 审阅结果 | Books决定 |
 | --- | --- | --- | --- | --- |
@@ -81,8 +82,11 @@
 | [FlashInfer v0.7.0：Autotuner v2](https://github.com/flashinfer-ai/flashinfer/releases/tag/v0.7.0) | 2026-09-22T09:15:03+08:00 | winner复用绑定测量路径、执行身份与rank一致性。2 + 2 + 3 = 7 | 深入完成 | 整合：`INFER-TENSORRT-LLM` [Ch49](../../../../books/part-05-inference-system/49-tensorrt-llm.md#调优结果也是带执行条件的可复用资产) |
 | [nccl4py v0.6.0：session / artifact / event合同](https://github.com/NVIDIA/nccl/releases/tag/nccl4py-v0.6.0) | 2026-09-24T01:51:45+08:00 | 显式全组收尾防静默失同步，成套artifact与有类型event限定复用。2 + 2 + 2 = 6 | 深入完成 | 整合：`TRAIN-DISTRIBUTED-TRAINING` [Ch36](../../../../books/part-04-training-system/36-distributed-training.md#数据可用存储可回收与同步会话可复用不是同一种完成) |
 | [KServe v0.21.0：group member cleanup](https://github.com/kserve/kserve/releases/tag/v0.21.0) | 2026-09-26T01:04:20+08:00 | 退出清理不能被无关peer terminal配置错误压掉retry。2 + 2 + 2 = 6 | 深入完成 | 整合：`PLATFORM-KSERVE` [Ch61](../../../../books/part-06-ai-infrastructure/61-kserve.md#desiredapplied-与-observed-不能压成一个-ready) |
+| [Claude Opus 5.5 System Card](https://assets.claude.com/fc1b44717c85dc068bc6ba5024219938094694bd.pdf) | 2026-09-22 | 同一环境内缺必要文件与完整任务的受限对照，提醒先验题目可解性。2 + 1 + 2 = 5 | 标准完成 | 仅报告：评价组成与限制，不改变书稿已解释的评价边界 |
+| [GPT-6 Astra 系统卡 09/22 修订](https://deploymentsafety.openai.com/gpt-6-astra/protocolqa-open-ended) | 2026-09-22 | 更正 HealthBench 原误配置结果，重要修订，不重复评分 | 深入完成 | 仅报告：更正版本和适用协议，不增加一般系统结论 |
+| [EverOS v1.4.0](https://github.com/EverMind-AI/EverOS/releases/tag/v1.4.0) | 2026-09-24 | 同路径异步事件有序提交，派生索引由明确写者更新，迟到 modified 不重新投影已删除文件。2 + 2 + 2 = 6 | 深入完成 | 仅报告：限定到实际错误纠正和发布边界，v1.4.1 不另计 |
 
-两个6分家族因真实保护/兼容调用条件变化深入审阅，不为配合写Books抬分。METR、Prime、Mind、Sakana及vLLM已关闭的具名主张不进入此表；理由见发现记录和源级审阅。
+原有两个 6 分工程家族因真实保护／兼容调用条件变化深入审阅；本轮新增 5 分厂商评价保持标准审阅。METR、Prime、Mind、Sakana 及 vLLM 已关闭的具名主张不进入此表；理由见发现记录和源级审阅。
 
 ## 4. 证据与知识整合
 
@@ -102,24 +106,34 @@
 
 `SF-2026-KSERVE-V0-21-0`；commit `d1482554fc4f66dd41aee70e01f5174e24f265bd`的Reconcile与group cleanup，以及09/08先公开的[#6156](https://github.com/kserve/kserve/pull/6156)。cleanup先于normal reconcile，日志可合并错误，但返回清理错误保持独立retry classification。Ch61已有desired/applied/observed，没有说明删除等待无关peer配置可造成无限终止依赖，故在该段与发布之间补生命周期分支。只限controller-owned route；user-authored规则可能从spec重加peer，权限拒绝不是资源absence。作者manager/envtest与fault injection未由本任务执行，详见[KServe/METR审阅](../../09/_sources/weekly-2026-W39/kserve-metr-review.md)。
 
-四项的关系是**Principle Reuse / Layering**：先区分通信资源的使用/回收/复用，再把可复用计算选择变成有条件的资产，最后在平台退出时保持清理所有权与错误重试权。不是verl→NCCL→FlashInfer→KServe的取代史。旧串行同步、固定tactic与简单服务拓扑仍在低复用、条件不匹配或协调成本高时成立。全周其他技术演进仍待Daily身份恢复后整合；这里不以四项代表整周全部成果。
+### [Claude Opus 5.5 System Card](https://assets.claude.com/fc1b44717c85dc068bc6ba5024219938094694bd.pdf)
+
+发布日期见官方发布页和 PDF 封面。§6.2.2（印刷页 100～101）报告两个环境中发现夹具缺少部分任务所需文件，分别把这些任务与同一环境的完整任务比较，沿用同一分类器及不请求澄清的设置。三个已测模型在缺文件任务上所测异常率更高；这是修复前的自然分组，不是同题受控干预，任务构成仍可能不同，不能从相关推出缺文件的独立因果效应。更不能当线上失败率，或外推到可求助、长轨迹、多代理等设置（§6.4.11）。机构自己的结果与独立评价分开；Ch66 已区分完整基线、输出状态与结论，本条仅报告。
+
+### [GPT-6 Astra 系统卡 09/22 修订](https://deploymentsafety.openai.com/gpt-6-astra/protocolqa-open-ended)
+
+官方修订记录与 §6.1／附录 §11.4.1 区分误配置的早期 HealthBench 输出与当前纠正后的运行；正文与附录对同一 Astra 更正结果一致。采用的是“旧结果不应作为本协议结果引用”的版本更正；不把同一修订页中另列的对齐评价变化混作 HealthBench 变动。仅报告，不把纠正配置写成模型性能跃升。
+
+### [EverOS v1.4.0](https://github.com/EverMind-AI/EverOS/releases/tag/v1.4.0)
+
+发布 `1fd0db1` 的 Added／Changed／Fixed：原文件仍权威；server 运行时，外部 CLI 不得变更同一个数据根。并发 watcher 的旧问题是先取事件并不保证后一提交看见正确的原始版本，现按文件顺序提交；对已不存在的文件，较迟的 modified 通知不能把它重新写回。这条投影路径将瞬时 Lance spill 改判为可重试，而非永久失败；ANN 构建留给 server worker。不能把新 Windows 运行支持推成所有系统、负载可同样正确或更快。[v1.4.1](https://github.com/EverMind-AI/EverOS/releases/tag/v1.4.1) 同日只修 SDK 依赖决议导致的干净安装失败，以安装兼容事实记在同族。W37 的相似度／后端合同、W42 的项目主键及读写预算不是同一个问题；本版只是对单产品投影与事件顺序的具名实装，Ch77 已区分原记录、派生提交及恢复，不另写。
+
+四项工程变化是**边界复用**：先区分通信资源的使用／回收／复用，再把计算选择变成有条件的资产，最后在平台退出时保持清理所有权与错误重试权。不是四个项目的取代史。旧串行同步、固定 tactic 与简单服务拓扑仍在低复用、条件不匹配或协调成本高时成立。两项评价材料则从不同方向约束结论：先确认测试任务具备必要输入，再确认引述的数值来自正确配置。它们不改变训练、通信或服务设计。
 
 ## 5. 缺口与下一步
 
-**普通可执行工作，非外部Blocked：**
+11 月补查已经核对 09/20、09/27 的不重合边界、已知身份重复与版本差异，未搬动原周或日报候选日期；三项新增证据已独立验收，本窗普通待办为零。见[补查证据](./_sources/SUPPLEMENT_20261122.md)。
 
-1. 09/22旧arXiv733身份/68暂列与当前官方批次的实际身份对齐；已有原文及已写Books保留，不靠旧Complete或submitted时间验收。恢复入口为其[筛选记录](../../09/_sources/daily-20260922/screening-ledger.md)、[证据记录](../../09/_sources/daily-20260922/evidence-notes.md)和[Books队列](../../09/_sources/daily-20260922/books-queue.md)。本轮new/recent同组对齐发现09/21～23公告归属冲突，须先保存原字段和集合证据，再只修受影响日期；不能把列表总量扩为全文队列。
-2. 09/22剩余必要审阅、具体已有覆盖/正文写后复核；H-Spec官方首发及已验收机制不因arXiv身份清单丢失而全部重做。
-3. 跨日/周家族及事件reconciliation：Opus5.5 card、ZCode、MiMo日级Date Hold在完整周窗可以定点恢复；不以METR报告替代system card，不据当前目录反推历史正文。Google private-memory白皮书、MaD-RL原文等按必要材料实际结果隔离或采用。
-4. 完成全周候选处置与技术关系，安排未参与作者/写作的最终语义复核，才能标Weekly完成；四项已落实不替代整周验收。
+**本窗终态保留项**不支持候选正面证据、Books 或无遗漏断言。PI 原具名官方入口曾 403；既见主页 04/16→10/13 不替代历史目录，须有可读当窗官方目录或具名作者原文。Google Publications 与 Ai2 Papers 缺带日期切片、Meta MaD-RL 缺当窗同核心原文、DeepSeek 的“查看全部”／API Docs 未恢复、[Qwen 空壳条目](https://qwen.ai/blog?id=4074cca0c5319702ac6cab7b8eec6537)缺有日期的可读正文；只有取得各自具体原件才定点重开。腾讯混元全源停止，须用户解除且有合规官方证据才定点重开。五个 release 长列表的有界历史停点不外推全部普通 PR 或历史段。
 
-**已隔离的外部保留项：**PI四官方入口失败/403，需要可读当窗官方目录或具名作者原文；Ai2年级/未恢复日期入口需要dated archive或具体公开日；Google年级Publications与未得白皮书、Meta具名原文/日期、DeepSeek未恢复入口需各自必要原始材料。只重开对应来源/家族，不请求整个年度资料、不将这些项支撑Books或无遗漏断言。五个release长列表的有界历史停点保留召回限制，出现具名draft/re-publish/RFC时才定点重开。
-
-2026-09-27用户改定执行优先级：最新09/27 Daily已闭环后继续4月。W39仍为进行中，本轮暂存其恢复队列，不把周报未完成误说成最新日报未完成，也不阻塞用户明确指定的4月任务。09/21恢复入口为[本日恢复笔记](../../09/_sources/daily-20260921/arxiv-recovery-20260927.md)，09/22的旧38证据与三项新增提案见[恢复笔记](../../09/_sources/daily-20260922/arxiv-recovery-20260927.md)，09/23待办见[日期恢复笔记](../../09/_sources/daily-20260923/date-recovery-review.md)。保留全部有效证据、四项实际Books及未写提案；未将本周或三份受影响Daily标完成。
+09/21～23 的旧日级普通工作已由当前各日最终验收及独立证据取代，不重启旧日报队列。历史定点核对入口：[09/21](../../09/_sources/daily-20260921/arxiv-recovery-20260927.md)、[09/22](../../09/_sources/daily-20260922/arxiv-recovery-20260927.md)、[09/23](../../09/_sources/daily-20260923/date-recovery-review.md)；均不能单独证明本周新来源通过。
 
 ## 6. 复核
 
-复核者：日级 `weekly39_discovery`；源级及Books写后 `apr01`、`apr02` 与root交叉审阅；最终全周非作者待执行。
-结论：未通过（全周尚有普通待办）。
+复核者：`/root/w42_rebuild`（非增量作者）；原工程来源及 Books 写后 `apr01`、`apr02`。
+
+结论：通过
+
+独立核对旧四行原文不变、七 Daily 的自然日补窗、393 行→391 个精确身份及两处版本碰撞。读回 PDF 同版散列和 §6.2.2 后要求撤销“同题配对”的因果措辞；OpenAI 原件核准的是同一 HealthBench 的配置更正；EverOS 核到了迟到投影、同根写入及瞬态重试的实际范围。修订文字已回读，按 Ch66/77 的具体覆盖保留为仅报告。没有用已隔离目录证明全周无遗漏，也没有新 Books 改动。
 
 09/26～27的独立日级验收通过，零候选/具体关闭及无必要Books修改成立。每周五项原始提议经实际原文与现有命题对照收窄为四项，root另核具名版本代码与日期/采用命题；FlashInfer Ch49、verl/NCCL Ch36、KServe Ch61的实际写后均分别由未参与Books写入的apr01/apr02验收通过，详见对应笔记§3/§5/§6。09/27又确认旧09/22的67个v1实际属09/21、旧09/23的38个身份实际属09/22，受影响两个旧Complete已定点重开，未删除有效机制或冒充全周验收。不据局部结果宣称全部Daily身份或全周已经完成。机器格式、链接和scoped diff检查不替代来源/准入/证据与真实写入的语义复核；未运行GPU、集群或作者实验。

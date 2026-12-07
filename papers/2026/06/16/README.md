@@ -8,6 +8,7 @@
 **窗口说明：** 用户授权2026既有279份Daily仅补遗漏，保留原候选日期、评分、小时窗和有效证据。
 **补充窗口：** 2026-06-15 ～ 2026-06-15
 **冻结候选日期：** [补查前原档案](../_sources/daily-20260616/baseline-before-supplement-20261026.md)
+**恢复候选日期：** [补查前原候选队列](../_sources/daily-20260616/canonical-owner-candidate-queue-v1.json)；2606.15099v1 2606.15306v1 2606.15345v1 2606.15405v1 2606.15874v1
 
 ## 1. 结论
 
@@ -2243,6 +2244,18 @@ Claim boundary：只使用 `arXiv:2606.15020v1` official HTML，未用 later ver
 Fresh-context 独立复核以 level-2 `Review notes` 为正文边界。100 个冻结候选中，23 项已有完整正文机制链，77 项有不依赖 source trace 的命题级覆盖。此次将 29 项仅能复述现有机制或局部 operating point 的提案降级；新增 5 项逐条核对唯一 canonical marker、正文边界、完整机制链和章节衔接，章末 trace、source marker 和 proposal artifact 均未被用作正文落地证明。
 
 ## 5. 缺口与下一步
+
+**旧日期定点核验（2026-11-22）。** 五条不在紧邻补查前的 V3 档案；更早的原队列记录了原栏位、`retained` 状态和本日报归属。原 §3 日期与 v1 提交时刻的美东自然日一致，逐字保留，不作为本窗首公开或新增命中。
+
+| 精确 v1 | 冻结日期 | arXiv 提交（UTC） | 同 DOI `registered`（UTC） |
+| --- | --- | --- | --- |
+| [2606.15099v1](https://arxiv.org/abs/2606.15099v1) | 2026-06-13 | 06-13 04:16:18 | [06-16 03:16:23](https://api.datacite.org/dois/10.48550/arXiv.2606.15099) |
+| [2606.15306v1](https://arxiv.org/abs/2606.15306v1) | 2026-06-13 | 06-13 13:51:22 | [06-16 03:20:56](https://api.datacite.org/dois/10.48550/arXiv.2606.15306) |
+| [2606.15345v1](https://arxiv.org/abs/2606.15345v1) | 2026-06-13 | 06-13 15:11:52 | [06-16 03:21:47](https://api.datacite.org/dois/10.48550/arXiv.2606.15345) |
+| [2606.15405v1](https://arxiv.org/abs/2606.15405v1) | 2026-06-13 | 06-13 17:14:53 | [06-16 03:23:05](https://api.datacite.org/dois/10.48550/arXiv.2606.15405) |
+| [2606.15874v1](https://arxiv.org/abs/2606.15874v1) | 2026-06-14 | 06-14 15:47:27 | [06-16 03:33:12](https://api.datacite.org/dois/10.48550/arXiv.2606.15874) |
+
+依据 [arXiv 日程与公告时发号规则](https://info.arxiv.org/help/availability.html)，本批最早可公告为北京时间 06-16 08:00；各 `arxiv.content` 同 DOI 均为 `findable`，登记上界在同一北京自然日。因此只确认 arXiv 公告日为 06-16，不声称精确公开时刻、早于原 09:00 截点或全球首发。登记用 `registered`，不是旧回执的 `created`。这次只补日期出处和校验兼容，原审阅、评分及 Books 决定不重开。
 
 普通研究、Books写回与单项POST待办：无。唯一整体DAY已由jun16_review§183通过；以下三项中心争议、三历史目录及13具名跨日均为本窗终态保留项，不用于正面证据、Books或无遗漏断言，不授其正面Evidence/Coverage；仅按各项定点重开条件恢复。
 

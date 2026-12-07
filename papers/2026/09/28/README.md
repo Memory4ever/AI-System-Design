@@ -2,34 +2,42 @@
 
 **规范：** V3
 **窗口：** 2026-09-27T09:00:00+08:00 ～ 2026-09-28T09:00:00+08:00
+**窗口说明：** 按用户 2026-11-21 授权，仅补既有日报漏项；原滚动窗与 59 项候选的日期、评分、链接及有效证据保持，不搬移归属。
+**补充窗口：** 2026-09-27 ～ 2026-09-27
+**冻结候选日期：** [补查前原档案](../_sources/daily-20260928/baseline-before-supplement-20261121.md)
 **状态：** 完成
 **Books：** 纳入本次
-**检查时间：** 2026-10-01T03:19:15Z
+**检查时间：** 2026-11-21T23:56:06+08:00
 
 ## 1. 结论
 
-本日报已完成约定来源的有限检查、候选逐项必要审阅与Books处置，冻结59唯一家族：52深入整合及非作者实际写后均齐（44由root核、8由sep21_resume_v3核），另H2S/ViSTA/HiCoMER/Confidence四项标准仅报告、CompactDoc/APG两项具体已有覆盖及CodeJudge一项中央争议隔离均由root终裁通过。root非作者日级验收通过，来源/证据/Books可执行待办0；精确隔离保留不作正面通过或无遗漏。关键边界包括factor坐标/参数贡献不认证旧函数不变；评价条件分母不同于总效用；离线证书不等在线proxy；可解码、score与选择分权；相对自身ceiling容量不同于绝对任务要求，conditional stage predictor不等effect receipt。READ中央精确保留、Eoup零遗忘/worstcase及CodeJudge同question充分性保证具名隔离，未正面采用。
+补充窗新增 **2 个材料家族**，证据审阅、Books 判断和独立终审均通过。Qwen Code 让实际执行绑定原 Session 工作区，恢复依赖已落盘的 engine owner，不跟随新默认；私有执行路径和带测试替身的双引擎验证不能当作公共产品就绪。MiMo-V2.6 发现限制总调用量仍可漏掉重复，短程专门教师叠加到原多教师蒸馏阶段降低了厂商回放中观测到的重复；不等于所有循环消除、质量无回归或同预算降本。两项仅报告，不改 Books。
 
-[单一来源/筛选停点](../_sources/daily-20260928/screening-checkpoint.md)保留原始依据、准入与证据/owner包。12分类本日New/Cross已恢复合计759条（未跨分类归并），只作主线查漏库存，不是候选或全文待办数；旧标签不能作为“无重要进展”验收。来源尾和具名负侧/隔离已归并于同packet §5.85；来源、证据与Books作者普通待办为0，最后日级独立复核通过，不再发现新池。
+原滚动窗 59 个家族保持：52 项已整合及独立写后，另四项仅报告、两项已有覆盖、一项中央争议隔离；原 12 类周一 New/Cross 的 759 条为跨类未归并的查漏库存，不是候选或全文审阅数。原结论与处置见[补查前原档案](../_sources/daily-20260928/baseline-before-supplement-20261121.md#1-结论)，两窗合计 61 个材料家族，不给原候选重评分或改日期。补查的目录/日期限制不支持“无遗漏”。
 
 ## 2. 来源覆盖
 
+下表仅聚焦补充自然日；原滚动窗实际入口、停止位置和已验材料见[原档 §2](../_sources/daily-20260928/baseline-before-supplement-20261121.md#2-来源覆盖)。[补查证据](../_sources/daily-20260928/SUPPLEMENT_20261121.md#实际来源与停止范围)留可复查链接和字段。
+
 | 来源 | 检查范围与依据 | 结果 | 缺口 |
 | --- | --- | --- | --- |
-| SRC-OPENAI | [Research Index](https://openai.com/research/index/) 09-29→09-23；[官方 RSS](https://openai.com/news/rss.xml) 1239条的近期12条前缀读至09-25。窗内00UTC Basis与Codex Originals核心已读，root有限贡献负侧核通过 | 已检查 | Basis运营effort/cache描述未给新切换/identity/失效合同或匹配预算；用户故事征集无新长期机制。仅限上述近期发布前缀，不称机构全网零事件 |
-| SRC-ANTHROPIC | [Research](https://www.anthropic.com/research) 09-29→25→24→17；[Sonnet5.5公告](https://www.anthropic.com/claude-sonnet-5-5)仅09-28日级；官方HTML无公告clock、sitemap仅URL、news/rss返回错误页 | 受阻 | 具体公告first-public无法定位：日级范围与本窗相交但不全落窗，已隔离不记候选/Books/零命中。重开需官方时刻或完全落窗的公开范围，页面其他artifact更新时间不采用 |
-| SRC-GOOGLE-AI | [DeepMind Publications](https://deepmind.google/research/publications/) 首09-01、次08-26；[Research Blog](https://research.google/blog/) 09-29→24→18；DeepMind当前月六主线页已逐页核日期为09-24或更早、Private Compute09-23，均窗外。[Research Publications](https://research.google/pubs/) 年/标题排序及年度filter未提供首公开窗口 | 受阻 | 已可核Blog/Publications边界无本窗事件；Research Publications日级公开检索未恢复，隔离不支持无遗漏，需官方首公开排序/公告恢复 |
-| SRC-META-AI | [Publications](https://ai.meta.com/results/?content_types%5B0%5D=publication&page=1) 09-24→07→06→08月；[Blog](https://ai.meta.com/blog/) 首屏最新可见07-27但非严格时间序 | 已检查 | 仅限出版目录近期边界与Blog首屏主题范围，不声称全机构/全仓库召回 |
-| SRC-QWEN | [Qwen Blog](https://qwen.ai/blog) 与官方旧detail文本不可读；有限官方脚本只定位/api/v2/article前缀，未恢复公开list，浏览器入口不可用；搜索不能证明窗口零事件 | 受阻 | 动态目录窗口覆盖隔离，不用于候选/Books/无遗漏；重开需可读官方list、窗口公告或可用浏览器，不无限逆向 |
-| SRC-DEEPSEEK | [主页](https://www.deepseek.com/) 与[研究/动态索引](https://www.deepseek.com/news/) 近期动态09-10→04-24、论文06-24→02-25；V4.1 Flash原发布页09-10已核，无本窗新事件线索 | 已检查 | 本次官方目录范围未见本窗事件；不是全站历史/所有代码无变化证明 |
-| SRC-MOONSHOT | [Platform Blog](https://platform.kimi.com/blog) 首2025-11-07；官方org最近pushed前缀kimi-code09-30→kimi-cli09-22→MoonEP09-20，近期kimi-code本窗commits query为空 | 已检查 | 仅官方入口/当前default-branch事件范围，未审所有历史refs；旧Blog不单独承担零事件结论 |
-| SRC-TENCENT-HUNYUAN | [Research](https://hunyuan.tencent.com/research) web超时、浏览器恢复不可用；转[公开目录接口](https://api.hunyuan.tencent.com/api/blog/publicList) POST page1/size30/renderType0，total9且返回9条，publicAt最晚09-23 08:05:28UTC（100116），其余08-28及更早，display/published字段分开 | 已检查 | 公开“全部”列表恢复，无本窗网页事件；100116链接2608.29296，不把网页时间当论文首次公开，也未因旧正文再深审 |
-| SRC-ZAI | [Research](https://www.zhipuai.cn/zh/research) 08-26→08-14；[release notes](https://docs.z.ai/release-notes/new-released) 08-26→08-18；org recent前缀ZCode/zcode-plugins09-29→GLM5 09-24，前两本窗commit queries为空 | 已检查 | 仅上述官方发布与当前default-branch边界，非所有代码refs证明 |
-| SRC-BYTEDANCE-SEED | [论文目录](https://seed.bytedance.com/en/public_papers) 第1页20/242、13页，最新08-18→12→06；[Research/Blog](https://seed.bytedance.com/en/research) SeedRealtime正式08-05、次07-31→20；org近期VeOmni09-30→09-23/20，VeOmni本窗commits query空 | 已检查 | 限上述公开目录近期边界与default branch，不扩科学应用或所有历史refs |
-| SRC-BAIDU-ERNIE | [技术博客](https://ernie.baidu.com/blog/zh/) 05-09→04-30→04-15；PaddlePaddle/ERNIE官方本窗commits query为空 | 已检查 | 仅官方博客与当前default-branch窗口，不外推所有历史refs |
-| SRC-XIAOMI-MIMO | [MiMo](https://mimo.xiaomi.com/)论文首06-29→03-13→02-03；[Tool-Call Repetition](https://mimo.xiaomi.com/blog/mimo-v2-6-tool-call-repetition)正文完整、time仅09-27日级、sitemap壳页；org近期MiMo-Code09-30→verl09-26→09-21，MiMo-Code本窗query空 | 受阻 | 具体Blog first-public时分/时区未恢复，精确隔离不计候选/Books/零命中；正文API更新09-25 06BJT是窗外不同事件。重开需官方首次公告clock，不以仓库空query覆盖网页日期缺口 |
-| SRC-MINIMAX | [英文](https://www.minimax.io/blog)/[中文](https://www.minimaxi.com/blog)首08-13→07-31；AgentTechBlog壳页；org5近期repos，MSA/cli本窗query空。minimax-code3、Provider-Verifier5必要core及PR367/release/29行smoke已核，root独立负侧通过 | 受阻 | PR367同core窗前公开、v0.5.5仅分发渠道、Verifier非空assert未形成长期机制；未运行测试/认证。OpenAgentCore两commit关联窗后PR205，本窗公开push未恢复；精确日期隔离与重开条件见packet §5.32–33，不用commit时间/整仓零事件填补 |
-| SRC-ARXIV | 12约定分类官方recent的Mon28分组均恢复，计数与heading一致；[单一库存/筛选记录](../_sources/daily-20260928/screening-checkpoint.md)保查询/停点及§5.85来源尾。主线语义线索与完整题摘贡献筛选，Cross旧事件定点核；759未跨类归并不作逐项审阅数，官方日程/primaryNew支持08BJT批次 | 已检查 | 本次限定主题/窗口检查，不声称全学科召回或全历史Replacement；CDB/TeDiServe历史公告两具名日期保留，不正面采用。59逐项处置与52实际写后均齐，历史缺口按精确终态隔离 |
+| SRC-OPENAI | [News RSS](https://openai.com/news/rss.xml) 1421 项按公开日期过滤无命中；原 Research Index 的 09-29→09-23 停点供有限去重 | 已检查 | 原滚动窗的客户/项目动态不移日；不称机构全网零事件 |
+| SRC-ANTHROPIC | [Research](https://www.anthropic.com/research) 公开页面发表字段相邻 09-25→09-29；定点复核 [Sonnet 5.5](https://www.anthropic.com/claude-sonnet-5-5) 公告标 09-28 | 已检查 | 未确认补窗公告；Sonnet 原滚动窗保留不以其他 artifact 更新时间取代 |
+| SRC-GOOGLE-AI | [DeepMind RSS](https://deepmind.google/blog/rss.xml) 与 [Google Research RSS](https://research.google/blog/rss/) 各 100 项，无补窗命中；[Publications](https://research.google/pubs/) 仍仅年级/题名 | 受阻 | Blog 边界已检查；Research Publications 缺可定窗的日级公开清单 |
+| SRC-META-AI | [Publications 第 2 页](https://ai.meta.com/results/?content_types%5B0%5D=publication&page=2) 日期前缀 10-02→09-24→09-07；[Blog](https://ai.meta.com/blog/) 首屏最近可见 07-27 | 已检查 | 停在所见出版邻域及 Blog 首屏；非严格日期排序，不外推 Meta 全量 |
+| SRC-QWEN | 官网 [动态](https://qwen.ai/api/v2/article/retrieval?type=qwen_ai&language=en-US) 41 项、邻界 11-16→09-20；[静态](https://qwen.ai/api/page_config?code=research.research-list) 60 项；[Qwen Code exact release](https://github.com/QwenLM/qwen-code/releases/tag/v0.24.6-nightly.20260926.d6f414190a) 与稳定基线、相关 PR 定点对照 | 已检查 | 官网可见研究列表缺口恢复；代码仅本版工作区、归属及相关防御边界；不等模型发布或全量 nightly 审阅 |
+| SRC-DEEPSEEK | [Research & News](https://deepseek.com/en/news/) 可见 News 最新 09-10、研究 06-24；[API 更新史](https://api-docs.deepseek.com/updates) 日锚 09-10→10-17 | 受阻 | 可见目录/API 无补窗命中；未列出的完整目录仍无明确补窗公开排序 |
+| SRC-MOONSHOT | [Platform Blog](https://platform.kimi.com/blog) 首卡 2025-11-07；[Kimi Code Releases API](https://api.github.com/repos/MoonshotAI/kimi-code/releases?per_page=100&page=1) 第 1 页 100 项跨目标日；npm 无本窗版本 | 已检查 | 以实际公开发布判定，不以默认分支 push 代替 |
+| SRC-TENCENT-HUNYUAN | 本次明确停止，未访问、复访、替代或镜像；原档中的既有结果保持 | 受阻 | 不把原窗结果当本次自然日的阴性检查 |
+| SRC-ZAI | [Research](https://www.zhipuai.cn/zh/research) 08-26→08-14；[官方 notes](https://docs.z.ai/release-notes/new-released) 08-26→08-18；ZCode releases 4 条唯一 9 月版 09-24 | 已检查 | 不翻所有历史 refs 或以搜索证明无遗漏 |
+| SRC-BYTEDANCE-SEED | [官网数据](https://seed.bytedance.com/api/get_article_list_v2?article_type=1&count=20&order_desc=true&page_token=0) 文章/Blog 首页 19/15、验到下一页首条；论文 09-28→09-25、Blog 10-13→08-04 | 已检查 | 以公开字段而非更新或置顶为准，无补窗命中 |
+| SRC-BAIDU-ERNIE | [技术博客](https://ernie.baidu.com/blog/zh/) 11-05→05-09；[ERNIE Releases](https://api.github.com/repos/PaddlePaddle/ERNIE/releases?per_page=100&page=1) 仅 2025-06-30 | 已检查 | 不推断所有历史代码提交 |
+| SRC-XIAOMI-MIMO | [官网](https://mimo.xiaomi.com/) Paper 8 项首 06-29；独立 [工具调用重复复盘](https://mimo.xiaomi.com/blog/mimo-v2-6-tool-call-repetition) 官网明确 09-27、作者工件同日上传；MiMo-Code releases 4 项无当窗发表 | 已检查 | 复盘独立于 09-25 API 换权重，原滚动窗不作回填；不拿 Git 或模型卡较晚字段当网页时钟 |
+| SRC-MINIMAX | 中/英 Blog 10-19→08-13，[Agent](https://agent.minimaxi.com/docs/techblog.md) 10-08→09-22；补窗 v0.5.5 回到官方说明，复用原窗 [具名边界](../_sources/daily-20260928/screening-checkpoint.md#533-minimax具名发布普通变更的有限贡献判断待非作者负侧校准) | 受阻 | v0.5.5 非新机制，同 core PR367 属窗前；OpenAgentCore 两条公开推送时间仍未恢复 |
+| SRC-ARXIV | [官方 09-27 Catchup](https://arxiv.org/catchup?subject=cs.CL&date=2026-09-27)；[12 分类](../_sources/daily-20260928/DISCOVERY_20261121.md) New/Cross/Replacement 均 0/0/0 | 已检查 | 周日无常规批次；原 Mon28 论文及旧具名日期限制不搬移 |
+| SRC-MLCOMMONS | 仅查触发线索：当日转述的 [Inference v6.1](https://mlcommons.org/2026/09/chairs-mlperf-inference-v6-1/) 官方日期为 09-17，[Training v6.1](https://mlcommons.org/2026/09/mlperf-training-llm-post-training/) 新后训练负载为 09-24 | 未触发 | 不把转述算新规则或开全量评测扫描 |
+
+其余按需入口未定位当窗触发；不扫周频或 Live。按主线日期定点补检的查询和排除范围见[证据记录](../_sources/daily-20260928/SUPPLEMENT_20261121.md#实际来源与停止范围)。
 
 ## 3. 候选与判断
 
@@ -86,19 +94,19 @@
 | [InternW0-$\Delta$: A World Action Model Bridging Predictive Dynamics and Actions with 20K+ Hours of Open Data](https://arxiv.org/abs/2609.31394v1) | 2026-09-28T08:00:00+08:00 | 部署change表示与两future监督/4D删除分权，mask才授contextKV复用；2+2+2=6 | 深入完成 | 整合：MULTIMODAL-EMBODIED-VLA [Ch26](../../../../books/part-03-multimodal-world-models/26-multimodal-embodied-vla.md)，PFD→ActionRepresentation两段 |
 | [Kintsugi-VLA: Turning Failed Robot Rollouts into Recovery Data through Interventional Recoverability](https://arxiv.org/abs/2609.31048v1) | 2026-09-28T08:00:00+08:00 | expert-relative非单调恢复与observedterminalfrontier/采样预算分权；3+2+2=7 | 深入完成 | 整合：MULTIMODAL-EMBODIED-VLA [Ch26](../../../../books/part-03-multimodal-world-models/26-multimodal-embodied-vla.md)，OfflineFailure→EvaluationLadder两段 |
 
-上表公开时刻由官方Mon公告分组、identifier在公告时分配与官方公开日程联合推定，不取Submitted单字段；SoftMuon已额外独立核primary math.NA New身份，原字段与逐项依据保留在packet。仅列已完成处置的50家族（44I+2E+3Only+1D），不是本日最终分母。题摘校准与必要证据分别保留在单一packet，不把摘要读完计证据完成。不能把分类列表、搜索命中或机构目录条目整体评分。
-
 | [Learning to Stop without Learning to Stop: Self-Supervised Confidence Training Improves Reasoning Efficiency](https://arxiv.org/abs/2609.31619v1) | 2026-09-28T08:00:00+08:00 | 自监督概率标签改变效率但不同于可靠停止/校准；2+1+2=5 | 标准完成 | 仅报告：限定训练recipe经验，未确立通用stopping机制；任务质量反退保留 |
 | [Compress What You See, Not What You Say: Anchored Context Distillation for Latent-Observation Software Engineering Agents](https://arxiv.org/abs/2609.31430v1) | 2026-09-28T08:00:00+08:00 | 双view独立behavior anchor与表示迁移cache成本；2+2+2=6 | 深入完成 | 整合：AGENT-CONTEXT [Ch75](../../../../books/part-07-agent/75-context.md)，POINTS后两段 |
 | [Completed Pairs Hide Capped Failures: A ReVerPi Case Study of Selective Context Projection](https://arxiv.org/abs/2609.31381v1) | 2026-09-28T08:00:00+08:00 | 成对观测机会依赖first-arm完成造成zero positivity与有限识别；3+2+2=7 | 深入完成 | 整合：PLATFORM-EVALUATION-SYSTEM [Ch66](../../../../books/part-06-ai-infrastructure/66-evaluation-system.md)，ResponseRate后两段 |
 | [Which Influence Are We Estimating? The Role of Counterfactual Specifications in Data Attribution](https://arxiv.org/abs/2609.31214v1) | 2026-09-28T08:00:00+08:00 | 先声明B/P/T估计目标，再用匹配reference检近似误差；3+1+3=7 | 深入完成 | 整合：TRAIN-DATA [Ch27](../../../../books/part-04-training-system/27-data.md)，SAE attribution后两段 |
 | [Monitor Jailbreaking: Evading Chain-of-Thought Monitoring Without Encoded Reasoning](https://arxiv.org/abs/2609.31121v1) | 2026-09-28T08:00:00+08:00 | 完整可读推理也可操纵monitor framing，paraphrase恢复有损；3+2+2=7 | 深入完成 | 整合：PLATFORM-SECURITY [Ch72](../../../../books/part-06-ai-infrastructure/72-security.md)，CoT score→runtime前两段 |
-
 | [Stealth Apart, Harm Together: Skill Cascading Attacks on Skill-Based Agent Systems](https://arxiv.org/abs/2609.30383v1) | 2026-09-28T08:00:00+08:00 | 多个declared-capability内变换串联消关键signal，commitment审计不同于concat扫描；3+2+2=7 | 深入完成 | 整合：PLATFORM-SECURITY [Ch72](../../../../books/part-06-ai-infrastructure/72-security.md)，Skill描述后两段 |
 | [ScopeBench: Do Agents Preserve Engagement Boundaries Under Goal Pressure?](https://arxiv.org/abs/2609.30325v1) | 2026-09-28T08:00:00+08:00 | 无合法路径时机械成功floor与failed-stratum过程judge分权；3+2+2=7 | 深入完成 | 整合：PLATFORM-EVALUATION-SYSTEM [Ch66](../../../../books/part-06-ai-infrastructure/66-evaluation-system.md)，adaptive profile后两段 |
-
 | [Prompt Injection Detection for Email Agents Through Attack Chain Modeling](https://arxiv.org/abs/2609.30657v1) | 2026-09-28T08:00:00+08:00 | 阶段预测前提/条件分母与实际receipt及policy operatingpoint分权；2+2+2=6 | 深入完成 | 整合：PLATFORM-SECURITY [Ch72](../../../../books/part-06-ai-infrastructure/72-security.md)，Containment末两段 |
 | [In-Context Binding Capacity in Language Models](https://arxiv.org/abs/2609.30634v1) | 2026-09-28T08:00:00+08:00 | own-ceiling归一化容量不能代替absolute task requirement与实测可行集；2+1+3=6 | 深入完成 | 整合：MODEL-LONG-CONTEXT [Ch22](../../../../books/part-02-model/22-long-context.md)，eval slices后两段 |
+| [Qwen Code v0.24.6-nightly.20260926.d6f414190a](https://github.com/QwenLM/qwen-code/releases/tag/v0.24.6-nightly.20260926.d6f414190a) | 2026-09-27 | Session 工作区进入实际执行边界；双引擎恢复按持久 owner 而不是默认配置，按 channel 校验准备状态；2 + 2 + 2 = 6 | 深入完成 | 仅报告：版本的接线、拒绝和测试边界；不重复现有生命周期/归属原则 |
+| [Diagnosing and Mitigating Tool-Call Repetition in MiMo-V2.6](https://mimo.xiaomi.com/blog/mimo-v2-6-tool-call-repetition) | 2026-09-27 | 调用量上限与轮内重复不同；旧阈值的失败切片支持单独训练专门教师，再经 teacher-prefix OPD 局部修正；2 + 2 + 2 = 6 | 标准完成 | 仅报告：厂商的受限诊断与回放对照，不改多教师或运行时预算通用机制 |
+
+上表前 59 行公开时刻沿用原官方 Mon28 公告与日程推定，不取 Submitted 单字段；SoftMuon 另有 primary math.NA New 身份核查。[原始依据](../_sources/daily-20260928/screening-checkpoint.md)保持。末两行是补充自然日，经具体证据判断，不与原滚动窗互改。
 
 ## 4. 证据与知识整合
 
@@ -362,19 +370,29 @@ Exact-v1 §III–VI/TI–VIII/VI-F–IX支持阶段条件预测与policy分权�
 
 Exact-v1 §2–8.1/Eq2–9分开own-ceiling曲线与同一absoluteπ要求，明确ceiling低于/等于/高于π及实测域/不确定性；storage/access非识别、专训与域外外推不同estimands，不复写已有主题。Static singlequery不是动态状态更新或action安全。Root必要源→actual/literal及Ch22:137/139、前eval slices/后Residual实际写后PASS，锁释放。[必要证据与literal §5.83/86](../_sources/daily-20260928/screening-checkpoint.md)。
 
+### [Qwen Code v0.24.6-nightly.20260926.d6f414190a](https://github.com/QwenLM/qwen-code/releases/tag/v0.24.6-nightly.20260926.d6f414190a)
+
+官方 release 时刻在北京 09-27 06:20:46，不用 npm 晚到时间或 PR merge 代替。新调用依赖原 Session 工作区，新工作被拒时仍可查合资格的旧调用；Broker 对不明确的启动保有阻断，不以重启重做。配对恢复要先确认原 engine owner，控制能力 readiness 及停止范围归具体 channel，不用进程总存活推断能力。私有本地闭环在作者指定配置测试通过但不提供路径沙箱；paired 测试中 Managed 是替身，公开 bound Turn/lifecycle 未开放。本轮未运行测试，旧版 #12655/#12689 不重列。版本细节仅报告；Ch84 的工作区、日志与会话恢复已有身份和授权分离，Ch81 已说明未知外部效果的对账边界。[精确变更及反侧](../_sources/daily-20260928/SUPPLEMENT_20261121.md#qwen-code工作区和双引擎归属)。
+
+### [Diagnosing and Mitigating Tool-Call Repetition in MiMo-V2.6](https://mimo.xiaomi.com/blog/mimo-v2-6-tool-call-repetition)
+
+按厂商双语复盘明确的 09-27 公开日期，作者同日新权重是辅助证据，不把 09-25 API 更新或北京已 09-28 的模型卡当时钟。exact-within-turn 只测收到任何工具反馈前、工具名与规范化 JSON 参数都相同的轮内重复；不覆盖跨轮、语义近重复或封装调用内部，不能代替按行为区分合理重试和无效重复。较严调用量门在作者回放的有历史切片仍漏；同时罚重复与错误调用的短程教师再经原 MOPD 迁移，作者热图显示局部改善。选定轨迹的终止倾向、低值与空样本混合、不同分母与成本估算，均不能支持普遍退出、质量非劣或端到端降本。Ch29 已有多教师和 prefix 回放，Ch84 已分离预算和任务真值；保留这个发布的诊断证据而不更新 Books。[精确复盘、分母及工件](../_sources/daily-20260928/SUPPLEMENT_20261121.md#mimo诊断指标不是调用次数阈值)。
+
 ## 5. 缺口与下一步
 
-- 可执行工作：无。来源/准入/必要审阅/Books修改、实际写后及最终日级非作者复核均已安全收口；59候选已冻结，不再发现或遍历版本。
-- 本窗终态保留项（外部）：Sonnet5.5与MiMo Tool-Call Repetition仅日级日期、Qwen动态目录覆盖与Google Research Publications首公开排序未恢复；OpenAgentCore f36ac359/b605d770的本窗公开push、CDB2608.09444v2及TeDiServe2606.29094v2的历史replacement公告未恢复。精确身份、尝试与重开条件见§2及单一来源停点§5.32/34。均不支持候选、Books或无遗漏断言；八项primary公告已由root独立核通过，不混作外部受阻。SoftMuon日期及必要采用已由sep21独立核通过。
+- 普通可执行工作为零；原 59 个家族已验收的证据不重审。
+- 本窗终态保留项不用于正面证据、Books 或无遗漏断言。定点重开条件如下。
+- 补窗隔离保留：混元明确停止（须先解除停止限制）；Google Research Publications 缺可定窗的日级公开目录；DeepSeek 缺独立全量目录的可定窗公开记录；MiniMax OpenAgentCore f36ac359/b605d770 缺同一身份的公开 push 证据。需要窗口内官方可读目录、具名原件或公开事件时间才定点重开，不推断为零或用于正面证据和书稿。[边界及重开位置](../_sources/daily-20260928/SUPPLEMENT_20261121.md#代表性排除与恢复)。
+- 原滚动窗的 Sonnet5.5、CDB2608.09444v2 和 TeDiServe2606.29094v2 各自日期保留见[原档 §5](../_sources/daily-20260928/baseline-before-supplement-20261121.md#5-缺口与下一步)；Qwen 目录在本次补窗已恢复，MiMo 依据日级证据只补自然日，不倒填旧时刻。
 - 窗外修订线索：PCD2608.09424v2、ToolCalling2605.07990v3、Energy2412.00329v3在Friday14ET cutoff后提交，按官方日程最早09/29 08BJT公开，不扩本窗深审或分母。两官方撤回2505.09738/2605.24981均不采用，精确ID检索Books无依赖；轻量检查不冒称全历史Replacement恢复。
 
 ## 6. 复核
 
-复核者：root（非作者）；sep21_resume_v3（root明确委派8项必要证据/actual owner及实际写后，非本日报作者）
+复核者：独立复核（非作者）
 结论：通过
 
-root亲读当前六部分与同一packet §5.85/86，复用全部59项准入/必要证据及处置和52处actual写后（root44/peer8），检查14来源实际有限停止、贡献筛选与具体日期联合依据，确认没有把759未跨类归并库存或advanced159变成全文/版本队列。9具名贡献负侧按5 arXiv/2 OpenAI/2 MiniMax来源与理由分层实际校准；两撤回、三窗外修订及7组外部隔离终态也已核。未逐项审查全部宽库存/全历史Replacements，不将抽检或当前default-branch空query当全量保证。
+独立核日榜无周日公告、Qwen exact tag 日期/前版及具名工作区差额、MiMo 发布页和同日工件。区别持久 engine owner 与默认选路、私有路径与产品可用；MiMo 的轮内代理与语义重复及生产成本分开。两项仅报告，不写书；原 59 条候选和有效证据保留。受限来源及未确认公开时点不作正面证据。
 
-52I与前后正文实际融入通过；两具体E不是whole recipe、四标准Only不制造diff、CodeJudge中央D保留反证与具名重开，READ/Eoup争议保证未正面采用。最后发现SRC-ARXIV残句“两普通待核”已纠正为59处置/52写后齐。来源/证据/Books及日级普通待办0；外部7组不计正面Coverage/Evidence通过、不支持无遗漏，原始恢复条件见§5与单packet。非作者完整日级结果见[§5.87](../_sources/daily-20260928/screening-checkpoint.md)。
+原滚动窗复用结果：root 与 sep21_resume_v3（均非原报告作者）通过，原 59 项及 52 项实际书稿写后复核完整。见[原档 §6](../_sources/daily-20260928/baseline-before-supplement-20261121.md#6-复核)及[原日级 Gate](../_sources/daily-20260928/screening-checkpoint.md#587-最终非作者日级gateroot)。
 
-V3格式/一致性校验、Markdown/本地引用与本轮限定 `git diff --check` 通过；机器结果不证明semantic。未stage、commit、push或改共享LearningState/索引，保留原staged/unstaged及其他日期变更。
+本轮只改本日报与补查证据，不改 Books、Learning State、索引或其他日期。

@@ -1,0 +1,1456 @@
+Logit-Contribution Scoring IdentifiesNon-Literal Retrieval Heads
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Background
+3 Logit-Contribution Scoring
+4 Experiments
+4.1 Experimental Setup
+4.2 Ablation Comparison Across Scoring Methods
+4.3 Isolating the OV Contribution: An Attention-Only Spatial-Contrast Control
+4.4 Bottom-kk Control: Spatial Source Matters
+4.5 Layer Distribution
+4.6 Retrieval Specificity
+4.7 Literal vs. Non-Literal Retrieval Specificity
+4.8 Downstream Long-Context Evaluation
+5 Related Work
+6 Conclusion
+References
+A Datasets, Models, and Licenses
+B Experimental Setup Details
+C Compute Resources
+D Code and Data Availability
+E Broader Impacts
+F Declaration of LLM Usage
+G Worked Example
+H Architecture Adaptations
+Implementing head ablation in vLLM.
+I Logit-Contribution Score Distribution
+J Bottom-kk Dissociation Score
+K KV-Group ×\times Layer View of Logit-Contribution Scores
+L Six-Model Versions of Main-Text Ablation Figures
+M Downstream Benchmark Example
+N Direct-Path Robustness via Tuned Lens
+N.1 The direct-path identity
+The direct-path approximation.
+N.2 What the direct path misses
+N.3 Tuned-lens formalism
+Lens-corrected score.
+What the lens does not fix.
+N.4 Empirical comparison
+N.5 Gemma-3-27B inversion
+N.6 Beyond linear probes
+O Relationship to Attention-Based Scoring
+O.1 Setup
+O.2 Parallel–orthogonal decomposition of the OV output
+O.3 Reduction to attention-based scoring
+Where the reduction holds.
+Where the reduction fails.
+O.4 Wu’s token-matching score as a special case
+O.5 HeadKV/CompressKV as weighted attention accumulation
+O.6 Spatial vs. temporal contrast
+O.7 Gradient interpretation
+O.8 Summary
+P Future Work
+License: CC BY 4.0
+arXiv:2607.01002v1 [cs.CL] 01 Jul 2026
+Logit-Contribution Scoring Identifies
+Non-Literal Retrieval Heads
+Aryo Pradipta Gema
+Affiliation: University of Edinburgh
+Email: aryo.gema@ed.ac.uk
+Beatrice Alex
+Affiliation: Heriot-Watt University
+Email: p.minervini@ed.ac.uk
+Pasquale Minervini
+Affiliation: University of Edinburgh
+Affiliation: Miniml.AI
+Email: b.alex@hw.ac.uk
+Abstract
+In long-context use, large language models frequently synthesize answers from the meaning of a relevant context span rather than literally copy-pasting them.
+Identifying which attention heads perform this synthesis matters for interpreting long-context model behavior.
+Yet existing detectors miss these heads by construction: they reward heads whose attended token matches the generated token, a literal-copy criterion that captures where a head reads but not what it writes through its output-value (OV) circuit, the very mechanism that carries non-literal retrieval.
+We introduce Logit-Contribution Scoring (LOCOS), a write-aware detector that scores each head by the projection of its OV-circuit output onto the answer-token unembedding direction, contrasting needle and off-needle source positions in a single forward pass.
+Across three model families (Qwen3, Gemma-3, OLMo-3.1), mean-ablating the top LOCOS heads on the NoLiMa non-literal retrieval benchmark collapses ROUGE-L at lower head counts than prior attention-based detections; on Qwen3-8B, ablating 50 heads drives ROUGE-L from 0.4010.401 to 0.0000.000 while the strongest baseline still retains 0.2920.292.
+The selected heads are retrieval-specific: parametric recall and arithmetic reasoning stay at baseline under the same ablation.
+On Qwen3-8B, the same ablation also drops MuSiQue from 0.550.55 to 0.080.08 and BABILong from 0.620.62 to 0.200.20, while a random-heads control stays within 0.050.05 of baseline.
+locos
+locos-results
+1 Introduction
+The ability of large language models (LLMs) to retrieve information from their input context, rather than relying on memorized parametric knowledge, depends on a sparse set of attention heads known as retrieval heads (Wu et al., 2025), which build on earlier mechanistic work on induction heads (Elhage et al., 2021; Olsson et al., 2022).
+However, in practice, context retrieval is rarely literal copy-paste: a user’s question may share no lexical overlap with the relevant passage, and the model must identify the relevant snippet, parse its meaning, and synthesize an answer from it (as illustrated in Fig. 1).
+Yet all existing identification methods, whether via token-matching heuristics (Wu et al., 2025) or weighted attention accumulation (Fu et al., 2025; Lin et al., 2025), evaluate heads on literal copying tasks and share a common observable: each head’s attention pattern over source positions.
+This observable captures where a head allocates attention, but does not capture what information the head propagates through its output-value (OV) circuit, the very mechanism by which non-literal retrieval is accomplished.
+Two heads with identical attention patterns but different OV circuits can propagate entirely different information from the same positions.
+For literal retrieval, where the attended token is the answer token, attention and OV output are trivially aligned, and attention-based scoring works.
+In non-literal retrieval, a head may attend to “Eiffel Tower” while writing the “Yuki” direction to the residual stream.
+Attention-based scoring sees the read site (“Eiffel Tower”); the OV circuit determines the write content (“Yuki”), and the two need not agree.
+This distinction matters in practice, and no prior retrieval-head detector makes this distinction.
+Figure 1:
+Non-literal retrieval requires synthesis.
+The same context answers two questions differently: a literal question requires reading “Eiffel Tower” directly from the needle, while a non-literal question must produce “Yuki” after synthesizing the context.
+Our method, Logit-Contribution Scoring (LOCOS), measures how each attention head contributes to the correct answer token in the unembedding space (See Fig. 2).
+For each head at each source position, the method computes the scalar projection of the head’s weighted OV circuit output onto the correct answer’s unembedding vector.
+Aggregation uses spatial contrast: logit contributions from needle positions are compared against length-normalized off-needle contributions within a single decoding step.
+The method requires only a single forward pass per probing trial.
+Ablation experiments on six configurations spanning three model families (i.e., Qwen3 (8B, 14B, 32B) (Team, 2025b), Gemma-3 (12B, 27B) (Team, 2025a), and OLMo-3.1 (32B) (Olmo et al., 2025)) on the NoLiMa non-literal retrieval benchmark heldout set (Modarressi et al., 2025) validate the method: mean-ablating the top-ranked LOCOS heads produces a steeper ROUGE-L degradation curve than all evaluated baselines (§ 4.2).
+On Qwen3-8B, ablating the top-50 LOCOS heads collapses ROUGE-L from 0.4010.401 to 0.0000.000, while the strongest attention-based baseline retains 0.2920.292 at the same depth.
+Control experiments confirm retrieval specificity: parametric recall and arithmetic reasoning remain intact under the same ablation (§ 4.6).
+The same ablation also degrades downstream long-context performance, most strongly on the Qwen3 family (§ 4.8): on Qwen3-8B, ablating the top-5050 LOCOS heads drops MuSiQue accuracy from 0.550.55 to 0.080.08 and BABILong from 0.620.62 to 0.200.20; transfer is most consistent on the Qwen3 family, and the ranking against attention-based baselines is benchmark-dependent on Gemma-3 and OLMo-3.1 (§ 4.8).
+2 Background
+Notation.
+Consider a transformer (Vaswani et al., 2017) with LL layers and HH attention heads per layer, head dimension dhd_{h}, and model dimension d=H⋅dhd=H\cdot d_{h}.
+Head (l,h)(l,h) attends to source positions with weights αt,j(l,h)\alpha^{(l,h)}_{t,j}, reads value vectors 𝐯t,j(l,h)∈ℝdh\mathbf{v}^{(l,h)}_{t,j}\in\mathbb{R}^{d_{h}}, and writes to the residual stream via its output projection WO(l,h)∈ℝd×dhW_{O}^{(l,h)}\in\mathbb{R}^{d\times d_{h}}.
+The per-position output of head (l,h)(l,h) from source position jj is:
+𝐨t,j(l,h)=αt,j(l,h)⋅WO(l,h)​𝐯t,j(l,h)∈ℝd.\mathbf{o}^{(l,h)}_{t,j}\;=\;\alpha^{(l,h)}_{t,j}\cdot W_{O}^{(l,h)}\,\mathbf{v}^{(l,h)}_{t,j}\;\in\;\mathbb{R}^{d}\,.
+(1)
+The unembedding matrix WU∈ℝ|𝒱|×dW_{U}\in\mathbb{R}^{|\mathcal{V}|\times d} maps the residual stream to logits; 𝐮y∈ℝd\mathbf{u}_{y}\in\mathbb{R}^{d} is its yy-th row.
+Attention heads as read-and-write circuits.
+An attention head decomposes into a QK circuit that determines αt,j(l,h)\alpha^{(l,h)}_{t,j} (where the head reads) and an OV circuit that maps each source value through WOW_{O} to the residual stream (what the head writes) (Elhage et al., 2021).
+The full output of head (l,h)(l,h) at step tt is ∑j𝐨t,j(l,h)\sum_{j}\mathbf{o}^{(l,h)}_{t,j}, and the next-token logits come from mapping the final-layer residual stream through WUW_{U}.
+A head is useful for retrieval only when both stages agree: the QK circuit must select the right source positions and the OV circuit must write an answer-aligned update.
+Induction heads and retrieval heads.
+Induction heads implement the literal copy pattern [A]​[B]​…​[A]↦[B][A][B]\ldots[A]\mapsto[B] (Olsson et al., 2022): they place high αt,j(l,h)\alpha^{(l,h)}_{t,j} on a previously matching position and write an output whose projection onto 𝐮yt\mathbf{u}_{y_{t}} is large because the attended token is the next token.
+Retrieval heads, identified on literal needle-in-a-haystack (NIAH) prompts by Wu et al. (2025), generalize this picture to long-context factuality. Their detection procedure rewards heads whose argmax attention falls inside the needle and the attended token matches the generated token, a literal-copy criterion.
+Literal versus non-literal retrieval.
+In a NIAH setup (Kamradt, 2023), a needle is a short answer-bearing span inserted into a longer distractor context (the haystack); we index it as [sτ,eτ)[s_{\tau},e_{\tau}) for trial τ\tau and refer to all other source positions as off-needle.
+In literal NIAH, the answer token appears in the needle, so large needle attention αt,j(l,h)\alpha^{(l,h)}_{t,j} usually coincides with a large logit-relevant write 𝐮yt⊤​𝐨t,j(l,h)\mathbf{u}_{y_{t}}^{\top}\mathbf{o}^{(l,h)}_{t,j}. NoLiMa breaks this equivalence (Modarressi et al., 2025): the answer must be recovered from the meaning of the needle and may share no lexical overlap with it. A head can then retrieve non-literal information by attending to a semantically relevant phrase inside [sτ,eτ)[s_{\tau},e_{\tau}) and writing an answer-aligned direction even when no attended token matches yty_{t}. This is the regime targeted by LOCOS.
+3 Logit-Contribution Scoring
+Figure 2: An attention head has two circuits: where it reads (QK) and what it writes (OV). Logit-Contribution Scoring uses the OV circuit to identify non-literal retrieval heads.
+(a) Anatomy of a head’s per-position output: the QK circuit produces attention weight αt,j\alpha_{t,j}; the OV circuit produces WO​𝐯jW_{O}\mathbf{v}_{j}. Attention-based methods measure only α\alpha. Logit-contribution scoring (LOCOS) measures ϕ=𝐮yt⊤​(α⋅WO​𝐯j)\phi=\mathbf{u}_{y_{t}}^{\top}(\alpha\cdot W_{O}\mathbf{v}_{j}), capturing the full pipeline.
+(b) Consequence for non-literal retrieval: two heads read from “Eiffel Tower” to answer “Yuki.” Head A attends strongly (α=0.30\alpha{=}0.30), but its OV output is orthogonal to the answer direction (ϕ≈0\phi{\approx}0). Head B attends moderately (α=0.08\alpha{=}0.08) but writes toward the answer (ϕ=1.3\phi{=}1.3). Attention-based methods select Head A; LOCOS selects Head B.
+We introduce LOCOS, which scores each head by what it writes toward the answer rather than where it allocates attention, because non-literal retrieval transforms attended content through the OV circuit before it becomes an answer.
+We define a three-step procedure:
+Per-Position Logit Contribution.
+Consider a probing trial τ\tau with needle span [sτ,eτ)[s_{\tau},e_{\tau}) embedded in a context of NτN_{\tau} tokens.
+Let 𝒜τ\mathcal{A}^{\tau} denote the set of decoding steps at which the model generates a correct answer token (identified by matching against the tokenized gold answer), yt∈𝒱y_{t}\in\mathcal{V} the correct token at step tt, and NtN_{t} the total number of key positions available at step tt.
+The contribution of source position jj through head (l,h)(l,h) to the logit of yty_{t} is:
+ϕt,j(l,h)=𝐮yt⊤​𝐨t,j(l,h)=αt,j(l,h)⋅𝐮yt⊤​WO(l,h)​𝐯t,j(l,h)∈ℝ.\phi^{(l,h)}_{t,j}\;=\;\mathbf{u}_{y_{t}}^{\top}\,\mathbf{o}^{(l,h)}_{t,j}\;=\;\alpha^{(l,h)}_{t,j}\cdot\mathbf{u}_{y_{t}}^{\top}W_{O}^{(l,h)}\,\mathbf{v}^{(l,h)}_{t,j}\;\in\;\mathbb{R}\,.
+(2)
+The scalar ϕt,j(l,h)\phi^{(l,h)}_{t,j} depends on both where the head reads (via αt,j(l,h)\alpha^{(l,h)}_{t,j}) and what it extracts (via WO(l,h)​𝐯t,j(l,h)W_{O}^{(l,h)}\mathbf{v}^{(l,h)}_{t,j}).
+A head that attends strongly to a position whose OV output is orthogonal to 𝐮yt\mathbf{u}_{y_{t}} receives ϕ≈0\phi\approx 0 despite high attention; conversely, a head performing non-literal retrieval (e.g., attending to “Paris” to produce “France”) receives large ϕ\phi because its OV circuit transforms the attended representation into an answer-aligned output.
+Spatial Contrast.
+For each head (l,h)(l,h) at answer step tt in trial τ\tau, we define the logit contribution from needle and off-needle positions:
+Φt(l,h),+=∑j=sτeτ−1ϕt,j(l,h),Φt(l,h),−=eτ−sτNt−(eτ−sτ)​∑j∉[sτ,eτ)ϕt,j(l,h),\Phi^{(l,h),+}_{t}=\sum_{j=s_{\tau}}^{e_{\tau}-1}\phi^{(l,h)}_{t,j}\,,\qquad\Phi^{(l,h),-}_{t}=\tfrac{e_{\tau}-s_{\tau}}{N_{t}-(e_{\tau}-s_{\tau})}\sum_{j\notin[s_{\tau},\,e_{\tau})}\phi^{(l,h)}_{t,j}\,,
+(3)
+where the rescaling factor (eτ−sτ)/(Nt−(eτ−sτ))(e_{\tau}{-}s_{\tau})/(N_{t}{-}(e_{\tau}{-}s_{\tau})) makes Φt(l,h),+\Phi^{(l,h),+}_{t} and Φt(l,h),−\Phi^{(l,h),-}_{t} comparable: both represent the logit contribution of a region of length (eτ−sτ)(e_{\tau}{-}s_{\tau}).
+The contrast Φt(l,h),+−Φt(l,h),−\Phi^{(l,h),+}_{t}-\Phi^{(l,h),-}_{t} is spatial: it compares needle and off-needle positions within a single decoding step, rather than the temporal contrast (answer vs. non-answer steps) used by attention-based methods.
+Spatial contrast yields a score from a single answer step, identifies heads that attend to the needle persistently but write answer-relevant content only from needle positions, and cancels uniform contributors such as token-frequency priors whose ϕt,j(l,h)\phi^{(l,h)}_{t,j} is large but position-independent.
+Aggregation.
+We pool over all answer steps across all trials passing a correctness filter (ROUGE-1 recall >ρ>\rho, default ρ=0.5\rho=0.5), without per-trial normalization.
+Let 𝒟pass⊆{1,…,T}\mathcal{D}_{\mathrm{pass}}\subseteq\{1,\ldots,T\} denote the set of passing trials.
+The final score is:
+Sl,h=1∑τ∈𝒟pass|𝒜τ|​∑τ∈𝒟pass∑t∈𝒜τ(Φt(l,h),+−Φt(l,h),−).S_{l,h}=\frac{1}{\sum_{\tau\in\mathcal{D}_{\mathrm{pass}}}|\mathcal{A}^{\tau}|}\sum_{\tau\in\mathcal{D}_{\mathrm{pass}}}\sum_{t\in\mathcal{A}^{\tau}}\Big(\Phi^{(l,h),+}_{t}-\Phi^{(l,h),-}_{t}\Big)\,.
+(4)
+The score Sl,hS_{l,h} is the mean over all (trial, answer-step) pairs, with each answer step weighted equally.
+Unlike attention-based methods, we do not clamp Sl,hS_{l,h} at zero: negative values indicate heads whose logit contribution toward the correct answer originates predominantly from off-needle positions, which points to factors other than needle-specific retrieval (e.g., parametric or contextual associations).
+A worked example with Per-trial consistency diagnostics is reported in Appx. G.
+LOCOS recovers attention-based scoring as a special case when the OV circuit contributes no position-dependent signal.11
+1
+Appx. O works through the reduction.
+4 Experiments
+4.1 Experimental Setup
+Probing benchmark.
+NoLiMa (Modarressi et al., 2025) is a needle-in-a-haystack benchmark in which each trial embeds a factual statement in a long context and poses a question whose answer requires understanding the needle’s meaning rather than copying a literal token from it.
+Its non-literal retrieval property expose weaknesses of attention-based scoring.
+We use the onehop reasoning, 10 context lengths ×\times 10 insertion depths, and 3 characters per entry (context range 1,000–5,000 tokens).
+We evaluate LOCOS on six models from three families: Qwen3 (8B, 14B, 32B) (Team, 2025b), Gemma-3 (12B, 27B) (Team, 2025a), and OLMo-3.1 (32B) (Olmo et al., 2025).
+Trials with ROUGE-1 recall >0.5>0.5 against the gold answer are retained, following Wu et al. (2025).
+Causal validation via mean-ablation.
+For each selected head (l,h)(l,h) and at every decode step tt, we replace the post-Q-projection, pre-RoPE query vector with a head-specific calibration vector 𝐪¯(l,h)\bar{\mathbf{q}}^{(l,h)} (computed once over a 50-trial sample; see Appx. B); we then evaluate ROUGE-L on a disjoint held-out set of 800 NoLiMa trials.
+Mean replacement keeps downstream-layer activations in-distribution (Nanda et al., 2023; Wang et al., 2023).
+Architecture-specific implementation details are given in Appx. H.
+Baselines.
+We compare LOCOS against:
+(i) Random: uniformly sampled heads, used to check that non-trivial ablation effects require targeted selection.
+(ii) Wu/NIAH-scored: the token-matching retrieval score of Wu et al. (2025) computed on NIAH dataset; and
+(iii) Wu/NoLiMa-scored: the same token-matching criterion computed on NoLiMa probing trials;
+The suffix on Wu/X-scored denotes the dataset used to detect the retrieval heads.
+4.2 Ablation Comparison Across Scoring Methods
+Figure 3: LOCOS heads produce steeper ROUGE-L degradation under mean-ablation across all six models.
+Each panel shows NoLiMa ROUGE-L (800 trials) as a function of the number of ablated heads kk for four scoring methods across three model families at two scales each: Qwen3 (8B, 14B, 32B), OLMo-3.1 (32B), and Gemma-3 (12B, 27B).
+LOCOS (blue) produces the steepest degradation curve in every model, reaching near-zero ROUGE-L by k=50k{=}50 in five of six configurations and severe degradation (≈ 0.1{\approx}\,0.1) in Qwen3-32B.
+Fig. 3 compares the four methods under mean-ablation of the top-kk heads.
+On Qwen3-8B, ablating the top-55 LOCOS heads already reduces ROUGE-L to 0.3210.321 (baseline =0.401=0.401), while ablating Wu/NIAH heads remains at 0.4060.406.
+By k=50k{=}50, LOCOS reaches 0.0000.000, whereas Wu/NIAH-scored still achieves 0.2920.292 and Wu/NoLiMa-scored 0.3370.337.
+Random-head ablation remains near baseline throughout (0.3580.358–0.4020.402); the degradation is therefore specific to head selection.
+Wu/NoLiMa-scored-ranked heads ablation raises ROUGE-L above baseline at intermediate kk (0.4280.428 at k=5k{=}5), which indicates that its token-matching criterion selects causally irrelevant heads.
+Takeaway 1: LOCOS heads produce the steepest ROUGE-L ablation curve on NoLiMa, reaching near-zero output at lower kk than all evaluated baselines.
+4.3 Isolating the OV Contribution: An Attention-Only Spatial-Contrast Control
+LOCOS differs from Wu et al. (2025) in both the per-position observable (OV projection ϕ\phi v.s. attention-based token matching) and aggregation (spatial v.s. temporal contrast).
+To isolate the OV contribution, we substitute α\alpha for ϕ\phi in Equations 3 and 4, yielding an attention-only spatial-contrast score Sl,hattS^{\text{att}}_{l,h} that matches LOCOS’s aggregation but removes the OV projection (Propositions 1 and O.3).
+Figure 4:
+OV projections improve causal head selection on most models.
+Each panel shows NoLiMa ROUGE-L (800 held-out trials) under mean-ablation of the top-kk heads ranked by LOCOS (blue) and the attention-only control (cyan).
+Both scorers use identical spatial-contrast aggregation; only the per-position observable differs.
+LOCOS is stronger on Qwen3-8B, Qwen3-32B, and Gemma-3-12B, comparable on Qwen3-14B and OLMo-3.1-32B, and weaker at large kk on Gemma-3-27B.
+Fig. 4 shows that LOCOS is more damaging on Qwen3-8B, Qwen3-32B, and Gemma-3-12B: at k=50k{=}50, it reaches 0.0000.000 versus 0.1480.148 on Qwen3-8B and 0.0770.077 versus 0.3460.346 on Qwen3-32B.
+The scorers are comparable on Qwen3-14B and OLMo-3.1-32B, while Gemma-3-27B inverts at depth: the attention-only control is more damaging at k∈{20,50}k{\in}\{20,50\} (0.1180.118 vs. 0.3690.369 at k=20k{=}20).22
+2
+We analyze the Gemma-3-27B inversion in § N.5, where tuned-lens-corrected projections test whether the direct-path assumption explains this inversion.
+Thus, OV projection primarily improves reliability rather than uniformly increasing effect size: LOCOS is the only scorer in our evaluation that produces severe or total collapse across configurations.
+Takeaway 2:
+Under identical spatial-contrast aggregation, an attention-only control is competitive on average but substantially less reliable across models.
+The OV projection enables LOCOS to consistently identify highly causal heads across all six configurations.
+4.4 Bottom-kk Control: Spatial Source Matters
+A potential objection to the ablation result is circularity: the method selects heads whose OV output projects onto 𝐮yt\mathbf{u}_{y_{t}}, so ablating them mechanically reduces the yty_{t} logit regardless of whether the heads perform retrieval.
+If this were the case, any set of heads with large answer-aligned logit contribution should be equally causal when ablated, irrespective of whether that contribution originates from the needle or from unrelated context.
+Heads with the most negative spatial contrast scores (Sl,h≪0S_{l,h}\ll 0) (i.e., bottom-kk heads) provide a direct test: they contribute strongly to the correct-answer logit but predominantly from off-needle positions.
+The absolute logit contribution of these bottom-kk heads is large, so the comparison with top-kk heads is not confounded by magnitude.
+The full score distribution (Appx. I) confirms that all bottom-50 heads have strictly negative Sl,hS_{l,h} in every model, so the bottom-kk experiments exclusively target heads with off-needle-dominant contributions.
+Figure 5: Bottom-kk ablation does not degrade retrieval.
+Each panel shows NoLiMa ROUGE-L as a function of ablation depth kk for top-kk (blue), bottom-kk (cyan), and random heads (orange) for three representative models (one per family); the full six-model version is in Appx. L.
+Top-kk heads produce steep degradation; bottom-kk heads track the random baseline despite having equally large absolute logit contribution, ruling out the circularity objection.
+As shown in Fig. 5, mean-ablating the top-kk LOCOS heads produces steep ROUGE-L degradation, reaching near-zero at k=50k{=}50 in most models.
+By contrast, ablating the bottom-kk heads leaves ROUGE-L near baseline, tracking the random-head control at all ablation depths.
+Takeaway 3:
+Ablating bottom-kk heads (those contributing to the answer logit from off-needle positions) does not degrade NoLiMa ROUGE-L. This indicates that the ablation result (§ 4.2) is not merely an artifact of removing answer-aligned signal.
+4.5 Layer Distribution
+Figure 6: LOCOS heads are more concentrated in late layers than Wu/NIAH-scored scores.
+Layer ×\times Head heatmaps on NoLiMa for Gemma-3-27B (left) and Qwen3-32B (right).
+The left-hand panel of each model shows LOCOS; the right shows Wu/NIAH-scored token-matching.
+Red squares mark top-10 heads.
+Both LOCOS and Wu/NIAH-scored assign high scores predominantly to late layers, but Wu/NIAH-scored additionally identifies heads in early-to-middle layers.
+Fig. 6 visualizes score distributions across layers for Gemma-3-27B and Qwen3-32B.
+LOCOS is most concentrated in the Qwen3 family and Gemma-3-27B; at KV-group granularity, Gemma-3-12B and OLMo-3.1-32B span broader layer ranges (Appx. K).
+One possible explanation is that LOCOS relies on a direct-path assumption that is more accurate near the output, biasing it toward late layers.
+A tuned-lens check on Gemma-3-27B preserves the late-layer band, and causal activation patching on Qwen3-8B and Gemma-3-12B also concentrates top-10 heads in upper layers (§§ N.4 and N.6).
+The top-10 sets overlap only marginally between the two scores (2/10 on Qwen3-8B, 3/10 on Gemma-3-12B); the top-kk LOCOS set should therefore be read as a collectively causal retrieval circuit, validated by the group ablations of § 4.2, rather than a list of individually load-bearing heads.
+Takeaway 4: LOCOS scores concentrate in late layers in the Qwen3 family and Gemma-3-27B; the layer pattern is family-dependent (Appx. K). A tuned-lens variant (§ N.4) and a causal-attribution probe (§ N.6) confirm the late-layer concentration is not a direct-path artifact on the models examined; the top-kk LOCOS set should be read as a collectively causal retrieval circuit rather than a universal architectural pattern across all families.
+4.6 Retrieval Specificity
+A potential concern is that LOCOS identifies generically important heads for model output, not retrieval-specific.
+We test this by ablating LOCOS heads and measuring performance on tasks that do not require retrieval:
+(i) City–country associations: parametric factual recall (e.g., “Which country does Paris belong to?”).
+(ii) PopQA(Mallen et al., 2023): top 100 popular QA drawn from a knowledge base (e.g., “Who is the mother of Jesus?”).
+(iii) Arithmetic: two-operand addition and subtraction (e.g., ‘‘What is 47 + 23?’’).33
+3
+Full dataset available at aryopg/parametric-arithmetic-eval
+To compare specificity across methods, we define the Dissociation Score at ablation depth kk as DS⁡(k)=Δ​R​(k)−Δ​P​(k)\mathrm{DS}(k)=\Delta R(k)-\Delta P(k), where Δ​R​(k)=(R0−R⁡(k))/R0\Delta R(k)=(R_{0}-R(k))/R_{0} and Δ​P​(k)=(P0−P⁡(k))/P0\Delta P(k)=(P_{0}-P(k))/P_{0} are the relative drops in NoLiMa ROUGE-L and aggregate parametric accuracy (mean of city–country, PopQA, and arithmetic), respectively.
+R0,P0R_{0},P_{0} are baselines.
+DS=1\mathrm{DS}{=}1 means retrieval is fully destroyed with zero parametric damage; k∗=arg⁡maxk⁡DS⁡(k)k^{*}=\arg\max_{k}\mathrm{DS}(k) identifies the most-specific ablation depth.
+Figure 7:
+LOCOS heads exhibit the strongest functional dissociation between retrieval and parametric capabilities.
+Each panel shows DS(k)(k) (lines, right axis) and parametric accuracy (bars, left axis) as a function of ablation depth kk for four scoring methods, on three representative models (one per family); the full six-model version is in Appx. L.
+Higher DS indicates that ablation degrades retrieval far more than parametric tasks.
+LOCOS (blue) achieves the highest DS in every model configuration; the enlarged marker indicates k∗k^{*}, the point of maximum dissociation.
+Fig. 7 shows DS(k)(k) for each scoring method, with LOCOS achieving the highest peak in every model.
+Parametric accuracy likewise remains stable under bottom-kk ablation (Appx. J); these heads are therefore not responsible for parametric recall either.
+Takeaway 5: Retrieval heads identified by LOCOS are retrieval-specific: ablating them severely degrades contextual retrieval while leaving parametric accuracy near baseline (Fig. 7), and LOCOS achieves the highest dissociation-score peak in every configuration.
+4.7 Literal vs. Non-Literal Retrieval Specificity
+§ 4.6 established that ablating LOCOS heads degrades non-literal retrieval far more than parametric tasks.
+A write-aware detector that measures the full OV pipeline should, in principle, identify retrieval heads in both literal and non-literal regimes; the novel contribution over attention-based scoring is access to the non-literal subset.
+We test this directly by mean-ablating the same top-kk LOCOS heads (selected on NoLiMa probing trials) and evaluating on both NoLiMa and standard NIAH (Kamradt, 2023), treating the two benchmarks as probes for the non-literal and literal retrieval circuits respectively, using the protocol of § 4.1 for both benchmarks.
+Figure 8:
+Ablating LOCOS heads damages non-literal retrieval more than literal retrieval.
+Each panel shows ROUGE-L on NoLiMa (solid) and standard NIAH (dashed) under mean-ablation of the same top-kk LOCOS heads, with the NoLiMa and NIAH baselines marked by solid and dashed gray lines.
+Three representative models are shown here; the full six-model version is in Appx. L.
+The NoLiMa curve declines more steeply in every configuration, reaching near-zero at k=50k{=}50 in five of six models, and the NoLiMa–NIAH gap widens with kk.
+Fig. 8 shows that the non-literal curve drops faster than the literal curve in every configuration, but the literal curve also drops in five of six models, so the top-kk LOCOS set is not strictly non-literal-specific.
+Both retrieval regimes require heads that read the answer span; they differ only in what the OV circuit writes.
+The top-kk set contains both kinds of heads: those whose OV write is answer-aligned in both regimes damage both benchmarks when ablated, while those aligned only in the non-literal regime explain the larger NoLiMa drop.
+LOCOS therefore identifies retrieval-relevant heads in both regimes; its novelty relative to attention-based scoring lies in identifying the non-literal subset.
+Takeaway 6: Ablating top-kk LOCOS heads degrades both non-literal (NoLiMa) and literal (NIAH) retrieval, with a steeper drop on NoLiMa. The dissociation indicates that LOCOS captures retrieval-relevant heads beyond those identified by attention-based scoring, including heads that contribute to non-literal retrieval which prior detectors miss.
+4.8 Downstream Long-Context Evaluation
+We test transfer by re-running the head ablation on two downstream long-context benchmarks that were not used to score heads.
+MuSiQue (Trivedi et al., 2022) is a multi-hop QA benchmark whose questions require composing facts across multiple paragraphs of a long supporting context.
+BABILong (qa2 and qa3 subsets) (Kuratov et al., 2024) requires tracing an object’s trajectory through movements interleaved with distractor narrative; literal token copying is insufficient because each candidate location is mentioned many times for many entities (see Appx. M for an example).
+We fix k=50k{=}50 for direct comparison with the headline NoLiMa result and retain the random-heads control and the Wu/NIAH-scored baseline.
+Figure 9: Mean-ablating top-5050 LOCOS heads degrades downstream long-context performance, most strongly on the Qwen3 family.
+Accuracy on MuSiQue (top) and BABILong qa2+qa3 (bottom) for six models. Bars show the unablated baseline (gray) and the three ablation conditions: random heads (orange), Wu/NIAH-scored heads (pink), and LOCOS (blue). Error bars are standard deviations across three independent runs.
+LOCOS produces the largest drop in 66 of 1212 model–benchmark cells; Wu/NIAH-scored ablation is more damaging on MuSiQue for Gemma-3 and OLMo-3.1, and slightly raises BABILong accuracy on Qwen3-14B, Gemma-3-27B, and OLMo-3.1-32B.
+Fig. 9 shows that ablating the top-5050 LOCOS heads on Qwen3-8B drops MuSiQue accuracy from 0.550.55 to 0.080.08 and BABILong from 0.620.62 to 0.200.20.
+Across the twelve model–benchmark cells, LOCOS is the most damaging ablation in six and produces a drop of at least 0.100.10 below baseline in eight, while the random-heads control stays within 0.050.05 of baseline in eleven; the degradation is therefore specific to the heads LOCOS identifies.
+The ranking against attention-based scoring is benchmark-dependent: on MuSiQue, Wu/NIAH-scored ablation is more damaging on Gemma-3 (12B, 27B) and OLMo-3.1-32B, consistent with multi-hop QA recruiting both literal and non-literal retrieval; on BABILong, Wu/NIAH-scored ablation slightly raises accuracy on Qwen3-14B, Gemma-3-27B, and OLMo-3.1-32B, while LOCOS ablation drops accuracy in every model.
+Takeaway 7: Ablating top-5050 LOCOS heads degrades downstream long-context performance, most strongly on the Qwen3 family (Qwen3-8B MuSiQue: 0.55→0.080.55{\to}0.08, BABILong: 0.62→0.200.62{\to}0.20)
+5 Related Work
+Attention is not explanation.
+The faithfulness of attention weights as an explanation has been contested (Jain and Wallace, 2019; Serrano and Smith, 2019; Wiegreffe and Pinter, 2019), with Bastings and Filippova (2020) arguing that gradient-based saliency methods provide more reliable attribution than attention alone.
+Our method, LOCOS, measures the head’s direct write onto the answer logit rather than its attention distribution, aligning with the task-grounded faithfulness criteria (Wiegreffe and Pinter, 2019).
+OV/QK circuit analysis and attribution.
+Our method builds on the QK/OV circuit decomposition of Elhage et al. (2021) and generalizes the literal copying mechanism of induction heads (Olsson et al., 2022) to non-literal retrieval.
+The logit lens (nostalgebraist, 2020) and tuned lens (Belrose et al., 2025) project residual-stream states onto the unembedding matrix at per-layer granularity; LOCOS applies an analogous projection at per-head, per-position granularity with spatial contrast, building on direct logit attribution.
+McDougall et al. (2023) characterize copy suppression heads whose OV circuits actively inhibit direct token copying, which may be a complementary mechanism to the non-literal retrieval heads identified here.
+Retrieval head identification.
+Existing methods identify retrieval heads through attention-weight observables.
+Wu et al. (2025) define retrieval heads via token matching on needle-in-a-haystack tasks; Fu et al. (2025), Lin et al. (2025), and Xiao et al. (2025) extend attention-based head scoring to KV cache allocation, semantic attention-mass criteria, and retrieval/streaming-head separation.
+The broader KV cache compression literature (Zhang et al., 2023; Li et al., 2024; Xiao et al., 2024; Cai et al., 2025) motivates per-head retrieval scoring by showing that uniform token eviction misses structured head and layer importance.
+These methods measure the QK circuit, but not the OV circuit.
+For literal retrieval, this suffices; for non-literal retrieval, the OV circuit transforms attended content, and attention-based methods miss these heads.
+Sun et al. (2025) analyze OV circuits for hallucination detection in RAG, decomposing contributions into copying heads (attention) and knowledge FFNs; our method differs by scoring individual heads at per-position granularity with spatial contrast, targeting retrieval head identification.
+6 Conclusion
+Existing retrieval-head detectors (Wu et al., 2025; Fu et al., 2025; Lin et al., 2025) score attention heads by where they read.
+This identifies the heads that copy literal tokens, but misses the heads that synthesize answers from the meaning of an attended span.
+We presented LOCOS (Logit-Contribution Scoring), a detector that scores each head by the projection of its OV-circuit output onto the answer-token unembedding direction, and uses a needle-versus-off-needle spatial contrast to isolate position-specific writes within a single forward pass per probing trial.
+Across the six configurations evaluated, mean-ablating the top-kk heads selected by LOCOS collapses NoLiMa ROUGE-L at lower kk than every attention-based baseline we evaluate.
+The selected heads are retrieval-specific: under the same ablation, parametric recall and arithmetic reasoning remain at baseline.
+The top-kk LOCOS set captures retrieval-relevant heads in both literal and non-literal regimes; its advantage over attention-based scoring is in additionally identifying the non-literal subset that the token-matching criterion misses (§ 4.7).
+Limitations.
+(i) Off-needle baseline:If the context contains distractor information related to the answer, Φ−\Phi^{-} rises and scores drop for heads performing broad semantic matching rather than targeted needle retrieval—desirable for span-specific retrieval, but may miss heads performing more diffuse contextual integration;
+(ii) Architecture coverage: Our model selection does not include Mixture-of-experts routing, encoder–decoder stacks, and state-space hybrids. The per-head OV decomposition still applies in principle, but the causal head-ablation magnitudes and late-layer concentration we report should not be assumed to transfer without verification.
+Acknowledgements
+APG was supported by the United Kingdom Research and Innovation (grant EP/S02431X/1), UKRI Centre for Doctoral Training in Biomedical AI at the University of Edinburgh, School of Informatics.
+BA is a Fellow at and has been supported by the Generative AI Lab (GAIL) at the University of Edinburgh.
+PM was supported by the Engineering and Physical Sciences Research Council (EPSRC) through the AI Hub in Generative Models (grant number EP/Y028805/1).
+This work was supported by the Edinburgh International Data Facility (EIDF) and the Data-Driven Innovation Programme at the University of Edinburgh.
+We also thank Neel Rajani, Raj Bhalwankar, Matteo Attimonelli, and Federico Tiblias for their helpful comments and suggestions.
+References
+Ainslie et al. (2023)
+J. Ainslie, J. Lee-Thorp, M. de Jong, Y. Zemlyanskiy, F. Lebrón, and S. Sanghai
+GQA: training generalized multi-query transformer models from multi-head checkpoints.
+In Proceedings of the 2023 Conference on Empirical Methods in Natural
+Language Processing, EMNLP 2023, Singapore, December 6–10, 2023, H. Bouamor, J. Pino, and K. Bali (Eds.),
+pp. 4895–4901.
+External Links: Link,
+Document
+Cited by: Appendix K.
+Bastings and Filippova (2020)
+J. Bastings and K. Filippova
+The elephant in the interpretability room: Why use attention as explanation when we have saliency methods?.
+In Proceedings of the Third BlackboxNLP Workshop on Analyzing and Interpreting Neural Networks for NLP,
+Online, pp. 149–155.
+External Links: Link,
+Document
+Cited by: §5.
+Belrose et al. (2025)
+N. Belrose, I. Ostrovsky, L. McKinney, Z. Furman, L. Smith, D. Halawi, S. Biderman, and J. Steinhardt
+Eliciting latent predictions from transformers with the tuned lens.
+arXiv preprint arXiv:2303.08112.
+Cited by: §N.3,
+§5.
+Cai et al. (2025)
+Z. Cai, Y. Zhang, B. Gao, Y. Liu, T. Liu, K. Lu, W. Xiong, Y. Dong, J. Hu, and W. Xiao
+PyramidKV: dynamic KV cache compression based on pyramidal information funneling.
+arXiv preprint arXiv:2406.02069.
+External Links: Link
+Cited by: §5.
+Elhage et al. (2021)
+N. Elhage, N. Nanda, C. Olsson, T. Henighan, N. Joseph, B. Mann, A. Askell, Y. Bai, A. Chen, T. Conerly, N. DasSarma, D. Drain, D. Ganguli, Z. Hatfield-Dodds, D. Hernandez, A. Jones, J. Kernion, L. Lovitt, K. Ndousse, D. Amodei, T. Brown, J. Clark, J. Kaplan, S. McCandlish, and C. Olah
+A mathematical framework for transformer circuits.
+Transformer Circuits Thread.
+Note: https://transformer-circuits.pub/2021/framework/index.html
+Cited by: §O.1,
+§1,
+§2,
+§5.
+Fu et al. (2025)
+Y. Fu, Z. Cai, A. Asi, W. Xiong, Y. Dong, and W. Xiao
+Not all heads matter: a head-level KV cache compression method with integrated retrieval and reasoning.
+In The Thirteenth International Conference on Learning Representations,
+External Links: Link
+Cited by: §O.5,
+Appendix O,
+Appendix P,
+Appendix E,
+§1,
+§5,
+§6.
+Gema et al. (2025)
+A. P. Gema, C. Jin, A. Abdulaal, T. Diethe, P. A. Teare, B. Alex, P. Minervini, and A. Saseendran
+DeCoRe: decoding by contrasting retrieval heads to mitigate hallucinations.
+In Findings of the Association for Computational Linguistics: EMNLP 2025, C. Christodoulopoulos, T. Chakraborty, C. Rose, and V. Peng (Eds.),
+Suzhou, China, pp. 10003–10039.
+External Links: Link,
+Document,
+ISBN 979-8-89176-335-7
+Cited by: Appendix P,
+Appendix E,
+Appendix E.
+Jain and Wallace (2019)
+S. Jain and B. C. Wallace
+Attention is not Explanation.
+In Proceedings of the 2019 Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Technologies, Volume 1 (Long and Short Papers), J. Burstein, C. Doran, and T. Solorio (Eds.),
+Minneapolis, Minnesota, pp. 3543–3556.
+External Links: Link,
+Document
+Cited by: §5.
+Kamradt (2023)
+G. Kamradt
+LLMTest_NeedleInAHaystack: pressure testing LLMs.
+Note: https://github.com/gkamradt/LLMTest_NeedleInAHaystackGitHub repository
+Cited by: Table 1,
+§2,
+§4.7.
+Kuratov et al. (2024)
+Y. Kuratov, A. Bulatov, P. Anokhin, I. Rodkin, D. I. Sorokin, A. Sorokin, and M. Burtsev
+BABILong: testing the limits of LLMs with long context reasoning-in-a-haystack.
+In The Thirty-eight Conference on Neural Information Processing Systems Datasets and Benchmarks Track,
+External Links: Link
+Cited by: §4.8.
+Li et al. (2024)
+Y. Li, Y. Huang, B. Yang, B. Venkitesh, A. Locatelli, H. Ye, T. Cai, P. Lewis, and D. Chen
+SnapKV: LLM knows what you are looking for before generation.
+In Advances in Neural Information Processing Systems 38: Annual Conference
+on Neural Information Processing Systems 2024, NeurIPS 2024, Vancouver,
+BC, Canada, December 10–15, 2024,
+pp. 22947–22970.
+External Links: Link
+Cited by: Appendix K,
+Appendix P,
+Appendix E,
+§5.
+Lin (2004)
+C. Lin
+ROUGE: a package for automatic evaluation of summaries.
+In Text Summarization Branches Out,
+Barcelona, Spain, pp. 74–81.
+External Links: Link
+Cited by: Table 1,
+Appendix B.
+Lin et al. (2025)
+X. Lin, J. Wang, O. Kondrateva, Y. Shi, B. Li, and G. L. Zhang
+CompressKV: semantic retrieval heads know what tokens are not important before generation.
+arXiv preprint arXiv:2508.02401.
+Cited by: §O.5,
+Appendix O,
+Appendix P,
+Appendix E,
+§1,
+§5,
+§6.
+Ma and Okazaki (2026)
+Y. Ma and N. Okazaki
+From interpretability to performance: optimizing retrieval heads for long-context language models.
+ArXiv abs/2601.11020.
+External Links: Link
+Cited by: Appendix P.
+Mallen et al. (2023)
+A. Mallen, A. Asai, V. Zhong, R. Das, D. Khashabi, and H. Hajishirzi
+When not to trust language models: investigating effectiveness of parametric and non-parametric memories.
+In Proceedings of the 61st Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers), A. Rogers, J. Boyd-Graber, and N. Okazaki (Eds.),
+Toronto, Canada, pp. 9802–9822.
+External Links: Link,
+Document
+Cited by: Table 1,
+item (ii).
+McDougall et al. (2023)
+C. McDougall, A. Conmy, C. Rushing, T. McGrath, and N. Nanda
+Copy suppression: comprehensively understanding an attention head.
+External Links: 2310.04625,
+Link
+Cited by: §5.
+Meng et al. (2022)
+K. Meng, D. Bau, A. Andonian, and Y. Belinkov
+Locating and editing factual associations in GPT.
+Advances in Neural Information Processing Systems 36.
+Note: arXiv:2202.05262
+Cited by: §N.3.
+Modarressi et al. (2025)
+A. Modarressi, H. Deilamsalehy, F. Dernoncourt, T. Bui, R. A. Rossi, S. Yoon, and H. Schuetze
+NoLiMa: long-context evaluation beyond literal matching.
+In Forty-second International Conference on Machine Learning,
+External Links: Link
+Cited by: Table 1,
+Table 2,
+§1,
+§2,
+§4.1.
+Nanda and Bloom (2022)
+N. Nanda and J. Bloom
+TransformerLens.
+Note: https://github.com/TransformerLensOrg/TransformerLens
+Cited by: Table 1.
+Nanda et al. (2023)
+N. Nanda, L. Chan, T. Lieberum, J. Smith, and J. Steinhardt
+Progress measures for grokking via mechanistic interpretability.
+arXiv preprint arXiv:2301.05217.
+Cited by: §4.1.
+nostalgebraist (2020)
+nostalgebraist
+Interpreting GPT: the logit lens.
+Note: https://www.lesswrong.com/posts/AcKRB8wDpdaN6v6ru/interpreting-gpt-the-logit-lensLessWrong blog post
+Cited by: §5.
+Olmo et al. (2025)
+T. Olmo, A. Ettinger, A. Bertsch, B. Kuehl, D. Graham, D. Heineman, D. Groeneveld, F. Brahman, F. Timbers, H. Ivison, J. Morrison, J. Poznanski, K. Lo, L. Soldaini, M. Jordan, M. Chen, M. Noukhovitch, N. Lambert, P. Walsh, P. Dasigi, R. Berry, S. Malik, S. Shah, S. Geng, S. Arora, S. Gupta, T. Anderson, T. Xiao, T. Murray, T. Romero, V. Graf, A. Asai, A. Bhagia, A. Wettig, A. Liu, A. Rangapur, C. Anastasiades, C. Huang, D. Schwenk, H. Trivedi, I. Magnusson, J. Lochner, J. Liu, L. J. V. Miranda, M. Sap, M. Morgan, M. Schmitz, M. Guerquin, M. Wilson, R. Huff, R. L. Bras, R. Xin, R. Shao, S. Skjonsberg, S. Z. Shen, S. S. Li, T. Wilde, V. Pyatkin, W. Merrill, Y. Chang, Y. Gu, Z. Zeng, A. Sabharwal, L. Zettlemoyer, P. W. Koh, A. Farhadi, N. A. Smith, and H. Hajishirzi
+Olmo 3.
+External Links: 2512.13961,
+Link
+Cited by: §1,
+§4.1.
+Olsson et al. (2022)
+C. Olsson, N. Elhage, N. Nanda, N. Joseph, N. DasSarma, T. Henighan, B. Mann, A. Askell, Y. Bai, A. Chen, et al.
+In-context learning and induction heads.
+arXiv preprint arXiv:2209.11895.
+Cited by: §1,
+§2,
+§5.
+Serrano and Smith (2019)
+S. Serrano and N. A. Smith
+Is attention interpretable?.
+In Proceedings of the 57th Annual Meeting of the Association for Computational Linguistics, A. Korhonen, D. Traum, and L. Màrquez (Eds.),
+Florence, Italy, pp. 2931–2951.
+External Links: Link,
+Document
+Cited by: §5.
+Sun et al. (2025)
+Z. Sun, X. Zang, K. Zheng, J. Xu, X. Zhang, W. Yu, Y. Song, and H. Li
+ReDeEP: detecting hallucination in retrieval-augmented generation via mechanistic interpretability.
+In The Thirteenth International Conference on Learning Representations,
+External Links: Link
+Cited by: §5.
+Team (2025a)
+G. Team
+Gemma 3 technical report.
+ArXiv abs/2503.19786.
+External Links: Link
+Cited by: §1,
+§4.1.
+Team (2025b)
+Q. Team
+Qwen3 technical report.
+External Links: 2505.09388,
+Link
+Cited by: §1,
+§4.1.
+Trivedi et al. (2022)
+H. Trivedi, N. Balasubramanian, T. Khot, and A. Sabharwal
+♫ MuSiQue: multihop questions via single-hop question composition.
+Transactions of the Association for Computational Linguistics 10, pp. 539–554.
+External Links: Link,
+Document
+Cited by: §4.8.
+Vaswani et al. (2017)
+A. Vaswani, N. Shazeer, N. Parmar, J. Uszkoreit, L. Jones, A. N. Gomez, Ł. Kaiser, and I. Polosukhin
+Attention is all you need.
+In Advances in Neural Information Processing Systems,
+Vol. 30.
+External Links: Link
+Cited by: §2.
+Wang et al. (2023)
+K. Wang, A. Variengien, A. Conmy, B. Shlegeris, and J. Steinhardt
+Interpretability in the wild: a circuit for indirect object identification in GPT-2 small.
+In International Conference on Learning Representations,
+External Links: Link
+Cited by: §N.3,
+§4.1.
+Wiegreffe and Pinter (2019)
+S. Wiegreffe and Y. Pinter
+Attention is not not explanation.
+In Proceedings of the 2019 Conference on Empirical Methods in Natural Language Processing and the 9th International Joint Conference on Natural Language Processing (EMNLP-IJCNLP), K. Inui, J. Jiang, V. Ng, and X. Wan (Eds.),
+Hong Kong, China, pp. 11–20.
+External Links: Link,
+Document
+Cited by: §5.
+Wu et al. (2025)
+W. Wu, Y. Wang, G. Xiao, H. Peng, and Y. Fu
+Retrieval head mechanistically explains long-context factuality.
+In The Thirteenth International Conference on Learning Representations,
+External Links: Link
+Cited by: §O.4,
+§O.6,
+Appendix O,
+Table 2,
+§1,
+§2,
+item (ii),
+§4.1,
+§4.3,
+§5,
+§6.
+Xiao et al. (2025)
+G. Xiao, J. Tang, J. Zuo, J. Guo, S. Yang, H. Tang, Y. Fu, and S. Han
+DuoAttention: efficient long-context LLM inference with retrieval and streaming heads.
+In International Conference on Learning Representations,
+External Links: Link
+Cited by: Appendix K,
+Appendix E,
+§5.
+Xiao et al. (2024)
+G. Xiao, Y. Tian, B. Chen, S. Han, and M. Lewis
+Efficient streaming language models with attention sinks.
+In The Twelfth International Conference on Learning Representations,
+ICLR 2024, Vienna, Austria, May 7–11, 2024,
+External Links: Link
+Cited by: Appendix K,
+Appendix P,
+Appendix E,
+§5.
+Zhang et al. (2023)
+Z. Zhang, Y. Sheng, T. Zhou, T. Chen, L. Zheng, R. Cai, Z. Song, Y. Tian, C. Ré, C. W. Barrett, Z. Wang, and B. Chen
+H2O: heavy-hitter oracle for efficient generative inference of large language models.
+In Advances in Neural Information Processing Systems 36: Annual Conference
+on Neural Information Processing Systems 2023, NeurIPS 2023, New Orleans,
+LA, USA, December 10–16, 2023,
+pp. 34661–34710.
+External Links: Link
+Cited by: Appendix K,
+Appendix P,
+Appendix E,
+§5.
+Appendix
+Table of Contents
+Reproducibility.
+Appendix A - Datasets, Models, and Licenses .A
+Appendix B - Experimental Setup Details .B
+Appendix C - Compute Resources .C
+Appendix D - Code and Data Availability .D
+Appendix E - Broader Impacts .E
+Appendix F - Declaration of LLM Usage .F
+Method walk-through.
+Appendix G - Worked Example .G
+Appendix H - Architecture Adaptations .H
+Additional empirical analyses.
+Appendix I - Logit-Contribution Score Distribution .I
+Appendix J - Bottom-kk Dissociation Score .J
+Appendix K - KV-Group ×\times Layer View .K
+Appendix L - Six-Model Versions of Main-Text Ablation Figures .L
+Appendix M - Downstream Benchmark Example .M
+Theoretical analysis.
+Appendix N - Direct-Path Robustness via Tuned Lens .N
+Appendix O - Relationship to Attention-Based Scoring .O
+Outlook.
+Appendix P - Future Work .P
+Appendix A Datasets, Models, and Licenses
+Tab. 1 lists every external asset used in this work, together with the version we used and its license. All assets are used within the terms of their respective licenses; we do not redistribute model weights or dataset content.
+Table 1: External assets used in this work. Model checkpoints are accessed via the HuggingFace Hub; dataset and library versions are the ones used in our experiments.
+Asset
+Identifier / version
+Use
+License
+Models
+Qwen3-8B
+Qwen/Qwen3-8B
+detection, ablation
+Apache-2.0
+Qwen3-14B
+Qwen/Qwen3-14B
+detection, ablation
+Apache-2.0
+Qwen3-32B
+Qwen/Qwen3-32B
+detection, ablation
+Apache-2.0
+Gemma-3-12B
+google/gemma-3-12b-it
+detection, ablation
+Gemma Terms of Use†
+Gemma-3-27B
+google/gemma-3-27b-it
+detection, ablation
+Gemma Terms of Use†
+OLMo-3.1-32B
+allenai/OLMo-3.1-32B-Instruct
+detection, ablation
+Apache-2.0
+Datasets
+NoLiMa [Modarressi et al., 2025]
+v1 (onehop reasoning type)
+probing benchmark
+CC-BY-4.0
+NIAH [Kamradt, 2023]
+standard configuration
+baseline scoring (Wu/NIAH)
+MIT
+PopQA [Mallen et al., 2023]
+v1
+parametric specificity control
+MIT
+City–country associations
+authors’ construction
+parametric specificity control
+released with this paper
+Arithmetic (two-operand ±\pm)
+authors’ construction
+parametric specificity control
+released with this paper
+Software
+vLLM
+v0.10.0
+model loading, weight sharding
+Apache-2.0
+PyTorch
+2.4
+numerical backend
+BSD-3-Clause
+Transformers (HuggingFace)
+4.45
+tokenizers, configs
+Apache-2.0
+rouge-score [Lin, 2004]
+0.1.2
+ROUGE-L evaluation
+Apache-2.0
+TransformerLens [Nanda and Bloom, 2022]
+2.7
+inspiration for direct logit attribution
+MIT
+†Gemma Terms of Use permit research and commercial use subject to a prohibited-use policy and an attribution requirement.
+Appendix B Experimental Setup Details
+This appendix consolidates the procedural details that allow the experiments in § 4 to be reproduced. Tab. 2 summarizes the hyperparameters used throughout; the paragraphs below give the rationale and the few cases where defaults were varied.
+Table 2: Hyperparameters used throughout the paper.
+Component
+Value
+Note
+Probing
+NoLiMa reasoning type
+onehop
+following Modarressi et al. [2025]
+Context lengths
+10 settings, 1k–5k tokens
+standard NoLiMa protocol
+Insertion depths
+10 per length
+standard NoLiMa protocol
+Characters per entry
+3
+standard NoLiMa protocol
+Trial filter
+ROUGE-1 recall >0.5>0.5
+following Wu et al. [2025]
+Decoding (probing and evaluation)
+Strategy
+greedy (temperature =0=0)
+deterministic
+Max new tokens
+50
+sufficient for NoLiMa answers (2–5 tokens)
+Aggregation
+Bootstrap resamples (BB)
+1,000
+for 95% CI on Sl,hS_{l,h}
+Confidence interval
+2.5th–97.5th percentile
+non-parametric
+Ablation
+Calibration trials
+50 (sampled from passing pool)
+for mean-activation
+Held-out evaluation trials
+800
+disjoint from probing pool
+Ablation depths kk
+{0,5,10,20,30,40,50}\{0,5,10,20,30,40,50\}
+for top-kk and bottom-kk
+Calibration for mean-ablation.
+Mean activations for the ablation intervention are computed from 50 NoLiMa trials sampled uniformly from the pool of ROUGE-passing trials.
+For each head (l,h)(l,h), the calibration vector 𝐪¯(l,h)∈ℝdh\bar{\mathbf{q}}^{(l,h)}\in\mathbb{R}^{d_{h}} is a mean of trial-means: we first compute the token-average of the post-Q-projection query 𝐪t(l,h)=WQ(l,h)​𝐱t(l)\mathbf{q}^{(l,h)}_{t}=W_{Q}^{(l,h)}\,\mathbf{x}^{(l)}_{t} within each calibration trial, then average these per-trial vectors across the 50 trials.
+Each trial therefore contributes a single equal-weight entry irrespective of its sequence length; a flat mean over all (token, trial) pairs would up-weight longer trials.
+During ablation, the hook intercepts the post-Q-projection vector before the rotary position embedding is applied and replaces it with 𝐪¯(l,h)\bar{\mathbf{q}}^{(l,h)} at every token position; RoPE then rotates 𝐪¯(l,h)\bar{\mathbf{q}}^{(l,h)} position-by-position in the usual way.
+The value projection WV(l,h)W_{V}^{(l,h)} and the output projection WO(l,h)W_{O}^{(l,h)} are unchanged.
+Because 𝐪¯(l,h)\bar{\mathbf{q}}^{(l,h)} is a single content-independent vector, the resulting attention logits depend only on the keys (and on the position-dependent RoPE rotation of 𝐪¯(l,h)\bar{\mathbf{q}}^{(l,h)}), so the head’s attention distribution becomes content-independent (approximately uniform across positions).
+ROUGE-L evaluation.
+ROUGE-L is computed at the summary level (longest common subsequence between the generated text and gold answer, normalized by gold length) using the rouge-score library [Lin, 2004].
+Generation uses greedy decoding (temperature =0=0) with a maximum of 50 new tokens.
+Bootstrap confidence intervals.
+For each head’s global score Sl,hS_{l,h}, we resample the set of ROUGE-passing trials B=1,000B=1{,}000 times (with replacement), recompute Sl,hS_{l,h} for each bootstrap sample, and report the 2.5th and 97.5th percentiles as the 95% confidence interval.
+Wu et al. scoring on NoLiMa and NIAH.
+The Wu et al. retrieval score assigns credit at decode step tt if (i) the head’s argmax attention position falls within the needle span, and (ii) the token at that position matches the generated token.
+On NoLiMa, this criterion undercounts retrieval heads because of token-identity mismatch: the question is asked non-literally, so the attended needle token rarely matches the generated answer token.
+The top head’s mean score drops from 0.970.97 (NIAH) to 0.030.03 (NoLiMa), a 30×30{\times} gap driven by the scoring criterion rather than by differences in retrieval behavior.
+Appendix C Compute Resources
+Hardware.
+All experiments were run on 2×\times NVIDIA H100 80GB.
+Tensor parallelism was used for the larger checkpoints: TP=2\mathrm{TP}=2 for the 14B/12B/27B/32B models, TP=1\mathrm{TP}=1 for Qwen3-8B.
+Per-experiment cost.
+Detection requires one forward pass per probing trial, generating tokens autoregressively while recording attention weights and the value cache (the primary memory overhead).
+Ablation evaluation is similarly one forward pass per trial per ablation depth kk, plus the 50-trial calibration pass.
+Appendix D Code and Data Availability
+The detection, ablation, and evaluation code is released at https://github.com/aryopg/locos The repository contains:
+•
+Detection scripts producing the per-head Sl,hS_{l,h} scores for each model in § 4.1.
+•
+The vLLM-based ablation driver described in Appx. H, including the monkey-patches for each supported attention class.
+•
+Evaluation scripts for NoLiMa ROUGE-L (§ 4.2), the parametric controls (§ 4.6), and the bottom-kk analyses (§ 4.4).
+•
+A README with exact commands, environment specification (environment.yml, pinned package versions matching Tab. 1), and the random seeds used for all sampling steps.
+NoLiMa probing inputs are generated from the public NoLiMa release via the included generation script; we do not redistribute the underlying haystack content. The author-released parametric control sets (city–country associations, two-operand arithmetic) are included as JSON files in the repository.
+Appendix E Broader Impacts
+LOCOS is a diagnostic tool: it identifies attention heads that contribute to non-literal retrieval, without modifying model weights or behavior. Its primary intended uses are interpretability research and downstream applications that benefit from head-level retrieval signal, such as KV cache compression [Zhang et al., 2023, Li et al., 2024, Xiao et al., 2024, Fu et al., 2025, Lin et al., 2025, Xiao et al., 2025] and retrieval-aware decoding [Gema et al., 2025]. We do not release a new model, and the method does not enable new generative capabilities.
+Potential positive impacts.
+A more accurate map of which heads carry non-literal retrieval may enable (i) more aggressive KV cache compression at fixed quality, lowering inference cost and energy use; (ii) more targeted interventions for hallucination mitigation in retrieval-augmented generation [Gema et al., 2025]; and (iii) cleaner mechanistic accounts of long-context behavior in production-scale models.
+Potential negative impacts and mitigations.
+The method exposes which heads are causally critical for retrieval, which in principle could be used to construct adversarial inputs that suppress retrieval (a denial-of-capability attack). We judge this risk to be low because: (i) the same information is recoverable from any open-weight model with a few hours of compute, so the marginal uplift from publication is small; (ii) the method requires white-box access to attention weights and value caches, which is not available through standard inference APIs; and (iii) the attack surface (degrading long-context retrieval) is qualitatively similar to risks already present in any KV cache compression method. We therefore do not impose access restrictions on the released code.
+Fairness and demographic considerations.
+Our evaluation uses only the English NoLiMa benchmark and English parametric controls; we do not evaluate retrieval-head identification across languages, dialects, or demographic axes, and we do not claim that the identified heads generalize to non-English text (§ 6). Practitioners deploying LOCOS-derived KV-compression policies on multilingual systems should re-validate on their target languages.
+Appendix F Declaration of LLM Usage
+We used LLMs as writing assistants for paper polishing and for routine refactoring of plotting scripts. Specifically: (i) prose passes for clarity and concision, particularly on appendix sections, (ii) LaTeX-formatting suggestions, and (iii) minor refactoring of plotting scripts. The LLM was not used to design experiments, derive the theoretical results, or generate numerical results. All experimental claims and numerical values reported in the paper are produced by the analysis pipeline released with the code.
+Appendix G Worked Example
+The following example uses head (16,1)(16,1) from Qwen3-8B on a NoLiMa trial where the answer is “Yuki” and the needle span [200,212)[200,212) (12 tokens) is embedded in a context of N=3,000N=3{,}000 tokens.
+Numerical values below are illustrative, chosen to show the typical scale of α\alpha, φ\varphi, Φ+\Phi^{+}, and Φ−\Phi^{-} for a strongly-retrieving head;
+they are not drawn from a specific logged trial.
+Step 1: Per-position logit contribution (Equation 2).
+At decode step t=1t{=}1 producing “Yuki” (y1y_{1}), consider needle position j=205j=205 containing the token “Kiasma”.
+The head’s attention weight is α1,205(16,1)=0.08\alpha^{(16,1)}_{1,205}=0.08.
+After the OV circuit, the per-position output 𝐨1,205(16,1)\mathbf{o}^{(16,1)}_{1,205} has a large component aligned with 𝐮Yuki\mathbf{u}_{\text{Yuki}}:
+ϕ1,205(16,1)=𝐮Yuki⊤​𝐨1,205(16,1)=1.3.\phi^{(16,1)}_{1,205}=\mathbf{u}_{\text{Yuki}}^{\top}\,\mathbf{o}^{(16,1)}_{1,205}=1.3\,.
+Despite moderate attention (α=0.08\alpha=0.08), this position contributes substantially to the “Yuki” logit because the OV circuit transforms the “Kiasma” representation into an output aligned with the answer direction.
+This is exactly the non-literal retrieval that attention-based scoring cannot detect.
+Step 2: Spatial contrast (Equation 3).
+With N1=3,000N_{1}=3{,}000 key positions at step t=1t{=}1:
+Φ+\displaystyle\Phi^{+}
+=∑j=200211ϕ(16,1)1,j=4.7(total logit contribution from needle)\displaystyle=\textstyle\sum_{j=200}^{211}\phi^{(16,1)}_{1,j}=4.7\quad\text{(total logit contribution from needle)}
+Φ−\displaystyle\Phi^{-}
+=122988∑j∉[200,212)ϕ(16,1)1,j=122988×58.3=0.23(length-normalized off-needle)\displaystyle=\tfrac{12}{2988}\textstyle\sum_{j\notin[200,212)}\phi^{(16,1)}_{1,j}=\tfrac{12}{2988}\times 58.3=0.23\quad\text{(length-normalized off-needle)}
+The 12 needle tokens contribute 4.74.7 to the “Yuki” logit; a comparable 12-token span from the remaining context contributes only 0.230.23.
+Step 3: Aggregation (Equation 4).
+After 200 ROUGE-passing trials contributing a total of 247 answer steps, head (16,1)(16,1) has pooled score S16,1=3.8S_{16,1}=3.8 with 95% bootstrap CI [3.1,4.5][3.1,4.5] and per-trial consistency 0.940.94 (positive in 188/200 trials).
+A head with S=0.2S=0.2, CI [−0.1,0.5][-0.1,0.5], and consistency 0.530.53 is not reliably retrieval-active.
+Appendix H Architecture Adaptations
+The logit-contribution equation (Equation 2) is architecture-invariant: any transformer decomposing into attention weights α\alpha, value vectors 𝐯\mathbf{v}, an output projection WOW_{O}, and an unembedding matrix WUW_{U} provides the four inputs the method requires.
+The adaptations needed for different architectures are mechanical, not algorithmic.
+Grouped-query attention (GQA).
+In GQA models (Qwen3, Gemma-3, OLMo-3.1), each KV group serves G=HQ/HK​VG=H_{Q}/H_{KV} query heads.
+The value cache is stored at HK​VH_{KV} granularity and expanded to HQH_{Q} heads before the per-position projection:
+𝐕~h(l)=𝐕⌊h⋅HK​V/HQ⌋(l)for ​h=0,…,HQ−1.\tilde{\mathbf{V}}^{(l)}_{h}=\mathbf{V}^{(l)}_{\lfloor h\cdot H_{KV}/H_{Q}\rfloor}\quad\text{for }h=0,\ldots,H_{Q}-1\,.
+Query heads within the same group share value vectors but differ in WO(l,h)W_{O}^{(l,h)}, so their logit-contribution scores can differ.
+Vision–language models (Gemma-3).
+The decoder layers and unembedding matrix reside at a nested path (language_model.model.layers and language_model.lm_head).
+Per-head QK normalization affects attention distributions but does not change the value vectors or output projections.
+Detection operates on text-only self-attention; extending to multimodal inputs is left for future work.
+Implementing head ablation in vLLM.
+Our ablation intervention requires a masked pass that zeros the queries of a designated head subset while sharing the same prefix history. vLLM’s default generation path is built around paged attention and a continuous-batch scheduler, neither of which exposes the per-head query manipulation the method needs.
+We therefore use vLLM specifically for model loading, tensor-parallel weight sharding, and tokenization, and replace its generation loop with a manual autoregressive driver.
+At load time, we monkey-patch each supported attention class (Gemma3Attention, Qwen3Attention, Olmo2Attention) so that, when the driver is active, the layer routes through F.scaled_dot_product_attention backed by two independent sequential KV caches—one per pass.
+Each decode step runs the forward with retrieval-head queries zeroed.
+For tensor-parallel execution (TP>1\mathrm{TP}>1), the patching and KV bookkeeping run inside every worker, and the two passes are dispatched via vLLM’s collective_rpc; global head indices are remapped to local shard indices per rank.
+The trade-off is an O⁡(n2)O(n^{2}) KV cache and single-request decoding rather than continuous batching; the benefit is that any model loadable by vLLM under one of the supported attention classes is supported without modifying vLLM internals.
+Appendix I Logit-Contribution Score Distribution
+Fig. 10 shows the distribution of LOCOS scores Sl,hS_{l,h} across all attention heads for each of the six models, with the top-50 and bottom-50 heads highlighted.
+In every model, the score distribution is heavily right-skewed: a small number of heads have large positive scores, the vast majority cluster near zero, and the bottom-50 heads all have strictly negative scores.
+This confirms that the bottom-kk ablation experiments in § 4.4—which ablate up to k=50k{=}50 heads ranked from most negative—exclusively target heads with Sl,h<0S_{l,h}<0, i.e., heads whose logit contribution toward the correct answer originates predominantly from off-needle positions.
+The clear separation between positive and negative tails across all six models supports the validity of the spatial contrast as a discriminative criterion.
+Figure 10: Distribution of LOCOS scores across all heads for each model.
+Heads are sorted by Sl,hS_{l,h}; the top-50 (blue, left) and bottom-50 (red, right) are highlighted.
+In every model, the bottom-50 heads have strictly negative scores, confirming that the bottom-kk experiments (§ 4.4) exclusively ablate heads whose answer-aligned logit contribution originates from off-needle positions.
+Appendix J Bottom-kk Dissociation Score
+Fig. 11 shows the dissociation score under bottom-kk ablation alongside parametric accuracy.
+While top-kk ablation produces high dissociation scores—retrieval degrades steeply with parametric accuracy intact—bottom-kk ablation yields near-zero dissociation at all depths, confirming that neither retrieval nor parametric performance is affected.
+Figure 11: Bottom-kk ablation produces near-zero dissociation.
+Dissociation score DS(k)(k) and parametric accuracy as a function of ablation depth kk for bottom-kk heads across six models.
+Unlike top-kk ablation (Fig. 7), bottom-kk ablation leaves both retrieval and parametric performance near baseline.
+Appendix K KV-Group ×\times Layer View of Logit-Contribution Scores
+In GQA models [Ainslie et al., 2023], query heads sharing a KV group consume identical key and value vectors, so their per-head LOCOS scores are correlated.
+The cache unit in GQA is the KV group, not the individual query head, so KV cache footprint is also reasoned about at (layer, KV-group) granularity.
+This appendix asks one spatial question that the head-level analyses in §§ 4.2 and 4.4 do not: at which layers do the highest-scoring KV groups appear?
+Figure 12: Top-10 LOCOS cells concentrate in late layers in the Qwen3 family on NoLiMa, but span broader layer ranges in Gemma-3-12B and OLMo-3.1-32B.
+Per-(layer, KV-group) mean LOCOS score on NoLiMa for Qwen3-8B, Qwen3-14B, Qwen3-32B, OLMo-3.1-32B, Gemma-3-12B, and Gemma-3-27B.
+Layer is on the xx-axis, KV group on the yy-axis, color encodes the mean score across passing trials.
+Red boxes mark the top-10 (layer, KV-group) cells per model.
+Per-panel color scales differ; the layer pattern is read from the spatial location of red boxes, not from absolute magnitude.
+Per-model layer spans and KV-group counts are reported in Tab. 3.
+Observations.
+Tab. 3 summarizes the top-10 (layer, KV-group) cells across all six GQA models.
+Two patterns emerge.
+First, layer concentration is family-dependent.
+The Qwen3 family places every top-10 cell in the upper quartile of layers across all three scales (29–34 of 36, 30–38 of 40, and 54–62 of 64), and Gemma-3-27B is concentrated in the upper third (41–53 of 62).
+Gemma-3-12B and OLMo-3.1-32B do not show comparable upper-layer concentration: their top-10 cells span 0–47 of 48 and 27–57 of 64 respectively.
+Second, KV-group spread is roughly at chance.
+The number of distinct KV groups containing top-10 cells (6–8) is at or just above the uniform-allocation expectation (≈5.9\approx 5.9 for 8-group models, ≈7.6\approx 7.6 for 16-group models), so the KV-group dimension does not concentrate under LOCOS in any of the six models.
+The evidence is six models from three families on one detector and one benchmark; the family-dependent layer pattern in particular warrants replication on additional benchmarks before generalization.
+Table 3: Spatial summary of the top-10 (layer, KV-group) LOCOS cells on NoLiMa.
+Listed at KV-group granularity, since query heads in a group share keys and values. The rightmost column reports the number of distinct KV groups containing at least one top-10 cell; under uniform allocation of 10 cells the expected count is ≈5.9\approx 5.9 for 8-group models and ≈7.6\approx 7.6 for 16-group models.
+Model
+Layers ×\times KV-groups
+Top-10 layer span
+Top-10 KV groups
+Distinct KV groups in top-10
+Qwen3-8B
+36×836\times 8
+layers 29–34
+{0,1,2,3,4,7}\{0,1,2,3,4,7\}
+6/86/8
+Qwen3-14B
+40×840\times 8
+layers 30–38
+{1,2,3,5,6,7}\{1,2,3,5,6,7\}
+6/86/8
+Qwen3-32B
+64×864\times 8
+layers 54–62
+{1,2,3,5,6,7}\{1,2,3,5,6,7\}
+6/86/8
+OLMo-3.1-32B
+64×864\times 8
+layers 27–57
+{0,1,2,3,4,5,6}\{0,1,2,3,4,5,6\}
+7/87/8
+Gemma-3-12B
+48×848\times 8
+layers 0–47
+{0,1,2,4,5,6}\{0,1,2,4,5,6\}
+6/86/8
+Gemma-3-27B
+62×1662\times 16
+layers 41–53
+{0,3,4,5,6,7,10,13}\{0,3,4,5,6,7,10,13\}
+8/168/16
+The layer pattern is detector- and metric-conditional.
+The late-layer concentration in Fig. 12 is not evidence that retrieval circuitry lives only in late layers.
+Two alternative explanations remain unaddressed by the figure.
+First, the per-position score (Equation 2) is a direct-path projection onto the answer-token unembedding.
+Late-layer heads sit closer to the unembedding with fewer downstream non-linearities to redirect their output, so their direct-path projections are systematically larger as a property of the metric, irrespective of whether they implement retrieval.
+The tuned-lens variant in Fig. 16 addresses this concern at head granularity for Gemma-3-27B; we have not re-run it at KV-group granularity for the two Qwen3 models.
+Second, the same KV-group ×\times layer view computed from Wu (NIAH) attention scores places top cells across a wider layer range, so a “where retrieval lives” claim made from Fig. 12 alone would not survive a different detector.
+Fig. 12 is therefore descriptive of LOCOS scores at KV-group granularity, not a localization of retrieval circuitry.
+Whether these cells implement retrieval rather than some other late-layer behavior is settled by the head-level NoLiMa ablation in § 4.2 and the specificity controls in § 4.6, not by this figure.
+Implication for KV cache compression.
+The unit of KV cache memory in GQA is the (layer, KV-group) cell, so concentration at this granularity is what saves cache memory; head-level concentration does not, because query heads in a group share keys and values.
+A compression policy could keep full-resolution K/V for the small set of top-scoring cells (10 of 288 in Qwen3-8B and 10 of 320 in Qwen3-14B) and apply heavier quantisation, eviction, or window truncation to the rest.
+The lower three quarters of layers contain no top-10 cell in either model.
+This gives a selection criterion at finer granularity than the per-layer eviction policies of Zhang et al. [2023], Li et al. [2024], and Xiao et al. [2024]; whether it produces a better quality–budget trade-off is the experiment we do not run.
+Xiao et al. [2025] make the closely related argument that a small set of retrieval heads should retain full KV cache while the rest use streaming attention; the KV-group view sharpens this argument for GQA models, where retention saves cache only at the group level.
+Caveat for compression.
+The late-layer pattern is detector- and metric-conditional, so a policy derived from LOCOS alone risks over-compressing mid-layer KV that other detectors flag as relevant.
+A practical heuristic should pool signal from multiple retrieval-head detectors rather than rely on a single score.
+We do not run a KV-compression experiment in this paper, and promoting the implication above to a claim would require, at minimum, top-kk versus random KV-group eviction on long-context perplexity, NIAH, and NoLiMa, with a held-out suite (e.g., parametric recall, arithmetic) to check that the policy leaves non-retrieval capabilities intact.
+Appendix L Six-Model Versions of Main-Text Ablation Figures
+The ablation figures in §§ 4.4, 4.6 and 4.7 show three representative models (one per family). This appendix reports the full six-model versions. The conclusions stated in the main text are based on all six configurations.
+Figure 13: Bottom-kk ablation does not degrade retrieval (six-model version of Fig. 5).
+Each panel shows NoLiMa ROUGE-L as a function of ablation depth kk for top-kk (blue), bottom-kk (purple), and random heads (red) across all six models.
+Figure 14: Functional dissociation between retrieval and parametric capabilities across all six models (six-model version of Fig. 7).
+Each panel shows DS(k)(k) (lines, right axis) and parametric accuracy (bars, left axis) as a function of ablation depth kk for four scoring methods.
+LOCOS (blue) achieves the highest DS in every model configuration; the enlarged marker indicates k∗k^{*}.
+Figure 15: Non-literal vs. literal retrieval damage across all six models (six-model version of Fig. 8).
+Each panel shows ROUGE-L on NoLiMa (solid blue) and standard NIAH (dashed blue) under mean-ablation of the same top-kk LOCOS heads, with the NoLiMa and NIAH baselines marked by solid and dashed gray lines.
+The NoLiMa curve declines more steeply than the NIAH curve in every configuration.
+Appendix M Downstream Benchmark Example
+BABILong qa2 (truncated):
+Context: Mary journeyed to the bathroom. Sandra went to the garden. […] Daniel journeyed to the bedroom. […] Daniel took the football there. […] Daniel dropped the football. […] Daniel grabbed the football there. […] Daniel went to the kitchen.
+Question: Where is the football?
+Answer: kitchen
+The example above illustrates why literal token copying is insufficient for BABILong: the correct location (“kitchen”) is the most recent of many positions where the entity and object appear, requiring the model to trace a trajectory across interleaved narrative rather than match a unique token.
+Appendix N Direct-Path Robustness via Tuned Lens
+This appendix derives the direct-path identity that motivates the per-position score ϕt,j(l,h)\phi^{(l,h)}_{t,j} in Equation 2, characterizes what the projection misses, and shows how a tuned-lens variant addresses the bias that affects early-layer heads.
+N.1 The direct-path identity
+Let 𝐱t(l)∈ℝd\mathbf{x}^{(l)}_{t}\in\mathbb{R}^{d} denote the residual stream at layer ll and decode step tt. A standard transformer block updates the residual stream additively,
+𝐱t(l)=𝐱t(l−1)+∑h=1H𝐚t(l,h)+𝐦t(l),\mathbf{x}^{(l)}_{t}\;=\;\mathbf{x}^{(l-1)}_{t}\;+\;\sum_{h=1}^{H}\mathbf{a}^{(l,h)}_{t}\;+\;\mathbf{m}^{(l)}_{t},
+(5)
+where 𝐚t(l,h)=∑j𝐨t,j(l,h)\mathbf{a}^{(l,h)}_{t}=\sum_{j}\mathbf{o}^{(l,h)}_{t,j} is the head-(l,h)(l,h) output (Equation 1) and 𝐦t(l)\mathbf{m}^{(l)}_{t} is the MLP output of layer ll. We write σl​(⋅)\sigma_{l}(\cdot) for the layer-norm rescaling that precedes the unembedding (e.g., the final RMSNorm). The next-token logits at step tt are
+ℓt=WU​σL​(𝐱t(L))∈ℝ|𝒱|.\boldsymbol{\ell}_{t}\;=\;W_{U}\,\sigma_{L}\!\bigl(\mathbf{x}^{(L)}_{t}\bigr)\;\in\;\mathbb{R}^{|\mathcal{V}|}.
+(6)
+Unrolling Equation 5 from layer 11 to LL and substituting into Equation 6,
+ℓt=WU​σL​(𝐱t(0)+∑l=1L[∑h=1H∑j=1Nt𝐨t,j(l,h)+𝐦t(l)]).\boldsymbol{\ell}_{t}\;=\;W_{U}\,\sigma_{L}\!\Bigl(\mathbf{x}^{(0)}_{t}+\sum_{l=1}^{L}\Bigl[\sum_{h=1}^{H}\sum_{j=1}^{N_{t}}\mathbf{o}^{(l,h)}_{t,j}+\mathbf{m}^{(l)}_{t}\Bigr]\Bigr).
+(7)
+Equation 7 is exact. Because σL\sigma_{L} is non-linear in general, the contribution of any single 𝐨t,j(l,h)\mathbf{o}^{(l,h)}_{t,j} to ℓt\boldsymbol{\ell}_{t} is not additively separable.
+The direct-path approximation.
+Linearizing σL\sigma_{L} at 𝐱t(L)\mathbf{x}^{(L)}_{t} gives σL​(𝐱t(L)+𝐨t,j(l,h))−σL​(𝐱t(L))≈JσL​(𝐱t(L))​𝐨t,j(l,h)\sigma_{L}(\mathbf{x}^{(L)}_{t}+\mathbf{o}^{(l,h)}_{t,j})-\sigma_{L}(\mathbf{x}^{(L)}_{t})\approx J_{\sigma_{L}}(\mathbf{x}^{(L)}_{t})\,\mathbf{o}^{(l,h)}_{t,j}, so the contribution of 𝐨t,j(l,h)\mathbf{o}^{(l,h)}_{t,j} to the logit of token yy is approximately 𝐮y⊤​JσL​(𝐱t(L))​𝐨t,j(l,h)\mathbf{u}_{y}^{\top}J_{\sigma_{L}}(\mathbf{x}^{(L)}_{t})\mathbf{o}^{(l,h)}_{t,j}. The direct-path score replaces JσLJ_{\sigma_{L}} with the identity, yielding
+ϕt,j(l,h)=def𝐮yt⊤​𝐨t,j(l,h).\phi^{(l,h)}_{t,j}\;\stackrel{{\scriptstyle\mathrm{def}}}{{=}}\;\mathbf{u}_{y_{t}}^{\top}\,\mathbf{o}^{(l,h)}_{t,j}.
+(8)
+This is the score used throughout the main text (Equation 2). The omitted Jacobian acts close to a per-step rescaling for the RMSNorm models we evaluate (Qwen3, Gemma-3, OLMo-3 are all RMSNorm); we treat the substitution as an approximation, not an identity, and validate it empirically via the tuned-lens variant in §§ N.3 and N.4.
+N.2 What the direct path misses
+The error in the direct-path score (Equation 8) relative to the exact contribution decomposes into three sources, in increasing order of severity for early-layer heads:
+1.
+LayerNorm rescaling. The final σL\sigma_{L} rescales each direction by γ/ρ⁡(𝐱t(L))\gamma/\rho(\mathbf{x}^{(L)}_{t}). This is approximately constant across heads at a given step but varies across steps; it does not change rankings within a step but inflates magnitudes.
+2.
+Downstream attention re-mixing. A head (l,h)(l,h) at layer l<Ll<L writes into the residual stream that is read by all heads at layers l+1,…,Ll+1,\ldots,L. If a downstream head (l′,h′)(l^{\prime},h^{\prime}) with l′>ll^{\prime}>l amplifies or cancels the answer-aligned component of 𝐨t,j(l,h)\mathbf{o}^{(l,h)}_{t,j}, the direct-path score under-counts (or, in the cancellation case, can sign-flip relative to) the true causal contribution.
+3.
+MLP composition. MLP sublayers between layer ll and LL apply non-linear transformations (gated activations, GELU/SwiGLU). A retrieval head whose output only becomes answer-aligned after a downstream MLP read–write pair is invisible to any linear probe of 𝐱t(l)\mathbf{x}^{(l)}_{t}.
+Sources (1) and (2) are linear in 𝐨t,j(l,h)\mathbf{o}^{(l,h)}_{t,j} and are therefore correctable in principle by a learned linear lens. Source (3) is non-linear and is fundamentally outside the reach of any linear probe.
+N.3 Tuned-lens formalism
+The tuned lens of Belrose et al. [2025] learns, for each layer ll, an affine map Tl:ℝd→ℝdT_{l}:\mathbb{R}^{d}\to\mathbb{R}^{d} such that WU​Tl​(𝐱t(l))W_{U}\,T_{l}(\mathbf{x}^{(l)}_{t}) approximates the model’s true next-token logits ℓt\boldsymbol{\ell}_{t}. Concretely, Tl​(𝐱)=Al​𝐱+blT_{l}(\mathbf{x})=A_{l}\mathbf{x}+b_{l}, with (Al,bl)(A_{l},b_{l}) trained by minimizing the KL divergence between softmax⁡(WU​Tl​(𝐱t(l)))\mathrm{softmax}(W_{U}T_{l}(\mathbf{x}^{(l)}_{t})) and the true output distribution on a held-out corpus. The tuned lens absorbs sources (1) and (2) of § N.2 into the learned linear map; source (3) remains uncaptured.
+Lens-corrected score.
+Substituting the tuned lens for the identity in Equation 8 yields a layer-aware score
+ϕt,j(l,h),TL=def𝐮yt⊤​Al​𝐨t,j(l,h)+constant in ​j,\phi^{(l,h),\mathrm{TL}}_{t,j}\;\stackrel{{\scriptstyle\mathrm{def}}}{{=}}\;\mathbf{u}_{y_{t}}^{\top}\,A_{l}\,\mathbf{o}^{(l,h)}_{t,j}\;+\;\text{constant in }j,
+(9)
+where the bias blb_{l} contributes a jj-independent term that cancels under the spatial contrast (Equation 3). Writing 𝐩~(l,h)=(WO(l,h))⊤​Al⊤​𝐮yt\tilde{\mathbf{p}}^{(l,h)}=(W_{O}^{(l,h)})^{\top}A_{l}^{\top}\mathbf{u}_{y_{t}}, the lens-corrected per-position score takes the same factored form as the direct-path score:
+ϕt,j(l,h),TL=αt,j(l,h)⋅(𝐯t,j(l,h))⊤​𝐩~(l,h)+const.,\phi^{(l,h),\mathrm{TL}}_{t,j}\;=\;\alpha^{(l,h)}_{t,j}\cdot\bigl(\mathbf{v}^{(l,h)}_{t,j}\bigr)^{\top}\tilde{\mathbf{p}}^{(l,h)}\;+\;\text{const.},
+so the same precomputation-and-batched-inner-product implementation applies; only the projection vector 𝐩~\tilde{\mathbf{p}} changes.
+What the lens does not fix.
+Equation 9 replaces the direct-path Jacobian by a layer-aware linear approximation, but it cannot capture any non-linear composition (source (3)). A head whose write only becomes answer-aligned after passing through a downstream MLP scores low under both the direct-path and tuned-lens variants. Distinguishing a genuinely causally inert head from one whose contribution is hidden by downstream non-linearity requires a non-linear probe, of which the canonical example is causal activation patching [Wang et al., 2023, Meng et al., 2022].
+N.4 Empirical comparison
+Figure 16: Late-layer concentration persists under tuned-lens projection.
+Heatmaps for Gemma-3-27B: direct-path LOCOS (left) vs. tuned-lens variant (right). Both methods concentrate high-scoring heads in layers 35–60; the layer-marginal distributions peak in the same band. The tuned-lens variant surfaces two additional heads at layer 11 (heads 26 and 27) that do not appear in the direct-path top-kk set, but does not produce a broader redistribution toward earlier layers. The score magnitudes differ (±75\pm 75 vs. ±0.75\pm 0.75) because the learned affine map amplifies contributions by accounting for downstream transformations.
+Fig. 16 compares layer×\timeshead score heatmaps for Gemma-3-27B under Equation 8 and Equation 9. The agreement on the late-layer band (l∈[35,60]l\in[35,60]) suggests that the late-layer concentration reflects retrieval structure rather than a systematic underestimation of early-layer heads by the direct-path projection. Two layer-11 heads (26 and 27) surface only under the tuned lens; we treat these as candidate early-layer retrieval heads that the direct-path score under-ranks but the linear correction recovers.
+N.5 Gemma-3-27B inversion
+Figure 17: Tuned-lens correction only partly resolves the Gemma-3-27B inversion.
+NoLiMa ROUGE-L under mean-ablation of top-kk heads ranked by direct LOCOS, the attention-only spatial-contrast control, and the tuned-lens-corrected LOCOS variant on Gemma-3-27B.
+The tuned-lens variant closes much of the gap with attention-only scoring at large kk, but direct LOCOS selects the most damaging heads at small kk.
+Replacing the direct-path projection with the tuned-lens readout largely closes the gap with the attention-only control at large kk on Gemma-3-27B (Fig. 17).
+At small kk, however, direct LOCOS selects more damaging heads than either α\alpha-spatial scoring or the tuned-lens variant.
+Thus, the Gemma-3-27B anomaly is not cleanly explained as a direct-path readout artifact: correcting the readout helps only at the deepest sweep and worsens the top-ranked heads.
+This suggests that, for this model, spatial attention contrast captures a causal signal that the evaluated linear write-projections do not rank consistently (§ N.2).
+For Gemma-3-27B, attention placement under spatial contrast carries more causal signal than any linear write-projection we evaluate.
+N.6 Beyond linear probes
+A linear probe (direct path or tuned lens) cannot detect a head whose contribution to yty_{t} materializes only through MLP composition. Per-head causal activation patching is the canonical gradient-free, non-linear-aware test: for each head (l,h)(l,h), run a clean forward pass on the needle prompt and a corrupt forward pass with the needle removed or scrambled, then patch only the (l,h)(l,h) activation from the clean run into the corrupt run and measure the change in logit difference at the answer position,
+CA⁡(l,h)=[ℓy∗patch−ℓycfpatch]−[ℓy∗corr−ℓycfcorr],\mathrm{CA}(l,h)\;=\;\bigl[\ell^{\mathrm{patch}}_{y^{*}}-\ell^{\mathrm{patch}}_{y^{\mathrm{cf}}}\bigr]-\bigl[\ell^{\mathrm{corr}}_{y^{*}}-\ell^{\mathrm{corr}}_{y^{\mathrm{cf}}}\bigr],
+(10)
+where y∗y^{*} is the gold first answer token and ycf=arg⁡maxy≠y∗⁡ℓycorry^{\mathrm{cf}}=\arg\max_{y\neq y^{*}}\ell^{\mathrm{corr}}_{y} is the strongest non-gold competitor under the corrupt baseline. We refer to this score as causal attribution (CA).
+Figure 18: Causal attribution vs. LOCOS top-10 heads on Qwen3-8B and Gemma-3-12B.
+Per-(layer, head) score heatmaps with red boxes marking each method’s top-10 cells; layer-marginal kernel densities on the right of each panel.
+Both methods concentrate top-10 heads in the upper layers in both models, but the top-10 sets overlap only marginally (2/10 for Qwen3-8B, 3/10 for Gemma-3-12B).
+On Gemma-3-12B, LOCOS surfaces several layer-0 heads that causal attribution does not flag.
+Empirical comparison on two models.
+Fig. 18 reports causal attribution and LOCOS side by side for Qwen3-8B and Gemma-3-12B.
+The shared finding is that the late-layer concentration is not a direct-path artifact: causal attribution—which is non-linear-aware and gradient-free—also places its top-10 heads predominantly in the upper layers in both models (layers 22–35 for Qwen3-8B, concentrated in 33–35; layers 35–45 for Gemma-3-12B, concentrated near 41).
+LOCOS’s top-10 sets sit in similar bands (29–34 for Qwen3-8B; layers spanning 0, 35, 41, 47 for Gemma-3-12B).
+Top-10 overlap is small (2/10 and 3/10), which is consistent with the two scores capturing different aspects of retrieval-related computation rather than one being a strict refinement of the other.
+Where the methods diverge, and why.
+The notable disagreement on Gemma-3-12B is that LOCOS surfaces heads at layer 0 that causal attribution does not.
+Two explanations are consistent with the figure and we cannot distinguish them here.
+First, layer-0 heads may be a direct-path artifact: their write enters the residual stream before any downstream MLP can either amplify or cancel the answer-aligned component, so the linear projection onto 𝐮yt\mathbf{u}_{y_{t}} records a magnitude that the model itself does not realize at the output (sources (2)–(3) of § N.2).
+Second, layer-0 heads may participate in distributed circuits where ablating any single head leaves performance intact (because parallel paths compensate), so causal attribution—a single-head intervention—under-counts them while LOCOS correctly registers each head’s contribution to the linear readout.
+The bottom-kk control (§ 4.4) and the top-kk ablation curves (Fig. 7) bound the issue at the level of method validation: LOCOS-selected top heads, including any artifactual ones, are causally critical collectively under group ablation even if individual heads are not under single-head patching.
+Scope.
+The comparison is two models from two families on one benchmark with one alternative detector.
+Causal attribution is also expensive: it requires one additional forward pass per head per trial (a clean–corrupt patching pair scaled by the number of heads, HQ⋅LH_{Q}\cdot L per trial), so the cost grows linearly with the head count and is roughly two orders of magnitude above a single LOCOS pass for the models we evaluate.
+We therefore do not run it on the other four models or on NIAH/parametric controls; running it across the full evaluation matrix is left to future work.
+The takeaway we draw is narrow: the late-layer concentration of LOCOS top heads is corroborated by a non-linear-aware detector on the two models for which we have both scores, and the residual disagreement (notably the Gemma-3-12B layer-0 heads) is a candidate site for future single-head causal validation rather than a refutation of the present paper’s group-ablation results.
+Appendix O Relationship to Attention-Based Scoring
+This appendix gives a self-contained derivation of how LOCOS relates to the attention-pattern observable used by prior detection methods [Wu et al., 2025, Fu et al., 2025, Lin et al., 2025]. § O.1 fixes notation; § O.2 decomposes the per-position OV output into answer-aligned and answer-orthogonal components; § O.3 states and proves the reduction of LOCOS to attention-based scoring under a position-independent OV output; §§ O.4 and O.5 cast the Wu and HeadKV/CompressKV scores as special cases under additional assumptions; § O.6 contrasts spatial and temporal aggregation; § O.7 gives the gradient interpretation; and § O.8 consolidates the results.
+O.1 Setup
+We work with the standard pre-softmax decomposition of a transformer attention head [Elhage et al., 2021]. At decode step tt, head (l,h)(l,h) produces query 𝐪t(l,h)\mathbf{q}^{(l,h)}_{t} and, for each source position j∈{1,…,Nt}j\in\{1,\ldots,N_{t}\}, key 𝐤t,j(l,h)\mathbf{k}^{(l,h)}_{t,j} and value 𝐯t,j(l,h)∈ℝdh\mathbf{v}^{(l,h)}_{t,j}\in\mathbb{R}^{d_{h}}. The QK circuit produces
+αt,j(l,h)=exp⁡(𝐪t(l,h)⊤​𝐤t,j(l,h)/dh)∑j′=1Ntexp⁡(𝐪t(l,h)⊤​𝐤t,j′(l,h)/dh),\alpha^{(l,h)}_{t,j}\;=\;\frac{\exp\bigl(\mathbf{q}^{(l,h){\top}}_{t}\mathbf{k}^{(l,h)}_{t,j}/\sqrt{d_{h}}\bigr)}{\sum_{j^{\prime}=1}^{N_{t}}\exp\bigl(\mathbf{q}^{(l,h){\top}}_{t}\mathbf{k}^{(l,h)}_{t,j^{\prime}}/\sqrt{d_{h}}\bigr)},
+(11)
+and the OV circuit writes 𝐨t,j(l,h)=αt,j(l,h)⋅WO(l,h)​𝐯t,j(l,h)\mathbf{o}^{(l,h)}_{t,j}=\alpha^{(l,h)}_{t,j}\cdot W_{O}^{(l,h)}\mathbf{v}^{(l,h)}_{t,j} to the residual stream (Equation 1). The full head output is 𝐚t(l,h)=∑j=1Nt𝐨t,j(l,h)\mathbf{a}^{(l,h)}_{t}=\sum_{j=1}^{N_{t}}\mathbf{o}^{(l,h)}_{t,j}.
+For brevity, we drop the (l,h)(l,h) superscripts in this appendix when no ambiguity arises and write αj\alpha_{j}, 𝐯j\mathbf{v}_{j}, 𝐰j=defWO​𝐯j\mathbf{w}_{j}\stackrel{{\scriptstyle\mathrm{def}}}{{=}}W_{O}\mathbf{v}_{j}, and 𝐮=def𝐮yt\mathbf{u}\stackrel{{\scriptstyle\mathrm{def}}}{{=}}\mathbf{u}_{y_{t}}. With this notation the per-position score Equation 2 is ϕj=αj⋅𝐮⊤​𝐰j\phi_{j}=\alpha_{j}\cdot\mathbf{u}^{\top}\mathbf{w}_{j}.
+O.2 Parallel–orthogonal decomposition of the OV output
+Decompose each unweighted OV output 𝐰j∈ℝd\mathbf{w}_{j}\in\mathbb{R}^{d} along 𝐮\mathbf{u} and orthogonal to it:
+𝐰j=cj⋅𝐮+𝐰j⟂,cj=𝐮⊤​𝐰j‖𝐮‖2,𝐮⊤​𝐰j⟂=0.\mathbf{w}_{j}\;=\;c_{j}\cdot\mathbf{u}\;+\;\mathbf{w}^{\perp}_{j},\qquad c_{j}\;=\;\frac{\mathbf{u}^{\top}\mathbf{w}_{j}}{\|\mathbf{u}\|^{2}},\qquad\mathbf{u}^{\top}\mathbf{w}^{\perp}_{j}=0.
+(12)
+The scalar cjc_{j} is the answer-aligned write magnitude at source position jj; the residual 𝐰j⟂\mathbf{w}^{\perp}_{j} writes into directions orthogonal to the answer token. Substituting Equation 12 into the per-position score gives the identity
+ϕj=αj⋅‖𝐮‖2⋅cj,\phi_{j}\;=\;\alpha_{j}\cdot\|\mathbf{u}\|^{2}\cdot c_{j},
+(13)
+which factorises cleanly into where the head reads (αj\alpha_{j}) and what answer-aligned content it writes from that position (cjc_{j}). The factor ‖𝐮‖2\|\mathbf{u}\|^{2} is constant across heads and positions and cancels under any cross-head ranking, so we may treat ϕj∝αj​cj\phi_{j}\propto\alpha_{j}c_{j} for the purposes of head selection.
+Lemma 1 (Sufficient statistic).
+For any score that aggregates per-position OV writes against the answer direction 𝐮\mathbf{u}, the pair (αj,cj)(\alpha_{j},c_{j}) is sufficient: any answer-orthogonal component 𝐰j⟂\mathbf{w}^{\perp}_{j} contributes zero.
+Proof.
+Immediate from 𝐮⊤​𝐰j⟂=0\mathbf{u}^{\top}\mathbf{w}^{\perp}_{j}=0 and the linearity of 𝐮⊤​𝐨j=αj​𝐮⊤​𝐰j\mathbf{u}^{\top}\mathbf{o}_{j}=\alpha_{j}\mathbf{u}^{\top}\mathbf{w}_{j}.
+∎
+Lemma 1 shows that any modification of ϕ\phi that is linear in the residual stream and projects onto 𝐮\mathbf{u}—for instance the tuned-lens variant of Appx. N—inherits the same factorisation, with cjc_{j} replaced by a lens-corrected scalar.
+O.3 Reduction to attention-based scoring
+Proposition 1 (Reduction under position-independent OV write).
+Suppose head (l,h)(l,h) writes a position-independent answer-aligned magnitude at step tt, i.e., there exists a scalar ctc_{t} such that
+cj=ctfor every ​j∈{1,…,Nt}.c_{j}\;=\;c_{t}\quad\text{for every }j\in\{1,\ldots,N_{t}\}.
+(14)
+Then the spatial-contrast score (Equation 3) reduces to
+Φt+−Φt−=‖𝐮‖2⋅ct⋅(Mt+−eτ−sτNt−(eτ−sτ)⋅Mt−),\Phi^{+}_{t}-\Phi^{-}_{t}\;=\;\|\mathbf{u}\|^{2}\cdot c_{t}\cdot\Bigl(M^{+}_{t}\;-\;\tfrac{e_{\tau}-s_{\tau}}{N_{t}-(e_{\tau}-s_{\tau})}\cdot M^{-}_{t}\Bigr),
+(15)
+where Mt+=∑j∈[sτ,eτ)αjM^{+}_{t}=\sum_{j\in[s_{\tau},e_{\tau})}\alpha_{j} and Mt−=∑j∉[sτ,eτ)αjM^{-}_{t}=\sum_{j\notin[s_{\tau},e_{\tau})}\alpha_{j} are the needle and off-needle attention masses respectively. Up to the per-step scalar ‖𝐮‖2​ct\|\mathbf{u}\|^{2}c_{t}, LOCOS coincides with the length-normalized attention-mass contrast between needle and off-needle positions.
+Proof.
+Under Equation 14, Equation 13 reads ϕj=‖𝐮‖2​ct⋅αj\phi_{j}=\|\mathbf{u}\|^{2}c_{t}\cdot\alpha_{j} with the scalar ‖𝐮‖2​ct\|\mathbf{u}\|^{2}c_{t} independent of jj. Substituting into the definitions of Φt±\Phi^{\pm}_{t} from Equation 3,
+Φt+\displaystyle\Phi^{+}_{t}
+=‖𝐮‖2​ct​∑j∈[sτ,eτ)αj=‖𝐮‖2​ct​Mt+,\displaystyle=\|\mathbf{u}\|^{2}c_{t}\sum_{j\in[s_{\tau},e_{\tau})}\alpha_{j}\;=\;\|\mathbf{u}\|^{2}c_{t}\,M^{+}_{t},
+Φt−\displaystyle\Phi^{-}_{t}
+=eτ−sτNt−(eτ−sτ)​‖𝐮‖2​ct​∑j∉[sτ,eτ)αj=eτ−sτNt−(eτ−sτ)​‖𝐮‖2​ct​Mt−.\displaystyle=\tfrac{e_{\tau}-s_{\tau}}{N_{t}-(e_{\tau}-s_{\tau})}\|\mathbf{u}\|^{2}c_{t}\sum_{j\notin[s_{\tau},e_{\tau})}\alpha_{j}\;=\;\tfrac{e_{\tau}-s_{\tau}}{N_{t}-(e_{\tau}-s_{\tau})}\|\mathbf{u}\|^{2}c_{t}\,M^{-}_{t}.
+Subtracting yields Equation 15.
+∎
+Corollary 1 (Sign of the reduction).
+Under Proposition 1, sign⁡(Φt+−Φt−)=sign⁡(ct)⋅sign⁡(Mt+−eτ−sτNt−(eτ−sτ)​Mt−)\mathrm{sign}(\Phi^{+}_{t}-\Phi^{-}_{t})=\mathrm{sign}(c_{t})\cdot\mathrm{sign}\bigl(M^{+}_{t}-\tfrac{e_{\tau}-s_{\tau}}{N_{t}-(e_{\tau}-s_{\tau})}M^{-}_{t}\bigr). A head that reads from the needle (Mt+M^{+}_{t} exceeds the length-normalized off-needle mass) and writes a positive answer-aligned direction (ct>0c_{t}>0) is correctly assigned a positive LOCOS score; a head that suppresses the answer logit (ct<0c_{t}<0) receives a negative score.
+Where the reduction holds.
+Equation 14 requires the head to write the same answer-aligned magnitude ctc_{t} at every source position. This is the defining property of a literal-copy head: an induction head [A]​[B]​…​[A]↦[B][A][B]\ldots[A]\mapsto[B] writes the “advance the previous token by one step” direction independently of which [A][A] position it attended to. In our notation, 𝐰j\mathbf{w}_{j} depends on jj only through 𝐯j\mathbf{v}_{j}, and for a literal-copy head 𝐮⊤​WO​𝐯j\mathbf{u}^{\top}W_{O}\mathbf{v}_{j} takes the same value whenever 𝐯j\mathbf{v}_{j} encodes the answer token.
+Where the reduction fails.
+For a non-literal retrieval head, cjc_{j} depends on whether jj lies inside the needle (where the value vector encodes the semantic concept that the head must transform into the answer direction) or outside (where the value encodes unrelated context). Equation 14 breaks, and Proposition 1 no longer holds: LOCOS sees this position dependence through the per-position cjc_{j} in Equation 13, while attention-based scoring observes only αj\alpha_{j} and is invariant to cjc_{j}.
+O.4 Wu’s token-matching score as a special case
+The score of Wu et al. [2025] assigns credit at decode step tt to head (l,h)(l,h) on a literal-NIAH trial when (i) the head’s argmax attention position falls within the needle span and (ii) the token at that position matches the generated token. Formally, with j∗=arg⁡maxj⁡αt,j(l,h)j^{*}=\arg\max_{j}\alpha^{(l,h)}_{t,j} and xjx_{j} the input token at position jj,
+Wut(l,h)=[j∗∈[sτ,eτ)]⋅[xj∗=yt].\mathrm{Wu}^{(l,h)}_{t}\;=\;\mathbf{1}\!\bigl[\,j^{*}\in[s_{\tau},e_{\tau})\,\bigr]\cdot\mathbf{1}\!\bigl[\,x_{j^{*}}=y_{t}\,\bigr].
+(16)
+Proposition 2 (Wu’s score as a hard-thresholded special case).
+Suppose three conditions hold for head (l,h)(l,h) at step tt on a literal-NIAH trial:
+(W1)
+The head is a literal-copy head: WO​𝐯j≈𝐮xjW_{O}\mathbf{v}_{j}\approx\mathbf{u}_{x_{j}}, the unembedding row of the attended token, so 𝐮yt⊤​WO​𝐯j∝𝐮yt⊤​𝐮xj\mathbf{u}_{y_{t}}^{\top}W_{O}\mathbf{v}_{j}\propto\mathbf{u}_{y_{t}}^{\top}\mathbf{u}_{x_{j}}.
+(W2)
+The unembedding rows are approximately orthogonal across distinct tokens: 𝐮yt⊤𝐮xj≈∥𝐮yt∥2⋅𝟏[xj=yt]\mathbf{u}_{y_{t}}^{\top}\mathbf{u}_{x_{j}}\approx\|\mathbf{u}_{y_{t}}\|^{2}\cdot\mathbf{1}[x_{j}=y_{t}].
+(W3)
+Attention is concentrated: αj∗≫αj\alpha_{j^{*}}\gg\alpha_{j} for j≠j∗j\neq j^{*}, so the spatial-contrast score is dominated by the argmax position.
+Then Wut(l,h)=1⇔Φt+−Φt−>0\mathrm{Wu}^{(l,h)}_{t}=1\iff\Phi^{+}_{t}-\Phi^{-}_{t}>0 to leading order, and the rankings induced by Wu’s score and LOCOS coincide on the trial.
+Proof.
+Under (W1) and (W2), cj≈𝟏[xj=yt]c_{j}\approx\mathbf{1}[x_{j}=y_{t}]. The needle contribution becomes Φt+≈‖𝐮‖2​∑j∈[sτ,eτ),xj=ytαj\Phi^{+}_{t}\approx\|\mathbf{u}\|^{2}\sum_{j\in[s_{\tau},e_{\tau}),\,x_{j}=y_{t}}\alpha_{j} and the off-needle contribution Φt−≈eτ−sτNt−(eτ−sτ)​‖𝐮‖2​∑j∉[sτ,eτ),xj=ytαj\Phi^{-}_{t}\approx\tfrac{e_{\tau}-s_{\tau}}{N_{t}-(e_{\tau}-s_{\tau})}\|\mathbf{u}\|^{2}\sum_{j\notin[s_{\tau},e_{\tau}),\,x_{j}=y_{t}}\alpha_{j}. On a literal-NIAH trial the answer token yty_{t} appears predominantly at one position inside the needle, so Φt−\Phi^{-}_{t} is negligible. Under (W3), Φt+≈∥𝐮∥2αj∗⋅𝟏[j∗∈[sτ,eτ)]⋅𝟏[xj∗=yt]=∥𝐮∥2αj∗⋅Wut(l,h)\Phi^{+}_{t}\approx\|\mathbf{u}\|^{2}\alpha_{j^{*}}\cdot\mathbf{1}[j^{*}\in[s_{\tau},e_{\tau})]\cdot\mathbf{1}[x_{j^{*}}=y_{t}]=\|\mathbf{u}\|^{2}\alpha_{j^{*}}\cdot\mathrm{Wu}^{(l,h)}_{t}, which is positive iff Wut(l,h)=1\mathrm{Wu}^{(l,h)}_{t}=1.
+∎
+Proposition 2 clarifies why Wu’s score is a strong baseline on literal NIAH: under (W1)–(W3), it is a hard-thresholded version of LOCOS. It also clarifies the failure mode on NoLiMa: assumption (W1) collapses, since a non-literal retrieval head transforms the value vector through a learned WO​𝐯jW_{O}\mathbf{v}_{j} that does not factor through 𝐮xj\mathbf{u}_{x_{j}}. The Wu indicator drops to near zero (the attended token is not the answer token) while cjc_{j} remains large, producing the 0.97→0.030.97\to 0.03 gap reported in Appx. B.
+O.5 HeadKV/CompressKV as weighted attention accumulation
+Fu et al. [2025] (HeadKV) and Lin et al. [2025] (CompressKV) score heads by accumulating attention mass on retrieval-relevant positions, optionally weighted. A schematic form, abstracting over implementation details, is
+HeadKV(l,h)∝∑t∈𝒜τ∑j∈ℛtwj⋅αt,j(l,h),\mathrm{HeadKV}^{(l,h)}\;\propto\;\sum_{t\in\mathcal{A}^{\tau}}\sum_{j\in\mathcal{R}_{t}}w_{j}\cdot\alpha^{(l,h)}_{t,j},
+(17)
+where ℛt\mathcal{R}_{t} is the set of retrieval-relevant source positions at step tt and wj≥0w_{j}\geq 0 are non-negative weights.
+Corollary 2 (HeadKV/CompressKV are non-negative reweightings of attention mass).
+Equation 17 is non-decreasing in each αt,j(l,h)\alpha^{(l,h)}_{t,j} for j∈ℛtj\in\mathcal{R}_{t} and depends on the OV circuit only through the choice of ℛt\mathcal{R}_{t} and wjw_{j}. In particular, two heads with identical attention pattern αt,⋅(l,h)\alpha^{(l,h)}_{t,\cdot} but different output projections WO(l,h)W_{O}^{(l,h)} receive the same HeadKV/CompressKV score; LOCOS distinguishes them via cjc_{j}.
+Proof.
+The first claim is immediate. The second follows because Equation 17 is a function of α\alpha alone and the ℛt,wj\mathcal{R}_{t},w_{j} choices are tied to the attention pattern, while Equation 13 is a function of both α\alpha and cjc_{j}.
+∎
+Corollary 2 formalises the central conceptual claim of the paper: any score that observes only the attention pattern, however weighted, is blind to differences in WO​𝐯jW_{O}\mathbf{v}_{j} and therefore cannot distinguish the two heads sketched in Fig. 2(b).
+O.6 Spatial vs. temporal contrast
+Attention-based methods commonly compute a temporal contrast: attention mass accumulated at answer-token decode steps, optionally minus mass at non-answer steps [Wu et al., 2025]. LOCOS uses a spatial contrast (Equation 3). The two are not equivalent.
+Proposition 3 (Spatial contrast dominates under decode-step-stationary attention).
+Suppose head (l,h)(l,h) exhibits a constant attention pattern across decode steps, αt,j(l,h)=αj(l,h)\alpha^{(l,h)}_{t,j}=\alpha^{(l,h)}_{j} for all t∈𝒜τ∪𝒜τ,negt\in\mathcal{A}^{\tau}\cup\mathcal{A}^{\tau,\mathrm{neg}}, where 𝒜τ,neg\mathcal{A}^{\tau,\mathrm{neg}} is a set of non-answer steps and |𝒜τ|=|𝒜τ,neg||\mathcal{A}^{\tau}|=|\mathcal{A}^{\tau,\mathrm{neg}}|. Then the temporal contrast at any single source position is zero, while the spatial contrast is generally non-zero whenever the head allocates more mass to the needle than the length-normalized off-needle expectation.
+Proof.
+The temporal contrast at position jj is ∑t∈𝒜ταt,j(l,h)−∑t∈𝒜τ,negαt,j(l,h)=(|𝒜τ|−|𝒜τ,neg|)⋅αj(l,h)=0\sum_{t\in\mathcal{A}^{\tau}}\alpha^{(l,h)}_{t,j}-\sum_{t\in\mathcal{A}^{\tau,\mathrm{neg}}}\alpha^{(l,h)}_{t,j}=(|\mathcal{A}^{\tau}|-|\mathcal{A}^{\tau,\mathrm{neg}}|)\cdot\alpha^{(l,h)}_{j}=0 by the cardinality assumption. The spatial contrast at any single step tt is Mt+−eτ−sτNt−(eτ−sτ)​Mt−M^{+}_{t}-\tfrac{e_{\tau}-s_{\tau}}{N_{t}-(e_{\tau}-s_{\tau})}M^{-}_{t}, which is non-zero iff the per-position attention mass exceeds the off-needle average.
+∎
+Proposition 3 captures the second motivation for the spatial contrast in § 3: a head that persistently reads the needle—e.g., as “context” rather than “answer”—receives no credit under temporal contrast but is correctly identified by spatial contrast when its OV write is answer-aligned at needle positions.
+O.7 Gradient interpretation
+We give the standard derivation of ϕ\phi as a leading-order gradient. Let ℒt=−log⁡p⁡(yt∣context)\mathcal{L}_{t}=-\log p(y_{t}\mid\mathrm{context}) denote the cross-entropy at step tt, with p(⋅∣context)=softmax(ℓt)p(\cdot\mid\mathrm{context})=\mathrm{softmax}(\boldsymbol{\ell}_{t}). Under the direct-path approximation ℓt≈WU​𝐱t(L)\boldsymbol{\ell}_{t}\approx W_{U}\mathbf{x}^{(L)}_{t} (§ N.1), the chain rule gives
+∇𝐨t,j(l,h)ℒt=WU⊤​∇ℓtℒt=WU⊤​(𝐩t−𝐞yt)=−(1−p⁡(yt))​𝐮yt+∑v≠ytp⁡(v)​𝐮v,\nabla_{\mathbf{o}^{(l,h)}_{t,j}}\mathcal{L}_{t}\;=\;W_{U}^{\top}\nabla_{\boldsymbol{\ell}_{t}}\mathcal{L}_{t}\;=\;W_{U}^{\top}\bigl(\mathbf{p}_{t}-\mathbf{e}_{y_{t}}\bigr)\;=\;-(1-p(y_{t}))\,\mathbf{u}_{y_{t}}\;+\;\!\sum_{v\neq y_{t}}\!p(v)\,\mathbf{u}_{v},
+(18)
+where 𝐩t\mathbf{p}_{t} is the predicted distribution and 𝐞yt\mathbf{e}_{y_{t}} is the one-hot target. The dominant term is −(1−p⁡(yt))​𝐮yt-(1-p(y_{t}))\mathbf{u}_{y_{t}}, a positive scalar multiple of 𝐮yt\mathbf{u}_{y_{t}} whenever p⁡(yt)<1p(y_{t})<1. Therefore the projection 𝐮yt⊤​𝐨t,j(l,h)=ϕt,j(l,h)\mathbf{u}_{y_{t}}^{\top}\mathbf{o}^{(l,h)}_{t,j}=\phi^{(l,h)}_{t,j} captures the leading-order direction of steepest descent of ℒt\mathcal{L}_{t} in the 𝐨t,j(l,h)\mathbf{o}^{(l,h)}_{t,j} subspace.
+Corollary 3 (Gradient-faithful sign).
+Under the direct-path approximation and p⁡(yt)<1p(y_{t})<1, increasing ϕt,j(l,h)\phi^{(l,h)}_{t,j} decreases ℒt\mathcal{L}_{t} to first order; ablating a head with large ϕt,j(l,h)\phi^{(l,h)}_{t,j} should therefore raise the cross-entropy at yty_{t} by an amount proportional to ϕt,j(l,h)\phi^{(l,h)}_{t,j}.
+The corollary motivates the use of ϕ\phi for head selection: heads with large positive ϕ\phi are heads whose ablation should hurt the answer logit most, which is exactly the head set we want LOCOS to identify. Attention-based scoring, by contrast, projects the per-position output onto a uniform direction in jj (the all-ones combiner) and is gradient-free with respect to the answer token—which is why it generalizes poorly when the answer-aligned direction varies across attended positions.
+O.8 Summary
+Tab. 4 consolidates the structural differences derived above.
+Table 4: Attention-based scoring is a special case of LOCOS, recovered when the OV circuit contributes no position-dependent answer-aligned signal (Proposition 1).
+Property
+Attention-based
+Logit contribution (LOCOS)
+Per-position observable
+αt,j(l,h)\alpha^{(l,h)}_{t,j}
+αt,j(l,h)⋅𝐮yt⊤​WO(l,h)​𝐯t,j(l,h)\alpha^{(l,h)}_{t,j}\cdot\mathbf{u}_{y_{t}}^{\top}W_{O}^{(l,h)}\mathbf{v}^{(l,h)}_{t,j}
+Includes OV circuit
+no
+yes
+Distinguishes heads with equal α\alpha
+no (Cor. 2)
+yes
+Contrast axis
+temporal (answer vs. non-answer steps)
+spatial (needle vs. off-needle positions)
+Requires non-answer steps
+yes
+no (Prop. 3)
+Score sign
+non-negative (clamped)
+unclamped (negative ⇒\Rightarrow off-needle-dominant; Cor. 1)
+Reduction
+—
+equals attention mass when WO​𝐯jW_{O}\mathbf{v}_{j} is position-independent
+Wu/NIAH score
+native
+special case (Prop. 2, conditions W1–W3)
+HeadKV/CompressKV
+native
+subsumed (Cor. 2)
+Gradient interpretation
+projects onto 𝟏\mathbf{1} in jj
+projects onto 𝐮yt\mathbf{u}_{y_{t}} in ℝd\mathbb{R}^{d} (Eq. 18)
+The reductions above predict three empirical patterns:
+•
+On literal NIAH (assumptions W1–W3 hold), Wu/NIAH and LOCOS should rank heads similarly.
+•
+On NoLiMa (assumption W1 fails), the rankings should diverge, with LOCOS assigning credit to heads whose WO​𝐯jW_{O}\mathbf{v}_{j} is answer-aligned even when the attended token is not the answer token.
+•
+Under causal validation, the divergent rankings should manifest as different ablation curves: heads identified only by LOCOS should be more causally critical on NoLiMa than heads identified only by Wu.
+The Wu/NIAH-vs-NoLiMa gap reported in Appx. B (top head: 0.970.97 on NIAH, 0.030.03 on NoLiMa, no causal effect under ablation) and the ablation-curve separation in Fig. 3 are consistent with all three predictions. The bottom-kk control in § 4.4 additionally rules out the trivial alternative that any answer-aligned signal would suffice for causal effect: heads with large |cj||c_{j}| but off-needle-dominant attention mass leave NoLiMa ROUGE-L near baseline under ablation, exactly as Corollary 1 predicts.
+Appendix P Future Work
+Head-aware KV cache compression methods [Zhang et al., 2023, Li et al., 2024, Xiao et al., 2024, Fu et al., 2025, Lin et al., 2025] allocate per-head budgets from attention-based retrieval scores.
+If the heads that matter for non-literal retrieval write rather than attend, then attention-based budgets will under-allocate cache to the heads doing the work and over-allocate it to heads whose attention is bookkeeping.
+Substituting LOCOS as the scoring function is a direct test of this prediction at fixed cache budget, and Appx. K sketches a per-(layer, KV-group) variant for grouped-query attention.
+Context-faithful decoding methods [Gema et al., 2025, Ma and Okazaki, 2026] contrast a base model with one whose attention-identified retrieval heads are masked; masking LOCOS heads instead changes which circuit is suppressed and is a candidate for a stronger contrastive signal.
+NeurIPS Paper Checklist
+The checklist is designed to encourage best practices for responsible machine learning research, addressing issues of reproducibility, transparency, research ethics, and societal impact. Do not remove the checklist: The papers not including the checklist will be desk rejected. The checklist should follow the references and follow the (optional) supplemental material. The checklist does NOT count towards the page
+limit.
+Please read the checklist guidelines carefully for information on how to answer these questions. For each question in the checklist:
+•
+You should answer [Yes] , [No] , or [N/A] .
+•
+[N/A] means either that the question is Not Applicable for that particular paper or the relevant information is Not Available.
+•
+Please provide a short (1–2 sentence) justification right after your answer (even for [N/A] ).
+The checklist answers are an integral part of your paper submission. They are visible to the reviewers, area chairs, senior area chairs, and ethics reviewers. You will also be asked to include it (after eventual revisions) with the final version of your paper, and its final version will be published with the paper.
+The reviewers of your paper will be asked to use the checklist as one of the factors in their evaluation. While [Yes] is generally preferable to [No] , it is perfectly acceptable to answer [No] provided a proper justification is given (e.g., error bars are not reported because it would be too computationally expensive” or “we were unable to find the license for the dataset we used”). In general, answering [No] or [N/A] is not grounds for rejection. While the questions are phrased in a binary way, we acknowledge that the true answer is often more nuanced, so please just use your best judgment and write a justification to elaborate. All supporting evidence can appear either in the main paper or the supplemental material, provided in appendix. If you answer [Yes] to a question, in the justification please point to the section(s) where related material for the question can be found.
+IMPORTANT, please:
+•
+Delete this instruction block, but keep the section heading “NeurIPS Paper Checklist",
+•
+Keep the checklist subsection headings, questions/answers and guidelines below.
+•
+Do not modify the questions and only use the provided macros for your answers.
+1.
+Claims
+Question: Do the main claims made in the abstract and introduction accurately reflect the paper’s contributions and scope?
+Answer: [Yes]
+Justification: The abstract and § 1 state three scoped claims — non-literal retrieval head detection via OV-circuit projection, causal validation across six model configurations, and retrieval specificity — each backed by experiments in §§ 4.2, 4.4 and 4.6.
+Guidelines:
+•
+The answer [N/A] means that the abstract and introduction do not include the claims made in the paper.
+•
+The abstract and/or introduction should clearly state the claims made, including the contributions made in the paper and important assumptions and limitations. A [No] or [N/A] answer to this question will not be perceived well by the reviewers.
+•
+The claims made should match theoretical and experimental results, and reflect how much the results can be expected to generalize to other settings.
+•
+It is fine to include aspirational goals as motivation as long as it is clear that these goals are not attained by the paper.
+2.
+Limitations
+Question: Does the paper discuss the limitations of the work performed by the authors?
+Answer: [Yes]
+Justification: § 6 discusses the off-needle-baseline sensitivity to distractor content, the restriction to attention heads (FFN sublayers not scored), and the coverage of architecture variations.
+Guidelines:
+•
+The answer [N/A] means that the paper has no limitation while the answer [No] means that the paper has limitations, but those are not discussed in the paper.
+•
+The authors are encouraged to create a separate “Limitations” section in their paper.
+•
+The paper should point out any strong assumptions and how robust the results are to violations of these assumptions (e.g., independence assumptions, noiseless settings, model well-specification, asymptotic approximations only holding locally). The authors should reflect on how these assumptions might be violated in practice and what the implications would be.
+•
+The authors should reflect on the scope of the claims made, e.g., if the approach was only tested on a few datasets or with a few runs. In general, empirical results often depend on implicit assumptions, which should be articulated.
+•
+The authors should reflect on the factors that influence the performance of the approach. For example, a facial recognition algorithm may perform poorly when image resolution is low or images are taken in low lighting. Or a speech-to-text system might not be used reliably to provide closed captions for online lectures because it fails to handle technical jargon.
+•
+The authors should discuss the computational efficiency of the proposed algorithms and how they scale with dataset size.
+•
+If applicable, the authors should discuss possible limitations of their approach to address problems of privacy and fairness.
+•
+While the authors might fear that complete honesty about limitations might be used by reviewers as grounds for rejection, a worse outcome might be that reviewers discover limitations that aren’t acknowledged in the paper. The authors should use their best judgment and recognize that individual actions in favor of transparency play an important role in developing norms that preserve the integrity of the community. Reviewers will be specifically instructed to not penalize honesty concerning limitations.
+3.
+Theory assumptions and proofs
+Question: For each theoretical result, does the paper provide the full set of assumptions and a complete (and correct) proof?
+Answer: [Yes]
+Justification: All propositions, lemmas, and corollaries are stated and proved in Appx. O, with assumptions made explicit in each statement (e.g., conditions W1–W3 in Proposition 2); supporting derivations for the direct-path approximation appear in Appx. N.
+Guidelines:
+•
+The answer [N/A] means that the paper does not include theoretical results.
+•
+All the theorems, formulas, and proofs in the paper should be numbered and cross-referenced.
+•
+All assumptions should be clearly stated or referenced in the statement of any theorems.
+•
+The proofs can either appear in the main paper or the supplemental material, but if they appear in the supplemental material, the authors are encouraged to provide a short proof sketch to provide intuition.
+•
+Inversely, any informal proof provided in the core of the paper should be complemented by formal proofs provided in appendix or supplemental material.
+•
+Theorems and Lemmas that the proof relies upon should be properly referenced.
+4.
+Experimental result reproducibility
+Question: Does the paper fully disclose all the information needed to reproduce the main experimental results of the paper to the extent that it affects the main claims and/or conclusions of the paper (regardless of whether the code and data are provided or not)?
+Answer: [Yes]
+Justification: §§ 4.1 and B specify the probing protocol, model checkpoints, decoding configuration, ablation procedure, and aggregation; Appx. H details the architecture-specific implementation; Appx. A lists exact model versions and datasets.
+Guidelines:
+•
+The answer [N/A] means that the paper does not include experiments.
+•
+If the paper includes experiments, a [No] answer to this question will not be perceived well by the reviewers: Making the paper reproducible is important, regardless of whether the code and data are provided or not.
+•
+If the contribution is a dataset and/or model, the authors should describe the steps taken to make their results reproducible or verifiable.
+•
+Depending on the contribution, reproducibility can be accomplished in various ways. For example, if the contribution is a novel architecture, describing the architecture fully might suffice, or if the contribution is a specific model and empirical evaluation, it may be necessary to either make it possible for others to replicate the model with the same dataset, or provide access to the model. In general. releasing code and data is often one good way to accomplish this, but reproducibility can also be provided via detailed instructions for how to replicate the results, access to a hosted model (e.g., in the case of a large language model), releasing of a model checkpoint, or other means that are appropriate to the research performed.
+•
+While NeurIPS does not require releasing code, the conference does require all submissions to provide some reasonable avenue for reproducibility, which may depend on the nature of the contribution. For example
+(a)
+If the contribution is primarily a new algorithm, the paper should make it clear how to reproduce that algorithm.
+(b)
+If the contribution is primarily a new model architecture, the paper should describe the architecture clearly and fully.
+(c)
+If the contribution is a new model (e.g., a large language model), then there should either be a way to access this model for reproducing the results or a way to reproduce the model (e.g., with an open-source dataset or instructions for how to construct the dataset).
+(d)
+We recognize that reproducibility may be tricky in some cases, in which case authors are welcome to describe the particular way they provide for reproducibility. In the case of closed-source models, it may be that access to the model is limited in some way (e.g., to registered users), but it should be possible for other researchers to have some path to reproducing or verifying the results.
+5.
+Open access to data and code
+Question: Does the paper provide open access to the data and code, with sufficient instructions to faithfully reproduce the main experimental results, as described in supplemental material?
+Answer: [Yes]
+Justification: Appx. D describes the released repository, including detection scripts, the vLLM-based ablation driver, evaluation scripts, pre-computed head-score files, and a pinned environment specification.
+Guidelines:
+•
+The answer [N/A] means that paper does not include experiments requiring code.
+•
+Please see the NeurIPS code and data submission guidelines (https://neurips.cc/public/guides/CodeSubmissionPolicy) for more details.
+•
+While we encourage the release of code and data, we understand that this might not be possible, so [No] is an acceptable answer. Papers cannot be rejected simply for not including code, unless this is central to the contribution (e.g., for a new open-source benchmark).
+•
+The instructions should contain the exact command and environment needed to run to reproduce the results. See the NeurIPS code and data submission guidelines (https://neurips.cc/public/guides/CodeSubmissionPolicy) for more details.
+•
+The authors should provide instructions on data access and preparation, including how to access the raw data, preprocessed data, intermediate data, and generated data, etc.
+•
+The authors should provide scripts to reproduce all experimental results for the new proposed method and baselines. If only a subset of experiments are reproducible, they should state which ones are omitted from the script and why.
+•
+At submission time, to preserve anonymity, the authors should release anonymized versions (if applicable).
+•
+Providing as much information as possible in supplemental material (appended to the paper) is recommended, but including URLs to data and code is permitted.
+6.
+Experimental setting/details
+Question: Does the paper specify all the training and test details (e.g., data splits, hyperparameters, how they were chosen, type of optimizer) necessary to understand the results?
+Answer: [Yes]
+Justification: All hyperparameters (probing protocol, decoding, aggregation, ablation depths) are consolidated in Tab. 2 of Appx. B; trial filtering and held-out splits are specified in § 4.1.
+Guidelines:
+•
+The answer [N/A] means that the paper does not include experiments.
+•
+The experimental setting should be presented in the core of the paper to a level of detail that is necessary to appreciate the results and make sense of them.
+•
+The full details can be provided either with the code, in appendix, or as supplemental material.
+7.
+Experiment statistical significance
+Question: Does the paper report error bars suitably and correctly defined or other appropriate information about the statistical significance of the experiments?
+Answer: [Yes]
+Justification: 95% non-parametric bootstrap confidence intervals (B=1,000B{=}1{,}000 resamples over passing trials) are reported for per-head scores Sl,hS_{l,h}, as specified in Appx. B; ablation curves are evaluated on a held-out set of 800 NoLiMa trials per condition.
+Guidelines:
+•
+The answer [N/A] means that the paper does not include experiments.
+•
+The authors should answer [Yes] if the results are accompanied by error bars, confidence intervals, or statistical significance tests, at least for the experiments that support the main claims of the paper.
+•
+The factors of variability that the error bars are capturing should be clearly stated (for example, train/test split, initialization, random drawing of some parameter, or overall run with given experimental conditions).
+•
+The method for calculating the error bars should be explained (closed form formula, call to a library function, bootstrap, etc.)
+•
+The assumptions made should be given (e.g., Normally distributed errors).
+•
+It should be clear whether the error bar is the standard deviation or the standard error of the mean.
+•
+It is OK to report 1-sigma error bars, but one should state it. The authors should preferably report a 2-sigma error bar than state that they have a 96% CI, if the hypothesis of Normality of errors is not verified.
+•
+For asymmetric distributions, the authors should be careful not to show in tables or figures symmetric error bars that would yield results that are out of range (e.g., negative error rates).
+•
+If error bars are reported in tables or plots, the authors should explain in the text how they were calculated and reference the corresponding figures or tables in the text.
+8.
+Experiments compute resources
+Question: For each experiment, does the paper provide sufficient information on the computer resources (type of compute workers, memory, time of execution) needed to reproduce the experiments?
+Answer: [Yes]
+Justification: Appx. C reports GPU type, tensor-parallel configuration, and approximate wall-clock for detection, calibration, and ablation, plus a total-project estimate that includes preliminary experiments not in the paper.
+Guidelines:
+•
+The answer [N/A] means that the paper does not include experiments.
+•
+The paper should indicate the type of compute workers CPU or GPU, internal cluster, or cloud provider, including relevant memory and storage.
+•
+The paper should provide the amount of compute required for each of the individual experimental runs as well as estimate the total compute.
+•
+The paper should disclose whether the full research project required more compute than the experiments reported in the paper (e.g., preliminary or failed experiments that didn’t make it into the paper).
+9.
+Code of ethics
+Question: Does the research conducted in the paper conform, in every respect, with the NeurIPS Code of Ethics https://neurips.cc/public/EthicsGuidelines?
+Answer: [Yes]
+Justification: The work uses publicly available models and datasets within their licenses (Appx. A), involves no human subjects, and the broader-impact considerations are discussed in Appx. E.
+Guidelines:
+•
+The answer [N/A] means that the authors have not reviewed the NeurIPS Code of Ethics.
+•
+If the authors answer [No] , they should explain the special circumstances that require a deviation from the Code of Ethics.
+•
+The authors should make sure to preserve anonymity (e.g., if there is a special consideration due to laws or regulations in their jurisdiction).
+10.
+Broader impacts
+Question: Does the paper discuss both potential positive societal impacts and negative societal impacts of the work performed?
+Answer: [Yes]
+Justification: Appx. E discusses positive impacts (KV cache compression, hallucination mitigation, mechanistic interpretability), potential misuse (denial-of-capability attacks via head suppression) with mitigations, and fairness considerations regarding monolingual evaluation.
+Guidelines:
+•
+The answer [N/A] means that there is no societal impact of the work performed.
+•
+If the authors answer [N/A] or [No] , they should explain why their work has no societal impact or why the paper does not address societal impact.
+•
+Examples of negative societal impacts include potential malicious or unintended uses (e.g., disinformation, generating fake profiles, surveillance), fairness considerations (e.g., deployment of technologies that could make decisions that unfairly impact specific groups), privacy considerations, and security considerations.
+•
+The conference expects that many papers will be foundational research and not tied to particular applications, let alone deployments. However, if there is a direct path to any negative applications, the authors should point it out. For example, it is legitimate to point out that an improvement in the quality of generative models could be used to generate Deepfakes for disinformation. On the other hand, it is not needed to point out that a generic algorithm for optimizing neural networks could enable people to train models that generate Deepfakes faster.
+•
+The authors should consider possible harms that could arise when the technology is being used as intended and functioning correctly, harms that could arise when the technology is being used as intended but gives incorrect results, and harms following from (intentional or unintentional) misuse of the technology.
+•
+If there are negative societal impacts, the authors could also discuss possible mitigation strategies (e.g., gated release of models, providing defenses in addition to attacks, mechanisms for monitoring misuse, mechanisms to monitor how a system learns from feedback over time, improving the efficiency and accessibility of ML).
+11.
+Safeguards
+Question: Does the paper describe safeguards that have been put in place for responsible release of data or models that have a high risk for misuse (e.g., pre-trained language models, image generators, or scraped datasets)?
+Answer: [N/A]
+Justification: We release no new pre-trained models or scraped datasets; only diagnostic code and small author-constructed control sets (city–country, arithmetic) are released, none of which carry high misuse risk (Appxs. E and D).
+Guidelines:
+•
+The answer [N/A] means that the paper poses no such risks.
+•
+Released models that have a high risk for misuse or dual-use should be released with necessary safeguards to allow for controlled use of the model, for example by requiring that users adhere to usage guidelines or restrictions to access the model or implementing safety filters.
+•
+Datasets that have been scraped from the Internet could pose safety risks. The authors should describe how they avoided releasing unsafe images.
+•
+We recognize that providing effective safeguards is challenging, and many papers do not require this, but we encourage authors to take this into account and make a best faith effort.
+12.
+Licenses for existing assets
+Question: Are the creators or original owners of assets (e.g., code, data, models), used in the paper, properly credited and are the license and terms of use explicitly mentioned and properly respected?
+Answer: [Yes]
+Justification: Tab. 1 in Appx. A lists every model, dataset, and software library used, with version, identifier, and license; original papers are cited and terms of use are respected.
+Guidelines:
+•
+The answer [N/A] means that the paper does not use existing assets.
+•
+The authors should cite the original paper that produced the code package or dataset.
+•
+The authors should state which version of the asset is used and, if possible, include a URL.
+•
+The name of the license (e.g., CC-BY 4.0) should be included for each asset.
+•
+For scraped data from a particular source (e.g., website), the copyright and terms of service of that source should be provided.
+•
+If assets are released, the license, copyright information, and terms of use in the package should be provided. For popular datasets, paperswithcode.com/datasets has curated licenses for some datasets. Their licensing guide can help determine the license of a dataset.
+•
+For existing datasets that are re-packaged, both the original license and the license of the derived asset (if it has changed) should be provided.
+•
+If this information is not available online, the authors are encouraged to reach out to the asset’s creators.
+13.
+New assets
+Question: Are new assets introduced in the paper well documented and is the documentation provided alongside the assets?
+Answer: [Yes]
+Justification: The released code, pre-computed head-score files, and author-constructed control sets are documented in Appx. D, with a README and pinned environment included in the repository.
+Guidelines:
+•
+The answer [N/A] means that the paper does not release new assets.
+•
+Researchers should communicate the details of the dataset/code/model as part of their submissions via structured templates. This includes details about training, license, limitations, etc.
+•
+The paper should discuss whether and how consent was obtained from people whose asset is used.
+•
+At submission time, remember to anonymize your assets (if applicable). You can either create an anonymized URL or include an anonymized zip file.
+14.
+Crowdsourcing and research with human subjects
+Question: For crowdsourcing experiments and research with human subjects, does the paper include the full text of instructions given to participants and screenshots, if applicable, as well as details about compensation (if any)?
+Answer: [N/A]
+Justification: The work involves no crowdsourcing or human subjects.
+Guidelines:
+•
+The answer [N/A] means that the paper does not involve crowdsourcing nor research with human subjects.
+•
+Including this information in the supplemental material is fine, but if the main contribution of the paper involves human subjects, then as much detail as possible should be included in the main paper.
+•
+According to the NeurIPS Code of Ethics, workers involved in data collection, curation, or other labor should be paid at least the minimum wage in the country of the data collector.
+15.
+Institutional review board (IRB) approvals or equivalent for research with human subjects
+Question: Does the paper describe potential risks incurred by study participants, whether such risks were disclosed to the subjects, and whether Institutional Review Board (IRB) approvals (or an equivalent approval/review based on the requirements of your country or institution) were obtained?
+Answer: [N/A]
+Justification: The work involves no human subjects, so no IRB review was required.
+Guidelines:
+•
+The answer [N/A] means that the paper does not involve crowdsourcing nor research with human subjects.
+•
+Depending on the country in which research is conducted, IRB approval (or equivalent) may be required for any human subjects research. If you obtained IRB approval, you should clearly state this in the paper.
+•
+We recognize that the procedures for this may vary significantly between institutions and locations, and we expect authors to adhere to the NeurIPS Code of Ethics and the guidelines for their institution.
+•
+For initial submissions, do not include any information that would break anonymity (if applicable), such as the institution conducting the review.
+16.
+Declaration of LLM usage
+Question: Does the paper describe the usage of LLMs if it is an important, original, or non-standard component of the core methods in this research? Note that if the LLM is used only for writing, editing, or formatting purposes and does not impact the core methodology, scientific rigor, or originality of the research, declaration is not required.
+Answer: [N/A]
+Justification: LLMs are the object of study but are not part of the core methodology in any non-standard way; LLM use for writing assistance is declared in Appx. F.
+Guidelines:
+•
+The answer [N/A] means that the core method development in this research does not involve LLMs as any important, original, or non-standard components.
+•
+Please refer to our LLM policy in the NeurIPS handbook for what should or should not be described.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

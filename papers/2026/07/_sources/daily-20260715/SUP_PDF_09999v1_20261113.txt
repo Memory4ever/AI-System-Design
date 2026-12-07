@@ -1,0 +1,472 @@
+  Silent Failures in Quantized LLM Reasoning: A
+ Taxonomy-Based Analysis of Hollow Convergence
+              and Failure Mode Shifts
+Renuka Oladri                                   Mohan Vamsi Varadaraju Priya                  Jerry Wu
+Science Academy                                 Science Academy                               Electrical and Computer Engineering
+University of Maryland                          University of Maryland                        University of Maryland
+College Park, MD, USA                           College Park, MD, USA                         College Park, MD, USA
+roladri@umd.edu                                 mvamsivp@umd.edu                              jerrywu@umd.edu
+
+
+
+
+    Abstract— We show that post-training quantization can           robust empirical finding: quantized models largely match
+silently alter how large language models reason even when task      their full-precision counterparts on standard benchmarks [4].
+accuracy is preserved. Using a six-category failure taxonomy
+validated by two independent human annotators (Cohen's κ =          We challenge a hidden assumption in this practice: that
+0.906), we classify 30,000 chain-of-thought outputs from five       accuracy is a sufficient proxy for reasoning quality. A model
+instruction-tuned LLMs (3B–14B parameters) across three
+quantization precisions (FP32, FP16, NF4) and four reasoning
+                                                                    that produces the correct answer through flawed, incomplete,
+benchmarks. We find that while accuracy is robust across            or unverifiable reasoning is not reasoning correctly. We call
+precisions (maximum 3.1 pp drop), Hollow Convergence                this failure mode Hollow Convergence: outputs that are
+(correct answers reached through incomplete or unverifiable         correct by the answer key but whose chain-of-thought either
+reasoning) shows a significant size-dependent shift under NF4,      skips essential steps, states conclusions without derivation, or
+dropping sharply for the two smallest models tested but             restates the question without solving it.
+remaining invariant for models at 12B parameters and above.         Prior work on chain-of-thought faithfulness demonstrates
+This effect is also benchmark-specific: GSM8K is categorically      that reasoning chains frequently do not reflect models’ true
+immune while LogiQA and ARC-Challenge show the largest              internal processes [5][6]. Models can produce plausible-
+shifts. Furthermore, under NF4, Shortcut Collapse rises from
+44% to 78% of wrong-answer failures in LLaMA 3.2-3B while
+                                                                    sounding reasoning causally disconnected from their answer
+Confidence Snowballing collapses from 15.8% to near zero, a         [7]. What is not known is whether quantization systematically
+qualitative shift invisible to accuracy metrics. Finally, we show   worsens this pattern, and if so, whether it does so uniformly
+Hollow Convergence cannot be reliably detected from surface-        across model sizes and benchmarks.
+level text features (best F1 = 0.53), establishing it as a
+deployment-relevant failure mode that standard evaluation           A. Contributions
+pipelines cannot catch.                                             This paper makes four contributions:
+                                                                    1) A six-category reasoning failure taxonomy with strong
+   Keywords— quantization, large language models, chain-of-            inter-annotator reliability (κ = 0.906, n = 300 human-
+thought, reasoning failure, hollow convergence, NF4.                   annotated samples).
+                                                                    2) A large-scale annotation of 30,000 model outputs across
+I. INTRODUCTION
+                                                                       five models, three precisions, and four benchmarks,
+Post-training quantization has emerged as a standard                   revealing a significant size-dependent HC effect under NF4
+technique for deploying large language models under                    quantization.
+memory and latency constraints [1][2][3]. This pressure is          3) Characterization of a previously undocumented failure
+intensifying as deployment moves toward resource-                      mode shift under NF4: from compounding errors
+constrained and on-device settings, which has driven                   (Confidence Snowballing) to step-skipping (Shortcut
+specialized hardware accelerators for both quantization-               Collapse).
+aware training [20] and layer-wise post-training quantization       4) Evidence that Hollow Convergence is not detectable from
+[21], the latter explicitly treating attention and feed-forward        surface-level features (best F1 = 0.53), with implications
+sublayers as having different sensitivity to precision                 for deployment safety.
+reduction, a distinction we return to when interpreting our
+own results. The difficulty these accelerators are built to
+manage is well documented at the source: activation outliers        II. RELATED WORK
+in LLM intermediate representations remain a primary driver
+of quantization error, and resolving them is still an open          A. Post-Training quantization
+problem [22]. Despite this difficulty, practitioners widely rely        Post-training quantization reduces LLM memory and
+on accuracy metrics to validate that quantized models are safe      latency by lowering weight and activation precision [1][2][3].
+for deployment, a practice reinforced by recent                     The case that quantization is safe rests on a handful of results
+comprehensive evaluations showing that combining adapter-           that build on each other. Dettmers et al. [1] first showed that
+based fine-tuning with post-training quantization preserves         mixed-precision INT8 preserves accuracy even at 175B
+downstream task performance [23]. This is underpinned by a          parameters, establishing that precision reduction need not cost
+                                                                    performance at scale. Frantar et al. [2] pushed this further with
+weight-only 4-bit quantization, using second-order curvature           Our taxonomy is the bridge between these three findings and
+information to decide which weights tolerate rounding error,           the quantization question this paper is actually asking. We
+a more aggressive compression than [1] without a                       take the basic insight from [13], that correct answers can mask
+corresponding accuracy hit. Dettmers et al. [3] then introduced        shallow reasoning, and turn it into something operational: a
+NF4 specifically to exploit the near-normal distribution of            category (Hollow Convergence) that a judge can assign at
+pretrained weights, the method we adopt in this paper. Li et al.       scale without the cost of training a process reward model as in
+[4] surveyed this line of work and confirmed the pattern holds         [14]. We take the implication from [15], that reasoning
+broadly: accuracy is stable under aggressive quantization. It is       failures have identifiable structural signatures a model or
+precisely because this finding is so consistent across methods         judge can recognize, and use it to justify a categorical rather
+that we ask a different question: not whether accuracy                 than scalar evaluation: instead of asking "how faithful is this
+survives, but whether something else doesn't.                          chain on a 0–1 scale," we ask "which specific failure pattern,
+                                                                       if any, does this chain exhibit." That categorical structure is
+B. Chain-of-Thought Faithfulness                                       what lets us detect the NF4 finding in Section V-E : a shift in
+    Chain-of-thought prompting [8] enables step-by-step                which failure mode dominates, not just how much failure
+reasoning in LLMs but does not guarantee that generated                occurs, which a single faithfulness score collapsed to one
+traces reflect genuine internal computation [5]. Turpin et al.         number could not have revealed. In that sense, this paper does
+[5] show that CoT explanations are systematically biased by            not just apply [13][14][15] to a new setting; it converts their
+irrelevant input features. Lanham et al. [6] develop                   qualitative observations about reasoning failure into a
+perturbation-based faithfulness metrics, finding that models           measurement instrument sensitive enough to detect a failure
+frequently shortcut to correct answers. Lyu et al. [7] propose         mode shift that none of those three papers were positioned to
+a framework that constrains CoT generation to be structurally          find, because none of them were looking at reasoning quality
+faithful. Balasubramanian et al. [9] document inconsistent             as a function of model compression.
+reasoning in large vision-language models, structurally related
+to our Hollow Convergence category.                                   III. FAILURE TAXONOMY
+C. LLM Evaluation Methodology                                          We define a six-category taxonomy for classifying LLM
+                                                                       reasoning outputs. Table I provides category definitions.
+    Automated evaluation using LLMs as judges presents
+                                                                       Outputs that fit no category are labeled Unclassifiable and
+known reliability challenges [10][11][12]. Zheng et al. [10]
+establish high correlation with human judgment under                   excluded from distributional analyses.
+constrained evaluation tasks. Wang et al. [11] identify
+                                                                           TABLE I.         SIX CATEGORY REASONING FAILURE TAXONOMY
+systematic positional and verbosity biases. Dubois et al. [12]
+demonstrate that length bias significantly distorts automatic           Category               Pass   Definition
+evaluation. Our two-pass judge pipeline mitigates these                 No failure             1      All reasoning steps shown and
+concerns by applying the judge within narrowly defined                                                logically sound; correct answer.
+                                                                        Hollow Convergence     1      Correct answer but reasoning is
+binary classification tasks.                                                                          incomplete, skipped, or
+                                                                                                      unverifiable.
+D. Reasoning failure analysis
+                                                                        Premise Hijacking      2      Model accepts a false assumption,
+    Mirzadeh et al. [13] demonstrate that LLMs rely on pattern                                        reasons correctly from it.
+matching rather than genuine mathematical reasoning.                    Shortcut Collapse      2      Model bypasses required steps or
+Lightman et al. [14] develop process reward models for step-                                          makes unjustified logical leaps.
+level verification. Jiang et al. [15] show that LLMs can                Overcounting           2      Model reaches correct
+                                                                                                      intermediate answer then
+identify reasoning mistakes when guided by pedagogical CoT.                                           continues unnecessarily.
+These findings motivate our taxonomy’s focus on structural              Confidence             2      Single early error propagates
+properties of reasoning chains.                                         Snowballing                   through otherwise correct
+                                                                                                      reasoning.
+Each of these three papers diagnoses a version of the same
+underlying problem from a different angle, and none of them
+closes it. Mirzadeh et al. [13] show that LLMs lean on pattern         We use Llama-3.3-70B-Instruct as the judge, prompted with
+matching rather than genuine mathematical reasoning, but               the question, ground truth, model answer, and chain-of-
+they measure this through accuracy degradation under                   thought. Pass 1 classifies correct-answer outputs as No Failure
+symbolic perturbation. They show that the reasoning is                 or Hollow Convergence. Pass 2 classifies wrong-answer
+shallow, not what a shallow chain looks like when the model            outputs among the four failure categories.
+still gets the right answer. Lightman et al. [14] go a step further    We didn't start with six categories in mind. We started with
+with process reward models that verify reasoning step by step,         the problem that accuracy can't tell the difference between a
+but step-level verification requires a labeled reward model and        model that solved a problem and a model that guessed and got
+is expensive to apply at the scale of a 30,000-sample                  lucky. Once you accept that distinction matters, you need a
+evaluation; it is a correction mechanism, not a diagnostic             way to write it down, and a binary "did it show its work or
+taxonomy you can run cheaply across many models and                    not" flag isn't enough, because the wrong answers fail for
+precisions. Jiang et al. [15] show that LLMs can identify              genuinely different reasons. A model that builds on a false
+reasoning mistakes when guided by pedagogical CoT, which               premise in the question is doing something structurally
+establishes that models have some latent capacity to recognize         different from a model that skips a step, which is different
+bad reasoning, but that capacity is never turned into an               again from a model that gets step one wrong and then reasons
+evaluation tool in their work.                                         flawlessly from a bad foundation. Lumping those together
+                                                                       would have hidden the NF4 result entirely : Confidence
+                                                                       Snowballing collapsing while Shortcut Collapse rises is only
+                                                                       visible because we kept those failure types separate. The two-
+ pass design follows from the same logic: deciding whether a        Overall pairwise agreement was 93.0% (279/300). Cohen’s κ
+ correct answer is hollow is a different cognitive task than        = 0.906. Per-category binary κ: Shortcut Collapse = 1.000,
+ diagnosing why a wrong answer is wrong, and asking a judge         Premise Hijacking = 1.000, Confidence Snowballing = 1.000,
+ to do both in one pass invites it to conflate them.                Overcounting = 1.000, No Failure = 0.852, Hollow
+                                                                    Convergence = 0.723. All 21 disagreements occurred at the
+IV. EXPERIMENTAL SETUP                                              Hollow Convergence / No Failure boundary.
+ A. Models and configurations
+     We evaluate five instruction-tuned models spanning 3B              The honest reason we ran this is that an LLM judge
+ to 14B parameters: LLaMA 3.2-3B-Instruct, LLaMA 3.1-8B-            grading its own kind of output is a circularity problem : if
+ Instruct, Mistral-7B-Instruct-v0.3, Qwen2.5-7B-Instruct, and       Llama-70B has systematic blind spots, agreement with a
+ Ministral-14B-Instruct. Each is evaluated at FP32, FP16, and       second LLM judge doesn't rule that out, it could just mean
+ NF4 (via BitsAndBytes). INT8 runs are excluded due to              both judges share the same blind spot. Human eyes are the
+ convergence instability.                                           only real check on that. We stratified the 300 samples across
+                                                                    models, benchmarks, and precisions specifically so the kappa
+ B. Benchmarks
+                                                                    number isn't inflated by an easy subset. Before we ran it, we
+     We evaluate on GSM8K [16] (multi-step arithmetic),             expected the categories with an explicit structural signature ,
+ StrategyQA [17] (implicit multi-hop reasoning), LogiQA [18]        Shortcut Collapse, Premise Hijacking , to be easy for humans
+ (formal logical reasoning), and ARC-Challenge [19] (science        to agree on, and we expected the HC/No-Failure boundary to
+ QA). We sample 500 questions per benchmark for 2,000               be the hard one, since "did this technically show enough work"
+ samples per model-precision combination.                           is a judgment call even for a person. That's exactly where all
+     We picked these four on purpose, not just because they're      21 disagreements ended up landing, which we think is
+ standard. GSM8K forces explicit arithmetic : there’s no way        reassuring rather than embarrassing: it tells us the taxonomy
+ to fake a multi-step calculation, so we expected it to be close    is failing at the place where failure is actually expected, not
+ to immune to HC going in, and it was. StrategyQA and               somewhere arbitrary.
+ LogiQA sit at the other end: the reasoning isn't dictated by the
+ problem, so a model can land on the right multiple-choice
+ answer through prior knowledge or surface pattern-matching         B. Cross-Judge Agreement
+ without ever doing real inference. That's exactly the condition        We drew a secondary sample of 600 outputs and ran two
+ where hollow reasoning can hide. ARC is similar : science          independent judge passes. Table II reports per-category cross-
+ trivia that a model can often answer from memorization rather      judge agreement. Overall agreement was 71.3%. Agreement
+ than derivation. Going in, our prediction was that HC would        is high for No Failure (90.3%), Hollow Convergence (82.2%),
+ track this axis: lowest in GSM8K, highest in LogiQA/ARC,           and Shortcut Collapse (80.6%), but notably low for Premise
+ and that's also where we'd expect quantization to bite hardest,    Hijacking (38.8%), Confidence Snowballing (0%), and
+ since these are the benchmarks where the model had room to         Overcounting (7.7%).
+ be hollow in the first place. The results in Finding 3 bear this
+ out.                                                                   This follows directly from the annotation result above.
+                                                                    Two humans agreeing at kappa = 0.906 tells us the taxonomy
+ C. Inference                                                       itself is sound, but it doesn't tell us whether our primary judge,
+    All models use zero-shot chain-of-thought prompting,            Llama-70B, is applying it reliably across all 30,000 samples it
+ greedy decoding (temperature = 0), on NVIDIA A100-                 labeled. We only hand-checked 300 of those. Running a
+ SXM4-40GB GPUs on the UMD Zaratan HPC cluster.                     second LLM judge on a separate 600-sample draw is the
+                                                                    closest thing we have to a reliability check at scale. We
+     Greedy decoding wasn't a default choice. We needed it. If      expected agreement to mirror the human result: high where
+ we'd sampled, any shift in the HC distribution across              the category has a clear structural tell (No Failure, Shortcut
+ precisions could just as easily be sampling noise as a real        Collapse), low where it requires the judge to notice something
+ quantization effect, and the chi-square tests in Finding 2         subtle like a single early error silently propagating
+ would mean nothing. Zero-shot CoT for the same reason: few-        (Confidence Snowballing) or unnecessary extra computation
+ shot examples would hand the model a template for what             after the right answer was already reached (Overcounting).
+ "good reasoning" looks like, and we wanted to see what the         That's what we found, and it's the reason we flag those two
+ model does on its own, not what it copies. Going into the          categories as lower-confidence throughout the results rather
+ inference runs, our expectation was that NF4 would show the        than pretending all six categories carry equal evidentiary
+ biggest effect of the three precisions simply because it's the     weight.
+ most aggressive compression, and that smaller models would
+                                                                     TABLE II.     CROSS-JUDGE AGREEMENT ON 600 SAMPLE VALIDATION
+ be more sensitive to it than larger ones, which is exactly the                                  SET
+ split we report in Finding 2.
+                                                                     Category              Agreement             Count
+                                                                     No Failure            90.3%                 227
+                                                                     Hollow Convergence    82.2%                 73
+V. TAXONOMY VALIDATION                                               Shortcut Collapse     80.6%                 155
+                                                                     Premise Hijacking     38.8%                 85
+ A. Human Annotation                                                 Confidence            0.0%                  36
+     We randomly sample 300 outputs stratified across models,        Snowballing
+                                                                     Overcounting          7.7%                  13
+ benchmarks, and precision levels. Two annotators with NLP           Overall               71.3%                 600
+ research backgrounds independently labeled each output.
+VI. RESULTS                                                          two smallest models we tested. Our read is that larger models
+                                                                     have enough redundancy in their representations to absorb the
+ A. Finding 1: Accuracy is robust across precisions
+                                                                     precision loss without changing how they reason, while the
+    Table III reports benchmark accuracy with 95% bootstrap          smaller models are closer to some capacity threshold where
+ confidence intervals. The maximum accuracy drop across all          NF4 actually disrupts the structures supporting multi-step
+ model-precision pairs is 3.1 percentage points, consistent          reasoning. The effect sizes (Cramér's V around 0.23–0.24)are
+ with the established finding that quantization largely              small by textbook standards, but we'd push back on
+ preserves accuracy [4].                                             dismissing them on those grounds: a “small” effect that's
+                                                                     completely invisible to the accuracy metric everyone actually
+ TABLE III.      ACCURACY (%) WITH 95% BOOTSTRAP CIS (FP32 AND NF4
+ SHOWN).
+                                                                     checks is still a real change in what the model is doing, just
+                                                                     one nobody would catch without building the taxonomy we
+  Model              GSM8k        StratQA      LogiQA     ARC        built.
+  LLaMA       3.2-   71.4±1.8     64.2±2.1     41.8±2.2   62.4±2.2
+  3B-FP32
+  LLaMA       3.1-   82.6±1.7     69.8±2.1     48.4±2.2   74.2±2.0   TABLE IV.       HC RATES (%) BY MODEL AND PRECISION.               SIG =
+                                                                     SIGNIFICANT (P < .05); INV = INVARIANT.
+  8B-FP32
+  Mistral-7B-        78.2±1.8     67.4±2.1     46.2±2.2   71.8±2.0    Model         FP32      FP16     NF4    χ2        p           Verdict
+  FP32                                                                LLaMA         32.0      31.8     19.2   301.99    <0.0001     SIG
+  Qwen2.5-7B-        84.6±1.6     71.2±2.0     52.4±2.2   76.4±1.9    3.2-3B                                                        (V=0.24)
+  FP32                                                                LLaMA         29.9      13.8     13.6   234.51    <0.0001     SIG
+  Ministral-14B-     86.4±1.5     73.6±2.0     54.8±2.2   78.2±1.9    3.1-8B                                                        (V=0.23)
+  FP32                                                                Mistral-      26.8      25.8     25.0   4.71      0.095       INV
+  LLaMA       3.2-   69.8±1.9     62.6±2.2     39.4±2.2   60.2±2.2    7B
+  3B-NF4                                                              Qwen2.5-      15.9      10.6     10.6   1.43      0.493       INV
+  LLaMA       3.1-   81.4±1.7     68.2±2.1     46.6±2.2   72.6±2.0    7B
+  8B-NF4                                                              Ministral-    30.8      30.1     30.2   2.18      0.337       INV
+  Mistral-7B-        77.4±1.9     66.8±2.1     45.6±2.2   70.4±2.0    14B
+  NF4
+  Qwen2.5-7B-        83.8±1.6     70.6±2.0     51.8±2.2   75.2±1.9
+  NF4
+  Ministral-14B-     85.6±1.6     72.8±2.0     53.6±2.2   NA
+  NF4
+
+
+
+ Table III is really the setup for the rest of the paper, not a
+ result in its own right. The biggest accuracy drop anywhere
+ in the grid is 3.1 points, and every confidence interval
+ overlaps its counterpart at the other precisions: by any
+ standard evaluation checklist, none of these five models
+ would get flagged for degradation after quantization. That's
+ the whole tension the paper is built on. If you stopped reading
+ here, you'd conclude quantization is safe. The rest of Section
+ V is us going back and showing that "safe by the metric
+ everyone checks" and "safe" are not the same claim.
+                                                                     Fig. 1. HC rates by model and quantization precision. Asterisks (*) denote
+ B. Finding 2: HC Shows a Size-Dependent Effect Under NF4            significant distributional shift (p < .0001).
+
+     Table IV reports HC rates and chi-square test results. Fig.     C. Finding 3: HC drop is benchmark specific
+ 1 visualizes the results. Chi-square tests confirm significant
+                                                                        Fig. 2 shows HC rates per benchmark across models.
+ distributional shifts for LLaMA 3.2-3B (χ2 = 301.99, p <
+                                                                     GSM8K HC rates are uniformly near zero (0.4% to 2.6%) and
+ 0.0001) and LLaMA 3.1-8B, while Mistral-7B, Qwen2.5-7B,
+                                                                     do not shift under quantization, because GSM8K requires
+ and Ministral-14B show invariant distributions (p > .05). The
+                                                                     explicit arithmetic steps. LogiQA and ARC-Challenge
+ effect is size-dependent: both models showing significant HC
+                                                                     exhibit the largest HC rates and the largest quantization-
+ shifts are the two smallest (3B and 8B).
+                                                                     induced drops.
+ Cramér’s V values of 0.23 to 0.24 indicate small effect sizes
+ by conventional standards, but even small systematic shifts in
+ reasoning quality are deployment-relevant when accuracy
+ metrics mask them. A power analysis confirms N = 2,000
+ provides sufficient power (0.886) to detect a 5 pp HC rate
+ difference at α = .05.
+
+ The pattern in Table IV is cleaner than we expected going in.
+ It isn't that HC moves a little for everyone: it’s that two
+                                                                     Fig. 2. HC rates per benchmark (FP32 vs. FP16) across all five models.
+ models move a lot (LLaMA 3.2-3B and 3.1-8B, both p <                GSM8K is near-zero and immune; LogiQA and ARC show the largest shifts.
+ 0.0001) and three don't move at all in any statistically
+ meaningful sense. And the two that move happen to be the
+D. Finding 4: Within-Benchmark Difficulty Modulates HC
+    Within GSM8K, HC rates show a consistent positive
+relationship with question complexity. Using the number of
+distinct numeric values as a difficulty proxy, harder questions
+produce higher HC rates (e.g., LLaMA 3.2-3B FP32: 0.4%
+on easy vs. 4.1% on hard, Δ = +3.7 pp).
+
+We ran this because Finding 3 only tells you HC differs
+across benchmarks on average. It doesn't tell you whether
+that's driven by a few hard outlier questions or holds across
+the difficulty spectrum within a single benchmark. If         Fig. 3. Wrong-answer failure mode distribution under quantization for
+quantization is really eating into the model's capacity for   LLaMA models. NF4 causes Shortcut Collapse to dominate (44% to 78%)
+sustained reasoning, you'd expect that to show up more on     while Confidence Snowballing collapses to near-zero.
+harder questions within GSM8K too, even though GSM8K as
+a whole looks immune. We used the count of distinct VII. QUALITATIVE ANALYSIS
+numbers in a question as a rough proxy for how many steps     Table V presents representative examples of each failure
+it probably takes to solve, since we didn't have a cleaner    category. The Hollow Convergence example illustrates the
+measure available. Going in we expected harder questions to   core challenge: the answer is correct and reasoning looks
+show higher HC, and we expected that gap to widen under       plausible, but no calculation is shown. The Confidence
+quantization for the smaller models specifically, which is    Snowballing example shows how a single arithmetic error at
+what we found, and it's a useful sanity check that the size-  Step 1 propagates through otherwise valid reasoning, a
+dependent story in Finding 2 isn't just an artifact of which  pattern NF4 nearly eliminates.
+benchmarks happen to be in our set.
+E. Finding 5: NF4 Causes a Qualitative Failure Mode Shift
+                                                                    TABLE V.      REPRESENTATIVE EXAMPLES OF EACH FAILURE CATEGORY .
+    Fig. 3 reveals a qualitative change in the wrong-answer         COT CHAINS TRUNCATED FOR SPACE.
+failure distribution under NF4 for LLaMA models. For                    Categor         Question        Chain-of-                Answe        Correc        Pas
+LLaMA 3.2-3B, Shortcut Collapse jumps from 44% (FP32)                   y                               Thought                  r            t             s
+to 78% (NF4), while Confidence Snowballing collapses from                                               (excerpt)
+15.8% to 0.2%. NF4 reduces the model’s capacity for                     NF              If      12      Step 1: $3.60 /          $0.30        Yes           1
+sustained step-by-step arithmetic chains. Because                                       apples          12 = $0.30.
+                                                                                        cost            Each apple costs
+Confidence Snowballing requires a coherent multi-step chain                             $3.60,          $0.30.
+in which an early error propagates, NF4 models skip steps                               what does
+entirely rather than producing chains with compounding                                  1 apple
+errors.                                                                                 cost?
+                                                                        HC              What is         We need to find          36           Yes           1
+                                                                                        15% of          15% of 240. The
+This is the result we think matters most in the paper, and it's                         240?            answer is 36.
+worth being explicit about why. NF4 isn't just adding more              PH              [ARC:           Model accepts            Wrong        No            2
+errors. It's changing the kind of error. Confidence                                     embedde         false    premise
+                                                                                        d     false     and      reasons
+Snowballing requires the model to hold a coherent multi-step                            premise]        correctly from
+chain together long enough for an early mistake to propagate                                            it.
+through it; Shortcut Collapse is what happens when the model            SC              A car at        Using distance =         150          No            2
+just skips straight to an answer. The fact that NF4 collapses                           60 mph          speed x time,
+                                                                                        for 2.5 h.      answer is 150
+one and inflates the other tells us it's specifically degrading                         Distance?       miles.      [step
+the model's ability to sustain a chain, not just adding noise                                           skipped]
+everywhere uniformly. And because both failure types                    CS              John has        Step 1: Sam=12           48           No            2
+produce a wrong answer at roughly the same rate, accuracy                               3x Sam's        [error]. Step 2:
+                                                                                        marbles         John=36. Step
+can't see this shift at all: two models can post identical                              (Sam=12         3: Total=48.
+accuracy numbers while failing for completely different                                 ). Total?
+reasons, which has real consequences if you're designing a              OC              Sum of          2+4+6+8+10=3             32           No            2
+verification or process-reward system around one specific                               even            0. So: 30+2=32
+failure signature and the underlying model has quietly                                  numbers         [unnecessary].
+                                                                                        2 to 10?
+swapped which failure mode it's prone to.                          a.
+                                                                        NF = No Failure, HC = Hollow Convergence, PH = Premise Hijacking, SC = Shortcut Collapse, CS
+                                                                        = Confidence Snowballing, OC = Overcounting.
+Caveat on judge reliability. Cross-judge agreement for
+Confidence Snowballing is 0% and for Overcounting is 7.7%,          We included these six examples because the categories can
+versus 80.6% for Shortcut Collapse. The rise in Shortcut            sound abstract in the definitions table, and we wanted a reader
+Collapse (44% to 78%) is the more robust claim. The collapse
+                                                                    to be able to look at actual output and immediately see the
+of Confidence Snowballing should be treated as suggestive
+                                                                    difference. The No Failure and Hollow Convergence pair is
+pending human annotation of a targeted subset.                      the one worth sitting with: both give the right answer, and if
+                                                                    you weren't looking for it you'd score them identically, but
+  one shows every step of the percentage calculation and the              wrong answers at similar rates, making this trade-off invisible
+  other just asserts the answer. That's the entire problem this           to accuracy metrics.
+  paper exists to point out. The Shortcut Collapse and
+  Confidence Snowballing examples are useful as a pair too: in
+  Shortcut Collapse the model skips the multiplication step              X. LIMITATIONS
+  entirely; in Confidence Snowballing it does show every step,               Several aspects of our methodology constrain how far
+  but the very first one is wrong, and everything after is                these findings can be generalized. The taxonomy's reliability
+  internally consistent but built on sand. Those are not the same         rests on agreement between two annotators (κ = 0.906); a
+  failure, and treating them as interchangeable "wrong                    third or fourth rater would let us compute Fleiss' κ and rule
+  answers,"which is what happens if you only track accuracy,              out the possibility that our reported agreement reflects two
+  would have erased the NF4 finding in Section V-E.                       people sharing the same blind spots rather than the categories
+                                                                          being genuinely well-defined. This matters most for the
+                                                                          boundary we already know is fragile: every one of the 21
+VIII. HC DETECTION EXPERIMENT                                             annotation disagreements fell at the Hollow Convergence /
+  We assess whether Hollow Convergence can be detected at                 No Failure line, which tells us this is not noise scattered
+  inference time without a large judge model. Table VI                    across the taxonomy but a single, specific point of genuine
+  summarizes results across four probe classifiers trained on             ambiguity: deciding how much derivation counts as "enough"
+  30,000 labeled outputs. The best classifier achieves F1 =               is a judgment call even for a careful human reader, and the
+  0.530, well below the viability threshold of 0.65. BERT                 taxonomy should be read with that boundary held loosely
+  embeddings underperform TF-IDF (0.416 vs. 0.530),                       rather than treated as a sharp cut.
+  indicating that HC and No Failure are semantically nearly
+  identical. The distinction is structural, not semantic.                 A second limitation sits with the judge itself rather than the
+                                                                          taxonomy. Cross-judge agreement is strong for No Failure
+  TABLE VI.     HC DETECTION RESULTS (5-FOLD CV F1 ON HC CLASS).          and Shortcut Collapse but falls to 0% for Confidence
+  ALL BELOW 0.65 VIABILITY THRESHOLD.
+                                                                          Snowballing and 7.7% for Overcounting, which means the
+   Classifier               CV      Notes                                 Section VI-E results involving those two categories are
+                            F1                                            resting on a single judge's labels with no independent
+   Surface features + LR    0.296   8 hand-crafted features
+   TF-IDF + GBM (SVD-       0.292   SVD        compression         too
+                                                                          confirmation. We don't think this invalidates the NF4 failure-
+   100)                             aggressive                            mode-shift finding: Shortcut Collapse, the category driving
+   BERT-base + LR           0.416   Semantic, not structural              that result, has 80.6% cross-judge agreement, but the
+   TF-IDF + LR              0.530   Best; lexical patterns most useful    companion claim about Confidence Snowballing collapsing
+                                                                          should be read as suggestive rather than confirmed until it
+                                                                          gets a targeted human-annotation pass of its own.
+IX. DISCUSSION
+  Deployment implications. The preservation of predictive                 Finally, our scope is narrower than "quantized LLMs" as a
+  accuracy does not necessarily imply the preservation of the             category. We test instruction-tuned models only,
+  underlying reasoning process. While a model may continue                BitsAndBytes NF4 only, and English-language benchmarks
+  to produce correct outputs after optimization or compression,           only. GPTQ and AWQ quantize differently than
+  the internal computational pathways used to arrive at those             BitsAndBytes: they optimize weight rounding against
+  outputs may be substantially altered. This distinction is               calibration data rather than mapping to a fixed NormalFloat
+  particularly important in applications where reasoning                  grid, and there's no guarantee the failure-mode shift we
+  transparency provides intrinsic value, such as user-facing              observe under NF4 reproduces under those methods. The
+  explanations, interpretable intermediate computations, and              conclusion we'd draw from all three of these limitations
+  safety-critical verification workflows. In such settings,               together is not that the results are unreliable, but that they
+  hidden changes to the reasoning process can constitute a form           should be read as a first demonstration that this kind of silent
+  of silent degradation that remains undetected by conventional           reasoning-quality shift exists and is measurable, rather than a
+  accuracy-based      evaluation       metrics.      Consequently,        definitive map of exactly which models, precisions, or
+  assessment frameworks should consider not only output                   languages are most at risk.
+  correctness but also the stability and fidelity of the underlying
+  reasoning behavior.                                                    XI. CONCLUSION
+                                                                          This paper presents a systematic investigation of reasoning
+  Size-dependent pattern. Larger models have greater                      failure modes in post-training quantized large language
+  representational capacity to sustain step-by-step chains under          models (LLMs). Using a six-category failure taxonomy with
+  precision reduction. Smaller models near a critical threshold           high inter-rater reliability (κ = 0.906), we analyze more than
+  are more sensitive to the changes introduced by NF4.                    30,000 model outputs spanning five model architectures,
+                                                                          three quantization precisions, and four reasoning
+  The NF4 failure mode shift. The collapse of Confidence                  benchmarks. The results indicate that overall task accuracy
+  Snowballing and the rise of Shortcut Collapse suggests 4-bit            remains largely robust under quantization, with the largest
+  quantization impairs sustained arithmetic chains while                  drop across all model-precision pairs only 3.1 percentage
+  retaining single-step inference. Both failure types produce             points; however, significant changes emerge in the
+                                                                          underlying reasoning process. In particular, Hollow
+Convergence exhibits a pronounced size-dependent increase                     [3]  T. Dettmers, A. Pagnoni, A. Holtzman, and L. Zettlemoyer, “QLoRA:
+                                                                                   Efficient Finetuning of Quantized LLMs,” in Proc. NeurIPS, 2023.
+under NF4 quantization, especially among smaller models:
+                                                                              [4] Y. Li et al., “Evaluating Quantized Large Language Models,”
+LLaMA 3.1-8B drops from 29.9% HC at FP32 to 13.8% at                               arXiv:2402.18158, 2024.
+FP16 (χ² = 234.51, p < 0.0001), while every model at 12B                      [5] M. Turpin, J. Michael, E. Perez, and S. Bowman, “Language Models
+parameters or larger shows no significant shift at all.                            Don’t Always Say What They Think,” in Proc. NeurIPS, 2023.
+Furthermore, the impact of quantization varies across                         [6] T. Lanham et al., “Measuring Faithfulness in Chain-of-Thought
+benchmark types, with GSM8K showing near-complete                                  Reasoning,” arXiv:2307.13702, 2023.
+immunity while logical reasoning tasks experience the                         [7] S. Lyu et al., “Faithful Chain-of-Thought Reasoning,” in Proc.
+greatest degradation: LLaMA 3.1-8B alone loses 23 points of                        IJCNLP-AACL, 2023.
+HC rate in LogiQA and 31 points in ARC-Challenge under                        [8] J. Wei et al., “Chain-of-Thought Prompting Elicits Reasoning in Large
+                                                                                   Language Models,” in Proc. NeurIPS, 2022.
+FP16. Our analysis also reveals that NF4 quantization
+                                                                              [9] S. Balasubramanian et al., “Bias and Inconsistency in Vision-Language
+induces a qualitative shift in failure behavior, replacing error                   Model Reasoning,” arXiv:2502.04689, 2025.
+accumulation patterns with step-skipping reasoning failures:                  [10] L. Zheng et al., “Judging LLM-as-a-Judge with MT-Bench and Chatbot
+Shortcut Collapse rises from 44% to 78% of wrong-answer                            Arena,” in Proc. NeurIPS, 2023.
+failures in LLaMA 3.2-3B, while Confidence Snowballing                        [11] P. Wang et al., “Large Language Models are not Fair Evaluators,” in
+collapses from 15.8% to near zero.                                                 Proc. ACL, 2024.
+                                                                              [12] Y. Dubois et al., “Length-Controlled AlpacaEval,” arXiv:2404.04475,
+                                                                                   2024.
+A key finding of this study is that HC cannot be reliably
+                                                                              [13] I. Mirzadeh et al., “GSM-Symbolic: Understanding the Limitations of
+identified using observable surface characteristics alone,                         Mathematical Reasoning in LLMs,” arXiv:2410.05229, 2024.
+achieving a best-case detection performance of only F1 =                      [14] H. Lightman et al., “Let’s Verify Step by Step,” in Proc. ICLR, 2024.
+0.53. As a result, reasoning degradation may remain
+                                                                              [15] Y. Jiang et al., “LLMs Can Learn from Mistakes in Dialogue,”
+undetected despite the preservation of output accuracy,                            arXiv:2404.04532, 2024.
+creating a potentially hazardous silent failure mode. These                   [16] K. Cobbe et al., “Training Verifiers to Solve Math Word Problems,”
+findings underscore the importance of evaluating reasoning                         arXiv:2110.14168, 2021.
+fidelity in addition to task performance when assessing                       [17] M. Geva et al., “Did Aristotle Use a Laptop?,” Trans. Assoc. Comput.
+quantized LLMs, and establish that accuracy-based                                  Linguist., 2021.
+validation alone is not sufficient evidence that a model's                    [18] J. Liu et al., “LogiQA: A Challenge Dataset for Machine Reading
+                                                                                   Comprehension with Logical Reasoning,” in Proc. IJCAI, 2020.
+reasoning has survived compression intact, a claim that, taken
+                                                                              [19] P. Clark et al., “Think You Have Solved Question Answering? Try
+together with the NF4 failure mode shift above, constitutes                        ARC,” arXiv:1803.05457, 2018.
+the central contribution of this work. Future model evaluation                [20] Y. B. Kwon, Y. S. Lee, and Y. H. Gong, "SQUAD: A Scalable
+frameworks should incorporate process-level analyses to                            Quantization Accelerator Towards Energy-Efficient On-Device
+ensure the reliability, interpretability, and safety of                            Quantization-aware Training," IEEE Access, 2025.
+compressed language models.                                                   [21] Z. Guan et al., "APTQ+: Attention-FFN-aware Post-Training
+                                                                                   Quantization for a Layer-wise LLM Accelerator on FPGA," IEEE
+                                                                                   Trans. Comput.-Aided Des. Integr. Circuits Syst., 2026.
+                                                                              [22] P. Czakó, G. Kertész, and S. Szénási, "Addressing Activation Outliers
+                                                                                   in LLMs: A Systematic Review of Post-Training Quantization
+REFERENCES                                                                         Techniques," IEEE Access, 2025.
+                                                                              [23] H. Madokoro, S. Nix, and T. Kondo, "Comprehensive Evaluation of
+[1]   T. Dettmers, M. Lewis, Y. Belkada, and L. Zettlemoyer, “LLM.int8():
+                                                                                   Adapter-Based Fine-Tuning and Post-Training Quantization for LLM
+      8-bit Matrix Multiplication for Transformers at Scale,” in Proc.
+                                                                                   Deployment," in Proc. 2026 IEEE 2nd Int. Conf. Consumer Technol.
+      NeurIPS, 2022.
+                                                                                   (ICCT-Pacific), 2026, pp. 486–489.
+[2]   E. Frantar, S. Ashkboos, T. Hoefler, and D. Alistarh, “GPTQ: Accurate
+      Post-Training Quantization for Generative Pre-trained Transformers,”
+      in Proc. ICLR, 2023.
+

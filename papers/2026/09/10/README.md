@@ -2,13 +2,17 @@
 
 **规范：** V3  
 **窗口：** 2026-09-09T09:00:00+08:00 ～ 2026-09-10T09:00:00+08:00  
-**状态：** 完成  
+**窗口说明：** 按 2026-11-21 用户恢复的既有日报增量补查授权，保留原滚动窗、原候选日期、评分、URL 与有效证据；新增事件按前一北京时间自然日归档。
+**补充窗口：** 2026-09-09 ～ 2026-09-09
+**冻结候选日期：** [原报告](../_sources/daily-20260910/baseline-before-supplement-20261121.md)
+**状态：** 完成
 **Books：** 纳入本次  
 **检查时间：** 2026-09-10T09:18:00+08:00
+**补查记录：** [2026-11-21 新增来源与证据](../_sources/daily-20260910/SUPPLEMENT_20261121.md)
 
 ## 1. 结论
 
-本窗按十四个每日来源完成检查。arXiv 在北京时间 09-10 08:00 公开 Wednesday batch；十二个目标分类的
+原滚动窗按十四个每日来源完成检查。arXiv 在北京时间 09-10 08:00 公开 Wednesday batch；十二个目标分类的
 `New submissions` 共出现 1,154 个 primary-category identity。逐题阅读标题，只对可能改变大模型或大模型 Infra
 长期判断的条目继续读摘要；应用包装、单领域 benchmark、局部精度增量及无法改变 state/data/control ownership、
 evaluation contract 或工程选择的条目在候选前关闭。最终冻结 16 个材料家族，而不是把 1,154 个列表项当成候选。
@@ -18,6 +22,12 @@ evaluation contract 或工程选择的条目在候选前关闭。最终冻结 16
 “已吸收”的空标签，而是位于章末 Review notes 之前的机制正文，明确旧路径、约束变化、状态所有权、收益、代价、
 failure mode、证据边界与回退条件。非作者独立复核随后核对窗口归属、候选分母、分数、证据与正文锚点；普通
 Evidence、Books 和复核待办均已清零。
+
+补查窗新增 12 个材料家族，原 16 项不改。其中两类最能改变判断：闭环任务成功并不能说明每次的动作排序可靠；
+固定计算图也不要求所有专家权重常驻或将动态路由降级到 CPU。DFlow 则说明被拒绝 token 的隐状态还能辅助下一轮
+草稿，但其 KV 不能进入已提交前缀。两篇 OPD 分别定位「更新流向哪些替代 token」与「已采样 token 的更新幅度
+如何控制」，不能合并为同一机制。新增 12 家族的必要原文已读；2 项差额已经写入 Ch49/Ch25，4 项已有具体
+正文覆盖，6 项保留为受限证据或版本实例。补查终验尚未完成。
 
 ## 2. 来源覆盖
 
@@ -40,10 +50,17 @@ Evidence、Books 和复核待办均已清零。
 | SRC-MINIMAX | 官方 Blog 与公开仓库；最新研究仍为 08-13 | 已检查 | 无；限公开入口 |
 | SRC-ARXIV | cs.CL/LG/AI/DC/CV/RO/AR/PL/OS/PF/IR/MA 官方 new-list 的 `New submissions`；1,154 个 primary identity 完成题目语义筛选，对可能贡献项继续摘要与正文 | 已检查 | 不把 cross-list、replacement 或旧版本比较重新计为候选 |
 
+上表保留原滚动窗结果；新增窗的实际复查范围见[补查记录](../_sources/daily-20260910/SUPPLEMENT_20261121.md)。
+arXiv 09-09 官方 Catchup 按同一组 12 分类查漏，入口总数含交叉列与修订，不作为独立论文数；
+仅对相关主题的具名线索读完整题摘，进入 §3 的是 11 个 v1 家族。Qwen Code 与 Kimi Code 定点核对发布页、
+包记录与已处理事件；OpenAI、Google 两路刷新公开 RSS/具名原件。Meta 与 MiMo 原缺口仍隔离，
+混元动态 Research 停点不复访或替代；不将这些限制写成零命中。
+
 ## 3. 候选与判断
 
 三项评分依次为 Design Delta、System Reach、Durability。arXiv 的公开时间取该 batch 首次由官方 new-list
-对外出现的北京时间，不用作者提交时间，也不把 revision 当作新 family。GitHub 时间取默认分支 merge/commit 的公开时刻。
+对外出现的北京时间，不用作者提交时间，也不把 revision 当作新 family。原 GitHub PR 以默认分支 merge/commit
+的公开时刻为准，本次正式制品用官方 release 日期，不用 PR 创建或 npm 传播时刻替换。
 
 | 材料 | 公开时间 | 项目贡献与评分 | 审阅结果 | Books决定 |
 | --- | --- | --- | --- | --- |
@@ -63,6 +80,18 @@ Evidence、Books 和复核待办均已清零。
 | [Parallelism Strategy Chaining for Fast Training Convergence](https://arxiv.org/html/2609.07236v1) | 2026-09-10T08:00:00+08:00 | 并行策略选择从最短 step time 提升为训练阶段相关的 time-to-quality；3 + 3 + 2 = 8 | 深入完成 | 整合 — `TRAIN-DISTRIBUTED-TRAINING` [Ch36](../../../../books/part-04-training-system/36-distributed-training.md) |
 | [Measurement-Driven Diagnosis and Mitigation of Host-CPU Co-location Interference in Single-GPU LLM Serving on a Multi-GPU Server](https://arxiv.org/html/2609.05425v1) | 2026-09-10T08:00:00+08:00 | host co-tenant 干扰需从服务阶段 tail 诊断，不能由 GPU counter 直接归因；3 + 3 + 2 = 8 | 深入完成 | 整合 — `INFER-SCHEDULING` [Ch56](../../../../books/part-05-inference-system/56-inference-scheduling.md) |
 | [Analytical Resource Management for Fine-grained MoE Computation-Communication Overlap](https://arxiv.org/html/2609.07536v1) | 2026-09-10T08:00:00+08:00 | readiness DAG 与 CTA residency 共同约束 compute/communication overlap；2 + 2 + 2 = 6 | 标准完成 | 已有覆盖 — `TRAIN-DISTRIBUTED-TRAINING` [Ch36](../../../../books/part-04-training-system/36-distributed-training.md)、`INFER-EXECUTION` [Ch49](../../../../books/part-05-inference-system/49-tensorrt-llm.md) |
+| [DFlow: Enabling Verifier Information Flow in Block Diffusion Speculative Decoding](https://arxiv.org/html/2609.06498v1) | 2026-09-09 | rejected suffix 的 verifier 隐状态可作下一轮只读 proposal，不能作为已提交的 target KV；2 + 2 + 2 = 6 | 标准完成 | 已有覆盖 — `INFER-SPECULATIVE-DECODING` [Ch48](../../../../books/part-05-inference-system/48-speculative-decoding.md#跨轮重叠与云边协作工作可以提前提交不能提前) |
+| [ARC-Bench: Closed-Loop Replanning Masks Broken Action Ranking in Frozen JEPA World Models](https://arxiv.org/html/2609.05461v1) | 2026-09-09 | 同候选排序与闭环成功率的反例；提高反馈频率可以掩盖排序失真；3 + 2 + 2 = 7 | 深入完成 | 已有覆盖 — `MULTIMODAL-WORLD-MODELS` [Ch25](../../../../books/part-03-multimodal-world-models/25-multimodal-world-models.md#L1332) |
+| [World Models Under Asynchronous Sensor Observations](https://arxiv.org/html/2609.07299v1) | 2026-09-09 | 将观测新鲜度与改变真实转移的执行器刷新时钟分开，已知下一次刷新不总有预测增量；2 + 2 + 2 = 6 | 深入完成 | 整合 — `MULTIMODAL-WORLD-MODELS` [Ch25：运行时的时钟职责](../../../../books/part-03-multimodal-world-models/25-multimodal-world-models.md#L2015) |
+| [Poseidon: DAG-Guided Parallelism Search for LLM Pre-Training on Heterogeneous Clusters](https://arxiv.org/html/2609.06086v1) | 2026-09-09 | 从显式关键路径取得阶段下界提早剪枝；把搜索质量同搜索本身的开销分开；2 + 2 + 2 = 6 | 标准完成 | 仅报告：特定 profile、DAG 和可搜拓扑下的策略搜索结果，不构成通用 PP 排序规则 |
+| [EStream: Fast and Memory-Efficient MoE Prefill through Expert Virtualization on Mobile NPUs](https://arxiv.org/html/2609.06551v1) | 2026-09-09 | 同形专家固定算子图、动态绑定逻辑路由和物理 slot；有界 UFS→NPU 驻留保留全部 assignment；2 + 2 + 2 = 6 | 深入完成 | 整合 — `INFER-TENSORRT-LLM` [Ch49：静态图的动态 expert 绑定](../../../../books/part-05-inference-system/49-tensorrt-llm.md#L2954) |
+| [Interface-Aware KV Cache Quantization for Dense On-Chip NVM in Long-Context LLM Decoding](https://arxiv.org/html/2609.05764v1) | 2026-09-09 | 固定 converter thresholds 把 codebook、layout、离群值与 metadata 一起变成可部署性条件；2 + 2 + 2 = 6 | 标准完成 | 仅报告：原格式的证据是设备噪声注入和解析映射，不授硬件交付 |
+| [Distillation as Probability Transport: Routed On-Policy Distillation](https://arxiv.org/html/2609.08337v1) | 2026-09-09 | 师生取样上分离概率扣减端点和补足端点，用共享有界势约束成对更新；2 + 1 + 2 = 5 | 标准完成 | 仅报告：math-only、共享词表上验证的具体目标与额外算费，不替换通用 OPD 支持域判断 |
+| [TV-Regulated OPD: Direction Matters in On-Policy Distillation](https://arxiv.org/html/2609.08341v1) | 2026-09-09 | 已采样 token 留符号，把有界、随整体差异变化的幅度统一控制；2 + 1 + 2 = 5 | 标准完成 | 仅报告：两组师生、两种子、AIME 上的调节分支，缺跨任务和机制量日志 |
+| [ActionSplice: In-Flight Action Editing for Interactive World Models](https://arxiv.org/html/2609.08230v1) | 2026-09-09 | 把正在采样且尚可编辑的状态近似转移至同一步的修订条件，并用掩码隔离已保留前缀；2 + 2 + 2 = 6 | 标准完成 | 仅报告：两个特定 solver 状态上的近似回滚替代，非通用视频或物理控制合同 |
+| [Beyond Task Success: Stage-Wise Reliability of World Model Planning under Sensing Degradation](https://arxiv.org/html/2609.07126v1) | 2026-09-09 | 同任务成对扰动跟踪编码、预测、排序和执行，发现早期变化顺序不能代替终局排序；2 + 2 + 2 = 6 | 标准完成 | 已有覆盖 — `MULTIMODAL-WORLD-MODELS` [Ch25](../../../../books/part-03-multimodal-world-models/25-multimodal-world-models.md#L1332) |
+| [Beyond Prompts: Measuring and Optimizing LLM Tool-Agent Harnesses](https://arxiv.org/html/2609.05736v1) | 2026-09-09 | 固定 Agent 与搜索预算，比较预先选定候选在隔离 scorecard 上的低尾收益，不用 oracle 最高分选上线 harness；2 + 2 + 2 = 6 | 标准完成 | 仅报告：固定基准与搜索空间下的评价实现，无生产或多轮再优化证明 |
+| [Qwen Code v0.23.2：workflow failure settlement](https://github.com/QwenLM/qwen-code/releases/tag/v0.23.2) | 2026-09-09 | 已入场子任务失败与 run 级终止分别记账，脚本的异常处理/恢复兼容边界变更；2 + 2 + 2 = 6 | 深入完成 | 已有覆盖 — `AGENT-WORKFLOW` [Ch81](../../../../books/part-07-agent/81-workflow.md#durable-execution-与-replay) |
 
 ## 4. 证据与知识整合
 
@@ -192,9 +221,100 @@ Compute 与 communication CTA 即使并发 resident，也可能因 tile readines
 新 GPU、多节点和 Decode 需重新推导参数。Ch36 已有 contention-aware overlap planner，Ch49 已有 CTA residency、
 dependency 与 correctness-first execution plan，故为已有覆盖。
 
+### [DFlow: Enabling Verifier Information Flow in Block Diffusion Speculative Decoding](https://arxiv.org/html/2609.06498v1)
+
+v1 §3–5：验证只允许接受前缀提交；被拒绝位置的 target hidden 则按下一轮位置对齐，当临时条件而非下一轮正确
+前缀的 KV。drafter 用早轮拒绝反馈做自条件训练，冻结 target 并切断轮间梯度。Qwen3-1.7B/4B/8B 在相同
+论文设置下对比 DFlash，greedy 与温度 1 的平均接受长度均改善；这不是每负载同等改善、跨实现性能或任意采样规则
+的分布保证。Ch48 的跨轮重叠小节已明确更正前缀重新验证、临时隐状态寿命和不足时回退。
+
+### [ARC-Bench: Closed-Loop Replanning Masks Broken Action Ranking in Frozen JEPA World Models](https://arxiv.org/html/2609.05461v1)
+
+v1 §3–5/Fig.4–5/Table 5（针对「闭环成功证明 scorer 排序正确」的反例）：离线审计固定每一锚点的候选和真代价，
+不能把更大候选预算与更好 scorer 混在一起；另在在线 CEM 中只改变每次重规划前执行的步数。三种子各 48 个配对
+episode 在 horizon 6、5 次迭代、每次 64 候选/8 elite 下，间隔 1→6 时 PointMaze 成功率 89.6%→61.8%，Push-T
+36.1%→12.5%。离线 probe 排序更好但在线纯 probe 在小样本反退，不能当部署修复；真实代价、任务、官方 checkpoint
+和模拟器绑定，不是 JEPA 整类或实体安全结论。Ch25 已将匹配候选下的动作排序和闭环验收分开。
+
+### [World Models Under Asynchronous Sensor Observations](https://arxiv.org/html/2609.07299v1)
+
+v1 §2–3/Table 2：每通道保留最近真测量和观测年龄；等输入宽度对照把下一次刷新时间置零。仅揭示状态时，
+该特征不稳定改善开环或 CEM；在抖动的线性执行器 latch、控制命令只有在刷新时生效且不提前提供新观测时才有
+明显作用；传感器忠实更新可提供同一信号，收益消失甚至逆转。仅状态向量、有限时钟与模拟/合成系统，不能外推视
+听真实反馈。针对 Ch25 现有 freshness 合同欠缺「刷新驱动状态转移」的差额深化；正文补在运行时的时钟小节，
+没有把已知刷新日程写成真实观测或动作许可。
+
+### [Poseidon: DAG-Guided Parallelism Search for LLM Pre-Training on Heterogeneous Clusters](https://arxiv.org/html/2609.06086v1)
+
+v1 §4–6/Fig.7–12：把特定拓扑上的算子、collective、stage send/receive 及其依赖放入训练 DAG，借阶段子图
+下界排除已经无法改写最优解的布局，再在该 profile 的层→stage 映射结构附近找配置。两个可穷举设置找到测试
+空间中的同一配置；不是所有异构拓扑均有同样形状，实施还付 warm-up/profile、搜索与配置成本。论文报告短期
+iteration 与吞吐，不是固定数据/质量下的实测 time-to-quality；与原清单的 Strategy Chaining 不同，不是同一事件。
+
+### [EStream: Fast and Memory-Efficient MoE Prefill through Expert Virtualization on Mobile NPUs](https://arxiv.org/html/2609.06551v1)
+
+v1 §3.2–3.4、§4、§5.1–5.2/5.4/5.6：共享图只固定同 shape/layout 的算子、基址和 stride；每次按真实 route
+行数绑定 router 的逻辑 expert 与 host 发布的 ready slot，超 descriptor 容量再分次，不改变有效路由。
+UFS 预打包专家分组轮换到固定槽，完整到位才发布 placement，消费完才可改写。Hexagon v81/Android 16/UFS 4.1
+单台手机、作者 Q4 权重和浮点激活的预填充实现测得可运行容量的收益；同 checkpoint 也有个别质量反退，
+结果不外推到通用 NPU、Decode 或并发尾 SLO。Ch49 在静态 capacity 分支旁新增上述动态绑定、权重槽生命周期
+及 I/O 无法隐藏时回退的条件。
+
+### [Interface-Aware KV Cache Quantization for Dense On-Chip NVM in Long-Context LLM Decoding](https://arxiv.org/html/2609.05764v1)
+
+v1 §2–4/Table 2：固定范围 converter 要求固定读取格式，GPU 式组 metadata 或稀疏全精度离群值在密阵列
+上另付访问/重构费。预旋转和逐向量 norm 允许 K/V 各固定一套阈值，低位索引入 NVM、norm 入 SRAM，
+解码查表后复尺度。作者的 3B/8B/14B 噪声注入和 22nm NeuroSim 解析成本没有完整写路径、器件原型或
+系统延迟；精度表存在对照反退，不能把估算读能耗外推为 GPU KV 质量或全芯片优势。
+
+### [Distillation as Probability Transport: Routed On-Policy Distillation](https://arxiv.org/html/2609.08337v1)
+
+v1 §3.2–4.4、App. D/F：在共享词表、teacher/旧 student 的 top-k 并集内，分别从超额与不足端抽对，
+其目标是共享有界势之差，避免互相矛盾的独立 edge clip。四组师生在相同数据、更新和 teacher-call 预算的
+四个数学基准上优于 sampled-RKL；置换终点或只修一端减弱收益，更多采对也不单调更好。额外 top-k、
+gather、配对与显存成本要计入；不把局部配对认作全词表精确质量守恒或跨任务普适。Ch33 的 teacher/student
+支持域是前提；尚无证据要把这一特定 pair loss 变成通用训练默认。
+
+### [TV-Regulated OPD: Direction Matters in On-Policy Distillation](https://arxiv.org/html/2609.08341v1)
+
+v1 §4–7/Table 1：不是选概率转移的目标 token，而是只从已采样 token 保留符号，再以基于 TV 估计的共享
+有界尺度控制更新。JustRL 与 Qwen 两组配对、每组两种子，用 AIME24/25 验证集均值选 checkpoint；
+最终最佳点不能视为独立测试，单用 sign 在某些格子退步，导出的曲线也没有 TV 尺度/梯度诊断。
+证据支持查训练后期稳定性，不证明 sign 永远足够、测到普遍低方差或替代完整监督。v2 在窗外，不用补日报分数。
+
+### [ActionSplice: In-Flight Action Editing for Interactive World Models](https://arxiv.org/html/2609.08230v1)
+
+v1 §3–4/Tables 2–3：利用同初态、历史、solver 步和随机条件，但动作不同的成对回滚状态训练轻量校正器；
+推理冻结 backbone，在同一步近似传输全 chunk 或仅编辑后缀，后者用 hard mask 保前缀。对比直接换条件、
+等待、部分回滚和全回滚参照，在两个视频 world model 上对可见响应和相对回滚保真有支持；校正器/参照
+训练仍付费，重复中断不是任意编辑的等价证明，也不是实体控制安全。不追加 Ch25 已有的 chunk 失效/
+时钟与 Ch24 的可变生成状态合同。
+
+### [Beyond Task Success: Stage-Wise Reliability of World Model Planning under Sensing Degradation](https://arxiv.org/html/2609.07126v1)
+
+v1 §3–5：同一批 50 个任务以干净轨迹与感知扰动配对，比较编码差、预测残差、旧候选排序和实际成功；改变
+发生位置/信息新鲜度时，相似历史差可产生不同规划响应。主比较的成对 95% 区间都含零，不能拿成功率点估计签发
+传感退化改善任务，亦未拆明闭环恢复的因果贡献。与 ARC-Bench 不同，这是扰动如何跨层传播而非显式操纵重规划
+间隔的反例；Ch25 已有分层预测/排序/闭环验收，不用把该局部格子的顺序写成规律。
+
+### [Beyond Prompts: Measuring and Optimizing LLM Tool-Agent Harnesses](https://arxiv.org/html/2609.05736v1)
+
+v1 §3–5：固定模型，把 prompt 与工具边界受限变更分开；预算内按预先定义的非 scorecard 统计选候选，再看隔离
+scorecard 的平均、最差条件和经验低尾读数。BFCL、多轮零售和电信基准中，最好的单次搜索解与最可靠可选结果
+不同；电信较大预算处也有别的方案更好。需要把搜索候选和全部 rollout 计入预算；不代表上线可靠性、未来失败
+分布或多轮调整的稳定性。仅保留这一受控对照，不把 PRISM 或所测预算当默认验收模板。
+
+### [Qwen Code v0.23.2：workflow failure settlement](https://github.com/QwenLM/qwen-code/releases/tag/v0.23.2)
+
+release 的 `No known breaking changes` 不足以判断脚本升级：配套 [#11196](https://github.com/QwenLM/qwen-code/pull/11196)
+明确说明，已派发 agent 失败的 slot 在顺序/并发/流水中统一返回 `null`，而 run 预算耗尽或取消仍以异常终止，
+拒绝入场不写出虚构的已启动记录。失败日志让重放区分先前失败与仍在飞行的中断；不能据此声称外部 effect 可
+任意重试或跨平台已验证。只深入核这一迁移边界；Ch81 已区分 `not_started`、已知 failure 与 `unknown`，
+并分离重放与外部副作用，具体的 `null` 约定留在日报。
+
 ## 5. 缺口与下一步
 
-Meta Research 目录空壳、MiMo Blog 缺日级时间是本窗两个终态保留项。它们不支持正面证据、Books 写回或“本窗
+Meta Research 目录空壳、MiMo Blog 缺日级时间是原滚动窗的两个终态保留项。它们不支持正面证据、Books 写回或“本窗
 确定为零”的断言，但不阻塞其他来源和 16 个候选到达安全终态。重开条件是获得带日级时间的完整官方列表，只
 核对本窗口，不重扫已完成来源。
 
@@ -202,13 +322,24 @@ Meta Research 目录空壳、MiMo Blog 缺日级时间是本窗两个终态保�
 continuous batching、CoTail 依赖系统权限、并行策略 chaining 只证明条件化的收敛界限。这些是结论边界，不是
 “以后再读”的普通 Pending。本次不生成 Weekly，不启动暂停中的历史任务。
 
+增量补查另隔离 [Astra system card](https://deploymentsafety.openai.com/gpt-6-astra/gpt-6-astra.pdf) 的 09-09 修订：
+官方只标日不带时区，现 PDF 含后续追加；须得带时区的发版记录或可审计当时版本才判断北京时间归属，
+不计候选或正面证据。混元动态 Research 延续原先停止；不复访或走替代路径。
+两项 Books 差额已完成写后核验，本窗没有普通待办。本窗终态保留项不用于正面证据、Books 或无遗漏断言；其余来源限制与定点重开条件见
+[来源与证据](../_sources/daily-20260910/SUPPLEMENT_20261121.md#日期保留与重开条件)。
+
 ## 6. 复核
 
-复核者：`/root/sep10_review`（非作者 fresh-context reviewer）  
-结论：通过
+原滚动窗复核者：`/root/sep10_review`（非作者 fresh-context reviewer）
+原滚动窗结论：通过
 
 独立复核先以 Fail 阻止提前完成：补回 Anthropic 精确发布时间与多事件 family 的首发/后续合入时刻，统一 16 个
 候选在表格和 §4 的原始标题与 URL，校准过高的 System Reach / Design Delta，并要求低分但写入 Books 的 CONDUIT
 明确强制深入原因。复核还发现报告提到 impossible-task evaluation、Ch72 正文却没有相应长期机制；写后已补入
 no-in-scope-solution、授权边界、正确拒绝终态与 non-proof。第二轮定点复核确认上述问题关闭，九章正文锚点和四项
 已有覆盖 owner 均成立，不是仅靠“已吸收的语义增量”标签。Cross-model skipped：本轮采用父任务分派的独立语义复核。
+
+复核者：独立复核（非作者）
+结论：通过
+
+补查复核对照当日 Catchup、关键家族精确版本、Qwen v0.23.2 的实际发布时间和修复条款；v0.23.1 的翌日 npm 不再计。本窗新增 12 个家族并已有相称证据处置，5～6 分没有默认全文或全版本审阅。两项写入分别核对 Ch49 的旧静态图、动态地址/槽位发布和复用边界，以及 Ch25 的读数年龄、物理事件时点和观测实时到达的反侧；没有把受限对照扩为普适规律。原 16 行、原 §4 有效证据和原窗口保持。格式与限定差分通过，未取得的日级原件不作正面结论。

@@ -1,5 +1,7 @@
 # 2026 Weekly Research Index
 
+当前窗口与验收标准见 [Report 合同](../../../docs/REPORT_CONTRACTS.md)，2026 年已到期周报和来源补查以[年度验收记录](./_sources/RECONCILIATION_20261122.md)及各周正文为准。以下保留旧归档的窗口和验收记录，仅供回看，不作为当前状态。
+
 > Coverage: 2026-W01～2026-W34
 > Last Updated: 2026-08-24
 > Research Mode: Retrospective Backfill + Live Weekly

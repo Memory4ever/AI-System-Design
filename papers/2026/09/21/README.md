@@ -2,15 +2,20 @@
 
 **规范：** V3
 **窗口：** 2026-09-20T09:00:00+08:00 ～ 2026-09-21T09:00:00+08:00
+**窗口说明：** 按用户 2026-11-21 授权保留原滚动窗口和候选，只补前一北京时间自然日。
+**补充窗口：** 2026-09-20 ～ 2026-09-20
+**冻结候选日期：** [补查前原档案](../_sources/daily-20260921/baseline-before-supplement-20261121.md)
 **状态：** 完成
 **Books：** 纳入本次
-**检查时间：** 2026-10-01T13:44:41+08:00
+**检查时间：** 2026-11-21T23:20:19+08:00
 
 ## 1. 结论
 
-本窗最终冻结142个唯一材料家族（136 arXiv、6机构）：116深入完成、24标准完成、2中心争议精确隔离；Books为112实际整合、26具体已有覆盖、2仅报告、2暂缓。单篇必要证据、采用判断和必要实际段落/邻接非作者写后已齐；扫描/筛选/证据/Books与独立复核普通待办0，sep22_resume_v3已于2026-10-01T13:42:53+08:00完成非作者日级Gate并通过，不由作者自签。原134摘要计数108/24已按真实§3纠正为109/23；不是改评分/审阅或采纳命题。
+原滚动窗冻结142个唯一材料家族（136 arXiv、6机构）：116深入完成、24标准完成、2中心争议精确隔离；Books为112实际整合、26具体已有覆盖、2仅报告、2暂缓。原非作者日级Gate于2026-10-01T13:42:53+08:00通过；原134摘要计数108/24已按真实§3纠正为109/23。这些有效结果复用，不作为本次补查的复核。
 
-主要变化集中于证据身份与实际消费、训练/部署分工、生成/验证/提交分离，以及硬件执行与资源收益的成立条件。Qwen mixed-mask cache与MoonEP冗余预取保留已有效正文；本轮把同任务历史与实际状态、派生几何与物理执行、teacher credit与真值、量化/融合与完整请求收益的缺口落在各自唯一owner，不给局部实验普遍安全、无损或SLO权限。26项已有覆盖仅绑定具体已承载命题，不声称整个recipe已写入；TinyCeNN/MDL局部配方仅报告。SURE效率项与优化解释、CaLR penalty/update mask各有中心冲突，不正面采用。
+09-20 自然日只新增 **Qwen Code v0.24.2** 一个家族：固定模型工具声明后，模型返回的配对身份与执行器使用的真实工具身份必须分开，缓存复用并不能替代权限或 schema 版本核验。已在 [Ch78](../../../../books/part-07-agent/78-tool-calling.md#tool-discovery-与选择) 补入一段；无端到端提速或通用安全保证。当前合计 143 家族（136 arXiv、7 机构），117 深入完成、24 标准完成、2 争议；Books 113 实际整合、26 已有覆盖、2 仅报告、2 暂缓。补查的独立终审尚未完成。周日 12 个 Catchup 分类均无公告，不把原周一 08:00 批次重计；[补查依据](../_sources/daily-20260921/SUPPLEMENT_20261121.md)列出版本身份、负例及来源停止点。
+
+原滚动窗的主要变化集中于证据身份与实际消费、训练/部署分工、生成/验证/提交分离，以及硬件执行与资源收益的成立条件。Qwen mixed-mask cache与MoonEP冗余预取保留已有效正文；原审把同任务历史与实际状态、派生几何与物理执行、teacher credit与真值、量化/融合与完整请求收益的缺口落在各自唯一owner，不给局部实验普遍安全、无损或SLO权限。26项已有覆盖仅绑定具体已承载命题，不声称整个recipe已写入；TinyCeNN/MDL局部配方仅报告。SURE效率项与优化解释、CaLR penalty/update mask各有中心冲突，不正面采用。
 
 官方Mon21标签对应09/20 20:00 EDT=09/21 08:00北京时间，落在本窗；十二分类475个去重New/Cross身份是有界查漏库存，不是逐项全文队列。原‘周末无公告/arXiv0’已纠正。139 working信号的完整题摘具体贡献分流、首批及后续有限独立校准完成；最后6个具名负侧样本发现4误关，只重开21953/21629/21749/21259后补足必要机制/反证及实际处置，不扩475、不按保留率接受。来源/日期保留范围仍不支持零遗漏。身份、原准入/改判与证据链见[题摘判断](../_sources/daily-20260921/arxiv-title-abstract-screening.md)和[唯一证据](../_sources/daily-20260921/arxiv-evidence-restoration.md)。
 
@@ -18,22 +23,22 @@
 
 | 来源 | 检查范围与依据 | 结果 | 缺口 |
 | --- | --- | --- | --- |
-| SRC-OPENAI | Research 官方目录按窗口检查；最近可见发布早于窗口 | 已检查 | 无当窗候选 |
+| SRC-OPENAI | 原 Research 目录；补公开新闻 RSS 1,421 项至末，按北京时间核目标日无条目 | 已检查 | 无新增候选；限可见目录与 RSS |
 | SRC-ANTHROPIC | Research 官方目录按窗口检查；最近可见条目为 09-17 | 已检查 | 无当窗候选 |
-| SRC-GOOGLE-AI | Google DeepMind publications 与 Google Research 官方入口按窗口定点检查 | 已检查 | 动态目录不提供可复算的完整时间增量；结论限于可见官方卡片与窗口查询 |
+| SRC-GOOGLE-AI | 原 DeepMind/Google Research 目录按窗定点；补两个官方 RSS 各 100 项至末，目标日均无条目 | 已检查 | 动态目录不提供可复算的完整时间增量；限可见目录与 RSS |
 | SRC-META-AI | Meta AI/FAIR Research 官方目录按窗口检查；最近可见研究条目早于窗口 | 已检查 | 无当窗候选 |
-| SRC-QWEN | Qwen 官方文章与明确研究 artifact；保留 Qwen-Image-2.1 与 RecreationWorld | 已检查 | Qwen-Image-2.1 博客仅给日级日期，窗口归属由仓库 Atom 的窗内 artifact activity 锚定 |
-| SRC-DEEPSEEK | 官方 Research/News 入口按窗口检查 | 已检查 | 无当窗候选 |
-| SRC-MOONSHOT | Kimi Blog 与 MoonshotAI 明确发布事件；保留 MoonEP public release | 已检查 | 无 |
-| SRC-TENCENT-HUNYUAN | Hunyuan Research 与官方仓库的明确发布/契约事件；普通 UniRL 活动不扩池 | 已检查 | 无当窗候选 |
+| SRC-QWEN | 原 Qwen-Image-2.1 与 RecreationWorld；补查 Qwen Code 精确 npm/GitHub 发版，正式版有效增量一项 | 已检查 | 旧模型博客仍只有日级日期、仓库 Atom 是原窗活动锚；Qwen Code 对照与缓存证据有限 |
+| SRC-DEEPSEEK | 原 Research/News；补查 DeepSeek Harness 条款日期、隐私生效字段与 `@deepseek-ai/dsh` 目标日 registry | 已检查 | 条款更新不是技术首发证据；无新增候选 |
+| SRC-MOONSHOT | 原 Kimi Blog 与 MoonEP public release；补查 Kimi Code npm `time` 目标自然日无条目 | 已检查 | 保留原 MoonEP，不把单一 registry 扩成所有渠道结论 |
+| SRC-TENCENT-HUNYUAN | 保留原窗已核来源记录；按该动态 Research 入口既有停止，补查不复访或改道 | 受阻 | 缺目标自然日可核查的官方研究目录日期条目；不判零命中 |
 | SRC-ZAI | 官方 Research/release 与 ZCode 开源事件 | 已检查 | ZCode 在候选前关闭 |
 | SRC-BYTEDANCE-SEED | Seed Research、论文目录与明确仓库发布事件 | 已检查 | 无当窗候选 |
 | SRC-BAIDU-ERNIE | ERNIE 技术博客与明确研究/发布事件 | 已检查 | 无当窗候选 |
 | SRC-XIAOMI-MIMO | MiMo Paper/Blog 与 MiMo-Code 契约级事件；普通 main 活动不扩池 | 已检查 | 三个合并后的 contract Source Family 保留；provider prompt family 因官方提交已删除而排除 |
 | SRC-MINIMAX | Research/Blog 与明确 artifact/release；记录 MiniMax-Code-MiniApps 初始公开 artifact | 已检查 | MiniApps 在候选前关闭 |
-| SRC-ARXIV | 十二分类official recent Mon21 New/Cross目标组全读至末，09/21 08:00北京时间落窗，去重475身份；按合同主线有界题名/完整题摘处理并完成136 arXiv家族处置 | 已检查 | 历史Replacement原批次未恢复、12748v2公告日期隔离；只支持已处理的有限New/Cross主题面，不声明无修订或全网零遗漏 |
+| SRC-ARXIV | 原十二分类 Mon21 New/Cross 在 09/21 08:00 北京时间落原窗，去重475、处置136 arXiv家族；补查 09-20 官方 Catchup 十二类均返回周日0，核工作日正对照 | 已检查 | 原历史Replacement覆盖缺口仍保留；周日0不是原滚动窗无公告，不声明全网零遗漏 |
 
-机构入口/实际停止点与原快照边界见 [screening ledger](../_sources/daily-20260921/screening-ledger.md)。这些记录支持“合同定义的发现面已处理”，不支持“互联网或各组织所有页面绝对没有其他活动”的强断言。
+机构入口/实际停止点与原快照边界见 [screening ledger](../_sources/daily-20260921/screening-ledger.md)；自然日复用范围、日级定点查漏与停止点见 [补查依据](../_sources/daily-20260921/SUPPLEMENT_20261121.md)。只扫每日来源，无新按需触发；未扫每周来源。有限入口不支持全网或各组织绝对没有其它活动的断言。
 
 ## 3. 候选与判断
 
@@ -47,6 +52,7 @@
 | [MiMo Code：MCP host-owned admission](https://github.com/XiaomiMiMo/MiMo-Code/commit/e95db7a80004edfe23617ed2160ff6db8163efef) | 2026-09-20T15:49:22+08:00 ～ 2026-09-20T21:35:15+08:00 | 把 host revision、异步 connect/auth identity、commit-before-release 与 in-flight presentation 变成显式状态合同；3 + 3 + 2 = 8 | 深入完成 | 已有覆盖：`AGENT-MCP` [Ch83](../../../../books/part-07-agent/83-mcp.md) |
 | [MiMo Code：session admission and bounded retry](https://github.com/XiaomiMiMo/MiMo-Code/commit/1592084b2e1fa64dc5a115708d0b5124bb9a3581) | 2026-09-20T16:02:21+08:00 ～ 2026-09-20T23:52:40+08:00 | exclusive resume admission、orphan-part terminalization 与 phase-sensitive bounded retry 共同维护 session state authority；2 + 3 + 2 = 7 | 深入完成 | 已有覆盖：`AGENT-PLATFORM` [Ch84](../../../../books/part-07-agent/84-agent-platform.md) |
 | [MiMo Code：skill external-root boundary](https://github.com/XiaomiMiMo/MiMo-Code/commit/1a7a7478f58f8123d5cb5cf5abae688e5599e078) | 2026-09-20T16:58:32+08:00 | 将默认 discovery surface 收窄为 MiMoCode + `.agents`，brand roots opt-in，并排除 dotted private namespaces；2 + 2 + 2 = 6 | 标准完成 | 已有覆盖：`AGENT-PLATFORM` [Ch84](../../../../books/part-07-agent/84-agent-platform.md) |
+| [Qwen Code v0.24.2](https://github.com/QwenLM/qwen-code/releases/tag/v0.24.2) | 2026-09-20 | 固定模型工具声明不必合并配对与执行身份；实际工具仍由执行器裁决；2 + 2 + 2 = 6（真实缺口及授权合同局部深入） | 深入完成 | 整合：`AGENT-TOOL-CALLING` [Ch78](../../../../books/part-07-agent/78-tool-calling.md#tool-discovery-与选择)（已写入，独立写后复核通过） |
 | [HE-Guardrail v1](https://arxiv.org/html/2609.21484v1) | 2026-09-21T08:00:00+08:00 | 密文response/refusal选择引入近似gate残余与gated-noise边界；2 + 2 + 2 = 6（保护约束深入例外） | 深入完成 | 整合：`PLATFORM-SECURITY` [Ch72](../../../../books/part-06-ai-infrastructure/72-security.md) `隐私不是一个开关`（已落实，非作者写后通过） |
 | [ServeGuard v1](https://arxiv.org/html/2609.21515v1) | 2026-09-21T08:00:00+08:00 | 指定monitor的blind-space confinement、结构证明与admitted-byte检查分工；2 + 2 + 2 = 6（保护约束深入例外） | 深入完成 | 整合：`PLATFORM-SECURITY` [Ch72](../../../../books/part-06-ai-infrastructure/72-security.md) `从文件哈希到可执行来源链`（已落实，非作者写后通过） |
 | [MintAct v1](https://arxiv.org/html/2609.22083v1) | 2026-09-21T08:00:00+08:00 | mixed-group后的有效domain贡献、消费quota与生产admitted-count/q背压分权；2 + 2 + 2 = 6（长期缺口深入例外） | 深入完成 | 整合：`TRAIN-GRPO` [Ch33](../../../../books/part-04-training-system/33-grpo.md) mixture control段后（已落实，非作者写后通过） |
@@ -221,6 +227,12 @@ Ch84 已把 AgentRun 定义为携带 retry 与 terminal evidence 的 authoritati
 官方 commit 将默认 skill discovery 面收窄为 MiMoCode roots 与开放的 `.agents` roots，`.claude/.codex/.opencode` 改为 opt-in，并让 external scan 不匹配 dotted path segments，从而不把 `skills/.system` 等 host-private namespace 纳入 catalog；README、spec 与 discovery tests 同步更新。它支持“discovery root、scan order、name collision 与 private namespace exclusion 都是版本化 admission contract”，不证明目录内 artifact 已经安全或授权。
 
 Ch84 已把 skill 的 registry identity、permission、pre-admission、digest 与 runtime admission 分开，因此为 Existing Coverage。收窄默认面降低意外能力暴露，却会漏掉旧目录；fallback 是显式 opt-in 单一 brand root、固定 digest 并重新验收，而不是恢复全盘递归扫描。
+
+### [Qwen Code v0.24.2](https://github.com/QwenLM/qwen-code/releases/tag/v0.24.2)
+
+正式版公开于北京时间 09-20 22:12:10，同版 npm 后到，夜版不是该契约的首个已核版本。旧的按需发现仍会更新模型工具声明而破坏复用前缀；[固定设计](https://github.com/QwenLM/qwen-code/blob/70edbf475e322d8b9e2d85fe63ff60a8668b5348/docs/design/deferred-tool-call-bridge.md)及正式版实现把 schema 放到搜索结果，执行时按解析后的实际工具检查权限、审批与钩子，返回则沿桥接入口名和原调用 ID 与模型配对。仅采这一改动；ACP 外层桥接批次仍串行，调用没有绑定展示过的 schema 版本。目录变更应重新取用并核验，不能以声明没变替代当前授权。作者一次本地 CLI + 临时 MCP 测试中观察到续轮缓存读取，但没有逐字节核对实际发往提供商的请求，未给可比全任务延迟/费用或生产 SLO；本次未执行制品或复现。首次搜索、适配、重新核验都可能有成本，小目录或桥接不兼容时保留完整声明和直接调用。
+
+[Ch78](../../../../books/part-07-agent/78-tool-calling.md#tool-discovery-与选择) 原已有按需展开与真实授权；新增一段只解释固定桥接下的外层配对、内层裁决，以及二者不可互换。历史恢复、收件 session 策略和核心沙箱底座不从该版推为通用完成保证，也不另拆家族或写入其它章节。精确源码与负例见[补查依据](../_sources/daily-20260921/SUPPLEMENT_20261121.md#采用范围与验证)。
 
 ### [HE-Guardrail v1](https://arxiv.org/html/2609.21484v1)
 
@@ -785,7 +797,9 @@ Books：已有覆盖 `PLATFORM-EVALUATION-SYSTEM` [实际正文](../../../../boo
 
 ## 5. 缺口与下一步
 
-本窗可执行扫描、筛选、必要审阅、Books与独立复核普通待办0；最终142已冻结，非作者日级Gate通过。下列外部材料/中心争议是本窗终态保留项，不用于正面证据、Books或无遗漏断言；每项保留精确定点重开条件，不因现状缺失反复扩大入口。
+09-20 补查的来源、筛选、证据及必要 Books 写入已独立验收，普通待办为零。原滚动窗的142家族结论及复核保留。下列外部材料/中心争议是终态保留项，不用于正面证据、Books 或无遗漏断言；每项保留精确定点重开条件，不因现状缺失反复扩大入口。
+
+- **混元动态 Research**：补充窗口缺官方可读的带日期历史目录条目，不能推断未发布。不复访或改用其它入口。只有取得官方可复查的 09-20 历史目录/原文清单后，才定点重开该来源这一天。
 
 - **历史Mon21 Replacement批次**：十二类New/Cross与已具名事件已处理，但当前recent页不能还原本窗Replacement完整历史清单；现有原始入口/日期恢复记录未取得该批次，不宣称‘没有重要修订’。只有官方历史mailing/公告archive给出该批次精确ID、版本、公开时刻或明确等价原始记录时，定点恢复相应事件/依赖，不重扫全月。
 - **[2609.12748v2](https://arxiv.org/abs/2609.12748v2)公开日期**：Submitted/updated字段不能证明Replacement首次公开落窗，缺的是本窗官方公告身份/版本/公开时刻。其撤回旧因果解释不是整篇withdrawn，也不作为本日确定候选或正面证据；需要官方历史批次、mailing或该版本明确公开依据，届时仅重开受影响判断与已有依赖，不以提交时刻回填。
@@ -798,9 +812,18 @@ Books：已有覆盖 `PLATFORM-EVALUATION-SYSTEM` [实际正文](../../../../boo
 
 ## 6. 复核
 
-复核者：sep22_resume_v3（最终非作者日级Gate，2026-10-01T13:42:53+08:00）；root及sep22_resume_v3的单篇独立必要source→fresh owner/PRE与实际写后有效复用。日级复核者未参与本报告或Books作者写入。
-
+复核者：独立复核（非作者）
 结论：通过
+
+独立核对 09-20 周日公告空批、Qwen 正式 tag 与此前 nightly 的分界，读取固定设计和 Ch78 实际写后及相邻段落。外层身份只负责配对，实际工具身份负责执行与审批；不能把作者观察当成缓存命中或成本保证。原 142 条候选、原窗口和既有证据保留；动态目录与原争议不转作正面证据。以下原滚动窗复核不替代本次签署。
+
+作者检查：V3、本次本地链接与目标范围内 `git diff --check` 通过；补查前档案与运行前正文一致，原 §3 的142条与原 §4 全部证据保持不变。机器与作者自检不替代独立复核。
+
+### 原滚动窗复核（保留）
+
+原复核者：sep22_resume_v3（最终非作者日级Gate，2026-10-01T13:42:53+08:00）；root及sep22_resume_v3的单篇独立必要source→fresh owner/PRE与实际写后有效复用。日级复核者未参与本报告或Books作者写入。
+
+原结论：通过
 
 最终日级复核实际读取六部分、唯一packet最终142、14来源有限停止/日期与具名风险隔离、恢复checkpoint当前头；逐family核§3/§4均142且无漏/多，112I目标身份存在，争议与删除版本无正面Books采用链，普通可执行0。未变分批PRE/POST合法复用，不把有限覆盖、抽样或机械通过外推为475全审、全排除验证或全网无遗漏。
 

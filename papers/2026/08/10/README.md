@@ -2,36 +2,43 @@
 
 **规范：** V3
 **窗口：** 2026-08-09T09:00:00+08:00 ～ 2026-08-10T09:00:00+08:00
+**窗口说明：** 按用户授权保留既有小时窗、候选日期、评分、URL 与有效证据，只补前一北京时间自然日的遗漏。
+**补充窗口：** 2026-08-09 ～ 2026-08-09
+**冻结候选日期：** [补查前原档](../_sources/daily-20260810/baseline-before-supplement-20261121.md)
 **状态：** 完成
 **Books：** 纳入本次
-**检查时间：** 2026-09-08T00:03:21+08:00
+**检查时间：** 2026-11-21T18:57:00+08:00
 
 ## 1. 结论
 
-本窗 14 个每日来源均已检查。arXiv 官方公告批次跨相关分类去重后有 484 个身份；先按标题排除明确的领域应用与传统 ML，再对可能改变大模型模型、训练、推理或 Agent 系统设计的条目读完整摘要。独立复核发现原作者漏掉九个具有具体机制增量的家族，纠正后冻结 24 个候选。没有使用旧 Daily 的候选、评分或 Books 处置，也没有引用 Weekly。
+**原小时窗。** 原记录检查了 14 个每日来源。arXiv 官方公告批次跨相关分类去重后有 484 个身份；先按标题排除明确的领域应用与传统 ML，再对可能改变大模型模型、训练、推理或 Agent 系统设计的条目读完整摘要。独立复核发现原作者漏掉九个具有具体机制增量的家族，纠正后冻结 24 个候选。没有使用旧 Daily 的候选、评分或 Books 处置，也没有引用 Weekly。
 
 最重要的共同变化是把“模型算法”重新放回运行时 contract：长任务压缩要验证执行连续性，SLO 调度要联合队列与 KV tier，量化要检查具体 decision margin 而非只看 aggregate score；新增证据又把 persistent world state、稀疏 attention 的 head identity、完整 hybrid retrieval 与细粒度 KV reuse 纳入同一条状态责任链。21 项完成深入审阅，3 项完成标准审阅；6 项由 Books 现有正文承载，17 项长期增量已写入对应 canonical owner，1 项仅保留日报。独立写后审计确认 marker 唯一、语义绑定正确且正文均位于 Review notes 之前。
+
+**8 月 9 日增量。** 新增 1 个材料家族、1 项标准审阅：Needle 2 将受限工具库与语法约束带入小设备的模型／运行时共同设计，提供了紧内存下可运行的作者实验，但合法格式不能替代工具名、参数、权限和实际动作验证。仅报告，不改 Books。补窗无常规 arXiv 公告，登记查询及正对照支持有界核查，不证明全球无发文。补窗通过独立复核；未恢复的目录和日期线索仍隔离。
 
 ## 2. 来源覆盖
 
 | 来源 | 检查范围与依据 | 结果 | 缺口 |
 | --- | --- | --- | --- |
-| SRC-OPENAI | Research 归档按日期检查，8 月 1 日后下一项为 8 月 18 日 | 已检查 | 无 |
-| SRC-ANTHROPIC | Research 日期列表检查；8 月 10 日数学能力材料属于 AI for Science，准入前排除 | 已检查 | 无 |
-| SRC-GOOGLE-AI | DeepMind / Google Research 发布目录按日期检查 | 已检查 | 无 |
-| SRC-META-AI | FAIR publication 列表按日期检查 | 已检查 | 无 |
-| SRC-QWEN | 官方文章目录按日期检查 | 已检查 | 无 |
-| SRC-DEEPSEEK | 官网研究与更新目录按日期检查 | 已检查 | 无 |
-| SRC-MOONSHOT | 官方 Blog 与公开仓库发布页按日期检查 | 已检查 | 无 |
-| SRC-TENCENT-HUNYUAN | Research“全部”目录按日期检查 | 已检查 | 无 |
-| SRC-ZAI | Research 日期目录按日期检查 | 已检查 | 无 |
-| SRC-BYTEDANCE-SEED | Research、Blog、Publications 按日期检查 | 已检查 | 无 |
-| SRC-BAIDU-ERNIE | 技术博客与仓库发布入口按日期检查 | 已检查 | 无 |
-| SRC-XIAOMI-MIMO | Paper / Blog 与官方仓库按日期检查 | 已检查 | 无 |
-| SRC-MINIMAX | Research / Blog 按日期检查 | 已检查 | 无 |
-| SRC-ARXIV | 相关分类官方新公告跨分类去重 484 项；逐项题摘筛选并经独立漏项复查，保留 24 项；候选 v1 HTML 均可访问且未显示 withdrawn | 已检查 | 无 |
+| SRC-OPENAI | 补窗查 Research／[官方 RSS](https://openai.com/news/rss.xml) 1,421 条，按北京时间过滤为 0；前后边界 08-07 23:20、08-10 08:00；Astra 预警的官方时间线为 08-07 | 已检查 | RSS 与可见定点原件，非整个组织的历史档案 |
+| SRC-ANTHROPIC | 补窗查官方 Research 目录投影：132 个日期字段（含重复），66 个不同条目三元组，08-09 为 0；08-10 数学材料属 AI for Science | 已检查 | 官方 Research 页本次实际返回切片，不外推至全站历史 |
+| SRC-GOOGLE-AI | 补窗查 DeepMind Research／Google Publications，点核 08-06 WeatherNext 与 08-13 Gemini 3.7 Flash | 已检查 | Google 目录按年份，未恢复逐日首发列表 |
+| SRC-META-AI | 补窗查 FAIR Research 可见目录；Muse Glimmer 官方公告 08-10，模型仓 08-09 UTC 17:51 建立已是北京时间 08-10 | 已检查 | 公告窗口与 FAIR 论文检索切片分开，无全目录日快照 |
+| SRC-QWEN | 官方公开文章源返回 41 条、08-09 为 0；8 月条目在 08-03 10:00 与 08-26 20:30 +08。Qwen3.8 权重曾落窗上传，但未证落窗公开 | 已检查 | 只覆盖官方 `qwen_ai/en-US` 文章源及具名权重线索；上传／公开分开 |
+| SRC-DEEPSEEK | 补窗查官网研究与官方变更日志，核 07-31 Flash 更新和 08-13 V4-Pro GA 均在窗外 | 已检查 | 未见具名遗漏；结论只限可见日志及研究切片 |
+| SRC-MOONSHOT | 补窗查平台 Blog、官方 GitHub 研究区与 Kimi K3 技术报告仓，榜单报道不作首发 | 已检查 | 平台可见旧 Blog 止于 2025-11-07；没有 08-09 Blog 历史快照 |
+| SRC-TENCENT-HUNYUAN | 补窗只查普通独立项目公开发布；WorldClaw 官方仓 News 标 08-07，未将聚合 08-11 作为首次发布 | 受阻 | Research“全部”原入口平台已要求停止，本次无可用同日目录快照；不重试或绕行 |
+| SRC-ZAI | 补窗查官方 Research 可见时间序列和发布公告，06-16 GLM-5.2 与 08-14 GLM-5.3 夹跨补窗 | 已检查 | 只覆盖官方可见研究与版本发布条目 |
+| SRC-BYTEDANCE-SEED | 补窗查 Blog 和 Publications 降序第 1/14 页，08-12 Harness-IF 与 08-06 GST-Bench 夹窗；另查具名作者公开仓 | 已检查 | 不将机构目录收录日当论文实际首发 |
+| SRC-BAIDU-ERNIE | 补窗查技术博客精选、Research 与 PaddlePaddle/ERNIE 可见 Releases，未定位 08-09 具名稿 | 已检查 | 只覆盖精选页、旧发布记录和有界检索，不是 2026 历史全量 |
+| SRC-XIAOMI-MIMO | 补窗查 Paper、Blog 可见题名与作者组织仓；可见 Paper 最近为 06-29 MOPD | 已检查 | Blog 多数入口不带逐日日期；没有本窗可复查的完整索引 |
+| SRC-MINIMAX | 补窗查中英 Research、Agent 技术博客与具名作者发布；Music 3.0 原始 `datePublished` 为 08-13 UTC | 已检查 | 可见研究索引与 Code 日志不提供完整的 08-09 归档 |
+| SRC-ARXIV | 补窗无常规公告；精确 DataCite `registered` 区间 0 条且相邻批次有正对照。HiSparse 限定 08-10、Khora 限定 08-11；不重扫原 484 项 | 已检查 | 登记可能延迟，不拿零登记证明全量无遗漏或取代作者首发 |
+| 表外：[Cactus Compute](https://cactuscompute.com/blog/needle-2) | 具名回到 Needle 2 官方技术正文，核作者 08-09 日期级声明、钉版卡及构件日期 | 已检查 | 技术正文仅日期级；不推精确时刻或完整构件何时对外开放 |
+| 补检：[模型发布索引](https://llm-events.top/) | 止于相邻 08-10 至 08-07 事件，具名线索返回官方原件；不采索引日期作为发布真值 | 已检查 | 检索切片，不能完整覆盖公开材料 |
 
-候选的实现或 benchmark artifact 仅在论文正文触发时定点核对，没有扩扫每周来源。
+本表为补窗证据；原小时窗覆盖保存在[原档](../_sources/daily-20260810/baseline-before-supplement-20261121.md#2-来源覆盖)。逐源入口、查询停止点、登记原始字段和具名排除见[补查记录](../_sources/daily-20260810/SUPPLEMENT_20261121.md)。没有扩扫每周来源；无本窗会议批次或相关协议等额外触发。
 
 ## 3. 候选与判断
 
@@ -61,6 +68,7 @@
 | [Agent Memory Distillation](https://arxiv.org/html/2608.07169v1) | 2026-08-10T08:00:00+08:00 | 把 teacher trajectory 分解为主动 workflow/subtask memory 与错误触发的 function memory；3 + 2 + 2 = 7 | 深入完成 | 已有覆盖：`AGENT-MEMORY`，[Ch77](../../../../books/part-07-agent/77-memory.md) |
 | [TEMPO](https://arxiv.org/html/2608.07314v1) | 2026-08-10T08:00:00+08:00 | 将 VLA 语义投影与低层 action expert 置于不同 RL 更新频率，避免快速控制更新扰动语义状态；3 + 2 + 3 = 8 | 深入完成 | 已有覆盖：`MULTIMODAL-EMBODIED-VLA`，[Ch26](../../../../books/part-03-multimodal-world-models/26-multimodal-embodied-vla.md) |
 | [CoinRAG](https://arxiv.org/html/2608.07458v1) | 2026-08-10T08:00:00+08:00 | 将离线 chunk KV 细化为可组合 semantic nugget cache，并显式支付 position/context alignment；3 + 3 + 2 = 8 | 深入完成 | 整合：`INFER-KV-CACHE`，[Ch45](../../../../books/part-05-inference-system/45-why-kv-cache-speeds-up.md)；handoff：Ch76 |
+| [Needle 2: The 14 MB Agentic LLM for Tiny Devices](https://cactuscompute.com/blog/needle-2) | 2026-08-09 | 把有限工具语法用作端侧输出投影的计算边界，并报告紧内存下的质量与退化；2 + 2 + 2 = 6 | 标准完成 | 仅报告：特定端侧组合的证据，不扩大约束解码或工具执行权限的长期结论 |
 
 ## 4. 证据与知识整合
 
@@ -160,16 +168,31 @@ v1 冻结 vision-language backbone，仅让 semantic projection 低频更新、a
 
 v1 将离线 chunk 编码切为可组合的 information-nugget KV，并用两阶段检索选择较小 semantic working set；消融显示 position alignment 在紧 prefill budget 下是关键组成。结果只覆盖 LongBench 多跳 QA、静态 corpus 与作者 cache construction，未披露生产并发、更新和多租户条件。拟由 Ch45 承载 cache identity、position/context alignment、offline build cost 与 full-chunk fallback；Ch76 只 handoff semantic nugget selection，避免让 RAG 章节拥有物理 KV 真值。
 
+### [Needle 2: The 14 MB Agentic LLM for Tiny Devices](https://cactuscompute.com/blog/needle-2)
+
+只纳入作者标记 8 月 9 日的技术正文，不把模型卡提交、权重上传或安装包的 8 月 10 日（北京时间）记录改成同日。正文 Architecture 和钉版模型卡描述：在选定的工具子集上编译字节级 grammar；先确定合法 token，输出头只为可选行打分，确定位置跳过该步词表投影；256-token 滑窗配合固定工具声明与系统提示，限制 KV 增长。这个设计要保持 grammar、tokenizer、候选工具身份和采样处理一致；省略词表投影不是省略状态更新，且工具不在许可/检索子集时便不会被提议。
+
+Evaluation 是受限任务的端侧工作点，不是单因素消融：作者 45M、CQ2-bit、工具检索和滑窗配置，在 961 条 Mobile Actions 中工具名准确率为 98.3%，严格检查顺序及全部参数后只有 63.7%；对照 LFM2.5/FunctionGemma 是 f16/vLLM，而 Apple FM 为设备原生，训练任务与运行环境并不匹配。约 28 MB 是该实现报告的 session RAM，不是所有 catalog 或设备下的上限；未据此证明无损 2-bit、整体提速或可安全自动执行。此局部实现不改变 [Ch51](../../../../books/part-05-inference-system/51-sglang.md#structured-generation-也是-runtime-state) 的语法约束与状态履约、[Ch20](../../../../books/part-02-model/20-sampling.md#保持分布不变也可以改变-logits-的物化边界) 的目标分布与 logits 物化分责，或 [Ch78](../../../../books/part-07-agent/78-tool-calling.md) 的提案与授权/提交分层，因此仅报告。[精确证据位置与反证](../_sources/daily-20260810/SUPPLEMENT_20261121.md#cactus-compute--needle-2唯一新增技术正文家族)。
+
 ## 5. 缺口与下一步
 
-无
+补窗普通可执行待办：无。
 
-17 个 Books 增量已写入并通过独立写后审计。
+**终态保留项不用于正面证据、Books 或无遗漏断言。** 混元 [Research 原目录](https://hunyuan.tencent.com/research)无可用的本日存档，原会话要求停止；定点重开条件是收到可合法使用且明确覆盖 08-09 的原目录快照，不重试、换途径或绕行。Qwen3.8-2.4T-A95B 的 [精确上传记录](https://huggingface.co/api/models/Qwen/Qwen3.8-2.4T-A95B/tree/f84a3dbf08869f3a91d9d514c573cdecbd7e03bd)落窗，不证明当时公开下载；官方服务和[伙伴 day-0 公告](https://vllm.ai/blog/2026-08-12-qwen3.8)可确认 08-12 的公开事件。只有作者或平台给出该精确构件带日期的公开证据时，才重开独立权重事件；不将上传列为补窗候选。其余入口的可见范围限度见 §2。
+
+窗外线索：Muse Glimmer 官方公告归 08-10；Khora arXiv v1 公告限定 08-11，但相同核心机制的官方正文已在 07-23。如需后续核对，只在真实归属日确认去重或论文证据差额。原小时窗的 17 个 Books 增量按原记录已写入并通过独立写后审计，本次没有书稿改动。
 
 ## 6. 复核
+
+复核者：root（2026-11-21，非初稿作者）
+结论：通过
+
+以下为原小时窗已验结论，未替代补窗验收：
 
 复核者：独立 fresh-context reviewer（2026-09-08）
 
 结论：通过
 
 独立复核重放 484 个官方公告身份的高信号题摘范围，确认原稿存在九个 false negative，并将分母由 15 修正为 24；同时抽查原 15 项未发现需要移出分母的 false positive。24 个候选均核对 exact-v1 HTML 与 withdrawn 页面状态，评分只描述采用命题，不把作者 benchmark 外推为生产保证。6 项“已有覆盖”均能在相应正文找到具体机制，1 项框架型材料降为“仅报告”；17 项 Books 增量逐项完成 marker、canonical owner、相邻衔接、证据边界和 Review notes 位置检查。Coverage、Candidate、Evidence、Books 与独立复核 Gate 均已闭合。Cross-model skipped: 本轮为父任务分派的非交互独立复核。
+
+补窗独核原 24 个候选和完整证据块逐字保留、新增 1 条的官方日期级正文、关键方法和实验反侧、仅报告处置，以及 14 个每日来源的实际范围。独立复算公开公告边界、登记 0 和前后正对照，并用 OpenAI / Qwen 官方记录交叉核无具名命中。明确 08-09 权重上传不等公开，不复用后来的发布时刻作为当日公开证据；不把未复原目录当零命中。见[独立终审](../_sources/daily-20260810/SUPPLEMENT_20261121.md#独立终审)。V3、限定 `git diff --check` 通过。

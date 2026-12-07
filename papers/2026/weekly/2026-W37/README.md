@@ -2,13 +2,14 @@
 
 **规范：** V3  
 **窗口：** 2026-09-06T09:00:00+08:00 ～ 2026-09-13T09:00:00+08:00  
-**状态：** 完成  
+**窗口说明：** 2026-11-22 年度补查保留原窗口和已验收候选日期；新增排查使用 2026-09-06～09-12 七个北京时间自然日，不调整旧归属。
+**状态：** 完成
 **Books：** 纳入本次  
-**检查时间：** 2026-09-14T10:53:06+08:00
+**检查时间：** 2026-11-22T14:40:38+08:00
 
 ## 1. 结论
 
-本周复用 09-07 至 09-13 七份 Daily 的 111 个唯一材料家族，并只对 29 个每周来源及实际触发的按需来源做新增扫描；跨日与周级新增去重后，候选分母为 119。所有候选都已有证据处置和 Books 判断；七份 Daily、Weekly 作者自审与非作者 fresh-context 复核均已完成，Weekly Gate 已闭合。
+本周复用 09-07 至 09-13 七份 Daily 的 110 个有效材料家族，并只对 29 个每周来源及实际触发的按需来源做新增扫描；跨日与周级新增去重后，候选分母为 118。原周验收后的[定点撤回更正](../../09/_sources/daily-20260907/WITHDRAWAL_20261121.md)只从 09-07 的原窗继承集合扣除一项，不纳入后来 Daily 的增补候选，也不改变周窗。其余候选的证据、Books 处置和原周复核结论不变。
 
 新增周级材料把本周的系统主线收敛为三个状态边界：
 
@@ -17,6 +18,8 @@
 3. **Serving control plane 的发布对象是带 readiness 的流量状态机。** DRA、canary、HTTPRoute 分流和 scale-to-zero 不能作为互不相干的功能开关。
 
 Books 复用本周 Daily 已落实的章节改动，并新增一处 `TRAIN-CHECKPOINT` 正文：把 FP32 main parameter 定义为低精度训练的 canonical update state，明确 weights-only artifact 无法自动承诺量化编码可复现。其余七项周级候选均由现有具体论点承载，没有为制造 diff 重写章节。
+
+11 月来源补查恢复了原报未收的 EverOS v1.3.0／v1.3.1 两个独立发布事件，分别涉及索引投影与评价产物合同；原 118 行加两项后，表有 120 行。后来补进七份 Daily 的 46 个精确身份沿用其原处置（9 个已整合、14 个已有覆盖、23 个仅报告）；例如推理从请求级默认配置细化到带传输、算力与驻留成本的 prefix 放置，Agent 恢复则要明确共享持久根时每个会话的单写者。这些是复用的日级证据，不是另做 46 个周级候选。日期边界和版本归并见[补查回执](./_sources/SUPPLEMENT_20261122.md)。
 
 ## 2. 来源覆盖
 
@@ -29,7 +32,7 @@ Books 复用本周 Daily 已落实的章节改动，并新增一处 `TRAIN-CHECK
 | SRC-QWEN | 复用 09-07～09-13 七份 Daily 的该来源覆盖与证据 | 已检查 | 无 |
 | SRC-DEEPSEEK | 复用 09-07～09-13 七份 Daily 的该来源覆盖与证据 | 已检查 | 无 |
 | SRC-MOONSHOT | 复用 09-07～09-13 七份 Daily 的该来源覆盖与证据 | 受阻 | 09-12～09-13 的 Blog 已查；仓库补充入口受公共访问限额影响，不据此断言零 release |
-| SRC-TENCENT-HUNYUAN | 复用 09-07～09-13 七份 Daily 的该来源覆盖与证据 | 已检查 | 无 |
+| SRC-TENCENT-HUNYUAN | 原周已验收证据保留；本轮全源停止，无访问、重试或委派 | 受阻 | 沿用原日记录，不授予本轮增量覆盖 |
 | SRC-ZAI | 复用 09-07～09-13 七份 Daily 的该来源覆盖与证据 | 已检查 | 无 |
 | SRC-BYTEDANCE-SEED | 复用 09-07～09-13 七份 Daily 的该来源覆盖与证据 | 已检查 | 无 |
 | SRC-BAIDU-ERNIE | 复用 09-07～09-13 七份 Daily 的该来源覆盖与证据 | 已检查 | 无 |
@@ -42,7 +45,7 @@ Books 复用本周 Daily 已落实的章节改动，并新增一处 `TRAIN-CHECK
 | SRC-PHYSICAL-INTELLIGENCE | 官方研究/更新入口本窗列表 | 已检查 | 无 |
 | SRC-WORLD-LABS | 官方 Research & Insights 本窗列表 | 已检查 | 无 |
 | SRC-SSI | 官方 Updates 本窗列表 | 已检查 | 无 |
-| SRC-REFLECTION-AI | 官方 Blog 与 News 的本窗技术条目 | 受阻 | 页面提取缺稳定日期；未将无日期条目冒充本周事件 |
+| SRC-REFLECTION-AI | [Blog](https://reflection.ai/blog) 可读日期 10/05→2025/08/09；[Newsroom](https://reflection.ai/newsroom) 日期跨 10/05→07/14，停止在窗前 | 已检查 | 这两个当前可见排序切片没有窗内技术条目，不代表全部历史发布 |
 | SRC-AMI-LABS | 官方 Updates 本窗列表 | 已检查 | 无 |
 | SRC-THINKING-MACHINES | Connectionism 本窗文章列表 | 已检查 | 无 |
 | SRC-PRIME-INTELLECT | 官方 Blog / Research 本窗列表 | 已检查 | 无 |
@@ -50,7 +53,7 @@ Books 复用本周 Daily 已落实的章节改动，并新增一处 `TRAIN-CHECK
 | SRC-RECURSIVE | 官方 Recent Stories 本窗列表 | 已检查 | 无 |
 | SRC-MIND-LAB | 官方 Publications / Updates 本窗列表 | 已检查 | 无 |
 | SRC-SAND-AI | 官方组织仓库、release 与研究入口的本窗更新 | 已检查 | 仓库活跃但未发现本窗 release、RFC 或新研究正文；普通 commit 不作候选 |
-| SRC-EVERMIND | 官方论文/更新入口的本窗技术条目 | 受阻 | 页面缺稳定日级日期；未取得可唯一归属本周的新材料 |
+| SRC-EVERMIND | 本轮核 dated Blog 09/14→09/08 段、[EverOS releases](https://github.com/EverMind-AI/EverOS/releases) 及 09/07、09/08 精确发布 | 已检查 | 恢复两项明确兼容变化；Blog 产品比较不作为独立研究 |
 | SRC-METR | 官方 Research 本窗列表 | 已检查 | 无 |
 | SRC-PYTORCH | 官方 Releases 的本窗发布 | 已检查 | 无 |
 | SRC-MEGATRON-LM | 官方仓库按本窗 merged PR 查询；62 个事件逐项题目/说明筛选，保留 #6214、#6666 | 已检查 | 后续 API 额度耗尽不影响已保存的本窗查询结果 |
@@ -68,7 +71,7 @@ Books 复用本周 Daily 已落实的章节改动，并新增一处 `TRAIN-CHECK
 
 ## 3. 候选与判断
 
-日级候选保持原报告的评分与 Books 处置；每行末尾链接其逐项证据。跨日以材料家族和原始身份复核，111 个日级候选的首个 primary URL 均唯一，未发现需要合并而重复计数的家族。周级来源新增 8 个家族，因此本表共 119 项。
+保留的旧日级候选沿用原报告的评分与 Books 处置；每行末尾链接其逐项证据。原报告合计 118 项（旧日级 110、原周级 8），下表保原记录并补两项 EverOS 发布。11 月补齐的 Daily 另外有 46 个精确身份在旧表未出现，直接复用各自证据和 Books 判断；尚不把它们机械算成 46 个新增且独立的周级家族。
 
 | 材料 | 公开时间 | 项目贡献与评分 | 审阅结果 | Books决定 |
 | --- | --- | --- | --- | --- |
@@ -96,7 +99,6 @@ Books 复用本周 Daily 已落实的章节改动，并新增一处 `TRAIN-CHECK
 | [Atlas: Optimizing Deployment of Compound AI Workflows on Heterogeneous Clusters](https://arxiv.org/html/2609.04513v1) | 2026-09-07T08:00:00+08:00 | 复合图传播条件质量而非独立相乘；3 + 2 + 2 = 7 | 深入完成 | 整合 — `INFER-SCHEDULING` [Ch56](../../../../books/part-05-inference-system/56-inference-scheduling.md) ；[日级证据](../../09/07/README.md#4-证据与知识整合) |
 | [Towards Understanding Pause Token Fine-Tuning Dynamics: A Mode Retention Perspective](https://arxiv.org/html/2609.04489v1) | 2026-09-07T08:00:00+08:00 | mask pause target不删其条件作用；2 + 2 + 2 = 6 | 标准完成 | 已有覆盖 — `TRAIN-SFT` [Ch29](../../../../books/part-04-training-system/29-sft.md) ；[日级证据](../../09/07/README.md#4-证据与知识整合) |
 | [CIERA: Cross-Iteration Exponent Reuse for Lossless Allgather in Sharded MoE Training](https://arxiv.org/html/2609.04609v1) | 2026-09-07T08:00:00+08:00 | 跨步通信编码引入双方缓存状态；2 + 2 + 3 = 7 | 深入完成 | 整合 — `TRAIN-ZERO` [Ch39](../../../../books/part-04-training-system/39-zero.md) ；[日级证据](../../09/07/README.md#4-证据与知识整合) |
-| [Distilled Continuous Diffusion Language Models Can Write Code in Few Steps---or One](https://arxiv.org/html/2609.04531v1) | 2026-09-07T08:00:00+08:00 | 少步生成需训练少步映射；2 + 2 + 3 = 7 | 深入完成 | 整合 — `MULTIMODAL-GENERATIVE-PARADIGMS` [Ch24](../../../../books/part-03-multimodal-world-models/24-multimodal-generative-paradigms.md) ；[日级证据](../../09/07/README.md#4-证据与知识整合) |
 | [Same Trajectory, Contradictory Rewards (ROBORMBENCH): Paraphrase Fragility in Vision Language Reward Models](https://arxiv.org/html/2609.05401v1) | 2026-09-07T08:00:00+08:00 | 目标改写稳定性与准确性分验；2 + 2 + 2 = 6 | 标准完成 | 已有覆盖 — `PLATFORM-EVALUATION-SYSTEM` [Ch66](../../../../books/part-06-ai-infrastructure/66-evaluation-system.md) ；[日级证据](../../09/07/README.md#4-证据与知识整合) |
 | [From Answers to Interpretations: Rethinking Ambiguity-Induced Aleatoric Uncertainty Estimation in LLMs](https://arxiv.org/html/2609.04543v1) | 2026-09-07T08:00:00+08:00 | 解释歧义不等于答案多样性；2 + 2 + 2 = 6 | 标准完成 | 已有覆盖 — `AGENT-REFLECTION` [Ch80](../../../../books/part-07-agent/80-reflection.md) ；[日级证据](../../09/07/README.md#4-证据与知识整合) |
 | [SiLR: Structure-Preserving Admission and Process Reward for LLM Tool Agents](https://arxiv.org/html/2609.04629v1) | 2026-09-07T08:00:00+08:00 | 恢复准入与最终完成分权；2 + 2 + 3 = 7 | 深入完成 | 整合 — `AGENT-TOOL-CALLING` [Ch78](../../../../books/part-07-agent/78-tool-calling.md) ；[日级证据](../../09/07/README.md#4-证据与知识整合) |
@@ -191,14 +193,24 @@ Books 复用本周 Daily 已落实的章节改动，并新增一处 `TRAIN-CHECK
 | [verl #7764：权重传输返回前消费 completion markers](https://github.com/volcengine/verl/pull/7764) | 2026-09-09 | 可复用通信 buffer 的生命周期必须由远端完成证据而非 barrier 或本地 enqueue 结束；3 + 2 + 3 = 8 | 深入完成 | 已有覆盖 — `TRAIN-DISTRIBUTED-TRAINING` [Ch36](../../../../books/part-04-training-system/36-distributed-training.md) |
 | [FlashInfer #4829：统一 PrimTS plan/run 与 page-table contract](https://github.com/flashinfer-ai/flashinfer/pull/4829) | 2026-09-09 | 静态 execution profile 与逐请求 launch state 分权，才能安全复用 plan 与 CUDA Graph；3 + 2 + 3 = 8 | 深入完成 | 已有覆盖 — `INFER-TENSORRT-LLM` [Ch49](../../../../books/part-05-inference-system/49-tensorrt-llm.md) |
 | [FlashInfer #4952：量化合同拆成 weight/activation/output axes](https://github.com/flashinfer-ai/flashinfer/pull/4952) | 2026-09-09 | 单一 variant 名无法表达 operand、输出格式与 runner capability 的组合边界；2 + 2 + 3 = 7 | 深入完成 | 已有覆盖 — `INFER-TENSORRT-LLM` [Ch49](../../../../books/part-05-inference-system/49-tensorrt-llm.md) |
+| [EverOS v1.3.0](https://github.com/EverMind-AI/EverOS/releases/tag/v1.3.0) | 2026-09-07 | 换后端重建派生索引；默认度量变化改变旧排名。2 + 2 + 2 = 6 | 深入完成 | 仅报告：实际发布与旧搜索兼容性，不另写一套索引机制 |
+| [EverOS v1.3.1](https://github.com/EverMind-AI/EverOS/releases/tag/v1.3.1) | 2026-09-08 | 四类任务的阶段产物和续跑合同有统一实现，拒绝为退化的多轮轨迹出分。2 + 2 + 2 = 6 | 标准完成 | 仅报告：验收流程实例，原多轮检索不重列 |
 
 ## 4. 证据与知识整合
 
-### 日级 111 项候选：复用已完成的逐项证据
+### [EverOS v1.3.0](https://github.com/EverMind-AI/EverOS/releases/tag/v1.3.0)
+
+该版实际排序与索引兼容变化值得加深。Markdown 原记录仍权威，换嵌入式 LanceDB／远程 Milvus 后重建派生索引，运行期只调用共用接口，启动时先按后端核实际 schema 与 metric。旧 LanceDB 通路的默认 L2 被归一到 cosine；只换距离口径、不换后端时，原说明不要求重建，但相同向量和存储不代表结果顺序不变。旧后端仍可用于低运维成本；远程后端多网络和一致性预算，原文没有同条件跨后端性能证据。Ch76 已按距离规则与索引身份定验收，Ch77 已分离原事实与派生读取；只留这版切换及正确性事实，不重复写机制。
+
+### [EverOS v1.3.1](https://github.com/EverMind-AI/EverOS/releases/tag/v1.3.1)
+
+原 09/04 研究的多轮检索不重计；本版明确选择该路径才使用单独 decider 和有限上下文，旧检索方法默认行为不变。评价的加入、搜索、回答、判分改用同一可恢复框架，配不同数据适配器，并在给结果前拒绝多轮策略退化的 trace。在固定运行身份下可比阶段耗时、恢复和失败，不等不同数据集、基座、判分口径的值可以混排。发布说明没有独立端到端对照，因此按标准审阅。复用 Ch66 的 evaluator／数据／版本分离，机制不重复入书。
+
+### 日级 110 项候选：复用已完成的逐项证据
 
 Weekly 不重新抓取或无差别重读每日来源。候选表已经为每个日级家族链接原 Daily 的逐项原始材料、证据边界与 Books 比较；本次只复核跨日身份与处置是否冲突。结果如下：
 
-- [09-07](../../09/07/README.md#4-证据与知识整合)：43 项；无跨日重复或处置冲突。
+- [09-07](../../09/07/README.md#4-证据与知识整合)：原窗仍有效 42 项；无跨日重复或处置冲突。
 - [09-08](../../09/08/README.md#4-证据与知识整合)：0 项；零候选结论保留。
 - [09-09](../../09/09/README.md#4-证据与知识整合)：11 项；无跨日重复或处置冲突。
 - [09-10](../../09/10/README.md#4-证据与知识整合)：16 项；无跨日重复或处置冲突。
@@ -299,10 +311,6 @@ Weekly 不重新抓取或无差别重读每日来源。候选表已经为每个�
 复用 [09-07 Daily 的逐项证据与 Books 判断](../../09/07/README.md#4-证据与知识整合)。本周身份去重与新增周级证据未改变该处置。
 
 ### [CIERA: Cross-Iteration Exponent Reuse for Lossless Allgather in Sharded MoE Training](https://arxiv.org/html/2609.04609v1)
-
-复用 [09-07 Daily 的逐项证据与 Books 判断](../../09/07/README.md#4-证据与知识整合)。本周身份去重与新增周级证据未改变该处置。
-
-### [Distilled Continuous Diffusion Language Models Can Write Code in Few Steps---or One](https://arxiv.org/html/2609.04531v1)
 
 复用 [09-07 Daily 的逐项证据与 Books 判断](../../09/07/README.md#4-证据与知识整合)。本周身份去重与新增周级证据未改变该处置。
 
@@ -727,11 +735,12 @@ Sharded checkpoint 先把单 writer 扩展为 global layout 下的局部 ownersh
 
 ## 5. 缺口与下一步
 
-普通来源、候选、证据、Books 与复核待办均为零。
+普通待办为零。11 月补查的原件及边界已核；只在取得以下外部材料时重开相应片段，见[补查回执](./_sources/SUPPLEMENT_20261122.md)。
 
 本窗终态保留项：以下限制均不支持正面证据、Books 或无遗漏断言，并分别给出定点重开条件。
 
-- SRC-AI2 的官方目录缺稳定日级时间，SRC-REFLECTION-AI 与 SRC-EVERMIND 的页面提取也未给出足以唯一归属本周的日期；这些入口不用于“本周绝无遗漏”的断言，也没有候选或 Books 结论依赖它们。若得到带时间的官方条目或唯一材料身份，只定点重开对应来源。
+- SRC-AI2 的 Papers 目录仍缺日级日期；本轮带日期的 Latest 列表显示 10/01→09/01 跳过本周，不能替代 Papers。取得官方日级 Papers 条目或具名同版本原件后只重开该片段。Reflection 可读有界切片与 EverMind 的具名恢复不用于任何整个机构“无遗漏”的断言。
+- SRC-TENCENT-HUNYUAN 沿用用户全源停止；本轮不访问、重试、换入口或委派。只在用户解除该停止、且可取得本窗合规官方原件时定点重开，不用原已留材料覆盖缺口。
 - SRC-META-AI 在 09-08～09-13 的公开目录无法稳定枚举，SRC-XIAOMI-MIMO 同期的 Blog 卡片缺日级时间；SRC-MOONSHOT 在 09-12～09-13 的仓库补充入口受公共访问限额影响。它们是从 Daily 继承的终态限制，不支持零事件、候选或 Books 断言；官方目录恢复可枚举时间，或出现可唯一定位到本窗的 release/RFC 时，只定点重开相应来源和日期。
 - GitHub REST API 在完成 Megatron-LM、verl、FlashInfer 本窗查询后达到匿名额度上限；已保存的查询结果和直接 PR/release 页面足以审阅本周 8 项，额度恢复时只需复核查询边界，不重跑 Daily 或其他周级来源。
 - 未取得作者之外的生产复现；所有 release/PR 结论均限制在公开代码、测试与披露配置内，不形成跨硬件性能保证。
@@ -739,6 +748,16 @@ Sharded checkpoint 先把单 writer 扩展为 global layout 下的局部 ownersh
 没有需要用户补交的材料。
 
 ## 6. 复核
+
+复核者：`/root/w46_rebuild`（非增量作者）。
+
+结论：通过
+
+本轮逐行比较旧表，118 行原文保持；原档比这一数多的一行已有撤回回执，不是本轮丢失。独立读回 7 份日报、156／110／46 身份差额及 Qwen 预览精确时刻，核 EverOS 两个 tag 的发布时间和变更、09/04 早公开研究及 Ch66／76／77 实际论点；确认发布实例仅报告，未新增书稿。Ai2 日期不透明、混元停止等仍隔离，不据此认定全源无遗漏。下文仅为原周与撤回更正的历史通过记录。
+
+本次只更正一项撤回材料。独立写后核对已确认移除对应候选与证据段，日级继承项 110、合计 118，其他候选、周窗和原周验收结果不变。旧周窗仍是当时的小时制，未按当前周窗合同重建或重新验收。
+
+**原周独立复核（撤回更正前的历史记录）：**
 
 复核者：`semantic_review_sep_w37`（非作者 fresh-context reviewer）  
 结论：通过

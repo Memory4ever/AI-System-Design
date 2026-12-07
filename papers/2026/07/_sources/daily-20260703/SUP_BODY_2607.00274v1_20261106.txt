@@ -1,0 +1,1659 @@
+SEFORA: Student Essays with Feedback Corpus andLLM Feedback Evaluation Framework
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Related Work
+Essay datasets.
+Feedback evaluation.
+3 Dataset
+Scope, scale, and genres.
+Annotation content.
+Collection, Privacy, and Ethics.
+Parsing.
+4 Evaluation Framework
+4.1 Feedback Segmentation
+Formalization and agreement metrics.
+Automatic segmentation validation.
+4.2 Feedback Unit Similarity
+Automatic similarity scorer validation.
+4.3 Feedback Unit Cross Matching
+End-to-end validation.
+5 Experiments
+Task framing and evaluation data.
+Models.
+Prompt template.
+Generation settings.
+6 Results
+Verbosity.
+Guiding the model with feedback categories.
+Rubric and few-shot prompting.
+7 Conclusion
+8 Limitations
+References
+A Dataset
+A.1 Data Collection Materials
+A.2 Annotation Representation Details
+A.3 Parsing Details
+Body text extraction.
+Highlight anchoring.
+Highlight color recovery.
+Sticky-note anchoring.
+Paragraph structure.
+Header, footer, and identifier removal.
+B Guidelines
+B.1 Feedback Segmentation Annotation Guideline
+B.2 Feedback Unit Similarity Annotation Guideline
+C Feedback Unit Similarity Pipeline
+C.1 Automatic similarity metrics.
+C.2 Batch Similarity Scoring Details
+Batched requests.
+Batching strategy.
+Token cost.
+Effect on agreement.
+Implementation notes.
+D Threshold-Based Cross Matching
+Formalization.
+Interpretation of τ\tau.
+Sensitivity to over-generation.
+Ranking robustness across the 74 configurations.
+Implementation.
+E Full Evaluation Results
+Per-condition ablation visualizations.
+Prompt template.
+Few-shot prompting under V1V_{1}.
+Chain-of-thought.
+F Prompt Templates
+License: CC BY 4.0
+arXiv:2607.00274v1 [cs.CL] 30 Jun 2026
+SEFORA: Student Essays with Feedback Corpus and
+LLM Feedback Evaluation Framework
+Shayan Peyghambari Oskoui, Norah Almousa, Zhaoyi Joey Hou
+Affiliation: Carolina Gustafson, Gayle Rogers, Raquel Coelho,
+Affiliation: Diane Litman, Xiang Lorraine Li
+Affiliation: University of Pittsburgh
+Affiliation: {shayan.p, xianglli}@pitt.edu
+Abstract
+Effective writing feedback is among the strongest drivers of student learning, yet producing it at scale is labor-intensive. LLMs offer a natural path to scaling writing support, but two gaps stand in the way: few public corpora capture how instructors actually deliver feedback in real classrooms, and no reliable method measures whether generated feedback aligns with what an instructor would write. We address both. Sefora is a public corpus11
+1
+https://github.com/ShayanPey/SEFORA pairing instructor inline feedback with assignment prompts, rubrics, scores, and multi-draft revisions across various college writing genres, comprising 564 drafts and 8,240 instructor annotations. UniMatch is a reference-based evaluation framework for open-ended generation: it segments feedback into feedback units, scores their semantic correspondence under instructor-derived criteria, and aligns them via optimal matching to yield interpretable precision, recall, and F1. Across 74 experimental configurations spanning multiple LLMs, no setting exceeds 0.40.4 F1.
+UniMatch reveals that models struggle to identify the feedback instructors would prioritize, and performance degrades as models generate more.
+1 Introduction
+Feedback plays a vital role in student learning in writing. It helps students correct misunderstandings and refine how they apply knowledge Ahea et al. (2016); Banihashem et al. (2024), and it is consistently identified as one of the strongest influences on learning and achievement Hattie and Timperley (2007). But effective feedback is not one-size-fits-all. Students report that the most useful feedback is specific to their own writing Lipnevich and Smith (2009), and effective feedback accounts for the draft’s position within the revision process Carless and Boud (2018); poorly targeted feedback can even be detrimental Kluger and DeNisi (1996). In writing instruction, producing such feedback is labor-intensive, and its cost at scale discourages the sustained practice effective instruction requires Applebee and Langer (2011); Graham (2019). This opens a natural opportunity for NLP: systems that generate useful feedback on drafts could help scale writing support.
+Figure 1: Overview of the UniMatch evaluation pipeline. For each paragraph, LLM-generated feedback is segmented into units and compared with instructor feedback units. The resulting semantic similarity scores are used to compute an optimal matching between instructor and model feedback units, producing the final evaluation metrics.
+Progress on this problem is constrained by two bottlenecks. First, few public datasets preserve how instructor feedback is actually delivered in coursework (Table 1): multifaceted comments (often addressing several points at once) anchored to specific spans (a paragraph, sentence, or word) and interpretable alongside the assignment prompt, rubric, and revision history. Some resources substitute structured labels (error tags or analytic scores) for formative commentary Crossley et al. (2024); Mathias and Bhattacharyya (2018); Dahlmeier et al. (2013); Lee et al. (2015), restrict coverage to a single prompt or narrow genre Kashefi et al. (2022); Zyska et al. (2026), or forgo expert annotation for crowd- or model-generated feedback Behzad et al. (2024). Without datasets that capture feedback as instructors deliver it, evaluating whether LLMs produce what an instructor would write remains out of reach.
+Second, feedback evaluation is difficult for three reasons. (i) Reference-free evaluation is conceptually appealing, but ‘good’ writing feedback has no single operational definition, as its quality depends on many interacting dimensions weighted differently across raters and settings Pearson (2022); Stahl et al. (2024); LLM-as-judge proxies inherit this ambiguity while adding biases of their own Zheng et al. (2023); Deutsch et al. (2022). (ii) Reference-based evaluation mitigates this by comparing generated feedback against instructor feedback, but existing metrics fall short: n-gram overlap is unreliable for open-ended generation Novikova et al. (2017); Reiter (2018), and embedding-based metrics, while less surface-bound, correlate only weakly with human judgments Liu et al. (2016), as we also find in our setting (§4.2). (iii) A deeper, often overlooked issue is granularity: a feedback message typically bundles several distinct feedback units Yen et al. (2020); Zou et al. (2024) – self-contained statements about specific aspects of the writing – where even a single sentence may contain several (e.g., ‘This paragraph is well-written, but try to make it more concise’). Holistic comparison cannot tell which observations are recovered or missed, so reliable evaluation must compare feedback at the unit level and by its underlying meaning.
+We address both. Sefora (Student Essays with Feedback Corpus) is a public corpus pairing authentic instructor-authored span-anchored feedback with assignment prompts, rubrics, analytic scores, and multi-draft revisions across diverse college writing genres. UniMatch is a reference-based framework that evaluates LLM feedback at the unit level rather than holistically, segmenting feedback into feedback units and aligning them via optimal matching under instructor-derived similarity criteria; the resulting similarity-weighted F1 captures both what the model omits and what it over-generates (Figure 1). Together they enable systematic study of LLM-generated writing feedback at the granularity instructors work in.
+Our experiments across 74 configurations spanning multiple LLMs show that no setting exceeds 0.40.4 F1. Models struggle to produce the comments instructors would emphasize. Feedback verbosity, in the sense of producing more comments rather than longer ones, is the dominant driver of poor alignment. What UniMatch penalizes is pedagogically meaningful: overly verbose feedback overwhelms the student, leading to counterproductive results Kluger and DeNisi (1996).
+2 Related Work
+Dataset name
+Size
+(# drafts)
+Feedback word count
+Writing genre(s)
+Total
+(corpus)
+Inline
+/draft
+Overall
+/draft
+Exposía (Zyska et al., 2026)
+55
+17.6K
+107
+213
+Proposal
+ArgRewrite V.2 (Kashefi et al., 2022)
+86
+12.9K
+–
+150
+Essay
+Insta-Reviewer (Jia et al., 2022)
+484
+26.6K
+–
+55
+Research Report
+Sefora (ours)
+564
+136.4K
+147
+95
+Essay, Narrative, Explanation, Empathy
+Table 1: Comparison of related datasets of student writing with instructor feedback. The table counts only instructor-authored feedback (peer, user, and AI-augmented excluded), with per-draft word counts averaged over each corpus’s total draft count. Writing genres follow the BAWE classification of Gardner and Nesi (2013). Inline denotes span-anchored feedback; other features (e.g., error tags, scores) are omitted.
+Essay datasets.
+Many existing writing datasets target Automatic Essay Scoring (AES), predicting numerical scores rather than formative feedback (Ramesh and Sanampudi, 2022; Ke and Ng, 2019; Hou et al., 2025), or emphasize structured annotations (e.g., error tags or analytic scores) over formative text, including PERSUADE 2.0 (Crossley et al., 2024), ASAP/ASAP++22
+2
+https://www.kaggle.com/c/asap-aes (Mathias and Bhattacharyya, 2018), and NUCLE (Dahlmeier et al., 2013). While valuable for large-scale assessment, scores rate a draft but do not tell a student how to revise it (Ke et al., 2019); feedback generation instead requires localized, actionable, context-sensitive comments tied to the writer’s text and the assignment goals.
+Efforts to collect feedback-based essay datasets have grown in recent years, yet each captures only part of the setting we target. They pair expert feedback with a narrow slice of writing: Insta-Reviewer (Jia et al., 2022) with graduate project reports, ArgRewrite V.2 (Kashefi et al., 2022) with a single argumentative prompt, and Exposía (Zyska et al., 2026) with research exposés, while CityU (Lee et al., 2015)33
+3
+The original paper described the corpus as not yet publicly available at the time, and we could not verify a current public release. offers short tutor comments on ESL/EFL writing. Each is limited on at least one axis central to classroom feedback, lacking multiple drafts or revisions (Jia et al., 2022; Lee et al., 2015) or covering only a single genre (Jia et al., 2022; Kashefi et al., 2022; Zyska et al., 2026). LEAF (Behzad et al., 2024) scales to more essay-feedback pairs but sources them from online users and AI rather than instructors. Sefora complements these resources with authentic, instructor-authored feedback, both span-anchored and overall, at larger scale across diverse college writing genres (Table 1), paired with assignment prompts, rubrics, analytic scores, and a multi-draft revision structure, enabling analyses that prior corpora do not directly support.
+Feedback evaluation.
+Evaluating generated feedback is difficult, as wording and delivery can vary widely even for the same underlying issue. Reference-free evaluation raises the issues discussed previously: effective feedback has no single operational definition Pearson (2022); Stahl et al. (2024), and LLM-as-judge proxies inherit this ambiguity while adding biases of their own Zheng et al. (2023); Deutsch et al. (2022). We thus focus on reference-based and human-centered evaluation, which fall into three groups Celikyilmaz et al. (2020). Content-overlap metrics such as BLEU Papineni et al. (2002) and ROUGE Lin (2004) reward surface similarity and are brittle for open-ended feedback. Model-based metrics such as BERTScore Zhang et al. (2019), BARTScore Yuan et al. (2021), and BLEURT Sellam et al. (2020) capture general semantics better but are hard to interpret and miss whether LLM feedback identifies the same substantive points as the instructor. Human-centered evaluation is reliable but costly and hard to scale Jia et al. (2022). UniMatch targets both reliability and interpretability by comparing feedback as individual units and scoring their correspondence under feedback-specific similarity criteria.
+3 Dataset
+Figure 2: An annotated draft from Sefora, illustrating the dataset’s span-anchored, fine-grained instructor feedback: sticky-note comments paired with color-coded highlights. Pink highlights mark especially effective passages, yellow highlights indicate issues needing attention, and green highlights mark ideas worth developing in a subsequent draft. Full annotation conventions are documented in §A.2.
+Sefora was collected over two semesters from a range of first-year undergraduate courses in the university’s English Department, spanning composition, ESL, narrative and creative writing, and a senior seminar. It includes assignment prompts, grading rubrics, multi-draft student essays, and two forms of instructor feedback: span-anchored (inline) comments (Figure 2) and overall assessments. The dataset is publicly available.44
+4
+https://github.com/ShayanPey/SEFORA
+Scope, scale, and genres.
+Sefora contains 371 essays by 155 students across 34 assignments from 9 classes, comprising 564 drafts (220 single-draft, 109 two-stage, 42 three-stage) that total 8,186 paragraphs. Under the BAWE classification (Gardner and Nesi, 2013), these span four genre families: Essay, Narrative Recount, Explanation, and Empathy Writing.55
+5
+For each assignment we map its writing prompt to the genre family it most closely matches; BAWE’s explicit definitions and examples make this a direct mapping. Instructors contributed 5,684 inline (span-anchored) annotations – highlights, sticky notes, and strikeouts, nearly all with comment – averaging 10 annotations and 147 feedback words per draft. Additionally, 437 drafts carry overall comments (121 words avg.), 295 carry analytic trait scores (6.5 per draft avg.), and 205 a holistic score, for 8,240 instructor annotations in total.
+Annotation content.
+Sefora preserves the original paragraph structure and aligns each annotation to the text it targets: most are paragraph-level and span-anchored – tied to the exact span the instructor marked, whether a phrase, sentence, or word – with document-level comments and scores retained when present (details in §A.2). What distinguishes Sefora from error-tag and score-only corpora is the substance of its feedback: it is overwhelmingly facilitative (inviting the writer’s own reflection) rather than directive (prescribing changes) Straub (1996). Rather than flagging surface errors, instructors engage substantive aspects of writing – narrative development, idea elaboration, reader engagement, voice, revision guidance – and frequently pose open questions back to the writer.
+Collection, Privacy, and Ethics.
+Data collection was approved by the university’s IRB. The research team contacted instructors, who emailed students a recruitment notice outlining the study, its objectives, risks, and voluntary participation. Materials were gathered from instructors and consenting students across two semesters. All IRB-related materials are provided in §A.1.
+All essays were released with student consent and processed under strict privacy constraints. We remove direct identifiers (student and instructor names, course identifiers, submission dates) and replace names within essay bodies with consistent within-essay pseudonyms while preserving grammatical and narrative coherence; references to public figures are retained. We further screen the corpus for indirect identifying information (e.g., social media or sandbox handles), and check for abusive or harmful content using omni-moderation66
+6
+https://developers.openai.com/api/docs/models/omni-moderation-latest exclusively via the API under OpenAI’s data-handling policy.77
+7
+https://developers.openai.com/api/docs/guides/your-data/ We do not mask vulgar or strong language, as doing so would alter the writer’s voice and distort the feedback context; the dataset is released with appropriate content warnings.
+Parsing.
+Original submissions in PDF or .docx were converted to a JSON format that preserves both paragraph segmentation and annotation anchoring. We release the deterministic parser88
+8
+https://github.com/ShayanPey/SEFORA to support future work on similar materials. Full parsing details are in §A.3.
+4 Evaluation Framework
+Beyond a dataset, scaling instructor-quality feedback requires a way to evaluate it; both reference-free and reference-based approaches face challenges. We introduce UniMatch, a reference-based framework that compares model and instructor feedback at the level of feedback units rather than as monolithic texts. Instructor feedback serves as a principled reference for two reasons. First, it encodes pedagogical priorities – what to flag, what to praise, and how to phrase guidance – per curriculum rubrics and teaching goals. Second, good writing feedback has no single operational definition Pearson (2022); Stahl et al. (2024); instructor judgment, while not the only valid target, is the most defensible anchor for a given draft, especially for the open-ended writing in Sefora where LLM feedback remains far from human quality (Chakrabarty et al., 2024; Gómez-Rodríguez and Williams, 2023).
+UniMatch compares model and instructor feedback in three stages (Figure 1): (i) segment each into feedback units, (ii) score semantic correspondence between instructor-model unit pairs, and (iii) apply maximum bipartite matching over those scores to derive interpretable unit-level alignments and aggregate precision, recall, and F1. Stages (i) and (ii) are independently verifiable against human annotation, enabling robustness checks on the pipeline.
+4.1 Feedback Segmentation
+Prior work has typically treated feedback as a monolithic message rather than a set of separable units Wu and Schunn (2020); Lyu et al. (2024), but holistic comparison cannot tell which individual observations are recovered or missed. Other work has recognized the importance of feedback units, though with varying definitions: one or more sentences expressing a coherent thought (Yen et al., 2020), or a self-contained message targeting a specific issue (Zou et al., 2024). Building on these (Yen et al., 2020; Zou et al., 2024), we adopt feedback unit – a self-contained statement addressing one specific aspect of the student’s writing – as the basic evaluation granularity, and develop an annotation guideline (§B.1) for segmenting instructor and LLM-generated feedback (examples in Table 2).
+This task is related to discourse parsing Li et al. (2014); Soricut and Marcu (2003); Marcu (2000), but differs in two key ways: we omit inter-segment relations, and place emphasis on sub-sentence segmentation, as a single sentence may contain multiple feedback units, while a single unit may span multiple sentences. We therefore draw on prior work on sub-sentence segmentation in discourse Li et al. (2022); Stab and Gurevych (2017); Hua et al. (2019); Wang et al. (2018).
+Formalization and agreement metrics.
+Let T=t1,…,tnT=t_{1},\dots,t_{n} be the sequence of words of a feedback message. A segmentation is represented by a boundary vector Q∈{0,1}n−1Q\in\{0,1\}^{n-1} where Qi=1Q_{i}=1 marks a boundary between tit_{i} and ti+1t_{i+1}. We measure segmentation agreement using WindowDiff Pevzner and Hearst (2002), a standard discourse segmentation metric, with window size kk set to half the average reference segment length (k=10k{=}10 in our samples):
+WD(r,h)=1n−k∑i=1n−k[b(ri:i+k)≠b(hi:i+k)],WD(r,h)=\frac{1}{n-k}\sum_{i=1}^{n-k}\mathbf{1}\!\left[b(r_{i:i+k})\neq b(h_{i:i+k})\right],
+where rr and hh are the two segmentations being compared, one designated the reference and the other the hypothesis (the second annotator, or the model when validating automation), and b(xi:j)b(x_{i:j}) is the boundary count between tit_{i} and tjt_{j} in segmentation xx. Because WindowDiff tolerates small boundary shifts, we also report boundary precision, recall, and F1 calculated over boundary indices while excluding true negatives to avoid inflated agreement.
+Automatic segmentation validation.
+Following the segmentation guideline (§B.1), two graduate students independently annotated more than 50 feedback instances, containing both instructor and LLM feedback. Agreement was high: WD =0.0730.073, precision =0.990.99, recall =0.940.94, F1=0.960.96. The annotators then resolved disagreements to produce a consensus segmentation, which we treat as the reference.
+Using the same segmentation guideline given to human annotators as prompt, GPT-5-nano reaches comparable agreement against this consensus reference (WD =0.0360.036, precision =1.001.00, recall =0.950.95, F1=0.970.97), indistinguishable from inter-annotator agreement.
+# Segmented feedback
+1: This is well-written, but try to make it more concise.
+2: Nice! So much authenticity in your voice.
+3: Try to add more sensory details. Like what was specialabout that night?Also, why did he suddenly leave?
+Table 2: Examples of feedback segmented into feedback units.
+4.2 Feedback Unit Similarity
+We then compare the similarity between feedback units. This task is related to Semantic Textual Similarity (STS) Bär et al. (2012); Majumder et al. (2016), but differs in two key ways: the texts being compared are feedback units rather than arbitrary sentences, and both address the same paragraph of the same essay.
+We thus introduce a task-specific guideline (§B.2) for scoring feedback unit similarity along two dimensions of feedback: the target (the aspect, span, or idea addressed) and the comment (the evaluation, critique, or suggestion about that target). Drawing on integer-scale scoring practice in STS Agirre et al. (2012); Xu et al. (2015); Agirre et al. (2015), we use a 0–4 scale chosen to suit the feedback setting: anchored at 4 (near-equivalent as feedback) and 0 (irrelevant or contradictory), with an explicit middle value (2) for pairs that share an important point but differ on another (intermediate levels and details in §B.2). The guideline was developed in collaboration with course instructors and refined iteratively by two graduate student annotators, who piloted it, discussed disagreements, and refined wording and examples until agreement stabilized. They then independently scored 120 feedback unit pairs spanning the full scale; we report inter-annotator Pearson and Spearman correlations of r=0.7572r=0.7572 and ρ=0.7558\rho=0.7558. We use the mean as the reference similarity for these 120 pairs.
+Automatic similarity scorer validation.
+Existing similarity methods fall short on this task: lexical-overlap metrics yield Pearson correlations below 0.10.1 and embedding-based methods reach at most r≈0.67r\approx 0.67, both too low to be reliable (details in §C.1). We therefore experimented with several LLMs using the defined guideline as prompt, with several exceeding r=0.7r=0.7 and the strongest exceeding r=0.8r=0.8. However, as scoring every pair independently at our scale would be expensive, we introduce batching (details in §C.2), which preserves performance at a fraction of the cost (Table 399
+9
+Model performance can shift over time; results were collected in May 2026. Result using the snapshot model gpt-5-mini-2025-08-07 is also reported for stability.). We adopt gemini-3.1-flash-lite-preview as the similarity scorer in our main pipeline (r=0.813r=0.813 and ρ=0.818\rho=0.818 against the human reference). Figure 3 visualizes its agreement on a sample with the pipeline’s natural score distribution.
+Model
+Version
+Size
+Reason
+𝒓\bm{r}
+𝝆\bm{\rho}
+GPT
+5.1
+–
+low
+0.8050.805
+0.7940.794
+5†
+mini
+low
+0.7230.723
+0.7300.730
+5
+nano
+low
+0.5980.598
+0.6040.604
+Gemini
+3.1
+flash-lite‡
+minimal
+0.8130.813
+0.8180.818
+2.5
+lite
+–
+0.7010.701
+0.7110.711
+Table 3: The Pearson rr and Spearman ρ\rho correlations between LLM-generated and human-annotated similarity scores for paired feedback units (with batch_size=50=50) over 120120 samples. †Snapshot gpt-5-mini-2025-08-07. ‡ Model name gemini-3.1-flash-lite-preview.
+annot=4annot=3annot=2annot=1annot=0pred=0pred=1pred=2pred=3pred=4
+Figure 3: Agreement between annotator-averaged scores (rows, rounded to the model’s scale) and gemini-3.1-flash-lite-preview scores (columns); darker cells hold more pairs. Intensity along the diagonal indicates strong agreement; the low-score corner is darkest as most feedback-unit pairs are unrelated and score low.
+4.3 Feedback Unit Cross Matching
+Given pairwise similarity scores between instructor and model-generated feedback units, UniMatch computes a one-to-one alignment between the two sets. Intuitively, each feedback unit is matched to its most similar counterpart on the other side, subject to a globally optimal overall matching (Figure 4 illustrates). Specifically, for instructor feedback units G={Gi}i=1|G|G=\{G_{i}\}_{i=1}^{|G|} and predicted feedback units P={Pj}j=1|P|P=\{P_{j}\}_{j=1}^{|P|}, let ϕ⁡(Gi,Pj)≥0\phi(G_{i},P_{j})\geq 0 denote the similarity scorer. We define the optimal alignment as the maximum-weight bipartite matching
+M∗=arg⁡max⁡∑(Gi,Pj)∈MM∈ℳ⁡ϕ⁡(Gi,Pj),M^{*}=\arg\max_{M\in\mathcal{M}}\sum_{(G_{i},P_{j})\in M}\phi(G_{i},P_{j}),
+where ℳ\mathcal{M} is the set of 1-to-1 matchings between GG and PP. Computing M∗M^{*} is a standard maximum-weight bipartite matching problem, and we use the Hungarian algorithm Kuhn (1955) for efficiency. Let Φ⁡(M∗)=∑(Gi,Pj)∈M∗ϕ⁡(Gi,Pj)\Phi(M^{*})=\sum_{(G_{i},P_{j})\in M^{*}}\phi(G_{i},P_{j}) denote the total weight of this alignment.
+To turn Φ⁡(M∗)\Phi(M^{*}) into interpretable precision and recall, we normalize it against per-side upper bounds, each set’s summed within-set self-similarity (∑jϕ⁡(Pj,Pj)\sum_{j}\phi(P_{j},P_{j}) predicted, ∑iϕ⁡(Gi,Gi)\sum_{i}\phi(G_{i},G_{i}) instructor), which equals its unit count times the maximum score (4) since each unit matches itself. Following coreference resolution Luo (2005), we define soft precision and recall as
+p=Φ⁡(M∗)∑jϕ⁡(Pj,Pj),r=Φ⁡(M∗)∑iϕ⁡(Gi,Gi),p=\frac{\Phi(M^{*})}{\sum_{j}\phi(P_{j},P_{j})},\qquad r=\frac{\Phi(M^{*})}{\sum_{i}\phi(G_{i},G_{i})},
+and the soft F1 as
+F1=2​p​rp+r.F_{1}=\frac{2pr}{p+r}.
+The result is an interpretable, soft precision/recall view of feedback quality: precision captures how much of the model’s feedback aligns with what an instructor wrote, and recall captures how much of the instructor’s feedback the model recovers.1010
+10
+The pipeline also admits a threshold-based instantiation with hard matches above a chosen τ\tau, exposing strictness as an explicit knob (§D).
+A:B:So creative! Nice!But try to make it more concise.This is well-written,however, it’s a little verbose.
+Figure 4: Matching feedback A and B: boxes mark segments; solid lines = high similarity, dashed = low.
+End-to-end validation.
+UniMatch’s components – segmentation (§4.1) and similarity scoring (§4.2) – are validated against human judgment in isolation, but this does not guarantee that the composed metric aligns with instructor judgment. To test the pipeline end to end, we selected 20 paragraphs, each with three raw LLM feedback texts (§5) that UniMatch scores at well-separated levels (F1≈0{}_{1}\approx 0, 0.50.5, 11), and had a writing expert independently rank the three by quality against the reference feedback.1111
+11
+Ties were permitted but occurred for only two paragraphs. Across all 60 texts, UniMatch F1 correlates strongly with the instructor ranking (Pearson r=0.836r=0.836, Spearman ρ=0.837\rho=0.837), showing that the full pipeline recovers expert judgments.
+5 Experiments
+We evaluate paragraph-level LLM-generated feedback under UniMatch, varying model choice and prompting setup to study what task framing and generation choices drive feedback quality.
+Task framing and evaluation data.
+We generate feedback at the paragraph level, matching the granularity of inline instructor annotations in Sefora. For each target paragraph, the model receives the paragraph plus as much surrounding context as fits within a fixed 8,192-token budget, enough to include the entire essay for most drafts. We evaluate on the 3,499 paragraphs in Sefora with at least one instructor annotation (full-corpus); of these, 2,324 carry exactly one (the single-reference subset). We report metrics on both.
+Models.
+To support broad ablations across settings, we primarily use small open-weight instruction-tuned models, namely, Llama-3.1-8B Grattafiori et al. (2024) (Llama), DeepSeek-R1-Distill-Llama-8B Guo et al. (2025) (DeepSeek), and Mistral-7B Jiang et al. (2023) (Mistral). To probe whether the effects extend to a larger regime, we also evaluate Qwen2.5-72B-Instruct Qwen et al. (2025) (Qwen) and closed model GPT-5.11212
+12
+https://developers.openai.com/api/docs/models/gpt-5.1 (GPT) on a subset of configurations.
+Prompt template.
+We use two prompt templates. The default constrained prompt asks the model to identify the single most important focus in the target paragraph and produce one feedback unit under a prescribed output format; the unconstrained prompt places no limit on the number of feedback units it may return. On top of the template, we vary four further dimensions of task specification: zero-shot vs. few-shot prompting (5 exemplars) Brown et al. (2020); guided vs. unguided prompting, where the guided setting supplies a list of feedback categories Narciss (2008); Keuning et al. (2018) in the prompt; inclusion vs. omission of the assignment prompt and rubric; and chain-of-thought prompting Wei et al. (2022); Lyu et al. (2023). The guided categories cover the common functional roles of writing feedback: Task Constraints, Concepts, Elaboration, Clarification, Mistakes, and Praise. Few-shot exemplars are 5 instructor-authored feedback samples covering each category. Full prompt templates and guided variants are in §F.
+Generation settings.
+We allocate up to 250 output tokens per target paragraph – well above the typical length of instructor feedback on a single paragraph in Sefora (≈20\approx 20 tokens1313
+13
+Exact number of tokens depends on the tokenizer.) – to avoid truncating multi-point responses.
+In total, the model and prompt combination yields 74 experimental configurations. All prompts (§F), inference pipelines, the UniMatch framework, and code are publicly available.1414
+14
+https://github.com/ShayanPey/SEFORA
+6 Results
+Model
+Precision
+Recall
+F1
+Ablations (F1)
+Single-reference
+Unconstrained
+Unguided
+No rubrics
+Few-shot
+Llama_8B
+0.275
+0.236
+0.254
+0.290
+0.113
+0.203
+0.268
+0.271
+Mistral_7B
+0.288
+0.267
+0.277
+0.311
+0.159
+0.251
+0.278
+0.258
+Qwen_72B
+0.374
+0.268
+0.312
+0.387
+0.179
+0.271
+0.285
+0.317
+GPT-5.1
+0.376
+0.273
+0.316
+0.371
+0.136
+0.296
+0.288
+0.307
+Table 4: UniMatch results for the configuration <zero-shot, rubric, guided, default prompt> on the full corpus. Left: precision, recall, F1. Right: F1 under single-axis variations – Single-reference subset (paragraphs with exactly one instructor annotation), Unconstrained prompt, Unguided, No rubrics, and Few-shot. Full per-configuration results in Tables 5–7 (§ E).
+Table 4 reports UniMatch scores on the full corpus under the zero-shot setting (with rubrics and category guidance), where most models perform best; full results are in Tables 5–7 of §E. No configuration exceeds 0.40.4 F1, and both precision and recall stay low: even the strongest GPT model reaches only 0.380.38 precision and 0.270.27 recall, so models miss most of the feedback instructors prioritize while spending much of their output on points instructors do not raise. Among the small models (≤8\leq 8B parameters), Mistral is consistently strongest, ahead of Llama1515
+15
+Sometimes DeepSeek as shown in §E.. The larger Qwen and GPT lead overall – GPT on the shared subset, Qwen on the single best configuration (0.320.32 F1) – but only narrowly, and all remain far from matching instructor feedback.
+Table 4 additionally presents ablations: each varies a single variable relative to the base setting <zero-shot, rubric, guided, default prompt>. We show a subset due to space constraints, but the pattern matches the full results. On the single-reference subset (fourth column), scores are higher as expected, since our constrained default prompt emits one feedback unit per paragraph and thus naturally aligns more with single-reference paragraphs.
+Verbosity.
+4k5k7k12k19k0.10.10.20.20.30.30.40.4Prompt Number of generated feedback unitsScorePrecisionRecallF1
+Figure 5: Precision, recall, and F1 across the 74 configurations of §5, sorted by number of generated feedback units (xx-axis is ordinal and not to scale). The strip marks the prompt template: the constrained template (dark) and the unconstrained (light). Precision and F1 fall as volume rises while recall does not compensate.
+The dominant signal in our experiments is verbosity. Across all models, the constrained prompt (our default) beats the unconstrained alternative, which yields substantially lower F1 (the unconstrained column of Table 4). Removing the single-feedback constraint lets models emit more than one feedback unit per paragraph, and the resulting over-generation sharply lowers precision. This holds even on the full corpus, where paragraphs often carry multiple instructor units and the unconstrained prompt should in principle have the edge: its extra units add low-similarity matches that depress precision more than they lift recall. Figure 5 confirms the pattern across all evaluated configurations – the number of generated feedback units is strongly negatively correlated with both precision and F1 (r=−0.850r=-0.850 and r=−0.840r=-0.840, respectively), while the accompanying recall gains are too modest to compensate (full results in §E).
+Guiding the model with feedback categories.
+Supplying explicit feedback categories (the guided setting) is the next strongest factor: it improves F1 by about +0.059+0.059 without rubric and +0.035+0.035 with rubric on the full-corpus evaluation in matched comparisons (the Unguided column of Table 4; per-configuration numbers in Tables 5–7, and a per-model breakdown in Figure 14, §E).
+Rubric and few-shot prompting.
+Two further levers contribute little (Table 4, No rubrics and Few-shot columns). Rubric inclusion is essentially neutral, with small, unstable differences: in our paragraph-level setting well-framed prompts already supply most of the structure a rubric would contribute, and rubrics largely encode whether a draft is on-task – which, in authentic coursework, it usually is, leaving little for a rubric to anchor given that Sefora’s feedback is facilitative (§3), engaging execution rather than rubric conformance. Few-shot prompting is beneficial but secondary, improving F1 by about +0.017+0.017 on the full corpus, mainly through precision; its gains are small under the default prompt, as exemplars help most when task framing is weak, and once the prompt already induces the desired behavior, demonstrations add little. Larger few-shot gains under the unconstrained alternative are in Table 6 (§E); a small chain-of-thought study on the three small models follows the same pattern (§E). Per-model breakdowns of both effects appear in Figures 15(a) and 15(b) (§E).
+7 Conclusion
+We introduce Sefora, a corpus of authentic instructor feedback on student writing, and UniMatch, a reference-based framework for evaluating generated feedback. Across 74 configurations, no setting exceeds 0.40.4 F1: the central challenge for LLMs is not producing feedback but producing the comments an instructor would prioritize. Over-generation is consistently costly, with precision dropping sharply as models generate more while recall rarely compensates, a pattern that is pedagogically meaningful, since overwhelming a student with feedback is itself counterproductive Kluger and DeNisi (1996). Validated end-to-end against expert judgment, UniMatch provides a reliable automatic metric for this task, and together with Sefora lays a foundation for future work on instructor-aligned feedback generation across diverse college writing genres.
+8 Limitations
+Although UniMatch enables fine-grained analysis, its evaluation operates on feedback units as segmented, without further decomposing compound statements. Some units express multiple claims (e.g., ‘this paragraph is detailed and smooth’) and could in principle be split further. Future work could incorporate automatic claim decomposition to isolate individual feedback propositions at the atomic level.
+Our evaluation operates at the paragraph level: the model is given a target paragraph, and UniMatch assesses the feedback it produces rather than whether the model identifies which span warrants comment in the first place. Sefora’s span-anchored annotations make span identification directly studiable, but we leave this setting to future work. Our experiments also evaluate against the inline (span-anchored) feedback only, leaving the document-level overall assessments and analytic scores in Sefora for future work.
+Our alignment uses maximum-weight bipartite matching over all eligible unit pairs. Alternative alignment constraints (e.g., prioritizing globally highest-scoring pairs before enforcing one-to-one matching) may produce different match structures and could be explored as alternative objectives.
+Our pipeline relies on closed-source models (GPT-5-nano for segmentation and gemini-3.1-flash-lite-preview for similarity scoring), chosen because they meet the human-agreement bar required for reliable evaluation in our setting. This reliance has practical downsides: hosted models can change or be deprecated over time, and their use introduces cost and reproducibility constraints. A natural next step is to distill or fine-tune smaller open-source models for both the segmentation and similarity stages, using our human-annotated subsets as supervision. Because each stage is independently validated against human annotation (§4.1, §4.2), open-source replacements can be substituted into the pipeline whenever they reach comparable agreement, without re-validating UniMatch as a whole.
+UniMatch treats instructor feedback as ground truth. Reference-free evaluation may also be possible by leveraging methods from the automated essay scoring (AES) literature. For example, generated feedback could be applied to the relevant essay span and the resulting revision evaluated with a quality scorer to estimate feedback effectiveness. Developing such metrics is beyond the scope of this work.
+Finally, our study relies primarily on automatic evaluation under the proposed framework and does not include a complementary human evaluation of overall feedback quality. While UniMatch is designed to better reflect semantic, point-level alignment with instructor feedback than whole-text overlap metrics, it does not directly assess dimensions such as helpfulness, pedagogical appropriateness, or actionability as perceived by human readers. A targeted human study, or an LLM-as-judge evaluation calibrated against human judgments, would provide a useful complementary perspective. We leave such validation to future work.
+References
+Agirre et al. (2015)
+E. Agirre, C. Banea, C. Cardie, D. Cer, M. Diab, A. Gonzalez-Agirre, W. Guo, I. Lopez-Gazpio, M. Maritxalar, R. Mihalcea, et al.
+Semeval-2015 task 2: semantic textual similarity, english, spanish and pilot on interpretability.
+In Proceedings of the 9th international workshop on semantic evaluation (SemEval 2015),
+pp. 252–263.
+Cited by: §4.2.
+Agirre et al. (2012)
+E. Agirre, D. Cer, M. Diab, and A. Gonzalez-Agirre
+Semeval-2012 task 6: a pilot on semantic textual similarity. in* sem 2012: the first joint conference on lexical and computational semantics–volume 1: proceedings of the main conference and the shared task, and volume 2: proceedings of the sixth international workshop on semantic evaluation (semeval 2012).
+In Proceedings of the Sixth International Workshop on Semantic Evaluation (SemEval 2012), Montréal, QC, Canada,
+pp. 7–8.
+Cited by: §4.2.
+Ahea et al. (2016)
+M. M. Ahea, M. R. K. Ahea, and I. Rahman
+The value and effectiveness of feedback in improving students’ learning and professionalizing teaching in higher education..
+Journal of Education and Practice 7 (16), pp. 38–41.
+Cited by: §1.
+Applebee and Langer (2011)
+A. N. Applebee and J. A. Langer
+EJ extra: a snapshot of writing instruction in middle schools and high schools [free access].
+English journal 100 (6), pp. 14–27.
+Cited by: §1.
+Banihashem et al. (2024)
+S. K. Banihashem, N. T. Kerman, O. Noroozi, J. Moon, and H. Drachsler
+Feedback sources in essay writing: peer-generated or ai-generated feedback?.
+International Journal of Educational Technology in Higher Education 21 (1), pp. 23.
+Cited by: §1.
+Bär et al. (2012)
+D. Bär, C. Biemann, I. Gurevych, and T. Zesch
+Ukp: computing semantic textual similarity by combining multiple content similarity measures.
+In * SEM 2012: The First Joint Conference on Lexical and Computational Semantics–Volume 1: Proceedings of the main conference and the shared task, and Volume 2: Proceedings of the Sixth International Workshop on Semantic Evaluation (SemEval 2012),
+pp. 435–440.
+Cited by: §4.2.
+Behzad et al. (2024)
+S. Behzad, O. Kashefi, and S. Somasundaran
+LEAF: language learners’ english essays and feedback corpus.
+In Proceedings of the 2024 Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Technologies (Volume 2: Short Papers),
+pp. 433–442.
+Cited by: §1,
+§2.
+Brown et al. (2020)
+T. Brown, B. Mann, N. Ryder, M. Subbiah, J. D. Kaplan, P. Dhariwal, A. Neelakantan, P. Shyam, G. Sastry, A. Askell, et al.
+Language models are few-shot learners.
+Advances in neural information processing systems 33, pp. 1877–1901.
+Cited by: §5.
+Carless and Boud (2018)
+D. Carless and D. Boud
+The development of student feedback literacy: enabling uptake of feedback.
+Assessment & Evaluation in Higher Education 43 (8), pp. 1315–1325.
+Cited by: §1.
+Celikyilmaz et al. (2020)
+A. Celikyilmaz, E. Clark, and J. Gao
+Evaluation of text generation: a survey.
+arXiv preprint arXiv:2006.14799.
+Cited by: §2.
+Chakrabarty et al. (2024)
+T. Chakrabarty, P. Laban, D. Agarwal, S. Muresan, and C. Wu
+Art or artifice? large language models and the false promise of creativity.
+In Proceedings of the 2024 CHI Conference on Human Factors in Computing Systems,
+pp. 1–34.
+Cited by: §4.
+Crossley et al. (2024)
+S. A. Crossley, Y. Tian, P. Baffour, A. Franklin, M. Benner, and U. Boser
+A large-scale corpus for assessing written argumentation: persuade 2.0.
+Assessing Writing 61, pp. 100865.
+Cited by: §1,
+§2.
+Dahlmeier et al. (2013)
+D. Dahlmeier, H. T. Ng, and S. M. Wu
+Building a large annotated corpus of learner english: the nus corpus of learner english.
+In Proceedings of the eighth workshop on innovative use of NLP for building educational applications,
+pp. 22–31.
+Cited by: §1,
+§2.
+Deutsch et al. (2022)
+D. Deutsch, R. Dror, and D. Roth
+On the limitations of reference-free evaluations of generated text.
+In Proceedings of the 2022 Conference on Empirical Methods in Natural Language Processing (EMNLP),
+Abu Dhabi, United Arab Emirates.
+Cited by: §1,
+§2.
+Endignoux et al. (2016)
+G. Endignoux, O. Levillain, and J. Migeon
+Caradoc: a pragmatic approach to pdf parsing and validation.
+In 2016 IEEE Security and Privacy Workshops (SPW),
+pp. 126–139.
+Cited by: §A.3.
+Everingham et al. (2010)
+M. Everingham, L. Van Gool, C. K. I. Williams, J. Winn, and A. Zisserman
+The PASCAL Visual Object Classes (VOC) Challenge.
+International Journal of Computer Vision 88 (2), pp. 303–338.
+Cited by: Appendix D.
+Fernandez et al. (2025)
+J. Fernandez, C. Na, V. Tiwari, Y. Bisk, S. Luccioni, and E. Strubell
+Energy considerations of large language model inference and efficiency optimizations.
+arXiv preprint arXiv:2504.17674.
+Cited by: §A.3.
+Gardner and Nesi (2013)
+S. Gardner and H. Nesi
+A classification of genre families in university student writing.
+Applied linguistics 34 (1), pp. 25–52.
+Cited by: Table 1,
+§3.
+Gómez-Rodríguez and Williams (2023)
+C. Gómez-Rodríguez and P. Williams
+A confederacy of models: a comprehensive evaluation of llms on creative writing.
+In Findings of the Association for Computational Linguistics: EMNLP 2023,
+pp. 14504–14528.
+Cited by: §4.
+Graham (2019)
+S. Graham
+Changing how writing is taught.
+Review of Research in Education 43 (1), pp. 277–303.
+Cited by: §1.
+Grattafiori et al. (2024)
+A. Grattafiori, A. Dubey, A. Jauhri, A. Pandey, A. Kadian, A. Al-Dahle, A. Letman, A. Mathur, A. Schelten, A. Vaughan, et al.
+The llama 3 herd of models.
+arXiv preprint arXiv:2407.21783.
+Cited by: §5.
+Guo et al. (2025)
+D. Guo, D. Yang, H. Zhang, J. Song, R. Zhang, R. Xu, Q. Zhu, S. Ma, P. Wang, X. Bi, et al.
+Deepseek-r1: incentivizing reasoning capability in llms via reinforcement learning.
+arXiv preprint arXiv:2501.12948.
+Cited by: §5.
+Hattie and Timperley (2007)
+J. Hattie and H. Timperley
+The power of feedback.
+Review of educational research 77 (1), pp. 81–112.
+Cited by: §1.
+Hou et al. (2025)
+Z. J. Hou, A. Ciuba, and X. L. Li
+Improve llm-based automatic essay scoring with linguistic features.
+arXiv preprint arXiv:2502.09497.
+Cited by: §2.
+Hua et al. (2019)
+X. Hua, M. Nikolov, N. Badugu, and L. Wang
+Argument mining for understanding peer reviews.
+arXiv preprint arXiv:1903.10104.
+Cited by: §4.1.
+Huang et al. (2025)
+L. Huang, W. Yu, W. Ma, W. Zhong, Z. Feng, H. Wang, Q. Chen, W. Peng, X. Feng, B. Qin, et al.
+A survey on hallucination in large language models: principles, taxonomy, challenges, and open questions.
+ACM Transactions on Information Systems 43 (2), pp. 1–55.
+Cited by: §A.3.
+Jia et al. (2022)
+Q. Jia, M. Young, Y. Xiao, J. Cui, C. Liu, P. Rashid, and E. Gehringer
+Insta-reviewer: a data-driven approach for generating instant feedback on students’ project reports..
+International Educational Data Mining Society.
+Cited by: §2,
+§2,
+Table 1.
+Jiang et al. (2023)
+A. Q. Jiang, A. Sablayrolles, A. Mensch, C. Bamford, D. S. Chaplot, D. de las Casas, F. Bressand, G. Lengyel, G. Lample, L. Saulnier, L. R. Lavaud, M. Lachaux, P. Stock, T. L. Scao, T. Lavril, T. Wang, T. Lacroix, and W. E. Sayed
+Mistral 7b.
+External Links: 2310.06825,
+Link
+Cited by: §5.
+Kashefi et al. (2022)
+O. Kashefi, T. Afrin, M. Dale, C. Olshefski, A. Godley, D. Litman, and R. Hwa
+Argrewrite v. 2: an annotated argumentative revisions corpus.
+Language Resources and Evaluation 56 (3), pp. 881–915.
+Cited by: §1,
+§2,
+Table 1.
+Ke et al. (2019)
+Z. Ke, H. Inamdar, H. Lin, and V. Ng
+Give me more feedback ii: annotating thesis strength and related attributes in student essays.
+In Proceedings of the 57th annual meeting of the association for computational linguistics,
+pp. 3994–4004.
+Cited by: §2.
+Ke and Ng (2019)
+Z. Ke and V. Ng
+Automated essay scoring: a survey of the state of the art..
+In IJCAI,
+Vol. 19, pp. 6300–6308.
+Cited by: §2.
+Keuning et al. (2018)
+H. Keuning, J. Jeuring, and B. Heeren
+A systematic literature review of automated feedback generation for programming exercises.
+ACM Transactions on Computing Education (TOCE) 19 (1), pp. 1–43.
+Cited by: §5.
+Kluger and DeNisi (1996)
+A. N. Kluger and A. DeNisi
+The effects of feedback interventions on performance: a historical review, a meta-analysis, and a preliminary feedback intervention theory..
+Psychological bulletin 119 (2), pp. 254.
+Cited by: §1,
+§1,
+§7.
+Kuhn (1955)
+H. W. Kuhn
+The hungarian method for the assignment problem.
+Naval research logistics quarterly 2 (1-2), pp. 83–97.
+Cited by: §4.3.
+Lee et al. (2015)
+J. Lee, C. Y. Yeung, A. Zeldes, M. Reznicek, A. Lüdeling, and J. Webster
+CityU corpus of essay drafts of english language learners: a corpus of textual revision in second language writing.
+Language Resources and Evaluation 49 (3), pp. 659–683.
+Cited by: §1,
+§2.
+Li et al. (2022)
+J. Li, M. Liu, B. Qin, and T. Liu
+A survey of discourse parsing.
+Frontiers of Computer Science 16 (5), pp. 165329.
+Cited by: §4.1.
+Li et al. (2014)
+J. Li, R. Li, and E. Hovy
+Recursive deep models for discourse parsing.
+In Proceedings of the 2014 conference on empirical methods in natural language processing (EMNLP),
+pp. 2061–2069.
+Cited by: §4.1.
+Lin (2004)
+C. Lin
+Rouge: a package for automatic evaluation of summaries.
+In Text summarization branches out,
+pp. 74–81.
+Cited by: §2.
+Lipnevich and Smith (2009)
+A. A. Lipnevich and J. K. Smith
+“I really need feedback to learn:” students’ perspectives on the effectiveness of the differential feedback messages.
+Educational Assessment, Evaluation and Accountability 21 (4), pp. 347–367.
+Cited by: §1.
+Liu et al. (2016)
+C. Liu, R. Lowe, I. V. Serban, M. Noseworthy, L. Charlin, and J. Pineau
+How not to evaluate your dialogue system: an empirical study of unsupervised evaluation metrics for dialogue response generation.
+In Proceedings of the 2016 conference on empirical methods in natural language processing,
+pp. 2122–2132.
+Cited by: §1.
+Luo (2005)
+X. Luo
+On coreference resolution performance metrics.
+In Proceedings of human language technology conference and conference on empirical methods in natural language processing,
+pp. 25–32.
+Cited by: §4.3.
+Lyu et al. (2024)
+Q. Lyu, W. Chen, J. Su, and K. H. J. G. Heng
+Steps to implementation: the role of peer feedback inner structure on feedback implementation.
+Assessment & Evaluation in Higher Education 49 (4), pp. 572–585.
+Cited by: §4.1.
+Lyu et al. (2023)
+Q. Lyu, S. Havaldar, A. Stein, L. Zhang, D. Rao, E. Wong, M. Apidianaki, and C. Callison-Burch
+Faithful chain-of-thought reasoning.
+In The 13th International Joint Conference on Natural Language Processing and the 3rd Conference of the Asia-Pacific Chapter of the Association for Computational Linguistics (IJCNLP-AACL 2023),
+Cited by: §5.
+Majumder et al. (2016)
+G. Majumder, P. Pakray, A. Gelbukh, and D. Pinto
+Semantic textual similarity methods, tools, and applications: a survey.
+Computación y Sistemas 20 (4), pp. 647–665.
+Cited by: §4.2.
+Marcu (2000)
+D. Marcu
+The theory and practice of discourse parsing and summarization.
+MIT press.
+Cited by: §4.1.
+Mathias and Bhattacharyya (2018)
+S. Mathias and P. Bhattacharyya
+ASAP++: enriching the asap automated essay grading dataset with essay attribute scores.
+In Proceedings of the eleventh international conference on language resources and evaluation (LREC 2018),
+Cited by: §1,
+§2.
+Narciss (2008)
+S. Narciss
+Feedback strategies for interactive learning tasks.
+In Handbook of research on educational communications and technology,
+pp. 125–143.
+Cited by: §5.
+Novikova et al. (2017)
+J. Novikova, O. Dušek, A. C. Curry, and V. Rieser
+Why we need new evaluation metrics for nlg.
+In Proceedings of the 2017 conference on empirical methods in natural language processing,
+pp. 2241–2252.
+Cited by: §1.
+Papineni et al. (2002)
+K. Papineni, S. Roukos, T. Ward, and W. Zhu
+Bleu: a method for automatic evaluation of machine translation.
+In Proceedings of the 40th annual meeting of the Association for Computational Linguistics,
+pp. 311–318.
+Cited by: §C.1,
+§2.
+Pearson (2022)
+W. S. Pearson
+A typology of the characteristics of teachers’ written feedback comments on second language writing.
+Cogent Education 9 (1), pp. 2024937.
+Cited by: §1,
+§2,
+§4.
+Pevzner and Hearst (2002)
+L. Pevzner and M. A. Hearst
+A critique and improvement of an evaluation metric for text segmentation.
+Computational Linguistics 28 (1), pp. 19–36.
+Cited by: §4.1.
+Popović (2015)
+M. Popović
+ChrF: character n-gram f-score for automatic mt evaluation.
+In Proceedings of the tenth workshop on statistical machine translation,
+pp. 392–395.
+Cited by: §C.1.
+Qwen et al. (2025)
+Qwen, A. Yang, B. Yang, B. Zhang, B. Hui, B. Zheng, B. Yu, C. Li, D. Liu, F. Huang, H. Wei, H. Lin, J. Yang, J. Tu, J. Zhang, J. Yang, J. Yang, J. Zhou, J. Lin, K. Dang, K. Lu, K. Bao, K. Yang, L. Yu, M. Li, M. Xue, P. Zhang, Q. Zhu, R. Men, R. Lin, T. Li, T. Tang, T. Xia, X. Ren, X. Ren, Y. Fan, Y. Su, Y. Zhang, Y. Wan, Y. Liu, Z. Cui, Z. Zhang, and Z. Qiu
+Qwen2.5 technical report.
+arXiv preprint arXiv:2412.15115.
+Cited by: §5.
+Ramesh and Sanampudi (2022)
+D. Ramesh and S. K. Sanampudi
+An automated essay scoring systems: a systematic literature review.
+Artificial Intelligence Review 55 (3), pp. 2495–2527.
+Cited by: §2.
+Reiter (2018)
+E. Reiter
+A structured review of the validity of bleu.
+Computational Linguistics 44 (3), pp. 393–401.
+Cited by: §1.
+Samsi et al. (2023)
+S. Samsi, D. Zhao, J. McDonald, B. Li, A. Michaleas, M. Jones, W. Bergeron, J. Kepner, D. Tiwari, and V. Gadepally
+From words to watts: benchmarking the energy costs of large language model inference.
+In 2023 IEEE High Performance Extreme Computing Conference (HPEC),
+pp. 1–9.
+Cited by: §A.3.
+Sellam et al. (2020)
+T. Sellam, D. Das, and A. Parikh
+BLEURT: learning robust metrics for text generation.
+In Proceedings of the 58th annual meeting of the association for computational linguistics,
+pp. 7881–7892.
+Cited by: §2.
+Song et al. (2020)
+K. Song, X. Tan, T. Qin, J. Lu, and T. Liu
+Mpnet: masked and permuted pre-training for language understanding.
+Advances in neural information processing systems 33, pp. 16857–16867.
+Cited by: §C.1.
+Soricut and Marcu (2003)
+R. Soricut and D. Marcu
+Sentence level discourse parsing using syntactic and lexical information.
+In Proceedings of the 2003 Human Language Technology Conference of the North American Chapter of the Association for Computational Linguistics,
+pp. 228–235.
+Cited by: §4.1.
+Stab and Gurevych (2017)
+C. Stab and I. Gurevych
+Parsing argumentation structures in persuasive essays.
+Computational Linguistics 43 (3), pp. 619–659.
+Cited by: §4.1.
+Stahl et al. (2024)
+M. Stahl, L. Biermann, A. Nehring, and H. Wachsmuth
+Exploring llm prompting strategies for joint essay scoring and feedback generation.
+In Proceedings of the 19th workshop on innovative use of NLP for building educational applications (BEA 2024),
+pp. 283–298.
+Cited by: §1,
+§2,
+§4.
+Straub (1996)
+R. Straub
+The concept of control in teacher response: defining the varieties of “directive” and “facilitative” commentary.
+College Composition & Communication 47 (2), pp. 223–251.
+Cited by: §3.
+Wang et al. (2020)
+W. Wang, F. Wei, L. Dong, H. Bao, N. Yang, and M. Zhou
+Minilm: deep self-attention distillation for task-agnostic compression of pre-trained transformers.
+Advances in neural information processing systems 33, pp. 5776–5788.
+Cited by: §C.1.
+Wang et al. (2018)
+Y. Wang, S. Li, and J. Yang
+Toward fast and accurate neural discourse segmentation.
+arXiv preprint arXiv:1808.09147.
+Cited by: §4.1.
+Wei et al. (2022)
+J. Wei, X. Wang, D. Schuurmans, M. Bosma, F. Xia, E. Chi, Q. V. Le, D. Zhou, et al.
+Chain-of-thought prompting elicits reasoning in large language models.
+Advances in neural information processing systems 35, pp. 24824–24837.
+Cited by: §5.
+Wu and Schunn (2020)
+Y. Wu and C. D. Schunn
+From feedback to revisions: effects of feedback features and perceptions.
+Contemporary Educational Psychology 60, pp. 101826.
+Cited by: §4.1.
+Xu et al. (2015)
+W. Xu, C. Callison-Burch, and W. B. Dolan
+Semeval-2015 task 1: paraphrase and semantic similarity in twitter (pit).
+In Proceedings of the 9th international workshop on semantic evaluation (SemEval 2015),
+pp. 1–11.
+Cited by: §4.2.
+Yen et al. (2020)
+Y. G. Yen, J. O. Kim, and B. P. Bailey
+Decipher: an interactive visualization tool for interpreting unstructured design feedback from multiple providers.
+In Proceedings of the 2020 CHI Conference on Human Factors in Computing Systems,
+pp. 1–13.
+Cited by: §1,
+§4.1.
+Yuan et al. (2021)
+W. Yuan, G. Neubig, and P. Liu
+Bartscore: evaluating generated text as text generation.
+Advances in neural information processing systems 34, pp. 27263–27277.
+Cited by: §2.
+Zhang et al. (2019)
+T. Zhang, V. Kishore, F. Wu, K. Q. Weinberger, and Y. Artzi
+Bertscore: evaluating text generation with bert.
+arXiv preprint arXiv:1904.09675.
+Cited by: §C.1,
+§2.
+Zheng et al. (2023)
+L. Zheng, W. Chiang, Y. Sheng, S. Zhuang, Z. Wu, Y. Zhuang, Z. Lin, Z. Li, D. Li, E. P. Xing, H. Zhang, J. E. Gonzalez, and I. Stoica
+Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena.
+In Advances in Neural Information Processing Systems 36 (NeurIPS 2023), Datasets and Benchmarks Track,
+Cited by: §1,
+§2.
+Zou et al. (2024)
+S. Zou, K. Guo, J. Wang, and Y. Liu
+Investigating students’ uptake of teacher-and chatgpt-generated feedback in efl writing: a comparison study.
+Computer Assisted Language Learning, pp. 1–30.
+Cited by: §1,
+§4.1.
+Zyska et al. (2026)
+D. Zyska, A. Rozovskaya, I. Kuznetsov, and I. Gurevych
+Exposía: academic writing assessment of exposés and peer feedback.
+arXiv preprint arXiv:2601.06536.
+Cited by: §1,
+§2,
+Table 1.
+Appendix A Dataset
+A.1 Data Collection Materials
+The study was approved by the university’s IRB (§3). The recruitment materials distributed to students and instructors are reproduced below.
+Figure 6: Recruitment email for students.
+Figure 7: Recruitment email for instructor part 1.
+Figure 8: Recruitment email for instructor part 2.
+A.2 Annotation Representation Details
+Paragraph-level annotations are stored within the corresponding paragraph, while document-level comments and scores are stored outside the paragraph structure.
+Sticky notes are stored with their text and exact positions within the paragraph body, reflecting the original placement. Highlights are stored with their exact spans and associated comments; in our data, nearly all highlights contain instructor-written comment text. For all paragraph-level annotations we also retain the immediate left and right context of the marked span to facilitate locating the annotation within the paragraph, especially when the highlighted text is short or when a sticky note is tied to a specific local position in the essay. When instructors use non-generic highlight colors, we preserve these as structured signals. In this dataset, color usage follows a consistent instructor-defined legend:
+•
+Pink: “great job, this is an awesome line”
+•
+Green: “there is something really interesting here …expand on this point in your next draft”
+•
+Yellow: “there is some problem with this sentence”
+A.3 Parsing Details
+A central preprocessing challenge is preserving both paragraph structure and annotation anchoring across annotated PDF and .docx submissions. For .docx, we extract standard highlights and comments with their anchored spans. For PDFs, however, annotations must be reconstructed from page-level geometry, including highlight quadrilaterals and note positions, rather than from a linear text stream Endignoux et al. (2016).
+Naive PDF text extraction can interleave headers and footers and scramble paragraph boundaries, which are often conveyed by layout rather than explicit markup. We also explored LLM-based re-paragraphization of extracted text, but observed deviations from the source text, including missing or added tokens and altered boundaries, consistent with known hallucination behavior Huang et al. (2025); it also incurs nontrivial computational cost Fernandez et al. (2025); Samsi et al. (2023). We therefore implemented a deterministic parser that converts annotated PDF and .docx submissions into a unified JSON format while preserving paragraph segmentation and annotation anchoring. We release this parser with the dataset. The remainder of this section describes the PDF pipeline, which is the more involved of the two; the stages are summarized in Figure 9.
+Body text extraction.
+The parser first extracts the essay body from the page-level text blocks. This stage is fully deterministic: every character present in the source text blocks is retained, and no content is dropped, rewritten, or reordered by a model. The extracted body text serves as the canonical reference string to which all subsequent annotations are anchored.
+Highlight anchoring.
+Highlights are recovered from their page-level geometry rather than from a linear text stream. For each highlight, the parser collects the highlight quadrilaterals, determines the text covered by those quads, and matches the covered text back to the corresponding span in the extracted body, anchoring the highlight to that span. The associated highlight comment, when present, is stored alongside the anchored span. Because nearly all highlights in Sefora carry instructor-written comment text (§A.2), this step preserves both the marked span and its commentary.
+Highlight color recovery.
+Highlight color is not reliably available as a structured attribute, so the parser recovers it visually: it performs a localized rendering of the highlighted region, reads the rendered color, and maps the resulting HEX value to the nearest entry in our set of named highlight colors. This yields the color names used as structured signals in the corpus, following the instructor-defined legend documented in §A.2 (e.g., pink, green, and yellow), as illustrated in Figure 2.
+Sticky-note anchoring.
+Sticky notes are positioned by page coordinates rather than attached to a text span, so the parser anchors them by location. For each note, it identifies the surrounding text within a coordinate radius of the note’s placement, locates that surrounding text within the extracted body, and injects the note at the corresponding position. This reproduces the original placement of the note within the paragraph body (§A.2).
+Paragraph structure.
+Text blocks do not necessarily correspond to paragraphs, so paragraph boundaries cannot be read directly from the block structure. Instead, the parser infers paragraph structure from visual layout cues, primarily the spacing between text blocks, recovering the paragraph segmentation that layout conveys without explicit markup.
+Header, footer, and identifier removal.
+Recurring page elements such as top-of-page names and page numbers are removed based on their position on the page. Submission metadata such as the submission date is detected using regular-expression patterns. To ensure that student and instructor names do not leak into the released corpus, positional and regex-based removal was complemented by additional scanning tools and human inspection, consistent with the privacy procedures described in §3.
+1. Body text extraction
+Deterministic. Extracts every character in the box.
+2. Highlight anchoring
+Quads →\rightarrow covered text →\rightarrow matched span; comment stored.
+3. Color recovery
+Local render →\rightarrow HEX →\rightarrow named color.
+4. Sticky-note anchoring
+Coordinate-radius context →\rightarrow located in body →\rightarrow injected.
+5. Paragraph structure
+Inferred from inter-block spacing (visual cues).
+6. Identifier removal
+Positional headers/footers; regex metadata; human-checked.
+Figure 9: Stages of the deterministic PDF parsing pipeline (§A.3). Each annotated submission is converted to a unified JSON representation preserving paragraph segmentation and annotation anchoring.
+Appendix B Guidelines
+B.1 Feedback Segmentation Annotation Guideline
+The guideline used by annotators to segment instructor and LLM-generated feedback into feedback units (§4.1) is shown in Figure 10; segmented examples appear in Table 2.
+Figure 10: Feedback segmentation annotation guideline (page 1/1).
+B.2 Feedback Unit Similarity Annotation Guideline
+The guideline used to score similarity between feedback-unit pairs on the 0–4 scale (§4.2) is shown in Figures 11–13.
+Figure 11: Feedback similarity annotation guideline (page 1/3).
+Figure 12: Feedback similarity annotation guideline (page 2/3).
+Figure 13: Feedback similarity annotation guideline (page 3/3).
+Appendix C Feedback Unit Similarity Pipeline
+C.1 Automatic similarity metrics.
+In our experiment and setting, lexical-overlap measures such as BLEU Papineni et al. (2002) and chrF Popović (2015) yield Pearson correlations below 0.10.1 with annotator scores. Embedding-based approaches (MiniLM Wang et al. (2020), MPNet Song et al. (2020), and BERTScore Zhang et al. (2019)) perform better but still show low correlation with human scores, with Pearson correlations below 0.30.3. Cosine similarity using OpenAI’s embedding model text-embedding-3-large1616
+16
+https://developers.openai.com/api/docs/models/text-embedding-3-large is the strongest automatic baseline, but its performance depends heavily on the context provided to the embedding model. Our best result (r=0.6696r=0.6696, ρ=0.6343\rho=0.6343) is obtained by prefixing each feedback with “Semantic content of instructor feedback on a student-written paragraph: ” before embedding. Even so, it remains insufficiently aligned with human judgments for reliable evaluation.
+C.2 Batch Similarity Scoring Details
+Batched requests.
+Since the similarity guideline is long, scoring every pair independently for each paragraph, draft, and experimental setting would be expensive and inefficient. We therefore score multiple pairs per request (batch_size=b=b), instructing the model to evaluate each pair independently (implementation details in §C.2). Batching reduces the cost in inverse proportion, but since it alters the prompting setting, we reverify the agreement with the human reference. Correlation results for multiple models under the batching setup are reported in Table 3 (§4.2), where we adopt gemini-3.1-flash-lite-preview for the main pipeline on the strength of its agreement with human scores.
+Batching strategy.
+The similarity guideline used for scoring feedback-unit pairs is nearly 2K tokens long (although the exact token count depends on the tokenizer), making repeated independent calls inefficient. To reduce token cost, we evaluate multiple pairs in a single request (batch_size=b=b), instructing the model to assign one score to each labeled pair independently.
+Token cost.
+Let AA denote the irreducible per-request token cost (system instructions, formatting, and response overhead), and BB the guideline length. When scoring bb pairs per request, the total token cost per pair can be approximated as
+T⁡(b)=A+Bb,T(b)=A+\frac{B}{b},
+so batching reduces the amortized guideline overhead by a factor of O⁡(1/b)O(1/b).
+Effect on agreement.
+Batching slightly changes the prompting context because the model evaluates multiple pairs within the same request. We therefore verify that this does not materially affect similarity scoring. Experiments with batch_size=50=50 show agreement with the human reference comparable to the single-pair setting reported in §4.2, indicating that batching does not meaningfully alter model judgments.
+Implementation notes.
+We avoided the Batch API (i.e., offline requests used to reduce API cost) in order to preserve the ability to retry malformed outputs. In auxiliary runs with gpt-5-mini-2025-08-07, which was not the primary model used in our main evaluation, we did not observe any syntactically invalid outputs. gemini-3.1-flash-lite-preview, which was used at much larger scale, produced a small number of syntactically invalid outputs, and in those cases, maximum of two retries were sufficient to obtain a syntactically valid output.
+Appendix D Threshold-Based Cross Matching
+UniMatch’s default cross-matching stage (§4.3) aggregates similarity scores into soft precision and recall by treating each unit’s full self-similarity as its maximum possible contribution. We complement this with a threshold-based variant that mirrors detection-style evaluation in computer vision Everingham et al. (2010): given a threshold τ\tau on the annotator-aligned 0–4 similarity scale, a pair counts as a match only if its similarity is at least τ\tau, and the standard hard precision, recall, and F1 follow.
+Formalization.
+Let G={Gi}i=1|G|G=\{G_{i}\}_{i=1}^{|G|} and P={Pj}j=1|P|P=\{P_{j}\}_{j=1}^{|P|} denote instructor and predicted feedback units for a single paragraph, with similarity scorer ϕ⁡(Gi,Pj)∈{0,1,2,3,4}\phi(G_{i},P_{j})\in\{0,1,2,3,4\}. For τ∈{1,2,3,4}\tau\in\{1,2,3,4\}, define the binarized adjacency ai​j(τ)=𝟏[ϕ(Gi,Pj)≥τ]a_{ij}(\tau)=\mathbf{1}[\phi(G_{i},P_{j})\geq\tau] and compute the maximum bipartite matching on aa:
+Mτ∗=arg⁡max⁡∑(Gi,Pj)∈MM∈ℳ⁡ai​j​(τ),M^{*}_{\tau}=\arg\max_{M\in\mathcal{M}}\sum_{(G_{i},P_{j})\in M}a_{ij}(\tau),
+where ℳ\mathcal{M} is the set of 1-to-1 matchings between GG and PP. The match count and complementary error counts are
+T​Pτ\displaystyle TP_{\tau}
+=|Mτ∗|,\displaystyle=|M^{*}_{\tau}|,
+F​Pτ\displaystyle FP_{\tau}
+=|P|−T​Pτ,\displaystyle=|P|-TP_{\tau},
+F​Nτ\displaystyle FN_{\tau}
+=|G|−T​Pτ,\displaystyle=|G|-TP_{\tau},
+yielding the hard metrics
+pτ=T​Pτ|P|,rτ=T​Pτ|G|,F1,τ=2​pτ​rτpτ+rτ.p_{\tau}=\frac{TP_{\tau}}{|P|},\quad r_{\tau}=\frac{TP_{\tau}}{|G|},\quad F_{1,\tau}=\frac{2\,p_{\tau}\,r_{\tau}}{p_{\tau}+r_{\tau}}.
+Interpretation of τ\tau.
+Because the similarity scale is grounded in the annotation guideline (§B.2), τ\tau has a direct semantic reading: τ=1\tau{=}1 requires the pair to share at least a general feedback category, τ=2\tau{=}2 requires sharing an important point (same targeted aspect or same comment), τ=3\tau{=}3 requires that the units differ only in a minor detail, and τ=4\tau{=}4 requires near-equivalence as feedback. The threshold thus exposes how strict an “alignment” must be to count as feedback recovery.
+Sensitivity to over-generation.
+In the soft variant, each additional predicted unit contributes its full self-similarity ϕmax\phi_{\max} to the precision denominator ∑jϕ⁡(Pj,Pj)\sum_{j}\phi(P_{j},P_{j}), so a weak-but-nonzero match still inflates the denominator without comparably increasing the numerator. The threshold-based variant attenuates this: predictions affect precision only through their count, and any pair above τ\tau receives full credit. Weak-but-above-threshold matches are therefore not partially discounted, and the per-extra-unit cost is smaller. The variant offers a less stringent view when over-generation is unavoidable; the soft variant remains preferred when fine-grained similarity differences carry signal.
+Ranking robustness across the 74 configurations.
+Despite the qualitative difference in metric form, the relative ordering of the 74 configurations from §5 is preserved under thresholding: for every τ∈{1,2,3,4}\tau\in\{1,2,3,4\}, the Spearman rank correlation between configuration F1 under the soft variant and F1,τF_{1,\tau} is ρ=1.0\rho=1.0. The dominant findings reported in §6 – the negative effect of verbosity, the gains from feedback-category guidance, the limited contribution of rubric inclusion, and the secondary role of few-shot prompting – therefore do not depend on the choice of matching metric. We omit per-configuration F1,τF_{1,\tau} tables, as the rank-identity result subsumes them; the implementation is released alongside the soft variant for reproduction.
+Implementation.
+Threshold-based matching reuses the same similarity matrices produced for the soft variant; no additional model calls are required. We binarize the matrix at τ\tau and run a bipartite matching solver on the resulting graph. Note that the Hungarian algorithm handles the general case of weighted edges (similarity scores), whereas in this setting edges are unweighted.
+Appendix E Full Evaluation Results
+This appendix presents per-configuration UniMatch scores for all 74 settings described in §5. Tables 5, 6, and 7 report precision, recall, F1, and number of generated feedback units under zero-shot, few-shot, and chain-of-thought (CoT) prompting, respectively. Each table reports both the single reference evaluation (paragraphs with exactly one instructor feedback unit) and the full corpus evaluation (every paragraph with at least one instructor annotation); the two regimes track each other closely on every comparison reported in §6, and we therefore discuss only the full-corpus numbers throughout the main text. Figure 16 summarizes the F1 effect of the prompt template across representative configurations.
+Per-condition ablation visualizations.
+Figures 14, 15(a), and 15(b) provide per-model, per-condition visualizations of the guidance, rubric, and few-shot effects summarized in Table 4 (§6).
+Prompt template.
+The default constrained prompt (V2V_{2}, Figure 18) substantially outperforms the unconstrained alternative (V1V_{1}, Figure 17) across models, conditions, and shot settings (Figure 16). Across 28 matched pairs (same model, guidance, rubric, and shot), V2V_{2} yields a mean F1 gain of +0.090+0.090 over V1V_{1}, and wins in 27 of 28 pairs (96%). The mechanism is verbosity: V1V_{1} averages roughly 12K generated feedback units per configuration vs. 4.6K for V2V_{2}, and the resulting precision deficit overwhelms any recall benefit. This is consistent with the broader verbosity finding in §6: the constrained prompt enforces a per-paragraph output budget that the unconstrained prompt does not.
+Few-shot prompting under V1V_{1}.
+Few-shot exemplars contribute much more under the unconstrained prompt than under the constrained one. In matched comparisons, few-shot improves F1 by +0.028+0.028 under V1V_{1} but only +0.005+0.005 under V2V_{2} (Table 6). This supports the interpretation in §6 that exemplars are most useful when task framing is weakest: V2V_{2} already specifies the target output structure, leaving little additional ground for exemplars to cover. The few-shot gain is precision-driven across all 30 matched (zero, few) pairs: precision rises by +0.028+0.028 on average while recall falls slightly (−0.004-0.004).
+Chain-of-thought.
+CoT prompting (Table 7) was evaluated on the three small models in the zero-shot setting, using the unconstrained V1V_{1} prompt. Under matched conditions, CoT improves F1 by +0.041+0.041 over V1V_{1} but underperforms V2V_{2} by −0.056-0.056. CoT settings produce 6.6K–8.4K generated feedback units per configuration, between V1V_{1} and V2V_{2}, and the qualitative patterns from the main results hold: Mistral is the strongest small model, feedback-category guidance contributes a small positive effect, and rubric inclusion is essentially neutral. CoT does not alter the overall story; like other settings, its position in the F1 ordering is largely determined by how many feedback units it generates.
+0.230.230.280.280.260.260.320.320.260.260.320.320.180.180.240.240.210.210.260.260.200.200.300.30GBaseRFewDeepSeekMistralLlamaQwenLlamaGPT
+Figure 14: Effect of guidance on F1. Each column is one model under a given condition (Base: zero-shot, no rubric; Few: few-shot; R: rubric); the top row adds feedback-category guidance (G) and the bottom row omits it. Guidance improves F1 in every column. Darker cells indicate higher F1.
+0.200.200.260.260.280.280.210.210.280.280.270.27RBFewGLlamaMistralMistral
+(a) Rubric
+0.260.260.320.320.370.370.270.270.310.310.360.36FZGRLlamaQwenGPT
+(b) Few-shot
+Figure 15: Effect of rubric and few-shot prompting on F1, each panel on its own color scale (darker = higher F1). Columns indicate a model and a generation setting; rows toggle the studied factor. (a) Rubric present (R, the assignment rubric) vs. absent (B, base), across few-shot (Few), few-shot-with-guidance, and guidance (G, feedback categories in the prompt). (b) Few-shot (F) vs. zero-shot (Z), across guidance, guidance-with-rubric, and rubric; overlapping header lines mark the column with both settings. Both factors shift F1 only slightly and inconsistently, unlike the uniform gain from guidance (Figure 14).
+0.180.180.230.230.250.250.320.320.320.320.120.120.130.130.170.170.140.140.240.24V2V_{2}V1V_{1}BaseGRR+GFew+R+GLlamaDeepSeekMistralGPTQwen
+Figure 16: F1 across condition (top header) and prompt variant (rows). V1V_{1} denotes the unconstrained prompt (§F); V2V_{2} denotes the default single-unit prompt used throughout the main experiments.
+Shot
+Guided
+Rubric
+V
+Model
+Single reference
+Full corpus
+P
+R
+F1
+#Seg.
+P
+R
+F1
+#Seg.
+Zero
+Un-
+guided
+No
+Rubric
+1
+Llama
+0.061
+0.260
+0.099
+10309
+0.080
+0.232
+0.119
+15580
+DeepSeek
+0.066
+0.216
+0.101
+7743
+0.086
+0.190
+0.118
+11571
+Mistral
+0.073
+0.276
+0.115
+9273
+0.097
+0.248
+0.139
+13779
+2
+Llama
+0.145
+0.216
+0.174
+3629
+0.183
+0.183
+0.183
+5363
+DeepSeek
+0.136
+0.227
+0.170
+4020
+0.172
+0.189
+0.180
+5851
+Mistral
+0.232
+0.301
+0.262
+3161
+0.251
+0.221
+0.235
+4740
+Rubric
+1
+Llama
+0.058
+0.267
+0.095
+11230
+0.079
+0.245
+0.119
+16763
+DeepSeek
+0.068
+0.239
+0.106
+8225
+0.095
+0.220
+0.132
+11924
+Mistral
+0.088
+0.298
+0.136
+8227
+0.123
+0.280
+0.171
+12212
+Qwen
+0.093
+0.270
+0.138
+7075
+0.112
+0.239
+0.153
+11448
+GPT
+0.195
+0.354
+0.252
+4420
+0.226
+0.285
+0.253
+6764
+2
+Llama
+0.190
+0.253
+0.217
+3251
+0.216
+0.192
+0.203
+4766
+Mistral
+0.225
+0.349
+0.273
+3781
+0.241
+0.261
+0.251
+5798
+Qwen
+0.302
+0.346
+0.322
+2800
+0.312
+0.239
+0.271
+4112
+GPT
+0.344
+0.357
+0.350
+2526
+0.364
+0.250
+0.296
+3681
+Guided
+No
+Rubric
+1
+Llama
+0.057
+0.243
+0.093
+10351
+0.081
+0.234
+0.120
+15583
+DeepSeek
+0.064
+0.250
+0.102
+9054
+0.087
+0.228
+0.125
+13208
+Mistral
+0.094
+0.306
+0.144
+7938
+0.127
+0.288
+0.177
+12127
+2
+Llama
+0.279
+0.354
+0.312
+3094
+0.293
+0.247
+0.268
+4529
+DeepSeek
+0.196
+0.316
+0.242
+3619
+0.217
+0.239
+0.227
+5326
+Mistral
+0.290
+0.365
+0.323
+3069
+0.301
+0.259
+0.278
+4620
+Qwen
+0.322
+0.346
+0.334
+2623
+0.341
+0.245
+0.285
+3859
+GPT
+0.327
+0.346
+0.336
+2573
+0.347
+0.246
+0.288
+3792
+Rubric
+1
+Llama
+0.052
+0.249
+0.087
+11593
+0.074
+0.239
+0.113
+17316
+DeepSeek
+0.061
+0.240
+0.097
+8987
+0.086
+0.227
+0.125
+13467
+Mistral
+0.081
+0.277
+0.125
+8359
+0.114
+0.263
+0.159
+12408
+Qwen
+0.115
+0.303
+0.167
+6407
+0.136
+0.261
+0.179
+10305
+GPT
+0.072
+0.315
+0.118
+10616
+0.089
+0.294
+0.136
+17739
+2
+Llama
+0.256
+0.334
+0.290
+3184
+0.275
+0.236
+0.254
+4592
+Mistral
+0.271
+0.365
+0.311
+3286
+0.288
+0.267
+0.277
+4962
+Qwen
+0.373
+0.403
+0.387
+2629
+0.374
+0.268
+0.312
+3838
+GPT
+0.356
+0.387
+0.371
+2650
+0.376
+0.273
+0.316
+3892
+Table 5: UniMatch results for all zero-shot configurations on the single reference subset and the full corpus, as defined in §5. V1V_{1} denotes the unconstrained prompt (Figure 17); V2V_{2} denotes the default single-unit prompt (Figure 18), used throughout the main results. P and R denote precision and recall as formulated in §4.3; #Seg. denotes the number of generated segments. Model names are abbreviated for space; full names are given in §5.
+Shot
+Guided
+Rubric
+V
+Model
+Single reference
+Full corpus
+P
+R
+F1
+#Seg.
+P
+R
+F1
+#Seg.
+Few
+Un-
+Guided
+No
+Rubric
+1
+Llama
+0.077
+0.231
+0.115
+7278
+0.102
+0.203
+0.136
+10653
+DeepSeek
+0.070
+0.237
+0.108
+7920
+0.093
+0.220
+0.131
+12097
+Mistral
+0.110
+0.264
+0.156
+5819
+0.148
+0.241
+0.183
+8719
+2
+Llama
+0.190
+0.259
+0.219
+3327
+0.218
+0.198
+0.208
+4873
+DeepSeek
+0.194
+0.276
+0.228
+3419
+0.221
+0.214
+0.218
+5113
+Mistral
+0.274
+0.318
+0.294
+2818
+0.293
+0.227
+0.256
+4151
+Rubric
+1
+Llama
+0.066
+0.229
+0.102
+8461
+0.089
+0.201
+0.124
+12062
+DeepSeek
+0.050
+0.249
+0.083
+12142
+0.068
+0.229
+0.105
+17996
+Mistral
+0.100
+0.282
+0.147
+6883
+0.136
+0.265
+0.180
+10440
+Qwen
+0.222
+0.314
+0.260
+3443
+0.257
+0.249
+0.253
+5199
+GPT
+0.260
+0.388
+0.311
+3641
+0.299
+0.310
+0.305
+5560
+2
+Llama
+0.224
+0.258
+0.240
+2808
+0.235
+0.180
+0.204
+4103
+Mistral
+0.241
+0.344
+0.283
+3484
+0.263
+0.260
+0.261
+5305
+Qwen
+0.276
+0.331
+0.301
+2919
+0.292
+0.234
+0.260
+4305
+GPT
+0.348
+0.366
+0.357
+2557
+0.369
+0.256
+0.302
+3721
+Guided
+No
+Rubric
+1
+Llama
+0.085
+0.238
+0.125
+6847
+0.117
+0.221
+0.153
+10123
+DeepSeek
+0.050
+0.263
+0.084
+12815
+0.069
+0.243
+0.107
+18947
+Mistral
+0.074
+0.327
+0.121
+10720
+0.103
+0.303
+0.154
+15755
+2
+Llama
+0.302
+0.348
+0.323
+2812
+0.304
+0.231
+0.262
+4079
+DeepSeek
+0.198
+0.304
+0.240
+3442
+0.220
+0.234
+0.227
+5293
+Mistral
+0.295
+0.350
+0.320
+2891
+0.309
+0.249
+0.275
+4316
+Rubric
+1
+Llama
+0.066
+0.212
+0.101
+7777
+0.093
+0.194
+0.126
+11183
+DeepSeek
+0.057
+0.242
+0.092
+10286
+0.081
+0.228
+0.119
+15056
+Mistral
+0.098
+0.305
+0.149
+7580
+0.135
+0.281
+0.182
+11198
+Qwen
+0.217
+0.299
+0.252
+3338
+0.251
+0.237
+0.244
+5055
+GPT
+0.289
+0.340
+0.312
+2867
+0.318
+0.259
+0.285
+4371
+2
+Llama
+0.290
+0.357
+0.320
+2993
+0.302
+0.245
+0.271
+4355
+Mistral
+0.253
+0.341
+0.290
+3289
+0.274
+0.244
+0.258
+4774
+Qwen
+0.375
+0.409
+0.391
+2657
+0.377
+0.274
+0.317
+3903
+GPT
+0.352
+0.376
+0.363
+2604
+0.369
+0.263
+0.307
+3814
+Table 6: UniMatch results for all few-shot (5-shot) configurations, evaluated on the same subsets and under the same prompt variants (V1V_{1}, V2V_{2}) as the zero-shot setting. Column definitions follow Table 5.
+Shot
+Guided
+Rubric
+V
+Model
+Single reference
+Full corpus
+P
+R
+F1
+#Seg.
+P
+R
+F1
+#Seg.
+Zero
+Un-
+Guided
+No
+Rubric
+CoT
+Llama
+0.114
+0.214
+0.149
+4464
+0.149
+0.187
+0.166
+6641
+DeepSeek
+0.098
+0.221
+0.136
+4708
+0.129
+0.201
+0.157
+7322
+Mistral
+0.149
+0.285
+0.196
+4653
+0.182
+0.240
+0.207
+7065
+Rubric
+CoT
+Llama
+0.113
+0.229
+0.151
+4857
+0.145
+0.195
+0.167
+7140
+DeepSeek
+0.093
+0.206
+0.128
+4325
+0.130
+0.197
+0.157
+6894
+Mistral
+0.137
+0.308
+0.189
+5484
+0.173
+0.268
+0.210
+8312
+Guided
+No
+Rubric
+CoT
+Llama
+0.113
+0.216
+0.148
+4615
+0.143
+0.184
+0.161
+6848
+DeepSeek
+0.096
+0.200
+0.129
+4271
+0.127
+0.181
+0.149
+6629
+Mistral
+0.137
+0.275
+0.183
+4876
+0.182
+0.245
+0.209
+7214
+Rubric
+CoT
+Llama
+0.115
+0.238
+0.155
+5001
+0.146
+0.198
+0.168
+7260
+DeepSeek
+0.091
+0.204
+0.126
+4534
+0.128
+0.195
+0.154
+7111
+Mistral
+0.127
+0.294
+0.178
+5631
+0.165
+0.259
+0.202
+8431
+Table 7: UniMatch results for chain-of-thought configurations under the unconstrained prompt (V1V_{1}). Column definitions follow Table 5.
+Appendix F Prompt Templates
+We use two prompt templates, both with two toggles (Figures 17, 18): Guided? controls whether the feedback categories (§5) are listed, and Rubric? whether the assignment prompt and rubric are inserted via {rubric}. The unconstrained template (V1V_{1}, Figure 17) places no limit on the number of feedback units; the constrained template (V2V_{2}, Figure 18) asks for a single most-important point under a fixed output format. V2V_{2} is the default in the main experiments (§5); V1V_{1} is used only in the prompt-design comparison (§E).
+Figure 17: Unconstrained prompt template (free-form paragraph-level feedback with no constraint on the number of feedback units). Used in the supplementary results comparing prompt designs (§E); the guided variant is introduced in §5.
+Figure 18: Default single-unit prompt template used throughout the main experiments (§5); the guided variant is also introduced §5.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

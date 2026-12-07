@@ -1,0 +1,950 @@
+3D Point World Models: Point Completion Enables More Accurate Dynamics Learning
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Related Works
+3 Methodology
+4 Experiments
+4.1 Evaluating accuracy of long-horizon rollouts.
+4.2 Model-based Planning.
+4.3 Adaptation to unseen long-horizon tasks.
+4.4 Sim2Real transfer of 3DPWM.
+5 Ablation Study
+6 Limitations
+7 Conclusion
+8 Acknowledgements
+9 Author Contributions
+References
+10 Appendix
+10.1 Data Generation
+10.2 Model Details & Hyperparameters
+10.3 Cost Function Specification
+10.4 Failure Scenarios
+10.5 Additional Experiments on 3DPWM robustness towards lighting conditions and camera viewpoints
+10.6 Additional Experiments: Comparison to GNN based methods
+10.7 Additional Experiments: Sim2Real in Cluttered Environment
+10.8 Baselines: Particleformer [22]
+10.9 Environments
+10.10 Additional experiments we tried that did not work.
+License: CC BY-NC-SA 4.0
+arXiv:2607.00148v1 [cs.RO] 30 Jun 2026
+3D Point World Models: Point Completion Enables More Accurate Dynamics Learning
+Skand Peri
+Hung Nguyen
+Chanho Kim
+Li Fuxin
+Stefan Lee
+Affiliation: Oregon State University
+Affiliation: Project Page: https://3dpwm.github.io/
+Abstract
+Learning predictive models of the world enables robotic control through planning, potentially allowing robots to improvise solutions on new tasks. However, large video-based dynamics models lack explicit 3D spatial structure and suffer from geometrically inconsistent long-term rollouts with compounding errors. Emerging 3D dynamics models based on partial point clouds improve geometric consistency but remain sensitive to occlusions and accumulated prediction drift.
+To address these challenges, we present 3D Point World Models (3DPWM) – a task-agnostic world model that operates entirely in 3D space by first completing partial point clouds and then learning action-conditioned dynamics in this completed 3D scene. By operating on completed geometry, 3DPWM enables reliable long-horizon rollouts and more accurate cost evaluation for model-based planning while supporting adaptation to new tasks. Experiments across different robotic embodiments and tabletop manipulation benchmarks demonstrate that 3DPWM achieves significantly more reliable long-horizon rollouts (100-300+ steps), supports both open-loop and closed-loop planning, and enables successful sim-to-real transfer.
+Keywords: 3D dynamics learning, point completion
+1 Introduction
+Embodied agents acting in physical environments benefit from having a 3D understanding of the world. To endow such agents with capabilities to reason about their surroundings and plan their actions accordingly, they should be able to not just interpret the current state of the world, but also predict the outcomes of an action that they would take. In other words, agents should learn a reliably accurate world model [15] that facilitates planning in the real world.
+Prior work in world model-based robot control has predominantly learned task-specific world models from 2D images [16, 18, 19, 53, 20], using them for reinforcement learning or model based planning [7, 38, 17]. These models typically train both transition and reward functions, which must be fine-tuned or re-trained when adapting to new tasks. More recently, large video models [1, 52, 21] have emerged by training on vast internet-scale video datasets to learn transition dynamics. However, these models face two critical challenges for real-world deployment. First, they are prone to hallucinating unrealistic or implausible future frames. Second, to enable action execution in physical environments, they require a learned inverse kinematics (IK) model to infer actions from generated videos [34, 12, 61]. Learning such robust and generalizable IK models remains challenging due to the inherent ambiguity in action-state correspondences – for example, the same visual motion of a robot arm lifting an object could correspond to very different torque commands depending on the object’s (unobserved) mass or friction properties.
+Another class of models that has been explored is that of 2.5D video models [59, 42, 41] that jointly predict geometric properties such as depth and surface normals alongside RGB frames. They are more grounded in the physical 3D world, however, since such models process these additional features in a 2D fashion, they rely on implicit geometric reasoning and still remain prone to multi-view inconsistencies. For example, normals and depth inferred from one camera viewpoint may not match those inferred from another. Furthermore, owing to the dynamics model operating on partial RGB(-D) observations, both classes of models suffer from compounding rollout errors, which hamper reliable long-horizon prediction and planning.
+Figure 1: Overview. We propose 3DPWM, a task-agnostic world model trained from demonstrations and deployed for planning via model-predictive control. Given a single-view RGB-D observation, the system constructs a partial point cloud, performs point completion, and then rolls out action-conditioned trajectories in 3D space.
+Recent work learns explicit 3D world models from partial point clouds [22, 40], particles
+[2, 3, 31], or Gaussian splats [58], enabling planning by simulating how scene geometry evolves under actions. However, these approaches suffer compounding errors in occluded scenes due to partial-view inputs [22, 40, 58]. Meanwhile models trained on complete point clouds in simulation [3, 33, 31] struggle in real-world deployment where complete geometry is unavailable. We bridge this gap by integrating point cloud completion into the world modeling pipeline,
+recovering complete geometry from partial views at deployment time.
+We propose 3D Point World Models (3DPWM)11
+1
+Code: https://github.com/pvskand/3dpwm – a system to train 3D point cloud world models in a task-agnostic fashion, allowing training on diverse (non-expert) trajectories. Different from prior work that learns from a vector latent space [40] or only from partial point clouds [22], we emphasize the importance of complete 3D geometry and demonstrate that it is much easier for the dynamics model to reason about the center of gravity and impact in occluded areas. Our approach leverages recent advances in scene and point completion to first complete the relevant object point clouds in the scene and then train a dynamics model that predicts the next state given the robot’s action. Our key insight in this work is that complete point clouds offer better training regime for point clouds based world models, which in turn (a) facilitates reliable computation of cost functions during deployment for planning, and (b) adaptation to novel unseen tasks that were not present in the dynamics training distribution. Through results across various tasks, we show that the progress in scene completion [6] and, in particular, 3D point cloud completion [60, 29], has reached sufficient maturity to be integrated into robotic systems. A high level overview of the system is shown in Figure 1.
+Contributions. We summarize our main contributions:
+– We propose 3DPWM, a system comprising point cloud completion and a learned 3D world model.
+– We show that 3DPWM is capable of accurate long-horizon rollouts in the point cloud space across different robot embodiments that facilitates better closed and open-loop planning than baselines.
+– We also demonstrate 3DPWM ability to adapt to novel unseen combination of tasks.
+– Finally, we show effective sim-to-real transfer of the system on tabletop manipulation tasks where 3DPWM performs 2.5×2.5\times better than baselines.
+2 Related Works
+Point Cloud World Models. Several prior works have explored learning dynamics models directly from meshes [3, 13] and point clouds using graph neural network (GNN), for both deformable and rigid-body systems [31, 44, 43, 33, 36, 47]. More recently, to improve the accuracy of point cloud-based dynamics modeling, transformer architectures [48] have been adopted [50, 22]. In particular, ParticleFormer [22] introduced a transformer-based, object-centric point cloud dynamics model. However, these approaches differ from the proposed system in two key aspects: (a) the control capabilities demonstrated in prior methods are largely limited to visual planning on push-like tasks. In contrast, our approach supports more complex manipulation behaviors, including pick-and-place. (b) Prior work that operates on complete point clouds derived from meshes has primarily been evaluated in simulated environments [33, 13, 3, 31]. When training such dynamics models in real-world settings with partial point clouds [44, 43, 22], Chamfer distance is often used to handle points that disappear or appear due to occlusion and disocclusion. This results in weaker supervision signals for world model learning. In contrast, we train our world model using complete point clouds in simulation only and demonstrate sim-to-real transfer, when paired with a point cloud completion module, enabling effective 3D world modeling with complete geometry in real-world environments.
+A concurrent work, PointWorld [23] is also related to our proposed work. The authors train a single, large 3D point cloud dynamics model on real-world DROID dataset [30] and show the effectiveness of their world model on several real-world tasks. our model has a couple of notable differences with it: a) PointWorld operates on partial point clouds, resulting in rollouts with missing geometry when observations are heavily occluded, whereas our model reconstructs complete object geometry as long as objects are partially observable. We demonstrate that maintaining complete geometry during rollouts leads to better training for world models and enables more accurate cost functions for planning.
+b) PointWorld demonstrates relatively shorter-horizon rollouts (30 steps for planning, 10 steps for rollout visualization), while our work demonstrates substantially longer-horizon rollouts (up to 300 steps) that remain stable and accurate. c) The manipulation scenarios in PointWorld primarily involves collision-free settings (except for the microwave door open task) in which an object is already grasped by the robot. In contrast, our work focuses on prehensile manipulation and supports planning from initial states before the robot has made contact with any object, in both open-loop and closed-loop control settings.
+Point Cloud Completion. Early work on point cloud completion focused on reconstructing a single object from a partial point cloud in a canonical object space [56, 24, 60, 28], which largely limited these methods to synthetic settings and made real-world deployment challenging, since real-world point clouds often contain multiple objects and are not aligned with a canonical object space. More recent work has shifted toward instance-level point cloud completion from partial point clouds of multi-object scenes, rather than single-object reconstruction [39, 45, 32, 29]. To the best of our knowledge, this is the first work to combine point cloud completion with 3D world modeling for real-world manipulation, enabling more accurate world models based on complete geometry.
+3 Methodology
+Figure 2: System Overview. 3DPWM consists of 1 Point completion, which takes a single-view calibrated RGB-D input and robot joint angles to (a) sample end-effector points via forward kinematics on the robot URDF, (b) segment scene objects with SAM3 and complete their geometries using a point completion model [29], and (c) merge robot and object points into a full scene point cloud; and 2 Point dynamics, which trains an action-conditioned model to predict next-step point velocities v^\hat{v}.
+Problem Formulation. Our system takes in robot proprioception (with joint angles 𝐪\mathbf{q}) and a single-view partial point cloud (obtained from an RGB-D camera) as the observation 𝒪\mathcal{O} at every step. Given this partial observation, we first complete the point cloud to obtain the complete observation of the visible scene 𝒪complete\mathcal{O}^{\text{complete}}. Then, given an action a∈𝒜a\in\mathcal{A}, we train the transition function 𝒯:𝒪complete×𝒜→𝒪complete\mathcal{T}:\mathcal{O}^{\text{complete}}\times\mathcal{A}\rightarrow\mathcal{O}^{\text{complete}} that predicts the next observation. The goal is to use this learned dynamics model with a planner to roll out trajectories and optimize a desired cost objective.
+Obtaining Complete Point Clouds. Given 𝐪t\mathbf{q}_{t} and the robot URDF, we use forward kinematics to compute the robot’s mesh configuration and sample points from it to obtain the point cloud of the robot 𝐏trobot=FK⁡(𝐪t,URDF)\mathbf{P}_{t}^{\text{robot}}=\mathrm{FK}(\mathbf{q}_{t},\mathrm{URDF}). Since the action space operates in the end-effector frame, we only sample points from the end-effector mesh as shown in Fig. 2. To obtain complete object point clouds, we first segment each visible object in the scene using SAM3 [5] with manual prompts, and back-project the depth map to recover partial object point clouds. We then apply point cloud completion [29] to produce completed object point clouds, 𝐏tobj{\mathbf{P}_{t}^{\text{obj}}}. The final observation is a combination of the robot end-effector points and complete object point clouds; 𝐏t=𝐏trobot∪⋃obj𝐏tobj\mathbf{P}_{t}=\mathbf{P}_{t}^{\text{robot}}\cup\bigcup_{\text{obj}}\mathbf{P}_{t}^{\text{obj}}.
+3D Point World Model. Given the complete point cloud of the scene 𝐏t\mathbf{P}_{t}, we featurize each point with its current spatial location as well as both current and previous timestep velocities –
+𝐅t=[𝐱𝐭,𝐲𝐭,𝐳𝐭,𝐯𝐭,𝐯𝐭−𝟏].\mathbf{F}_{t}=[\mathbf{x_{t},y_{t},z_{t},v_{t},v_{t-1}}]. Since we train on datasets collected in simulation, we can obtain point-to-point correspondences across time to compute the velocities. In the real-world, these correspondences can be obtained via point tracking [57] or for static manipulation scenes, the initial velocities can be set to 0. To train the dynamics model, this observation representation: (𝐏t,𝐅t\mathbf{P}_{t},\mathbf{F}_{t}) is encoded using a point cloud backbone. Specifically, we use Point Transformer V3 (PTV3) [55], a state-of-the-art point cloud encoding architecture to obtain a point-based latent representation 𝐳t∈ℝM×d\mathbf{z}_{t}\in\mathbb{R}^{M\times d}, where MM is the number of points after downsampling and dd is the dimensionality of each point feature. At this bottleneck level, we induce action conditioning into the network by first encoding the action ata_{t} with a small MLP; 𝐳tact=MLP​(at)\mathbf{z}^{\text{act}}_{t}=\text{MLP}(a_{t}). We then perform cross-attention [48] where along with the action embedding, we also include a learnable register token [10]. These serve as keys and values, and the point features 𝐳t\mathbf{z}_{t} serve as queries. This is to ensure that action-relevant points (i.e., corresponding to the robot) can attend to action commands, while action-irrelevant points (i.e., scene points not interacting with the robot) can attend to the register token (𝐫𝐞𝐠\mathbf{reg}), which effectively acts as a dummy key. We find this cross attention design with a register token to be important for performance. The cross attention layer is followed by self-attention layers to propagate the effect of the action across all scene points:
+𝐳~t=CrossAttn⁡([𝐳tact,𝐫𝐞𝐠],𝐳t),𝐳t′=SelfAttn⁡(𝐳~t)\tilde{\mathbf{z}}_{t}=\mathrm{CrossAttn}\!\left(\left[\mathbf{z}^{\text{act}}_{t},\mathbf{reg}\right],\;\mathbf{z}_{t}\right),\qquad\mathbf{z}^{\prime}_{t}=\mathrm{SelfAttn}(\tilde{\mathbf{z}}_{t})
+Finally, the resulting point cloud representation is decoded using PTV3’s point decoder to obtain a feature representation at the original point cloud resolution. A lightweight MLP is then applied to the per-point features to predict per-point velocities at the next timestep, v^t+1.\hat{v}_{t+1}.
+The next timestep point cloud can be obtained by:
+𝐏^t+1=𝐏t+𝐯^t+1\mathbf{\hat{P}}_{t+1}=\mathbf{P}_{t}+\hat{\mathbf{v}}_{t+1}
+(1)
+Long-horizon rollouts are produced by recursively applying the dynamics model and Eq.1 where the input observation for timestep t+it+i is:
+(𝐏^t+i,𝐅^t+i)=(𝐏^t+i,[𝐱^t+i,𝐲^t+i,𝐳^t+i,𝐯^t+i,𝐯^t+i−1])(\mathbf{\hat{P}}_{t+i},\mathbf{\hat{F}}_{t+i})=(\mathbf{\hat{P}}_{t+i},[\hat{\mathbf{x}}_{t+i},\hat{\mathbf{y}}_{t+i},\hat{\mathbf{z}}_{t+i},\hat{\mathbf{v}}_{t+i},\hat{\mathbf{v}}_{t+i-1}])
+(2)
+Training Objective. Given access to point-to-point correspondences in our dataset, we train the 3DPWM using a Huber loss [25] between the predicted and ground-truth per-point velocities. This provides direct supervision on the dynamics, in contrast to prior work [22] that relies on Chamfer or Hausdorff distances. We empirically validate the benefit of this formulation in Section 4. Rather than providing single step supervision, we train 3DPWM based on multi-step rollouts – iteratively applying our model to produce the following HH time steps induced by an action sequence at,…,at+Ha_{t},...,a_{t+H}:
+ℒ=1H​∑h=1HHuber​(𝐯^t+h,𝐯t+h),\mathcal{L}=\frac{1}{H}\sum_{h=1}^{H}\text{Huber}\Big(\hat{\mathbf{v}}_{t+h},\mathbf{v}_{t+h}\Big),
+(3)
+We find that the multi-step rollout loss functions significantly reduce compounding errors (Sec. 5).
+Planning with 3DPWM. We employ 3DPWM in a model predictive control framework (MPC) using a sampling based MPPI planner [51]. We roll out 𝒦\mathcal{K} trajectories at each step and optimize with a pre-defined cost function. This cost function is defined in the observation space of the complete point cloud 𝐏t\mathbf{P}_{t}, similar to how a reward function for a downstream task is written with a simulator.
+4 Experiments
+Data Collection. We collect point cloud data by replaying demonstration trajectories in simulation, obtaining complete point clouds by sampling from object and robot meshes. All actions are recorded in delta end-effector space. Since expert demos exhibit limited state-space diversity, we inject randomness by randomly select a timestep and thereafter execute uniformly sampled actions: for 20% of trajectories. This yields partially successful trajectories that introduce diverse interaction and collision dynamics valuable for training. Additional details are in Sec. 10.2.
+Figure 3: Qualitative rollout results of 3DPWM. Action-conditioned rollouts of 3DPWM over time for five tasks. Ground-truth trajectories are shown in purple, while predicted rollouts are shown in teal. The second column (with purple border) shows the initial observed point cloud, and all subsequent point clouds are generated by rolling out the model using actions from the ground-truth trajectory. A higher overlap between the purple and teal points indicate better accuracy of world model rollouts.
+To show the efficacy of 3DPWM, we answer the following questions: (1) Can 3DPWM lead to reliable and accurate long-horizon rollouts on diverse embodiments?; (2) How well can 3DPWM be used to effectively plan for robotic manipulation tasks?; (3) Can 3DPWM be used for adaptation to unseen tasks; and (4) Can 3DPWM be transferred to real-world manipulation tasks?
+4.1 Evaluating accuracy of long-horizon rollouts.
+Setting. To evaluate 3DPWM’s rollout capability, we train on seven datasets spanning two end-effector embodiments (Franka parallel gripper and GT-1 dexterous hand). For the parallel gripper, we use PickCube, StackCube, and PickYCB from ManiSkill [46], and MugCleanup from MimicGen [37]. The PickYCB task requires the robot to be able to pick up any of the 78 objects from YCB dataset, and is considered a difficult task for planning. For the dexterous suite, we use BoxCleanup, and DrawerCleanup from DexMimicGen [27]. Additional details are described in Appdx. 10.9.
+Baselines. We compare 3DPWM against two baselines:
+– ParticleFormer+: A modified version of ParticleFormer [22] that adopts the same PTV3-based encoder–decoder as ours for a fair comparison. Note that this is a significantly larger and more expressive network than the one in [22] which only had 3 self-attention layers. The model is trained using the hybrid loss proposed by the authors and operates on object-centric partial point clouds.
+– Partial 3DPWM: An ablated variant of our proposed system in which the point completion module is removed; equivalently, this corresponds to ParticleFormer+without object-centric features and trained with Chamfer and Hausdorff losses as done in ParticleFormer [22].
+For all methods, the model observes the first three point clouds of each test trajectory and then rolls out to predict future point clouds, conditioned on the actions from the test demonstration.
+Metrics. We report the ℒ1\mathcal{L}_{1} Chamfer distance between rolled-out and ground-truth point clouds in Tab. 1. However, this global metric does not directly reflect planning utility, as drift in critical points (e.g., the tool center point or an object’s center of mass) can be masked by averaging.
+We therefore additionally evaluate downstream task rewards on rolled-out point clouds, comparing them to ground-truth simulator rewards using Pearson correlation (rr). For ManiSkill tasks, we use the benchmark’s shaped rewards; for MimicGen and DexMimicGen, we define task-specific reward functions (details in Appdx. 10.3).
+Results. Across all tasks, 3DPWM achieves significantly lower Chamfer distance on action-conditioned rollouts (average rollout lengths reported in Tab. 1). Comparing ParticleFormer+with Partial 3DPWM (w/o point completion), both perform competitively as the second-best approach, highlighting the importance of point completion for accurate long-horizon rollouts. Learning dynamics from partial point clouds is challenging as increasing occlusions limit the model’s ability to infer complete scene geometry; explicit completion removes the need for the dynamics model to implicitly reason about occluded points. Consistently, 3DPWM also outperforms all baselines on reward corr., further corroborating the benefit of point completion. Qualitative results are in Fig. 3.
+Table 1: Chamfer distance and reward correlation across embodiments and tasks (Best and second best methods are highlighted).
+End-effector
+Task
+Avg.
+len.
+Chamfer L1 (↓\downarrow)
+Reward Corr (r)(r) (↑\uparrow)
+PF+
+Partial
+3DPWM
+3DPWM
+PF+
+Partial
+3DPWM
+3DPWM
+Parallel
+Gripper
+PickCube
+66
+0.080
+0.085
+0.009
+0.61
+0.57
+0.86
+StackCube
+99
+0.090
+0.097
+0.014
+0.55
+0.55
+0.83
+Pick YCB
+143
+0.089
+0.089
+0.028
+0.53
+0.51
+0.85
+Mug Cleanup
+336
+0.130
+0.132
+0.022
+0.40
+0.45
+0.79
+Dexterous
+Hand
+Box Cleanup
+218
+0.132
+0.149
+0.022
+0.30
+0.32
+0.83
+Drawer Cleanup
+274
+0.273
+0.246
+0.058
+0.29
+0.25
+0.77
+4.2 Model-based Planning.
+Figure 4: Planning success rate: (Top) Closed-loop planning successcomparing 3DPWM (with and without the completion module), Partial 3DPWM, and ParticleFormer+. 3DPWM achieves the highest success across all tasks. (Bottom) Open-loop planning success on the same tasks, where 3DPWM significantly outperforms prior methods due to higher-fidelity rollouts.
+Setting. We evaluate 3DPWM under model-based planning using MPPI [51] in both open-loop and closed-loop settings on the PickCube, StackCube, and PickYCB tasks. A key motivation for learning a dynamics model is to use it as a proxy simulator in the real world, where ground-truth observations are unavailable, making accurate open-loop control important. In the open-loop setting, the system observes only the initial point cloud and plans actions for the entire horizon, serving as a stress test to assess whether 3DPWM can function as a robust simulator for long-horizon planning.
+Baselines. Beyond ParticleFormer+and Partial 3DPWM, we evaluate 3DPWM with ground-truth and fine-tuned point completion to quantify the impact of learned completion on planning success. This comparison quantifies the impact of learned point completion on planning success.
+Metrics. We report success rates over 20 MPPI runs, rolling out 200 samples with horizon H=10H=10 at each step, for a maximum of 100 time steps.
+Results. Fig. 4 reports performance on three tasks under closed-loop and open-loop planning.
+Closed-loop planning. With GT completion, 3DPWM achieves 90% success on PickCube, decreasing to 75% on StackCube and 65% on PickYCB as task complexity increases. Learned point completion introduces a 5-10% drop on the harder tasks due to noisy completions (see Appendix 10.4). Both ParticleFormer+and Partial 3DPWM exhibit low success rates on partial point clouds, with ParticleFormer+performing slightly better, likely due to its explicit object-centric inductive bias.
+Open-loop planning. All methods show a substantial drop relative to closed-loop, but 3DPWM with ground-truth completion—and to a lesser extent with learned completion—still achieves non-trivial success rates. In contrast, ParticleFormer+and Partial 3DPWM largely fail (1/20 on PickCube, 0% elsewhere), due to low-quality rollout predictions leading to inaccurate cost estimation.
+4.3 Adaptation to unseen long-horizon tasks.
+Figure 5: (Left) Adaptation to unseen tasks: We train 3DPWM dynamics on demonstrations generated on MugCleanup and Coffee tasks and show that it can be used to adapt to a much long-horizon task of CoffeePreparation and achieving 45%45\% success rate. (Right) Sim2Real: We evaluate sim-to-real transfer of 3DPWM on PickApple, PickDrill, and PlaceApple. The static third-person camera setup and objects are shown in the top-right. While 3DPWM and ParticleFormer+perform similarly on the easier placing task, 3DPWM significantly outperforms on the picking tasks.
+Setting. We train 3DPWM on MimicGen [37] demonstrations for the Coffee and Mug Cleanup tasks and evaluate on Coffee Preparation, a long-horizon task requiring the robot to place a mug on the coffee machine, retrieve a pod from a drawer, load it, and close the lid (Fig 5). This tests whether 3DPWM can compose individually learned dynamics into extended task sequences. We use ParticleFormer+ as a baseline to assess whether point completion aids generalization to new tasks.
+Results. On short-horizon tasks, 3DPWM achieves 75% on MugCleanup and 60% on Coffee, with the latter’s lower performance likely due to precise placement requirements. ParticleFormer+ performs poorly on both due to incorrect dynamic predictions. On the long-horizon CoffeePreparation, chaining the subtasks leads to a 15% drop for 3DPWM from compounding execution errors, while ParticleFormer+ fails entirely.
+4.4 Sim2Real transfer of 3DPWM.
+Tasks. We evaluate sim-to-real transfer on tabletop Pick and Place tasks using a Franka Panda with a parallel-jaw gripper: PickApple, PickDrill, and PlaceApple (placing a toy apple onto a plate), with randomly placed distractors. Task setups and objects are shown in Fig. 5.
+System Design. We use a single-view RGB-D observation from an Intel RealSense D455 camera, extrinsically calibrated to align with the Franka base and ManiSkill2 coordinate system [14]. Target objects are segmented using SAM3 [5] with text prompts and back-projected into 3D partial point clouds, which are then completed using a fine-tuned completion module [29]. For dynamics, we deploy the best PickYCB checkpoint from simulation without real-world fine-tuning. Planning uses MPPI with 30–50 step open-loop rollouts executed in chunks. Additional details are in Appd. 10.2; robustness to camera viewpoints and lighting is reported in Appdx. 10.5.
+Baselines & Metrics. Since Partial 3DPWM performs comparably or worse than ParticleFormer+in simulation, we compare only against ParticleFormer+in real-world experiments, reporting success rates over 10 trials per method, task pair.
+Results. Results are shown in Figure 5. On PlaceApple, both methods achieve comparable success (70–80%), as the plate’s large support surface yields low placement failure rates. On PickApple and PickDrill, 3DPWM substantially outperforms ParticleFormer+, which we attribute to improved object geometry from point completion. Remaining failures primarily arise from biased center-of-mass estimation (see Appdx. 10.4).
+5 Ablation Study
+We examine two key design choices in 3DPWM: the role of register tokens and the multi-step rollout length for training.
+Register Tokens. We ablate the number of register tokens [10] (#​reg∈{0,1,2}\#\text{reg}\in\{0,1,2\}) used as keys in cross-attention alongside the action encoding 𝐳tact\mathbf{z}^{\text{act}}_{t} (Table 3). Increasing from #​reg=0\#\text{reg}=0 to #​reg=1\#\text{reg}=1 yields substantial gains, while additional tokens show diminishing returns. We use #​reg=1\#\text{reg}=1 for all experiments. As discussed in Sec. 3, we hypothesize that register tokens help the model focus on task-relevant points in 𝐳t\mathbf{z}_{t} during cross-attention.
+Multi-step supervision. We ablate the supervision horizon H∈{3,5,10,15}H\in\{3,5,10,15\} (Table 3). Longer horizons consistently improve dynamics modeling at the cost of increased training time due to autoregressive rollouts. We use H=15H=15 for all experiments.
+Table 2: Effect of Register token [10] in 3DPWM on Chamfer dist. between GT and rollouts.
+Task
+#\#reg=0
+#\#reg=1
+#\#reg=2
+PickCube
+0.013
+0.009
+0.009
+PickYCB
+0.052
+0.028
+0.027
+Mug Cleanup
+0.178
+0.022
+0.020
+Table 3: Performance of 3DPWM across horizon HH on Chamfer dist. between GT and rollouts.
+Task
+H=3H=3
+H=5H=5
+H=10H=10
+H=15H=15
+PickCube
+0.068
+0.038
+0.021
+0.009
+PickYCB
+0.161
+0.117
+0.044
+0.028
+Mug Cleanup
+0.102
+0.036
+0.028
+0.022
+6 Limitations
+Our system, 3DPWM, is composed of several modular components – SAM3-based object segmentation, object-centric point completion, dynamics modeling, and planning via model rollouts. Failures in any stage can propagate through the pipeline, leading to cascading errors.
+SAM failures. A common source of failure in our Sim2Real experiments was open-vocabulary object segmentation. SAM3 often failed to detect objects that were partially occluded or held by the gripper, accounting for 4/12 failures.
+Point Completion Failures. Point completion was the most frequent failure mode (5/12 failed trials). The object partial point clouds obtained by back-projecting sensor depth were noisy and out of distribution for the completion module, which was trained on individual YCB objects [4] without scene-level occlusions. Training with scene-centric partial inputs would likely improve robustness.
+Latency. The modular design introduces latency at each stage. Despite the heavy segmentation backbone (848M params.), the main bottleneck is planning with the dynamics model due to sequential rollouts. We perform open-loop planning in chunks, which works well for pseudo-dynamic tasks but limits extension to fully dynamic manipulation [26]. This latency may be mitigated by chunked multi-step prediction [23] or lower-dimensional parametric action representations.
+7 Conclusion
+In this work, we demonstrate that world models based on explicit point cloud completion lead to improved rollout quality. 3DPWM achieves better predicted geometry, reward correlation, and downstream planning performance across simulated and real tasks, including adaptation to new long-horizon tasks. Our analysis suggests tighter integration of perception components and reduced planning latency are critical directions for further improvement.
+8 Acknowledgements
+The authors would like to thank the anonymous reviewers for their insightful feedback that helped improve the quality of the work. SP would like to thank
+Alejo for his help with Franka arm during the sim-to-real experiments, Wesley for numerous brainstorming sessions during the early stages of the project and with
+his help on the Point Completion codebase, Prof. Cindy Grimm for allowing us to use her lab’s Franka arm, and DMV & ViRL labmates for their feedback on the draft. This work is supported by NSF Award No. 2321851 and DARPA TIAMAT Agreement No. HR0011-24-9-0423. The views
+and conclusions contained herein are those of the authors and should not be interpreted as necessarily representing the official policies or endorsements, either expressed or implied, of the U.S. Government, or any sponsor.
+9 Author Contributions
+Skand: Led the project. Implemented the data generation pipeline for point completion and dynamics model training, trained dynamics model, and wrote the planner. Primary paper writer including figures.
+Hung Nguyen: led the point completion training, and helped with sim-to-real experiments in integrating SAM3, with point completion module.
+Chanho Kim: helped with writing of the paper, participated in discussions throughout the project and provided inputs on methodology.
+Li Fuxin: helped with writing of the paper and provided guidance throughout the project.
+Stefan Lee: helped with writing of the paper and provided guidance throughout the project.
+References
+[1]
+N. Agarwal, A. Ali, M. Bala, Y. Balaji, E. Barker, T. Cai, P. Chattopadhyay, Y. Chen, Y. Cui, Y. Ding, et al. (2025)
+Cosmos world foundation model platform for physical ai.
+arXiv preprint arXiv:2501.03575.
+Cited by: §1.
+[2]
+B. Ai, S. Tian, H. Shi, Y. Wang, T. Pfaff, C. Tan, H. I. Christensen, H. Su, J. Wu, and Y. Li (2025)
+A review of learning-based dynamics models for robotic manipulation.
+Science Robotics.
+Cited by: §1.
+[3]
+K. R. Allen, T. L. Guevara, Y. Rubanova, K. Stachenfeld, A. Sanchez-Gonzalez, P. Battaglia, and T. Pfaff (2023)
+Graph network simulators can learn discontinuous, rigid contact dynamics.
+In Conference on Robot Learning,
+pp. 1157–1167.
+Cited by: §1,
+§2.
+[4]
+B. Çalli, A. Singh, A. Walsman, S. S. Srinivasa, P. Abbeel, and A. M. Dollar (2015)
+The ycb object and model set: towards common benchmarks for manipulation research.
+2015 International Conference on Advanced Robotics (ICAR).
+Cited by: §10.2,
+§10.2,
+§6.
+[5]
+N. Carion, L. Gustafson, Y. Hu, S. Debnath, R. Hu, D. Suris, C. Ryali, K. V. Alwala, H. Khedr, A. Huang, J. Lei, T. Ma, B. Guo, A. Kalla, M. Marks, J. Greer, M. Wang, P. Sun, R. Rädle, T. Afouras, E. Mavroudi, K. Xu, T. Wu, Y. Zhou, L. Momeni, R. Hazra, S. Ding, S. Vaze, F. Porcher, F. Li, S. Li, A. Kamath, H. K. Cheng, P. Dollár, N. Ravi, K. Saenko, P. Zhang, and C. Feichtenhofer (2025)
+SAM 3: segment anything with concepts.
+External Links: 2511.16719,
+Link
+Cited by: §10.2,
+§3,
+§4.4.
+[6]
+X. Chen, F. Chu, P. Gleize, K. J. Liang, A. Sax, H. Tang, W. Wang, M. Guo, T. Hardin, X. Li, et al. (2026)
+Sam 3d: 3dfy anything in images.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 7220–7232.
+Cited by: §1,
+§10.10.
+[7]
+K. Chua, R. Calandra, R. McAllister, and S. Levine (2018)
+Deep reinforcement learning in a handful of trials using probabilistic dynamics models.
+In Proceedings of the 32nd International Conference on Neural Information Processing Systems,
+Cited by: §1.
+[8]
+T. Dao, D. Y. Fu, S. Ermon, A. Rudra, and C. Ré (2022)
+FlashAttention: fast and memory-efficient exact attention with IO-awareness.
+In Advances in Neural Information Processing Systems (NeurIPS),
+Cited by: §10.2.
+[9]
+T. Dao (2024)
+FlashAttention-2: faster attention with better parallelism and work partitioning.
+In International Conference on Learning Representations (ICLR),
+Cited by: §10.2.
+[10]
+T. Darcet, M. Oquab, J. Mairal, and P. Bojanowski (2023)
+Vision transformers need registers.
+arXiv preprint arXiv:2309.16588.
+Cited by: §3,
+Table 3,
+§5.
+[11]
+M. Deitke, C. Clark, S. Lee, R. Tripathi, Y. Yang, J. S. Park, M. Salehi, N. Muennighoff, K. Lo, L. Soldaini, et al. (2025)
+Molmo and pixmo: open weights and open data for state-of-the-art vision-language models.
+In Proceedings of the Computer Vision and Pattern Recognition Conference,
+pp. 91–104.
+Cited by: §10.2.
+[12]
+Y. Du, S. Yang, B. Dai, H. Dai, O. Nachum, J. Tenenbaum, D. Schuurmans, and P. Abbeel (2023)
+Learning universal policies via text-guided video generation.
+Advances in neural information processing systems 36, pp. 9156–9172.
+Cited by: §1.
+[13]
+M. Fortunato, T. Pfaff, P. Wirnsberger, A. Pritzel, and P. Battaglia (2022)
+Multiscale meshgraphnets.
+arXiv preprint arXiv:2210.00612.
+Cited by: §2.
+[14]
+J. Gu, F. Xiang, X. Li, Z. Ling, X. Liu, T. Mu, Y. Tang, S. Tao, X. Wei, Y. Yao, X. Yuan, P. Xie, Z. Huang, R. Chen, and H. Su (2023)
+ManiSkill2: a unified benchmark for generalizable manipulation skills.
+In International Conference on Learning Representations,
+Cited by: §4.4.
+[15]
+D. Ha and J. Schmidhuber (2018)
+World models.
+arXiv preprint arXiv:1803.10122.
+Cited by: §1.
+[16]
+D. Hafner, T. Lillicrap, J. Ba, and M. Norouzi (2019)
+Dream to control: learning behaviors by latent imagination.
+arXiv preprint arXiv:1912.01603.
+Cited by: §1.
+[17]
+D. Hafner, T. Lillicrap, I. Fischer, R. Villegas, D. Ha, H. Lee, and J. Davidson (2019)
+Learning latent dynamics for planning from pixels.
+In International conference on machine learning,
+Cited by: §1.
+[18]
+D. Hafner, T. Lillicrap, M. Norouzi, and J. Ba (2021)
+Mastering atari with discrete world models.
+Internation Conference on Learning Representations.
+Cited by: §1.
+[19]
+D. Hafner, J. Pasukonis, J. Ba, and T. Lillicrap (2023)
+Mastering diverse domains through world models.
+arXiv preprint arXiv:2301.04104.
+Cited by: §1.
+[20]
+N. Hansen, H. Su, and X. Wang (2024)
+TD-mpc2: scalable, robust world models for continuous control.
+International Conference on Learning Representations (ICLR).
+Cited by: §1.
+[21]
+J. Ho, T. Salimans, A. Gritsenko, W. Chan, M. Norouzi, and D. J. Fleet (2022)
+Video diffusion models.
+Advances in neural information processing systems 35, pp. 8633–8646.
+Cited by: §1.
+[22]
+S. Huang, Q. Chen, X. Zhang, J. Sun, and M. Schwager (2025)
+ParticleFormer: a 3d point cloud world model for multi-object, multi-material robotic manipulation.
+Conference on Robot Learning.
+Cited by: §1,
+§1,
+§10.6,
+§10.8,
+§10.8,
+§2,
+§3,
+§4.1.
+[23]
+W. Huang, Y. Chao, A. Mousavian, M. Liu, D. Fox, K. Mo, and L. Fei-Fei (2026)
+PointWorld: scaling 3d world models for in-the-wild robotic manipulation.
+arXiv preprint arXiv:2601.03782.
+Cited by: §2,
+§6.
+[24]
+Z. Huang, Y. Yu, J. Xu, F. Ni, and X. Le (2020)
+PF-net: point fractal network for 3d point cloud completion.
+In IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR),
+Cited by: §2.
+[25]
+P. J. Huber (1992)
+Robust estimation of a location parameter.
+In Breakthroughs in statistics: Methodology and distribution,
+pp. 492–518.
+Cited by: §3.
+[26]
+F. Islam, O. Salzman, A. Agarwal, and M. Likhachev (2021)
+Provably constant-time planning and replanning for real-time grasping objects off a conveyor belt.
+The International journal of robotics research 40 (12-14), pp. 1370–1384.
+Cited by: §6.
+[27]
+Z. Jiang, Y. Xie, K. Lin, Z. Xu, W. Wan, A. Mandlekar, L. J. Fan, and Y. Zhu (2025)
+Dexmimicgen: automated data generation for bimanual dexterous manipulation via imitation learning.
+In 2025 IEEE International Conference on Robotics and Automation (ICRA),
+pp. 16923–16930.
+Cited by: §10.9,
+§4.1.
+[28]
+W. Khademi and L. Fuxin (2023)
+Diverse shape completion via style modulated generative adversarial networks.
+In Thirty-seventh Conference on Neural Information Processing Systems,
+External Links: Link
+Cited by: §2.
+[29]
+W. Khademi and F. Li (2025)
+Point-based instance completion with scene constraints.
+In The Thirteenth International Conference on Learning Representations,
+Cited by: §1,
+§10.2,
+§10.2,
+§2,
+Figure 2,
+§3,
+§4.4.
+[30]
+A. Khazatsky, K. Pertsch, S. Nair, A. Balakrishna, S. Dasari, S. Karamcheti, and et al. (2024)
+DROID: a large-scale in-the-wild robot manipulation dataset.
+arXiv preprint arXiv:2403.12945.
+External Links: Link
+Cited by: §2.
+[31]
+C. Kim and L. Fuxin (2024)
+Object dynamics modeling with hierarchical point cloud-based representations.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 20977–20986.
+Cited by: §1,
+§2.
+[32]
+H. Li, J. Dong, B. Wen, M. Gao, T. Huang, Y. Liu, and D. Cremers (2023)
+DDIT: semantic scene completion via deformable deep implicit templates.
+In Proceedings of the IEEE/CVF International Conference on Computer Vision (ICCV),
+pp. 21894–21904.
+Cited by: §2.
+[33]
+Y. Li, J. Wu, R. Tedrake, J. B. Tenenbaum, and A. Torralba (2019)
+Learning particle dynamics for manipulating rigid bodies, deformable objects, and fluids.
+In ICLR,
+Cited by: §1,
+§2.
+[34]
+J. Liang, P. Tokmakov, R. Liu, S. Sudhakar, P. Shah, R. Ambrus, and C. Vondrick (2025)
+Video generators are robot policies.
+arXiv preprint arXiv:2508.00795.
+Cited by: §1.
+[35]
+H. Lin, S. Chen, J. Liew, D. Y. Chen, Z. Li, G. Shi, J. Feng, and B. Kang (2025)
+Depth anything 3: recovering the visual space from any views.
+arXiv preprint arXiv:2511.10647.
+Cited by: §10.10.
+[36]
+A. Longhini, M. Büsching, B. P. Duisterhof, J. Lundell, J. Ichnowski, M. Björkman, and D. Kragic (2025)
+Cloth-splatting: 3d cloth state estimation from rgb supervision.
+arXiv preprint arXiv:2501.01715.
+Cited by: §2.
+[37]
+A. Mandlekar, S. Nasiriany, B. Wen, I. Akinola, Y. Narang, L. Fan, Y. Zhu, and D. Fox (2023)
+Mimicgen: a data generation system for scalable robot learning using human demonstrations.
+arXiv preprint arXiv:2310.17596.
+Cited by: §10.9,
+§4.1,
+§4.3.
+[38]
+A. Nagabandi, K. Konolige, S. Levine, and V. Kumar (2020)
+Deep dynamics models for learning dexterous manipulation.
+In Conference on robot learning,
+pp. 1101–1112.
+Cited by: §1.
+[39]
+Y. Nie, J. Hou, X. Han, and M. Niessner (2021)
+RfD-net: point scene understanding by semantic instance reconstruction.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR),
+pp. 4608–4618.
+Cited by: §2.
+[40]
+S. Peri, I. Lee, C. Kim, L. Fuxin, T. Hermans, and S. Lee (2024)
+Point cloud models improve visual robustness in robotic learners.
+International Conference on Robotics and Automation.
+Cited by: §1,
+§1,
+§10.5.
+[41]
+X. Ren, T. Shen, J. Huang, H. Ling, Y. Lu, M. Nimier-David, T. Müller, A. Keller, S. Fidler, and J. Gao (2025)
+Gen3c: 3d-informed world-consistent video generation with precise camera control.
+In Proceedings of the Computer Vision and Pattern Recognition Conference,
+pp. 6121–6132.
+Cited by: §1.
+[42]
+Y. Shang, X. Zhang, Y. Tang, L. Jin, C. Gao, W. Wu, and Y. Li (2025)
+RoboScape: physics-informed embodied world model.
+arXiv preprint arXiv:2506.23135.
+Cited by: §1.
+[43]
+H. Shi, H. Xu, S. Clarke, Y. Li, and J. Wu (2023)
+RoboCook: long-horizon elasto-plastic object manipulation with diverse tools.
+arXiv preprint arXiv:2306.14447.
+Cited by: §2.
+[44]
+H. Shi, H. Xu, Z. Huang, Y. Li, and J. Wu (2022)
+RoboCraft: learning to see, simulate, and shape elasto-plastic objects with graph networks.
+arXiv preprint arXiv:2205.02909.
+Cited by: §2.
+[45]
+J. Tang, X. Chen, J. Wang, and G. Zeng (2022)
+Point scene understanding via disentangled instance mesh reconstruction.
+arXiv preprint arXiv:2203.16832.
+Cited by: §2.
+[46]
+S. Tao, F. Xiang, A. Shukla, Y. Qin, X. Hinrichsen, X. Yuan, C. Bao, X. Lin, Y. Liu, T. Chan, Y. Gao, X. Li, T. Mu, N. Xiao, A. Gurha, V. N. Rajesh, Y. W. Choi, Y. Chen, Z. Huang, R. Calandra, R. Chen, S. Luo, and H. Su (2025)
+ManiSkill3: gpu parallelized robotics simulation and rendering for generalizable embodied ai.
+Robotics: Science and Systems.
+Cited by: §10.3,
+§10.9,
+§4.1.
+[47]
+T. Tian, H. Li, B. Ai, X. Yuan, Z. Huang, and H. Su (2025)
+Diffusion dynamics models with generative state estimation for cloth manipulation.
+arXiv preprint arXiv:2503.11999.
+Cited by: §2.
+[48]
+A. Vaswani, N. Shazeer, N. Parmar, J. Uszkoreit, L. Jones, A. N. Gomez, Ł. Kaiser, and I. Polosukhin (2017)
+Attention is all you need.
+Advances in neural information processing systems.
+Cited by: §2,
+§3.
+[49]
+R. Wang, S. Xu, Y. Dong, Y. Deng, J. Xiang, Z. Lv, G. Sun, X. Tong, and J. Yang (2026)
+Moge-2: accurate monocular geometry with metric scale and sharp details.
+Advances in Neural Information Processing Systems 38, pp. 35928–35959.
+Cited by: §10.10.
+[50]
+W. F. Whitney, J. Varley, D. Jain, K. Choromanski, S. Singh, and V. Sindhwani (2024)
+Modeling the real world with high-density visual particle dynamics.
+arXiv preprint arXiv:2406.19800.
+Cited by: §2.
+[51]
+G. Williams, A. Aldrich, and E. A. Theodorou (2017)
+Model predictive path integral control: from theory to parallel computation.
+Journal of Guidance, Control, and Dynamics.
+Cited by: §3,
+§4.2.
+[52]
+J. Wu, S. Yin, N. Feng, X. He, D. Li, J. Hao, and M. Long (2024)
+IVideoGPT: interactive videogpts are scalable world models.
+In Advances in Neural Information Processing Systems,
+Cited by: §1.
+[53]
+P. Wu, A. Escontrela, D. Hafner, P. Abbeel, and K. Goldberg (2023)
+Daydreamer: world models for physical robot learning.
+In Conference on robot learning,
+pp. 2226–2240.
+Cited by: §1.
+[54]
+X. Wu, D. DeTone, D. Frost, T. Shen, C. Xie, N. Yang, J. Engel, R. Newcombe, H. Zhao, and J. Straub (2025)
+Sonata: self-supervised learning of reliable point representations.
+In Proceedings of the Computer Vision and Pattern Recognition Conference,
+pp. 22193–22204.
+Cited by: §10.2.
+[55]
+X. Wu, L. Jiang, P. Wang, Z. Liu, X. Liu, Y. Qiao, W. Ouyang, T. He, and H. Zhao (2024)
+Point transformer v3: simpler faster stronger.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 4840–4851.
+Cited by: §10.2,
+§10.8,
+§3.
+[56]
+W. Yuan, T. Khot, D. Held, C. Mertz, and M. Hebert (2018)
+PCN: point completion network.
+In 3D Vision (3DV), 2018 International Conference on,
+Cited by: §2.
+[57]
+B. Zhang, L. Ke, A. W. Harley, and K. Fragkiadaki (2025)
+TAPIP3D: tracking any point in persistent 3d geometry.
+NeurIPS.
+Cited by: §10.2,
+§3.
+[58]
+M. Zhang, K. Zhang, and Y. Li (2024)
+Dynamic 3d gaussian tracking for graph-based neural dynamics modeling.
+In 8th Annual Conference on Robot Learning,
+External Links: Link
+Cited by: §1,
+§10.6.
+[59]
+H. Zhen, Q. Sun, H. Zhang, J. Li, S. Zhou, Y. Du, and C. Gan (2025)
+TesserAct: learning 4d embodied world models.
+arXiv preprint arXiv:2504.20995.
+External Links: Link
+Cited by: §1.
+[60]
+H. Zhou, Y. Cao, W. Chu, J. Zhu, T. Lu, Y. Tai, and C. Wang (2022)
+SeedFormer: patch seeds based point cloud completion with upsample transformer.
+In European Conference on Computer Vision,
+External Links: Link
+Cited by: §1,
+§2.
+[61]
+S. Zhou, Y. Du, J. Chen, Y. Li, D. Yeung, and C. Gan (2024)
+Robodreamer: learning compositional world models for robot imagination.
+arXiv preprint arXiv:2404.12377.
+Cited by: §1.
+[62]
+Y. Zhu, A. Joshi, P. Stone, and Y. Zhu (2022)
+VIOLA: imitation learning for vision-based manipulation with object proposal priors.
+6th Annual Conference on Robot Learning (CoRL).
+Cited by: §10.5.
+10 Appendix
+10.1 Data Generation
+Point completion. We consider 100 random viewpoints for each object from the YCB dataset from which we obtain the partial point clouds inputs. A sample of the random views on three YCB objects is shown in Figure 6.
+Figure 6: Point completion Data Generation: Given the mesh/point cloud of the object, we render depth maps from 100 random views around a sphere of 1 unit looking at (0,0,0)(0,0,0), with the object in centered at the origin.
+Dynamics modeling. We collect data for training the dynamics modeling with a mix of expert demonstrations as well as augment the demos with random actions to cover larger portion of the state space. Specifically, with a probability of 0.2, we select if any randomness in the expert trajectory should be induced, and if selected, we uniformly select a timestep i∈0, len(traj)i\in\texttt{0, len(traj)} to execute random action from step ii. Instead of completely using random trajectories from the beginning, our rationale to have this kind of augmentation is to induce novel collision dynamics that are unseen in the expert demonstration – such as trying to execute a task and failing mid-way. Early on in the project, we observed that this kind of augmentation led to a dynamics model that was more performant on planning. Specifically on PickYCB, this data augmentation boosted the performance of closed-loop planning from 58% to 65%. On PickCube the difference was similar (∼\sim 83% →\rightarrow 90%). For all tasks across ManiSkill and DexMimicGen, we write a custom wrapper to obtain the complete point clouds from the simulation itself by sampling points from objects/parts/geom meshes. Further, to handle point-to-point correspondences, we only sampled the points at the cannonical frame and applied rigid body pose transformations for all the desired entities in the scene. This significantly boosted the training data collection time as well as reduced the need to store point clouds at each step (only storing one cannonical point cloud and len(traj) transformation matrices).
+10.2 Model Details & Hyperparameters
+Point Completion. While complete point clouds are available from object meshes during training in simulation, we use a learned point cloud completion model at deployment time. Specifically, we fine-tune the model from [29], which is pre-trained on the ShapeNet dataset, using objects from the YCB [4] dataset. For each object, we generate partial point clouds from 100 random viewpoints, with cameras positioned on a unit-radius sphere and oriented toward the object center, and pair them with complete point clouds obtained by sampling points from the object mesh.
+Furthermore, we revisit the data preprocessing and augmentation strategy. In [29], point cloud completion is formulated for upright objects in the scene by aligning each partial object point cloud input (extracted via instance segmentation) to a canonical upright orientation along the yy-axis. While this simplifies learning, it restricts the ability of the model to generalize to dynamic scenarios in which objects may appear in arbitrary orientations, leading to degraded completion performance. To address this limitation, we apply rotation augmentation using all three axes (xx, yy, and zz) during both pre-training on ShapeNet and fine-tuning on YCB [4]. Additionally, we apply random jittering to simulate depth noise from depth sensors. To further mitigate sensor depth noise, particularly near object boundaries and on glossy surfaces, we follow [57] to clean up boundary-related depth noise and apply a median filter to suppress noisy depth values within each object.
+Data generation for training 3DPWM in simulation. For all training tasks, we use demonstrations generated in simulation. Specifically, we collect point cloud data for training 3DPWM by replaying demonstration trajectories in the simulator and obtaining complete point clouds by sampling directly from the meshes of the objects and the robot. All actions are recorded in delta end-effector space. Since most demonstration trajectories—particularly in ManiSkill—are generated by expert policies, they exhibit limited state-space diversity, and our initial models trained on those were not very robust. To improve state-space coverage, we inject randomness during data collection. Concretely, for 20% of the trajectories, we randomly select a timestep and thereafter execute uniformly sampled actions for the remainder of the rollout. This simple strategy yields partially successful trajectories that eventually fail, introducing diverse interaction and collision dynamics that are valuable for training the dynamics model.
+3DPWM dynamics modeling. For training the dynamics model, we adopt the PTV3 architecture [55], replacing batch normalization with layer normalization following Sonata [54]. To better suit the smaller dataset size, we reduce the depth of each of the four PTV3 encoding stages from the default configuration to [2,2,2,2]. Relative positional encoding (RPE) helps to capture spatial relationships between the points, but enabling it throughout the network makes it hard to use FlashAttention [8, 9] to speed up the training process. Instead, we enable RPE in alternating encoder and decoder blocks. Accordingly, we adjust the patch size for neighborhood computation from 256 in the layers where RPE is disabled to 48 when RPE is enabled.
+The bottleneck per-point feature dimension is set to d=256d=256, while the number of input points MM depends on the grid resolution and scene complexity, typically ranging from 200 to 400 points. For action conditioning, both the CrossAttn and SelfAttn modules consist of three layers with eight attention heads each. The decoder outputs 128-dimensional per-point features, which are passed through a four-layer MLP to predict per-point velocities. Wherever applicable, we employ FlashAttention [8, 9] across all attention modules in PTV3, including the cross- and self-attention layers, to improve training efficiency. We provide detailed hyperparameters for the completion module, dynamics training as well as for planning in Appendix 10.2.
+We outline the hyperparameters for all the module of 3DPWM in Table 4.
+Config/Hyperparameter
+Value
+Point Completion
+jitter prob
+0.3
+jitter mean
+0.01
+jitter variance
+0.03
+global feature channels
+512
+encoder channels
+[32, 64, 128, 256]
+decoder upsample factors
+[2, 2, 2]
+decoder hidden channels
+64
+seed generator blocks
+4
+seed generator - attn heads
+8
+seed generator - attn dims
+384
+seed generator - upsample factor
+2
+seed generator - output dim
+256
+Point Dynamics model
+serialization pattern
+Z + TZ + H + TH
+patch interaction
+Shift Order + Shuffle Order
+positional encoding
+[CPE, RPE, CPE, RPE]
+stride
+[2, 2]
+encoder depth
+[2, 2, 2]
+encoder channels
+[32, 128, 256]
+encoder num heads
+[8, 8, 8]
+encoder patch size
+[256, 48, 256]
+decoder depth
+[2, 2]
+decoder channels
+[128, 256]
+decoder num heads
+[8, 8]
+decoder patch size
+[256, 48]
+mlp ratio
+4
+qkv bias
+True
+drop path
+0.3
+pre norm
+True
+shuffle orders
+True
+MPPI Planner
+planning horizon
+20-30 steps
+# num samples
+200
+# top candidates
+64
+lambda_
+0.7
+noise σ\sigma
+5
+Training Hyperparameters
+loss
+HuberLoss, delta=0.25
+optimizer
+AdamW
+learning rate
+0.0001
+scheduler
+StepLR, step_size=30, γ=0.1\gamma=0.1
+Table 4: Hyperparameter values for different modules in our method.
+Planning computational time. On a standalone RTX-4090,
+planning one action takes ∼\sim1.07s, with tasks requiring
+4–5 open-loop chunks of 20 actions. Sequential dynamics rollout
+in observation space is the main latency source. This can be significantly reduced
+via better CUDA kernels that directly chunk multi-step prediction, which we leave to future work. Training takes 12–24 hours
+on a single L40 GPU depending on dataset size. Datasets with larger
+number of average points such as MugCleanup and with higher
+action space (TwoArmBoxCleanup, TwoArmDrawerCleanup) required
+24 hours of training on a single GPU.
+SAM3 Prompting: In this work, we assume known objects and
+manually prompt which object to pick and place. However, we note that
+this is not a fundamental limitation of the work and combination
+of VLMs such as Molmo [11] and segmentation methods like SAM3 [5] could automate this.
+10.3 Cost Function Specification
+One of the key goals of learning a point based world model in the observation space, is to be able to specify cost functions to enable planning. This requires that the rollouts produced by the dynamics model are of high fidelity – so that the cost/reward computation on the rolled out point clouds is accurate. Since we perform point completion, which enables high fidelity long-horizon rollouts, we can use cost functions which can be defined on point clouds directly. We show an example of the cost function adapted from ManiSkill [46] in a pytorch-like code 1.
+⬇
+1
+def cost_fn_pick_cube(cfg, point, info):
+2
+"""
+3
+Cost function for the PickCube-v1 task.
+4
+"""
+5
+6
+goal_xyz = torch.tensor(info[’extra’][’goal_pos’], device=cfg.device)
+7
+8
+left_gripper_xyz = point[’left_gripper’]
+9
+right_gripper_xyz = point[’right_gripper’]
+10
+cube_xyz = point[’cube’]
+11
+12
+cube_center_xyz = cube_xyz.mean(dim=0)
+13
+tcp_xyz = (left_gripper_xyz.mean(dim=0) +
+14
+right_gripper_xyz.mean(dim=0)) / 2
+15
+16
+tcp_to_cube_dist = torch.norm(cube_center_xyz - tcp_xyz, dim=0)
+17
+reaching_reward = 1.0 - torch.tanh(5.0 * tcp_to_cube_dist)
+18
+19
+cube_to_goal_dist = torch.norm(tcp_xyz - goal_xyz, dim=0)
+20
+place_reward = 1.0 - torch.tanh(5.0 * cube_to_goal_dist)
+21
+22
+contact_reward = 1.0 if info[’grasped’] else 0.0
+23
+24
+if info[’grasped’]:
+25
+total_cost = -place_reward
+26
+else:
+27
+total_cost = -(reaching_reward + contact_reward)
+28
+29
+return total_cost
+Listing 1: Cost function for the PickCube task that operates on 3DPWM’s rolled out point clouds.
+Since the notion of contacts is not baked in explicitly, we perform grasping when the gripper is within 2.52.5 cm of the object (i.e distance between tcp_xyz and cube_center_xyz is ≤0.025\leq 0.025) and assume a success (i.e info[’grasped’] = True). Alternatively, we can also try computing the intersection between the left-gripper, object and the right-gripper to determine a contact, however, in practice we found it hard to tune the threshold for detecting the contact. We leave addressing this issue in point world models as a direction for future work.
+10.4 Failure Scenarios
+Point completion. First we discuss some of the failures of point cloud completion module on real world objects. We show a sample of completion success as well as failures in Figure 7. The failure scenarios primarily arise due to a mismatch between the training partial point cloud distribution and the real-world partial point cloud distribution. As mentioned in Sec. 6, our current data generation pipeline for point cloud completion does not include occlusions cause by other objects in the scene. This is because we generate partial point clouds of the objects by considering individual meshes of the objects and generating depth maps from 100 random viewpoints and backprojecting the depth to obtain the point cloud. This process, by design, does not include various kinds of occlusions caused due to the presence of other objects.
+Further, the noisy generation of points outside the boundary as seen in Fig 7 is also a common failure point in the pipeline.
+Figure 7: Point completion success & failures: We show few samples of the fine-tuned point cloud completion model. (Top) Successful point cloud completions on partial point clouds of apple and mustard bottle. (Bottom) Failure scenarios of the completion on Drill and Apple from the YCB dataset.
+10.5 Additional Experiments on 3DPWM robustness towards lighting conditions and camera viewpoints
+We also experimented with 2 additional camera viewpoints as well as changing the lighting conditions to test the robustness of 3DPWM. It has been shown that policies trained with calibrated point clouds are generally more robust to such lighting and camera viewpoint changes [62, 40]. This was further corroborated by our results on PickApple shown in Figure 8. Specifically, we observe that 3DPWM maintains its higher performance when compared with ParticleFormer+.
+Figure 8: Lighting & Viewpoint condition: We tested the robustness of 3DPWM on PickApple task with two additional viewpoints as well as darker lighting condition. (Each plot is averaged over 20 trials.)
+10.6 Additional Experiments: Comparison to GNN based methods
+Table 5: Comparison between 3DPWM and graph neural network GBND
+Task
+Chamfer L1 (↓\downarrow)
+Reward Corr (r)(r) (↑\uparrow)
+GBND [54]
+3DPWM
+GBND [54]
+3DPWM
+PickCube
+0.185
+0.009
+0.37
+0.86
+Pick YCB
+0.21
+0.028
+0.33
+0.85
+Box Cleanup
+0.301
+0.022
+0.16
+0.83
+Gaussian Splatting based methods like [58]
+comprise of (a) Gaussian point-based dynamics and
+(b) splatting-based rendering. Since 3DPWM focuses on modeling
+the dynamics and not the rendering, we compare against
+the GNN-based dynamics model from [58] in
+Table 5. As shown in [22]
+and confirmed by our results – GNN-based dynamics
+underperforms transformer-based approaches.
+Integrating a rendering pipeline into 3DPWM remains a future work
+that we wish to address with 3DPWM as the dynamics model.
+10.7 Additional Experiments: Sim2Real in Cluttered Environment
+We further evaluate the planning capabilities of 3DPWM in cluttered environments across two tasks: PickPlaceApple and StackCube. In PickPlaceApple, the apple is initialized near a group of cluttered objects, and the cost function incorporates a heuristic penalty for collisions with surrounding objects. StackCube requires stacking a yellow cube on top of a blue cube in a moderately cluttered environment. This task is particularly challenging, as precise placement is critical; notably, all observed failures on StackCube are near-misses, as illustrated in Figure 9 (right).
+Figure 9: Sim2Real on Cluttered Environments: (Left) We evaluate 3DPWM on two cluttered-environment tasks:
+PickPlaceApple, in which the robot must pick an apple
+surrounded by clutter, and StackCube, in which the robot
+must stack cubes amid a cluttered scene.
+(Results are averaged over 20 trials per task.) (Right) Failure scenarios of 3DPWM on StackCube occurs at the very end during placement of the yellow cube on top of the blue cube.
+10.8 Baselines: Particleformer [22]
+Here we lay out the specific details of our re-implementation of ParticleFormer [22]. Each partial point input has point velocities and one-hot vector representing instance segmentation. We run two architecture variants (i) ParticleFormer∗, which is re-implementation of the the ParticleFormer baseline with 3 transformer layers as in the original paper, and (ii) ParticleFormer+an equivalent variant of encoder and decoder that uses our PTV3 architecture [55]. Unlike 3DPWM, we train both these variants on segmented partial point clouds and supervise the dynamics model with the hybrid loss (a combination of Chamfer and Hausdorff losses) as proposed by the authors.
+We report the performance of ParticleFormer∗ here in Table 6 along with the copied results of ParticleFormer+from Table 1. We find that the original ParticleFormer with 3-layers of transformer is insufficient to capture the dynamics of both PickCube as well as Box Cleanup tasks and fares lower to ParticleFormer+.
+Table 6:
+Chamfer distance and reward correlation on both variants of ParticleFormer (++ and ∗*)
+(Best and second best).
+Task
+Avg.
+rollout len.
+Chamfer L1 (↓\downarrow)
+Reward Corr (r)(r) (↑\uparrow)
+PFormer+
+PFormer∗
+3DPWM
+PFormer+
+PFormer∗
+3DPWM
+PickCube
+66
+0.080
+0.132
+0.009
+0.61
+0.41
+0.86
+Box Cleanup
+218
+0.132
+0.225
+0.022
+0.30
+0.19
+0.83
+10.9 Environments
+We evaluate our dynamics model design across 6 different tasks – PickCube, StackCube and PickYCB from the Maniskill simulator [46], MugCleanup from MimicGen [37] and TwoArmBoxCleanup and TwoArmDrawerCleanup from Dexmimicgen [27]. A sample snapshot of the environment is shown in Figure 10.
+Figure 10: Environments used to evaluate 3DPWM:
+PickCube: Lift the cube from the table to the goal position in the air specified by a 3D point in space.
+StackCube: Stack the red cube on top of green cube.
+PickYCB: Pick up the YCB object from the table to the goal position in the air specified by a 3D point in space.
+MugCleanup: Pick and place the mug in side the drawer and close it.
+TwoArmBoxCleanup: Pick up the lid of the box using two dexterous hands and place it on the box.
+TwoArmDrawerCleanup: Pick and place the mug using two dexterous hands in side the drawer and close it.
+For all the tasks with parallel jaw gripper, we use the end-effector delta actions, and for dexterous tasks we use 24-dim end effector actions (6-dim for pose, and 6 for finger control on each arm).
+Task
+Observation Points
+Action dim
+PickCube
+12001200
+77
+StackCube
+15001500
+77
+PickYCB
+12001200
+77
+MugCleanUp
+81928192
+77
+TwoArmBoxCleanup
+1000010000
+2424
+TwoArmDrawerCleanup
+1200012000
+2424
+Table 7: Number of points for complete point cloud and action spaces of each of the tasks.
+10.10 Additional experiments we tried that did not work.
+In this section we lay out some of the additional experiments we
+tried but did not see success and believe that this would be helpful
+to share with the community to improve upon.
+Using SAM3D instead of custom trained point completion. We
+experimented with SAM3D [6] but found that the completions,
+while generalizable to various commonly found objects do not align
+with the partial input despite providing sensor depth from the camera (
+instead of using DepthAnything or other foundation depth models).
+This is a known issue (see Issues #​79\#79 and #​162\#162 on the SAM3D github
+repository.)
+Using Depth Foundation models to avoid noisy completions. We
+also tested using MOGE-2 [49] and DepthAnything3 [35] since they have shown
+impressive performance for depth estimation. However, we observed that
+while the depth was very clean and so were the
+resulting backprojected point clouds – these models still suffered
+with two major challenges which made decision making difficult: (a) similar
+to SAM3D, these depth foundation models suffered with object misalignment
+in the real world, and (b) they tended to miss out smaller details (depending
+on the viewpoint of the object) of the
+objects that could potentially be crucial for manipulation.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

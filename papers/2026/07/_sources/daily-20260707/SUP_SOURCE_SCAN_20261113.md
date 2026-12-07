@@ -1,0 +1,22 @@
+# Jul07补Jul06：新增来源扫描
+
+执行2026-11-13本轮（Asia/Shanghai）；窗口仅2026-07-06 BJT。当前合同/十四每日组/arxiv主题/ROADMAP已重新加载。`SUP_*`为本轮实际原件；旧13候选/日期评分/小时窗/整个旧§4不动，不读取旧Weekly。旧宽库存1295/42、CL月1833、API submit tranche378均只作NAV，不变逐条待办；没有按命中数或保留率验收。
+
+| 来源 | 实际入口、边界与结果 | 停止/限制 |
+| --- | --- | --- |
+| SRC-OPENAI | Research及Research Index正常web可读但curl challenge；公开`https://openai.com/news/rss.xml`实际1385 items，逐pubDate换Asia/Shanghai过滤Jul06为0。`SUP_OPENAI_RSS.xml`。 | RSS全部当前条目读日期至末尾；不把Research首屏无Jul06当证明。补检产品说明的Jul06只为普通ChatGPT/PowerPoint发布，不含模型机制。 |
+| SRC-ANTHROPIC | 初始SSR24条止Sep17、hasNextPage=true。JS此前403后本轮恢复，主任务从实际asset解析真实GET `/listing/research/default/2`，本日实际取回24posts Sep09→May27，Jul09/08/06GlobalWorkspace→Jun26；`/3`24posts May25→Mar13，越窗停止，仅GlobalWorkspace在Jul06。定点Blog及论文核心贡献准入，新增1候选，R1/R2已核。 | `SUP_ANTHROPIC_PAGE2/3.json`保实际字段与停止；旧分页缺口已恢复不再终态保留，不取可选graphs/全年。 |
+| SRC-GOOGLE-AI | DeepMind Research→Publications选择列表实际Jul06 Globally Beneficial及Jul02夹界，前者完整题摘纯道德论述排除。News真实`/blog/page/2/`至`/page/3/`夹July→June；July月份相关7页进一步读datePublished：Robotics ER2/Robotics2 Jul30、LyriaJul29、Flash/CyberJul21、BioresilienceJul16、ATLJul14，均不入Jul06。Google Research Blog实际`?page=4` Jul15/9/7→Jun30，已夹本窗，无Jul6；原件`SUP_DM_*`/`SUP_GOOGLE_BLOG4.html`。 | Google Pubs当前只年级日期，未恢复Jul06 first-public清单，不把779页扩为队列；Blog与选择性Publications不代签全部Pubs。ICML2026活动页只是Jul6会议日程/既有接收论文，不证明当天新正文批次，未触发130篇全扫。 |
+| SRC-META-AI | Research仅动态title不可读；公开Blog实际`?page=1`十条含Jul27/21/9/7→Jun29，`?page=2`十二条Mar27/11及2025，已越界停止，未见Jul06 Blog事件；原件`SUP_META_BLOG1/2.html`。 | 不把Blog替代未恢复Research/Pubs的日级覆盖。没有重试受限浏览器；此处是正常公开HTTP入口。 |
+| SRC-QWEN | 旧入口跳qwen.ai/research；SSR CSR。由本次HTML声明script解析公开`/api/v2/article/retrieval?type=qwen_ai&language=en-US`，返回完整articles数组40，原字段extra.date以+08:00；本窗夹Jun23→Jul21，无Jul06。 | `SUP_QWEN_RETRIEVAL.json`及实际home bundle保留；API只有articles无分页/total字段，不臆造页。日期导航不是逐篇审阅。 |
+| SRC-DEEPSEEK | 主页Research入口及官方API changelog完整日期分节至本窗两侧Apr24→Jul31，无Jul06新版本/技术事件。`SUP_DEEPSEEK.html`。 | 不检查所有普通commit，不把首页当前V4.1当July状态。 |
+| SRC-MOONSHOT | Platform Blog26条止2025Nov；org repos第一页per_page100实43条无后页；K2.5/FlashKDA按真实master恢复，main404不用作证据。随后按官方主页“研究查看更多”恢复`https://www.kimi.com/blog/`，本日web与HTTP原件实际20个日期卡：Oct24、Jul16两条→Apr20、Feb与2025/24条目，无Jul06。 | `SUP_KIMI_CURRENT_BLOG.html`保存实际当前研究目录，止末MooncakeJun26,2024；原目录缺口已恢复。仅标题/日期定位窗外，不开展20项窗外Methods，不以CLI或repo创建日期代签。 |
+| SRC-TENCENT-HUNYUAN | 原已有浏览器平台Stop未解除，本轮不访问/重试/替换API绕行Research会话。 | Research“全部”目录保留限制，不能主张全源或零命中；仅在明确解除或可授权恢复该目录时重开。其他来源正常做，不共享此Stop。 |
+| SRC-ZAI | 首查Research，当前15条日期Aug26/Aug14→Jun16，已越过Jul06；官方release notes补核，没有本窗明确技术事件。`SUP_ZAI.html`/`SUP_ZAI_RELEASE.html`。 | 以当前Research本窗上下界止，不扩旧年份/所有仓库。 |
+| SRC-BYTEDANCE-SEED | Research/Blog及Publications当前19条含EdgeBench目录Jul6（完整题摘潜在贡献），MSQAJul1（页面另有撤回线索，但不为本窗旧已入选，不采用）、Seed2Jun30夹界。EdgeBench官方项目标Jul2、v1 submittedJul6、BlogJul7，单独日期冲突。 | `SUP_SEED_PUBS.html`/`SUP_EDGEBENCH_PROJECT.html`/`SUP_EDGEBENCH_ABS.html`；不先评分/纳Jul06候选，不扩AIforScience目录。 |
+| SRC-BAIDU-ERNIE | 旧Blog自动映Research；当前19条+featured已读日期导航，Nov05/09/11→May09/Apr30，Jul06无事件。`SUP_ERNIE.html`。 | 已夹越窗口，未将“no articles”空过滤UI当零。 |
+| SRC-XIAOMI-MIMO | Paper当前8条，最新MOPD Jun29、ARLTangramMar13；Blog当前15条。实际route bundle给June10/June8/May30及Sep27；HSS/safety前端元数据Dec19/18,2025，主任务本轮核原正文均Dec22,2025，保两口径均窗外、不授精确首公开。其余9无日期项打开真实iframe：25ASR/25TTS April2026，25 Apr22、25ProApr27，2Pro/2Omni/2TTS Mar18，2FlashDec16,2025，26文章Sep22。V26 materials明确科学应用不扩。 | `SUP_MIMO_4752.js`与9份`SUP_MIMO_*`原件；month-onlyApril已在Jul窗外，不补午夜；未发现Jul06发布，不采用后来的性能/安全宣传。 |
+| SRC-MINIMAX | 中英Blog各当前15/16条日期导航，Jul31→Jun9夹界，无Jul06。Agent TechBlog迁移Code后的目录9个日期段，最早Sep19；org当前40公开repo用于身份线索。 | `SUP_MINIMAX.html`/`SUP_MINIMAX_CN.html`/`SUP_MINIMAX_AGENT.md`；旧Agent历史路径是否另有Jul06条目未恢复，不以当前最早Sep19证明历史不存在，隔离该段；不扩普通commits。 |
+| SRC-ARXIV | 官方Jul06日页两种格式未返回清单；CL月1833与12分类提交段378只NAV。四真实主题query38/33/15/10共96→89，加官方NAV首100的29命名查漏，共118完整题摘；当前2旧dup、7发号月晚、25范围/增量关闭，84潜贡献日期线索。对具名潜贡献精确DOI全部注册组合检验，注册上界Jul07或更晚，正常最早Jul06→最晚以后均跨日，不能限定本窗。MedCalc/TID具体改判理由保留。 | `SUP_ARXIV_SCREENING_20261113.md`、四主题XML、两批57+30原字段JSON及R2具名03050。未对378/1833逐条处理；registered发现0不等公告0。缺实际Jul06 announcement slice，84不算候选/评分/审阅完成/Books/正面覆盖；需要官方日清单/公告或同日有效组合定点重开。 |
+
+辅助搜索仅用于原件恢复：`site:anthropic.com "Jul 6, 2026"`、`site:deepmind.google "6 July 2026"`、`site:openai.com/index/ "July 6, 2026"`、`site:research.google "July 6, 2026"`、各Qwen/MiMo/Moonshot同日精确检索及arxiv July5/6公告/holiday查找。搜索引擎返回量不是完整目录；无相关命中不授零，所有采用回原件。没有新增会议正文发布批次/release/RFC线索，按需源未触发；实际被论文链接触发的Transformer Circuits论文是Anthropic家族必要正文，不增加独立材料数。

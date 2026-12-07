@@ -1,0 +1,1834 @@
+Entangled by Design: Spurious Intra-Variable Signal Routing in Tabular In-Context Learners
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Related Work
+3 Setup
+4 Theory
+4.1 Assumptions, metric, and main result
+5 Experiments
+6 Mitigations
+6.1 Linear ICL
+6.2 TabPFN
+6.3 Real-world validation: unknown S S
+7 Conclusion
+References
+A Proofs
+A.1 Protocol constant κ ⁡ ( δ ) \kappa(\delta)
+A.2 Proof of Proposition 
+A.3 Proof of Corollary 
+A.4 Proof of Corollary 
+A.5 Proof of Corollary 
+A.6 Remark: covariance vs. correlation
+B Extended Mitigation Results
+C Extended Experimental Details
+C.1 DGP validation (EXP1)
+C.2 CSR null bounds (EXP2)
+C.3 Mechanistic weight analysis (EXP3 extension)
+C.4 Context size sweep: full table (EXP4)
+C.5 Regularisation sweep (EXP- λ \lambda )
+C.6 Robustness: high-spurious corner under subspace overlap
+D CSR Robustness to Decomposition Error
+E Semi-Synthetic Validation: scIB Pancreas
+License: CC BY 4.0
+arXiv:2607.25532v1 [cs.AI] 28 Jul 2026
+Entangled by Design: Spurious Intra-Variable Signal Routing in Tabular In-Context Learners
+Athanasios Vlontzos
+Affiliation:  Hologen AI
+Affiliation:  London, UK
+  
+Giorgos Papanastasiou
+Affiliation:  Mathematics Research Centre
+Affiliation:  Academy of Athens
+Affiliation:  Athens, GR
+  
+Bernhard Kainz
+Affiliation:  FAU Erlangen Nuremberg
+Affiliation:  Imperial College London
+Affiliation:  Erlangen, DE & London, UK
+  
+Sotirios Tsaftaris
+Affiliation:  University of Edinburgh
+Affiliation:  Edinburgh, UK
+Abstract
+Consider a model trained at a single hospital to predict patient recovery,
+where the measured feature X X bundles the patient’s true health signal ( C C )
+with a systematic artefact from that hospital’s equipment ( S S ).
+Within that hospital, the artefact correlates with outcomes through unmeasured
+confounders such as patient demographics; an in-context learner rationally
+routes predictions through S S , not C C , and fails silently when deployed at
+a new hospital with different equipment.
+We formalise this as spurious routing in composite representations :
+when a feature X = [ C ; α ​ S ; η ] X=[C;\,\alpha S;\,\eta] encodes a causal signal C C and
+a spurious signal S S in distinct subspaces, the ICL cannot determine which
+drives predictions.
+We prove that under ridge ICL, a linear in-context learner, this routing
+is unavoidable regardless of context size; TabPFN, a state-of-the-art
+pretrained tabular ICL model, shows qualitatively consistent behaviour
+empirically.
+We derive a closed-form characterisation, CSR ∝ ρ S / ρ C \mathrm{CSR}\propto\rho_{S}/\rho_{C} ,
+confirmed at r = 0.997 r=0.997 for linear ICL and r = 0.979 r=0.979 for TabPFN.
+Contrary to intuition, larger context sharpens commitment to the dominant
+in-context signal, amplifying spurious routing by up to 1.74 × 1.74\times ; in the
+high-spurious corner, more expressive models show greater vulnerability empirically
+( + 2.22 +2.22 CSR gap at high entanglement).
+We introduce two lightweight mitigations: environment-stratified context construction
+and S-swap augmentation, that require only weak environment labels and no knowledge
+of the causal partition.
+S-swap reduces spurious routing by 74 % 74\% for linear ICL and 98.8 % 98.8\% for TabPFN,
+with TabPFN’s causal sensitivity increasing 8.4 × 8.4\times simultaneously: the model
+does not become agnostic, it reroutes through the causal signal.
+1 Introduction
+X = [ C ; α \alpha S ; η \eta ] observed composite C causal S spurious U unobserved Y outcome × α \times\alpha causal path in-ctx corr. ICL routes through S when Corr ⁡ ( S , Y ) ≠ 0 \operatorname{Corr}(S,Y)\neq 0
+Figure 1: SCM: U U confounds S → Y S\!\to\!Y
+in-context; ICL sees X = [ C ; α ​ S ; η ] X{=}[C;\alpha S;\eta]
+and routes through S S .
+In-context learning (ICL) has emerged as a powerful paradigm for tabular
+prediction: given a set of labelled examples as context, a model such as
+TabPFN  ( Hollmann et al., 2025 ) can fit a high-quality predictor at inference
+time, without gradient updates or access to the full training distribution.
+This flexibility is precisely what makes ICL attractive for scientific and
+biomedical applications, where labelled data arrives in heterogeneous batches
+and fast adaptation is essential.
+Yet this flexibility comes with a blind spot.
+An in-context learner has no mechanism to evaluate why a feature predicts
+the target, only that it does within the provided examples.
+Figure  1 shows the structural causal model underlying our
+analysis: an unobserved confounder U U drives both a spurious component S S
+and the outcome Y Y , creating an in-context correlation
+Corr ⁡ ( S , Y ) ≠ 0 \mathrm{Corr}(S,Y)\neq 0 that vanishes under intervention.
+The observed feature X = [ C ; α ​ S ; η ] X{=}[C;\alpha S;\eta] conflates the true causal
+signal C C with this spurious component S S , so the model routes
+predictions through S S , committing no error by any in-context criterion,
+yet failing silently the moment the S S – Y Y correlation shifts.
+Consider a concrete example.
+A model is trained at a single hospital to predict patient recovery, where
+the measured feature X X bundles the patient’s true health signal ( C C ,
+what causally drives recovery) with a systematic artefact from that
+hospital’s equipment ( S S , a measurement offset that varies by site);
+such measurement heterogeneity is known to induce model miscalibration
+at deployment even when underlying biology is unchanged  ( Debray et al., 2019 ) .
+Within that hospital, the equipment artefact correlates with outcomes
+through unmeasured confounders, i.e., patient demographics that determine
+both which ward a patient is admitted to and how they respond to treatment.
+An ICL trained on that hospital’s data routes through S S , not C C ; when
+deployed at a new hospital with different equipment, predictions collapse—
+a specific instance of the broader dataset shift problem documented in
+clinical AI  ( Subbaswamy and Saria, 2020 ) .
+The same structure recurs across domains: gene expression measurements
+where biological response is mixed with sequencing-run artefacts that
+can confound clinical outcomes when correlated with study
+design  ( Leek et al., 2010 ) , clinical biomarkers blending physiology
+with instrument drift, and any feature vector that bundles a causal
+signal with a site-specific confound.
+Spurious routing in composite representations.
+We formalise this failure as spurious routing in composite
+representations .
+The setting we study is one where an observed feature vector X X encodes a
+causally invariant component C C and a spurious component S S in
+distinct subspaces : X = [ C ; α ​ S ; η ] X=[C;\,\alpha S;\,\eta] .
+This is distinct from the cross-variable spurious correlation studied in
+invariant learning  ( Arjovsky et al., 2019 ; Peters et al., 2016 ) , where
+separate features X 1 X_{1} and X 2 X_{2} are independently causal or spurious.
+Proposition  1 shows that when C C and S S are fully entangled
+in a single scalar coordinate ( D = 1 D=1 ), any perturbation-based routing
+diagnostic is unidentifiable: the model weight cancels in the ratio.
+Separated subspaces are the minimal identifiable setting.
+In practice, this structure is partially induced by harmonisation methods
+(e.g. ComBat, MMD minimisation), which redistribute signal and artefact
+into approximately distinct feature groups, which is a common preprocessing step
+in genomics and multi-site clinical studies.
+We analyse this separated-coordinate regime throughout.
+•
+We identify and formalise spurious routing in composite representations
+as a failure mode of in-context learning distinct from cross-variable
+spurious correlation, and introduce the Causal Sensitivity Ratio (CSR)
+as a perturbation-based diagnostic that quantifies routing in the minimal
+identifiable setting of separated causal/spurious subspaces
+(Section  4 ).
+•
+We prove that under in-context ridge regression—a linear ICL model
+in which the predictor is the ridge estimator computed over the context
+window  ( Akyürek et al., 2023 ) —with orthogonal causal and spurious
+subspaces,
+CSR pop = α 2 α 2 + λ ⋅ ρ S ρ C ⋅ ( 1 + λ ) ​ κ ​ ( δ ) \mathrm{CSR}^{\mathrm{pop}}=\frac{\alpha^{2}}{\alpha^{2}+\lambda}\cdot\frac{\rho_{S}}{\rho_{C}}\cdot(1+\lambda)\kappa(\delta) ,
+and that spurious routing is unavoidable under in-context confounding
+for any regularisation strength
+(Proposition  2 ,
+Corollaries  1 – 3 ).
+•
+We confirm all theoretical predictions on a controlled structural causal
+model. The Pearson correlation between observed CSR and the empirical
+predictor ρ ^ S / ρ ^ C \hat{\rho}_{S}/\hat{\rho}_{C} reaches r = 0.997 r{=}0.997 for linear ICL
+and r = 0.979 r{=}0.979 for TabPFN. We further show that (i) larger context
+amplifies routing in the high-spurious regime ( + 1.74 × +1.74\times ), and
+(ii) TabPFN exceeds linear ICL in causal alignment across the majority
+of settings, yet is more vulnerable than linear ICL in the
+high-entanglement corner ( + 2.22 +2.22 CSR gap, concentrated in 15 of 64
+grid settings) (Section  5 ).
+•
+We propose two lightweight interventions—environment-stratified context
+construction and S-swap augmentation—that reduce spurious routing by
+up to 98.8 % 98.8\% on TabPFN and recover out-of-distribution accuracy without
+requiring knowledge of the causal partition
+(Section  6 ).
+2 Related Work
+In-context learning theory.
+The capacity of transformers to learn from context has been studied from
+algorithmic, Bayesian, and statistical perspectives.
+Garg et al. (2022) showed empirically that transformers trained
+from scratch can match optimal least-squares estimators on linear regression,
+establishing the simple-function-class framework that underpins our linear
+ICL baseline.
+Xie et al. (2022) offered a theoretical account of this phenomenon as
+implicit Bayesian inference over latent concepts, while
+Akyürek et al. (2023) and Von Oswald et al. (2023) proved
+constructively that transformers can implement gradient descent and ridge
+regression in-context.
+For tabular data specifically, Müller et al. (2022) introduced Prior-Data
+Fitted Networks (PFNs), the architecture underlying
+TabPFN  ( Hollmann et al., 2025 ) , which approximate posterior predictive
+distributions by meta-training on synthetic priors.
+A key assumption shared across this line of work is that the in-context
+distribution is informative : examples are drawn from the task of
+interest and their labels are generated by the same mechanism that governs
+the query.
+We show that when the context is confounded (when spurious correlations
+contaminate the in-context signal via a shared unmeasured confounder), these
+otherwise near-optimal learners systematically route through the wrong
+signal, and that this failure is provably irreducible by standard means.
+Invariant learning and causal representations.
+The problem of learning predictors that generalise across environments has
+been studied extensively in the invariant learning
+literature  ( Peters et al., 2016 ; Arjovsky et al., 2019 ) .
+Invariant Causal Prediction  ( Peters et al., 2016 ) identifies causal
+predictors by requiring that residuals are identically distributed across
+environments; IRM  ( Arjovsky et al., 2019 ) relaxes this to a gradient-based
+penalty applicable at training time.
+Both approaches assume that spurious and causal features occupy
+distinct input coordinates: the cross-variable setting.
+The composite-representation setting we study, where a single observed feature
+X = C + α ​ S X=C+\alpha S encodes causal and spurious signals in distinct subspaces,
+falls outside the scope of these methods: neither environment
+stratification nor gradient penalties can disentangle C C from S S when
+both enter X X and neither is directly observed.
+A related challenge arises in causal effect estimation for structured
+treatments, where Corcoll Andreu et al. (2024) show that contrastive
+representation learning can isolate causal factors within a composite
+observable, a complementary approach to our perturbation-based diagnostic.
+Our work brings the invariance perspective to in-context learners,
+characterising the failure theoretically and proposing context-level
+mitigations that require no access to the causal partition and no
+modification to the model.
+Counterfactual and spurious-attribute augmentation.
+S-swap augmentation is conceptually related to counterfactual data
+augmentation  ( Kaushik et al., 2020 ) , which constructs
+training pairs that differ only in a specified attribute while holding
+the label fixed, to reduce reliance on spurious cues.
+The key distinction is the setting: prior work applies augmentation at
+training time to update model weights, whereas our S-swap operates at
+context construction time and requires no model update, making it
+directly applicable to pretrained in-context learners such as TabPFN.
+Our theoretical analysis of why the augmentation works (driving
+in-context Corr ⁡ ( S , Y ) \mathrm{Corr}(S,Y) toward zero at the point level) also
+provides a mechanistic account absent from prior empirical treatments.
+Domain generalisation baselines.
+Methods such as GroupDRO  ( Sagawa et al., 2020 ) ,
+VREx  ( Krueger et al., 2021 ) , and density-weighted invariance approaches
+address distribution shift by reweighting training losses across environments.
+These methods operate at training time and require gradient access;
+they cannot be applied to frozen pretrained models like TabPFN.
+The proposed S-swap and env-stratified are the natural analogues in the ICL regime,
+where the context window is the only intervention point.
+Similarly, Mixup-based environment synthesis  ( Yan et al., 2020 ) mixes
+feature representations across environments at training time; our S-swap
+achieves conceptually analogous decorrelation directly in the context,
+without modifying the model or requiring access to the training procedure.
+The key contribution of this work is identifying that the ICL constraint
+(no weight updates, context is the only lever) demands a fundamentally
+different class of intervention.
+3 Setup
+Data-generating process.
+We model a setting where observations arrive in environments
+(e.g. hospitals or clinical sites), each with its own systematic
+technical variation.
+Formally, each environment e ∈ ℰ e\in\mathcal{E} is indexed by a scalar
+shift μ e ∼ 𝒩 ⁡ ( 0 , σ e 2 ) \mu_{e}\sim\mathcal{N}(0,\sigma_{e}^{2}) , capturing how site e e
+differs from the average (e.g. the calibration offset of that
+hospital’s measurement equipment).
+An unmeasured confounder U ∼ 𝒩 ⁡ ( 0 , 1 ) U\sim\mathcal{N}(0,1) represents a hidden
+factor that shapes both the technical conditions and the outcome within
+each site (e.g. patient demographics that determine both which ward
+a patient is admitted to and how they respond to treatment).
+Within environment e e , we generate N N samples as:
+C \displaystyle C
+∼ 𝒩 ⁡ ( 0 , I D C ) , \displaystyle\sim\mathcal{N}(0,I_{D_{C}}),
+S \displaystyle S
+= β S U + 1 − β S 2 ε S + μ e , ε S ∼ 𝒩 ( 0 , I D S ) , \displaystyle=\beta_{S}U+\sqrt{1-\beta_{S}^{2}}\,\varepsilon_{S}+\mu_{e},\quad\varepsilon_{S}\sim\mathcal{N}(0,I_{D_{S}}),
+X \displaystyle X
+= [ C ; α S ; η ] , η ∼ 𝒩 ( 0 , I D N ) , \displaystyle=[C;\,\alpha S;\,\eta],\quad\eta\sim\mathcal{N}(0,I_{D_{N}}),
+Y \displaystyle Y
+= 1 D C 𝟏 ⊤ C + β Y U + ε , ε ∼ 𝒩 ( 0 , σ 2 ) . \displaystyle=\tfrac{1}{D_{C}}\mathbf{1}^{\top}C+\beta_{Y}U+\varepsilon,\quad\varepsilon\sim\mathcal{N}(0,\sigma^{2}).
+Notation.
+[ ; ] [\,;\,] denotes vector concatenation (not addition):
+[ C ; α ​ S ; η ] [C;\,\alpha S;\,\eta] stacks C ∈ ℝ D C C\in\mathbb{R}^{D_{C}} ,
+α ​ S ∈ ℝ D S \alpha S\in\mathbb{R}^{D_{S}} , and η ∈ ℝ D N \eta\in\mathbb{R}^{D_{N}}
+into a single observed vector of total dimension D = D C + D S + D N D=D_{C}+D_{S}+D_{N} .
+We use N N for the number of samples generated per environment and
+n ≤ N n\leq N for the number of labelled examples passed to the in-context
+learner as context (the context size ).
+Here C C is the causal signal (e.g. the patient’s true underlying
+health state), S S is the spurious component (e.g. the
+equipment-induced measurement artefact, which shifts with environment
+μ e \mu_{e} and is partially driven by U U ), η \eta is uninformative noise,
+and α > 0 \alpha>0 controls how strongly S S is represented in X X
+relative to C C (the entanglement coefficient ).
+The model sees all D D dimensions of X X but does not know which
+subspace is causal.
+The outcome Y Y depends only on C C and U U , not on S S directly.
+Three properties follow by construction.
+First, Cov ⁡ ( C , S ) = 0 \mathrm{Cov}(C,S)=0 : causal and spurious signals occupy orthogonal
+subspaces (A 2 ), as when a patient’s health state is independent
+of the measuring equipment.
+Second, Cov ⁡ ( S , Y ) = β S ​ β Y ≠ 0 \mathrm{Cov}(S,Y)=\beta_{S}\beta_{Y}\neq 0 within environments:
+the artefact S S correlates with Y Y only because U U drives both (A 3 )
+; the confounded signal an ICL will exploit.
+Third, do ⁡ ( S = s ) \mathrm{do}(S{=}s) does not change Y Y : any predictive weight on S S
+is spurious.
+In-context learning.
+Given a labelled context 𝒟 n = { ( X i , Y i ) } i = 1 n \mathcal{D}_{n}=\{(X_{i},Y_{i})\}_{i=1}^{n} of
+n n examples drawn from a single training environment, an in-context
+learner f f produces predictions f ⁡ ( 𝒟 n , X q ) f(\mathcal{D}_{n},X_{q}) for query
+points X q X_{q} without gradient updates.
+We study two instantiations: linear ICL , a model that solves a
+ridge regression problem directly from the labelled context examples at
+prediction time, with no learned weights and no gradient
+updates  ( Akyürek et al., 2023 ) , using regularisation λ = 10 − 3 \lambda=10^{-3} ,
+and TabPFN   ( Hollmann et al., 2025 ) , a pretrained transformer that
+approximates a Bayesian posterior over tabular tasks, used here in regression
+mode via quantile-binned continuous targets with
+n_ensemble_configurations=4 .
+The routing problem.
+Because X X encodes C C and S S in distinct subspaces, an ICL can route
+predictions through C C , S S , or any mixture, and it has no way to
+tell them apart from within-environment statistics alone.
+Within a single hospital, routing through S S looks rational: the
+equipment artefact S S predicts outcome Y Y just as well as the true
+health signal C C , because demographics U U drives both.
+The harm is invisible until deployment at a new hospital, where μ e \mu_{e}
+shifts (different equipment calibration) and the spurious S S – Y Y
+correlation breaks down, while the causal C C – Y Y relationship holds.
+Causal Sensitivity Ratio.
+The formal definition and closed-form analysis of CSR appear in
+Section  4 (Definition  1 ).
+Operationally: draw query X q X_{q} from a test environment and replacement
+components S ′ , C ′ S^{\prime},C^{\prime} from a held-out training environment; CSR is the ratio
+of mean absolute prediction shift under S S -swap to mean absolute shift under
+C C -swap, with all other dimensions held fixed.
+A value near zero indicates causal routing; a value above one indicates the
+model is more sensitive to spurious than causal variation.
+Practical estimation of CSR.
+In our synthetic experiments, C C and S S are known by construction and
+CSR is computed exactly; this is the standard evaluation design for
+diagnostic metrics in causal representation learning, used here to
+validate theory, not as a deployment assumption.
+In practice, C C and S S are latent: only the composite X X is observed.
+The decomposition must be estimated; for instance, via batch harmonisation
+(ComBat, MMD minimisation), which redistributes signal and artefact into
+approximately distinct feature groups, or via environment-contrastive methods
+that exploit multi-site structure to separate invariant from site-specific
+components (Section  6 ).
+Once estimated, CSR inherits robustness from its ratio structure: noise on
+both C ^ \hat{C} and S ^ \hat{S} scales numerator and denominator approximately
+equally, so rank orderings are preserved; Spearman r = 0.849 r=0.849 and Pearson
+r r drops only 0.014 0.014 across all tested estimation error levels up to
+ϕ = 60 ∘ \phi{=}60^{\circ} (Appendix  D ).
+Biological and clinical instantiation.
+In ML terms, this composite feature structure arises whenever training data
+arrives in heterogeneous sites and a measured feature bundles a task-relevant
+signal with a site-specific confound.
+Two examples.
+Multi-site clinical prediction: each hospital is an environment;
+X X is a patient measurement (e.g. a blood panel or imaging-derived
+biomarker); C C is the patient’s true physiological state; S S is the
+systematic offset introduced by that site’s equipment or assay protocol;
+and U U is an unmeasured demographic or socioeconomic factor that jointly
+determines which hospital the patient attends and their health outcome Y Y .
+Perturb-seq gene expression   ( Norman et al., 2019 ) : each
+experimental batch is an environment; C C is the perturbation-induced
+regulatory response; S S is the batch artefact from reagent lot or
+sequencing run; and U U is unmeasured sample acquisition covariates that
+drive both S S and Y Y Papanastasiou et al. (2025) .
+Standard harmonisation tools (ComBat, scVI) reduce α ​ S \alpha S but leave
+residual overlap at the θ = 10 ∘ \theta{=}10^{\circ} – 30 ∘ 30^{\circ} level characterised
+in Section  5 , and our results show it may intensify routing.
+Full experimental configuration and DGP parameterisation are in
+Appendix  C .
+4 Theory
+We characterise spurious routing in two steps.
+We first show that the problem is unidentifiable when C C and S S share a single
+input coordinate (Proposition  1 ), establishing the minimal setting in which
+routing can be studied.
+We then state three assumptions, define the CSR metric, and derive a closed-form
+expression for routing magnitude under those assumptions
+(Proposition  2 ).
+Proof sketches are given in the main text; full derivations are in
+Appendix  A .
+4.1 Assumptions, metric, and main result
+We state three assumptions that govern the analysis.
+Each is named explicitly because it does visible work in the proofs that follow.
+Assumption 1 (Ridge ICL: A 1 ) .
+The in-context estimator implements population ridge regression:
+w ∗ := ( Σ X + λ ​ I ) − 1 ​ Σ X ​ Y w^{*}:=(\Sigma_{X}+\lambda I)^{-1}\Sigma_{XY} , with λ > 0 \lambda>0 ,
+Σ X := Cov ⁡ ( X ) \Sigma_{X}:=\mathrm{Cov}(X) , Σ X ​ Y := Cov ⁡ ( X , Y ) \Sigma_{XY}:=\mathrm{Cov}(X,Y) .
+Assumption 2 (Orthogonal subspaces: A 2 ) .
+Cov ⁡ ( C , S ) = 0 \mathrm{Cov}(C,S)=0 .
+Assumption 3 (In-context confounding: A 3 ) .
+A shared unmeasured confounder U U induces Cov ⁡ ( S , Y ) ≠ 0 \mathrm{Cov}(S,Y)\neq 0 within
+each training environment.
+A 1 is exact for linear ICL and a limiting approximation for
+transformers  ( Akyürek et al., 2023 ; Von Oswald et al., 2023 ) .
+A 2 makes Σ X \Sigma_{X} block-diagonal so causal and spurious weights
+decouple; it holds by DGP construction and is stress-tested in
+Section  5 .
+A 3 makes w S ∗ ≠ 0 w_{S}^{*}\neq 0 despite S S being non-causal: the path
+S ← U → Y S\leftarrow U\rightarrow Y renders S S predictive in-context.
+Definition 1 (Causal Sensitivity Ratio) .
+Let ( C , S ) (C,S) and ( C ′ , S ′ ) (C^{\prime},S^{\prime}) be i.i.d. draws from the query and perturbation
+environments respectively; set Δ ​ C := C ′ − C \Delta C:=C^{\prime}-C , Δ ​ S := S ′ − S \Delta S:=S^{\prime}-S .
+For f w ​ ( C , S ) = w C ​ C + w S ​ ( α ​ S ) f_{w}(C,S)=w_{C}C+w_{S}(\alpha S) , the Causal Sensitivity Ratio is
+CSR ⁡ ( w ) := 𝔼 ⁡ [ | w S ​ α ​ Δ ​ S | ] 𝔼 ⁡ [ | w C ​ Δ ​ C | ] . \mathrm{CSR}(w)\;:=\;\frac{\mathbb{E}[|w_{S}\,\alpha\,\Delta S|]}{\mathbb{E}[|w_{C}\,\Delta C|]}.
+(1)
+CSR ≈ 0 \mathrm{CSR}\approx 0 : model ignores S S .
+CSR ≈ 1 \mathrm{CSR}\approx 1 : equal sensitivity to S S and C C .
+CSR > 1 \mathrm{CSR}>1 : model is more sensitive to S S than C C : the failure regime.
+CSR requires no knowledge of the causal mechanism, only access to the ( C , S ) (C,S)
+decomposition for perturbation.
+The protocol constant κ ⁡ ( δ ) := 𝔼 ​ | Δ ​ S | / 𝔼 ​ | Δ ​ C | \kappa(\delta):=\mathbb{E}|\Delta S|/\mathbb{E}|\Delta C|
+depends only on the between-environment mean shift δ := μ E ′ − μ E \delta:=\mu_{E^{\prime}}-\mu_{E} ;
+its closed form is given in Appendix  A .
+In our experiments δ = 1.5 \delta=1.5 , giving κ ≈ 1.516 \kappa\approx 1.516 .
+We note a boundary case: the routing problem requires D ≥ 2 D\geq 2 ; a structural degeneracy that motivates
+the separated-coordinate setting.
+Proposition 1 (D=1 cancellation) .
+Let X = C + α ​ S ∈ ℝ X=C+\alpha S\in\mathbb{R} and f w ​ ( X ) = w ​ X f_{w}(X)=wX with w ≠ 0 w\neq 0 .
+Under causal and spurious swap perturbations (Definition  1 ),
+CSR = α ​ 𝔼 ​ | Δ ​ S | 𝔼 ​ | Δ ​ C | , \mathrm{CSR}\;=\;\alpha\,\frac{\mathbb{E}|\Delta S|}{\mathbb{E}|\Delta C|},
+independent of w w , ρ S \rho_{S} , and ρ C \rho_{C} .
+Proof.
+By Definition  1 , δ ​ y ^ S = w ​ α ​ Δ ​ S \delta\hat{y}_{S}=w\alpha\Delta S and
+δ ​ y ^ C = w ​ Δ ​ C \delta\hat{y}_{C}=w\Delta C .
+Since w ≠ 0 w\neq 0 , it cancels identically in the ratio, giving
+CSR = α ​ 𝔼 ​ | Δ ​ S | / 𝔼 ​ | Δ ​ C | \mathrm{CSR}=\alpha\,\mathbb{E}|\Delta S|/\mathbb{E}|\Delta C| .
+∎
+When C C and S S are entangled in a single coordinate, w w cancels in the
+CSR ratio: the perturbation protocol cannot diagnose how the model routes,
+only that it predicts.
+Routing becomes identifiable only when C C and S S occupy distinct subspaces.
+Partial overlap
+is the norm in practice (Table  4 )
+Proposition 2 (Population routing under separated coordinates) .
+Let X = [ C ; α ​ S ] ∈ ℝ D C + D S X=[C;\,\alpha S]\in\mathbb{R}^{D_{C}+D_{S}} , α > 0 \alpha>0 ,
+Var ⁡ ( C ) = Var ⁡ ( S ) = 1 \mathrm{Var}(C)=\mathrm{Var}(S)=1 , D C = D S = 1 D_{C}=D_{S}=1 .
+Define ρ C := Cov ⁡ ( C , Y ) \rho_{C}:=\mathrm{Cov}(C,Y) and ρ S := Cov ⁡ ( S , Y ) \rho_{S}:=\mathrm{Cov}(S,Y) .
+Under Assumptions A 1 –A 3 , the population ridge weights are
+w C ∗ = ρ C 1 + λ , w S ∗ = α ​ ρ S α 2 + λ , w_{C}^{*}\;=\;\frac{\rho_{C}}{1+\lambda},\qquad w_{S}^{*}\;=\;\frac{\alpha\,\rho_{S}}{\alpha^{2}+\lambda},
+(2)
+and the population CSR (Definition  1 ) is
+CSR pop = α 2 α 2 + λ ⏟ entanglement ⋅ ρ S ρ C ⏟ signal ratio ⋅ ( 1 + λ ) ​ κ ​ ( δ ) ⏟ protocol const. . \mathrm{CSR}^{\mathrm{pop}}\;=\;\underbrace{\frac{\alpha^{2}}{\alpha^{2}+\lambda}}_{\text{entanglement}}\;\cdot\;\underbrace{\frac{\rho_{S}}{\rho_{C}}}_{\text{signal ratio}}\;\cdot\;\underbrace{(1+\lambda)\,\kappa(\delta)}_{\text{protocol const.}}.
+(3)
+Proof sketch.
+(Full derivation in Appendix  A .)
+The proof assembles the three assumptions in sequence.
+A 2 ⇒ \Rightarrow block structure.
+Since Cov ⁡ ( C , S ) = 0 \mathrm{Cov}(C,S)=0 ,
+Σ X = diag ⁡ ( Var ⁡ ( C ) , α 2 ​ Var ​ ( S ) ) \Sigma_{X}=\mathrm{diag}(\mathrm{Var}(C),\,\alpha^{2}\mathrm{Var}(S)) .
+The causal and spurious coordinates are decoupled at the population level.
+A 3 ⇒ \Rightarrow non-zero spurious covariance.
+The confounder path S ← U → Y S\leftarrow U\rightarrow Y gives
+Cov ⁡ ( S , Y ) = β S ​ β Y ​ Var ​ ( U ) = ρ S ≠ 0 \mathrm{Cov}(S,Y)=\beta_{S}\beta_{Y}\mathrm{Var}(U)=\rho_{S}\neq 0 ,
+while Cov ⁡ ( C , Y ) = β C ​ Var ​ ( C ) = ρ C \mathrm{Cov}(C,Y)=\beta_{C}\mathrm{Var}(C)=\rho_{C} by independence of C C
+from U U .
+A 1 ⇒ \Rightarrow coordinatewise inversion.
+Because Σ X + λ ​ I \Sigma_{X}+\lambda I is diagonal (from A 2 ), ridge regression
+decouples: w C ∗ = ρ C / ( 1 + λ ) w_{C}^{*}=\rho_{C}/(1+\lambda) and w S ∗ = α ​ ρ S / ( α 2 + λ ) w_{S}^{*}=\alpha\rho_{S}/(\alpha^{2}+\lambda) ,
+as in ( 2 ).
+Substitution into Definition  1 .
+A 2 further ensures that swapping S S leaves C C fixed and vice versa,
+so δ ​ y ^ S = w S ∗ ​ α ​ Δ ​ S \delta\hat{y}_{S}=w_{S}^{*}\alpha\Delta S and δ ​ y ^ C = w C ∗ ​ Δ ​ C \delta\hat{y}_{C}=w_{C}^{*}\Delta C .
+Forming the ratio and substituting ( 2 ) yields ( 3 ).
+∎
+Equation ( 3 ) factorises cleanly: the entanglement term
+α 2 / ( α 2 + λ ) \alpha^{2}/(\alpha^{2}+\lambda) is bounded in ( 0 , 1 ) (0,1) and increases with α \alpha ;
+the signal ratio ρ S / ρ C \rho_{S}/\rho_{C} is the key driver; and ( 1 + λ ) ​ κ ​ ( δ ) (1+\lambda)\kappa(\delta)
+is fully determined by the protocol.
+Three corollaries follow by direct inspection of ( 3 ); proofs
+are in Appendix  A .
+Corollary 1 (Monotonicity and saturation) .
+Under the conditions of Proposition  2 with ρ C , ρ S , κ ⁡ ( δ ) > 0 \rho_{C},\rho_{S},\kappa(\delta)>0 :
+CSR pop \mathrm{CSR}^{\mathrm{pop}} is strictly increasing in ρ S \rho_{S} , strictly decreasing
+in ρ C \rho_{C} , and strictly increasing in α \alpha with derivative
+2 ​ α ​ λ / ( α 2 + λ ) 2 ⋅ ( ρ S / ρ C ) ​ ( 1 + λ ) ​ κ ​ ( δ ) > 0 2\alpha\lambda/(\alpha^{2}+\lambda)^{2}\cdot(\rho_{S}/\rho_{C})(1+\lambda)\kappa(\delta)>0 .
+The limit lim α → ∞ CSR pop = ( ρ S / ρ C ) ​ ( 1 + λ ) ​ κ ​ ( δ ) \lim_{\alpha\to\infty}\mathrm{CSR}^{\mathrm{pop}}=(\rho_{S}/\rho_{C})(1+\lambda)\kappa(\delta) is finite and positive.
+Corollary 2 (Impossibility under confounding) .
+Under Assumptions A 1 –A 3 with ρ S ≠ 0 \rho_{S}\neq 0 ,
+w S ∗ = α ​ ρ S / ( α 2 + λ ) ≠ 0 w_{S}^{*}=\alpha\rho_{S}/(\alpha^{2}+\lambda)\neq 0 for all λ > 0 \lambda>0 .
+Consequently, CSR pop > 0 \mathrm{CSR}^{\mathrm{pop}}>0 regardless of regularisation
+strength. 1 1
+1
+Within the ridge ICL class (A 1 ) and under
+A 3 , it is the confounding that makes ρ S ≠ 0 \rho_{S}\neq 0 that creates
+the impossibility; without confounding, w S ∗ = 0 w_{S}^{*}=0 and routing vanishes.
+The result does not extend beyond ridge ICL without additional assumptions:
+a nonlinear estimator could in principle recover identifiability if it
+implicitly models the environment structure, though we find no such behaviour
+empirically in TabPFN (Section  5 ).
+Corollary 3 (Asymptotic persistence) .
+Let w ^ n = ( 1 n ​ X ⊤ ​ X + λ ​ I ) − 1 ​ 1 n ​ X ⊤ ​ Y \hat{w}_{n}=\bigl(\tfrac{1}{n}X^{\top}X+\lambda I\bigr)^{-1}\tfrac{1}{n}X^{\top}Y
+with ρ C ≠ 0 \rho_{C}\neq 0 .
+By the law of large numbers and A 1 , w ^ n → 𝑝 w ∗ \hat{w}_{n}\xrightarrow{p}w^{*} ;
+continuity of the CSR functional at w ∗ w^{*} (which holds since
+w C ∗ = ρ C / ( 1 + λ ) ≠ 0 w_{C}^{*}=\rho_{C}/(1+\lambda)\neq 0 when ρ C ≠ 0 \rho_{C}\neq 0 ) then gives
+CSR ⁡ ( w ^ n ) → 𝑝 CSR pop > 0 \mathrm{CSR}(\hat{w}_{n})\xrightarrow{p}\mathrm{CSR}^{\mathrm{pop}}>0 .
+Spurious routing therefore persists as n → ∞ n\to\infty .
+Proposition  2 and its corollaries yield four testable predictions:
+(i) routing magnitude scales with ρ S / ρ C \rho_{S}/\rho_{C} ;
+(ii)  α \alpha amplifies routing up to a finite saturation;
+(iii) routing is unavoidable under A 3 for any λ > 0 \lambda>0 ;
+(iv) larger context does not resolve it.
+We test all four in Section  5 .
+The formula also predicts exact λ \lambda -independence at α = 1 \alpha{=}1 ;
+verified in Appendix  C
+(Remark  1 , Table  11 ).
+5 Experiments
+We test four predictions of Proposition  2 on a controlled structural
+causal model with D C = D S = 3 D_{C}{=}D_{S}{=}3 , D N = 4 D_{N}{=}4 ( D = 10 D{=}10 total), where the causal
+signal occupies the first D C D_{C} dimensions of X X , the spurious signal occupies
+the next D S D_{S} dimensions, and noise fills the remaining D N D_{N} dimensions
+(as defined in Section  3 ).
+Each environment contains N = 300 N{=}300 observations; we use 3 training environments
+and 2 test environments, and pass n n of those observations as context to the
+in-context learner (default n = 300 n{=}300 unless stated otherwise).
+Linear ICL is in-context ridge regression ( λ = 10 − 3 \lambda=10^{-3} );
+TabPFN  ( Hollmann et al., 2025 ) is the nonlinear baseline.
+CSR uses the separate-swap protocol of Definition  1 with δ = 1.5 \delta=1.5
+( κ ≈ 1.516 \kappa\approx 1.516 ); normalised CSR scales each setting by its per-setting
+oracle bounds (floor = 0.000 =0.000 , ceiling range 4.1 4.1 – 8.3 8.3 ; details in
+Appendix  C ).
+Routing scales with ρ S / ρ C \rho_{S}/\rho_{C} .
+Proposition  2 predicts CSR pop ∝ ρ S / ρ C \mathrm{CSR}^{\mathrm{pop}}\propto\rho_{S}/\rho_{C} .
+Table  3 reports mean CSR over the full
+ρ S ∈ { 0.1 , 0.3 , 0.5 , 0.7 } × ρ C ∈ { 0.3 , 0.5 , 0.7 , 0.9 } \rho_{S}\in\{0.1,0.3,0.5,0.7\}\times\rho_{C}\in\{0.3,0.5,0.7,0.9\} grid at
+each α \alpha .
+Both models increase monotonically with α \alpha (Corollary  1 ), spanning
+a 5 × 5\times range.
+At α = 1.0 \alpha=1.0 , the Pearson correlation between the empirical signal ratio
+ρ ^ S / ρ ^ C \hat{\rho}_{S}/\hat{\rho}_{C} and observed CSR is r = 0.997 r=0.997 for linear ICL and
+r = 0.979 r=0.979 for TabPFN; the closed-form prediction ( 3 ) matches
+linear ICL values to within 1% mean error at n = 128 n=128 .
+Using target ratios in place of empirical ratios gives r = 0.985 r=0.985 (linear) and
+r = 0.953 r=0.953 (TabPFN), confirming the predictor is robust to calibration noise.
+Normalised CSR for TabPFN reaches 0.415 0.415 at α = 2.0 \alpha=2.0 , indicating the model
+routes ≈ 42 % \approx\!42\% of the way toward fully spurious oracle behaviour.
+Table 1: Mean CSR vs. α \alpha (grid avg.).
+Both models increase with α \alpha ; TabPFN Norm. CSR per setting.
+Lin. ICL
+TabPFN
+α \alpha
+CSR
+Norm.
+CSR
+Norm.
+0.1
+0.424
+n/a
+0.337
+0.073
+0.5
+0.827
+n/a
+0.820
+0.157
+1.0
+1.312
+n/a
+1.418
+0.265
+2.0
+1.972
+n/a
+2.198
+0.415
+Table 2: CSR vs. context size n n ( α = 1.0 \alpha{=}1.0 , Lin. ICL).
+Saturates by n ≈ 128 n{\approx}128 ; direction depends on regime.
+n n
+Hi-sp.
+Bal.
+Lo-sp.
+16
+1.997
+1.759
+1.089
+64
+3.273
+1.688
+0.787
+128
+3.658
+1.780
+0.826
+512
+3.484
+1.702
+0.785
+× n = 16 \times_{n=16}
++ 1.74 +1.74
+− 0.03 -0.03
+− 0.72 -0.72
+Table 3: CSR for TabPFN − - Lin. ICL at high-spur. corner.
+α \alpha
+Lin.
+Tab.
+0.1
+1.004
+1.278
+0.5
+2.154
+3.455
+1.0
+3.560
+5.777
+2.0
+6.508
+8.550
+More context amplifies the dominant signal.
+Table  3 shows CSR rises 1.74 × 1.74\times in the high-spurious
+regime from n = 16 n{=}16 to n = 512 n{=}512 and falls 0.72 × 0.72\times in the low-spurious
+regime, both saturating by n ≈ 128 n{\approx}128 .
+TabPFN shows the same qualitative pattern ( ρ S = 0.7 \rho_{S}{=}0.7 : 3.14 → 4.95 3.14{\to}4.95 ;
+ρ S = 0.3 \rho_{S}{=}0.3 : 0.86 → 0.60 0.86{\to}0.60 ; full table in Appendix  C ).
+Model capacity increases vulnerability in the high-spurious regime.
+TabPFN exceeds linear ICL in only 15 of 64 settings (mean gap + 0.060 +0.060 ,
+median − 0.147 -0.147 ): vulnerability concentrates in the high-spurious,
+high-entanglement corner (Table  3 ).
+The Pearson correlation between CSR and OOD degradation is r = 0.814 r=0.814 for
+TabPFN versus r = 0.782 r=0.782 for linear ICL.
+Robustness to subspace overlap.
+Proposition  2 assumes Cov ⁡ ( C , S ) = 0 \mathrm{Cov}(C,S)=0
+(A 2 ).
+We stress-test this by rotating the spurious subspace toward the causal subspace:
+S obs = cos ⁡ ( θ ) ​ S ⟂ + sin ⁡ ( θ ) ​ C proj S_{\mathrm{obs}}=\cos(\theta)\,S_{\perp}+\sin(\theta)\,C_{\mathrm{proj}} ,
+sweeping θ ∈ { 0 ∘ , 10 ∘ , 20 ∘ , 30 ∘ , 40 ∘ } \theta\in\{0^{\circ},10^{\circ},20^{\circ},30^{\circ},40^{\circ}\}
+across the full ρ S × ρ C \rho_{S}\times\rho_{C} grid ( α = 1.0 \alpha=1.0 ).
+Table  4 reports results.
+The Pearson correlation r ⁡ ( ρ S / ρ C , CSR ) r(\rho_{S}/\rho_{C},\mathrm{CSR}) remains ≥ 0.90 \geq 0.90
+across all angles, dropping only 0.047 0.047 over the full range: the theoretical
+predictor degrades gracefully rather than catastrophically.
+Mean CSR increases with θ \theta because the rotation inflates the component
+of the spurious subspace aligned with the causal subspace, reinforcing spurious
+attribution via altered covariance geometry; at larger θ \theta , S S increasingly
+resembles C C and the effect partially reverses (full corner table in
+Appendix  C ).
+Standard harmonisation pipelines (ComBat, scVI) typically achieve residual
+overlaps well below 20 % 20\%   ( Luecken et al., 2022 ) , which is the range
+tested here, so the characterisation remains valid in post-harmonisation settings.
+Table 4:
+Robustness to subspace overlap ( α = 1.0 \alpha=1.0 , full ρ S × ρ C \rho_{S}\times\rho_{C} grid).
+Pearson r r is the correlation between ρ S / ρ C \rho_{S}/\rho_{C} and observed CSR.
+θ \theta
+Var. overlap
+Mean CSR
+r ⁡ ( ρ S / ρ C , CSR ) r(\rho_{S}/\rho_{C},\,\mathrm{CSR})
+OOD RMSE
+0 ∘ 0^{\circ}
+0.1 % 0.1\%
+1.744
+0.986
+2.918
+10 ∘ 10^{\circ}
+1.4 % 1.4\%
+2.390
+0.901
+2.939
+20 ∘ 20^{\circ}
+4.8 % 4.8\%
+2.373
+0.977
+2.956
+30 ∘ 30^{\circ}
+10.7 % 10.7\%
+2.879
+0.954
+2.969
+40 ∘ 40^{\circ}
+19.7 % 19.7\%
+3.210
+0.939
+2.976
+6 Mitigations
+Corollary  2 establishes that spurious routing cannot be
+eliminated by regularisation: as long as in-context Corr ⁡ ( S , Y ) ≠ 0 \mathrm{Corr}(S,Y)\neq 0 ,
+the optimal predictor places non-zero weight on S S .
+The recovery condition is clear: break the in-context S → Y S\to Y dependence, but
+the mechanism matters.
+CSR diagnoses the routing mechanism; OOD RMSE measures task outcome.
+The two can diverge, as the inv-aug dissociation below demonstrates.
+Methods.
+Standard ICL pools n ctx = 64 n_{\mathrm{ctx}}=64 points uniformly from all
+training environments.
+Environment-stratified samples n ctx / n env n_{\mathrm{ctx}}/n_{\mathrm{env}}
+points from each environment separately, reducing in-context Corr ⁡ ( S , Y ) \mathrm{Corr}(S,Y)
+by mixing environments with different S S distributions at the same Y Y level
+(weak env. labels required).
+Invariant augmentation (oracle C C ) adds a paired copy ( C i , Y i ) (C_{i},Y_{i})
+alongside each context point ( X i , Y i ) (X_{i},Y_{i}) .
+S-swap augmentation replaces the spurious dims of each context point
+with those drawn from a different environment, holding Y Y fixed:
+X ~ i ​ [ 𝒮 ] = X j ​ [ 𝒮 ] \tilde{X}_{i}[\mathcal{S}]=X_{j}[\mathcal{S}] , j ∼ env 1 j\sim\mathrm{env}_{1} ,
+Y ~ i = Y i \tilde{Y}_{i}=Y_{i} ,
+pairing each ( X i , Y i ) (X_{i},Y_{i}) with ( X ~ i , Y i ) (\tilde{X}_{i},Y_{i}) in the context.
+This signals at the point level that S S does not predict Y Y
+(weak env. labels required).
+6.1 Linear ICL
+Table  6 reports all four methods at the high-spurious
+corner ( ρ S = 0.7 \rho_{S}=0.7 , ρ C = 0.3 \rho_{C}=0.3 , α = 1.0 \alpha=1.0 ); results across five
+settings are in Appendix  B .
+Table 5:
+Linear ICL at high-spurious corner
+( ρ S = 0.7 \rho_{S}{=}0.7 , ρ C = 0.3 \rho_{C}{=}0.3 , α = 1.0 \alpha{=}1.0 ).
+Lower is better.
+Method
+CSR
+OOD
+r ⁡ ( S , Y ) r(S,Y)
+Env.
+Standard ICL
+3.560
+5.146
+0.299
+No
+Inv. aug. (oracle)
+3.998
+3.796
+0.261
+No
+Env-stratified
+1.272
+3.449
+0.286
+Weak
+S-swap (ours)
+0.926
+3.387
+0.112
+Weak
+Table 6:
+TabPFN at high-spurious corner
+( ρ S = 0.7 \rho_{S}{=}0.7 , ρ C = 0.3 \rho_{C}{=}0.3 , α = 1.0 \alpha{=}1.0 ).
+Method
+CSR
+OOD
+r ⁡ ( S , Y ) r(S,Y)
+Env.
+Standard
+5.777
+3.486
+0.299
+No
+Env-strat.
+2.170
+3.176
+0.286
+Weak
+S-swap (ours)
+0.067
+3.539
+0.112
+Weak
+S-swap reduces CSR by 74.0 % 74.0\% and OOD RMSE by 34.2 % 34.2\% , achieving CSR < 1 <1
+(causally dominant routing); env-stratified is a consistent second ( − 64.3 % -64.3\%
+CSR, − 33.0 % -33.0\% OOD).
+Inv. aug. reveals a CSR/OOD dissociation : it improves OOD RMSE
+( − 26.2 % -26.2\% ) while increasing CSR ( + 12.3 % +12.3\% ), because paired ( C i , Y i ) (C_{i},Y_{i})
+copies raise Δ ​ y ^ C \Delta\hat{y}_{C} without suppressing the spurious signal from the
+original context half—CSR and OOD RMSE measure distinct routing properties.
+Practical guidance.
+S-swap requires identifying 𝒮 \mathcal{S} , estimable via environment-contrastive
+PCA (principal directions of Cov ⁡ ( X ¯ e − X ¯ ) \mathrm{Cov}(\bar{X}_{e}-\bar{X}) ) or by flagging
+dimensions whose variance across environment means exceeds a threshold; in omics
+settings these correspond to known batch-effect directions.
+Use S-swap when a reliable 𝒮 ^ \hat{\mathcal{S}} is available and routing suppression
+is the primary objective; use env-stratified when the subspace estimate is uncertain
+or balanced ID/OOD improvement is needed.
+6.2 TabPFN
+Both mitigations are model-agnostic: they modify only context construction,
+requiring no architectural changes.
+Results across five settings are in Appendix  B .
+S-swap reduces TabPFN CSR by 98.8 % 98.8\% (5.777 → \to 0.067), substantially
+stronger than on linear ICL ( 74.0 % 74.0\% ).
+To verify this is genuine rather than a degenerate collapse, we inspect raw
+sensitivities: under S-swap, Δ ​ y ^ S \Delta\hat{y}_{S} collapses from 1.891 1.891 to
+0.053 0.053 ( − 97.2 % -97.2\% ) while Δ ​ y ^ C \Delta\hat{y}_{C} grows from 0.144 0.144 to
+1.347 1.347 ( + 836 % +836\% ); the model reroutes through C C , not into agnosticism.
+This pattern is consistent with TabPFN’s in-context mechanism treating
+paired ( X i , X ~ i , Y i ) (X_{i},\tilde{X}_{i},Y_{i}) triples as evidence that S ↛ Y S\not\to Y ,
+suppressing spurious weight nearly completely; ridge regression retains
+residual spurious weight by averaging across both context halves
+( Δ ​ y ^ S = 1.266 \Delta\hat{y}_{S}=1.266 under S-swap).
+The same expressivity that makes TabPFN more vulnerable under standard context
+makes it more responsive to the S-swap invariance signal.
+Both mitigations require only batch identifiers (routinely available as metadata)
+and neither requires harmonisation, retraining, or held-out data at inference time.
+6.3 Real-world validation: unknown S S
+The synthetic experiments assume C C and S S are known.
+Here we test whether S-swap works in a realistic deployment scenario where
+neither C C nor S S is observed—only the composite X X , environment labels,
+and outcome Y Y are available.
+We use the scIB human pancreas dataset  ( Luecken et al., 2022 ) :
+16,382 pancreatic islet cells from five sequencing technologies, each a
+natural environment with distinct batch effects.
+𝒮 ^ \hat{\mathcal{S}} is estimated entirely from data, with no ground-truth
+partition: we compute a batch-ratio score per PC
+( Var tech ​ ( z ¯ e ( k ) ) / Var celltype ​ ( z ¯ e ( k ) ) \mathrm{Var}_{\mathrm{tech}}(\bar{z}^{(k)}_{e})/\mathrm{Var}_{\mathrm{celltype}}(\bar{z}^{(k)}_{e}) )
+and assign the five PCs with batch_ratio > 1 >1 (strongest: 8.02 8.02 ) to
+S ^ \hat{S} , and eight PCs with batch_ratio < 0.08 <0.08 to C ^ \hat{C} .
+This is the only information used to construct the S-swap context.
+To place the experiment in the high-spurious regime, we inject a controlled
+confounding path following the paper’s DGP:
+Y semi = Y INS + β ⋅ S ^ PC1 + ε Y_{\mathrm{semi}}=Y_{\mathrm{INS}}+\beta\cdot\hat{S}_{\mathrm{PC1}}+\varepsilon
+( β = 0.5 \beta=0.5 , ρ S / ρ C = 9.09 \rho_{S}/\rho_{C}=9.09 ); the batch structure is entirely real,
+only the Y Y -confounding path is injected.
+Table 7:
+Real-world validation on scIB pancreas.
+C C and S S are unknown : 𝒮 ^ \hat{\mathcal{S}} estimated from
+environment structure only (batch-ratio PCA, no oracle access).
+Real batch effects; injected Y Y -confounding ( β = 0.5 \beta{=}0.5 ,
+ρ S / ρ C = 9.09 \rho_{S}/\rho_{C}{=}9.09 ).
+Method
+CSR
+OOD RMSE
+In-ctx r ⁡ ( S ^ , Y ) r(\hat{S},Y)
+Standard ICL
+3.416 ± 2.291 3.416\pm 2.291
+1.74
++ 0.545 +0.545
+Env-stratified
+3.403 ± 1.810 3.403\pm 1.810
+1.64
++ 0.586 +0.586
+S-swap (est. 𝒮 ^ \hat{\mathcal{S}} )
+0.379 ± 0.449 \textbf{0.379}\pm 0.449
+9.12
++0.216
+Standard ICL CSR = 3.416 > 1 =3.416>1 , confirming spurious routing is present
+on real genomic data under the confounding structure.
+Crucially, S-swap reduces CSR by 88.9 % 88.9\% ( 3.416 → 0.379 3.416\to 0.379 ) and
+in-context r ⁡ ( S ^ , Y ) r(\hat{S},Y) by 60 % 60\% —using only the data-estimated
+𝒮 ^ \hat{\mathcal{S}} , with no access to ground-truth C C or S S .
+This demonstrates that the method is applicable in practice: environment
+labels alone are sufficient to identify the spurious subspace and apply
+the mitigation.
+Elevated OOD RMSE under S-swap (9.12 vs 1.74) reflects that swapped
+PC-space contexts are out-of-distribution for any real sequencing
+technology—an expected cost at extreme ρ S / ρ C \rho_{S}/\rho_{C} , where
+env-stratified is the better choice for balanced ID/OOD performance.
+Full methodology and sensitivity analysis are in Appendix  E .
+7 Conclusion
+We identified spurious routing in composite representations: in-context learners
+systematically route through S S whenever it correlates with Y Y in context, even
+when S S is non-causal by construction.
+The failure is provably unavoidable under ridge ICL for any regularisation strength
+(Corollary  2 ), with CSR pop ∝ ρ S / ρ C \mathrm{CSR}^{\mathrm{pop}}\propto\rho_{S}/\rho_{C}
+confirmed at r = 0.997 r{=}0.997 (linear ICL) and r = 0.979 r{=}0.979 (TabPFN), degrading gracefully
+to r ≥ 0.93 r{\geq}0.93 at 41 % 41\% subspace overlap.
+Larger context and more expressive models both amplify the problem in the high-spurious
+regime.
+The solution is model-agnostic: S-swap augmentation, operating entirely at the context
+level with no architectural changes, reduces CSR by 98.8 % 98.8\% on TabPFN and increases
+causal sensitivity 8.4 × 8.4\times —the same expressive capacity that creates vulnerability
+amplifies the fix.
+Limitations and future work.
+The theory assumes orthogonal subspaces (A 2 ) and a ridge ICL estimator
+(A 1 ); the closed form does not extend directly to TabPFN.
+S-swap requires at least two training environments; in single-batch settings both
+mitigations reduce to standard ICL.
+Settings where S S has a weak causal path to Y Y , or where C C and S S interact
+nonlinearly, require a modified CSR protocol.
+In real applications C C and S S must be estimated via harmonisation; robustness
+to estimation error is characterised in Section  5 .
+Three directions follow directly.
+First, deriving the finite- n n convergence rate of
+CSR ⁡ ( w ^ n ) → CSR pop \mathrm{CSR}(\hat{w}_{n})\to\mathrm{CSR}^{\mathrm{pop}} :
+saturation at n ≈ 128 n{\approx}128 is consistent with covariance concentration but
+uncharacterised theoretically.
+Second, extending the theory to nonlinear ICL to account for TabPFN’s threshold
+response to S-swap.
+Third, using CSR as a minimisation objective—parameterising C ^ , S ^ \hat{C},\hat{S}
+as a learned transformation of X X and minimising CSR over that transformation—to
+reframe it from a diagnostic into a self-supervised training signal wherever
+multi-environment structure is available.
+References
+Akyürek et al. (2023)
+E. Akyürek, D. Schuurmans, J. Andreas, T. Ma, and D. Zhou
+What learning algorithm is in-context learning? Investigations with linear models .
+In The Eleventh International Conference on Learning
+Representations (ICLR 2023) ,
+Note: arXiv:2211.15661. Outstanding Paper Award (top 5%)
+External Links: Link
+Cited by: 2nd item ,
+§2 ,
+§3 ,
+§4.1 .
+Arjovsky et al. (2019)
+M. Arjovsky, L. Bottou, I. Gulrajani, and D. Lopez-Paz
+Invariant risk minimization .
+arXiv preprint arXiv:1907.02893 .
+External Links: Link
+Cited by: §1 ,
+§2 .
+Corcoll Andreu et al. (2024)
+O. Corcoll Andreu, A. Vlontzos, M. O’Riordan, and C. M. Gilligan-Lee
+Contrastive representations of high-dimensional, structured treatments .
+arXiv preprint arXiv:2411.19245 .
+External Links: Link
+Cited by: §2 .
+Debray et al. (2019)
+T. P. A. Debray, Y. Vergouwe, H. Koffijberg, D. Nieboer, E. W. Steyerberg, and K. G. M. Moons
+Changing predictor measurement procedures affected the performance of prediction models in clinical examples .
+Journal of Clinical Epidemiology 119 , pp. 7–18 .
+External Links: Document
+Cited by: §1 .
+Garg et al. (2022)
+S. Garg, D. Tsipras, P. Liang, and G. Valiant
+What can transformers learn in-context? A case study of simple function classes .
+In Advances in Neural Information Processing Systems
+(NeurIPS 2022) ,
+Vol. 35 , pp. 30583–30598 .
+Note: arXiv:2208.01066
+External Links: Link
+Cited by: §2 .
+Hollmann et al. (2025)
+N. Hollmann, S. Müller, L. Purucker, et al.
+Accurate predictions on small data with a tabular foundation model .
+Nature 637 , pp. 319–326 .
+External Links: Document ,
+Link
+Cited by: §1 ,
+§2 ,
+§3 ,
+§5 .
+Kaushik et al. (2020)
+D. Kaushik, E. Hovy, and Z. C. Lipton
+Learning the difference that makes a difference with counterfactually-augmented data .
+In International Conference on Learning Representations
+(ICLR 2020) ,
+Note: arXiv:1909.12434
+External Links: Link
+Cited by: §2 .
+Krueger et al. (2021)
+D. Krueger, E. Caballero, J. Jacobsen, A. Zhang, J. Binas, D. Zhang, R. Le Priol, and A. Courville
+Out-of-distribution generalization via risk extrapolation (VREx) .
+In Proceedings of the 38th International Conference on Machine
+Learning (ICML 2021) ,
+pp. 5815–5826 .
+Note: arXiv:2003.00688
+Cited by: §2 .
+Leek et al. (2010)
+J. T. Leek, R. B. Scharpf, H. C. Bravo, D. Simcha, B. Langmead, W. E. Johnson, D. Geman, K. Baggerly, and R. A. Irizarry
+Tackling the widespread and critical impact of batch effects in high-throughput data .
+Nature Reviews Genetics 11 , pp. 733–739 .
+External Links: Document
+Cited by: §1 .
+Luecken et al. (2022)
+M. D. Luecken, M. Büttner, K. Chaichoompu, A. Danese, M. Interlandi, M. F. Mueller, D. C. Strobl, L. Zappia, M. Dugas, M. Colomé-Tatché, and F. J. Theis
+Benchmarking atlas-level data integration in single-cell genomics .
+Nature Methods 19 , pp. 41–50 .
+External Links: Document
+Cited by: Appendix E ,
+§5 ,
+§6.3 .
+Müller et al. (2022)
+S. Müller, N. Hollmann, S. Pineda Arango, J. Grabocka, and F. Hutter
+Transformers can do Bayesian inference .
+In International Conference on Learning
+Representations (ICLR 2022) ,
+Note: arXiv:2112.10510
+External Links: Link
+Cited by: §2 .
+Norman et al. (2019)
+T. M. Norman, M. A. Horlbeck, J. M. Replogle, A. Y. Ge, A. Xu, M. Jost, L. A. Gilbert, and J. S. Weissman
+Exploring genetic interaction manifolds constructed from rich single-cell phenotypes .
+Science 365 ( 6455 ), pp. 786–793 .
+External Links: Document ,
+Link
+Cited by: §3 .
+Papanastasiou et al. (2025)
+G. Papanastasiou, P. P. Sanchez, S. Christodoulidis, et al.
+Confounder-aware foundation modeling for accurate phenotype profiling in cell imaging .
+npj Imaging 3 , pp. 52 .
+External Links: Document ,
+Link
+Cited by: §3 .
+Peters et al. (2016)
+J. Peters, P. Bühlmann, and N. Meinshausen
+Causal inference by using invariant prediction: identification and confidence intervals .
+Journal of the Royal Statistical Society:
+Series B (Statistical Methodology) 78 ( 5 ), pp. 947–1012 .
+External Links: Document ,
+Link
+Cited by: §1 ,
+§2 .
+Sagawa et al. (2020)
+S. Sagawa, P. W. Koh, T. B. Hashimoto, and P. Liang
+Distributionally robust neural networks for group shifts: on the importance of regularization for worst-case generalization .
+In International Conference on Learning Representations (ICLR 2020) ,
+Note: arXiv:1911.08731
+Cited by: §2 .
+Subbaswamy and Saria (2020)
+A. Subbaswamy and S. Saria
+From development to deployment: dataset shift, causality, and shift-stable models in health AI .
+Biostatistics 21 ( 2 ), pp. 345–352 .
+External Links: Document
+Cited by: §1 .
+Von Oswald et al. (2023)
+J. Von Oswald, E. Niklasson, E. Randazzo, J. Sacramento, A. Mordvintsev, A. Zhmoginov, and M. Vladymyrov
+Transformers learn in-context by gradient descent .
+In Proceedings of the 40th International Conference on
+Machine Learning (ICML 2023) ,
+Proceedings of Machine Learning Research , Vol. 202 , pp. 35151–35174 .
+Note: arXiv:2212.07677. Oral presentation
+External Links: Link
+Cited by: §2 ,
+§4.1 .
+Xie et al. (2022)
+S. M. Xie, A. Raghunathan, P. Liang, and T. Ma
+An explanation of in-context learning as implicit Bayesian inference .
+In International Conference on Learning
+Representations (ICLR 2022) ,
+Note: arXiv:2111.02080
+External Links: Link
+Cited by: §2 .
+Yan et al. (2020)
+S. Yan, H. Song, N. Li, L. Zou, and Y. Ying
+Improve unsupervised domain adaptation with mixup training .
+In arXiv preprint ,
+Note: arXiv:2001.00677
+Cited by: §2 .
+Appendix A Proofs
+A.1 Protocol constant κ ⁡ ( δ ) \kappa(\delta)
+Under Var ⁡ ( C ) = Var ⁡ ( S ) = 1 \mathrm{Var}(C)=\mathrm{Var}(S)=1 , the perturbation differences satisfy
+Δ ​ C ∼ 𝒩 ⁡ ( 0 , 2 ) \Delta C\sim\mathcal{N}(0,2) and Δ ​ S ∼ 𝒩 ⁡ ( δ , 2 ) \Delta S\sim\mathcal{N}(\delta,2) , where
+δ := μ E ′ − μ E \delta:=\mu_{E^{\prime}}-\mu_{E} is the between-environment mean shift.
+Using the folded-normal expectation 𝔼 | Z | = σ 2 / π exp ( − μ 2 / ( 2 σ 2 ) ) + μ ( 2 Φ ( μ / σ ) − 1 ) \mathbb{E}|Z|=\sigma\sqrt{2/\pi}\exp(-\mu^{2}/(2\sigma^{2}))+\mu(2\Phi(\mu/\sigma)-1) for Z ∼ 𝒩 ⁡ ( μ , σ 2 ) Z\sim\mathcal{N}(\mu,\sigma^{2}) :
+κ ⁡ ( δ ) = 𝔼 ​ | Δ ​ S | 𝔼 ​ | Δ ​ C | = 2 ​ ϕ ​ ( δ 2 ) + δ ⁡ ( 2 ​ Φ ​ ( δ 2 ) − 1 ) 4 / π , \kappa(\delta)\;=\;\frac{\mathbb{E}|\Delta S|}{\mathbb{E}|\Delta C|}\;=\;\frac{\sqrt{2}\,\phi\!\left(\tfrac{\delta}{\sqrt{2}}\right)+\delta\!\left(2\Phi\!\left(\tfrac{\delta}{\sqrt{2}}\right)-1\right)}{\sqrt{4/\pi}},
+(4)
+where ϕ \phi and Φ \Phi are the standard normal density and CDF.
+κ ⁡ ( δ ) \kappa(\delta) depends only on δ \delta and not on α \alpha , ρ S \rho_{S} , or ρ C \rho_{C} .
+At δ = 0 \delta=0 , κ = 1 \kappa=1 ; at δ = 1.5 \delta=1.5 , κ ≈ 1.516 \kappa\approx 1.516 (verified by
+simulation to < 0.5 % <0.5\% error).
+A.2 Proof of Proposition  2
+We proceed in four steps under the SCM:
+(i) Cov ⁡ ( C , S ) = 0 \mathrm{Cov}(C,S)=0 ;
+(ii) Y = β C ​ C + β Y ​ U + ε Y=\beta_{C}C+\beta_{Y}U+\varepsilon ;
+(iii) S = β S ​ U + 1 − β S 2 ​ ε S + μ E S=\beta_{S}U+\sqrt{1-\beta_{S}^{2}}\,\varepsilon_{S}+\mu_{E} ;
+(iv) C ⟂ ( U , ε , ε S , μ E ) C\perp(U,\varepsilon,\varepsilon_{S},\mu_{E}) ;
+(v) U , ε , ε S U,\varepsilon,\varepsilon_{S} mean-zero, mutually independent, Var ⁡ ( U ) = 1 \mathrm{Var}(U)=1 ;
+(vi) μ E \mu_{E} fixed per environment, 𝔼 ⁡ [ μ E ] = 0 \mathbb{E}[\mu_{E}]=0 marginally.
+Step 1 (Block structure).  
+Since X = [ C ; α ​ S ] X=[C;\,\alpha S] (concatenation of distinct subspaces;
+see Section  3 ) and Cov ⁡ ( C , S ) = 0 \mathrm{Cov}(C,S)=0 ,
+Σ X = ( Var ⁡ ( C ) 0 0 α 2 ​ Var ​ ( S ) ) . \Sigma_{X}=\begin{pmatrix}\mathrm{Var}(C)&0\\
+0&\alpha^{2}\mathrm{Var}(S)\end{pmatrix}.
+Step 2 (Cross-covariances).  
+By (iv): Cov ⁡ ( C , Y ) = β C ​ Var ​ ( C ) \mathrm{Cov}(C,Y)=\beta_{C}\,\mathrm{Var}(C) .
+By (v) and (vi), all cross terms vanish:
+Cov ⁡ ( S , Y ) = β S ​ β Y ​ Var ​ ( U ) = β S ​ β Y \mathrm{Cov}(S,Y)=\beta_{S}\beta_{Y}\,\mathrm{Var}(U)=\beta_{S}\beta_{Y} .
+Hence Σ X ​ Y = ( β C ​ Var ​ ( C ) , α ​ β S ​ β Y ) ⊤ \Sigma_{XY}=(\beta_{C}\mathrm{Var}(C),\;\alpha\beta_{S}\beta_{Y})^{\top} .
+Step 3 (Ridge weights).  
+Σ X + λ ​ I \Sigma_{X}+\lambda I is diagonal, so inversion is coordinatewise.
+Under Var ⁡ ( C ) = Var ⁡ ( S ) = 1 \mathrm{Var}(C)=\mathrm{Var}(S)=1 , with ρ C = β C \rho_{C}=\beta_{C} and ρ S = β S ​ β Y \rho_{S}=\beta_{S}\beta_{Y} :
+w C ∗ = ρ C 1 + λ , w S ∗ = α ​ ρ S α 2 + λ . w_{C}^{*}=\frac{\rho_{C}}{1+\lambda},\qquad w_{S}^{*}=\frac{\alpha\rho_{S}}{\alpha^{2}+\lambda}.
+Step 4 (CSR formula).  
+By Assumption  2 , swapping S S leaves C C unchanged and vice versa, so
+δ ​ y ^ C = w C ∗ ​ Δ ​ C \delta\hat{y}_{C}=w_{C}^{*}\Delta C and δ ​ y ^ S = w S ∗ ​ α ​ Δ ​ S \delta\hat{y}_{S}=w_{S}^{*}\alpha\Delta S .
+Since ρ C , ρ S > 0 \rho_{C},\rho_{S}>0 (as required by Corollary  1 ), both
+w C ∗ = ρ C / ( 1 + λ ) > 0 w_{C}^{*}=\rho_{C}/(1+\lambda)>0 and w S ∗ = α ​ ρ S / ( α 2 + λ ) > 0 w_{S}^{*}=\alpha\rho_{S}/(\alpha^{2}+\lambda)>0 ,
+so | w S ∗ ​ α ​ Δ ​ S | = w S ∗ ​ α ​ | Δ ​ S | |w_{S}^{*}\alpha\Delta S|=w_{S}^{*}\alpha|\Delta S| and | w C ∗ ​ Δ ​ C | = w C ∗ ​ | Δ ​ C | |w_{C}^{*}\Delta C|=w_{C}^{*}|\Delta C| .
+Substituting into ( 1 ):
+CSR pop = w S ∗ ​ α ​ 𝔼 ​ | Δ ​ S | w C ∗ ​ 𝔼 ​ | Δ ​ C | = α ​ ρ S / ( α 2 + λ ) ⋅ α ρ C / ( 1 + λ ) ⋅ κ ⁡ ( δ ) = α 2 α 2 + λ ⋅ ρ S ρ C ⋅ ( 1 + λ ) ​ κ ​ ( δ ) . ∎ \mathrm{CSR}^{\mathrm{pop}}=\frac{w_{S}^{*}\,\alpha\,\mathbb{E}|\Delta S|}{w_{C}^{*}\,\mathbb{E}|\Delta C|}=\frac{\alpha\rho_{S}/(\alpha^{2}+\lambda)\cdot\alpha}{\rho_{C}/(1+\lambda)}\cdot\kappa(\delta)=\frac{\alpha^{2}}{\alpha^{2}+\lambda}\cdot\frac{\rho_{S}}{\rho_{C}}\cdot(1+\lambda)\kappa(\delta).\qed
+A.3 Proof of Corollary  1
+Claims (i) and (ii) follow from inspection of ( 3 ).
+For (iii), ∂ / ∂ α ⁡ [ α 2 / ( α 2 + λ ) ] = 2 ​ α ​ λ / ( α 2 + λ ) 2 > 0 \partial/\partial\alpha[\alpha^{2}/(\alpha^{2}+\lambda)]=2\alpha\lambda/(\alpha^{2}+\lambda)^{2}>0 .
+Claim (iv): lim α → ∞ α 2 / ( α 2 + λ ) = 1 \lim_{\alpha\to\infty}\alpha^{2}/(\alpha^{2}+\lambda)=1 . ∎
+A.4 Proof of Corollary  2
+w S ∗ = α ​ ρ S / ( α 2 + λ ) ≠ 0 w_{S}^{*}=\alpha\rho_{S}/(\alpha^{2}+\lambda)\neq 0 since α , λ > 0 \alpha,\lambda>0 and
+ρ S ≠ 0 \rho_{S}\neq 0 . ∎
+A.5 Proof of Corollary  3
+By the law of large numbers, 1 n ​ X ⊤ ​ X → 𝑝 Σ X \frac{1}{n}X^{\top}X\xrightarrow{p}\Sigma_{X} and
+1 n ​ X ⊤ ​ Y → 𝑝 Σ X ​ Y \frac{1}{n}X^{\top}Y\xrightarrow{p}\Sigma_{XY} .
+The continuous mapping theorem gives w ^ n → 𝑝 w ∗ \hat{w}_{n}\xrightarrow{p}w^{*} .
+The CSR functional w ↦ | w S | ​ α ​ 𝔼 ​ | Δ ​ S | / ( | w C | ​ 𝔼 ​ | Δ ​ C | ) w\mapsto|w_{S}|\alpha\mathbb{E}|\Delta S|/(|w_{C}|\mathbb{E}|\Delta C|)
+is continuous at w ∗ w^{*} since w C ∗ = ρ C / ( 1 + λ ) ≠ 0 w_{C}^{*}=\rho_{C}/(1+\lambda)\neq 0 when ρ C ≠ 0 \rho_{C}\neq 0 .
+A second application of the CMT gives
+CSR ⁡ ( w ^ n ) → 𝑝 CSR pop \mathrm{CSR}(\hat{w}_{n})\xrightarrow{p}\mathrm{CSR}^{\mathrm{pop}} . ∎
+A.6 Remark: covariance vs. correlation
+Equation ( 3 ) holds equivalently with ρ C := Corr ⁡ ( C , Y ) \rho_{C}:=\mathrm{Corr}(C,Y)
+and ρ S := Corr ⁡ ( S , Y ) \rho_{S}:=\mathrm{Corr}(S,Y) , since Cov ⁡ ( S , Y ) / Cov ⁡ ( C , Y ) = Corr ⁡ ( S , Y ) / Corr ⁡ ( C , Y ) \mathrm{Cov}(S,Y)/\mathrm{Cov}(C,Y)=\mathrm{Corr}(S,Y)/\mathrm{Corr}(C,Y) : the factor Var ⁡ ( Y ) \sqrt{\mathrm{Var}(Y)} cancels
+in the ratio.
+Appendix B Extended Mitigation Results
+Tables  8 and  9
+report env-stratified and S-swap results across five settings for linear ICL
+and TabPFN respectively.
+Table 8:
+Extended mitigation results across five settings (Linear ICL).
+S-swap achieves CSR < 1 <1 in 4 of 5 settings.
+High- α \alpha ( α = 2 \alpha=2 ) is the boundary case: large S S variance
+retains residual spurious weight despite the 84.1 % 84.1\% reduction.
+Setting
+Method
+CSR
+OOD RMSE
+In-ctx r ⁡ ( S , Y ) r(S,Y)
+Δ \Delta CSR
+High-spurious ( ρ S = 0.7 , ρ C = 0.3 , α = 1 \rho_{S}{=}0.7,\rho_{C}{=}0.3,\alpha{=}1 )
+Env-stratified
+1.272
+3.449
+0.286
+− 64.3 % -64.3\%
+S-swap
+0.926
+3.387
+0.112
+− 74.0 % -74.0\%
+Balanced ( ρ S = 0.5 , ρ C = 0.5 , α = 1 \rho_{S}{=}0.5,\rho_{C}{=}0.5,\alpha{=}1 )
+Env-stratified
+0.776
+2.022
+0.255
+− 56.2 % -56.2\%
+S-swap
+0.504
+1.979
+0.105
+− 71.5 % -71.5\%
+Low-spurious ( ρ S = 0.3 , ρ C = 0.7 , α = 1 \rho_{S}{=}0.3,\rho_{C}{=}0.7,\alpha{=}1 )
+Env-stratified
+0.420
+0.535
+0.170
+− 51.0 % -51.0\%
+S-swap
+0.269
+0.535
+0.090
+− 68.6 % -68.6\%
+High- α \alpha ( ρ S = 0.7 , ρ C = 0.3 , α = 2 \rho_{S}{=}0.7,\rho_{C}{=}0.3,\alpha{=}2 )
+Env-stratified
+1.530
+3.532
+0.311
+− 76.5 % -76.5\%
+S-swap
+1.034
+3.509
+0.118
+− 84.1 % -84.1\%
+Low- α \alpha ( ρ S = 0.7 , ρ C = 0.3 , α = 0.5 \rho_{S}{=}0.7,\rho_{C}{=}0.3,\alpha{=}0.5 )
+Env-stratified
+1.063
+3.344
+0.226
+− 50.6 % -50.6\%
+S-swap
+0.692
+3.355
+0.116
+− 67.8 % -67.8\%
+Table 9:
+Extended TabPFN mitigation results across five settings.
+S-swap achieves CSR < 0.1 <0.1 in all five settings.
+Env-stratified achieves lower OOD RMSE in 4/5 settings, reflecting
+better causal signal coverage from multi-environment context draws.
+Setting
+Method
+CSR
+OOD RMSE
+In-ctx r ⁡ ( S , Y ) r(S,Y)
+Δ \Delta CSR
+High-spurious ( α = 1 \alpha{=}1 )
+Env-stratified
+2.170
+3.176
+0.286
+− 62.4 % -62.4\%
+S-swap
+0.067
+3.539
+0.112
+− 98.8 % -98.8\%
+Balanced ( α = 1 \alpha{=}1 )
+Env-stratified
+0.795
+1.917
+0.255
+− 54.6 % -54.6\%
+S-swap
+0.047
+2.151
+0.105
+− 97.3 % -97.3\%
+Low-spurious ( α = 1 \alpha{=}1 )
+Env-stratified
+0.330
+0.518
+0.170
+− 36.7 % -36.7\%
+S-swap
+0.036
+0.603
+0.090
+− 93.1 % -93.1\%
+High- α \alpha ( α = 2 \alpha{=}2 )
+Env-stratified
+4.132
+3.207
+0.311
+− 51.7 % -51.7\%
+S-swap
+0.086
+3.648
+0.118
+− 99.0 % -99.0\%
+Low- α \alpha ( α = 0.5 \alpha{=}0.5 )
+Env-stratified
+1.531
+3.154
+0.226
+− 55.7 % -55.7\%
+S-swap
+0.047
+3.572
+0.116
+− 98.6 % -98.6\%
+Appendix C Extended Experimental Details
+C.1 DGP validation (EXP1)
+We verify that the instantiated DGP achieves the target correlations
+ρ S \rho_{S} and ρ C \rho_{C} across the full α × ρ S × ρ C \alpha\times\rho_{S}\times\rho_{C} grid.
+All experiments use the DGP from Section  3 with
+D C = D S = 3 D_{C}{=}D_{S}{=}3 , D N = 4 D_{N}{=}4 ( D = 10 D{=}10 total), σ e = 1.5 \sigma_{e}{=}1.5 ,
+three training environments, two test environments, and N = 300 N{=}300 observations
+per environment (context size n = 300 n{=}300 unless stated otherwise).
+Signal strengths are set via β S \beta_{S} , β Y \beta_{Y} , and σ \sigma ; empirical
+correlations are verified before each sweep.
+Across 9 settings, all pass at tolerance 0.15 0.15 : mean empirical error
+| ρ ^ S − ρ S | = 0.072 |\hat{\rho}_{S}-\rho_{S}|=0.072 and | ρ ^ C − ρ C | = 0.014 |\hat{\rho}_{C}-\rho_{C}|=0.014 .
+The tighter accuracy for ρ C \rho_{C} reflects that the causal signal is controlled
+through the structural coefficient β C \beta_{C} , while ρ S \rho_{S} is controlled through
+the confounder path β S ​ β Y \beta_{S}\beta_{Y} , which is subject to additional sampling variance.
+C.2 CSR null bounds (EXP2)
+The causal oracle (observing only the causal subspace of dimension D C D_{C} ) achieves
+CSR = 0.000 \mathrm{CSR}=0.000 uniformly, confirming correct unresponsiveness to S S
+perturbations.
+The spurious oracle achieves setting-dependent ceilings in the range 4.1 4.1 – 8.3 8.3 ;
+variation reflects the interaction between α \alpha and ρ S \rho_{S} .
+C.3 Mechanistic weight analysis (EXP3 extension)
+At α = 1.0 \alpha=1.0 , the routing ratio ‖ w spurious ‖ / ‖ w causal ‖ \|w_{\text{spurious}}\|/\|w_{\text{causal}}\|
+averaged over the ρ S × ρ C \rho_{S}\times\rho_{C} grid is 0.403 0.403 : linear ICL places
+approximately 40% of total feature weight in the spurious subspace ( D S = 3 D_{S}{=}3
+dimensions), despite those dimensions having no causal influence on Y Y under
+intervention.
+The routing ratio and CSR are in directional agreement across all grid settings,
+confirming that CSR captures genuine weight-level routing rather than perturbation
+artefacts.
+This is consistent with Proposition  2 :
+‖ w S ∗ ‖ ‖ w C ∗ ‖ = α ​ ρ S α 2 + λ ⋅ 1 + λ ρ C ∝ ρ S ρ C . \frac{\|w_{S}^{*}\|}{\|w_{C}^{*}\|}=\frac{\alpha\rho_{S}}{\alpha^{2}+\lambda}\cdot\frac{1+\lambda}{\rho_{C}}\propto\frac{\rho_{S}}{\rho_{C}}.
+For TabPFN, the Pearson correlation between CSR and ρ S / ρ C \rho_{S}/\rho_{C} is
+r = 0.953 r=0.953 (raw), dropping to r = 0.754 r=0.754 under per-setting normalisation as the
+setting-varying ceiling absorbs part of the signal.
+Both metrics are reported; the raw correlation is the primary measure of agreement
+with Proposition  2 .
+C.4 Context size sweep: full table (EXP4)
+Table  10 gives the complete context size n n sweep including
+the n ∈ { 32,256 } n\in\{32,256\} rows omitted from the main-paper
+Table  3 for space.
+Table 10: Full context size sweep (Linear ICL, α = 1.0 \alpha=1.0 ).
+n n
+High-spurious
+Balanced
+Low-spurious
+16
+1.997
+1.759
+1.089
+32
+2.871
+1.797
+0.843
+64
+3.273
+1.688
+0.787
+128
+3.658
+1.780
+0.826
+256
+3.475
+1.723
+0.795
+512
+3.484
+1.702
+0.785
+C.5 Regularisation sweep (EXP- λ \lambda )
+Remark 1 (Regularisation robustness at α = 1 \alpha=1 ) .
+At α = 1 \alpha=1 , the two λ \lambda -dependent factors in ( 3 )
+simplify to α 2 ​ ( 1 + λ ) / ( α 2 + λ ) = ( 1 + λ ) / ( 1 + λ ) = 1 \alpha^{2}(1+\lambda)/(\alpha^{2}+\lambda)=(1+\lambda)/(1+\lambda)=1 ,
+making CSR pop \mathrm{CSR}^{\mathrm{pop}} exactly independent of λ \lambda .
+We confirm this empirically: sweeping λ ∈ [ 10 − 4 , 2.0 ] \lambda\in[10^{-4},2.0] , the
+observed CSR range at α = 1.0 \alpha{=}1.0 is 0.094 0.094 (high-spurious) and 0.053 0.053
+(balanced), consistent with finite-sample noise rather than genuine
+λ \lambda -sensitivity.
+At α ≠ 1 \alpha\neq 1 a small residual trend exists but remains modest
+(range < 0.26 <0.26 across all settings tested).
+Table  11 reports CSR across λ ∈ [ 10 − 4 , 2.0 ] \lambda\in[10^{-4},2.0]
+at the high-spurious corner ( ρ S = 0.7 \rho_{S}{=}0.7 , ρ C = 0.3 \rho_{C}{=}0.3 ), confirming
+Remark  1 : CSR is approximately λ \lambda -independent at
+α = 1.0 \alpha{=}1.0 (range 0.094 0.094 ) and shows only modest monotone trends at
+α ≠ 1 \alpha\neq 1 .
+Table 11:
+CSR vs. regularisation λ \lambda at the high-spurious corner
+( ρ S = 0.7 \rho_{S}{=}0.7 , ρ C = 0.3 \rho_{C}{=}0.3 ).
+Theory column uses eq. ( 3 ) with κ = 1.516 \kappa{=}1.516 .
+At α = 1.0 \alpha{=}1.0 , observed and predicted CSR are stable across
+the full λ \lambda range.
+λ \lambda
+α = 0.5 \alpha{=}0.5
+α = 1.0 \alpha{=}1.0
+α = 2.0 \alpha{=}2.0
+Theory ( α = 1.0 \alpha{=}1.0 )
+10 − 4 10^{-4}
+2.154
+3.560
+6.508
+3.537
+10 − 3 10^{-3}
+2.154
+3.560
+6.508
+3.537
+10 − 2 10^{-2}
+2.154
+3.560
+6.509
+3.537
+0.1 0.1
+2.156
+3.565
+6.521
+3.537
+0.5 0.5
+2.164
+3.584
+6.571
+3.537
+1.0 1.0
+2.175
+3.607
+6.634
+3.537
+2.0 2.0
+2.195
+3.654
+6.760
+3.537
+Range
+0.041
+0.094
+0.252
+0.000
+C.6 Robustness: high-spurious corner under subspace overlap
+Table  12 gives CSR at the high-spurious corner
+( ρ S = 0.7 \rho_{S}{=}0.7 , ρ C = 0.3 \rho_{C}{=}0.3 , α = 1.0 \alpha{=}1.0 ) under each rotation angle.
+The non-monotone trajectory (peak at θ = 10 ∘ \theta{=}10^{\circ} ) reflects
+dual-path reinforcement of spurious attribution discussed in
+Section  5 .
+Table 12:
+CSR at the high-spurious corner under increasing subspace overlap.
+Spurious routing persists and amplifies across all tested angles.
+θ \theta
+Var. overlap
+CSR
+0 ∘ 0^{\circ}
+0.1 % 0.1\%
+4.870
+10 ∘ 10^{\circ}
+1.4 % 1.4\%
+12.145
+20 ∘ 20^{\circ}
+4.8 % 4.8\%
+7.473
+30 ∘ 30^{\circ}
+10.7 % 10.7\%
+8.059
+40 ∘ 40^{\circ}
+19.7 % 19.7\%
+7.715
+Appendix D CSR Robustness to Decomposition Error
+We test how sensitive CSR is to imperfect estimation of the C / S C/S partition
+used to construct perturbations.
+We simulate estimation error by rotating the true partition by an angle ϕ \phi :
+C ^ = cos ⁡ ( ϕ ) ​ C true + sin ⁡ ( ϕ ) ​ ε C , S ^ = cos ⁡ ( ϕ ) ​ S true + sin ⁡ ( ϕ ) ​ ε S , \hat{C}=\cos(\phi)\,C_{\mathrm{true}}+\sin(\phi)\,\varepsilon_{C},\quad\hat{S}=\cos(\phi)\,S_{\mathrm{true}}+\sin(\phi)\,\varepsilon_{S},
+where ε C , ε S ∼ 𝒩 ⁡ ( 0 , I ) \varepsilon_{C},\varepsilon_{S}\sim\mathcal{N}(0,I) are independent noise
+draws.
+At ϕ = 0 ∘ \phi{=}0^{\circ} the oracle partition is used; at ϕ = 60 ∘ \phi{=}60^{\circ} noise has
+equal weight to the true signal ( cos ⁡ ( 60 ∘ ) = 0.5 \cos(60^{\circ}){=}0.5 , sin ⁡ ( 60 ∘ ) = 0.87 \sin(60^{\circ}){=}0.87 ),
+representing severe estimation failure.
+The noisy partition ( C ^ , S ^ ) (\hat{C},\hat{S}) is used only for the perturbation step;
+the model still observes the true X X .
+Table  13 reports CSR discriminability across the full
+ρ S × ρ C \rho_{S}\times\rho_{C} grid ( 16 16 settings, α = 1.0 \alpha{=}1.0 ) under each ϕ \phi .
+Table 13:
+CSR robustness to decomposition error.
+Pearson r r and Spearman ρ \rho measure how well the noisy CSR preserves
+discriminability of settings ranked by ρ S / ρ C \rho_{S}/\rho_{C} .
+Spearman rank correlation is constant at 0.849 0.849 across all ϕ \phi ,
+confirming complete rank-order preservation even under severe estimation error.
+ϕ \phi (error)
+Pearson r r
+Spearman ρ \rho
+Mean CSR
+Drop from oracle
+0 ∘ 0^{\circ} (oracle)
+0.908
+0.849
+1.283
+—
+10 ∘ 10^{\circ}
+0.905
+0.849
+1.276
+− 0.008 -0.008
+20 ∘ 20^{\circ}
+0.903
+0.849
+1.265
+− 0.018 -0.018
+30 ∘ 30^{\circ} (realistic)
+0.901
+0.849
+1.254
+− 0.029 -0.029
+45 ∘ 45^{\circ}
+0.899
+0.849
+1.238
+− 0.045 -0.045
+60 ∘ 60^{\circ} (severe)
+0.894
+0.849
+1.224
+− 0.059 -0.059
+The Spearman rank correlation is 0.849 0.849 at every ϕ \phi , including ϕ = 60 ∘ \phi{=}60^{\circ} .
+The rank ordering of all 16 settings by CSR is completely preserved regardless of
+decomposition error.
+The mechanism is self-normalisation: noise added to both C ^ \hat{C} and S ^ \hat{S}
+scales the numerator and denominator of CSR approximately equally, leaving the
+ratio stable.
+Pearson r r drops only 0.014 0.014 across the full range ( 0.908 → 0.894 0.908\to 0.894 ),
+and mean CSR drops 4.6 % 4.6\% .
+CSR is therefore a robust diagnostic under realistic decomposition estimation error,
+consistent with the subspace overlap robustness reported in Section  5 .
+Appendix E Semi-Synthetic Validation: scIB Pancreas
+We validate the core phenomenon and context-level mitigations on the scIB
+human pancreas dataset  [ Luecken et al., 2022 ] : 16,382 pancreatic
+islet cells from five sequencing technologies (CEL-Seq, CEL-Seq2, SmartSeq2,
+inDrop variants, SMARTER-seq), each constituting a natural environment with
+distinct technical batch effects.
+We use three technologies as training environments and two as test.
+Setup.
+We run PCA on the full 19,093-gene matrix and identify batch-dominated PCs
+via the between-technology vs between-celltype variance ratio
+batch ​ _ ​ ratio ​ ( k ) = Var tech ​ ( z ¯ e ( k ) ) / Var celltype ​ ( z ¯ e ( k ) ) \mathrm{batch\_ratio}(k)=\mathrm{Var}_{\mathrm{tech}}(\bar{z}^{(k)}_{e})/\mathrm{Var}_{\mathrm{celltype}}(\bar{z}^{(k)}_{e}) .
+Five PCs pass the batch-dominance threshold
+(PC07: 8.02 8.02 , PC08: 2.99 2.99 , PC14: 1.95 1.95 , PC09: 1.70 1.70 , PC02: 1.31 1.31 );
+eight PCs with batch_ratio < 0.08 <0.08 form the causal proxy.
+The target Y Y is insulin (INS) expression extracted from the full gene matrix.
+To place the experiment in the high-spurious regime ( ρ S / ρ C > 1 \rho_{S}/\rho_{C}>1 ),
+we inject a controlled confounding term following the paper’s DGP
+( U → S U\to S , U → Y U\to Y path):
+Y semi = INS − INS ¯ σ INS + β ⋅ z ( 07 ) + ε , ε ∼ 𝒩 ⁡ ( 0 , 0.01 ) , Y_{\mathrm{semi}}=\frac{\mathrm{INS}-\bar{\mathrm{INS}}}{\sigma_{\mathrm{INS}}}+\beta\cdot z^{(07)}+\varepsilon,\quad\varepsilon\sim\mathcal{N}(0,0.01),
+(5)
+where z ( 07 ) z^{(07)} is each cell’s projection onto PC07.
+The batch structure is entirely real; only the Y Y -confounding path is
+injected.
+We select β = 0.5 \beta=0.5 (the smallest tested value), which yields
+ρ S / ρ C = 9.09 \rho_{S}/\rho_{C}=9.09 , placing the experiment firmly in the
+high-spurious regime.
+Prior to injection, ρ S / ρ C = 1.73 \rho_{S}/\rho_{C}=1.73 , confirming that PC07 is
+genuinely spurious (technology-dominated) rather than biologically informative.
+Results.
+Table  7 reports CSR, OOD RMSE, and in-context
+r ⁡ ( S ^ , Y semi ) r(\hat{S},Y_{\mathrm{semi}}) for three methods
+( n ctx = 64 n_{\mathrm{ctx}}=64 context examples, n seeds = 10 n_{\mathrm{seeds}}=10 ).
+Table 14:
+Semi-synthetic validation on scIB pancreas.
+Real batch structure (5 sequencing technologies as environments);
+controlled spurious confounding injected via β ⋅ z ( 07 ) \beta\cdot z^{(07)}
+( β = 0.5 \beta{=}0.5 , ρ S / ρ C = 9.09 \rho_{S}/\rho_{C}{=}9.09 ).
+S-swap operates on the estimated spurious PCs (no oracle access).
+Env-stratified
+3.403 ± 1.810 3.403\pm 1.810
+1.64
++ 0.586 +0.586
+S-swap (est. S ^ \hat{S} )
+0.379 ± 0.449 \textbf{0.379}\pm 0.449
+9.12
++0.216
+Standard ICL CSR = 3.416 > 1 =3.416>1 , confirming spurious routing is detectable
+on real biological data when the confounding structure matches the paper’s DGP.
+S-swap reduces CSR by 88.9 % 88.9\% ( 3.416 → 0.379 3.416\to 0.379 ) and in-context
+r ⁡ ( S ^ , Y ) r(\hat{S},Y) by 60 % 60\% ( 0.545 → 0.216 0.545\to 0.216 ), using only the estimated
+spurious subspace (no oracle access to the true causal partition).
+The elevated OOD RMSE under S-swap (9.12 vs 1.74) reflects that swapped
+PC-space cells are out-of-distribution relative to any real sequencing
+technology — an expected cost of the strong invariance signal imposed
+by the swap.
+Env-stratified achieves competitive OOD RMSE (1.64) with negligible
+CSR reduction (3.403), consistent with the synthetic results: when
+ρ S / ρ C \rho_{S}/\rho_{C} is very high, env-stratified alone cannot overcome
+the in-context confounding.
+These results confirm that both the routing phenomenon and the
+S-swap mitigation mechanism generalise beyond the controlled synthetic SCM.
+NeurIPS Paper Checklist
+The checklist is designed to encourage best practices for responsible machine learning research, addressing issues of reproducibility, transparency, research ethics, and societal impact. Do not remove the checklist: The papers not including the checklist will be desk rejected. The checklist should follow the references and follow the (optional) supplemental material. The checklist does NOT count towards the page
+limit.
+Please read the checklist guidelines carefully for information on how to answer these questions. For each question in the checklist:
+•
+You should answer [Yes] , [No] , or [N/A] .
+•
+[N/A] means either that the question is Not Applicable for that particular paper or the relevant information is Not Available.
+•
+Please provide a short (1–2 sentence) justification right after your answer (even for [N/A] ).
+The checklist answers are an integral part of your paper submission. They are visible to the reviewers, area chairs, senior area chairs, and ethics reviewers. You will also be asked to include it (after eventual revisions) with the final version of your paper, and its final version will be published with the paper.
+The reviewers of your paper will be asked to use the checklist as one of the factors in their evaluation. While [Yes] is generally preferable to [No] , it is perfectly acceptable to answer [No] provided a proper justification is given (e.g., error bars are not reported because it would be too computationally expensive” or “we were unable to find the license for the dataset we used”). In general, answering [No] or [N/A] is not grounds for rejection. While the questions are phrased in a binary way, we acknowledge that the true answer is often more nuanced, so please just use your best judgment and write a justification to elaborate. All supporting evidence can appear either in the main paper or the supplemental material, provided in appendix. If you answer [Yes] to a question, in the justification please point to the section(s) where related material for the question can be found.
+IMPORTANT, please:
+•
+Delete this instruction block, but keep the section heading “NeurIPS Paper Checklist" ,
+•
+Keep the checklist subsection headings, questions/answers and guidelines below.
+•
+Do not modify the questions and only use the provided macros for your answers .
+1.
+Claims
+Question: Do the main claims made in the abstract and introduction accurately reflect the paper’s contributions and scope?
+Answer: [Yes]
+Justification: The claims made match theoretical and experimental results, and reflect how much the results can be expected to generalize to other settings.
+Guidelines:
+•
+The answer [N/A] means that the abstract and introduction do not include the claims made in the paper.
+•
+The abstract and/or introduction should clearly state the claims made, including the contributions made in the paper and important assumptions and limitations. A [No] or [N/A] answer to this question will not be perceived well by the reviewers.
+•
+The claims made should match theoretical and experimental results, and reflect how much the results can be expected to generalize to other settings.
+•
+It is fine to include aspirational goals as motivation as long as it is clear that these goals are not attained by the paper.
+2.
+Limitations
+Question: Does the paper discuss the limitations of the work performed by the authors?
+Answer: [Yes]
+Justification: In the concluding paragraph
+Guidelines:
+•
+The answer [N/A] means that the paper has no limitation while the answer [No] means that the paper has limitations, but those are not discussed in the paper.
+•
+The authors are encouraged to create a separate “Limitations” section in their paper.
+•
+The paper should point out any strong assumptions and how robust the results are to violations of these assumptions (e.g., independence assumptions, noiseless settings, model well-specification, asymptotic approximations only holding locally). The authors should reflect on how these assumptions might be violated in practice and what the implications would be.
+•
+The authors should reflect on the scope of the claims made, e.g., if the approach was only tested on a few datasets or with a few runs. In general, empirical results often depend on implicit assumptions, which should be articulated.
+•
+The authors should reflect on the factors that influence the performance of the approach. For example, a facial recognition algorithm may perform poorly when image resolution is low or images are taken in low lighting. Or a speech-to-text system might not be used reliably to provide closed captions for online lectures because it fails to handle technical jargon.
+•
+The authors should discuss the computational efficiency of the proposed algorithms and how they scale with dataset size.
+•
+If applicable, the authors should discuss possible limitations of their approach to address problems of privacy and fairness.
+•
+While the authors might fear that complete honesty about limitations might be used by reviewers as grounds for rejection, a worse outcome might be that reviewers discover limitations that aren’t acknowledged in the paper. The authors should use their best judgment and recognize that individual actions in favor of transparency play an important role in developing norms that preserve the integrity of the community. Reviewers will be specifically instructed to not penalize honesty concerning limitations.
+3.
+Theory assumptions and proofs
+Question: For each theoretical result, does the paper provide the full set of assumptions and a complete (and correct) proof?
+Answer: [Yes]
+Justification: Both at sections 3,4, and in the appendix
+Guidelines:
+•
+The answer [N/A] means that the paper does not include theoretical results.
+•
+All the theorems, formulas, and proofs in the paper should be numbered and cross-referenced.
+•
+All assumptions should be clearly stated or referenced in the statement of any theorems.
+•
+The proofs can either appear in the main paper or the supplemental material, but if they appear in the supplemental material, the authors are encouraged to provide a short proof sketch to provide intuition.
+•
+Inversely, any informal proof provided in the core of the paper should be complemented by formal proofs provided in appendix or supplemental material.
+•
+Theorems and Lemmas that the proof relies upon should be properly referenced.
+4.
+Experimental result reproducibility
+Question: Does the paper fully disclose all the information needed to reproduce the main experimental results of the paper to the extent that it affects the main claims and/or conclusions of the paper (regardless of whether the code and data are provided or not)?
+Answer: [Yes]
+Justification: In the appendix
+Guidelines:
+•
+The answer [N/A] means that the paper does not include experiments.
+•
+If the paper includes experiments, a [No] answer to this question will not be perceived well by the reviewers: Making the paper reproducible is important, regardless of whether the code and data are provided or not.
+•
+If the contribution is a dataset and/or model, the authors should describe the steps taken to make their results reproducible or verifiable.
+•
+Depending on the contribution, reproducibility can be accomplished in various ways. For example, if the contribution is a novel architecture, describing the architecture fully might suffice, or if the contribution is a specific model and empirical evaluation, it may be necessary to either make it possible for others to replicate the model with the same dataset, or provide access to the model. In general. releasing code and data is often one good way to accomplish this, but reproducibility can also be provided via detailed instructions for how to replicate the results, access to a hosted model (e.g., in the case of a large language model), releasing of a model checkpoint, or other means that are appropriate to the research performed.
+•
+While NeurIPS does not require releasing code, the conference does require all submissions to provide some reasonable avenue for reproducibility, which may depend on the nature of the contribution. For example
+(a)
+If the contribution is primarily a new algorithm, the paper should make it clear how to reproduce that algorithm.
+(b)
+If the contribution is primarily a new model architecture, the paper should describe the architecture clearly and fully.
+(c)
+If the contribution is a new model (e.g., a large language model), then there should either be a way to access this model for reproducing the results or a way to reproduce the model (e.g., with an open-source dataset or instructions for how to construct the dataset).
+(d)
+We recognize that reproducibility may be tricky in some cases, in which case authors are welcome to describe the particular way they provide for reproducibility. In the case of closed-source models, it may be that access to the model is limited in some way (e.g., to registered users), but it should be possible for other researchers to have some path to reproducing or verifying the results.
+5.
+Open access to data and code
+Question: Does the paper provide open access to the data and code, with sufficient instructions to faithfully reproduce the main experimental results, as described in supplemental material?
+Answer: [Yes]
+Justification: Full descriptions are given in the appendix , full code will be given with the camera ready version
+Guidelines:
+•
+The answer [N/A] means that paper does not include experiments requiring code.
+•
+Please see the NeurIPS code and data submission guidelines ( https://neurips.cc/public/guides/CodeSubmissionPolicy ) for more details.
+•
+While we encourage the release of code and data, we understand that this might not be possible, so [No] is an acceptable answer. Papers cannot be rejected simply for not including code, unless this is central to the contribution (e.g., for a new open-source benchmark).
+•
+The instructions should contain the exact command and environment needed to run to reproduce the results. See the NeurIPS code and data submission guidelines ( https://neurips.cc/public/guides/CodeSubmissionPolicy ) for more details.
+•
+The authors should provide instructions on data access and preparation, including how to access the raw data, preprocessed data, intermediate data, and generated data, etc.
+•
+The authors should provide scripts to reproduce all experimental results for the new proposed method and baselines. If only a subset of experiments are reproducible, they should state which ones are omitted from the script and why.
+•
+At submission time, to preserve anonymity, the authors should release anonymized versions (if applicable).
+•
+Providing as much information as possible in supplemental material (appended to the paper) is recommended, but including URLs to data and code is permitted.
+6.
+Experimental setting/details
+Question: Does the paper specify all the training and test details (e.g., data splits, hyperparameters, how they were chosen, type of optimizer) necessary to understand the results?
+Answer: [Yes]
+Justification: Sections 3,5, appendix
+Guidelines:
+•
+The answer [N/A] means that the paper does not include experiments.
+•
+The experimental setting should be presented in the core of the paper to a level of detail that is necessary to appreciate the results and make sense of them.
+•
+The full details can be provided either with the code, in appendix, or as supplemental material.
+7.
+Experiment statistical significance
+Question: Does the paper report error bars suitably and correctly defined or other appropriate information about the statistical significance of the experiments?
+Answer: [Yes]
+Justification: Section 5
+Guidelines:
+•
+The answer [N/A] means that the paper does not include experiments.
+•
+The authors should answer [Yes] if the results are accompanied by error bars, confidence intervals, or statistical significance tests, at least for the experiments that support the main claims of the paper.
+•
+The factors of variability that the error bars are capturing should be clearly stated (for example, train/test split, initialization, random drawing of some parameter, or overall run with given experimental conditions).
+•
+The method for calculating the error bars should be explained (closed form formula, call to a library function, bootstrap, etc.)
+•
+The assumptions made should be given (e.g., Normally distributed errors).
+•
+It should be clear whether the error bar is the standard deviation or the standard error of the mean.
+•
+It is OK to report 1-sigma error bars, but one should state it. The authors should preferably report a 2-sigma error bar than state that they have a 96% CI, if the hypothesis of Normality of errors is not verified.
+•
+For asymmetric distributions, the authors should be careful not to show in tables or figures symmetric error bars that would yield results that are out of range (e.g., negative error rates).
+•
+If error bars are reported in tables or plots, the authors should explain in the text how they were calculated and reference the corresponding figures or tables in the text.
+8.
+Experiments compute resources
+Question: For each experiment, does the paper provide sufficient information on the computer resources (type of compute workers, memory, time of execution) needed to reproduce the experiments?
+Answer: [Yes]
+Justification: Appendinx
+Guidelines:
+•
+The answer [N/A] means that the paper does not include experiments.
+•
+The paper should indicate the type of compute workers CPU or GPU, internal cluster, or cloud provider, including relevant memory and storage.
+•
+The paper should provide the amount of compute required for each of the individual experimental runs as well as estimate the total compute.
+•
+The paper should disclose whether the full research project required more compute than the experiments reported in the paper (e.g., preliminary or failed experiments that didn’t make it into the paper).
+9.
+Code of ethics
+Question: Does the research conducted in the paper conform, in every respect, with the NeurIPS Code of Ethics https://neurips.cc/public/EthicsGuidelines ?
+Answer: [Yes]
+Justification: No ethical implications
+Guidelines:
+•
+The answer [N/A] means that the authors have not reviewed the NeurIPS Code of Ethics.
+•
+If the authors answer [No] , they should explain the special circumstances that require a deviation from the Code of Ethics.
+•
+The authors should make sure to preserve anonymity (e.g., if there is a special consideration due to laws or regulations in their jurisdiction).
+10.
+Broader impacts
+Question: Does the paper discuss both potential positive societal impacts and negative societal impacts of the work performed?
+Answer: [Yes]
+Justification: In conclusion
+Guidelines:
+•
+The answer [N/A] means that there is no societal impact of the work performed.
+•
+If the authors answer [N/A] or [No] , they should explain why their work has no societal impact or why the paper does not address societal impact.
+•
+Examples of negative societal impacts include potential malicious or unintended uses (e.g., disinformation, generating fake profiles, surveillance), fairness considerations (e.g., deployment of technologies that could make decisions that unfairly impact specific groups), privacy considerations, and security considerations.
+•
+The conference expects that many papers will be foundational research and not tied to particular applications, let alone deployments. However, if there is a direct path to any negative applications, the authors should point it out. For example, it is legitimate to point out that an improvement in the quality of generative models could be used to generate Deepfakes for disinformation. On the other hand, it is not needed to point out that a generic algorithm for optimizing neural networks could enable people to train models that generate Deepfakes faster.
+•
+The authors should consider possible harms that could arise when the technology is being used as intended and functioning correctly, harms that could arise when the technology is being used as intended but gives incorrect results, and harms following from (intentional or unintentional) misuse of the technology.
+•
+If there are negative societal impacts, the authors could also discuss possible mitigation strategies (e.g., gated release of models, providing defenses in addition to attacks, mechanisms for monitoring misuse, mechanisms to monitor how a system learns from feedback over time, improving the efficiency and accessibility of ML).
+11.
+Safeguards
+Question: Does the paper describe safeguards that have been put in place for responsible release of data or models that have a high risk for misuse (e.g., pre-trained language models, image generators, or scraped datasets)?
+Answer: [N/A]
+Justification: No expected risk of misuse
+Guidelines:
+•
+The answer [N/A] means that the paper poses no such risks.
+•
+Released models that have a high risk for misuse or dual-use should be released with necessary safeguards to allow for controlled use of the model, for example by requiring that users adhere to usage guidelines or restrictions to access the model or implementing safety filters.
+•
+Datasets that have been scraped from the Internet could pose safety risks. The authors should describe how they avoided releasing unsafe images.
+•
+We recognize that providing effective safeguards is challenging, and many papers do not require this, but we encourage authors to take this into account and make a best faith effort.
+12.
+Licenses for existing assets
+Question: Are the creators or original owners of assets (e.g., code, data, models), used in the paper, properly credited and are the license and terms of use explicitly mentioned and properly respected?
+Answer: [Yes]
+Justification: All datasets either publicly available or synthetic
+Guidelines:
+•
+The answer [N/A] means that the paper does not use existing assets.
+•
+The authors should cite the original paper that produced the code package or dataset.
+•
+The authors should state which version of the asset is used and, if possible, include a URL.
+•
+The name of the license (e.g., CC-BY 4.0) should be included for each asset.
+•
+For scraped data from a particular source (e.g., website), the copyright and terms of service of that source should be provided.
+•
+If assets are released, the license, copyright information, and terms of use in the package should be provided. For popular datasets, paperswithcode.com/datasets has curated licenses for some datasets. Their licensing guide can help determine the license of a dataset.
+•
+For existing datasets that are re-packaged, both the original license and the license of the derived asset (if it has changed) should be provided.
+•
+If this information is not available online, the authors are encouraged to reach out to the asset’s creators.
+13.
+New assets
+Question: Are new assets introduced in the paper well documented and is the documentation provided alongside the assets?
+Answer: [Yes]
+Justification: In appendix and section 3
+Guidelines:
+•
+The answer [N/A] means that the paper does not release new assets.
+•
+Researchers should communicate the details of the dataset/code/model as part of their submissions via structured templates. This includes details about training, license, limitations, etc.
+•
+The paper should discuss whether and how consent was obtained from people whose asset is used.
+•
+At submission time, remember to anonymize your assets (if applicable). You can either create an anonymized URL or include an anonymized zip file.
+14.
+Crowdsourcing and research with human subjects
+Question: For crowdsourcing experiments and research with human subjects, does the paper include the full text of instructions given to participants and screenshots, if applicable, as well as details about compensation (if any)?
+Answer: [N/A]
+Justification: does not involve crowdsourcing
+Guidelines:
+•
+The answer [N/A] means that the paper does not involve crowdsourcing nor research with human subjects.
+•
+Including this information in the supplemental material is fine, but if the main contribution of the paper involves human subjects, then as much detail as possible should be included in the main paper.
+•
+According to the NeurIPS Code of Ethics, workers involved in data collection, curation, or other labor should be paid at least the minimum wage in the country of the data collector.
+15.
+Institutional review board (IRB) approvals or equivalent for research with human subjects
+Question: Does the paper describe potential risks incurred by study participants, whether such risks were disclosed to the subjects, and whether Institutional Review Board (IRB) approvals (or an equivalent approval/review based on the requirements of your country or institution) were obtained?
+Answer: [N/A]
+Justification: The paper does not involve crowdsourcing nor research with human subjects.
+Guidelines:
+•
+The answer [N/A] means that the paper does not involve crowdsourcing nor research with human subjects.
+•
+Depending on the country in which research is conducted, IRB approval (or equivalent) may be required for any human subjects research. If you obtained IRB approval, you should clearly state this in the paper.
+•
+We recognize that the procedures for this may vary significantly between institutions and locations, and we expect authors to adhere to the NeurIPS Code of Ethics and the guidelines for their institution.
+•
+For initial submissions, do not include any information that would break anonymity (if applicable), such as the institution conducting the review.
+16.
+Declaration of LLM usage
+Question: Does the paper describe the usage of LLMs if it is an important, original, or non-standard component of the core methods in this research? Note that if the LLM is used only for writing, editing, or formatting purposes and does not impact the core methodology, scientific rigor, or originality of the research, declaration is not required.
+Answer: [N/A]
+Justification: Core method development in this research does not involve LLMs as any important, original, or non-standard components.
+Guidelines:
+•
+The answer [N/A] means that the core method development in this research does not involve LLMs as any important, original, or non-standard components.
+•
+Please refer to our LLM policy in the NeurIPS handbook for what should or should not be described.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues . We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion , and welcome developer contributions .
+We gratefully acknowledge support from our major funders ,
+member institutions , ,
+and all contributors.
+About &middot;
+Help &middot;
+Contact &middot;
+Subscribe &middot;
+Copyright &middot;
+Privacy &middot;
+Accessibility &middot;
+Operational Status (opens in new tab)

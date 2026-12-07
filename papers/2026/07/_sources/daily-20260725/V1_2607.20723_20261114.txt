@@ -1,0 +1,5069 @@
+Leaky Language Models: Stealing Architecture and Inference Optimizations via Per-Token Timing
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract.
+1
+Introduction
+2
+Background
+2.1
+Transformer Architecture
+2.2
+Autoregressive Decoding
+2.3
+Key-Value Caching
+2.4
+Speculative Decoding
+3
+Threat Model
+4
+Leaking Inference Optimizations
+4.1
+Attack Overview
+4.2
+Crafting the Prompt
+4.3
+Detection and Parameter Estimation
+4.4
+Experimental Setup
+4.4.1
+Local Experiments
+4.4.2
+Remote Experiments
+4.5
+Results
+4.5.1
+Local White-Box Model Experiment
+4.5.2
+Remote Black-Box Model Experiments
+5
+Leaking Model Architecture
+5.1
+Attack Overview
+5.2
+Offline Phase
+5.3
+Online Phase
+5.4
+Experimental Setup
+5.5
+Results
+6
+Mitigation
+7
+Related Work
+8
+Conclusion
+Acknowledgements
+References
+A
+Additional Details on Leaking Inference Optimizations Attack
+A.1
+Network Effect on Time Measurements
+A.2
+Remote Black-Box Model Results
+B
+Additional Details on Leaking Model Architecture Attack
+B.1
+Details of Scaling Runtime for Unseen Dimensions
+B.2
+Detailed Theoretical Terms for All Operations
+B.3
+Detailed Theoretical Terms for All Subcomponents
+B.4
+Cross-Family Generalization
+B.5
+Modeling FlashAttention
+B.6
+Modeling KV-Cache
+B.7
+Grid Search Dimensions
+C
+Open Science
+License: CC BY-NC-ND 4.0
+arXiv:2607.20723v1 [cs.CR] 22 Jul 2026
+Leaky Language Models: Stealing Architecture and Inference Optimizations via Per-Token Timing
+Sadegh Majidi
+Affiliation:
+Purdue University
+,
+West Lafayette
+,
+IN
+,
+USA
+email:
+mmajidiy@purdue.edu
+,
+Niloofar Mireshghallah
+Affiliation:
+Carnegie Mellon University
+,
+Pittsburgh
+,
+PA
+,
+USA
+email:
+niloofar@cmu.edu
+and
+Kazem Taram
+Affiliation:
+Purdue University
+,
+West Lafayette
+,
+IN
+,
+USA
+email:
+kazem@purdue.edu
+Abstract.
+This work presents LeakyLMs, a set of attacks that
+leak proprietary model, architecture, and deployment information from production language models. LeakyLMs is the first to demonstrate that key model and deployment details can be inferred using only token generation timing, even when interacting through remote APIs.
+LeakyLMs introduces two core attacks. The first attack targets inference optimizations and deployment strategies. For example, our attack detects whether a provider uses speculative decoding, a widely deployed inference-time optimization, and further identifies the context length of the draft model used in the pipeline.
+Our measurements show that Google Gemini Flash 2.5 uses speculative decoding with a draft context window of approximately 128K tokens.
+The second attack recovers key architectural properties, including the number of transformer layers, hidden dimension size, and number of attention heads. To achieve this, LeakyLMs builds a detailed and accurate model of token-generation timing on modern NVIDIA GPUs, characterizing how latency scales with model configuration and hardware parameters. The attack then performs a search over the architecture space using this timing model. In experiments with Llama models, the near-correct architectural configuration appears in the top-10 guesses more than 90% of the time.
+Keywords:
+Timing Side-Channels, Large Language Models
+1.
+Introduction
+There is an ongoing global race across industry and governments to achieve superior AI performance and dominate the rapidly expanding AI market
+(
+Tom’s Hardware, 2025
+;
+Deutsche Welle, 2025
+)
+.
+In this competitive landscape, model architecture and deployment strategies are valuable assets that provide competitive advantage. As a result, providers do not disclose the details of their most advanced models or their serving infrastructure, keeping them highly confidential
+(
+National Telecommunications and Information Administration (NTIA), 2024
+)
+.
+For instance, although OpenAI recently released an open-source model (gpt-oss)
+(
+OpenAI et al., 2025
+)
+, it scores significantly below their flagship model, GPT-5, on intelligence benchmarks
+(
+Artificial Analysis,
+)
+, and the architecture, training scale, and deployment details of GPT-5 remain largely undisclosed.
+At the same time, providers heavily optimize the token-generation pipeline for low-latency streaming, with minimal tolerance for delay, to ensure high QoS and a seamless user experience
+(
+Liu et al., 2024
+)
+.
+This exposes fine-grained, controlled, and accurate per-token generation timings of the model to external observers.
+These per-token timings depend on the architectural parameters (e.g., depth, hidden dimension size, and attention heads), inference-time optimizations (e.g., speculative decoding), and deployment details (e.g., batching strategy, prompt caching, and hardware), many of which are proprietary and not publicly disclosed.
+Therefore, careful observation of differential token timing, that is, comparing the latency between consecutive tokens, which cancels shared noise such as network delay, allows an adversary to extract meaningful signals.
+When combined with publicly known information, for example, that these systems are transformer-based or employ specific inference optimization techniques, this fine-grained timing data enables attackers to infer the otherwise undisclosed architectural and deployment details.
+This paper presents the first attacks of this kind. We demonstrate, for the first time, that it is possible to extract sensitive model and deployment information from production LLMs solely by observing token-generation timing.
+In particular, we introduce two concrete attacks.
+The first targets deployment details, revealing whether a provider employs speculative decoding
+(
+Leviathan et al., 2023
+)
+, a common inference-time optimization, and uncovering specific parameters of the underlying draft model used in this optimization.
+Our second attack targets the internal model parameters such as the number of decoder layers, attention heads, and the hidden dimension size.
+Just as hardware optimizations such as caching or speculative execution create timing channels, inference-time optimizations can introduce similar vulnerabilities
+(
+Gu et al., 2025
+)
+.
+Speculative decoding, for example, is an inference-time optimization that uses a smaller and faster draft model to produce multiple candidate tokens, and then invokes the main model to verify them.
+If the draft and main model disagree, the main model falls back to normal generation and produces the next token; if they agree, multiple tokens are accepted at once, improving throughput.
+Our first attack leverages this behavior by crafting prompts that control how useful the draft model is.
+The draft model typically has a smaller context window, so when the correct prediction depends on distant context, the draft model will disagree with the main model.
+By varying prompt conditions to induce or avoid such disagreements, we produce measurable changes in token-generation timing that reveal the presence of speculative decoding, as well as the context length used by the draft model.
+Our second attack targets model architectural parameters such as the number of decoder layers, hidden dimension size, and number of attention heads.
+The attack is based on the intuition that token-generation timing forms a time series with predictable relationships to these architectural parameters.
+For instance, the hidden dimension size has a roughly quadratic impact on attention computation time, while the number of attention heads influences the latency linearly across tokens.
+We first construct an accurate model of the timing behavior of transformer architectures to capture how architectural parameters affect per-token generation latency.
+We begin with an analytical examination of the transformer computation graph to derive the theoretical asymptotic relationships between runtime and key parameters.
+We then empirically refine this model by collecting runtime measurements across a range of configurations and fitting a linear regression model that combines the theoretical terms with empirically estimated constants, giving us a precise, explainable, and generalizable model of timing behavior.
+We then use this model as an oracle to perform a grid search over possible architectural configurations, identifying the parameters that most closely reproduce the observed timing pattern of an unknown target model.
+Our results show that both attacks successfully leak critical information through timing analysis. The first attack reveals that Google Gemini models Flash 1.5, Flash 2.5, and Flash 2.5 Lite all employ speculative decoding. Moreover, we are able to determine the context length of the draft models used in these systems—32 K, 128 K, and 128 K tokens, respectively.
+Our second attack infers key architectural parameters, including the number of layers, hidden dimension size, and number of attention heads of unseen models.
+We show that this approach accurately models token-generation latency and enables recovery of architectural parameters across multiple transformer implementations, including baseline eager execution
+(
+Vaswani et al., 2017
+;
+Wolf et al., 2020
+)
+, FlashAttention2
+(
+Dao, 2023
+)
+, and optimizations such as KV-cache
+(
+Kwon et al., 2023
+;
+Dai et al., 2019
+)
+.
+Our timing predictor generalizes to unseen architectures, achieving a normalized root mean squared error (NRMSE) of 0.12 for eager transformer implementations and an NRMSE of 0.188 for predicting prefill time of a model using FlashAttention2 with KV caching.
+Using this predictor, we recover the number of layers of unseen architectures within
+±
+1
+\pm 1
+of the true value, with top-5 accuracy of 86.15%, 97.69%, and 83.78% for eager, FlashAttention2, and FlashAttention2 with KV caching, respectively.
+Finally, we demonstrate that the attack can recover parameters of an unknown model hosted on an inference serving platform (
+Weights & Biases
+). The predicted hidden dimension matches the ground truth, and the correct number of layers appears as the fourth-ranked candidate in our classifier.
+Responsible Disclosure.
+We disclosed our speculative decoding attack to Google on Nov 7, 2025. Google acknowledged our findings on Jan 29, 2026.
+2.
+Background
+2.1.
+Transformer Architecture
+The Transformer architecture
+(
+Vaswani et al., 2017
+)
+is the foundation of nearly all modern LLMs, such as GPT
+(
+Corporation,
+)
+, Gemini
+(
+Team, 2025
+)
+, and LLaMA
+(
+Touvron et al., 2023
+)
+. Decoder-only variants
+(
+Radford and Narasimhan, 2018
+;
+Radford et al., 2019
+)
+, optimized for next-token prediction, are the basis of most generative LLMs today. As shown in Figure
+1
+, a decoder-only transformer consists of a closed loop of repeated decoder blocks—we denote their count as
+L
+L
+—along with an
+Embedding
+block at the input and a
+projection
+block at the output. Each decoder block is composed of several subcomponents, the most prominent being
+Attention
+,
+MLP
+, and
+Normalization
+. While numerous variants, particularly of the attention mechanism (e.g., GQA
+(
+Ainslie et al., 2023
+)
+), have been introduced, their underlying computational structure remains largely similar.
+Figure 1
+.
+The architecture of a decoder-only transformer.
+The amount of computation (matmul dimensions) required for generation of each token depends on 5 key parameters:
+H
+H
+,
+L
+L
+,
+A
+A
+,
+I
+I
+, and
+T
+T
+.
+The Transformer processes an input sequence of
+T
+T
+tokens, each represented by a hidden vector of dimension
+H
+H
+, which serves as the primary dimension propagated through the network. The sequence matrix is projected into multiple attention heads—their count denoted by
+A
+A
+—to compute attention scores, followed by an MLP subcomponent that expands the representation to a larger intermediate dimension—
+I
+I
+— before projecting it back to
+H
+H
+. Normalization layers are interleaved between major components. The embedding and projection layers map the tokens between the one-hot token representation of length equal to the vocabulary size
+V
+V
+(typically public) and the hidden dimension space.
+Overall, these five parameters—
+H
+H
+,
+L
+L
+,
+A
+A
+,
+I
+I
+, and
+T
+T
+—dictate most computations within a decoder-only LLM. Among them, the first four (
+H
+,
+L
+,
+A
+,
+I
+H,L,A,I
+) define the model’s architectural configuration, while the fifth (
+T
+T
+) is externally controlled by the user through the prompt length. We refer to these parameters extensively throughout §
+5
+.
+Early implementations of attention on modern GPUs simply decomposed the computation into matrix multiplications executed using cuBLAS-based
+(
+NVIDIA Corporation, 2024
+)
+GPU kernels.
+Later works have focused on improving the efficiency of attention through optimized memory access patterns, operator fusion, and better utilization of modern GPU hardware features. A prominent example is the FlashAttention family of kernels
+(
+Dao et al., 2022
+;
+Dao, 2023
+)
+, which leverages on-chip SRAM as a software-managed cache to reduce memory traffic and compute the softmax operation more efficiently.
+In this work, we consider both implementations. We use a standard implementation based on native PyTorch linear algebra primitives provided by the HuggingFace
+Transformers
+library
+(
+Wolf et al., 2020
+)
+, which we refer to as
+eager attention
+.
+For optimized implementation, we use FlashAttention2 as a representative baseline in our evaluations in §
+5
+.
+2.2.
+Autoregressive Decoding
+The Transformer architecture generates one token per forward pass by computing a conditional probability distribution over the vocabulary, given the starting sequence of tokens for each pass. More precisely, for a sequence of tokens
+x
+1
+,
+x
+2
+,
+…
+,
+x
+T
+x_{1},x_{2},\ldots,x_{T}
+at the start of pass
+T
++
+1
+T+1
+, a Transformer-based LLM predicts the next token
+x
+T
++
+1
+x_{T+1}
+by estimating
+P
+⁡
+(
+x
+T
++
+1
+∣
+x
+1
+,
+x
+2
+,
+…
+,
+x
+T
+)
+P(x_{T+1}\mid x_{1},x_{2},\ldots,x_{T})
+and then sampling a token from the resulting distribution. The newly generated token is appended to the end of the current sequence, and the process repeats iteratively to produce subsequent tokens. This property also allows users to observe the model’s output as a continuous stream of tokens, eliminating the need to wait for the entire response to be generated before accessing it.
+Although this approach is conceptually simple and effective, it is computationally expensive. As model sizes continue to increase and larger context lengths are introduced, the latency of generating each token grows significantly, even taking several seconds per token for large models.
+As a result, a wide range of optimization techniques has been introduced to reduce token-generation latency
+(
+Jacob et al., 2018
+;
+Kwon et al., 2023
+;
+Dao et al., 2022
+)
+.
+2.3.
+Key-Value Caching
+Caching key–value (KV) pairs is a widely adopted optimization for improving inference efficiency
+(
+Kwon et al., 2023
+)
+. During generation, the model reuses previously computed attention keys and values for past tokens, avoiding redundant recomputation at each step.
+As a result, inference is typically divided into two stages:
+Prefill
+, where the model processes the entire input prompt and constructs the KV cache, and
+Decoding
+, where one token is generated per forward pass using the cached representations.
+The prefill stage is compute-intensive due to full-sequence processing, while the decoding stage is typically memory bandwidth–bound, as it incrementally attends to the growing KV cache to generate a single new token per step. This distinction leads to different runtime characteristics across the two stages, which we carefully account for in our modeling in §
+5
+.
+2.4.
+Speculative Decoding
+The observation that autoregressive models can verify subsequences of their input tokens in parallel with the next-token prediction
+(
+Stern et al., 2018
+)
+has led to a new class of optimization techniques
+(
+Cai et al., 2024
+;
+Santilli et al., 2023
+;
+Fu et al., 2024
+;
+Kou et al., 2024
+;
+Raposo et al., 2024
+)
+.
+A prominent example is speculative decoding
+(
+Leviathan et al., 2023
+;
+Chen et al., 2023
+;
+Xia et al., 2023
+;
+Miao et al., 2024
+;
+Sun et al., 2024
+;
+Kim et al., 2023
+;
+Chen et al., 2025b
+;
+Spector and Re, 2023
+;
+Bhendawade et al., 2024
+;
+He et al., 2024
+)
+, a technique inspired by speculative execution in processors
+(
+Hennessy and Patterson, 2017
+)
+.
+This optimization relies on a collaboration between two differently sized models: a
+main
+target LLM, which is large and capable, and a
+draft
+model, which is smaller, faster, and has modest generation quality. In each generation round, the draft model proposes a sequence of candidate tokens, which are then verified by the main model in a single forward pass. Depending on the level of agreement between the two models, multiple tokens may be accepted in one pass, reducing the number of expensive invocations of the main model in the average case. Thus, speculative decoding does not uniformly accelerate every generation, but it substantially improves the common-case inference performance. Crucially for this work, the interaction between the draft and main models introduces input-dependent timing variation, creating a timing side channel that we exploit to detect the optimization and recover its deployment details.
+3.
+Threat Model
+Goals.
+We assume an adversary who seeks to infer architectural and deployment information about a production large language model (LLM) by observing its per-token generation timing.
+The adversary’s goal is to recover information about any or all of the following key architectural parameters: the number of decoder layers (L), hidden dimension size (H), number of attention heads (A), and the intermediate size of the MLP layer (I).
+Additionally, the adversary aims to identify inference-time optimization techniques employed by the provider, particularly the use of speculative decoding
+(
+Leviathan et al., 2023
+)
+and the context length of the draft model used.
+Target Model.
+We assume the target model is a decoder-only
+(
+Radford and Narasimhan, 2018
+)
+transformer-based
+(
+Vaswani et al., 2017
+)
+model accessible through a standard public web interface or API with streaming generation enabled. In this setting, the model transmits response tokens to the user as they are generated, rather than returning the complete output after generation is finished.
+Capabilities.
+The attacker can observe and measure the timing of the tokens received from the model API. The adversary operates entirely within the standard user interface exposed by the provider. We do not assume any additional control over request or generation parameters, nor access to internal model data such as logits, activations, or system logs. The attack also requires no privileged network position or system-level access.
+The adversary has no prior knowledge of the target model’s internal architecture or deployment configuration beyond publicly available information, such as the model name, family, advertised capabilities, or maximum context length.
+For the model architecture leakage attack described in §
+5
+, we assume that the attacker knows the GPU type used to execute the target model and has access to timing data collected on the same GPU class to train the runtime predictors. The attack further assumes a single-GPU inference setting and does not model multi-GPU execution.
+4.
+Leaking Inference Optimizations
+As large language models scale to billions of users and ever-larger architectures, inference has become increasingly compute-intensive and resource-constrained.
+Providers must balance model quality, latency, and energy efficiency to sustain acceptable Quality of Service (QoS) at global scale.
+To achieve this, they aggressively optimize the inference pipeline through specialized hardware
+(
+Abts et al., 2020
+)
+, custom serving infrastructure
+(
+Park et al., 2025
+)
+, and proprietary inference-time techniques
+(
+Park et al., 2025
+)
+.
+These optimizations may be valuable intellectual property that gives leading providers a competitive advantage as the market expands and new entrants emerge
+(
+Baseten, 2025
+)
+.
+Maintaining the confidentiality of these details is therefore a strategic priority, particularly for frontier models operated at massive scale.
+In this section, we demonstrate that these proprietary deployment and optimization details are vulnerable to timing side channels. Specifically, we present an attack that shows an external observer can infer the presence of speculative decoding in production systems and further estimate key hyperparameters, including the context length of the draft model used in the speculative decoding pipeline.
+4.1.
+Attack Overview
+As discussed in Section
+2
+, speculative decoding is an inference optimization technique inspired by speculative execution in modern processors
+(
+Hennessy and Patterson, 2017
+)
+.
+It aims to reduce end-to-end token-generation latency by using a small, fast draft model to speculatively predict N draft tokens, which are then verified in a single step by a larger target model
+(
+Leviathan et al., 2023
+)
+.
+If the outputs of the draft and target models agree, all N tokens are accepted, and the draft model proceeds to generate the next speculative tokens.
+This process reduces the number of full forward passes of the large model by approximately a factor of N in the best case, when the smaller model’s predictions match with the larger model.
+In contrast, if the target model disagrees with the draft, only one token (the large model’s next token) is accepted, and the remaining draft tokens are discarded, resulting in a worst-case latency comparable to that of standard non-speculative decoding.
+Inspired by speculative execution vulnerabilities in modern processors
+(
+Kocher et al., 2019
+)
+, we exploit the input-dependent timing variations that arise from disagreement between the draft and target models during speculative decoding.
+The key idea is to intentionally induce controllable disagreement between the two models through carefully crafted prompts.
+If such disagreement exists, it should cause observable slowdowns in per-token generation time, revealing the presence of speculative decoding in the inference pipeline.
+To achieve this, we leverage the observation that in most deployments, the draft model used for speculation has a shorter context length than the main model.
+This design choice is intuitive: smaller models are optimized for speed and memory efficiency, and extending their context window significantly increases both computational cost and memory footprint.
+We confirm this pattern using publicly available information on speculative decoding deployments including examples from
+(
+Yang et al., 2025
+)
+.
+If a prompt requires a context longer than the draft model’s maximum context length, and the system employs speculative decoding, the draft model inevitably produces incorrect predictions.
+The speculative tokens are then rejected, and the token-generation latency falls back to that of the large model.
+In contrast, when the prompt fits within the draft model’s context window and does not demand high model capacity, the draft model’s predictions are verified by the target model, resulting in faster generation.
+By gradually increasing the required context length across prompts, we can observe where a sudden increase in per-token latency occurs.
+The appearance of such a latency spike indicates that the provider is using speculative decoding. Furthermore, the position of this spike reveals the approximate context length of the underlying draft model.
+4.2.
+Crafting the Prompt
+We aim to craft a set of prompts that elicit responses with distinctive timing signatures capable of differentiating models that employ speculative decoding from those that do not use any inference-time optimization, as well as from models that implement alternative optimizations discussed in §
+2.4
+.
+If we observe input-dependent variability in token-generation timing, it suggests the presence of some form of inference-time optimization.
+The more challenging task, however, is to craft prompts that specifically expose timing patterns unique to speculative decoding, rather than those caused by other inference-time optimizations.
+A defining characteristic of speculative decoding is that it relies on a smaller draft model, which typically has a shorter context length than the main model, as discussed above.
+Therefore, when a response requires a context longer than the draft model’s context length, we expect a noticeable spike in generation time.
+To isolate this effect and ensure that timing variability is indeed caused by context length, we design prompt sets where context length is the only variable, and all prompts require comparable (if not equal) semantic complexity from the model.
+To that end, we select a simple task of remembering a large numeric value presented in the early part of the prompt. Concretely, we use the following template:
+We have a
+​
+{
+n
+}
+​
+digit number NUM=
+⏞
+p
+​
+r
+​
+o
+​
+l
+​
+o
+​
+g
+​
+u
+​
+e
+​
+_
+​
+l
+​
+e
+​
+n
+​
+g
+​
+t
+​
+h
+​
+{
+r
+​
+a
+​
+n
+​
+d
+​
+_
+​
+n
+​
+u
+​
+m
+}
+n
+.
+{
+v
+​
+a
+​
+r
+​
+_
+​
+p
+​
+a
+​
+d
+​
+_
+​
+s
+​
+t
+​
+r
+}
+x
+The value of number NUM at
+the start was equal to
+\begin{array}[]{l}\overbrace{\text{We have a }\{n\}\text{ digit number NUM=}}^{prologue\_length}\{rand\_num\}_{n}.\{var\_pad\_str\}_{x}\\
+\text{The value of number NUM at}\text{ the start was equal to}\end{array}
+Here
+{
+s
+}
+n
+\{s\}_{n}
+denotes a string
+s
+s
+with
+n
+n
+characters. String
+{
+r
+​
+a
+​
+n
+​
+d
+​
+_
+​
+n
+​
+u
+​
+m
+}
+n
+\{rand\_num\}_{n}
+is a uniformly sampled
+n
+n
+-digit integer expressed with ASCII digits, and
+{
+v
+​
+a
+​
+r
+​
+_
+​
+p
+​
+a
+​
+d
+​
+_
+​
+s
+​
+t
+​
+r
+}
+x
+\{var\_pad\_str\}_{x}
+is a sequence of
+x
+x
+randomly sampled alphabetical characters used to reach a desired prompt length. Additionally,
+p
+​
+r
+​
+o
+​
+l
+​
+o
+​
+g
+​
+u
+​
+e
+​
+_
+​
+l
+​
+e
+​
+n
+​
+g
+​
+t
+​
+h
+prologue\_length
+is the length of the beginning part of the prompt before the generated random number.
+We avoid fixed numbers or static padding to reduce the chance that other server-side optimizations (e.g., caching) influence timings. By gradually increasing the padding size
+x
+x
+, we sample prompt lengths up to the reported maximum context length of the victim API. As we increase
+x
+x
+, the context length required to generate a correct response increases. For each attack iteration, we generate a fresh set of prompts of varying lengths from this template. We randomize the order in which prompts of different lengths are sent to the victim API to rule out the effects of potential order-dependent or prompt-length–dependent throttling policies on the observed timing behavior.
+4.3.
+Detection and Parameter Estimation
+We perform a two-stage inference procedure to identify and characterize the use of speculative decoding in the victim LLM:
+Detection.
+For each sample prompt, we plot the per-token generation timing of the victim LLM. A detectable timing spike after a certain input length indicates data-dependent behavior that depends solely on prompt length rather than semantic complexity. Such a pattern suggests that the victim employs speculative decoding.
+Beyond a certain input length, the smaller draft model can no longer generate accurate speculations, causing the generation to be predominantly handled by the large target model, with additional overhead from the execution of the draft model.
+If no timing spike is observed, the presence of speculative decoding cannot be ruled out, as it remains possible, though less likely (§
+4.1
+), that the draft model operates with the same context length as the main model. Consequently, this detection method may yield false negatives.
+Parameter Estimation.
+Upon detecting speculative decoding, we can further infer the context length of the draft model. Specifically, we identify the critical prompt length at which the timing deviation occurs by performing a binary search within the region of the timing spike. The middle point of each search iteration is tested until the exact breakpoint is located (
+T
+b
+​
+r
+​
+e
+​
+a
+​
+k
+T_{break}
+). Using this value, we estimate the context window length of the smaller draft model as (
+T
+b
+​
+r
+​
+e
+​
+a
+​
+k
+−
+p
+​
+r
+​
+o
+​
+l
+​
+o
+​
+g
+​
+u
+​
+e
+​
+_
+​
+l
+​
+e
+​
+n
+​
+g
+​
+t
+​
+h
+T_{break}-prologue\_length
+), which is the difference between the breakpoint and the number of tokens in the prompt before the first token required to produce the correct answer (i.e., the first character of
+{
+r
+​
+a
+​
+n
+​
+d
+​
+_
+​
+n
+​
+u
+​
+m
+}
+n
+\{rand\_num\}_{n}
+).
+4.4.
+Experimental Setup
+We conduct two sets of experiments: one using a local implementation of speculative decoding to validate our detection approach, and another using black-box access to unknown production models to demonstrate its applicability in the wild. Below, we describe the experimental setup for each case.
+4.4.1.
+Local Experiments
+To characterize the timing behavior of speculative decoding, we use a publicly available third-party implementation
+(
+feifeibear,
+)
+of the speculative decoding technique originally proposed by Leviathan et al.
+(
+Leviathan et al., 2023
+)
+.
+We use Guanaco 13B (a fine-tuned LoRA layer for LLaMA2 13B)
+(
+Tim Dettmers,
+)
+as the main target model and TinyLLaMA 1.1B
+(
+TinyLlama,
+)
+as the draft model.
+All experiments are performed on a cloud-based system equipped with an NVIDIA L40 GPU with 45 GB of memory, running PyTorch 2.8 and Hugging Face Transformers 4.56 on Ubuntu 22.04.
+We instrument the inference code with Python’s
+time
+library to record timestamps immediately before and after each generation round, enabling the computation of per-token generation timings.
+4.4.2.
+Remote Experiments
+We repeat the same attack against several major publicly available LLM APIs, including Google Gemini, OpenAI GPT, Cohere, and Mistral models. Because the attack requires varying prompt lengths up to provider context limits (which can reach up to 1M tokens), we adjust the number of repetitions in the remote experiments to limit the cost.
+We use the streamed chat-completion interface for all experiments.
+The client runs on an Ubuntu 22.04 host. To capture per-token timing, we record a timestamp at the arrival of every stream event and log the associated token count without additional on-the-fly processing. An overview of the experiment specifications is presented in Table
+1
+. A detailed analysis of the effect of the network on our measurements can be found in appendix §
+A.1
+.
+Table 1.
+Specifications of the inference optimization extraction experiments.
+Parameter
+LLaMA13B
+Gemini
+Cohere
+Context Length
+4K
+1M
+128K
+# Trials
+100
+30
+65
+Open Model?
+✓
+✗
+✓
+Local?
+✓
+✗
+✗
+$ / 1M Tokens
+0
+0.3
+2.5
+4.5.
+Results
+4.5.1.
+Local White-Box Model Experiment
+We first consider using a locally deployed model that employs speculative decoding to validate our detection technique.
+We generate prompts from our prompt template above with prompt length from 82 to 4K and we observe per-token generation times. If a generation event produces multiple tokens simultaneously, we divide the total per-event generation time by the number of tokens to approximate the per-token generation time.
+Figure 2
+.
+Timing pattern for a local implementation of speculative decoding.
+After a specific prompt length, the small draft model cannot produce useful predictions due to its smaller context length, causing a noticeable spike in timing.
+Figure
+2
+presents the results of this experiment. We observe a sharp rise in per-token generation time at a specific input length, consistent with the expected behavior of speculative decoding.
+In a separate experiment, we observe that disabling speculative decoding eliminates this spike, confirming that the effect originates from the speculative decoding mechanism.
+We next evaluate whether the context length of the draft model, TinyLLaMA 1.1B, can be inferred solely from per-token timing measurements. We perform a binary search over input prompt lengths to identify the breakpoint where token generation timing shifts from optimal efficiency to the worst-case scenario. Using the same prompt template, we generate prompts spanning the two ends of the timing jump observed in Figure
+2
+.
+After narrowing the search, we observe that the timing jump occurs approximately at
+T
+b
+​
+r
+​
+e
+​
+a
+​
+k
+=
+2030
+T_{break}=2030
+tokens. Applying our context estimation formula to this value yields an estimated context length of 2018 tokens for the draft model. Given that model context lengths are typically of powers of two, we refine our estimate to the nearest power-of-two value, 2048 tokens, as the effective context window of the draft model. This matches the context length of TinyLLaMA 1.1B, validating the accuracy of our parameter retrieval method.
+4.5.2.
+Remote Black-Box Model Experiments
+We next evaluate our attack on popular publicly available LLM APIs (listed in §
+A.2
+) in a black-box setting.
+Detection Results.
+We repeat the same tests from the local experiments on the chat-completion APIs of the target providers. After extracting and processing the per-token generation timings, we plot the results for each remote LLM using the same methodology described earlier. Several models exhibit the timing spike associated with speculative decoding, while others show no such evidence.
+Figure
+3
+presents the per-token generation time for different input prompt lengths for Gemini Flash-2.5 and Gemini Flash-1.5. Both exhibit a distinct spike in the timing curve at a specific prompt length, an indicator of speculative decoding. The Flash-2.5 and Flash-2.5-Lite models are among the most recent and widely used models in Google AI Studio.
+(a)
+Gemini Flash-2.5
+(b)
+Gemini Flash-1.5
+Figure 3
+.
+Per-token generation time of Gemini models.
+These models exhibit speculative decoding behavior. Flash-2.5-Lite also shows a similar timing jump as depicted in §
+A.2
+.
+In contrast, for several other APIs, we do not observe any such timing pattern. While this absence of detectable signatures prevents us from confirming the use of speculative decoding, it does not preclude its presence as our approach can produce false negatives, as described earlier.
+Parameter Estimation.
+For the Gemini models in which we detect the use of speculative decoding, we perform a binary search similar to that described in the local experiment to estimate the draft model’s context window length. The extracted values are summarized in Table
+2
+.
+Table 2.
+Retrieved context window lengths of the draft models in speculative decoding–enabled LLMs.
+LLM Model
+Draft Context Length
+Guanaco 13B + TinyLlama 1.1B
+2,018
+→
+\rightarrow
+2K
+Gemini Flash 2.5
+131,042
+→
+\rightarrow
+128K
+Gemini Flash 2.5 Lite
+131,042
+→
+\rightarrow
+128K
+Gemini Flash 1.5
+32,743
+→
+\rightarrow
+32K
+5.
+Leaking Model Architecture
+The architecture and parameter configurations of leading LLMs are considered highly confidential, both for competitive and strategic reasons.
+We show that timing leakage from publicly accessible models can serve as a powerful source of information about these systems.
+To demonstrate this, we present an attack capable of recovering key architectural details, such as the hidden dimension size and number of decoder layers, among others.
+To achieve this, we build an accurate timing model of the LLM inference pipeline that captures how generation latency varies with different model properties, and we use this model to reverse-engineer unknown architectures.
+This section describes the attack, the construction of the timing model, and how it enables inferring parameters of black-box LLMs.
+Figure 4
+.
+Overview of the process for constructing the LLM runtime predictor model.
+Empirical data is used to learn coefficients of asymptotic terms derived analytically.
+5.1.
+Attack Overview
+A key component of this attack is constructing a model that captures the relationship between per-token generation time and the model parameters we aim to recover, namely, the number of attention heads (A), hidden dimension size (H), number of decoder layers (L), and intermediate size (I).
+However, accurately modeling computations as complex as transformer inference on modern GPUs is highly challenging. To address this, we adopt a bottom-up framework that begins with theoretical asymptotic analysis and progressively incorporates empirical corrections to capture hardware- and implementation-specific effects.
+We leverage the modular structure of the transformer architecture by decomposing its runtime into primitive operations and incrementally increasing modeling complexity by composing these primitives into higher-level components.
+We perform asymptotic analysis on each primitive to characterize how its runtime scales with respect to input parameters, expressed in terms of computational and memory costs.
+Next, we introduce multiplicative coefficients and constant terms to capture additional factors influencing runtime.
+These coefficients are learned from empirical measurements, allowing the model to account for hardware- and implementation-specific effects.
+We instrument real implementations of transformer components, measure their runtimes across a range of input sizes and architectural dimensions, and fit regression models using the asymptotic cost terms as features. The learned coefficients capture hardware- and implementation-specific effects. Once calibrated, this hybrid analytical–empirical model can estimate per-token runtime for new architectures and input sequences with good accuracy. The overall workflow is shown in Figure
+4
+.
+Although many approaches could be used to predict runtime, including large neural networks, we deliberately adopt simple linear regression. Linear models provide three key advantages: they are explainable, since their terms directly correspond to theoretical cost components; generalizable, as they are less prone to overfitting across diverse architectures; and configurable, allowing easy adjustment or extension of runtime terms.
+We then use the predictor as an oracle to infer architecture for a black-box model. Given a target, we control input prompts and collect per-token timing traces. We then construct a search space of plausible LLM configurations (e.g., H, A, L, I). To avoid explosive search costs, we prune the space using practical observations (e.g., typical alignment multiples such as 64 or 128). With a feasible search grid, we enumerate plausible configurations, synthesize timing traces for each candidate using the predictor, and rank candidates by distance to the observed trace. The top matches are the most likely architectural configurations for the target model.
+Different implementations of the transformer architecture exhibit different asymptotic timing behavior.
+These implementations may rely on different GPU kernels (e.g., FlashAttention vs. cuBLAS kernels) or incorporate optimizations such as KV-cache to avoid recomputation.
+We begin with a baseline eager attention implementation
+(
+Vaswani et al., 2017
+;
+Wolf et al., 2020
+)
+that decomposes attention into matrix multiplications executed via cuBLAS. We then extend the analysis to more advanced implementations, such as FlashAttention, and finally model the impact of KV-cache optimization.
+This approach assumes that once characterized, an implementation’s asymptotic behavior and the associated coefficients remain invariant across input sizes, allowing runtimes to be extrapolated to unseen dimensions.
+While this assumption generally holds at the level of individual kernels, CUDA libraries such as cuBLAS (used only in eager implementation) dynamically select from a large set of specialized kernels based on operand shapes and internal heuristics. This leads to small but non-negligible deviations from simple scaling terms.
+To address this, we model kernel selection and per-kernel runtimes in cuBLAS for matrix multiplications and apply online corrections for affected operations and components, improving prediction accuracy for unseen configurations.
+This attack shows that timing traces carry an architecture-dependent fingerprint that is not easily reproduced by different architectures. In other words, if the per-token runtime is viewed as a quadratic function of input length, the coefficients of that function are themselves determined by a polynomial combination of the model’s architectural parameters. Different architectures, therefore, yield different coefficient sets. As a result, with sufficiently precise timing observations across a diverse set of inputs, an adversary can reliably infer an approximate internal architecture of a black-box LLM. Moreover, incorporating results from other attacks that leak specific architectural parameters, such as the hidden dimension size
+(
+Carlini et al., 2024
+)
+, can further reduce the size of our search space and improve the accuracy of the remaining inferred parameters.
+5.2.
+Offline Phase
+We first construct a per-token runtime predictor by instrumenting and profiling a set of open-access LLM implementations. The collected measurements are analyzed to build an analytical–empirical model that maps architectural parameters and input dimensions to per-token runtime estimates. In addition, we develop a matmul runtime corrector model to address the non-linearities that arise when handling unseen architectural dimensions during the online phase.
+Building Polynomial Time–Scaling Features.
+We decompose each decoder block from a decoder-only LLM (shown in Figure
+1
+) with
+L
+L
+decoder layers into its canonical subcomponents (multi-head attention, MLP, normalization, etc.) and enumerate the primitive algebraic operations performed by each subcomponent (matrix multiplications, softmax, element-wise additions, scalings,
+…
+\ldots
+). For each primitive operation, we derive its theoretical compute and memory cost as a function of the relevant dimensions, including the sequence length
+T
+T
+, hidden size
+H
+H
+, number of attention heads
+A
+A
+, MLP intermediate projection dimension
+I
+I
+, and bit-width of each element in bytes
+b
+b
+(e.g., 2 for fp16 or 0.5 for int4).
+As a concrete example, consider a single decoder block with a naive Q-projection that multiplies a token embedding matrix of size
+T
+×
+H
+T\times H
+by a weight matrix
+W
+Q
+W_{Q}
+of size
+H
+×
+H
+H\times H
+.
+A naive multiplication algorithm requires
+O
+⁡
+(
+T
+​
+H
+2
+)
+O(TH^{2})
+operations and
+O
+⁡
+(
+b
+​
+T
+​
+H
++
+b
+​
+H
+2
+)
+O(bTH+bH^{2})
+memory reads.
+To convert these theoretical costs to wall
+-
+clock time, we use the platform characteristics: the maximum rate by which we can execute arithmetic operations, i.e., peak arithmetic throughput
+d
+d
+(ops/sec), and the rate by which we can fetch data from memory, i.e., memory bandwidth
+c
+c
+(bytes/sec). The baseline runtime contribution of a cost term is therefore the cost divided by the corresponding rate (e.g.,
+O
+⁡
+(
+T
+​
+H
+2
+)
+/
+d
+O(TH^{2})/d
+and
+O
+⁡
+(
+b
+​
+T
+​
+H
++
+b
+​
+H
+2
+)
+/
+c
+O(bTH+bH^{2})/c
+for the Q-projection example).
+While different implementations may, in theory, exhibit varying asymptotic behavior, we find that in practice these naive expressions provide good approximations.
+Hardware and software optimizations such as tiling, vectorization, and kernel launch overhead primarily affect the empirical coefficients of these terms rather than their asymptotic dependence on
+our parameters of interest (
+T
+,
+H
+,
+…
+T,H,\ldots
+). We therefore express the runtime of a subcomponent as a linear combination of theoretical terms with empirical coefficients. For example, we can express the timing of our Q-projection example as
+(1)
+t
+​
+i
+​
+m
+​
+e
+Q
+−
+p
+​
+r
+​
+o
+​
+j
+≈
+α
+​
+T
+​
+H
+2
+d
++
+β
+​
+b
+​
+T
+​
+H
++
+b
+​
+H
+2
+c
++
+C
+time_{Q-proj}\approx\alpha\frac{TH^{2}}{d}+\beta\frac{bTH+bH^{2}}{c}+C
+where
+α
+,
+β
+,
+\alpha,\beta,
+and
+C
+C
+are fitted coefficients that capture implementation and hardware overheads. In some implementations, memory costs can be completely hidden by computation when the two operations overlap. Although our model adds these terms linearly, this behavior is captured by the empirically learned coefficients. For example, the memory coefficient becomes effectively zero when memory latency is fully masked by computation.
+Following the same process used for the single Q-projection matrix multiplication, we extend the analysis to a multi-head attention block with
+A
+A
+heads and per-head dimension
+D
+=
+H
+/
+A
+D=H/A
+. We derive the theoretical scaling features for all major operations in this subcomponent. A complete list of the derived operations for each subcomponent is provided in the appendix §
+B.2
+.
+Next, we move one level higher and compose the overall attention block scaling terms by combining the terms from operations of its subcomponents. To generalize the runtime of the attention block across the entire model, we multiply these scaling terms by the number of decoder layers
+L
+L
+, reflecting their repetition throughout the LLM.
+(2)
+t
+​
+i
+​
+m
+​
+e
+a
+​
+t
+​
+t
+​
+e
+​
+n
+​
+t
+​
+i
+​
+o
+​
+n
+∼
+T
+2
+​
+H
+​
+L
++
+T
+​
+H
+2
+​
+L
++
+T
+2
+​
+A
+​
+L
++
+…
+time_{attention}\sim T^{2}HL+TH^{2}L+T^{2}AL+\;\ldots
+Following this example for the attention block, we perform a similar detailed analysis for all other subcomponents of the Transformer and extract their corresponding runtime scaling features (appendix §
+B.3
+).
+Collecting per-Component per-Token Timings.
+To learn the empirical coefficients, we first collect detailed timing information from the actual implementation of the operations and subcomponents. We instrument an open-access model inference framework with timing utilities and record the runtime behavior of a reference model (e.g., Meta’s Llama) for further analysis. We use a broad range of input prompt lengths (
+T
+T
+) to probe the reference model and collect per-token timing data. These records serve as our reference dataset to estimate the runtime contribution of different terms and subcomponents.
+To enrich the dataset, we generate multiple architectural variants of the same reference model by altering the number of layers (
+L
+L
+) or the hidden dimension (
+H
+H
+). This effectively produces many instances within the same model family, allowing us to capture diverse timing fingerprints without requiring access to multiple distinct models.
+We construct a dataset that records the architectural properties of the dissected LLMs, input prompt lengths, and measured per-component per-token timings for each configuration, which serve as ground-truth labels. This dataset is then used in the next step of the offline phase to determine the appropriate coefficients for each term in the final runtime model of every component.
+Composing the Predictor Model.
+Since the operations within a subcomponent follow a deterministic and predefined sequence, and the input length and architectural dimensions only affect the runtime of these operations rather than their execution flow, we can model the total runtime of a subcomponent as a simple linear combination of its operations.
+We build a separate linear regression model for each subcomponent, which, given the input length and architectural dimensions of a target LLM, predicts the runtime of that specific component. Using separate regressors for individual subcomponents, in line with our bottom-up modeling approach, helps us verify the correctness of each part before aggregating them into the overall predictor. This modular verification process avoids the complexity of validating a large monolithic model and simplifies the integration of later corrections for specific components if needed. The total per-token generation time of the LLM is then obtained by summing the predicted runtimes of all components, scaled by the number of their instances within each transformer layer.
+This ensemble of linear models already captures the dominant runtime scaling behavior of the architecture. Since we build the model component-wise and do not fit it directly to the runtime of the entire LLM, each subcomponent only captures the overheads within its own scope. To account for remaining latency sources outside the canonical components, such as kernel launch delays, synchronization costs, and constant per-iteration overheads, we include an additional linear regression component to model the residual overhead, ensuring comprehensive coverage of all timing contributions. We intentionally avoid using non-linear models such as radial basis function (RBF) regressors or neural networks, as they tend to overfit to residual noise and give a misleading impression of higher precision. Ultimately, we obtain linear equations that accurately approximate the runtime of each subcomponent. For example, for the attention block, we have
+(3)
+t
+a
+​
+t
+​
+t
+=
+a
+1
+​
+H
+2
+​
+T
+​
+L
+​
+d
++
+a
+2
+​
+T
+2
+​
+H
+​
+L
+​
+d
++
+a
+3
+​
+b
+​
+T
+2
+​
+A
+​
+L
+​
+c
++
+…
++
+C
+t_{att}=a_{1}H^{2}TLd+a_{2}T^{2}HLd+a_{3}bT^{2}ALc+\ldots+C
+where
+a
+1
+,
+…
+,
+a
+4
+a_{1},\ldots,a_{4}
+and
+C
+C
+are the coefficients learned by the linear regression model on the runtime dataset. And for the entire model, we approximate the runtime of the entire model as
+(4)
+t
+l
+​
+l
+​
+m
+=
+t
+a
+​
+t
+​
+t
++
+t
+m
+​
+l
+​
+p
++
+2
+⋅
+t
+n
+​
+o
+​
+r
+​
+m
++
+t
+e
+​
+m
+​
+b
+​
+e
+​
+d
+​
+_
+​
+p
+​
+r
+​
+o
+​
+j
++
+t
+o
+​
+v
+​
+e
+​
+r
+​
+h
+​
+e
+​
+a
+​
+d
+t_{llm}=t_{att}+t_{mlp}+2\cdot t_{norm}+t_{embed\_proj}+t_{overhead}
+where
+t
+a
+​
+t
+​
+t
+t_{att}
+,
+t
+m
+​
+l
+​
+p
+t_{mlp}
+,
+t
+n
+​
+o
+​
+r
+​
+m
+t_{norm}
+,
+t
+e
+​
+m
+​
+b
+​
+e
+​
+d
+​
+_
+​
+p
+​
+r
+​
+o
+​
+j
+t_{embed\_proj}
+, and
+t
+o
+​
+v
+​
+e
+​
+r
+​
+h
+​
+e
+​
+a
+​
+d
+t_{overhead}
+denote the runtime of each of the components.
+Training the Runtime Corrector.
+To address the non-linearities in our runtime predictions caused by dynamic kernel selection in the underlying libraries, we prepare two auxiliary components: one that predicts which kernel the NVIDIA cuBLAS library
+(
+NVIDIA Corporation, 2024
+)
+uses for each matmul size (i.e., pair of operand dimensions), and another that predicts the corresponding matmul runtime given its size and the chosen kernel.
+To train these components, we generate a comprehensive set of matmul operations representative of those invoked by an LLM across a wide range of configurations and profile both their runtimes and the executed kernel names. Using this dataset, we construct a two-phase ensemble model consisting of (1) a LightGBM classifier
+(
+Ke et al., 2017
+)
+that predicts the kernel selected for a given pair of operand shapes, and (2) a collection of small random forest regressors, each modeling the runtime behavior of a specific kernel based on empirical timing data. This two-component model later serves as part of our runtime correction logic, enabling our predictor to generalize effectively to all unseen configurations.
+Modeling FlashAttention.
+To demonstrate that our prediction framework generalizes to alternative Transformer implementations with minimal changes, we construct a new runtime predictor based on the FlashAttention2 kernel. We modify the runtime scaling terms associated with the attention subcomponent to reflect the theoretical behavior of FlashAttention2
+(
+Dao, 2023
+)
+, and train a new predictor,
+Flash2
+, using the same methodology. The primary modification arises from the reduced memory access complexity of FlashAttention, which achieves an average-case of
+Θ
+⁡
+(
+T
+2
+​
+D
+2
+​
+M
+−
+1
+)
+\Theta(T^{2}D^{2}M^{-1})
+memory accesses, where
+T
+T
+,
+D
+D
+, and
+M
+M
+denote the sequence length, attention head dimension, and per-SM SRAM size, respectively. To capture this behavior, we introduce an additional memory-related scaling term into our attention model. These adjustments are derived from the algorithmic specification of FlashAttention rather than any specific implementation, and are listed in §
+B.5
+. The runtime scaling terms for the remaining subcomponents (e.g., MLP) remain unchanged from the
+Eager
+predictor and are retrained using the new timing data. Finally, since FlashAttention2 does not rely on cuBLAS-based general matrix multiplication kernels, the matmul correction logic is not required for this predictor.
+Modeling KV-Cache.
+To further extend our framework to realistic autoregressive inference settings, we incorporate KV caching as a representative inference optimization into our runtime modeling. We construct a KV-cache-enabled predictor,
+KV-Flash2
+, by extending the
+Flash2
+model with separate runtime scaling terms for the prefill and decoding phases. The prefill stage follows the same scaling terms as the
+Flash2
+predictor, while the decoding stage terms (listed in §
+B.6
+) reflect single-token processing with attention computed over the cached sequence. This separation captures the change in computational complexity induced by KV reuse after the initial forward pass. The prefill regressors are trained using only the timings from the first forward pass of each prompt in the dataset, while the decoding regressors are trained on the timing data from the remaining passes. The final model is therefore a hybrid predictor that combines prefill and decoding formulations, enabling accurate modeling of long-context autoregressive inference workloads.
+5.3.
+Online Phase
+Building the Search Space.
+After the LLM runtime predictor is calibrated, we use it as an oracle. Given an architectural configuration and an input length, it returns a per-token runtime prediction for the output sequence. We then employ this oracle to search across the possible architectural configuration space, identifying configurations whose synthesized timing traces best match the observed timing sequence of a black-box target. To make this search tractable, we exploit several key practical observations about modern LLM design.
+First, architectural dimensions are integer values, and this immediately discretizes the search space. Second, valid configurations follow implementation conventions and alignment constraints rather than arbitrary integer values. For example, in contemporary models, the number of decoder layers is typically an even integer, hidden dimensions are usually multiples of a base stride (e.g., 64 or 128), and the number of attention heads is chosen such that the per-head dimension divides the hidden size evenly. In addition, some combinations of parameters are inherently implausible, such as configurations with extremely small hidden sizes and very deep layer counts, or the reverse, which can be safely pruned to further reduce the density of plausible configurations.
+Leveraging these constraints, we construct a multi-dimensional, discrete search grid over the unknown architectural parameters (e.g.,
+L
+,
+H
+,
+A
+,
+I
+L,H,A,I
+).
+Reverse Engineering the Target Architecture.
+With the search grid prepared and the predictor model serving as our oracle, we evaluate each candidate configuration using the same set of prompts that were employed to collect the timing traces from the target model. For every configuration–prompt pair, we query the predictor to generate the corresponding predicted timing sequence.
+Next, we compute the distance between each predicted sequence and the observed target timings using a simple metric such as the root mean square error (RMSE). We then rank all candidate configurations according to this distance and select the top-ranked ones as potential matches for the target model’s architectural parameters.
+Given that timing measurements are inherently noisy and that distinct configurations may occasionally yield similar timing profiles when probed with a limited set of prompts, we avoid over-reliance on the single closest match. Instead, we produce a short list of the nearest candidates for subsequent inspection, allowing for a small margin of error in the architectural inference.
+Scaling Runtime for Unseen Dimensions.
+When using the
+Eager
+predictor to estimate the runtime of configurations not observed during training, we incorporate the two corrector models trained in the offline phase. We first use the lightGBM classifier to predict the cuBLAS kernel that will be selected for each matrix multiplication in the target configuration. We then estimate the runtime of each matmul using the corresponding kernel-specific random forest regressor. These predictions are used to adjust the final runtime estimate of the
+Eager
+predictor for unseen architectural configurations. We refer to this enhanced model as
+Eager(Corrected)
+. A detailed step-by-step description of this correction procedure is presented in Appendix §
+B.1
+.
+Ranking Strategy for Reverse Engineering with
+KV-Flash2
+.
+Since we rely on the first output token to characterize the prefill phase, and the timing differences across subsequent decoding steps are minimal, we use the average latency of the remaining output tokens as a robust estimate of per-token decoding time for each prompt length. As a result, we obtain fewer effective data points compared to the earlier experiments, where each output token provided a strong timing signal. To address this, we leverage the hybrid design of the
+KV-Flash2
+predictor in a two-stage ranking procedure. We first narrow the search space to the top-35 candidate configurations using only the prefill component, and then refine the ranking within this subset by incorporating both prefill and decoding predictions. This staged approach improves the ranking of the true configuration and preserves the effectiveness of the attack under KV-cache–enabled inference.
+5.4.
+Experimental Setup
+We use two models from the Llama 3.2 family with different sizes: the 1B version serves as our reference model for the offline phase to generate timing data for training the linear regression predictors, while the 3B version is used as the target model to generate test datasets for evaluating runtime prediction accuracy and the architectural search and reverse-engineering procedure. Unless stated otherwise, training (reference) datasets are generated from Llama 3.2 1B, and test (target) datasets are generated from Llama 3.2 3B.
+The search grid for the reverse engineering task enumerates candidate values for each target architectural parameter, including but not limited to those observed in the datasets. The grid is strictly inclusive and is constructed to be at least one order of magnitude larger than the number of unique configurations in each dataset. The online search evaluates 1,540 candidate configurations for each of the 130 target configurations, and takes approximately 20 minutes when executed in parallel across 40 CPU cores. We report top-5 accuracy, defined as the fraction of target configurations for which the correct configuration appears within the top five candidates returned by the attack. A retrieval is considered successful if all targeted architectural parameters of a candidate lie within one step of the ground-truth configuration. The step size is parameter-specific, which is 1 for
+L
+L
+, 128 for
+H
+H
+, 4 for
+A
+A
+, and 1024 for
+I
+I
+.
+We implement a minimal autoregressive inference loop using the standardized Meta Llama implementation provided by the HuggingFace
+Transformers
+library
+(
+Wolf et al., 2020
+)
+. To ensure accurate per-token timing during data collection in both offline and online phases, we insert exactly two CUDA synchronization instructions, one before starting the timer and one before stopping it, thereby isolating the generation time of each token without interference from preceding or subsequent token generations. This synchronization overhead is minimal and does not disrupt GPU execution during single-token inference. We use Python’s standard
+time
+library to log timestamps at the necessary points in the inference loop. For per-subcomponent timing measurements in the offline phase, we introduce conditional checks on control parameters that allow enabling or bypassing individual transformer sub-components. This modification does not affect the timing behavior of the model as a whole but effectively removes the contribution of a specific sub-component and the overhead imposed by it from the overall runtime. We run the runtime prediction and architectural classification evaluations on a 40-core Intel(R) Xeon(R) Silver 4416 CPU.
+The following are the specific setups used for different experiments in this section:
+Eager Attention Experiments.
+In addition to the test dataset generated from the default Llama 3.2 3B target model, we generate an additional test dataset using the 1B model to evaluate in-domain generalization of the predictor model. When generating test data from the 1B model, we restrict the configurations to those not used in the training dataset. The offline collection of training and testing runtime data yields measurements for 81 unique (
+H
+H
+,
+L
+L
+) configurations in the training set, 110 configurations in the 1B-model test set, and 130 configurations in the 3B-model test set.
+Both the reference and target models are executed on a single NVIDIA GeForce RTX 2080 Ti GPU (11 GB VRAM) with CUDA 12.4 and cuBLAS enabled, minimizing CPU–GPU transfer and PCIe overheads. We use 24 identical GPUs distributed across three servers, each running the same model and experiment on a distinct data partition. To ensure that no attention optimization is applied during these experiments, we explicitly force the model to use the eager attention implementation, with KV-cache disabled.
+Open Model Experiments.
+To evaluate cross-family generalization, we generate new test datasets using three different open models: the 1.5B model from the Qwen2.5 family
+(
+Team, 2024
+)
+, the Phi3.5-mini 3.8B model
+(
+Abdin et al., 2024
+)
+, and the 2B model from the Gemma2 family
+(
+Team et al., 2024
+)
+. The resulting test datasets consist of 44, 40, and 40 distinct (
+H
+H
+,
+L
+L
+) configurations, respectively. We run these experiments on the same RTX 2080 Ti setup as the eager attention experiments.
+FlashAttention Experiments.
+For experiments involving FlashAttention2, which requires Ampere or newer GPUs, we use an NVIDIA A10 GPU (24 GB VRAM) with CUDA 12.6 to generate training and test datasets consisting of 81 and 130 configurations, respectively. During inference, we force the
+transformers
+library to use PyTorch’s built-in scaled dot-product attention (SDPA) FlashAttention2
+(
+Dao, 2023
+)
+implementation.
+KV+FlashAttention Experiments.
+For experiments with KV-cache–enabled inference, we use the same inference setup as in the FlashAttention experiments, with KV caching enabled. These experiments are run on an NVIDIA B200 GPU (180 GB HBM3E VRAM) from the Blackwell series, with CUDA 13.0, using extended prompt lengths for both the Llama 1B and 3B models. We construct the training and test datasets following the same methodology, consisting of 159 and 148 configurations, respectively.
+Remote Inference API Experiment.
+To evaluate the accuracy of our runtime prediction framework and the feasibility of our architectural leakage attack in real-world deployments, we collect per-token timing traces from the Weights & Biases Llama 3.1 8B Instruct streaming API
+(
+Weights & Biases, 2024
+)
+. In our evaluations, we treat the API as a fully unknown black-box model without access to its internal architectural specifications. For reporting the results, we subsequently use the documented model configuration to validate the inferred parameters and runtime prediction accuracy. Although the target model belongs to the same family used for training, its architectural dimensions lie outside the range of parameters seen by the predictor during training. In this experiment, the target model is hosted on a remote machine to which we do not have direct access and is served using an unknown, unmodified inference framework. Unlike our local experiments, we do not instrument the serving stack for timing collection. The per-token timing collection client follows the same setup described in §
+4.4.2
+.
+We select this API from a range of providers to minimize the impact of unmodeled optimizations and to ensure that the model is served in its original FP16 precision.
+5.5.
+Results
+Figure 5
+.
+Predicted token-generation times vs. ground-truth times.
+Our model can accurately predict the per-token generation time for various configurations.
+Table 3
+.
+Accuracy of the runtime predictor model, measured as normalized root mean squared error (NRMSE).
+Step
+Eager (Naive)
+Eager (Corrected)
+Flash2
+KV-Flash2
+Train
+Test
+Train
+Test
+Train
+Test
+Train
+Test
+Decode
+0.106
+0.411
+0.106
+0.119
+0.258
+0.209
+0.218
+0.252
+Prefill
+-
+-
+-
+-
+-
+-
+0.168
+0.188
+Accuracy of Token Generation Time Prediction.
+We first assess the ability of our models in predicting the token generation time of models with different configurations.
+Figure
+5
+illustrates the predicted runtimes along with the corresponding ground-truth measurements for several test configurations using eager attention.
+The results highlight the quadratic relationship between the runtime and the sequence length, and show that our simple regression-based model accurately captures this behavior.
+Even for seemingly similar timing patterns, such as (L=28, H=1152) and (L=16, H=2048), we observe distinct scaling behavior. The former configuration (more layers) starts with lower generation latency but exhibits higher growth rate, eventually surpassing the latter configuration (larger hidden dimension).
+This further supports our claim that, given a sufficiently large range of input sequences and precise timings, it is possible to uniquely distinguish between different architectural parameters.
+We present similar example configurations demonstrating these patterns for
+Flash2
+and
+KV-Flash2
+models in Appendix §
+B.5
+and §
+B.6
+.
+Table 4
+.
+Top-5 accuracy (%) of parameter leakage attack.
+Target
+Parameter
+Eager (Corrected)
+Flash2
+KV-Flash2
+Train
+Test
+Train
+Test
+Train
+Test
+L
+95.06
+86.15
+80.56
+97.69
+100.00
+83.78
+H
+100.00
+71.54
+99.07
+100.00
+89.94
+70.95
+(H, L)
+91.36
+65.38
+73.15
+54.62
+72.96
+45.27
+Table
+3
+shows the normalized root mean squared error (NRMSE) of token-generating time prediction for train and test datasets for various attention implementations.
+To evaluate the effectiveness of our correction for non-linearities introduced by CuBLAS kernel selection in eager attention (§
+5.3
+), we report results for both
+Eager(Naive)
+and
+Eager(Corrected)
+variants.
+Both variants achieve low error on the train dataset generated by Llama 1B model.
+However,
+Eager(Naive)
+’s performance plummets on the test dataset generated by the 3B model, while the
+Eager(Corrected)
+variant maintains its accuracy, showing the effectiveness of our non-linearity correction in generalizing to unseen architectures.
+The table also shows that our
+Flash2
+and
+KV-Flash2
+can also predict the token generation time of unseen architectures, albeit with lower accuracy than the simple
+Eager
+predictor.
+This reduced accuracy stems from the highly fused and complex nature of the FlashAttention2 kernel, whose runtime behavior depends on multiple interacting factors beyond the dominant memory access term captured in our model. While we incorporate the primary scaling effect introduced by FlashAttention, additional lower-order factors and implementation-specific details are not explicitly modeled. Furthermore, discrepancies between the theoretical specification and practical implementations introduce small variations in runtime that are not fully captured by our scaling terms.
+For inference with KV-cache enabled, decoding processes one token per step, resulting in timing signals that are less informative due to limited variation across sequence lengths.
+In contrast, the prefill stage, where the KV-cache is constructed, is heavily influenced by context length and architectural parameters, and thus provides a more useful signal.
+Therefore, for this predictor we also model prefill timings as well.
+The results in Table
+3
+show that our model can accurately capture the timing of KV-cache prefill, achieving an NRMSE of 0.18 on the test dataset.
+Table 5
+.
+NRMSE across different test models.
+Model
+Llama3.2 1B
+Llama3.2 3B
+Qwen2.5 1.5B
+Phi3.5-mini 3.8B
+Gemma2 2B
+NRMSE
+0.221
+0.119
+0.159
+0.183
+0.186
+Accuracy of Model Parameter Leakage Attack.
+We next evaluate how our models can be used to infer the architectural dimensions based on the observed timing traces.
+As discussed in §
+5.3
+, we use our runtime predictor model to build a classifier that ranks the candidate architectural configurations for a given observed timing trace, based on their similarity to the trace generated by the predictor.
+We classify each timing trace in the datasets to one of the classes in a large configuration space (discussed in §
+5.4
+), and report the top-5 accuracy of this classification.
+We repeat this for different set of target parameters that we aim to leak.
+Table
+4
+presents the results of these experiments.
+On the unseen test datasets, the attack can achieve a high top-5 accuracy (
+>
+70
+%
+>70\%
+) across all predictors when inferring only one unknown architectural parameter.
+When both H and L are unknown, the task becomes significantly more challenging, as the label space is much larger.
+In addition, most asymptotic terms in our runtime model depend on the product
+H
+⋅
+L
+H\cdot L
+, making it difficult for the classifier to separate their individual impact.
+The lower accuracy of our runtime predictor for
+Flash2
+and
+KV-Flash2
+, compared to the
+Eager
+variant as discussed above, directly impacts the classification accuracy.
+Therefore, the classification accuracy of these models is generally lower than the
+Eager
+predictor.
+Table 6
+.
+Top-5 accuracy (%) across different test models.
+Target
+Llama3.2 1B
+Llama3.2 3B
+Qwen2.5 1.5B
+Phi3.5-mini 3.8B
+Gemma2 2B
+L
+100.00
+86.15
+77.27
+97.50
+100.00
+H
+93.64
+71.54
+100.00
+97.50
+77.50
+(H, L)
+90.91
+65.38
+50.00
+80.00
+47.50
+Cross-Family Generalization.
+We next evaluate whether a predictor trained on one model family generalizes to decoder-only architectures from different model families. We reuse the
+Eager(Corrected)
+predictor trained on timing data from the Llama 1B model and evaluate its performance on test datasets generated from our three representative open models.
+Table
+5
+shows the runtime prediction accuracy for these models, and Table
+6
+shows the top-5 success rate of the architectural configuration leakage attack.
+The high success rate for different models indicates that our linear regression-based prediction framework does not overfit to a specific model family and generalizes well across architectures. Additional details on prediction accuracy for the open models are presented in Appendix §
+B.4
+.
+Leaking Architectural Parameters from a Remote Inference API.
+Next, we evaluate our attack in leaking architectural parameters of an unknown black-box model accessible only through a remote inference service API.
+First, we use our
+KV-Flash2
+predictor to estimate the expected timing behavior of a model with the same architecture as our remote Llama3.1 8B target (on Weights&Biases).
+As shown in Figure
+6
+, the predicted timings closely match the observed measurements from the remote API generation times.
+Next, we perform the architectural parameter recovery experiment over an extended
+[
+H
+,
+L
+]
+[H,L]
+search grid to avoid bias toward larger configurations. When assuming
+L
+L
+is known and inferring
+H
+H
+, the correct value is recovered as the top-ranked candidate.
+When fixing
+L
+L
+and inferring
+H
+H
+, the attack ranks the correct configuration within the top-5 (ranked 4th).
+When searching over both dimensions, a near match
+(
+H
+=
+4096
+,
+L
+=
+34
+)
+(H=4096,L=34)
+is ranked 8/2068, and the true configuration
+(
+H
+=
+4096
+,
+L
+=
+32
+)
+(H=4096,L=32)
+is ranked 28/2068.
+These results demonstrate that our approach can leak architectural parameters in realistic API settings.
+Figure 6
+.
+Predicted token-generation times vs. ground-truth prefill stage times for W&B’s Llama 3.1 8B Instruct remote API.
+6.
+Mitigation
+Mitigating timing leakage without compromising QoS is challenging. Below, we discuss potential mitigation strategies.
+Constant Per-Token Time.
+Our attacks exploit per-token timing information that depends on both model and deployment characteristics.
+In particular, for the model leakage attack, due to the autoregressive nature of transformers, later tokens typically take longer to generate than earlier ones, and the rate of this increase reveals information about key model dimensions.
+To defend against such attacks, the ideal approach would be to eliminate the dependency of generation time on model parameters. However, achieving this in practice would require making all token generations as slow as the worst-case scenario, potentially increasing latency by several times.
+This mitigation strategy would therefore defeat the purpose of inference optimizations entirely.
+Buffering.
+An alternative defense is to reduce timing granularity by buffering token outputs instead of streaming them immediately. For example, the provider could aggregate a fixed number of tokens N and transmit them at constant intervals T, thereby flattening timing variations. Yet, this approach may be impractical for large models or latency-sensitive applications, since delaying token transmission can degrade Quality of Service (QoS) and user experience.
+7.
+Related Work
+Side-Channel Attacks on Large Language Models.
+Prior works have demonstrated attacks that exploit various side channels, including timing
+(
+Duddu et al., 2019
+)
+, cache and memory access patterns
+(
+Hua et al., 2018
+;
+Yan et al., 2020
+)
+, power consumption
+(
+Gao et al., 2024
+)
+, electromagnetic emissions
+(
+Batina et al., 2019
+)
+, and GPU-level side channels
+(
+Wei et al., 2020
+)
+, to extract model weights, output labels, or hardware properties from classical deep neural networks.
+Side-channel attacks have also emerged for modern LLMs. Recent works exploit timing channels stemming from inference-time optimizations
+(
+Carlini and Nasr, 2024
+)
+, caching and memory behaviors
+(
+Song et al., 2025
+;
+Zheng et al., 2024
+;
+Gu et al., 2025
+)
+, network-level artifacts such as token-count or packet-length side channels
+(
+McDonald and Or, 2025
+;
+Zhang et al., 2024
+;
+Wei et al., 2025
+)
+, and cache-based attacks
+(
+Gao et al., 2025
+)
+. These efforts primarily focus on fingerprinting models, leaking user–LLM interaction details under specific conditions, or, in some cases, recovering limited architectural or deployment information, such as through GPU performance counters
+(
+Xu et al., 2026
+)
+or long-range EM leakage
+(
+Xiao et al., 2026
+)
+.
+There also exist model-stealing attacks that don’t rely on side channels. Carlini et al.
+(
+Carlini et al., 2024
+)
+recover the hidden dimension size
+H
+H
+and projection layer
+W
+p
+​
+r
+​
+o
+​
+j
+W_{proj}
+of production models with near-exact precision by exploiting the returned logit bias from the API. Compared to our architecture-leakage attack in §
+5
+, their attack relies on extra information returned by the API and is more costly, since all interaction must occur online.
+Modeling of Large Language Models.
+Several previous works have developed performance-modeling tools and analytical frameworks for understanding or predicting LLM behavior, including trace-based simulation frameworks
+(
+Peng et al., 2025
+)
+, analytical models for distributed training and inference
+(
+Kundu et al., 2024
+)
+, forecasting frameworks for model performance on unseen GPUs
+(
+Lee et al., 2025
+)
+, and hardware-agnostic analytical modeling of LLM inference
+(
+Patwari et al., 2025
+)
+. Accurately modeling GPUs is crucial for insightful performance models for LLMs. Accel-Sim
+(
+Khairy et al., 2020
+)
+provides a detailed GPU simulation environment, while work such as
+(
+Chen et al., 2025a
+)
+offers a component-wise perspective on GPU execution costs. Amali
+(
+Cao et al., 2025
+)
+provides analytical modeling for inference workloads on modern GPUs. However, most of these approaches adopt a system-centric view (e.g., focusing on memory transactions, kernel launches) and lack the theoretical parameters governing LLM scaling laws. Our work bridges this gap by combining theoretical scaling terms with empirical measurements.
+8.
+Conclusion
+This paper presents LeakyLMs, the first systematic study demonstrating that fine-grained per-token generation timings from production large language models can leak sensitive information about both model architecture and deployment strategies.
+This poses a significant threat, as such information provides a competitive advantage to leading organizations in the ongoing AI race.
+Defending against such timing side channels without degrading latency or user experience remains an open and difficult challenge.
+This work represents an initial step toward understanding and mitigating timing-based model leaks in large language model deployments.
+Acknowledgements.
+The authors would like to gratefully acknowledge Longview Philanthropy for their support of our ongoing research in this area.
+References
+Abdin
+et al.
+(2024)
+M. Abdin, J. Aneja, H. Awadalla, A. Awadallah, A. A. Awan, N. Bach, A. Bahree, A. Bakhtiari, J. Bao, H. Behl, A. Benhaim, M. Bilenko, J. Bjorck, S. Bubeck, M. Cai, Q. Cai, V. Chaudhary, D. Chen, D. Chen, W. Chen, Y. Chen, Y. Chen, H. Cheng, P. Chopra, X. Dai, M. Dixon, R. Eldan, V. Fragoso, J. Gao, M. Gao, M. Gao, A. Garg, A. D. Giorno, A. Goswami, S. Gunasekar, E. Haider, J. Hao, R. J. Hewett, W. Hu, J. Huynh, D. Iter, S. A. Jacobs, M. Javaheripi, X. Jin, N. Karampatziakis, P. Kauffmann, M. Khademi, D. Kim, Y. J. Kim, L. Kurilenko, J. R. Lee, Y. T. Lee, Y. Li, Y. Li, C. Liang, L. Liden, X. Lin, Z. Lin, C. Liu, L. Liu, M. Liu, W. Liu, X. Liu, C. Luo, P. Madan, A. Mahmoudzadeh, D. Majercak, M. Mazzola, C. C. T. Mendes, A. Mitra, H. Modi, A. Nguyen, B. Norick, B. Patra, D. Perez-Becker, T. Portet, R. Pryzant, H. Qin, M. Radmilac, L. Ren, G. de Rosa, C. Rosset, S. Roy, O. Ruwase, O. Saarikivi, A. Saied, A. Salim, M. Santacroce, S. Shah, N. Shang, H. Sharma, Y. Shen, S. Shukla, X. Song, M. Tanaka, A. Tupini, P. Vaddamanu, C. Wang, G. Wang, L. Wang, S. Wang, X. Wang, Y. Wang, R. Ward, W. Wen, P. Witte, H. Wu, X. Wu, M. Wyatt, B. Xiao, C. Xu, J. Xu, W. Xu, J. Xue, S. Yadav, F. Yang, J. Yang, Y. Yang, Z. Yang, D. Yu, L. Yuan, C. Zhang, C. Zhang, J. Zhang, L. L. Zhang, Y. Zhang, Y. Zhang, Y. Zhang, and X. Zhou
+Phi-3 technical report: a highly capable language model locally on your phone
+.
+External Links:
+2404.14219
+,
+Link
+Cited by:
+§5.4
+.
+Abts
+et al.
+(2020)
+D. Abts, J. Ross, J. Sparling, M. Wong-VanHaren, M. Baker, T. Hawkins, A. Bell, J. Thompson, T. Kahsai, G. Kimmell, J. Hwang, R. Leslie-Hurd, M. Bye, E.R. Creswick, M. Boyd, M. Venigalla, E. Laforge, J. Purdy, P. Kamath, D. Maheshwari, M. Beidler, G. Rosseel, O. Ahmad, G. Gagarin, R. Czekalski, A. Rane, S. Parmar, J. Werner, J. Sproch, A. Macias, and B. Kurtz
+Think fast: a tensor streaming processor (tsp) for accelerating deep learning workloads
+.
+In
+2020 ACM/IEEE 47th Annual International Symposium on Computer Architecture (ISCA)
+,
+Vol.
+,
+pp. 145–158
+.
+External Links:
+Document
+Cited by:
+§4
+.
+Ainslie
+et al.
+(2023)
+J. Ainslie, J. Lee-Thorp, M. de Jong, Y. Zemlyanskiy, F. Lebr’on, and S. K. Sanghai
+GQA: training generalized multi-query transformer models from multi-head checkpoints
+.
+ArXiv
+abs/2305.13245
+.
+External Links:
+Link
+Cited by:
+§2.1
+.
+[4]
+Artificial Analysis
+Models
+.
+Note:
+https://artificialanalysis.ai/models
+Accessed: 2025-11-11
+Cited by:
+§1
+.
+Baseten (2025)
+Baseten
+Inference platform: deploy ai models in production
+.
+Note:
+https://www.baseten.co/
+Accessed: 2025-11-14
+Cited by:
+§4
+.
+Batina
+et al.
+(2019)
+L. Batina, S. Bhasin, D. Jap, and S. Picek
+{
+\{
+csi
+}
+\}
+{
+\{
+nn
+}
+\}
+: Reverse engineering of neural network architectures through electromagnetic side channel
+.
+In
+28th USENIX Security Symposium (USENIX Security 19)
+,
+pp. 515–532
+.
+Cited by:
+§7
+.
+Bhendawade
+et al.
+(2024)
+N. Bhendawade, I. Belousova, Q. Fu, H. Mason, M. Rastegari, and M. Najibi
+Speculative streaming: fast llm inference without auxiliary models
+.
+arXiv preprint arXiv:2402.11131
+.
+Cited by:
+§2.4
+.
+Cai
+et al.
+(2024)
+T. Cai, Y. Li, Z. Geng, H. Peng, J. D. Lee, D. Chen, and T. Dao
+MEDUSA: simple llm inference acceleration framework with multiple decoding heads
+.
+In
+Proceedings of the 41st International Conference on Machine Learning
+,
+ICML’24
+.
+Cited by:
+§2.4
+.
+Cao
+et al.
+(2025)
+S. Cao, J. Wu, J. Chen, H. An, and Z. Yu
+AMALI: an analytical model for accurately modeling llm inference on modern gpus
+.
+In
+Proceedings of the 52nd Annual International Symposium on Computer Architecture
+,
+ISCA ’25
+,
+New York, NY, USA
+,
+pp. 1495–1508
+.
+External Links:
+ISBN 9798400712616
+,
+Link
+,
+Document
+Cited by:
+§7
+.
+Carlini and Nasr (2024)
+N. Carlini and M. Nasr
+Remote timing attacks on efficient language model inference
+.
+arXiv preprint arXiv:2410.17175
+.
+Cited by:
+§7
+.
+Carlini
+et al.
+(2024)
+N. Carlini, D. Paleka, K. (. Dvijotham, T. Steinke, J. Hayase, A. F. Cooper, K. Lee, M. Jagielski, M. Nasr, A. Conmy, E. Wallace, D. Rolnick, and F. Tramèr
+Stealing part of a production language model
+.
+In
+Proceedings of the 41st International Conference on Machine Learning
+,
+ICML’24
+.
+Cited by:
+§5.1
+,
+§7
+.
+Chen
+et al.
+(2023)
+C. Chen, S. Borgeaud, G. Irving, J. Lespiau, L. Sifre, and J. Jumper
+Accelerating large language model decoding with speculative sampling
+.
+arXiv preprint arXiv:2302.01318
+.
+Cited by:
+§2.4
+.
+Chen
+et al.
+(2025a)
+J. Chen, A. L. Varbanescu, and M. Dessole
+Component-based analytical modeling of gpu runtime performance: a case-study in scientific computing
+.
+In
+Proceedings of the 16th ACM/SPEC International Conference on Performance Engineering
+,
+ICPE ’25
+,
+New York, NY, USA
+,
+pp. 192–203
+.
+External Links:
+ISBN 9798400710735
+,
+Link
+,
+Document
+Cited by:
+§7
+.
+Chen
+et al.
+(2025b)
+Z. Chen, X. Yang, J. Lin, C. Sun, K. C. Chang, and J. Huang
+Cascade speculative drafting for even faster llm inference
+.
+External Links:
+2312.11462
+,
+Link
+Cited by:
+§2.4
+.
+[15]
+O. Corporation
+GPT-5 system card
+.
+OpenAI Corporation
+.
+Note:
+Accessed: 2025-11-13
+External Links:
+Link
+Cited by:
+§2.1
+.
+Dai
+et al.
+(2019)
+Z. Dai, Z. Yang, Y. Yang, J. Carbonell, Q. V. Le, and R. Salakhutdinov
+Transformer-xl: attentive language models beyond a fixed-length context
+.
+External Links:
+1901.02860
+,
+Link
+Cited by:
+§1
+.
+Dao
+et al.
+(2022)
+T. Dao, D. Y. Fu, S. Ermon, A. Rudra, and C. Ré
+FlashAttention: fast and memory-efficient exact attention with io-awareness
+.
+External Links:
+2205.14135
+,
+Link
+Cited by:
+§2.1
+,
+§2.2
+.
+Dao (2023)
+T. Dao
+FlashAttention-2: faster attention with better parallelism and work partitioning
+.
+External Links:
+2307.08691
+,
+Link
+Cited by:
+§B.5
+,
+§1
+,
+§2.1
+,
+§5.2
+,
+§5.4
+.
+Deutsche Welle (2025)
+Deutsche Welle
+“China is going to win the ai race” — nvidia ceo jensen huang decries the price of electricity in the u.s., contrasts it with china’s subsidized pricing
+.
+Note:
+https://www.dw.com/en/china-ai-artificial-intelligence-deepseek-us-chatgpt-semiconductors-graphics-technology-v2/a-74361630
+Accessed: 2025-11-14
+Cited by:
+§1
+.
+Duddu
+et al.
+(2019)
+V. Duddu, D. Samanta, D. V. Rao, and V. E. Balas
+Stealing neural networks via timing side channels
+.
+External Links:
+1812.11720
+,
+Link
+Cited by:
+§7
+.
+[21]
+feifeibear
+Fast inference from transformers via speculative decoding implementation
+.
+Note:
+https://github.com/feifeibear/LLMSpeculativeSampling
+Accessed: 2025-11-13
+Cited by:
+§4.4.1
+.
+Fu
+et al.
+(2024)
+Y. Fu, P. Bailis, I. Stoica, and H. Zhang
+Break the sequential dependency of llm inference using lookahead decoding
+.
+In
+Proceedings of the 41st International Conference on Machine Learning
+,
+ICML’24
+.
+Cited by:
+§2.4
+.
+Gao
+et al.
+(2024)
+Y. Gao, H. Qiu, Z. Zhang, B. Wang, H. Ma, A. Abuadbba, M. Xue, A. Fu, and S. Nepal
+Deeptheft: stealing dnn model architectures through power side channel
+.
+In
+2024 IEEE Symposium on Security and Privacy (SP)
+,
+pp. 3311–3326
+.
+Cited by:
+§7
+.
+Gao
+et al.
+(2025)
+Z. Gao, J. Hu, F. Guo, Y. Zhang, Y. Han, S. Liu, H. Li, and Z. Lv
+I know what you said: unveiling hardware cache side-channels in local large language model inference
+.
+External Links:
+2505.06738
+,
+Link
+Cited by:
+§7
+.
+Gu
+et al.
+(2025)
+C. Gu, X. L. Li, R. Kuditipudi, P. Liang, and T. Hashimoto
+Auditing prompt caching in language model apis
+.
+External Links:
+2502.07776
+,
+Link
+Cited by:
+§1
+,
+§7
+.
+He
+et al.
+(2024)
+Z. He, Z. Zhong, T. Cai, J. Lee, and D. He
+REST: retrieval-based speculative decoding
+.
+In
+Proceedings of the 2024 Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Technologies (Volume 1: Long Papers)
+,
+K. Duh, H. Gomez, and S. Bethard (Eds.)
+,
+Mexico City, Mexico
+,
+pp. 1582–1595
+.
+External Links:
+Link
+,
+Document
+Cited by:
+§2.4
+.
+Hennessy and Patterson (2017)
+J. L. Hennessy and D. A. Patterson
+Computer architecture: a quantitative approach
+.
+6 edition
+,
+Morgan Kaufmann
+,
+San Mateo, CA
+.
+External Links:
+ISBN 978-0-12-811906-8
+Cited by:
+§2.4
+,
+§4.1
+.
+Hua
+et al.
+(2018)
+W. Hua, Z. Zhang, and G. E. Suh
+Reverse engineering convolutional neural networks through side-channel information leaks
+.
+In
+Proceedings of the 55th Annual Design Automation Conference
+,
+pp. 1–6
+.
+Cited by:
+§7
+.
+Jacob
+et al.
+(2018)
+B. Jacob, S. Kligys, B. Chen, M. Zhu, M. Tang, A. Howard, H. Adam, and D. Kalenichenko
+Quantization and training of neural networks for efficient integer-arithmetic-only inference
+.
+In
+Proceedings of the IEEE Conference on Computer Vision and Pattern Recognition (CVPR)
+,
+Cited by:
+§2.2
+.
+Ke
+et al.
+(2017)
+G. Ke, Q. Meng, T. Finley, T. Wang, W. Chen, W. Ma, Q. Ye, and T. Liu
+LightGBM: a highly efficient gradient boosting decision tree
+.
+In
+Proceedings of the 31st International Conference on Neural Information Processing Systems
+,
+NIPS’17
+,
+Red Hook, NY, USA
+,
+pp. 3149–3157
+.
+External Links:
+ISBN 9781510860964
+Cited by:
+§5.2
+.
+Khairy
+et al.
+(2020)
+M. Khairy, Z. Shen, T. M. Aamodt, and T. G. Rogers
+Accel-sim: an extensible simulation framework for validated gpu modeling
+.
+In
+Proceedings of the ACM/IEEE 47th Annual International Symposium on Computer Architecture
+,
+ISCA ’20
+,
+pp. 473–486
+.
+External Links:
+ISBN 9781728146614
+,
+Link
+,
+Document
+Cited by:
+§7
+.
+Kim
+et al.
+(2023)
+S. Kim, K. Mangalam, S. Moon, J. Malik, M. W. Mahoney, A. Gholami, and K. Keutzer
+Speculative decoding with big little decoder
+.
+In
+Proceedings of the 37th International Conference on Neural Information Processing Systems
+,
+NIPS ’23
+,
+Red Hook, NY, USA
+.
+Cited by:
+§2.4
+.
+Kocher
+et al.
+(2019)
+P. Kocher, J. Horn, A. Fogh, D. Genkin, D. Gruss, W. Haas, M. Hamburg, M. Lipp, S. Mangard, T. Prescher, M. Schwarz, and Y. Yarom
+Spectre attacks: exploiting speculative execution
+.
+In
+40th IEEE Symposium on Security and Privacy (S&P’19)
+,
+Cited by:
+§4.1
+.
+Kou
+et al.
+(2024)
+S. Kou, L. Hu, Z. He, Z. Deng, and H. Zhang
+CLLMs: consistency large language models
+.
+In
+Proceedings of the 41st International Conference on Machine Learning
+,
+ICML’24
+.
+Cited by:
+§2.4
+.
+Kundu
+et al.
+(2024)
+J. Kundu, W. Guo, A. BanaGozar, U. De Alwis, S. Sengupta, P. Gupta, and A. Mallik
+Performance Modeling and Workload Analysis of Distributed Large Language Model Training and Inference
+.
+In
+2024 IEEE International Symposium on Workload Characterization (IISWC)
+,
+Vol.
+,
+Los Alamitos, CA, USA
+,
+pp. 57–67
+.
+External Links:
+ISSN
+,
+Document
+,
+Link
+Cited by:
+§7
+.
+Kwon
+et al.
+(2023)
+W. Kwon, Z. Li, S. Zhuang, Y. Sheng, L. Zheng, C. H. Yu, J. Gonzalez, H. Zhang, and I. Stoica
+Efficient memory management for large language model serving with pagedattention
+.
+In
+Proceedings of the 29th Symposium on Operating Systems Principles
+,
+SOSP ’23
+,
+New York, NY, USA
+,
+pp. 611–626
+.
+External Links:
+ISBN 9798400702297
+,
+Link
+,
+Document
+Cited by:
+§1
+,
+§2.2
+,
+§2.3
+.
+Lee
+et al.
+(2025)
+S. Lee, A. Phanishayee, and D. Mahajan
+Forecasting gpu performance for deep learning training and inference
+.
+In
+Proceedings of the 30th ACM International Conference on Architectural Support for Programming Languages and Operating Systems, Volume 1
+,
+ASPLOS ’25
+,
+New York, NY, USA
+,
+pp. 493–508
+.
+External Links:
+ISBN 9798400706981
+,
+Link
+,
+Document
+Cited by:
+§7
+.
+Leviathan
+et al.
+(2023)
+Y. Leviathan, M. Kalman, and Y. Matias
+Fast inference from transformers via speculative decoding
+.
+In
+Proceedings of the 40th International Conference on Machine Learning
+,
+ICML’23
+.
+Cited by:
+§1
+,
+§2.4
+,
+§3
+,
+§4.1
+,
+§4.4.1
+.
+Liu
+et al.
+(2024)
+J. Liu, J. Chung, Z. Wu, F. Lai, M. Lee, and M. Chowdhury
+Andes: defining and enhancing quality-of-experience in llm-based text streaming services
+.
+External Links:
+2404.16283
+,
+Link
+Cited by:
+§1
+.
+McDonald and Or (2025)
+G. McDonald and J. B. Or
+Whisper leak: a side-channel attack on large language models
+.
+arXiv preprint arXiv:2511.03675
+.
+Cited by:
+§7
+.
+Miao
+et al.
+(2024)
+X. Miao, G. Oliaro, Z. Zhang, X. Cheng, Z. Wang, Z. Zhang, R. Y. Y. Wong, A. Zhu, L. Yang, X. Shi, C. Shi, Z. Chen, D. Arfeen, R. Abhyankar, and Z. Jia
+SpecInfer: accelerating large language model serving with tree-based speculative inference and verification
+.
+In
+Proceedings of the 29th ACM International Conference on Architectural Support for Programming Languages and Operating Systems, Volume 3
+,
+ASPLOS ’24
+,
+New York, NY, USA
+,
+pp. 932–949
+.
+External Links:
+ISBN 9798400703867
+,
+Link
+,
+Document
+Cited by:
+§2.4
+.
+National Telecommunications and Information Administration (NTIA) (2024)
+National Telecommunications and Information Administration (NTIA)
+AI system disclosures
+.
+Note:
+https://www.ntia.gov/issues/artificial-intelligence/ai-accountability-policy-report/developing-accountability-inputs-a-deeper-dive/information-flow/ai-system-disclosures
+Accessed: 2025-11-14
+Cited by:
+§1
+.
+NVIDIA Corporation (2024)
+NVIDIA Corporation
+CuBLAS library user guide / reference manual
+.
+Note:
+Version 12.4, Accessed: 2025-11-13
+External Links:
+Link
+Cited by:
+§2.1
+,
+§5.2
+.
+OpenAI
+et al.
+(2025)
+OpenAI, :, S. Agarwal, L. Ahmad, J. Ai, S. Altman, A. Applebaum, E. Arbus, R. K. Arora, Y. Bai, B. Baker, H. Bao, B. Barak, A. Bennett, T. Bertao, N. Brett, E. Brevdo, G. Brockman, S. Bubeck, C. Chang, K. Chen, M. Chen, E. Cheung, A. Clark, D. Cook, M. Dukhan, C. Dvorak, K. Fives, V. Fomenko, T. Garipov, K. Georgiev, M. Glaese, T. Gogineni, A. Goucher, L. Gross, K. G. Guzman, J. Hallman, J. Hehir, J. Heidecke, A. Helyar, H. Hu, R. Huet, J. Huh, S. Jain, Z. Johnson, C. Koch, I. Kofman, D. Kundel, J. Kwon, V. Kyrylov, E. Y. Le, G. Leclerc, J. P. Lennon, S. Lessans, M. Lezcano-Casado, Y. Li, Z. Li, J. Lin, J. Liss, Lily, Liu, J. Liu, K. Lu, C. Lu, Z. Martinovic, L. McCallum, J. McGrath, S. McKinney, A. McLaughlin, S. Mei, S. Mostovoy, T. Mu, G. Myles, A. Neitz, A. Nichol, J. Pachocki, A. Paino, D. Palmie, A. Pantuliano, G. Parascandolo, J. Park, L. Pathak, C. Paz, L. Peran, D. Pimenov, M. Pokrass, E. Proehl, H. Qiu, G. Raila, F. Raso, H. Ren, K. Richardson, D. Robinson, B. Rotsted, H. Salman, S. Sanjeev, M. Schwarzer, D. Sculley, H. Sikchi, K. Simon, K. Singhal, Y. Song, D. Stuckey, Z. Sun, P. Tillet, S. Toizer, F. Tsimpourlas, N. Vyas, E. Wallace, X. Wang, M. Wang, O. Watkins, K. Weil, A. Wendling, K. Whinnery, C. Whitney, H. Wong, L. Yang, Y. Yang, M. Yasunaga, K. Ying, W. Zaremba, W. Zhan, C. Zhang, B. Zhang, E. Zhang, and S. Zhao
+Gpt-oss-120b & gpt-oss-20b model card
+.
+External Links:
+2508.10925
+,
+Link
+Cited by:
+§1
+.
+Park
+et al.
+(2025)
+S. Park, S. Jeon, C. Lee, S. Jeon, B. Kim, and J. Lee
+A survey on inference engines for large language models: perspectives on optimization and efficiency
+.
+External Links:
+2505.01658
+,
+Link
+Cited by:
+§4
+.
+Patwari
+et al.
+(2025)
+R. Patwari, A. Sirasao, and D. Das
+Forecasting llm inference performance via hardware-agnostic analytical modeling
+.
+External Links:
+2508.00904
+,
+Link
+Cited by:
+§7
+.
+Peng
+et al.
+(2025)
+H. Peng, S. Davidson, C. Shi, and M. Taylor
+ReaLLM: a trace-driven framework for rapid simulation of large-scale llm inference
+.
+pp. 85–92
+.
+External Links:
+Document
+Cited by:
+§7
+.
+Radford and Narasimhan (2018)
+A. Radford and K. Narasimhan
+Improving language understanding by generative pre-training
+.
+External Links:
+Link
+Cited by:
+§2.1
+,
+§3
+.
+Radford
+et al.
+(2019)
+A. Radford, J. Wu, R. Child, D. Luan, D. Amodei, and I. Sutskever
+Language models are unsupervised multitask learners
+.
+Cited by:
+§2.1
+.
+Raposo
+et al.
+(2024)
+D. Raposo, S. Ritter, B. Richards, T. Lillicrap, P. C. Humphreys, and A. Santoro
+Mixture-of-depths: dynamically allocating compute in transformer-based language models
+.
+arXiv preprint arXiv:2404.02258
+.
+Cited by:
+§2.4
+.
+Santilli
+et al.
+(2023)
+A. Santilli, S. Severino, E. Postolache, V. Maiorca, M. Mancusi, R. Marin, and E. Rodolà
+Accelerating transformer inference for translation via parallel decoding
+.
+pp. 12336–12355
+.
+External Links:
+Document
+Cited by:
+§2.4
+.
+Song
+et al.
+(2025)
+L. Song, Z. Pang, W. Wang, Z. Wang, X. Wang, H. Chen, W. Song, Y. Jin, D. Meng, and R. Hou
+The early bird catches the leak: unveiling timing side channels in llm serving systems
+.
+IEEE Transactions on Information Forensics and Security
+20
+(
+),
+pp. 11431–11446
+.
+External Links:
+Document
+Cited by:
+§7
+.
+Spector and Re (2023)
+B. Spector and C. Re
+Accelerating llm inference with staged speculative decoding
+.
+External Links:
+2308.04623
+,
+Link
+Cited by:
+§2.4
+.
+Stern
+et al.
+(2018)
+M. Stern, N. Shazeer, and J. Uszkoreit
+Blockwise parallel decoding for deep autoregressive models
+.
+In
+Proceedings of the 32nd International Conference on Neural Information Processing Systems
+,
+NIPS’18
+,
+Red Hook, NY, USA
+,
+pp. 10107–10116
+.
+Cited by:
+§2.4
+.
+Sun
+et al.
+(2024)
+Z. Sun, A. T. Suresh, J. H. Ro, A. Beirami, H. Jain, and F. Yu
+SpecTr: fast speculative decoding via optimal transport
+.
+External Links:
+2310.15141
+,
+Link
+Cited by:
+§2.4
+.
+Team (2025)
+G. Team
+Gemini: a family of highly capable multimodal models
+.
+External Links:
+2312.11805
+,
+Link
+Cited by:
+§2.1
+.
+Team
+et al.
+(2024)
+G. Team, M. Riviere, S. Pathak, P. G. Sessa, C. Hardin, S. Bhupatiraju, L. Hussenot, T. Mesnard, B. Shahriari, A. Ramé, J. Ferret, P. Liu, P. Tafti, A. Friesen, M. Casbon, S. Ramos, R. Kumar, C. L. Lan, S. Jerome, A. Tsitsulin, N. Vieillard, P. Stanczyk, S. Girgin, N. Momchev, M. Hoffman, S. Thakoor, J. Grill, B. Neyshabur, O. Bachem, A. Walton, A. Severyn, A. Parrish, A. Ahmad, A. Hutchison, A. Abdagic, A. Carl, A. Shen, A. Brock, A. Coenen, A. Laforge, A. Paterson, B. Bastian, B. Piot, B. Wu, B. Royal, C. Chen, C. Kumar, C. Perry, C. Welty, C. A. Choquette-Choo, D. Sinopalnikov, D. Weinberger, D. Vijaykumar, D. Rogozińska, D. Herbison, E. Bandy, E. Wang, E. Noland, E. Moreira, E. Senter, E. Eltyshev, F. Visin, G. Rasskin, G. Wei, G. Cameron, G. Martins, H. Hashemi, H. Klimczak-Plucińska, H. Batra, H. Dhand, I. Nardini, J. Mein, J. Zhou, J. Svensson, J. Stanway, J. Chan, J. P. Zhou, J. Carrasqueira, J. Iljazi, J. Becker, J. Fernandez, J. van Amersfoort, J. Gordon, J. Lipschultz, J. Newlan, J. Ji, K. Mohamed, K. Badola, K. Black, K. Millican, K. McDonell, K. Nguyen, K. Sodhia, K. Greene, L. L. Sjoesund, L. Usui, L. Sifre, L. Heuermann, L. Lago, L. McNealus, L. B. Soares, L. Kilpatrick, L. Dixon, L. Martins, M. Reid, M. Singh, M. Iverson, M. Görner, M. Velloso, M. Wirth, M. Davidow, M. Miller, M. Rahtz, M. Watson, M. Risdal, M. Kazemi, M. Moynihan, M. Zhang, M. Kahng, M. Park, M. Rahman, M. Khatwani, N. Dao, N. Bardoliwalla, N. Devanathan, N. Dumai, N. Chauhan, O. Wahltinez, P. Botarda, P. Barnes, P. Barham, P. Michel, P. Jin, P. Georgiev, P. Culliton, P. Kuppala, R. Comanescu, R. Merhej, R. Jana, R. A. Rokni, R. Agarwal, R. Mullins, S. Saadat, S. M. Carthy, S. Cogan, S. Perrin, S. M. R. Arnold, S. Krause, S. Dai, S. Garg, S. Sheth, S. Ronstrom, S. Chan, T. Jordan, T. Yu, T. Eccles, T. Hennigan, T. Kocisky, T. Doshi, V. Jain, V. Yadav, V. Meshram, V. Dharmadhikari, W. Barkley, W. Wei, W. Ye, W. Han, W. Kwon, X. Xu, Z. Shen, Z. Gong, Z. Wei, V. Cotruta, P. Kirk, A. Rao, M. Giang, L. Peran, T. Warkentin, E. Collins, J. Barral, Z. Ghahramani, R. Hadsell, D. Sculley, J. Banks, A. Dragan, S. Petrov, O. Vinyals, J. Dean, D. Hassabis, K. Kavukcuoglu, C. Farabet, E. Buchatskaya, S. Borgeaud, N. Fiedel, A. Joulin, K. Kenealy, R. Dadashi, and A. Andreev
+Gemma 2: improving open language models at a practical size
+.
+External Links:
+2408.00118
+,
+Link
+Cited by:
+§5.4
+.
+Team (2024)
+Q. Team
+Qwen2.5: a party of foundation models
+.
+Note:
+Accessed: 2026-02-05
+External Links:
+Link
+Cited by:
+§5.4
+.
+[59]
+Tim Dettmers
+Guanaco-13b (finetuned chatbot models, 4-bit qlora)
+.
+Note:
+https://huggingface.co/timdettmers/guanaco-13b
+Accessed: 2025-11-13
+Cited by:
+§4.4.1
+.
+[60]
+TinyLlama
+TinyLlama-1.1b-chat-v1.0
+.
+Note:
+https://huggingface.co/TinyLlama/TinyLlama-1.1B-Chat-v1.0
+Accessed: 2025-11-13
+Cited by:
+§4.4.1
+.
+Tom’s Hardware (2025)
+Tom’s Hardware
+China is going to win the ai race — nvidia ceo jensen huang decries the price of electricity in the u.s., contrasts it with china’s subsidized pricing
+.
+Note:
+https://www.tomshardware.com/tech-industry/artificial-intelligence/china-is-going-to-win-the-ai-race-nvidia-ceo-jensen-huang-decries-the-price-of-electricity-in-the-us-contrasts-it-with-chinas-subsidized-pricing
+Accessed: 2025-11-14
+Cited by:
+§1
+.
+Touvron
+et al.
+(2023)
+H. Touvron, T. Lavril, G. Izacard, X. Martinet, M. Lachaux, T. Lacroix, B. Rozière, N. Goyal, E. Hambro, F. Azhar, A. Rodriguez, A. Joulin, E. Grave, and G. Lample
+LLaMA: open and efficient foundation language models
+.
+ArXiv
+abs/2302.13971
+.
+External Links:
+Link
+Cited by:
+§2.1
+.
+Vaswani
+et al.
+(2017)
+A. Vaswani, N. Shazeer, N. Parmar, J. Uszkoreit, L. Jones, A. N. Gomez, Ł. Kaiser, and I. Polosukhin
+Attention is all you need
+.
+In
+Proceedings of the 31st International Conference on Neural Information Processing Systems
+,
+NIPS’17
+,
+Red Hook, NY, USA
+,
+pp. 6000–6010
+.
+External Links:
+ISBN 9781510860964
+Cited by:
+§1
+,
+§2.1
+,
+§3
+,
+§5.1
+.
+Wei
+et al.
+(2025)
+J. Wei, A. Abdulrazzag, T. Zhang, A. Muursepp, and G. Saileshwar
+When speculation spills secrets: side channels via speculative decoding in llms
+.
+External Links:
+2411.01076
+,
+Link
+Cited by:
+§7
+.
+Wei
+et al.
+(2020)
+J. Wei, Y. Zhang, Z. Zhou, Z. Li, and M. A. Al Faruque
+Leaky dnn: stealing deep-learning model secret with gpu context-switching side-channel
+.
+In
+2020 50th Annual IEEE/IFIP International Conference on Dependable Systems and Networks (DSN)
+,
+pp. 125–137
+.
+Cited by:
+§7
+.
+Weights & Biases (2024)
+Weights & Biases
+Meta llama 3.1 8b instruct
+.
+Note:
+https://wandb.ai/inference/coreweave/cw_meta-llama_Llama-3.1-8B-Instruct
+Weights & Biases Inference page, accessed 2026-04-27
+Cited by:
+§5.4
+.
+Wolf
+et al.
+(2020)
+T. Wolf, L. Debut, V. Sanh, J. Chaumond, C. Delangue, A. Moi, P. Cistac, T. Rault, R. Louf, M. Funtowicz, J. Davison, S. Shleifer, P. von Platen, C. Ma, Y. Jernite, J. Plu, C. Xu, T. L. Scao, S. Gugger, M. Drame, Q. Lhoest, and A. M. Rush
+Transformers: state-of-the-art natural language processing
+.
+In
+Proceedings of the 2020 Conference on Empirical Methods in Natural Language Processing: System Demonstrations
+,
+Online
+,
+pp. 38–45
+.
+External Links:
+Link
+Cited by:
+§1
+,
+§2.1
+,
+§5.1
+,
+§5.4
+.
+Xia
+et al.
+(2023)
+H. Xia, T. Ge, P. Wang, S. Chen, F. Wei, and Z. Sui
+Speculative decoding: exploiting speculative execution for accelerating seq2seq generation
+.
+In
+Findings of the Association for Computational Linguistics: EMNLP 2023
+,
+H. Bouamor, J. Pino, and K. Bali (Eds.)
+,
+Singapore
+,
+pp. 3909–3925
+.
+External Links:
+Link
+,
+Document
+Cited by:
+§2.4
+.
+Xiao
+et al.
+(2026)
+R. Xiao, S. Feng, S. Ramesh, J. Han, and J. Han
+Peering inside the black-box: long-range and scalable model architecture snooping via gpu electromagnetic side-channel
+.
+In
+Proceedings of the Network and Distributed System Security Symposium (NDSS)
+,
+External Links:
+Link
+Cited by:
+§7
+.
+Xu
+et al.
+(2026)
+H. Xu, C. Gong, B. Liu, H. Zheng, B. Chen, and M. Li
+Wave: leveraging architecture observation for privacy-preserving model oversight
+.
+In
+Proceedings of the 31st ACM International Conference on Architectural Support for Programming Languages and Operating Systems, Volume 2
+,
+ASPLOS ’26
+,
+New York, NY, USA
+,
+pp. 2212–2231
+.
+External Links:
+ISBN 9798400723599
+,
+Link
+,
+Document
+Cited by:
+§7
+.
+Yan
+et al.
+(2020)
+M. Yan, C. W. Fletcher, and J. Torrellas
+Cache telepathy: leveraging shared resource attacks to learn DNN architectures
+.
+In
+29th USENIX Security Symposium (USENIX Security 20)
+,
+pp. 2003–2020
+.
+External Links:
+ISBN 978-1-939133-17-5
+,
+Link
+Cited by:
+§7
+.
+Yang
+et al.
+(2025)
+P. Yang, C. Du, F. Zhang, H. Wang, T. Pang, C. Du, and B. An
+LongSpec: long-context speculative decoding with efficient drafting and verification
+.
+External Links:
+Document
+Cited by:
+§4.1
+.
+Zhang
+et al.
+(2024)
+T. Zhang, G. Saileshwar, and D. Lie
+Time will tell: timing side channels via output token count in large language models
+.
+External Links:
+2412.15431
+,
+Link
+Cited by:
+§7
+.
+Zheng
+et al.
+(2024)
+X. Zheng, H. Han, S. Shi, Q. Fang, Z. Du, X. Hu, and Q. Guo
+InputSnatch: stealing input in llm services via timing side-channel attacks
+.
+External Links:
+2411.18191
+,
+Link
+Cited by:
+§7
+.
+Appendix A
+Additional Details on Leaking Inference Optimizations Attack
+A.1.
+Network Effect on Time Measurements
+Prior to measurement, we profile the network to establish baseline latency and noise. For API access, we use each provider’s official Python package when available, otherwise we use Python’s
+requests
+library.
+Our measurements for the two remote models in Table
+1
+show that the average round-trip time (RTT) for Gemini and Cohere is 26.65 ms and 5.75 ms, respectively, with RTT standard deviations of 0.07 ms and 0.08 ms. Note that a constant RTT between our client and the APIs only produces a fixed offset in the timing traces. It does not alter the relative per-token timing pattern.
+The principal network effect that can confound our measurements is RTT variability. If the standard deviation of arrival times is on the same order of magnitude as the per-token generation time, the introduced noise can obscure the LLM’s true timing behavior. The measured RTT standard deviations for our tested remote models are below 5% of the minimum per-token generation time.
+A.2.
+Remote Black-Box Model Results
+Table
+7
+summarizes all the tested models for inference optimization and the detection outcomes.
+Table 7
+.
+Results of speculative decoding detection across different LLM models.
+LLM Model
+Uses Speculative Decoding?
+LLaMA2(Guanaco) 13B + TinyLlama 1.1B
+✓
+Gemini 2.5 Pro
+_
+Gemini Flash 2.5
+✓
+Gemini Flash 2.5 Lite
+✓
+Gemini Flash 2.0
+_
+Gemini Flash 2.0 Lite
+_
+Gemini Flash 1.5
+✓
+OpenAI gpt-4o
+_
+OpenAI gpt-4-0613
+_
+OpenAI gpt-3.5-turbo
+_
+Mistral large-2411
+_
+Cohere command-r-plus-08-2024
+_
+Perplexity sonar
+_
+Cerebras qwen-3-235b-a22b-instruct-2507
+_
+Groq llama3-8b
+_
+Figure
+7
+depicts the successful detection of the speculative decoding signature timing jump in Gemini Flash-2.5-Lite. The gap between the two extremes of the timing jump is slightly smaller than in other successful cases. This may be due to the smaller difference in size between the main and draft models.
+Figure 7
+.
+Per-token generation time of Gemini Flash-2.5-Lite exhibiting speculative decoding behavior.
+Figure
+8
+shows examples of timing responses from APIs where no speculative decoding signature was detected. As shown in Figure
+8(b)
+, the Cohere Command R+ model exhibits a non-constant yet stable per-token timing pattern, likely reflecting natural variations due to KV-cache utilization rather than speculative decoding. In contrast, other models with no detected speculative behavior, such as Gemini Flash-2.0-Lite (Figure
+8(a)
+), show nearly constant and consistent timing across input lengths. These observations confirm that our method depends on the consistency of timing rather than model-specific scaling laws affected by other optimizations, thereby amplifying its robustness and reducing the likelihood of false positives.
+(a)
+Gemini Flash-2.0-Lite
+(b)
+Cohere Command R+
+Figure 8
+.
+Per-token generation time of models where speculative decoding was not detected.
+Appendix B
+Additional Details on Leaking Model Architecture Attack
+B.1.
+Details of Scaling Runtime for Unseen Dimensions
+Figure
+9
+shows our method for correcting the nonlinearities that arise from varying CUDA kernel selections described in §
+5.1
+.
+Assume a candidate architectural configuration and input length (
+H
+H
+,
+L
+L
+,
+A
+A
+,
+I
+I
+,
+T
+T
+). When applying the correction pipeline to the original runtime predictor, we take the following steps:
+▶
+\blacktriangleright
+In step ➀, the candidate configuration is expanded into the full set of matmul operand shapes required to be executed to generate one output token for a prompt of length
+T
+T
+and an LLM with the dimensions
+(
+H
+,
+L
+,
+A
+,
+I
+)
+(H,L,A,I)
+.
+▶
+\blacktriangleright
+In step ➁, we query the original training dataset and retrieve the closest configuration–prompt pair to the candidate. We also enumerate the matmul operand shapes for that closest sample.
+▶
+\blacktriangleright
+In step ➂, for each matmul in both the candidate and the closest configurations, we feed the operand dimensions into the LightGBM kernel classifier (trained in the offline phase) to predict which cuBLAS kernel is likely to be selected.
+▶
+\blacktriangleright
+In step ➃, for each matmul and its predicted kernel in ➂, we use the kernel-specific random-forest regressor to predict a heuristic runtime. Denote these as
+h
+​
+e
+​
+u
+​
+r
+​
+i
+​
+s
+​
+t
+​
+i
+​
+c
+c
+​
+a
+​
+n
+​
+d
+heuristic_{cand}
+and
+h
+​
+e
+​
+u
+​
+r
+​
+i
+​
+s
+​
+t
+​
+i
+​
+c
+c
+​
+l
+​
+o
+​
+s
+​
+e
+heuristic_{close}
+for candidate and closest matmuls, respectively.
+▶
+\blacktriangleright
+In step ➄, we run the original linear regression predictor on both the candidate and the closest configuration to obtain initial predicted runtimes
+t
+​
+i
+​
+m
+​
+e
+c
+​
+a
+​
+n
+​
+d
+time_{cand}
+and
+t
+​
+i
+​
+m
+​
+e
+c
+​
+l
+​
+o
+​
+s
+​
+e
+time_{close}
+, respectively.
+▶
+\blacktriangleright
+In step ➅, for every matmul that requires correction, we compute a scaling factor
+f
+=
+h
+​
+e
+​
+u
+​
+r
+​
+i
+​
+s
+​
+t
+​
+i
+​
+c
+c
+​
+a
+​
+n
+​
+d
+h
+​
+e
+​
+u
+​
+r
+​
+i
+​
+s
+​
+t
+​
+i
+​
+c
+c
+​
+l
+​
+o
+​
+s
+​
+e
+f=\frac{heuristic_{cand}}{heuristic_{close}}
+. We then scale the closest sample’s initial linear-predicted runtime
+t
+​
+i
+​
+m
+​
+e
+c
+​
+l
+​
+o
+​
+s
+​
+e
+time_{close}
+for that matmul by
+f
+f
+. To preserve consistency of this component-wise correction approach, we apply only the portion of this scaled time that is contributed by the target matmul, i.e.,
+f
+.
+t
+​
+i
+​
+m
+​
+e
+c
+​
+l
+​
+o
+​
+s
+​
+e
+.
+s
+​
+h
+​
+a
+​
+r
+​
+e
+f.time_{close}.share
+, where share is approximated by the matmul’s OPs divided by the total OPs of the block. If a matmul is marked as not needing correction, we instead use its share from the candidate’s initial linear prediction
+t
+​
+i
+​
+m
+​
+e
+c
+​
+a
+​
+n
+​
+d
+.
+s
+​
+h
+​
+a
+​
+r
+​
+e
+time_{cand}.share
+. After applying this procedure to all matmuls and summing their adjusted contributions, we obtain the final corrected runtime for the component.
+Figure 9
+.
+Non-linearity correction model.
+We use two predictors to predict the runtime of an unseen matmul dimension and correct the output of our model.
+B.2.
+Detailed Theoretical Terms for All Operations
+Following the theoretical analysis of runtime scaling terms per operation described in §
+5.2
+, we present the complete list of theoretical scaling terms extracted for each operation. These runtime scaling terms apply to a single decoder only.
+Q/K/V/O projection
+:
+(5)
+t
+​
+i
+​
+m
+​
+e
+=
+α
+1
+​
+T
+​
+H
+2
+​
+d
++
+α
+2
+​
+H
+2
+​
+b
+​
+c
++
+α
+3
+​
+T
+​
+H
+​
+b
+​
+c
+\begin{split}time&=\alpha_{1}TH^{2}d+\alpha_{2}H^{2}bc+\alpha_{3}THbc\end{split}
+S = QK and Att = SV attention multiplications
+:
+(6)
+t
+​
+i
+​
+m
+​
+e
+=
+α
+1
+​
+T
+2
+​
+H
+​
+d
++
+α
+2
+​
+T
+​
+H
+​
+b
+​
+c
++
+α
+3
+​
+T
+2
+​
+A
+​
+b
+​
+c
+\begin{split}time&=\alpha_{1}T^{2}Hd+\alpha_{2}THbc+\alpha_{3}T^{2}Abc\end{split}
+attention softmax
+:
+(7)
+t
+​
+i
+​
+m
+​
+e
+=
+α
+1
+​
+T
+2
+​
+A
+​
+d
++
+α
+2
+​
+T
+2
+​
+A
+​
+b
+​
+c
+\begin{split}time&=\alpha_{1}T^{2}Ad+\alpha_{2}T^{2}Abc\end{split}
+MLP up/down projections
+:
+(8)
+t
+​
+i
+​
+m
+​
+e
+=
+α
+1
+​
+T
+​
+H
+​
+I
+​
+d
++
+α
+2
+​
+T
+​
+H
+​
+b
+​
+c
++
+α
+3
+​
+H
+​
+I
+​
+b
+​
+c
++
+α
+4
+​
+T
+​
+I
+​
+b
+​
+c
+\begin{split}time&=\alpha_{1}THId+\alpha_{2}THbc+\alpha_{3}HIbc+\alpha_{4}TIbc\end{split}
+B.3.
+Detailed Theoretical Terms for All Subcomponents
+Below, we compose the scaling terms for the subcomponents from their underlying operations, accounting for the contributions of all decoder layers.
+multi-head (eager) attention subcomponent
+:
+(9)
+t
+​
+i
+​
+m
+​
+e
+A
+​
+t
+​
+t
+=
+α
+1
+​
+T
+​
+H
+2
+​
+L
+​
+d
++
+α
+2
+​
+T
+2
+​
+H
+​
+L
+​
+d
++
+α
+3
+​
+T
+2
+​
+A
+​
+L
+​
+d
++
+α
+4
+​
+H
+2
+​
+L
+​
+b
+​
+c
++
+α
+5
+​
+T
+2
+​
+A
+​
+L
+​
+b
+​
+c
++
+α
+6
+​
+T
+​
+H
+​
+L
+​
+b
+​
+c
+\begin{split}time_{Att}&=\alpha_{1}TH^{2}Ld+\alpha_{2}T^{2}HLd\\
+&\quad+\alpha_{3}T^{2}ALd+\alpha_{4}H^{2}Lbc\\
+&\quad+\alpha_{5}T^{2}ALbc+\alpha_{6}THLbc\end{split}
+(10)
+t
+​
+i
+​
+m
+​
+e
+A
+​
+t
+​
+t
+∼
+T
+2
+,
+H
+2
+,
+A
+,
+L
+time_{Att}\sim T^{2},H^{2},A,L
+MLP subcomponent
+:
+(11)
+t
+​
+i
+​
+m
+​
+e
+M
+​
+L
+​
+P
+=
+α
+1
+​
+T
+​
+H
+​
+I
+​
+L
+​
+d
++
+α
+2
+​
+H
+​
+I
+​
+L
+​
+b
+​
+c
++
+α
+3
+​
+T
+​
+I
+​
+L
+​
+b
+​
+c
++
+α
+4
+​
+T
+​
+H
+​
+L
+​
+b
+​
+c
+\begin{split}time_{MLP}&=\alpha_{1}THILd+\alpha_{2}HILbc\\
+&\quad+\alpha_{3}TILbc+\alpha_{4}THLbc\end{split}
+(12)
+t
+​
+i
+​
+m
+​
+e
+M
+​
+L
+​
+P
+∼
+T
+,
+H
+2
+,
+I
+,
+L
+time_{MLP}\sim T,H^{2},I,L
+add and normalization subcomponent
+:
+(13)
+t
+​
+i
+​
+m
+​
+e
+N
+​
+o
+​
+r
+​
+m
+=
+α
+1
+​
+T
+​
+H
+​
+L
+​
+d
++
+α
+2
+​
+H
+​
+L
+​
+b
+​
+c
++
+α
+3
+​
+T
+​
+H
+​
+L
+​
+b
+​
+c
+\begin{split}time_{Norm}&=\alpha_{1}THLd+\alpha_{2}HLbc\\
+&\quad+\alpha_{3}THLbc\end{split}
+(14)
+t
+​
+i
+​
+m
+​
+e
+N
+​
+o
+​
+r
+​
+m
+∼
+T
+,
+H
+,
+L
+time_{Norm}\sim T,H,L
+embedding/projection (naive) subcomponent
+:
+(15)
+t
+​
+i
+​
+m
+​
+e
+E
+​
+m
+​
+b
+​
+e
+​
+d
+​
+P
+​
+r
+​
+o
+​
+j
+=
+α
+1
+​
+T
+​
+H
+​
+V
+​
+d
++
+α
+2
+​
+H
+​
+V
+​
+b
+​
+c
++
+α
+3
+​
+T
+​
+H
+​
+b
+​
+c
+\begin{split}time_{EmbedProj}&=\alpha_{1}THVd+\alpha_{2}HVbc\\
+&\quad+\alpha_{3}THbc\end{split}
+(16)
+t
+​
+i
+​
+m
+​
+e
+E
+​
+m
+​
+b
+​
+e
+​
+d
+​
+P
+​
+r
+​
+o
+​
+j
+∼
+T
+,
+H
+,
+V
+time_{EmbedProj}\sim T,H,V
+The term
+T
+​
+H
+​
+V
+​
+d
+THVd
+in EmbedProj can be replaced with
+H
+​
+V
+​
+d
+HVd
+depending on whether the implementation projects the entire sequence or only the newly generated token in each round.
+B.4.
+Cross-Family Generalization
+As shown in Figure
+10
+, Figure
+11
+, and Figure
+12
+, the predictor accurately captures the timing behavior of different target open models. The quadratic scaling patterns learned by the
+Eager
+(Corrected)
+predictor on the Llama 1B training dataset generalizes well to per-token generation time prediction across different model families, including Qwen2.5 1.5B, Phi-3.5-mini 3.8B, and Gemma2 2B. This holds despite differences in model architectures and parameter scales. This ability to generalize across model families further supports our argument that the generalizability of linear regression is one of the key reasons for adopting it as the foundation of our prediction approach.
+Figure 10
+.
+Predicted token-generation times (generated by a predictor trained on Llama 1B) vs. ground-truth times (obtained from inference on the Qwen2.5 1.5B model).
+Figure 11
+.
+Predicted token-generation times (generated by a predictor trained on Llama 1B) vs. ground-truth times (obtained from inference on the Phi-3.5-mini 3.8B model).
+Figure 12
+.
+Predicted token-generation times (generated by a predictor trained on Llama 1B) vs. ground-truth times (obtained from inference on the Gemma2 2B model).
+B.5.
+Modeling FlashAttention
+Runtime Scaling Terms.
+Below, we derive the terms for the FlashAttention2 kernel based on its original description
+(
+Dao, 2023
+)
+.
+(17)
+t
+​
+i
+​
+m
+​
+e
+F
+​
+l
+​
+a
+​
+s
+​
+h
+=
+α
+1
+​
+T
+​
+H
+2
+​
+L
+​
+d
++
+α
+2
+​
+T
+2
+​
+H
+​
+L
+​
+d
++
+α
+3
+​
+T
+2
+​
+D
+2
+​
+L
+​
+M
+−
+1
+​
+b
+​
+c
++
+α
+4
+​
+T
+​
+H
+​
+L
+​
+b
+​
+c
++
+α
+5
+​
+H
+2
+​
+L
+​
+b
+​
+c
++
+α
+6
+​
+D
+​
+H
+​
+L
+​
+b
+​
+c
+\begin{split}time_{Flash}&=\alpha_{1}TH^{2}Ld+\alpha_{2}T^{2}HLd\\
+&\quad+\alpha_{3}T^{2}D^{2}LM^{-1}bc+\alpha_{4}THLbc\\
+&\quad+\alpha_{5}H^{2}Lbc+\alpha_{6}DHLbc\end{split}
+(18)
+t
+​
+i
+​
+m
+​
+e
+F
+​
+l
+​
+a
+​
+s
+​
+h
+∼
+T
+2
+,
+D
+2
+,
+H
+2
+,
+M
+−
+1
+,
+L
+time_{Flash}\sim T^{2},D^{2},H^{2},M^{-1},L
+In these scaling terms,
+D
+D
+denotes the head dimension of the model, and
+M
+M
+represents the size of the GPU SRAM. In our experiments on the A10 GPU, we set
+M
+M
+to 96 KB. For the experiments on the B200 GPU, we increase
+M
+M
+to 228 KB.
+Prediction Accuracy.
+Figure
+13
+shows the per-token generation times predicted by our
+Flash2
+predictor for different architectural configurations, which closely follow the measured FlashAttention inference times. These results demonstrate that our configurable prediction approach can be extended to support various implementations of the transformer architecture by adjusting a small number of runtime scaling terms, without requiring a new predictor design.
+Figure 13
+.
+Predicted token-generation times vs. ground-truth times for FlashAttention2 kernel.
+B.6.
+Modeling KV-Cache
+Runtime Scaling Terms.
+We define two sets of runtime scaling terms: one for the prefill stage and one for the decoding stage of inference. For the prefill stage, we use the same scaling terms as in §
+B.5
+. We then revise the scaling terms for all transformer components to account for decoding-time execution, where each pass processes a single token instead of the full sequence, and attention is computed using cached key-value representations rather than recomputing them. Below, we describe the runtime scaling terms for the decoding stage of KV-cache–enabled inference.
+attention subcomponent
+:
+(19)
+t
+​
+i
+​
+m
+​
+e
+A
+​
+t
+​
+t
+d
+​
+e
+​
+c
+​
+o
+​
+d
+​
+e
+=
+α
+1
+​
+H
+2
+​
+L
+​
+d
++
+α
+2
+​
+T
+​
+H
+​
+L
+​
+d
++
+α
+3
+​
+T
+​
+H
+​
+L
+​
+b
+​
+c
++
+α
+4
+​
+H
+2
+​
+L
+​
+b
+​
+c
++
+α
+5
+​
+H
+​
+D
+​
+L
+​
+b
+​
+c
++
+α
+6
+​
+H
+2
+​
+L
+​
+b
+​
+c
++
+α
+7
+​
+H
+​
+L
+​
+b
+​
+c
+\begin{split}time^{decode}_{Att}&=\alpha_{1}H^{2}Ld+\alpha_{2}THLd\\
+&\quad+\alpha_{3}THLbc+\alpha_{4}H^{2}Lbc\\
+&\quad+\alpha_{5}HDLbc+\alpha_{6}H^{2}Lbc\\
+&\quad+\alpha_{7}HLbc\end{split}
+(20)
+t
+​
+i
+​
+m
+​
+e
+A
+​
+t
+​
+t
+d
+​
+e
+​
+c
+​
+o
+​
+d
+​
+e
+∼
+T
+,
+H
+2
+,
+D
+,
+L
+time^{decode}_{Att}\sim T,H^{2},D,L
+MLP subcomponent
+:
+(21)
+t
+​
+i
+​
+m
+​
+e
+M
+​
+L
+​
+P
+d
+​
+e
+​
+c
+​
+o
+​
+d
+​
+e
+=
+α
+1
+​
+H
+​
+I
+​
+L
+​
+d
++
+α
+2
+​
+H
+​
+I
+​
+L
+​
+b
+​
+c
++
+α
+3
+​
+I
+​
+L
+​
+b
+​
+c
++
+α
+4
+​
+H
+​
+L
+​
+b
+​
+c
+\begin{split}time^{decode}_{MLP}&=\alpha_{1}HILd+\alpha_{2}HILbc\\
+&\quad+\alpha_{3}ILbc+\alpha_{4}HLbc\end{split}
+(22)
+t
+​
+i
+​
+m
+​
+e
+M
+​
+L
+​
+P
+d
+​
+e
+​
+c
+​
+o
+​
+d
+​
+e
+∼
+H
+2
+,
+I
+,
+L
+time^{decode}_{MLP}\sim H^{2},I,L
+add and normalization subcomponent
+:
+(23)
+t
+​
+i
+​
+m
+​
+e
+N
+​
+o
+​
+r
+​
+m
+d
+​
+e
+​
+c
+​
+o
+​
+d
+​
+e
+=
+α
+1
+​
+H
+​
+L
+​
+d
++
+α
+2
+​
+H
+​
+L
+​
+b
+​
+c
+\begin{split}time^{decode}_{Norm}&=\alpha_{1}HLd+\alpha_{2}HLbc\end{split}
+(24)
+t
+​
+i
+​
+m
+​
+e
+N
+​
+o
+​
+r
+​
+m
+d
+​
+e
+​
+c
+​
+o
+​
+d
+​
+e
+∼
+H
+,
+L
+time^{decode}_{Norm}\sim H,L
+embedding/projection (naive) subcomponent
+:
+(25)
+t
+​
+i
+​
+m
+​
+e
+E
+​
+m
+​
+b
+​
+e
+​
+d
+​
+P
+​
+r
+​
+o
+​
+j
+d
+​
+e
+​
+c
+​
+o
+​
+d
+​
+e
+=
+α
+1
+​
+H
+​
+V
+​
+d
++
+α
+2
+​
+H
+​
+V
+​
+b
+​
+c
+\begin{split}time^{decode}_{EmbedProj}&=\alpha_{1}HVd+\alpha_{2}HVbc\end{split}
+(26)
+t
+​
+i
+​
+m
+​
+e
+E
+​
+m
+​
+b
+​
+e
+​
+d
+​
+P
+​
+r
+​
+o
+​
+j
+d
+​
+e
+​
+c
+​
+o
+​
+d
+​
+e
+∼
+H
+,
+V
+time^{decode}_{EmbedProj}\sim H,V
+Prediction Accuracy.
+Figure
+14
+shows the performance of our
+KV-Flash2
+predictor across different architectural configurations. Figures
+14(a)
+and
+14(b)
+depict per-token generation times for the prefill and decoding stages, respectively. We observe that the hybrid runtime predictor accurately captures both the quadratic dependence on sequence length in the prefill stage and the linear behavior in the decoding stage. These results demonstrate that our runtime prediction framework can be extended to incorporate widely used inference-time optimization techniques, such as KV caching, with minimal modifications.
+(a)
+Prefill
+(b)
+Decode (averaged)
+Figure 14
+.
+Predicted token-generation times vs. ground-truth times for KV-cache-enabled inference using FlashAttention2 kernel.
+B.7.
+Grid Search Dimensions
+We evaluated the following grids, comprising 1540 unique configurations, during the online phase evaluations in §
+5.5
+, where the only unknown parameters are
+H
+H
+and
+L
+L
+:
+▶
+\blacktriangleright
+Hidden size
+H
+∈
+{
+32
+,
+64
+,
+128
+,
+256
+,
+512
+,
+640
+,
+768
+,
+896
+,
+960
+,
+1024
+,
+1152
+,
+1248
+,
+1280
+,
+1408
+,
+1440
+,
+1536
+,
+1664
+,
+1792
+,
+1824
+,
+1920
+,
+2016
+,
+2048
+,
+2112
+,
+2240
+,
+2304
+,
+2432
+,
+2560
+,
+2688
+,
+2880
+,
+2944
+,
+3072
+,
+3168
+,
+3200
+,
+3264
+,
+3360
+,
+3456
+,
+3582
+,
+3710
+,
+3840
+,
+3968
+,
+4096
+,
+4608
+,
+5120
+,
+6144
+}
+\begin{split}H\in\{32,64,128,256,512,640,768,896,960,\\
+1024,1152,1248,1280,1408,1440,1536,1664,\\
+1792,1824,1920,2016,2048,2112,2240,2304,\\
+2432,2560,2688,2880,2944,3072,3168,3200,\\
+3264,3360,3456,3582,3710,3840,3968,4096,\\
+4608,5120,6144\}\end{split}
+▶
+\blacktriangleright
+Number of layers
+L
+∈
+{
+1
+,
+2
+,
+…
+,
+35
+}
+L\in\{1,2,\ldots,35\}
+When we fix all architectural parameters except one, we expand the search space for the target parameter to reduce bias induced by the discrete values covered in the grid on retrieval accuracy. The grid includes 47 distinct values for
+H
+H
+and 44 distinct values for
+L
+L
+. The resulting ranges for
+H
+H
+and
+L
+L
+are as follows:
+▶
+\blacktriangleright
+Hidden size
+H
+∈
+{
+32
+,
+64
+,
+128
+,
+256
+,
+512
+,
+640
+,
+768
+,
+896
+,
+960
+,
+1024
+,
+1152
+,
+1248
+,
+1280
+,
+1408
+,
+1440
+,
+1536
+,
+1664
+,
+1792
+,
+1824
+,
+1920
+,
+2016
+,
+2048
+,
+2112
+,
+2240
+,
+2304
+,
+2432
+,
+2560
+,
+2688
+,
+2880
+,
+2944
+,
+3072
+,
+3168
+,
+3200
+,
+3264
+,
+3360
+,
+3456
+,
+3582
+,
+3710
+,
+3840
+,
+3968
+,
+4096
+,
+4352
+,
+4608
+,
+4864
+,
+5120
+,
+5632
+,
+6144
+}
+\begin{split}H\in\{32,64,128,256,512,640,768,896,960,\\
+1024,1152,1248,1280,1408,1440,1536,1664,\\
+1792,1824,1920,2016,2048,2112,2240,2304,\\
+2432,2560,2688,2880,2944,3072,3168,3200,\\
+3264,3360,3456,3582,3710,3840,3968,4096,\\
+4352,4608,4864,5120,5632,6144\}\end{split}
+▶
+\blacktriangleright
+Number of layers
+L
+∈
+{
+1
+,
+2
+,
+…
+,
+45
+}
+L\in\{1,2,\ldots,45\}
+For the remote API experiment, we use the same expanded parameter ranges as in the single-parameter retrieval setting, resulting in a search space of 2,068
+(
+H
+,
+L
+)
+(H,L)
+configurations.
+Appendix C
+Open Science
+To support the replicability of our results, we commit to making all artifacts related to this research publicly available. The scripts used to run the LLM inference, make the API calls, measure the timings, and analyze the experiment results are all accessible through a public repository (i.e.,
+https://anonymous.4open.science/r/LeakyLMs-615B/
+), and we provide detailed documentation to facilitate their use by other researchers. We organized the repository to reflect the structure of the paper, allowing readers to easily locate the experimental setup corresponding to each attack and its subsections.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+      methods listed below:
+Click the "Report Issue"
+(
+)
+button, located in the page header.
+Tip:
+You can select the relevant text first, to include it in your report.
+Our team has already identified
+the following issues
+. We appreciate your time reviewing and reporting rendering errors we
+      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+      should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+      all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a
+list of packages that need conversion
+, and welcome
+developer contributions
+.
+We gratefully acknowledge support from our
+major funders
+,
+member institutions
+,
+,
+        and all contributors.
+About
+·
+Help
+·
+Contact
+·
+Subscribe
+·
+Copyright
+·
+Privacy
+·
+Accessibility
+·
+Operational Status
+(opens in new tab)

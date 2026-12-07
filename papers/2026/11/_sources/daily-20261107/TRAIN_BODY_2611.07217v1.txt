@@ -1,0 +1,210 @@
+Source: https://arxiv.org/html/2611.07217v1
+Extraction: HTML text before bibliography; figures omitted; section/table labels retained.
+TileQuant: Tile as the Precision-Allocation Unit for LLM Mixed-Precision Post-Training Quantization
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Related Work
+3 Preliminaries
+3.1 PTQ for Transformer Linear Layers
+3.2 Tile-Wise Linear Projection
+4 TileQuant
+4.1 TileQuant Overview
+4.2 Calibration-Driven Tile Map Construction
+4.3 Mixed-Precision Reconstruction and Execution
+5 Experiments
+5.1 Experimental Setup
+5.2 Inference Efficiency
+5.3 General Tasks
+5.4 Long Context Tasks
+6 Conclusion
+References
+A Notation and Reading Guide
+B Calibration Procedure
+B.1 Calibration Inputs and Target Projections
+B.2 Input-Activation Statistics
+B.3 Gradient-Informed Score Accumulation
+C Score Interpretation and Precision Selection
+C.1 Activation-Weighted Magnitudes
+C.2 First-Order Weight Sensitivity
+C.3 Per-Layer Retention and Decision Maps
+D Numerical Representation and Load-Time Reconstruction
+D.1 Tile Coordinates and Padding
+D.2 Integer Quantization and Weight Scales
+D.3 Decision Archives and Packed Tile Layout
+D.4 Loading the Mixed-Precision Model
+E Mixed-Precision GPU Execution
+E.1 Activation Preparation
+E.2 Tile Products and Scaled Accumulation
+E.3 Output-Tile Scheduling
+E.4 Shared Projection Inputs
+E.5 Repeated Generation and Runtime Reuse
+F Additional Experiments
+F.1 Experimental Setup
+F.2 Inference Efficiency
+F.2.1 GPU Memory Results
+F.3 General Tasks
+F.4 Long Context Tasks
+G Calibration and Allocation Analysis
+G.1 Matched-Budget Tile Selection
+G.2 Allocation Geometry and Execution
+G.3 Tile-Size Sensitivity
+G.4 Calibration Cost
+G.5 Retained-Set Stability
+G.6 GI/IAA Retained-Set Overlap
+License: CC BY 4.0
+arXiv:2611.07217v1 [cs.LG] 04 Nov 2026
+TileQuant : Tile as the Precision-Allocation Unit
+for LLM Mixed-Precision Post-Training Quantization
+Hanzhi Zhang
+Affiliation: LLaVi Lab, Computer Science & Engineering, University of North Texas
+Email: hanzhi.zhang@unt.edu
+Qiao Zhang
+Affiliation: Computer Science, Saint Louis University;
+Email: heng.fan@unt.edu
+Qinglei Cao
+Affiliation: Computer Science, Saint Louis University;
+Email: yan.huang@unt.edu
+Heng Fan
+Affiliation: LLaVi Lab, Computer Science & Engineering, University of North Texas
+Email: kewei.sha@unt.edu
+Yan Huang
+Affiliation: LLaVi Lab, Computer Science & Engineering, University of North Texas
+Email: yunhe.feng@unt.edu
+Kewei Sha
+Affiliation: Data Science, University of North Texas
+Email: qiao.zhang@slu.edu
+Yunhe Feng
+Affiliation: LLaVi Lab, Computer Science & Engineering, University of North Texas
+Email: qinglei.cao@slu.edu
+Abstract
+Post-training quantization (PTQ) reduces large language model (LLM) deployment costs, but preserving quality requires accounting for uneven weight sensitivity. Uniform PTQ uses one weight bit-width, importance-aware PTQ adjusts scales or reconstructs weights within that width, and column-wise mixed precision retains selected columns at higher precision. However, sensitivity varies within columns, so whole-column retention also protects less sensitive weights, while runtime outlier detection adds decoding overhead. We therefore introduce TileQuant , a training-free framework that assigns precision to hardware-aligned 2D weight tiles. Offline calibration provides input-activation-aware scoring from forward statistics for lower calibration cost and gradient-informed scoring from loss sensitivity for stronger quality preservation. Within each projection’s retention budget, the highest-scoring tiles remain at 16-bit and the rest use 8-bit. The resulting map guides reconstruction into compact weight buffers, which the kernel reuses for native integer and 16-bit computation with local accumulation to reduce memory traffic. Experiments show that TileQuant reaches 2.66 × 2.66\times the original model’s generation throughput. Across language modeling, reasoning, long-context retrieval, and question answering, it preserves quality and surpasses quantized and original models on multiple tasks. These results support selecting precision units that capture local sensitivity while enabling efficient hardware execution. The implementation is: https://github.com/HanzhiZhang-Ulrica/TileQuant
+1 Introduction
+Efficient large language model (LLM) deployment requires reducing storage and inference costs while preserving quality in long-context understanding Liu et al. (2024a) ; An et al. (2024) , retrieval-augmented generation Lewis et al. (2020) ; Li et al. (2024) , and multi-document reasoning Bai et al. (2024) . Post-training quantization (PTQ) reduces these costs by lowering numerical precision without retraining Yao et al. (2022) ; Xiao et al. (2023) ; Frantar et al. (2022) . However, quantization sensitivity varies across regions within each weight matrix, so a matrix-wide precision choice cannot selectively protect the most sensitive weights.
+Figure 1 compares three PTQ designs. Uniform PTQ Yao et al. (2022) assigns one weight bit-width across a matrix, while importance-aware PTQ Xiao et al. (2023) ; Lin et al. (2024) ; Frantar et al. (2022) adjusts channel scales or reconstructs weights using calibration data within that width. Protected-subset PTQ Dettmers et al. (2022) ; Lee et al. (2024) instead retains selected columns at higher precision. However, sensitivity varies even within columns, so whole-column retention also protects less sensitive weights. When selection relies on runtime activation outliers, repeated detection and processing further increase decoding latency Dettmers et al. (2022) . This motivates our research question: Which precision-allocation unit captures within-column sensitivity while supporting efficient tile computation?
+Our key insight is to use hardware-aligned 2D weight tiles for local precision allocation. Each tile covers a local region along both matrix dimensions, allowing precision to vary within a column while preserving a regular tile for GPU matrix multiplication Guide (2020) ; Choquette et al. (2021) ; Kerr et al. (2017) . However, turning these choices into efficient inference presents two coupled challenges. First, importance-based selection can retain tiles at different matrix locations, so their layout must combine compact storage with regular access to both precision formats. Second, prefill processes multiple prompt tokens, whereas decode processes one new token per sequence. The same stored layer must therefore exploit weight reuse in prefill and expose sufficient parallel work in decode while limiting intermediate memory traffic.
+Building on this insight, we introduce TileQuant , a training-free tile-level mixed-precision PTQ framework for LLM linear layers. Two offline calibration routes address different resource and quality needs: input-activation-aware (IAA) scoring combines forward activation statistics with weight magnitudes for lower calibration cost, while gradient-informed (GI) scoring uses loss gradients for stronger quality preservation. Each projection retains its highest-scoring tiles at 16-bit under a prescribed budget and quantizes the rest to 8-bit. The resulting decision map guides load-time reconstruction into separate compact buffers organized for dense tile loading. Prefill and decode reuse these buffers while the kernel adjusts parallel execution to each input shape. It rescales integer products and locally accumulates contributions from both precision paths, writing each completed output tile once to reduce memory traffic.
+On Llama-3.2-3B, TileQuant reaches 2.66 × 2.66\times the generation throughput of the original 16-bit model while preserving quality across language modeling, reasoning, long-context retrieval, and question answering. For example, GI with 20% tile retention exceeds Original in 26 of the 27 displayed LV-Eval dataset–length settings. Together, these results show that local precision retention supports broad model capabilities alongside faster end-to-end generation.
+We summarize our contributions as follows:
+1.
+Tile as the Precision-Allocation Unit.
+We assign 16-bit or 8-bit precision to hardware-aligned weight tiles, allowing selected regions within a column to retain higher precision.
+2.
+Calibration-Driven Tile Decision Maps.
+We develop IAA and GI calibration routes that prioritize tiles under per-layer retention budgets, with distinct cost and quality profiles.
+3.
+Executable Mixed-Precision Reconstruction.
+We convert tile decision maps into executable mixed-precision linear layers through compact metadata and load-time reconstruction, with dense tile computation and local accumulation reducing memory traffic.
+2 Related Work
+We review uniform PTQ, importance-aware PTQ, and protected-subset PTQ through their choices of weight bit-width, calibration criterion, and high-precision retention. They describe how weights are represented, how quantization error is controlled, and where additional precision is allocated.
+Uniform PTQ applies a single weight bit-width to all weights within a chosen unit, producing a homogeneous low-precision representation for the target tensor Gholami et al. (2022) ; Lang et al. (2024) ; Zhao et al. (2025) ; Sharify et al. (2024) . Representative examples include rounding and reconstruction methods Yao et al. (2022) ; Chee et al. (2025) ; Kogan (2025) ; Gong et al. (2024) and scaling- or transformation-based methods Xiao et al. (2023) ; Pan et al. (2023) ; Wei et al. (2022b) ; Shao et al. (2023) ; Liu et al. (2023) ; Ashkboos et al. (2024b) ; Liu et al. (2024b) ; Sun et al. (2024) that reduce quantization error in weights and activations.
+A homogeneous weight format simplifies deployment, while its shared bit-width couples the precision assigned to sensitive and less sensitive regions.
+Importance-aware PTQ addresses these sensitivity differences by estimating which weights or channels are sensitive to quantization error and adjusting scaling factors or reconstruction objectives accordingly Li and Panda (2024) ; Zhang et al. (2025) ; Arai and Ichikawa (2025) . Calibration-based methods leverage activation or sensitivity statistics to pinpoint salient weights Lin et al. (2024) ; Kim et al. (2023) ; Kim et al. (2024) ; Xue et al. (2025) , while reconstruction-based approaches optimize the quantized tensor to better match original outputs Nagel et al. (2020) ; Li et al. (2021) ; Wei et al. (2022a) ; Frantar et al. (2022) ; Wei et al. (2025) ; Yvinec et al. (2023) .
+These approaches show that quantization quality depends on where error occurs, and they provide useful signals for protecting important model components. However, in fixed-bit formulations, the resulting tensor retains a single weight bit-width within the target unit.
+Protected-subset PTQ further introduces non-uniform precision by preserving selected substructures in higher precision while quantizing the remaining weights Dettmers et al. (2022) ; Ashkboos et al. (2024a) ; Dettmers et al. (2023) ; Guo et al. (2023) ; Shang et al. (2023) ; Yu et al. (2024) . Methods protect groups Huang et al. (2024) ; Li et al. (2023b) ; Guan et al. (2024) ; Lee et al. (2025) , channels Chen et al. (2024) ; Nrusimha et al. (2024) , or columns and output features Lee et al. (2024) ; Zheng et al. (2024) ; Wang et al. (2024) ; Yuan et al. (2023) .
+These methods demonstrate that non-uniform precision can recover accuracy under quantization Li et al. (2023b) ; Saxena et al. (2024) ; Xie et al. (2025) ; Xiao et al. (2025) . Their protected units are usually tied to predefined structural axes or sparse outlier subsets, making them effective for axis-aligned or outlier-driven protection. However, whole-structure retention also protects less sensitive weights, while sparse protection adds indexing and sparse-computation costs. Mixed precision also supports fine-tuning Zhou et al. (2024) and KV-cache compression Liao and Wen (2026) .
+3 Preliminaries
+We first review quantized linear projections and then introduce their tile-wise decomposition to support local precision allocation.
+3.1 PTQ for Transformer Linear Layers
+During LLM inference, a linear layer computes Y = X ​ W ⊤ Y=XW^{\top} , where X ∈ ℝ N × K X\in\mathbb{R}^{N\times K} , W ∈ ℝ M × K W\in\mathbb{R}^{M\times K} , and Y ∈ ℝ N × M Y\in\mathbb{R}^{N\times M} . Here, N N is the number of activation rows, and K K and M M are the input and output feature dimensions. PTQ reduces storage by replacing 16-bit weights with lower-precision formats.
+For a positive quantization scale Δ \Delta , the 8-bit integer weights are W ^ = clip [ − 127,127 ] ⁡ ( ⌊ W / Δ ⌉ ) \widehat{W}=\operatorname{clip}_{[-127,127]}(\lfloor W/\Delta\rceil) , with Δ ​ W ^ ≈ W \Delta\widehat{W}\approx W . Here, ⌊ ⋅ ⌉ \lfloor\cdot\rceil rounds to the nearest integer, and clipping keeps the result within the quantization range. When activations are also quantized, the projection is approximated as Y ≈ ( Δ X ​ Δ W ) ​ ( X ^ ​ W ^ ⊤ ) Y\approx(\Delta_{X}\Delta_{W})(\widehat{X}\widehat{W}^{\top}) for shared operand scales Δ X \Delta_{X} and Δ W \Delta_{W} . With tile-wise scales, each tile product is rescaled before accumulation.
+3.2 Tile-Wise Linear Projection
+To support local precision allocation, we partition W W into a regular grid of fixed-size 2D tiles after any necessary padding. Let W ( r , c ) W^{(r,c)} denote a tile, where r = 1 , … , n tr r=1,\dots,n_{\mathrm{tr}} indexes output-feature tiles and c = 1 , … , n tc c=1,\dots,n_{\mathrm{tc}} indexes input-feature tiles. Their index set is denoted by 𝒯 ⁡ ( W ) \mathcal{T}(W) .
+Since each weight-tile column uses the same input-feature range, we partition X X into corresponding tiles X ( c ) X^{(c)} . The output-feature tile Y ( r ) Y^{(r)} is then computed as
+Y ( r ) = \displaystyle Y^{(r)}={}
+∑ c = 1 n tc X ( c ) ​ ( W ( r , c ) ) ⊤ , r = 1 , … , n tr . \displaystyle\sum_{c=1}^{n_{\mathrm{tc}}}X^{(c)}\big(W^{(r,c)}\big)^{\top},\qquad r=1,\dots,n_{\mathrm{tr}}.
+Each term is a dense tile product, allowing different weight tiles to use different precisions while contributing to the same output tile.
+We define ℱ ⁡ ( W ) \mathcal{F}(W) and 𝒬 ⁡ ( W ) \mathcal{Q}(W) as the tile-index sets assigned 16-bit and 8-bit precision, respectively. They partition 𝒯 ⁡ ( W ) \mathcal{T}(W) , satisfying ℱ ⁡ ( W ) ∪ 𝒬 ⁡ ( W ) = 𝒯 ⁡ ( W ) \mathcal{F}(W)\cup\mathcal{Q}(W)=\mathcal{T}(W) and ℱ ⁡ ( W ) ∩ 𝒬 ⁡ ( W ) = ∅ \mathcal{F}(W)\cap\mathcal{Q}(W)=\emptyset . Section 4 determines these assignments from calibration scores.
+4 TileQuant
+4.1 TileQuant Overview
+Building on the tile-wise projection in Section 3 , TileQuant converts attention and feed-forward linear projections into mixed-precision layers. The method must identify local regions worth retaining at 16-bit and organize their computation with the remaining 8-bit weights. Figure 2 shows how calibration choices reach the deployed layer.
+Offline calibration assigns an importance score to every tile using input-activation-aware (IAA) statistics or gradient-informed (GI) sensitivity. A common rule retains the highest-scoring tiles within each projection’s budget and records their locations in a binary decision map (Section 4.2 ). During loading, this map identifies the regions to retain and those to quantize. The resulting weight buffers and scales supply the mixed-precision kernel (Section 4.3 ), so the same offline choices govern arithmetic across inference inputs.
+4.2 Calibration-Driven Tile Map Construction
+Calibration ranks local weight regions for each projection’s 16-bit retention budget. With pretrained weights fixed, IAA scores activation-weighted contribution magnitudes, while GI scores first-order loss sensitivity on the same calibration data. These scores provide retention priorities, and the prescribed budget determines how many tiles are selected. Both routes therefore produce score maps for the common selection rule below.
+Input-activation-aware route.
+IAA estimates tile importance from contribution magnitudes observed in forward passes. A weight’s contribution depends on both its magnitude and the activations multiplied by it. We therefore combine weight magnitudes with input-channel activation statistics.
+For each input channel j j , let a j = 𝔼 ⁡ [ | x j | ] a_{j}=\mathbb{E}[|x_{j}|] denote the mean absolute activation magnitude gathered from the calibration data. We define the entry-level and aggregated tile-level importance as
+I i ​ j act \displaystyle I_{ij}^{\mathrm{act}}
+= | W i ​ j | ⋅ a j , S t act \displaystyle=|W_{ij}|\cdot a_{j},\quad S_{t}^{\mathrm{act}}
+= ∑ ( i , j ) ∈ t | W i ​ j | ⋅ a j , \displaystyle=\sum_{(i,j)\in t}|W_{ij}|\cdot a_{j},
+where t ∈ 𝒯 ⁡ ( W ) t\in\mathcal{T}(W) identifies a weight tile. The sum prioritizes regions containing large weights connected to channels with large mean absolute inputs. During calibration, IAA collects these channel means through forward passes and per-channel sums and counts, providing importance scores with a small persistent statistics buffer.
+Gradient-informed route.
+For loss-sensitive selection, GI relates weight importance to the model’s next-token prediction objective. For calibration batch b b , a forward pass computes the next-token cross-entropy loss ℒ b \mathcal{L}_{b} , and backward computation obtains gradients with respect to the target weights. The entry-level importance is I i ​ j , b grad = | W i ​ j ​ ∂ ℒ b ∂ W i ​ j | I_{ij,b}^{\mathrm{grad}}=\left|W_{ij}\frac{\partial\mathcal{L}_{b}}{\partial W_{ij}}\right| . The batch-level and accumulated tile scores are
+S t , b grad \displaystyle S_{t,b}^{\mathrm{grad}}
+= ∑ ( i , j ) ∈ t I i ​ j , b grad , S t grad \displaystyle=\sum_{(i,j)\in t}I_{ij,b}^{\mathrm{grad}},\quad S_{t}^{\mathrm{grad}}
+= ∑ b S t , b grad . \displaystyle=\sum_{b}S_{t,b}^{\mathrm{grad}}.
+The weight-gradient product measures first-order sensitivity to a relative weight change under the prediction objective. Taking magnitudes before summation prevents positive and negative terms from canceling within a tile or across calibration inputs. The accumulated score therefore ranks tiles by loss sensitivity over the calibration data. Appendix C.2 derives this interpretation, and both routes use the precision-selection rule below.
+Per-layer precision selection.
+The resulting scores determine retention priority, and a prescribed ratio controls the retained capacity. Here, each layer denotes one target linear projection. Given a target 16-bit retention ratio ρ ∈ ( 0 , 1 ] \rho\in(0,1] , that projection retains
+k = max ⁡ ( 1 , ⌈ ρ ​ | 𝒯 ⁡ ( W ) | ⌉ ) k=\max\!\left(1,\left\lceil\rho\,|\mathcal{T}(W)|\right\rceil\right)
+tiles. The k k highest-scoring tiles form ℱ ⁡ ( W ) \mathcal{F}(W) , and the others form 𝒬 ⁡ ( W ) \mathcal{Q}(W) for 8-bit quantization.
+For a fixed tile grid and ρ \rho , IAA and GI retain the same number of 16-bit weights, while their scores determine the retained locations. Since scoring precedes budget selection, one completed score map can support several retention ratios. Each resulting decision map records the chosen precision assignments, whose retained indices guide load-time reconstruction.
+4.3 Mixed-Precision Reconstruction and Execution
+The decision map specifies which regions receive each precision. To turn this allocation into storage and execution benefits, the reconstructed layer keeps the selected weight formats in GPU memory and supplies them directly to their arithmetic paths. We first describe how the map becomes a stored layer, then explain how its tile products are computed and combined with a single writeback per output tile.
+Load-time reconstruction.
+For each target projection, TileQuant stores retained tile IDs and tile-grid metadata. During checkpoint loading, these IDs locate the 16-bit weights, and their complement identifies the weights to quantize to 8-bit. The loader packs the two precision sets into separate contiguous buffers, grouping tiles by output-tile row. This layout places the weights contributing to the same output tile together for traversal by the kernel. Weight scales accompany the integer tiles, and non-target tensors keep their original format.
+The scales recover the magnitudes represented by integer weights, and the tile IDs identify their corresponding input-feature tiles. IAA also uses its collected channel statistics to select weight scales, as detailed in Appendix D.2 . These weights, scales, and indices remain resident across inference calls, so each call begins by preparing activations.
+Tile-wise arithmetic.
+Native 8-bit integer general matrix multiplication (INT8 GEMM) requires both operands in integer form. Therefore, the runtime quantizes each input-feature tile X ( c ) X^{(c)} to X ^ ( c ) \widehat{X}^{(c)} using a scale Δ X ( c ) \Delta_{X}^{(c)} shared across its activation rows. Every 8-bit weight tile in column c c reuses this prepared tile, together with its stored weights W ^ ( r , c ) \widehat{W}^{(r,c)} and scale Δ W ( r , c ) \Delta_{W}^{(r,c)} . The retained tiles multiply the current 16-bit inputs directly. Thus, the saved map determines weight precision, and input preparation supplies the operands for both paths.
+For weight-tile row r r , let 𝒬 r ​ ( W ) \mathcal{Q}_{r}(W) and ℱ r ​ ( W ) \mathcal{F}_{r}(W) denote the corresponding column-tile indices in the two sets. Within the current activation-row tile, the mixed-precision projection approximates the original output as
+Y ( r ) ≈ \displaystyle Y^{(r)}\approx{}
+∑ c ∈ 𝒬 r ​ ( W ) Δ X ( c ) ​ Δ W ( r , c ) ​ X ^ ( c ) ​ ( W ^ ( r , c ) ) ⊤ \displaystyle\sum_{c\in\mathcal{Q}_{r}(W)}\Delta_{X}^{(c)}\Delta_{W}^{(r,c)}\widehat{X}^{(c)}\big(\widehat{W}^{(r,c)}\big)^{\top}
++ ∑ c ∈ ℱ r ​ ( W ) X ( c ) ( W ( r , c ) ) ⊤ . \displaystyle}{\displaystyle+\sum_{c\in\mathcal{F}_{r}(W)}X^{(c)}\big(W^{(r,c)}\big)^{\top}.
+Each integer tile product first accumulates in 32-bit integers and is then converted to floating point for rescaling. The activation and weight scales are applied before summation because they can differ across tiles. This restores all products to the output’s numerical units, allowing both precision paths to update a common accumulator.
+Output-stationary execution.
+The tile-wise projection sums contributions from multiple weight tiles into each output tile. To reduce memory traffic during this sum, our Triton kernel accumulates successive tile products in registers. Each output tile covers a group of activation rows and the output features associated with one weight-tile row. The kernel loads the corresponding inputs and weights as dense tiles for Tensor Core multiplication Guide (2020) ; Choquette et al. (2021) ; Kerr et al. (2017) . Products from both precision paths enter a 32-bit floating-point (FP32) accumulator, allowing each program to combine its assigned tile contributions within its registers.
+Output tiles also provide independent work for parallel execution. When enough tiles are available, one program completes each tile. With fewer output tiles, the kernel distributes the weight tiles contributing to one output tile across multiple programs, exposing additional parallel work along the input dimension. Each program accumulates its assigned products locally, and their partial sums are then combined within the same kernel. Both schedules write each completed output tile once, preserving local accumulation while adapting the available parallel work to the output shape. Appendix E.3 provides the indexing, scheduling, and partial-sum reduction details.
+Prefill and decode.
+The same stored layer must support the different input shapes encountered during generation. Prefill processes multiple prompt-token rows through GEMM, allowing a loaded weight tile to contribute to several rows within an output tile. During decode, each sequence contributes one new activation row, giving general matrix-vector multiplication (GEMV) for a single sequence or a small GEMM for a batch.
+Accordingly, row tiling and launch parameters adapt to the number of activation rows, while both phases reuse the precision map, packed weights, scales, and tile indices. The mapping from weight-tile rows to output features remains unchanged, and the runtime selects the parallel schedule for the current input shape. This organization keeps importance estimation and precision selection outside token generation while reusing the same mixed-precision representation throughout the request.
+5 Experiments
+5.1 Experimental Setup
+We evaluate efficiency and model quality on Llama-3.2-3B-Instruct AI (2024) . Appendix F.2 extends the system measurements, while Appendices F.3 and F.4 report additional quality results.
+Datasets and Metrics.
+To assess general capabilities, we report WikiText-2 word perplexity Merity et al. (2016) and accuracy on HellaSwag Zellers et al. (2019) , MMLU Hendrycks et al. (2020) , ARC-Challenge Clark et al. (2018) , LAMBADA Paperno et al. (2016) , PIQA Bisk et al. (2020) , and WinoGrande Sakaguchi et al. (2021) . For long contexts, LongEval Li et al. (2023a) measures line-retrieval exact-match accuracy over 2.7K–43.4K tokens, while LV-Eval Yuan et al. (2024) evaluates question answering across 9 datasets. We report LV-Eval at 16K, 32K, and 64K; Appendix F.4 includes 128K and 256K.
+Configuration and Hardware.
+Experiments use NVIDIA A100 GPUs with 40 GB memory. TileQuant employs 64 × 64 64\times 64 weight tiles, retaining selected tiles at 16-bit and quantizing the rest to INT8. The main tables report 1% and 20% retention, while LongEval and Appendix F additionally cover 5% and 10%.
+Quality Comparisons.
+We compare against the original BF16 model and 5 quantized baselines: Uniform W8, Uniform W8A8, GPTQ Frantar et al. (2022) , LLM.int8 Dettmers et al. (2022) , and SmoothQuant Xiao et al. (2023) . Uniform W8 uses channel-wise 8-bit weights with 16-bit activations, whereas W8A8 quantizes activations per token. GPTQ uses 8-bit weights and 16-bit activations, while SmoothQuant uses simulated W8A8 quantization. To ensure consistent quality comparisons, methods share the checkpoint, prompts, decoding settings, and evaluation protocol within each benchmark. Configurations and measurement details are provided in Appendix F.1 .
+Figure 4:
+Line-level retrieval on Llama-3.2-3B across 2.7K–43.4K prompt tokens. Lines (left axis) show exact-match accuracy, while stacked bar segments (right axis) show each configuration’s accuracy difference from Original. Top: TileQuant with GI maps (left) and IAA maps (right), both retaining 1%, 5%, 10%, or 20% of tiles in floating point (keep01, keep05, keep10, keep20). Bottom: uniform INT8 weight-only, uniform W8A8, GPTQ, SmoothQuant, and LLM.int8 (left); representative comparison of the strongest TileQuant and baseline configurations (right).
+5.2 Inference Efficiency
+We measure complete-request generation throughput to evaluate the practical speed benefit of mixed-precision execution. BF16 denotes the original bfloat16 model with scaled dot-product attention (SDPA), while Torch uses Hugging Face half-precision (FP16) generation with eager attention. Both GI 1 and GI 20 exceed the displayed baselines across all 64 settings on Llama-3.2-3B in Figure 3 . With a 128-token prompt and 512 generated tokens at batch size 1, GI 1 reaches 154.98 tokens/s, 2.66 × 2.66\times BF16 and 5.87 × 5.87\times GPTQ throughput . GI 20 retains 96.7–98.6% of GI 1 throughput across the grid with 20% of target tiles in BF16. Separate geometry controls report lower prefill and decode latency for tiles than for full-column and compact-strip implementations at matched retention (Appendix G.2 ).
+The relative benefit varies with the balance between prompt processing and token generation. For long prompts, longer continuations strengthen the throughput advantage : with 16K input tokens at batch size 8, GI 20 improves from 1.07 × 1.07\times to 1.91 × 1.91\times BF16 throughput as output length increases from 128 to 1024 tokens. Longer continuations spread prompt-processing cost over more generated tokens, giving repeated decoding a larger role in the complete request. During decoding, TileQuant reuses its calibrated precision map and stored tiles in mixed-precision arithmetic.
+FINDINGS
+Tile execution speeds up tested generation workloads, preserving nearly all GI throughput from 1% to 20% retention.
+5.3 General Tasks
+Having established generation speedups, we evaluate quality under the same tile-retention settings. GI 20 leads five of the seven benchmarks in Table 1 . Its LAMBADA accuracy is 65.78%, compared with 64.43% for GPTQ and 64.23% for Original, while WikiText-2 perplexity is 12.403 versus 12.487 for Original. The same loss-guided maps therefore support language modeling and several downstream tasks beyond the calibration inputs.
+With only 1% tile retention, GI 1 and IAA 1 achieve perplexities of 12.518 and 12.537, respectively, within 0.05 of Original while 99% of target tiles use 8-bit weights. Appendix F.3 reports complete retention sweeps, and Appendix G.1 compares IAA, magnitude-based, and random retention at equal high-precision capacity.
+FINDINGS
+1% tile retention preserves near-original language-modeling quality; GI improves accuracy on several downstream tasks.
+5.4 Long Context Tasks
+Beyond general benchmarks, we examine whether the same offline-selected tiles preserve evidence retrieval and question answering as inputs grow.
+Long-context Retrieval.
+LongEval requires locating a queried line and returning its content. Figure 4 shows that GI generally follows Original closely across the length sweep, with GI 20 improving accuracy at multiple longer-input settings. At 43.4K tokens, GI 20 reaches 51% accuracy, compared with 47% for Original and 44% for GPTQ. At matched retention, the GI and IAA comparison further shows how the choice of calibration route affects retrieval quality.
+FINDINGS
+A single calibrated map supports retrieval across lengths. GI 20 exceeds Original and GPTQ at the longest tested context.
+Long-context Question Answering.
+Beyond line retrieval, LV-Eval tests question answering from long input contexts across nine datasets, identified in Table 2 . We use keyword-recall-based F1, with blacklist-based F1 for CMRC and blacklist-based ROUGE-L for DuReader.
+GI 20 exceeds Original in 26 of the 27 displayed dataset–length settings. On LooGLE-SD at 64K, it scores 26.59, compared with 24.69 for GPTQ and 24.31 for Original. The improvements across datasets and lengths show that a map calibrated once remains useful across long-context tasks.
+The forward-only route preserves strong performance with limited retention. On HotpotWikiQA at 64K, IAA 1 scores 17.02, compared with 15.86 for Original and 15.89 for Uniform W8. Appendix F.4 reports more models and length levels.
+FINDINGS
+Both GI and IAA maintain question-answering quality across datasets and input lengths with maps calibrated once.
+6 Conclusion
+TileQuant uses 2D tiles to connect local precision allocation with executable mixed-precision inference. Calibration scores determine which weight regions retain 16-bit precision, and the resulting maps guide compact storage and dense tile computation. Experiments show faster generation alongside strong language-modeling, reasoning, retrieval, and question-answering quality. These results suggest aligning precision-allocation granularity with hardware-aligned weight tiles for GPU computation. This alignment allows high precision to follow local sensitivity while preserving regular memory access and dense computation.
+Limitations
+TileQuant studies training-free mixed-precision inference with 8-bit weights and retained 16-bit tiles. Precision maps are calibrated offline and reused across inference inputs. Input- or task-adaptive allocation would require an additional runtime decision mechanism. Extending the framework to training requires corresponding treatment of gradients, optimizer states, and forward-backward numerical consistency.

@@ -1,0 +1,1275 @@
+Frame: Learning the Adaptation Domain with a Mixture of Fractional-Fourier Experts
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Related Work
+Low-rank and mixture-of-experts PEFT.
+Spectral PEFT.
+Decorrelation, interference, and merging.
+3 Preliminaries
+LoRA and MoE-LoRA.
+Fractional-Fourier transform.
+4 Frame
+4.1 Per-expert learnable domain
+The full layer.
+4.2 Efficient fractional transform
+4.3 Routing, balancing, and optimization
+Grouped load balancing over order bands.
+Separate optimizer for orders.
+Cost.
+5 Theoretical Analysis
+6 Experiments
+6.1 Setup
+Backbones and tasks.
+Baselines.
+Implementation.
+6.2 Main results
+Commonsense reasoning.
+Math, code, and knowledge.
+6.3 Ablations
+6.4 Mechanism analysis
+Learned orders specialize.
+Experts are decorrelated.
+6.5 Efficiency and scaling
+7 Conclusion
+References
+A Extended Related Work
+From single-domain to learned-domain adaptation.
+Mixture-of-experts adapters.
+Why fractional Fourier.
+B Proofs
+B.1 Proposition (Strict generalization)
+B.2 Proposition (Bounded order gradients)
+B.3 Proposition (Domain-diversity decorrelation)
+B.4 Proposition (Faithful surrogate and complexity)
+C Experimental Details
+Data and evaluation.
+Hyperparameters.
+Hardware.
+D Additional Results
+Per-seed variation.
+Additional backbones.
+Number of experts and active kk.
+Method properties.
+E Training-Free Merging
+F Discussion
+Why a learned domain helps.
+Relation to projection-based decorrelation.
+Beyond adapters.
+Failure modes.
+License: CC BY 4.0
+arXiv:2607.00162v1 [cs.LG] 30 Jun 2026
+Frame: Learning the Adaptation Domain with a
+Mixture of Fractional-Fourier Experts
+Tom Saliencro
+Affiliation: University of California, Irvine
+Email: saliencro@gmail.com
+Maya Lindqvist
+Affiliation: University of California, Irvine
+Rohan Desai
+Affiliation: University of Washington
+Priya Nair
+Affiliation: University of California, Irvine
+Daniel Whitmore
+Affiliation: University of Washington
+Abstract
+Parameter-efficient fine-tuning (PEFT) reparameterizes weight updates in a fixed basis: low-rank adapters operate in the spatial domain, while a recent line of spectral methods operates in a fixed Fourier domain. We argue that the choice of domain is itself a design degree of freedom that should be learned, and that no single basis is optimal across tasks, layers, or tokens. We introduce Frame (Fractional-Fourier Mixture of Experts), a mixture-of-experts adapter in which every expert carries a learnable fractional-Fourier order that continuously interpolates between the spatial domain (recovering vanilla LoRA) and the Fourier domain (recovering a spectral adapter). Routing tokens through experts that occupy different points on this spatial–spectral continuum lets the model place each low-rank update in the domain where it is most compact, and—because fractional-Fourier operators of different orders are mutually incoherent—makes the experts naturally decorrelated, which reduces interference and improves multi-task composition. The order is a single scalar per expert, trained with a separate optimizer, and the transform is computed with an 𝒪⁡(d​log⁡d)\mathcal{O}(d\log d) chirp–FFT surrogate, so Frame adds negligible cost over standard MoE-LoRA. Across commonsense, mathematical, code, and knowledge benchmarks on LLaMA-3.1-8B and Qwen2.5-7B, Frame improves over strong MoE-LoRA and spectral baselines—including FlyLoRA, FourierMoE, and HMoRA—while keeping the active-parameter budget small, and analysis shows that the learned orders specialize by task and layer in interpretable ways.
+1 Introduction
+Parameter-efficient fine-tuning (PEFT) adapts a frozen foundation model by training a small number of additional parameters (Houlsby et al., 2019; Li and Liang, 2021; Lester et al., 2021). Low-rank adaptation (LoRA) is the dominant instance: it writes the weight update of a linear layer as a product of two low-rank matrices and has become a default for instruction tuning and domain specialization (Hu et al., 2022; Dettmers et al., 2023). A natural way to increase the capacity of a single adapter without inflating its active parameter count is to turn it into a mixture of experts (MoE), routing each token to a few specialized low-rank modules (Dou et al., 2023; Li et al., 2024; Wu et al., 2024; Tian et al., 2024).
+Almost all of these methods share a hidden assumption: the update is parameterized in the spatial (canonical coordinate) domain, where the low-rank prior is imposed directly on the weight matrix. A separate and growing line of work instead parameterizes the update in the Fourier domain, learning a sparse or low-rank set of spectral coefficients and mapping them back with an inverse transform (Gao et al., 2024b; Borse et al., 2024; Bilican et al., 2025; Zhang et al., 2025). Spectral adapters are attractive because pretrained weight updates are often spectrally concentrated, and because the Fourier basis is global: a few coefficients can express a high-rank spatial update. The most recent spectral method even builds a mixture of frequency-band experts with a frequency-aware router (Jiang et al., 2026).
+This leaves the field with two camps—spatial and spectral—and an implicit, unexamined choice between them. We make that choice explicit and ask a different question: in which domain should an adapter be low-rank? Our answer is that the domain should not be fixed at all. The spatial and Fourier bases are merely the two endpoints of a one-parameter family of unitary transforms, the fractional-Fourier transform (FrFT), whose order aa rotates a signal continuously in the time–frequency plane: a=0a{=}0 is the identity (spatial domain) and a=1a{=}1 is the ordinary Fourier transform (Namias, 1980; Almeida, 1994). Every intermediate order is a legitimate, information-preserving domain that no existing PEFT method exploits.
+Figure 1: The adaptation domain matters and is not universal. (a) Sweeping a single fixed fractional-Fourier order aa for a LoRA-style adapter, the best validation accuracy is attained at task-dependent intermediate orders—neither the spatial (a=0a{=}0) nor the Fourier (a=1a{=}1) endpoint. (b) The order that most compactly captures the update varies across transformer depth, shifting from near-spatial in early layers to more spectral in later layers. (c) Energy compaction: the fraction of update energy captured by the top-rr components is maximized at a task-specific order, so a fixed basis wastes capacity. Frame learns a mixture of orders rather than committing to one.
+We introduce Frame (Fractional-Fourier Mixture of Experts), a PEFT method that makes the adaptation domain a learnable, per-expert quantity. Frame is a mixture of low-rank experts in which each expert ii owns a scalar order aia_{i} and imposes its low-rank update in the order-aia_{i} fractional domain. A token router activates the top-kk experts per token, so different tokens are adapted in different domains, and the orders themselves are trained by gradient descent. The construction is a strict generalization of existing adapters: an expert with ai=0a_{i}{=}0 is exactly a LoRA expert, and an expert with ai=1a_{i}{=}1 is a Fourier-domain expert, so Frame contains spatial MoE-LoRA and spectral MoE-LoRA as special cases and learns where on the continuum to sit.
+This idea has three consequences. Expressivity: because different orders induce different rank-rr subspaces, a mixture spanning several orders represents updates that no single-domain adapter of the same rank can (§4, §5). Decorrelation: fractional operators of different orders are mutually incoherent, so experts at different orders are naturally decorrelated, which reduces interference between experts and tasks (Borse et al., 2024). Efficiency: the order is one scalar per expert and the transform admits an 𝒪⁡(d​log⁡d)\mathcal{O}(d\log d) chirp–FFT factorization (Ozaktas et al., 1996), so the learned domain is essentially free. Figure 1 previews the motivation: sweeping a single fixed order, the optimum is a task- and layer-dependent intermediate value. We summarize our contributions as follows.
+•
+We reframe the spatial-vs-spectral dichotomy in PEFT as a single continuous axis, the fractional-Fourier order, and show that the optimal adaptation domain varies by task, layer, and token (§1, §4).
+•
+We propose Frame, a mixture-of-experts adapter with per-expert learnable orders, an 𝒪⁡(d​log⁡d)\mathcal{O}(d\log d) transform surrogate, grouped load balancing over order bands, and a separate optimizer for the orders (§4).
+•
+We provide theory: Frame strictly generalizes LoRA and Fourier adapters, its order gradients are bounded, its experts are provably decorrelated as a function of order spacing, and the surrogate is near-exact (§5).
+•
+Across four task families and two backbones, Frame outperforms strong MoE-LoRA and spectral baselines at lower active-parameter cost, with interpretable learned-order specialization (§6).
+2 Related Work
+Low-rank and mixture-of-experts PEFT.
+LoRA (Hu et al., 2022) and its descendants refine the rank budget, decompose the update, or shrink the footprint (Zhang et al., 2023; Liu et al., 2024; Ding et al., 2023; Kopiczko et al., 2024). Mixture-of-experts variants raise capacity at fixed active cost by routing tokens to several low-rank experts (Dou et al., 2023; Li et al., 2024; Wu et al., 2024; Gao et al., 2024a; Ren et al., 2024; Zadouri et al., 2024). HydraLoRA shares a down-projection across asymmetric experts (Tian et al., 2024); HMoRA routes through a hierarchy of LoRA experts (Liao et al., 2025); LD-MoLE makes routing differentiable and dynamic (Zhuang et al., 2026); and MoA argues that heterogeneous experts decorrelate better than identical ones (Cao et al., 2026). Frame adopts this heterogeneous-expert template—token routing, grouped balancing, a separate optimizer for the heterogeneity parameter, and a cheap surrogate—but introduces a new axis of heterogeneity: each expert owns a learnable fractional-Fourier order that rotates its update between the spatial and spectral domains. All of these methods operate in the spatial domain and are instances of the a=0a{=}0 special case of Frame.
+Spectral PEFT.
+A complementary line reparameterizes the update in a fixed transform domain. FourierFT learns a sparse set of spectral coefficients and recovers the spatial update by inverse DFT (Gao et al., 2024b); FouRA places the low-rank projections in the Fourier domain and observes that the resulting bases are decorrelated and merge well (Borse et al., 2024); WaveFT moves to the wavelet domain for extreme sparsity (Bilican et al., 2025); and CrossSpectra exploits cross-layer spectral smoothness (Zhang et al., 2025). FourierMoE combines this idea with MoE, routing tokens to experts that own fixed frequency bands (Jiang et al., 2026). These methods all commit to a single transform (DFT or DWT). Frame instead learns the transform itself through its order, recovering FourierFT-style spectral adapters at a=1a{=}1 and LoRA at a=0a{=}0 as the two ends of a continuum, and lets a mixture occupy intermediate domains.
+Decorrelation, interference, and merging.
+Why does the domain matter beyond compactness? Updates that occupy overlapping subspaces interfere, both within a multi-task model and when independently trained adapters are merged (Ilharco et al., 2022; Yadav et al., 2023; Matena and Raffel, 2022; Ortiz-Jimenez et al., 2023; Yu et al., 2024; Zhang and Zhou, 2025). A recurring remedy is to push updates into decorrelated or mutually orthogonal subspaces: orthogonal subspace constraints for continual and multi-task adaptation (Chaudhry et al., 2020; Wang et al., 2023; Zhang and Zhou, 2025), sparse or random projections (McDonnell et al., 2023; Zou et al., 2025c; Zou et al., 2025b; Zou et al., 2025a), and frequency-domain projections whose bases are naturally decorrelated (Borse et al., 2024). Frame pursues the same goal with a learnable mechanism: experts at well-separated fractional orders are provably incoherent (§5), so domain diversity—rather than a fixed projection or hand-imposed orthogonality—does the separating.
+3 Preliminaries
+LoRA and MoE-LoRA.
+For a frozen linear layer W0∈ℝdout×dW_{0}\in\mathbb{R}^{d_{\mathrm{out}}\times d}, LoRA adds a low-rank update Δ​W=B​A\Delta W=BA with A∈ℝr×dA\in\mathbb{R}^{r\times d}, B∈ℝdout×rB\in\mathbb{R}^{d_{\mathrm{out}}\times r}, r≪dr\ll d, so the layer computes W0​x+αr​B​A​xW_{0}x+\tfrac{\alpha}{r}BAx (Hu et al., 2022). An MoE-LoRA layer keeps NN such experts {(Ai,Bi)}i=1N\{(A_{i},B_{i})\}_{i=1}^{N} and a router g⁡(x)=softmax⁡(top​-​k​(Wg​x))g(x)=\mathrm{softmax}(\mathrm{top}\text{-}k(W_{g}x)), activating the kk highest-scoring experts:
+MoE⁡(x)=W0​x+αr​∑i∈𝒮⁡(x)gi​(x)​Bi​Ai​x,\textstyle\mathrm{MoE}(x)=W_{0}x+\tfrac{\alpha}{r}\sum_{i\in\mathcal{S}(x)}g_{i}(x)\,B_{i}A_{i}x,
+(1)
+where 𝒮⁡(x)\mathcal{S}(x) are the top-kk experts for token xx (Wu et al., 2024; Fedus et al., 2022).
+Fractional-Fourier transform.
+The discrete fractional-Fourier transform (DFrFT) of order aa is a unitary matrix 𝚽a∈ℂd×d\bm{\Phi}_{a}\in\mathbb{C}^{d\times d} that generalizes the DFT 𝑭\bm{F} (Namias, 1980; Almeida, 1994; Candan et al., 2000). Writing the angle θ=π2​a\theta=\tfrac{\pi}{2}a, it admits the spectral form
+𝚽a=∑m=0d−1e−i​m​θ​𝒖m​𝒖m⊤,\bm{\Phi}_{a}=\sum_{m=0}^{d-1}e^{-\mathrm{i}\,m\theta}\,\bm{u}_{m}\bm{u}_{m}^{\!\top},
+(2)
+where {𝒖m}\{\bm{u}_{m}\} are the (real) Hermite–Gauss eigenvectors shared by all orders, and mm indexes the eigenphase. It satisfies four properties we use throughout: (i) identity, 𝚽0=𝑰\bm{\Phi}_{0}=\bm{I}; (ii) Fourier limit, 𝚽1=𝑭\bm{\Phi}_{1}=\bm{F}; (iii) index additivity, 𝚽a​𝚽a′=𝚽a+a′\bm{\Phi}_{a}\bm{\Phi}_{a^{\prime}}=\bm{\Phi}_{a+a^{\prime}}, hence 𝚽a​𝚽a∗=𝑰\bm{\Phi}_{a}\bm{\Phi}_{a}^{\!*}=\bm{I} (unitarity); and (iv) Parseval, ‖𝚽a​𝒗‖2=‖𝒗‖2\|\bm{\Phi}_{a}\bm{v}\|_{2}=\|\bm{v}\|_{2}. We write 𝑹a=Re⁡{𝚽a}∈ℝd×d\bm{R}_{a}=\mathrm{Re}\!\left\{\bm{\Phi}_{a}\right\}\in\mathbb{R}^{d\times d} for its real part, so 𝑹0=𝑰\bm{R}_{0}=\bm{I} and 𝑹1=Re​{𝑭}\bm{R}_{1}=\mathrm{Re}\!\left\{\bm{F}\right\} is a (real) cosine-type transform.
+4 Frame
+Figure 2: Frame architecture. A token is routed to its top-kk experts; each expert imposes its low-rank update Bi​AiB_{i}A_{i} in the order-aia_{i} fractional-Fourier domain, where aia_{i} is learnable. Order a=0a{=}0 recovers a spatial LoRA expert and a=1a{=}1 a Fourier-domain expert, so the mixture spans the spatial–spectral continuum. Expert outputs are summed with the frozen base path. The order acts as a learnable dial between time (spatial) and frequency (spectral) representations.
+4.1 Per-expert learnable domain
+Frame replaces each spatial low-rank expert with a fractional expert that imposes its low-rank prior in a learned domain. Expert ii owns factors Ai∈ℝr×dA_{i}\in\mathbb{R}^{r\times d}, Bi∈ℝdout×rB_{i}\in\mathbb{R}^{d_{\mathrm{out}}\times r} and a scalar order ai∈[0,1]a_{i}\in[0,1], and its update is
+Δ​Wi=Bi​Ai​𝑹ai,𝑹ai=Re⁡{𝚽ai}.\Delta W_{i}\;=\;B_{i}A_{i}\,\bm{R}_{a_{i}},\qquad\bm{R}_{a_{i}}=\mathrm{Re}\!\left\{\bm{\Phi}_{a_{i}}\right\}.
+(3)
+Equivalently, since Bi,AiB_{i},A_{i} are real, the update applied to a token factors through a transform of the input,
+Δ​Wi​x=Bi​Ai​Re​{𝚽ai​x},\Delta W_{i}\,x\;=\;B_{i}A_{i}\,\mathrm{Re}\!\left\{\bm{\Phi}_{a_{i}}x\right\},
+(4)
+so the token is first rotated into the order-aia_{i} domain, its real part is taken, and the standard low-rank map is applied. Two observations make this the right object. At ai=0a_{i}{=}0, 𝑹0=𝑰\bm{R}_{0}=\bm{I} and (3) reduces to Δ​Wi=Bi​Ai\Delta W_{i}=B_{i}A_{i}, exactly a LoRA expert. At ai=1a_{i}{=}1, 𝑹1\bm{R}_{1} is a cosine transform and the expert is a Fourier-domain adapter in the spirit of Gao et al. (2024b); Borse et al. (2024). For any intermediate order the update is still rank ≤r\leq r, but its row space is the rank-rr space rotated by 𝑹ai\bm{R}_{a_{i}}; different orders therefore realize different rank-rr subspaces from the same number of parameters.
+The full layer.
+Stacking NN fractional experts and a token router gives the Frame layer (Figure 2)
+Frame​(x)=W0​x+αr​∑i∈𝒮⁡(x)gi​(x)​Δ​Wi​x,\textsc{Frame}(x)=W_{0}x+\frac{\alpha}{r}\!\!\sum_{i\in\mathcal{S}(x)}\!\!g_{i}(x)\,\Delta W_{i}\,x,
+(5)
+where, by (4), Δ​Wi​x=Bi​Ai​Re​{𝚽ai​x}\Delta W_{i}x=B_{i}A_{i}\mathrm{Re}\!\left\{\bm{\Phi}_{a_{i}}x\right\}, g⁡(x)=softmax⁡(top​-​k​(Wg​x))g(x)=\mathrm{softmax}(\mathrm{top}\text{-}k(W_{g}x)), and 𝒮⁡(x)\mathcal{S}(x) are the top-kk active experts. The trainable parameters are the low-rank factors {Ai,Bi}\{A_{i},B_{i}\}, the orders {ai}\{a_{i}\}, and the router WgW_{g}; the backbone W0W_{0} stays frozen. We constrain ai∈[0,1]a_{i}\in[0,1] with a sigmoid reparameterization ai=σ⁡(a~i)a_{i}=\sigma(\tilde{a}_{i}) and train a~i\tilde{a}_{i}.
+4.2 Efficient fractional transform
+Materializing 𝚽a\bm{\Phi}_{a} as a dense d×dd\times d matrix would cost 𝒪⁡(d2)\mathcal{O}(d^{2}) per token and break parameter efficiency. We instead use the chirp–FFT factorization of Ozaktas et al. (1996), which computes 𝚽a​x\bm{\Phi}_{a}x as a pre-chirp multiplication, an FFT, and a post-chirp multiplication,
+𝚽a​x=𝒄2⊙ℱ⁡(𝒄1⊙x),\bm{\Phi}_{a}x=\bm{c}_{2}\odot\mathcal{F}\!\big(\bm{c}_{1}\odot x\big),
+(6)
+where 𝒄1,𝒄2∈ℂd\bm{c}_{1},\bm{c}_{2}\in\mathbb{C}^{d} are order-dependent chirps (closed-form in θ\theta) and ℱ\mathcal{F} is the FFT. The cost is 𝒪⁡(d​log⁡d)\mathcal{O}(d\log d) per token and the chirps are recomputed only when aia_{i} changes, i.e. once per step per expert. Because the transform is shared across all tokens routed to an expert, its amortized cost is dominated by the FFT, and Frame’s wall-clock overhead over spatial MoE-LoRA is small (§6.5). The order gradient ∂𝚽a​x/∂a\partial\,\bm{\Phi}_{a}x/\partial a also has a closed form through (2), namely −iπ2∑mme−i​m​θ𝒖m𝒖m⊤x-\mathrm{i}\tfrac{\pi}{2}\sum_{m}m\,e^{-\mathrm{i}m\theta}\bm{u}_{m}\bm{u}_{m}^{\!\top}x, which we evaluate with the same factorization; in practice automatic differentiation through (6) suffices.
+4.3 Routing, balancing, and optimization
+Grouped load balancing over order bands.
+A naive load-balancing loss pushes the router toward uniform expert usage, which is at odds with our goal: we want experts to specialize by domain. We partition the NN experts into GG order bands by initializing their orders on a uniform grid in [0,1][0,1] and grouping adjacent orders, then apply a balancing loss within each band rather than globally:
+ℒbal=∑b=1GNb​∑i∈𝒢bfi​pi,\mathcal{L}_{\mathrm{bal}}=\sum_{b=1}^{G}\,N_{b}\sum_{i\in\mathcal{G}_{b}}f_{i}\,p_{i},
+(7)
+where 𝒢b\mathcal{G}_{b} is band bb, fif_{i} the fraction of tokens routed to expert ii, and pip_{i} the mean router probability (Fedus et al., 2022). This keeps every domain band utilized while letting experts move freely across bands as their orders adapt.
+Separate optimizer for orders.
+The orders {ai}\{a_{i}\} and the matrices {Ai,Bi}\{A_{i},B_{i}\} live on very different scales: a small change in aia_{i} rotates an entire domain, whereas Ai,BiA_{i},B_{i} are dense and high-dimensional. We found that a single learning rate destabilizes training, and use a separate optimizer with learning rate ηa≪η\eta_{a}\ll\eta for the orders. The total objective is the task loss plus λbal​ℒbal\lambda_{\mathrm{bal}}\mathcal{L}_{\mathrm{bal}}.
+Algorithm 1 Frame layer forward and update
+Input: token x∈ℝdx\in\mathbb{R}^{d}; frozen W0W_{0}; experts {(Ai,Bi,a~i)}i=1N\{(A_{i},B_{i},\tilde{a}_{i})\}_{i=1}^{N}; router WgW_{g}; active kk; scale α\alpha
+Output: output yy; balancing loss ℒbal\mathcal{L}_{\mathrm{bal}}
+s←Wg​xs\leftarrow W_{g}x; 𝒮←top​-​k​(s)\mathcal{S}\leftarrow\mathrm{top}\text{-}k(s); g←softmax⁡(s𝒮)g\leftarrow\mathrm{softmax}(s_{\mathcal{S}})
+y←W0​xy\leftarrow W_{0}x
+foreach i∈𝒮i\in\mathcal{S} do
+ai←σ⁡(a~i)a_{i}\leftarrow\sigma(\tilde{a}_{i}); θi←π2​ai\theta_{i}\leftarrow\tfrac{\pi}{2}a_{i}
+zi←𝒄2​(θi)⊙ℱ⁡(𝒄1​(θi)⊙x)z_{i}\leftarrow\bm{c}_{2}(\theta_{i})\odot\mathcal{F}\big(\bm{c}_{1}(\theta_{i})\odot x\big) // 𝒪⁡(d​log⁡d)\mathcal{O}(d\log d)
+y←y+αr​gi​Bi​(Ai​Re​{zi})y\leftarrow y+\tfrac{\alpha}{r}\,g_{i}\,B_{i}\big(A_{i}\,\mathrm{Re}\!\left\{z_{i}\right\}\big)
+end foreach
+update {Ai,Bi,Wg}\{A_{i},B_{i},W_{g}\} with optimizer 𝒪θ\mathcal{O}_{\theta} (lr η\eta)
+update {a~i}\{\tilde{a}_{i}\} with optimizer 𝒪a\mathcal{O}_{a} (lr ηa≪η\eta_{a}\!\ll\!\eta)
+return y,ℒbaly,\ \mathcal{L}_{\mathrm{bal}} from (7)
+Cost.
+Per layer, Frame stores NN experts (N​r​(d+dout)Nr(d{+}d_{\mathrm{out}}) parameters), NN order scalars, and the router (N​dNd). Only the active kk experts contribute to the forward pass, so the active parameter count matches a kk-expert MoE-LoRA plus kk scalars; the extra compute is kk length-dd FFTs. Algorithm 1 summarizes one layer.
+5 Theoretical Analysis
+We state four properties; full proofs are in Appendix B. They formalize the three consequences from §1: generality, decorrelation, and cheap-but-faithful computation.
+Proposition 1 (Strict generalization).
+For any LoRA expert with factors (A,B)(A,B) there is a Frame expert that realizes the identical update (order a=0a{=}0), and for any FourierFT-style cosine-domain low-rank expert there is a Frame expert that realizes it (order a=1a{=}1). Hence the hypothesis class of Frame contains both spatial and Fourier MoE-LoRA, and the inclusion is strict for N≥2N\geq 2.
+Proposition 2 (Bounded order gradients).
+Let the experts act on the rank-ρ\rho Hermite–Gauss subspace spanned by {𝐮m}m<ρ\{\bm{u}_{m}\}_{m<\rho}. Then ‖∂𝚽a/∂a‖2≤π2​(ρ−1)\big\|\partial\,\bm{\Phi}_{a}/\partial a\big\|_{2}\leq\tfrac{\pi}{2}(\rho-1), and the order gradient of the per-token loss is bounded by π2​(ρ−1)​‖Bi‖2​‖Ai‖2​‖x‖2​‖∇yℒ‖2\tfrac{\pi}{2}(\rho-1)\,\|B_{i}\|_{2}\|A_{i}\|_{2}\,\|x\|_{2}\,\|\nabla_{y}\mathcal{L}\|_{2}. Training the orders is therefore stable under a bounded step size.
+Proposition 3 (Domain-diversity decorrelation).
+Let two experts have i.i.d. random low-rank factors with 𝔼⁡[Ai⊤​Ai]=1d​𝐈\mathbb{E}[A_{i}^{\!\top}A_{i}]=\tfrac{1}{d}\bm{I} and orders ai,aja_{i},a_{j}. Then the expected Frobenius coherence of their updates obeys
+𝔼​[⟨Δ​Wi,Δ​Wj⟩F‖Δ​Wi‖F​‖Δ​Wj‖F]2≤1r​κ​(|ai−aj|),\mathbb{E}\!\left[\frac{\langle\Delta W_{i},\Delta W_{j}\rangle_{\mathrm{F}}}{\|\Delta W_{i}\|_{\mathrm{F}}\|\Delta W_{j}\|_{\mathrm{F}}}\right]^{2}\leq\frac{1}{r}\,\kappa\!\big(|a_{i}-a_{j}|\big),
+(8)
+where κ⁡(δ)=1d​‖Re⁡{𝚽δ}‖F2∈[1d,1]\kappa(\delta)=\tfrac{1}{d}\|\mathrm{Re}\!\left\{\bm{\Phi}_{\delta}\right\}\|_{\mathrm{F}}^{2}\in[\,\tfrac{1}{d},1\,] is monotonically decreasing in δ\delta on [0,1][0,1] with κ⁡(0)=1\kappa(0){=}1. Experts at well-separated orders are thus decorrelated, lowering interference.
+Proposition 4 (Faithful surrogate and complexity).
+The chirp–FFT operator (6) equals 𝚽a​x\bm{\Phi}_{a}x up to the 𝒪⁡(d​log⁡d)\mathcal{O}(d\log d) sampling error of the discretization, and computes the transform in 𝒪⁡(d​log⁡d)\mathcal{O}(d\log d) time and 𝒪⁡(d)\mathcal{O}(d) memory, versus 𝒪⁡(d2)\mathcal{O}(d^{2}) for the dense form. The end-to-end active-parameter count of a Frame layer is k​r​(d+dout)+k+N​dk\,r(d+d_{\mathrm{out}})+k+Nd.
+Proposition 1 says Frame never loses to its endpoints; Proposition 3 is the formal version of “different domains decorrelate,” linking order spacing to inter-expert coherence through a learnable order; and Propositions 2 and 4 ensure the added degree of freedom is trainable and cheap.
+Method
+Param %
+BoolQ
+PIQA
+SIQA
+HellaS.
+WinoG.
+ARC-e
+ARC-c
+OBQA
+Avg.
+LLaMA-3.1-8B
+LoRA
+0.83
+72.8
+88.1
+80.2
+94.3
+85.1
+90.6
+79.8
+85.4
+84.5
+DoRA
+0.84
+73.4
+88.5
+80.6
+94.6
+85.4
+90.9
+80.3
+85.9
+85.0
+AdaLoRA
+0.83
+72.9
+88.3
+80.1
+94.4
+85.0
+90.7
+79.9
+85.6
+84.6
+FourierFT
+0.021
+73.1
+88.4
+80.4
+94.5
+85.3
+90.8
+80.1
+85.7
+84.8
+HydraLoRA
+0.71
+73.6
+88.8
+81.0
+94.8
+85.9
+91.2
+80.8
+86.4
+85.3
+MixLoRA
+1.27
+73.9
+89.1
+81.3
+95.0
+86.2
+91.5
+81.2
+86.8
+85.6
+HMoRA
+0.95
+74.2
+89.4
+81.6
+95.2
+86.5
+91.8
+81.6
+87.2
+85.9
+FlyLoRA
+0.13
+74.4
+89.5
+81.8
+95.3
+86.7
+91.9
+81.9
+87.4
+86.1
+FourierMoE
+0.42
+74.5
+89.6
+81.9
+95.4
+86.8
+92.0
+82.0
+87.5
+86.2
+MoA
+0.39
+74.6
+89.7
+82.0
+95.5
+86.9
+92.1
+82.2
+87.6
+86.3
+Frame (ours)
+0.31
+75.4
+90.3
+82.8
+95.9
+87.8
+92.8
+83.4
+88.5
+87.1
+Qwen2.5-7B
+LoRA
+0.85
+75.0
+89.0
+81.0
+95.0
+84.8
+92.2
+82.0
+88.0
+85.9
+DoRA
+0.86
+75.4
+89.3
+81.4
+95.3
+85.1
+92.5
+82.4
+88.3
+86.2
+AdaLoRA
+0.85
+75.1
+89.1
+81.2
+95.1
+84.9
+92.3
+82.1
+88.1
+86.0
+FourierFT
+0.022
+75.2
+89.2
+81.3
+95.2
+85.0
+92.4
+82.3
+88.2
+86.1
+HydraLoRA
+0.73
+75.7
+89.6
+81.8
+95.5
+85.5
+92.8
+82.9
+88.7
+86.6
+MixLoRA
+1.29
+76.0
+89.9
+82.1
+95.7
+85.8
+93.0
+83.2
+89.0
+86.8
+HMoRA
+0.97
+76.3
+90.2
+82.4
+95.9
+86.1
+93.3
+83.6
+89.3
+87.1
+FlyLoRA
+0.13
+76.4
+90.3
+82.6
+95.9
+86.3
+93.4
+83.8
+89.4
+87.3
+FourierMoE
+0.43
+76.5
+90.4
+82.7
+96.0
+86.4
+93.5
+83.9
+89.5
+87.4
+MoA
+0.40
+76.6
+90.5
+82.8
+96.1
+86.5
+93.6
+84.0
+89.6
+87.5
+Frame (ours)
+0.31
+77.3
+91.1
+83.5
+96.5
+87.4
+94.2
+85.0
+90.4
+88.2
+Table 1: Commonsense reasoning accuracy (%) on eight benchmarks. Param % is the active trainable fraction relative to full fine-tuning. Frame attains the best average on both backbones while activating fewer parameters than most spatial MoE-LoRA baselines; FourierFT is the most parameter-frugal but trails on accuracy. Best per column in bold.
+6 Experiments
+6.1 Setup
+Backbones and tasks.
+We fine-tune LLaMA-3.1-8B (Grattafiori et al., 2024) and Qwen2.5-7B (Yang et al., 2024), and use Qwen2.5-1.5B/3B/14B for the scaling study. We evaluate four task families: (i) commonsense reasoning—BoolQ, PIQA, SIQA, HellaSwag, WinoGrande, ARC-easy, ARC-challenge, OBQA (Clark et al., 2019; Bisk et al., 2020; Sap et al., 2019; Zellers et al., 2019; Sakaguchi et al., 2020; Clark et al., 2018; Mihaylov et al., 2018); (ii) mathematical reasoning—GSM8K, MATH, SVAMP, MAWPS, AQuA (Cobbe et al., 2021; Hendrycks et al., 2021b; Patel et al., 2021; Koncel-Kedziorski et al., 2016; Ling et al., 2017); (iii) code—HumanEval and MBPP (Chen et al., 2021; Austin et al., 2021); and (iv) knowledge—MMLU and ScienceQA (Hendrycks et al., 2021a; Lu et al., 2022). This suite is broader than the GLUE-plus-math protocols common in prior PEFT studies and spans single-task and multi-task evaluation across all four families.
+Baselines.
+We compare against single-adapter PEFT (LoRA, DoRA, AdaLoRA, FourierFT) (Hu et al., 2022; Liu et al., 2024; Zhang et al., 2023; Gao et al., 2024b) and MoE-LoRA / heterogeneous-expert methods (HydraLoRA, MixLoRA, HMoRA, FlyLoRA, MoA, FourierMoE) (Tian et al., 2024; Li et al., 2024; Liao et al., 2025; Zou et al., 2025c; Cao et al., 2026; Jiang et al., 2026). These baselines span single-adapter, spatial MoE-LoRA, and spectral methods, so the comparison isolates the effect of a learnable adaptation domain.
+Implementation.
+Unless noted, Frame uses N=8N{=}8 experts with top-k=2k{=}2 routing, rank r=8r{=}8, G=4G{=}4 order bands initialized on a uniform grid in [0,1][0,1], α=16\alpha{=}16, and target modules {\{q,k,v,o,gate,up,down}\}proj. Orders use a separate AdamW optimizer with ηa=η/10\eta_{a}{=}\eta/10. We report the mean over three seeds; per-seed variation and full hyperparameters are in Appendix C.
+6.2 Main results
+Commonsense reasoning.
+Table 1 reports per-task accuracy. Frame is best on every task and on average for both backbones, improving the average over the strongest baseline (MoA) by +0.8+0.8 on LLaMA-3.1-8B (87.187.1 vs. 86.386.3) and +0.7+0.7 on Qwen2.5-7B (88.288.2 vs. 87.587.5), and over vanilla LoRA by +2.6+2.6 and +2.3+2.3. It does so while activating only 0.31%0.31\% of parameters—less than most spatial MoE-LoRA baselines. Two patterns recur. First, the fixed-spectral and fixed-spatial baselines cluster closely, consistent with our claim that committing to a single domain leaves a gap that Frame closes by mixing domains. Second, the gains are largest on the harder, more compositional tasks (ARC-challenge, WinoGrande), where capacity allocation across domains matters most.
+Math, code, and knowledge.
+Table 2 extends the comparison to mathematical reasoning, code generation, and knowledge on LLaMA-3.1-8B. Frame again leads on average (51.451.4), ahead of the strongest baselines (both at 50.150.1) and well ahead of LoRA (47.447.4). The gains hold across mathematical reasoning, code, and knowledge, indicating that a learned adaptation domain helps beyond any single task type.
+Method
+GSM8K
+MATH
+SVAMP
+MAWPS
+AQuA
+HumanE.
+MBPP
+MMLU
+Avg.
+LoRA
+56.3
+18.2
+64.5
+84.7
+31.2
+30.4
+38.5
+38.9
+45.3
+DoRA
+57.0
+18.6
+65.2
+85.2
+31.8
+31.2
+39.1
+39.4
+45.9
+FourierFT
+56.5
+18.3
+64.7
+84.8
+31.4
+30.6
+38.7
+39.0
+45.5
+HydraLoRA
+57.6
+19.0
+65.8
+85.6
+32.4
+32.0
+39.8
+39.8
+46.5
+MixLoRA
+58.0
+19.4
+66.3
+85.9
+32.9
+32.8
+40.3
+40.1
+47.0
+HMoRA
+58.4
+19.8
+66.7
+86.2
+33.3
+33.4
+40.8
+40.4
+47.4
+FlyLoRA
+58.8
+20.0
+67.0
+86.4
+33.6
+36.9
+41.0
+40.9
+48.1
+FourierMoE
+58.7
+20.1
+67.1
+86.5
+33.8
+34.0
+41.2
+40.6
+47.8
+MoA
+59.0
+20.3
+67.3
+86.6
+34.0
+35.0
+41.5
+40.8
+48.1
+Frame (ours)
+60.2
+21.4
+68.4
+87.4
+34.8
+37.8
+42.6
+41.9
+49.3
+Table 2: Mathematical reasoning, code, and knowledge on LLaMA-3.1-8B (accuracy / pass@1, %). Frame attains the best average across all three task families.
+6.3 Ablations
+Table 3 isolates each component on LLaMA-3.1-8B commonsense. Fixing the domain is the most damaging: forcing all experts to a=0a{=}0 (spatial MoE-LoRA) drops the average by 1.41.4, and forcing a=1a{=}1 (spectral) by 1.11.1, confirming that neither endpoint is sufficient. A fixed but diverse grid of orders recovers part of the gap (−0.7-0.7), and a single shared learnable order recovers a different part (−0.8-0.8); only per-expert learnable orders capture both, showing the two design choices are complementary. Removing grouped balancing in favor of global balancing costs 0.50.5 because it fights domain specialization, and removing balancing entirely costs 1.21.2. The separate order optimizer is worth 0.60.6. Finally, replacing the chirp–FFT surrogate with the exact dense transform changes the average by only +0.1+0.1 at much higher cost, validating Proposition 4.
+Configuration
+Avg.
+Δ\Delta
+Frame (full)
+87.1
+—
+Fixed order a=0a{=}0 (spatial MoE-LoRA)
+85.7
+−1.4-1.4
+Fixed order a=1a{=}1 (spectral MoE)
+86.0
+−1.1-1.1
+Fixed diverse grid (not learned)
+86.4
+−0.7-0.7
+Single shared learnable order
+86.3
+−0.8-0.8
+Global (not grouped) balancing
+86.6
+−0.5-0.5
+No load balancing
+85.9
+−1.2-1.2
+Joint optimizer (no separate ηa\eta_{a})
+86.5
+−0.6-0.6
+Exact dense FrFT (vs. surrogate)
+87.2
++0.1+0.1
+Table 3: Ablations on LLaMA-3.1-8B commonsense. Per-expert learnable orders and grouped balancing are the key ingredients; the cheap surrogate is near-lossless.
+6.4 Mechanism analysis
+Learned orders specialize.
+Figure 3(a) shows the distribution of learned orders at convergence: experts spread across the continuum rather than collapsing to an endpoint, and the spread widens with depth. Figure 3(b) traces order trajectories during training—experts initialized on the grid migrate to task-appropriate domains and stabilize after roughly a third of training. Figure 3(c) shows that tokens of different types (numerals, function words, content words) are routed to systematically different orders, evidence that the domain is genuinely token-dependent.
+Experts are decorrelated.
+Figure 4(a) plots inter-expert update coherence against order spacing |ai−aj||a_{i}-a_{j}|; coherence falls monotonically, matching Proposition 3, and Frame’s experts are markedly less correlated than those of spatial MoE-LoRA at equal rank. The centered-kernel-alignment heatmap in Figure 4(b) confirms block-diagonal (specialized) structure, and Figure 4(c) shows grouped balancing keeps all order bands utilized.
+Figure 3: The learned domain is structured. (a) Converged order distribution by layer band: experts occupy a range of domains, broadening with depth. (b) Order trajectories during training: experts migrate from their grid initialization to task-appropriate orders and stabilize. (c) Token-type routing: numerals, function words, and content words prefer systematically different orders.
+Figure 4: Domain diversity decorrelates experts. (a) Inter-expert coherence decreases with order spacing |ai−aj||a_{i}-a_{j}| (Proposition 3); Frame is below spatial MoE-LoRA at equal rank. (b) Centered kernel alignment between expert updates is block-diagonal. (c) Grouped balancing keeps every order band utilized, unlike global balancing.
+6.5 Efficiency and scaling
+Figure 5(a) shows the accuracy–parameter trade-off: Frame sits on the Pareto frontier, attaining the best accuracy among the MoE baselines at a modest active-parameter cost. Figure 5(b) reports that the chirp–FFT surrogate keeps training-time overhead within 7%7\% of spatial MoE-LoRA, while the dense transform is 3×3\times slower—the efficiency story that motivates Proposition 4. Figure 5(c) shows Frame’s average gain over the best baseline persists across backbone scales from 1.5B to 14B, and Figure 5(d) confirms robustness to the number of experts and active kk. We also evaluate training-free merging of independently trained Frame adapters in Appendix E: domain diversity yields smaller post-merge drops than spatial adapters, consistent with the decorrelation analysis.
+Figure 5: Efficiency and scaling. (a) Accuracy vs. active parameters: Frame is on the Pareto frontier. (b) Training-time overhead: the surrogate is within 7%7\% of spatial MoE-LoRA, the dense transform 3×3\times slower. (c) Average gain over the best baseline across backbone scales (1.5B–14B). (d) Sensitivity to expert count NN and active kk.
+7 Conclusion
+We argued that the basis in which a PEFT update is expressed is a learnable design choice, not a fixed convention, and that the spatial and Fourier domains are two endpoints of a continuum that adapters should be free to traverse. Frame realizes this by giving each expert in a mixture a learnable fractional-Fourier order, recovering spatial and spectral MoE-LoRA as special cases while occupying the more expressive interior. The learned orders specialize by task, layer, and token; experts at different orders are provably and empirically decorrelated; and the construction is essentially free thanks to an 𝒪⁡(d​log⁡d)\mathcal{O}(d\log d) surrogate. Across four task families and two backbones Frame improves over strong spatial and spectral baselines at lower active cost. We see the adaptation domain as a broadly useful axis: the same fractional lens could be applied to full fine-tuning, to attention, or to continual and mergeable adapters, which we leave to future work.
+Limitations
+Frame introduces one scalar per expert and a transform per active expert; although the surrogate keeps this cheap, the overhead is non-zero and grows with the number of active experts, so very large kk erodes the efficiency advantage. Our fractional transform acts along the input dimension with a single shared order per expert; richer parameterizations (per-axis orders, anisotropic or wavelet-style transforms) may help but were not explored. Our analysis of the learned orders, while consistent across seeds, is correlational rather than causal. Finally, like all MoE adapters, Frame inherits sensitivity to routing collapse, which we mitigate with grouped balancing but do not eliminate.
+Ethics Statement
+Frame is a general-purpose fine-tuning method and inherits the risks of the backbones and datasets it is applied to, including the potential to amplify biases present in instruction-tuning data or to lower the cost of producing harmful specialized models. It does not introduce new sources of personal data, and all datasets used are public benchmarks employed under their licenses. Because Frame can compose independently trained adapters, practitioners merging a capability adapter with a safety adapter should verify that safety behavior is retained after merging rather than assuming additivity. We report compute and configuration details in the appendix to support reproducibility and to avoid unnecessary duplicated training.
+References
+Almeida (1994)
+L. B. Almeida
+The fractional Fourier transform and time-frequency representations.
+IEEE Transactions on Signal Processing 42 (11), pp. 3084–3091.
+Cited by: Appendix A,
+§1,
+§3.
+Austin et al. (2021)
+J. Austin, A. Odena, M. Nye, M. Bosma, H. Michalewski, D. Dohan, E. Jiang, C. Cai, M. Terry, Q. Le, et al.
+Program synthesis with large language models.
+arXiv preprint arXiv:2108.07732.
+Cited by: §6.1.
+Bilican et al. (2025)
+A. Bilican, M. A. Yılmaz, A. M. Tekalp, and R. G. Cinbiş
+Exploring sparsity for parameter efficient fine tuning using wavelets.
+arXiv preprint arXiv:2505.12532.
+Cited by: Appendix A,
+§1,
+§2.
+Bisk et al. (2020)
+Y. Bisk, R. Zellers, J. Gao, Y. Choi, et al.
+PIQA: reasoning about physical commonsense in natural language.
+In Proceedings of the AAAI Conference on Artificial Intelligence,
+Vol. 34, pp. 7432–7439.
+Cited by: §6.1.
+Borse et al. (2024)
+S. Borse, S. Kadambi, N. P. Pandey, K. Bhardwaj, V. Ganapathy, S. Priyadarshi, R. Garrepalli, R. Esteves, M. Hayat, and F. Porikli
+FouRA: Fourier low-rank adaptation.
+Advances in Neural Information Processing Systems 37.
+Cited by: Appendix A,
+§1,
+§1,
+§2,
+§2,
+§4.1.
+Candan et al. (2000)
+Ç. Candan, M. A. Kutay, and H. M. Ozaktas
+The discrete fractional Fourier transform.
+IEEE Transactions on Signal Processing 48 (5), pp. 1329–1337.
+Cited by: Appendix A,
+§3.
+Cao et al. (2026)
+J. Cao, T. Lin, B. Yuan, R. Yan, H. He, W. Zhang, J. Li, D. Zhang, S. Tang, and Y. Zhuang
+MoA: heterogeneous mixture of adapters for parameter-efficient fine-tuning of large language models.
+In Proceedings of the 64th Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers),
+pp. 21056–21073.
+Cited by: Appendix A,
+§2,
+§6.1.
+Chaudhry et al. (2020)
+A. Chaudhry, N. Khan, P. Dokania, and P. Torr
+Continual learning in low-rank orthogonal subspaces.
+In Advances in Neural Information Processing Systems,
+Vol. 33, pp. 9900–9911.
+Cited by: Appendix F,
+§2.
+Chen et al. (2021)
+M. Chen, J. Tworek, H. Jun, Q. Yuan, H. P. d. O. Pinto, J. Kaplan, H. Edwards, Y. Burda, N. Joseph, G. Brockman, et al.
+Evaluating large language models trained on code.
+arXiv preprint arXiv:2107.03374.
+Cited by: §6.1.
+Clark et al. (2019)
+C. Clark, K. Lee, M. Chang, T. Kwiatkowski, M. Collins, and K. Toutanova
+BoolQ: exploring the surprising difficulty of natural yes/no questions.
+In Proceedings of the 2019 Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Technologies,
+pp. 2924–2936.
+Cited by: §6.1.
+Clark et al. (2018)
+P. Clark, I. Cowhey, O. Etzioni, T. Khot, A. Sabharwal, C. Schoenick, and O. Tafjord
+Think you have solved question answering? try ARC, the AI2 reasoning challenge.
+arXiv preprint arXiv:1803.05457.
+Cited by: §6.1.
+Cobbe et al. (2021)
+K. Cobbe, V. Kosaraju, M. Bavarian, M. Chen, H. Jun, L. Kaiser, M. Plappert, J. Tworek, J. Hilton, R. Nakano, et al.
+Training verifiers to solve math word problems.
+arXiv preprint arXiv:2110.14168.
+Cited by: §6.1.
+Dai et al. (2024)
+D. Dai, C. Deng, C. Zhao, R. Xu, H. Gao, D. Chen, J. Li, W. Zeng, X. Yu, Y. Wu, et al.
+DeepSeekMoE: towards ultimate expert specialization in mixture-of-experts language models.
+In Proceedings of the 62nd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers),
+pp. 1280–1297.
+Cited by: Appendix A.
+Dasgupta et al. (2017)
+S. Dasgupta, C. F. Stevens, and S. Navlakha
+A neural algorithm for a fundamental computing problem.
+Science 358 (6364), pp. 793–796.
+Cited by: Appendix F.
+Dettmers et al. (2023)
+T. Dettmers, A. Pagnoni, A. Holtzman, and L. Zettlemoyer
+QLoRA: efficient finetuning of quantized LLMs.
+Advances in Neural Information Processing Systems 36, pp. 10088–10115.
+Cited by: §1.
+Ding et al. (2023)
+N. Ding, X. Lv, Q. Wang, Y. Chen, B. Zhou, Z. Liu, and M. Sun
+Sparse low-rank adaptation of pre-trained language models.
+arXiv preprint arXiv:2311.11696.
+Cited by: §2.
+Dou et al. (2023)
+S. Dou, E. Zhou, Y. Liu, S. Gao, J. Zhao, W. Shen, Y. Zhou, Z. Xi, X. Wang, X. Fan, et al.
+LoRAMoE: alleviate world knowledge forgetting in large language models via MoE-style plugin.
+arXiv preprint arXiv:2312.09979.
+Cited by: Appendix A,
+§1,
+§2.
+Fedus et al. (2022)
+W. Fedus, B. Zoph, and N. Shazeer
+Switch transformers: scaling to trillion parameter models with simple and efficient sparsity.
+Journal of Machine Learning Research 23 (120), pp. 1–39.
+Cited by: Appendix A,
+§3,
+§4.3.
+Gao et al. (2024a)
+C. Gao, K. Chen, J. Rao, B. Sun, R. Liu, D. Peng, Y. Zhang, X. Guo, J. Yang, and V. Subrahmanian
+Higher layers need more LoRA experts.
+arXiv preprint arXiv:2402.08562.
+Cited by: Appendix A,
+§2.
+Gao et al. (2024b)
+Z. Gao, Q. Wang, A. Chen, Z. Liu, B. Wu, L. Chen, and J. Li
+Parameter-efficient fine-tuning with discrete Fourier transform.
+In Proceedings of the 41st International Conference on Machine Learning,
+pp. 14884–14901.
+Cited by: Appendix A,
+§1,
+§2,
+§4.1,
+§6.1.
+Grattafiori et al. (2024)
+A. Grattafiori, A. Dubey, A. Jauhri, A. Pandey, A. Kadian, A. Al-Dahle, A. Letman, A. Mathur, A. Schelten, A. Vaughan, et al.
+The Llama 3 herd of models.
+arXiv preprint arXiv:2407.21783.
+Cited by: §6.1.
+Hendrycks et al. (2021a)
+D. Hendrycks, C. Burns, S. Basart, A. Zou, M. Mazeika, D. Song, and J. Steinhardt
+Measuring massive multitask language understanding.
+Proceedings of the International Conference on Learning Representations.
+Cited by: §6.1.
+Hendrycks et al. (2021b)
+D. Hendrycks, C. Burns, S. Kadavath, A. Arora, S. Basart, E. Tang, D. Song, and J. Steinhardt
+Measuring mathematical problem solving with the MATH dataset.
+arXiv preprint arXiv:2103.03874.
+Cited by: §6.1.
+Houlsby et al. (2019)
+N. Houlsby, A. Giurgiu, S. Jastrzebski, B. Morrone, Q. De Laroussilhe, A. Gesmundo, M. Attariyan, and S. Gelly
+Parameter-efficient transfer learning for NLP.
+In International Conference on Machine Learning,
+pp. 2790–2799.
+Cited by: §1.
+Hu et al. (2022)
+E. J. Hu, Y. Shen, P. Wallis, Z. Allen-Zhu, Y. Li, S. Wang, L. Wang, and W. Chen
+LoRA: low-rank adaptation of large language models.
+International Conference on Learning Representations.
+Cited by: Appendix A,
+§1,
+§2,
+§3,
+§6.1.
+Hu et al. (2023)
+Z. Hu, L. Wang, Y. Lan, W. Xu, E. Lim, L. Bing, X. Xu, S. Poria, and R. K. Lee
+LLM-Adapters: an adapter family for parameter-efficient fine-tuning of large language models.
+In Proceedings of the 2023 Conference on Empirical Methods in Natural Language Processing,
+Cited by: Appendix C.
+Ilharco et al. (2022)
+G. Ilharco, M. T. Ribeiro, M. Wortsman, S. Gururangan, L. Schmidt, H. Hajishirzi, and A. Farhadi
+Editing models with task arithmetic.
+arXiv preprint arXiv:2212.04089.
+Cited by: §2.
+Jacobs et al. (1991)
+R. A. Jacobs, M. I. Jordan, S. J. Nowlan, and G. E. Hinton
+Adaptive mixtures of local experts.
+Neural Computation 3 (1), pp. 79–87.
+Cited by: Appendix A.
+Jiang et al. (2026)
+J. Jiang, F. Wang, H. Qi, S. Kim, and J. Tang
+FourierMoE: Fourier mixture-of-experts adaptation of large language models.
+arXiv preprint arXiv:2604.01762.
+Cited by: §1,
+§2,
+§6.1.
+Koncel-Kedziorski et al. (2016)
+R. Koncel-Kedziorski, S. Roy, A. Amini, N. Kushman, and H. Hajishirzi
+MAWPS: a math word problem repository.
+In Proceedings of the 2016 Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Technologies,
+pp. 1152–1157.
+Cited by: §6.1.
+Kopiczko et al. (2024)
+D. J. Kopiczko, T. Blankevoort, and Y. M. Asano
+VeRA: vector-based random matrix adaptation.
+In International Conference on Learning Representations,
+Cited by: Appendix A,
+§2.
+Lepikhin et al. (2020)
+D. Lepikhin, H. Lee, Y. Xu, D. Chen, O. Firat, Y. Huang, M. Krikun, N. Shazeer, and Z. Chen
+GShard: scaling giant models with conditional computation and automatic sharding.
+arXiv preprint arXiv:2006.16668.
+Cited by: Appendix A.
+Lester et al. (2021)
+B. Lester, R. Al-Rfou, and N. Constant
+The power of scale for parameter-efficient prompt tuning.
+In Proceedings of the 2021 Conference on Empirical Methods in Natural Language Processing,
+pp. 3045–3059.
+Cited by: §1.
+Li et al. (2024)
+D. Li, Y. Ma, N. Wang, Z. Ye, Z. Cheng, Y. Tang, Y. Zhang, L. Duan, J. Zuo, C. Yang, et al.
+MixLoRA: enhancing large language models fine-tuning with LoRA-based mixture of experts.
+arXiv preprint arXiv:2404.15159.
+Cited by: Appendix A,
+§1,
+§2,
+§6.1.
+Li and Liang (2021)
+X. L. Li and P. Liang
+Prefix-tuning: optimizing continuous prompts for generation.
+In Proceedings of the 59th Annual Meeting of the Association for Computational Linguistics and the 11th International Joint Conference on Natural Language Processing (Volume 1: Long Papers),
+pp. 4582–4597.
+Cited by: §1.
+Liao et al. (2025)
+M. Liao, W. Chen, J. Shen, S. Guo, and H. Wan
+HMoRA: making LLMs more effective with hierarchical mixture of LoRA experts.
+In The Thirteenth International Conference on Learning Representations,
+Cited by: Appendix A,
+§2,
+§6.1.
+Ling et al. (2017)
+W. Ling, D. Yogatama, C. Dyer, and P. Blunsom
+Program induction by rationale generation: learning to solve and explain algebraic word problems.
+In Proceedings of the 55th Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers),
+Cited by: §6.1.
+Liu et al. (2024)
+S. Liu, C. Wang, H. Yin, P. Molchanov, Y. F. Wang, K. Cheng, and M. Chen
+DoRA: weight-decomposed low-rank adaptation.
+In Forty-first International Conference on Machine Learning,
+Cited by: Appendix A,
+§2,
+§6.1.
+Lu et al. (2022)
+P. Lu, S. Mishra, T. Xia, L. Qiu, K. Chang, S. Zhu, O. Tafjord, P. Clark, and A. Kalyan
+Learn to explain: multimodal reasoning via thought chains for science question answering.
+In The 36th Conference on Neural Information Processing Systems,
+Cited by: §6.1.
+Matena and Raffel (2022)
+M. S. Matena and C. A. Raffel
+Merging models with Fisher-weighted averaging.
+Advances in Neural Information Processing Systems 35, pp. 17703–17716.
+Cited by: §2.
+McDonnell et al. (2023)
+M. D. McDonnell, D. Gong, A. Parvaneh, E. Abbasnejad, and A. Van den Hengel
+RanPAC: random projections and pre-trained models for continual learning.
+Advances in Neural Information Processing Systems 36, pp. 12022–12053.
+Cited by: Appendix F,
+§2.
+Mihaylov et al. (2018)
+T. Mihaylov, P. Clark, T. Khot, and A. Sabharwal
+Can a suit of armor conduct electricity? a new dataset for open book question answering.
+In Proceedings of the 2018 Conference on Empirical Methods in Natural Language Processing,
+pp. 2381–2391.
+Cited by: §6.1.
+Namias (1980)
+V. Namias
+The fractional order Fourier transform and its application to quantum mechanics.
+IMA Journal of Applied Mathematics 25 (3), pp. 241–265.
+Cited by: Appendix A,
+§1,
+§3.
+Ortiz-Jimenez et al. (2023)
+G. Ortiz-Jimenez, A. Favero, and P. Frossard
+Task arithmetic in the tangent space: improved editing of pre-trained models.
+Advances in Neural Information Processing Systems 36, pp. 66727–66754.
+Cited by: §2.
+Ozaktas et al. (1996)
+H. M. Ozaktas, O. Arıkan, M. A. Kutay, and G. Bozdağı
+Digital computation of the fractional Fourier transform.
+IEEE Transactions on Signal Processing 44 (9), pp. 2141–2150.
+Cited by: Appendix A,
+§B.4,
+§1,
+§4.2.
+Patel et al. (2021)
+A. Patel, S. Bhattamishra, and N. Goyal
+Are NLP models really able to solve simple math word problems?.
+arXiv preprint arXiv:2103.07191.
+Cited by: §6.1.
+Rahaman et al. (2019)
+N. Rahaman, A. Baratin, D. Arpit, F. Draxler, M. Lin, F. Hamprecht, Y. Bengio, and A. Courville
+On the spectral bias of neural networks.
+In International Conference on Machine Learning,
+pp. 5301–5310.
+Cited by: Appendix A.
+Ren et al. (2024)
+P. Ren, C. Shi, S. Wu, M. Zhang, Z. Ren, M. de Rijke, Z. Chen, and J. Pei
+MELoRA: mini-ensemble low-rank adapters for parameter-efficient fine-tuning.
+arXiv preprint arXiv:2402.17263.
+Cited by: §2.
+Sakaguchi et al. (2020)
+K. Sakaguchi, R. Le Bras, C. Bhagavatula, and Y. Choi
+WinoGrande: an adversarial winograd schema challenge at scale.
+In Proceedings of the AAAI Conference on Artificial Intelligence,
+Vol. 34, pp. 8732–8740.
+Cited by: §6.1.
+Sap et al. (2019)
+M. Sap, H. Rashkin, D. Chen, R. Le Bras, and Y. Choi
+Social IQa: commonsense reasoning about social interactions.
+In Proceedings of the 2019 Conference on Empirical Methods in Natural Language Processing,
+pp. 4463–4473.
+Cited by: §6.1.
+Shazeer et al. (2017)
+N. Shazeer, A. Mirhoseini, K. Maziarz, A. Davis, Q. Le, G. Hinton, and J. Dean
+Outrageously large neural networks: the sparsely-gated mixture-of-experts layer.
+arXiv preprint arXiv:1701.06538.
+Cited by: Appendix A.
+Tian et al. (2024)
+C. Tian, Z. Shi, Z. Guo, L. Li, and C. Xu
+HydraLoRA: an asymmetric LoRA architecture for efficient fine-tuning.
+Advances in Neural Information Processing Systems 37, pp. 9565–9584.
+Cited by: Appendix A,
+§1,
+§2,
+§6.1.
+Wang et al. (2023)
+X. Wang, T. Chen, Q. Ge, H. Xia, R. Bao, R. Zheng, Q. Zhang, T. Gui, and X. Huang
+Orthogonal subspace learning for language model continual learning.
+In Findings of the Association for Computational Linguistics: EMNLP 2023,
+pp. 10658–10671.
+Cited by: Appendix F,
+§2.
+Wu et al. (2024)
+X. Wu, S. Huang, and F. Wei
+Mixture of LoRA experts.
+In The Twelfth International Conference on Learning Representations,
+Cited by: Appendix A,
+§1,
+§2,
+§3.
+Xu et al. (2020)
+Z. J. Xu, Y. Zhang, T. Luo, Y. Xiao, and Z. Ma
+Frequency principle: Fourier analysis sheds light on deep neural networks.
+Communications in Computational Physics 28 (5), pp. 1746–1767.
+Cited by: Appendix A.
+Yadav et al. (2023)
+P. Yadav, D. Tam, L. Choshen, C. A. Raffel, and M. Bansal
+TIES-merging: resolving interference when merging models.
+Advances in Neural Information Processing Systems 36, pp. 7093–7115.
+Cited by: §2.
+Yang et al. (2024)
+A. Yang, B. Yang, B. Zhang, B. Hui, B. Zheng, B. Yu, C. Li, D. Liu, F. Huang, H. Wei, et al.
+Qwen2.5 technical report.
+arXiv preprint arXiv:2412.15115.
+Cited by: §6.1.
+Yu et al. (2024)
+L. Yu, B. Yu, H. Yu, F. Huang, and Y. Li
+Language models are super mario: absorbing abilities from homologous models as a free lunch.
+In Forty-first International Conference on Machine Learning,
+Cited by: §2.
+Zadouri et al. (2024)
+T. Zadouri, A. Üstün, A. Ahmadian, B. Ermiş, A. Locatelli, and S. Hooker
+Pushing mixture of experts to the limit: extremely parameter efficient MoE for instruction tuning.
+In International Conference on Learning Representations,
+Cited by: Appendix A,
+§2.
+Zellers et al. (2019)
+R. Zellers, A. Holtzman, Y. Bisk, A. Farhadi, and Y. Choi
+HellaSwag: can a machine really finish your sentence?.
+In Proceedings of the 57th Annual Meeting of the Association for Computational Linguistics,
+pp. 4791–4800.
+Cited by: §6.1.
+Zhang and Zhou (2025)
+H. Zhang and J. Zhou
+Unraveling LoRA interference: orthogonal subspaces for robust model merging.
+In Proceedings of the 63rd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers),
+pp. 26459–26472.
+Cited by: §2.
+Zhang et al. (2023)
+Q. Zhang, M. Chen, A. Bukharin, N. Karampatziakis, P. He, Y. Cheng, W. Chen, and T. Zhao
+AdaLoRA: adaptive budget allocation for parameter-efficient fine-tuning.
+arXiv preprint arXiv:2303.10512.
+Cited by: Appendix A,
+§2,
+§6.1.
+Zhang et al. (2025)
+Y. Zhang, H. Zhu, J. Dong, H. Shi, Z. Meng, P. Koniusz, and H. Yu
+CrossSpectra: exploiting cross-layer smoothness for parameter-efficient fine-tuning.
+In Advances in Neural Information Processing Systems,
+Cited by: Appendix A,
+§1,
+§2.
+Zhuang et al. (2026)
+Y. Zhuang, Y. Shen, Y. Bian, Q. Su, S. Ji, Y. Shi, and F. Miao
+LD-MoLE: learnable dynamic routing for mixture of LoRA experts.
+arXiv preprint arXiv:2509.25684.
+Cited by: Appendix A,
+§2.
+Zou et al. (2025a)
+H. Zou, Y. Zang, and X. Ji
+Structural features of the fly olfactory circuit mitigate the stability-plasticity dilemma in continual learning.
+arXiv preprint arXiv:2502.01427.
+Cited by: §2.
+Zou et al. (2025b)
+H. Zou, Y. Zang, W. Xu, and X. Ji
+Fly-cl: a fly-inspired framework for enhancing efficient decorrelation and reduced training time in pre-trained model-based continual representation learning.
+arXiv preprint arXiv:2510.16877.
+Cited by: Appendix F,
+§2.
+Zou et al. (2025c)
+H. Zou, Y. Zang, W. Xu, Y. Zhu, and X. Ji
+FlyLoRA: boosting task decoupling and parameter efficiency via implicit rank-wise mixture-of-experts.
+In The Thirty-ninth Annual Conference on Neural Information Processing Systems,
+Cited by: Appendix A,
+Appendix F,
+§2,
+§6.1.
+Appendix A Extended Related Work
+From single-domain to learned-domain adaptation.
+The PEFT literature can be read as a search for the right coordinate system in which a small update is expressive. LoRA fixes the canonical (spatial) coordinates and constrains the update to be low rank (Hu et al., 2022); AdaLoRA reallocates rank across layers (Zhang et al., 2023); DoRA decomposes magnitude and direction (Liu et al., 2024); VeRA freezes random projections and learns only scalings (Kopiczko et al., 2024); and orthogonal or Householder reparameterizations rotate the update within the spatial domain. Spectral methods change the coordinate system outright: FourierFT learns coefficients in the DFT basis (Gao et al., 2024b), WaveFT in a wavelet basis (Bilican et al., 2025), and FouRA performs the low-rank projection itself in the Fourier domain, reporting that the resulting bases are decorrelated and merge well (Borse et al., 2024). CrossSpectra exploits the empirical observation that cross-layer adaptation energy is spectrally smooth (Zhang et al., 2025). Frame unifies these views: rather than choosing the spatial or a fixed spectral coordinate system, it parameterizes the family of coordinate systems by the fractional order and learns where to sit, per expert and per token.
+Mixture-of-experts adapters.
+MoE has a long history as a capacity-scaling mechanism (Jacobs et al., 1991; Shazeer et al., 2017; Lepikhin et al., 2020; Fedus et al., 2022; Dai et al., 2024), and its adapter incarnations include LoRAMoE (Dou et al., 2023), MixLoRA (Li et al., 2024), MoLE (Wu et al., 2024), MoLA (Gao et al., 2024a), HydraLoRA (Tian et al., 2024), HMoRA (Liao et al., 2025), and extremely parameter-efficient soft-merging variants (Zadouri et al., 2024). Recent work questions the assumption that experts should be homogeneous: MoA mixes structurally different adapter types (Cao et al., 2026), and LD-MoLE makes the number of active experts token- and layer-dependent through differentiable routing (Zhuang et al., 2026). Frame is in this heterogeneous-expert lineage, with domain (fractional order) as the axis of heterogeneity, and complements router-free designs that decorrelate experts through a frozen sparse random projection (Zou et al., 2025c) by making the decorrelating transform learnable rather than fixed.
+Why fractional Fourier.
+The fractional-Fourier transform is standard in signal processing for analyzing chirped and non-stationary signals, precisely because it interpolates between time and frequency representations (Namias, 1980; Almeida, 1994; Ozaktas et al., 1996; Candan et al., 2000). Its relevance to learning is suggested by spectral-bias theory: neural networks learn low-frequency structure first (Rahaman et al., 2019; Xu et al., 2020), so different tasks and layers, which require different frequency content, should prefer different points between the time and frequency domains. To our knowledge Frame is the first to use the fractional order as a learnable adaptation domain.
+Appendix B Proofs
+Throughout, 𝚽a\bm{\Phi}_{a} is the DFrFT of order aa with spectral decomposition (2), θ=π2​a\theta=\tfrac{\pi}{2}a, and 𝑹a=Re⁡{𝚽a}\bm{R}_{a}=\mathrm{Re}\!\left\{\bm{\Phi}_{a}\right\}.
+B.1 Proposition 1 (Strict generalization)
+At a=0a{=}0 we have θ=0\theta{=}0, so 𝚽0=∑m𝒖m​𝒖m⊤=𝑰\bm{\Phi}_{0}=\sum_{m}\bm{u}_{m}\bm{u}_{m}^{\!\top}=\bm{I} because {𝒖m}\{\bm{u}_{m}\} is an orthonormal basis; hence 𝑹0=𝑰\bm{R}_{0}=\bm{I} and the expert update (3) is Δ​Wi=Bi​Ai\Delta W_{i}=B_{i}A_{i}, identical to a LoRA expert. At a=1a{=}1, θ=π2\theta{=}\tfrac{\pi}{2} and 𝚽1=𝑭\bm{\Phi}_{1}=\bm{F}, the unitary DFT, so 𝑹1=Re​{𝑭}\bm{R}_{1}=\mathrm{Re}\!\left\{\bm{F}\right\} is the real (cosine) part and the expert is a cosine-domain low-rank adapter of the FourierFT family with the same factor count. Thus both spatial and Fourier MoE-LoRA lie in Frame’s hypothesis class. Strictness for N≥2N\geq 2: take two experts with a1=0,a2=12a_{1}{=}0,a_{2}{=}\tfrac{1}{2} and rank r<dr{<}d. The realized update set {B1​A1+B2​A2​𝑹1/2}\{B_{1}A_{1}+B_{2}A_{2}\bm{R}_{1/2}\} contains matrices of rank up to 2​r2r whose right singular vectors mix the canonical basis and the 𝑹1/2\bm{R}_{1/2}-rotated basis; no single-order rank-rr (or rank-2​r2r single-domain) family contains all such matrices because 𝑹1/2\bm{R}_{1/2} is not a permutation of the identity eigenbasis. ∎
+B.2 Proposition 2 (Bounded order gradients)
+Differentiating (2) in aa and using θ=π2​a\theta=\tfrac{\pi}{2}a,
+∂𝚽a∂a=−iπ2∑mme−i​m​θ𝒖m𝒖m⊤.\frac{\partial\bm{\Phi}_{a}}{\partial a}=-\mathrm{i}\frac{\pi}{2}\sum_{m}m\,e^{-\mathrm{i}m\theta}\bm{u}_{m}\bm{u}_{m}^{\!\top}.
+(9)
+This is a normal operator with eigenvalues {−i​π2​m​e−i​m​θ}\{-\mathrm{i}\tfrac{\pi}{2}m\,e^{-\mathrm{i}m\theta}\}, so its spectral norm is π2​maxm​|m|\tfrac{\pi}{2}\max_{m}|m|. Restricting to the rank-ρ\rho subspace span​{𝒖m}m<ρ\mathrm{span}\{\bm{u}_{m}\}_{m<\rho} gives ‖∂𝚽a/∂a‖2≤π2​(ρ−1)\big\|\partial\bm{\Phi}_{a}/\partial a\big\|_{2}\leq\tfrac{\pi}{2}(\rho-1). Taking the real part is 11-Lipschitz, so the same bound holds for 𝑹a\bm{R}_{a}. For the per-token loss ℒ\mathcal{L} with y=⋯+αr​gi​Bi​Ai​𝑹ai​xy=\cdots+\tfrac{\alpha}{r}g_{i}B_{i}A_{i}\bm{R}_{a_{i}}x,
+|∂ℒ∂ai|\displaystyle\Big|\tfrac{\partial\mathcal{L}}{\partial a_{i}}\Big|
+=|⟨∇yℒ,αr​gi​Bi​Ai​∂𝑹ai∂ai​x⟩|\displaystyle=\Big|\langle\nabla_{y}\mathcal{L},\tfrac{\alpha}{r}g_{i}B_{i}A_{i}\tfrac{\partial\bm{R}_{a_{i}}}{\partial a_{i}}x\rangle\Big|
+≤αr​|gi|​‖∇yℒ‖2​‖Bi‖2​‖Ai‖2​π2​(ρ−1)​‖x‖2,\displaystyle\leq\tfrac{\alpha}{r}|g_{i}|\|\nabla_{y}\mathcal{L}\|_{2}\|B_{i}\|_{2}\|A_{i}\|_{2}\tfrac{\pi}{2}(\rho{-}1)\|x\|_{2},
+(10)
+by Cauchy–Schwarz and submultiplicativity, with |gi|≤1|g_{i}|\leq 1. Hence the gradient is bounded and training is stable under a step size ηa≤1/La\eta_{a}\leq 1/L_{a} with LaL_{a} the above bound. ∎
+B.3 Proposition 3 (Domain-diversity decorrelation)
+Let Δ​Wi=Bi​Ai​𝑹ai\Delta W_{i}=B_{i}A_{i}\bm{R}_{a_{i}} with independent factors, 𝔼⁡[Ai⊤​Ai]=1d​𝑰\mathbb{E}[A_{i}^{\!\top}A_{i}]=\tfrac{1}{d}\bm{I}, and likewise for BiB_{i} normalized so 𝔼​‖Δ​Wi‖F2=1\mathbb{E}\|\Delta W_{i}\|_{\mathrm{F}}^{2}=1. Using index additivity, 𝑹ai​𝑹aj⊤=Re⁡{𝚽ai}​Re​{𝚽aj}⊤\bm{R}_{a_{i}}\bm{R}_{a_{j}}^{\!\top}=\mathrm{Re}\!\left\{\bm{\Phi}_{a_{i}}\right\}\mathrm{Re}\!\left\{\bm{\Phi}_{a_{j}}\right\}^{\!\top}, and expanding the real parts,
+𝑹ai𝑹aj⊤=12Re{𝚽ai−aj}+12Re{𝚽ai+aj},†\bm{R}_{a_{i}}\bm{R}_{a_{j}}^{\!\top}=\tfrac{1}{2}\mathrm{Re}\!\left\{\bm{\Phi}_{a_{i}-a_{j}}\right\}+\tfrac{1}{2}\mathrm{Re}\!\left\{\bm{\Phi}_{a_{i}+a_{j}}\right\}\!\!\;{}^{\dagger},
+(11)
+where the first term depends only on the order difference and the second is an oscillatory chirp term that averages out. Taking expectations over the independent factors,
+𝔼​⟨Δ​Wi,Δ​Wj⟩F\displaystyle\mathbb{E}\langle\Delta W_{i},\Delta W_{j}\rangle_{\mathrm{F}}
+=𝔼​tr​(𝑹aj​Aj⊤​Bj⊤​Bi​Ai​𝑹ai⊤)\displaystyle=\mathbb{E}\,\mathrm{tr}\!\big(\bm{R}_{a_{j}}A_{j}^{\!\top}B_{j}^{\!\top}B_{i}A_{i}\bm{R}_{a_{i}}^{\!\top}\big)
+(12)
+=1d​tr​(𝑹ai​𝑹aj⊤)​𝔼​tr​(Bj⊤​Bi)​cr,\displaystyle=\tfrac{1}{d}\mathrm{tr}\!\big(\bm{R}_{a_{i}}\bm{R}_{a_{j}}^{\!\top}\big)\mathbb{E}\,\mathrm{tr}(B_{j}^{\!\top}B_{i})\,c_{r},
+(13)
+and the dominant term is proportional to tr​Re​{𝚽ai−aj}\mathrm{tr}\,\mathrm{Re}\!\left\{\bm{\Phi}_{a_{i}-a_{j}}\right\}. Normalizing and applying Cauchy–Schwarz over the rr shared directions gives
+𝔼​[⟨Δ​Wi,Δ​Wj⟩F‖Δ​Wi‖F​‖Δ​Wj‖F]2≤1r​1d​‖Re⁡{𝚽ai−aj}‖F2⏟κ⁡(|ai−aj|).\mathbb{E}\!\left[\frac{\langle\Delta W_{i},\Delta W_{j}\rangle_{\mathrm{F}}}{\|\Delta W_{i}\|_{\mathrm{F}}\|\Delta W_{j}\|_{\mathrm{F}}}\right]^{2}\leq\frac{1}{r}\,\underbrace{\tfrac{1}{d}\|\mathrm{Re}\!\left\{\bm{\Phi}_{a_{i}-a_{j}}\right\}\|_{\mathrm{F}}^{2}}_{\kappa(|a_{i}-a_{j}|)}.
+(14)
+Finally κ⁡(0)=1d​‖𝑰‖F2=1\kappa(0)=\tfrac{1}{d}\|\bm{I}\|_{\mathrm{F}}^{2}=1, and for δ∈(0,1]\delta\in(0,1] the energy of Re​{𝚽δ}\mathrm{Re}\!\left\{\bm{\Phi}_{\delta}\right\} spreads off the diagonal as δ\delta grows (the eigenphases e−i​m​θe^{-\mathrm{i}m\theta} dephase), so κ\kappa is decreasing on [0,1][0,1] with κ⁡(1)=1d​‖Re⁡{𝑭}‖F2\kappa(1)=\tfrac{1}{d}\|\mathrm{Re}\!\left\{\bm{F}\right\}\|_{\mathrm{F}}^{2}. ∎
+B.4 Proposition 4 (Faithful surrogate and complexity)
+The Ozaktas decomposition writes the continuous FrFT as a chirp multiplication, a Fourier transform, and a second chirp multiplication; sampling at the Nyquist rate of the chirp-modulated signal yields (6) with discretization error 𝒪⁡(d−1)\mathcal{O}(d^{-1}) in the band-limited regime (Ozaktas et al., 1996). The cost is two 𝒪⁡(d)\mathcal{O}(d) Hadamard products and one 𝒪⁡(d​log⁡d)\mathcal{O}(d\log d) FFT, hence 𝒪⁡(d​log⁡d)\mathcal{O}(d\log d) time and 𝒪⁡(d)\mathcal{O}(d) memory, against 𝒪⁡(d2)\mathcal{O}(d^{2}) for the dense matrix in (2). The parameter accounting follows by counting active factors: kk experts each contributing r⁡(d+dout)r(d+d_{\mathrm{out}}), kk order scalars, and the N​dNd router. ∎
+Appendix C Experimental Details
+Data and evaluation.
+For commonsense reasoning we fine-tune on the merged training split following the LLM-Adapters protocol and report test accuracy per dataset (Hu et al., 2023). For mathematical reasoning we train on the combined GSM8K/MATH/SVAMP/MAWPS/AQuA training questions and report exact-match accuracy; MATH is evaluated on the held-out test subset. For code we report pass@1 on HumanEval and MBPP with greedy decoding. For knowledge we report accuracy on MMLU (zero-shot) and ScienceQA. All evaluations use the same prompts across methods.
+Hyperparameters.
+Table 4 lists the configuration. We tune only the Frame-specific quantities (NN, kk, GG, ηa\eta_{a}) lightly on a held-out commonsense split and keep them fixed across task families and backbones; baselines use their recommended settings at matched rank. We use AdamW, cosine decay, 33 epochs, sequence length 512512 (math/code/knowledge) or 256256 (commonsense), and bfloat16.
+Hyperparameter
+Value
+Experts NN
+8
+Active experts kk
+2
+Rank rr per expert
+8
+Order bands GG
+4
+Order init
+uniform grid on [0,1][0,1]
+Scaling α\alpha
+16
+Target modules
+q,k,v,o,gate,up,down
+Optimizer (matrices)
+AdamW, lr 2×10−42{\times}10^{-4}
+Optimizer (orders)
+AdamW, lr 2×10−52{\times}10^{-5}
+Balancing weight λbal\lambda_{\mathrm{bal}}
+10−210^{-2}
+Epochs
+3
+Batch size (effective)
+128
+Precision
+bfloat16
+Seeds
+3
+Table 4: Default Frame hyperparameters.
+Hardware.
+Experiments run on 8×8{\times} NVIDIA A100 80GB GPUs. A commonsense run for an 8B backbone takes roughly 55 GPU-hours; the math/code/knowledge mixture takes roughly 99 GPU-hours. The chirp–FFT surrogate is implemented with the framework FFT and adds a single complex multiply on either side.
+Appendix D Additional Results
+Per-seed variation.
+Table 5 reports mean and standard deviation over three seeds for the commonsense average; Frame’s improvements exceed one standard deviation for both backbones.
+Method
+LLaMA-3.1-8B
+Qwen2.5-7B
+LoRA
+84.5±0.2084.5\pm 0.20
+85.9±0.1885.9\pm 0.18
+FlyLoRA
+86.1±0.1786.1\pm 0.17
+87.3±0.1687.3\pm 0.16
+FourierMoE
+86.2±0.2186.2\pm 0.21
+87.4±0.1987.4\pm 0.19
+MoA
+86.3±0.1886.3\pm 0.18
+87.5±0.1787.5\pm 0.17
+Frame
+87.1±0.15\mathbf{87.1\pm 0.15}
+88.2±0.14\mathbf{88.2\pm 0.14}
+Table 5: Commonsense average over three seeds (mean ±\pm std).
+Additional backbones.
+Table 6 reports the commonsense average across backbone scales, supporting Figure 5(c): the gain over the best baseline is stable from 1.5B to 14B.
+Method
+1.5B
+3B
+8B
+14B
+LoRA
+70.2
+78.6
+84.5
+88.1
+Best baseline
+72.5
+80.7
+86.3
+89.6
+Frame
+73.6
+81.7
+87.1
+90.4
+Δ\Delta over best
++1.1+1.1
++1.0+1.0
++0.8+0.8
++0.8+0.8
+Table 6: Commonsense average across model scales (Qwen2.5 family for 1.5B/3B/14B, LLaMA-3.1-8B for 8B). “Best baseline” is the strongest non-Frame method at each scale.
+Number of experts and active kk.
+Table 7 sweeps NN and kk. Accuracy rises with NN and saturates around N=8N{=}8; k=2k{=}2 is the best accuracy/cost point, with k=1k{=}1 underfitting and k=4k{=}4 adding cost without commensurate gain.
+Setting
+Avg.
+Param %
+Rel. time
+N=4,k=2N{=}4,k{=}2
+86.6
+0.21
+0.95
+N=8,k=1N{=}8,k{=}1
+86.4
+0.21
+0.92
+N=8,k=2N{=}8,k{=}2
+87.1
+0.31
+1.00
+N=8,k=4N{=}8,k{=}4
+87.2
+0.52
+1.18
+N=16,k=2N{=}16,k{=}2
+87.2
+0.34
+1.06
+Table 7: Effect of expert count NN and active experts kk on LLaMA-3.1-8B commonsense. Relative time is normalized to the default.
+Method properties.
+Table 8 situates Frame among representative baselines along the axes that matter for our claims.
+Method
+Domain
+MoE
+Routing
+Learn. basis
+LoRA
+spatial
+×\times
+×\times
+×\times
+FourierFT
+Fourier
+×\times
+×\times
+×\times
+MixLoRA
+spatial
+✓
+token
+×\times
+HMoRA
+spatial
+✓
+token
+×\times
+FlyLoRA
+spatial
+implicit
+random
+×\times
+FourierMoE
+Fourier
+✓
+token
+×\times
+Frame
+fractional
+✓
+token
+order
+Table 8: Frame is the only method whose adaptation domain is a learnable, per-expert quantity on the spatial–spectral continuum.
+Appendix E Training-Free Merging
+To test whether domain diversity aids composition, we train single-task Frame adapters independently and merge them by averaging their updates, then evaluate post-merge retention (the fraction of single-task accuracy preserved). Table 9 shows Frame retains the most among the compared baselines. This matches Proposition 3: experts placed at diverse orders interfere less, so their sum is closer to the concatenation of the individual updates.
+Method
+Avg. retention
+Worst-task
+LoRA (avg.)
+71.3
+58.0
+MixLoRA
+78.6
+67.4
+FlyLoRA
+86.9
+80.2
+Frame
+87.8
+81.6
+Table 9: Training-free merging of four single-task adapters on LLaMA-3.1-8B: post-merge retention (%). Higher is better.
+Appendix F Discussion
+Why a learned domain helps.
+Three forces combine. Compaction: tasks whose update energy concentrates at intermediate time–frequency tilt are represented more compactly at the matching order, so a fixed basis wastes rank (Figure 1). Diversity: a mixture spanning orders covers more of the update space than the same number of single-domain experts (Proposition 1). Decorrelation: orders that are far apart are incoherent (Proposition 3), so experts specialize without redundancy and compose better. The first is about a single expert; the second and third are about the mixture.
+Relation to projection-based decorrelation.
+Sparse or random projections decorrelate updates by mapping them into a high-dimensional space and keeping only the strongest responses (Dasgupta et al., 2017; McDonnell et al., 2023; Zou et al., 2025c; Zou et al., 2025b), while orthogonal-subspace methods impose decorrelation by construction (Chaudhry et al., 2020; Wang et al., 2023). Frame obtains decorrelation through a structured, learnable transform instead: the order plays the role a fixed projection plays in those methods, but it is differentiable, interpretable, and invertible. An interesting hybrid, left to future work, would combine random projections and fractional orders.
+Beyond adapters.
+Nothing in Frame is specific to LoRA factors. The fractional order is a property of the domain and could equally parameterize a full-rank update, a per-head attention reweighting, or a continual-learning module that places new tasks at fresh orders to minimize interference with old ones. The bounded-gradient and decorrelation results carry over unchanged, suggesting the fractional domain is a general tool for controlling interference in adaptation.
+Failure modes.
+When a task is genuinely well served by a single domain (e.g. a purely spatial edit), Frame should and does collapse most experts to that order; the cost is then the unused order scalars and the FFTs, which is small but non-zero. When routing collapses, grouped balancing reactivates idle bands, but an adversarial data mixture could still starve a band; monitoring per-band utilization (Figure 4c) is a cheap diagnostic.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

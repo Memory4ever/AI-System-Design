@@ -2,36 +2,44 @@
 
 **规范：** V3
 **窗口：** 2026-08-03T09:00:00+08:00 ～ 2026-08-04T09:00:00+08:00
+**窗口说明：** 按用户恢复的既有 279 份日报增量补查，仅补遗漏；保留原小时窗及其候选日期、评分、链接和有效证据。
+**补充窗口：** 2026-08-03 ～ 2026-08-03
+**冻结候选日期：** [补查前原报告](../_sources/daily-20260804/baseline-before-supplement-20261121.md)
 **状态：** 完成
 **Books：** 纳入本次
-**检查时间：** 2026-09-07T18:30:00+08:00
+**检查时间：** 2026-11-21T17:47:08+08:00
 
 ## 1. 结论
 
-本窗恰逢 arXiv 8 月首个大批次：官方公告索引包含 1,275 个跨分类身份。该数字没有变成候选分母；经逐项题摘语义筛选与独立 false-negative 复核，候选分母由 9 项纠正为 20 项，新增项集中在 Agent memory、KV 证据、缓存安全、异构 Kernel、调度、Diffusion refinement 与 Evaluation。20 项 v1 HTML 均可访问、未见 withdrawal，已按分数完成深入审阅。
+原小时窗恰逢 arXiv 8 月首个大批次：官方公告索引包含 1,275 个跨分类身份。该数字没有变成候选分母；经逐项题摘语义筛选与独立 false-negative 复核，候选分母由 9 项纠正为 20 项，新增项集中在 Agent memory、KV 证据、缓存安全、异构 Kernel、调度、Diffusion refinement 与 Evaluation。20 项 v1 HTML 均可访问、未见 withdrawal，已按分数完成深入审阅。
 
 其中 AFlex、LiveMem 与受控 orchestration 比较的长期机制已经存在于 Books；其余 17 项形成正文整合。报告不把发现列表规模当作项目贡献规模。
+
+补窗覆盖北京时间 8 月 3 日全天，独立验收确认 4 个新增家族：3 份机构技术披露、1 个运行时兼容性实测事件。GPT‑Live 的并行状态重建已融入 Ch42 并通过独立写后复核。另有 45 篇已读精确 v1 的 [编号月与推算公告日冲突](../_sources/daily-20260804/ARXIV_DATES_20261121.md)，其[拟议条目和证据](../_sources/daily-20260804/ARXIV_DATE_HOLD_20261121.md)单独保留，不计确认家族、不作本窗正面证据或 Books 依据。18 个已在 8 月 3 日原报告处理的同一事件仍按原历史归属保留，本次不重新给这些日期背书。
 
 ## 2. 来源覆盖
 
 | 来源 | 检查范围与依据 | 结果 | 缺口 |
 | --- | --- | --- | --- |
-| SRC-OPENAI | [Research](https://openai.com/research/) 按本窗与相邻日期检查，无符合范围的新机制正文 | 已检查 | 无 |
-| SRC-ANTHROPIC | [Research](https://www.anthropic.com/research) 相邻研究日期为 Jul28 与 Aug10 | 已检查 | 无 |
-| SRC-GOOGLE-AI | [DeepMind Publications](https://deepmind.google/research/publications/) 相邻日期为 Jul28 与 Aug05 | 已检查 | 无 |
-| SRC-META-AI | [Research](https://ai.meta.com/research/) Aug04 上架的 WaiT 对应更早的 arXiv 首次公开家族；不按二次上架重复计分 | 已检查 | 无 |
-| SRC-QWEN | [Qwen](https://qwenlm.github.io/) 按日期检查，本窗无相关正文 | 已检查 | 无 |
-| SRC-DEEPSEEK | [Research](https://www.deepseek.com/) 与公开更新按日期检查，本窗无新机制正文 | 已检查 | 无 |
-| SRC-MOONSHOT | [Kimi Blog](https://platform.kimi.com/blog) 与 [GitHub](https://github.com/MoonshotAI) 按发布时间检查，本窗无相关研究事件 | 已检查 | 无 |
-| SRC-TENCENT-HUNYUAN | [Research“全部”列表](https://hunyuan.tencent.com/research) 中 Jul21 后下一条为 Aug11 | 已检查 | 无 |
-| SRC-ZAI | [Research](https://www.zhipuai.cn/zh/research) 中 Jun16 后下一条为 Aug14 | 已检查 | 无 |
-| SRC-BYTEDANCE-SEED | [Research](https://seed.bytedance.com/en/research) 与论文目录按日期检查，下一相关条目为 Aug05 | 已检查 | 无 |
-| SRC-BAIDU-ERNIE | [技术博客](https://ernie.baidu.com/blog/zh/) 按日期检查，最近记录早于本窗 | 已检查 | 无 |
-| SRC-XIAOMI-MIMO | [MiMo](https://mimo.xiaomi.com/) 论文与博客按日期检查，本窗无条目 | 已检查 | 无 |
-| SRC-MINIMAX | [Research / Blog](https://www.minimax.io/blog) 相邻研究记录不落窗 | 已检查 | 无 |
-| SRC-ARXIV | Tuesday 08:00 北京时间公告；1,275 个宽身份只作发现索引，逐项题摘语义筛选与独立漏项复核后保留 20 项并重开当前 v1 原文 | 已检查 | 无 |
-
-本窗未触发额外按需来源。
+| SRC-OPENAI | 原 [Research](https://openai.com/research/) 保留；补查 [官方 RSS](https://openai.com/news/rss.xml) Jul31～Aug06 邻界。Aug03 北京时间有 GPT‑Live 工程正文和 Circles 应用案例；后者不准入 | 已检查 | 工程披露的实际增量与证据见补查记录；Aug04 安全卡纠错另归真实日期 |
+| SRC-ANTHROPIC | [Research](https://www.anthropic.com/research) 与 [有日期目录第 2 页](https://www.anthropic.com/listing/research/default/2)共 24 条，相关邻接 Jul28～Aug10，中间无 Aug03 研究列项；到窗前项即停，不扩扫旧列表 | 已检查 | 无 |
+| SRC-GOOGLE-AI | [DeepMind Publications](https://deepmind.google/research/publications/) 原记录相邻 Jul28/Aug05；补查 [Google Research Publications](https://research.google/pubs/) 的模型训练、多模态与推理节点和限定日期官网搜索，[MAGE](https://arxiv.org/abs/2604.09803v1) 核回更早公开 | 受阻 | Google Pubs 年级索引与站内搜索未恢复主线主题官方日级历史段，不能证明 Aug03 无新增；精确重开见 §5 |
+| SRC-META-AI | [Research / Publications](https://ai.meta.com/results/?content_types%5B0%5D=publication) 原 WaiT 为既有 arXiv 家族，补查现版目录与 [Engineering Aug03（站点日期）](https://engineering.fb.com/2026/08/03/)，GEM 公开元数据为 `2026-08-03T18:00:17+00:00`，即北京时间 Aug04，已交真实归属日 | 受阻 | 现版 Publications 无可靠 Aug03 历史截面，不用 Engineering 单站替代；精确重开见 §5 |
+| SRC-QWEN | 旧入口 [QwenLM](https://qwenlm.github.io/) 原结论不覆盖新站；补查 [官方内容目录](https://qwen.ai/api/v2/article/retrieval?type=qwen_ai&language=en-US) 和 [杭州发布](https://www.alibabacloud.com/en/press-room/alibaba-unveils-qwen3-8-max)，核到 Aug03 10:00 +08 的 Qwen3.8-Max 技术发布 | 已检查 | Model Studio Aug02 日期级列项及后续权重为不同事件，不重复采用 |
+| SRC-DEEPSEEK | [Research](https://www.deepseek.com/) 原窗无新机制正文；补查 [官方 API Changelog](https://api-docs.deepseek.com/updates/) Jul31 V4-Flash 与 Aug13 V4-Pro 相邻项，未见 Aug03 深层机制更新 | 已检查 | 无 |
+| SRC-MOONSHOT | [旧 Kimi Blog](https://platform.kimi.com/blog) 停在 2025，按 [新研究目录](https://www.kimi.ai/blog/) Jul16/Oct24 夹窗补查，GitHub 组织日期级新仓检索无当期列项 | 已检查 | 未以旧索引静默替代新目录 |
+| SRC-TENCENT-HUNYUAN | 保留原 [Research](https://hunyuan.tencent.com/research) 的 Jul21/Aug11 邻接记录；补窗公开入口仅返回动态壳，未取得可用于补窗的日级历史列表。组织具名索引不等 Research 目录 | 受阻 | 既有平台停止限制不绕行；只用已获授权且能复查的既存原始记录恢复该历史截面 |
+| SRC-ZAI | [Research](https://www.zhipuai.cn/zh/research) 中文 All 首屏实际读到 Aug26/Aug14/Jun16，Aug03 在 Aug14/Jun16 之间；未翻更旧页 | 已检查 | 无 |
+| SRC-BYTEDANCE-SEED | [Research](https://seed.bytedance.com/en/research) 原记录下一相关 Aug05；补查 [Publications](https://seed.bytedance.com/en/public_papers) 第 1 页 20/278 截止 Aug06，尝试普通 `page=2` 仍回第 1 页 | 受阻 | 当前目录缺截至 Aug03 的前一段，不能用首页或旧未附原件说明代替实际停止位置；精确重开见 §5 |
+| SRC-BAIDU-ERNIE | 旧 [Blog](https://ernie.baidu.com/blog/zh/) 已迁；现 [ERNIE Research](https://ernie.baidu.com/research) 有日期的 18 项中 Nov05/May09 夹窗，核 [官方仓 releases](https://github.com/PaddlePaddle/ERNIE/releases) 不扩查普通提交 | 已检查 | 无 |
+| SRC-XIAOMI-MIMO | [MiMo](https://mimo.xiaomi.com/) 8 篇 Paper 最晚 Jun29，当前 15 条 Blog 混有无日期项；官方站定日搜索和仓库窄检索未恢复可靠的 Aug03 发布证据 | 受阻 | Blog 不以首页观测替代日期，具名恢复见 §5 |
+| SRC-MINIMAX | [Research / Blog](https://www.minimax.io/blog) 原窗按旧入口；补查 [官方 News 与 IR](https://ir.minimax.io/news-events/new-releases) Jul31、Aug03、Aug13 相邻段，核到 [H3 开放说明](https://www.minimax.io/news/minimax-h3-open-source) 的新技术披露；[旧 Agent Tech Blog](https://agent.minimax.io/docs/techblog) 重定向至新 Code 目录 | 受阻 | H3 技术披露成立，但旧 Agent Tech Blog 的 Aug03 历史目录未恢复；不将当前 Code 列表视作旧日页 |
+| SRC-ARXIV | 原窗 Tuesday 08:00 北京时间 1,275 个宽身份与 20 项审阅维持。补窗以 [官方日程](https://info.arxiv.org/help/availability.html)、官方精确版 Atom 和 [DataCite](https://api.datacite.org/dois) 窗内登记导航查主题切片；45 个试算包络与 [官方编号月规则](../_sources/daily-20260804/ARXIV_DATES_20261121.md) 冲突 | 受阻 | 另十个较早提交无法约束到同日，不从同日登记倒定首公开。具名保留和停止分层见 §5 与补查记录 |
+| SRC-TENSORRT-LLM | [#17126](https://github.com/NVIDIA/TensorRT-LLM/issues/17126#issuecomment-5166238920) Aug03 新增具名 GB10 实测诊断，回核 Jul31 原线程、Aug01 修复草稿与当前未合并 PR | 已检查 | 入选的是新测量，不把修复草稿或局部测试说成已发布版本的验证 |
+| SRC-DEEPEP | [#700](https://github.com/deepseek-ai/DeepEP/issues/700) 原报告 Jul26，Aug03 只建议已有修复；报告人 Aug06 才核回 | 已检查 | 不将 Aug06 确认提前，不以单问题断言全版本行为 |
+| SRC-JAX | [jax-triton #430](https://github.com/jax-ml/jax-triton/pull/430) 对照 [Jul31 #429](https://github.com/jax-ml/jax-triton/pull/429) 的两精确补丁，应用差异与稳定 patch-id 相同，仅提交、分支标识不同 | 已检查 | 同一未合并提案重复挂载，不另列候选 |
+| SRC-KUBEFLOW | [#13957](https://github.com/kubeflow/pipelines/issues/13957) Aug03 arm64 兼容性追踪，核作者的单节点自建测试与未发布区分 | 已检查 | 非正式 release，未提出新的模型/训练生命周期控制语义 |
+| SRC-OPENREVIEW | [SARE 具名作者条目](https://openreview.net/forum?id=xER1qHMs88) 由早期提交线索触发；原论坛页验证限制，题名 PDF 没有可信日级首次公开字段 | 受阻 | 只需可核日级公告、论坛历史公开可见性与同版时序，不用搜索日期 |
 
 ## 3. 候选与判断
 
@@ -57,6 +65,10 @@
 | [ParEvalLayer](https://arxiv.org/html/2608.02444v1) | 2026-08-04T08:00:00+08:00 | 将部分评测的继续、停止、淘汰和保留写成显式决策状态，避免观察后改规则；3 + 3 + 3 = 9 | 深入完成 | 整合：PLATFORM-EVALUATION-SYSTEM [Ch66](../../../../books/part-06-ai-infrastructure/66-evaluation-system.md) |
 | [LiveMem](https://arxiv.org/html/2608.02515v1) | 2026-08-04T08:00:00+08:00 | 将长期推理状态的生命周期从 active context/KV window 中分离，定义 context turnover 下的 state continuity；3 + 3 + 3 = 9 | 深入完成 | 已有覆盖：MODEL-LONG-CONTEXT [Ch22](../../../../books/part-02-model/22-long-context.md) |
 | [WorldExam](https://arxiv.org/html/2608.02603v1) | 2026-08-04T08:00:00+08:00 | 把 world model 评测拆为外观、可控性、空间一致性和反应性，而非单一视频质量；3 + 2 + 3 = 8 | 深入完成 | 整合：PLATFORM-EVALUATION-SYSTEM [Ch66](../../../../books/part-06-ai-infrastructure/66-evaluation-system.md) |
+| [How we built a realtime system for responsive voice AI in six months](https://openai.com/index/continuous-voice-interaction-with-gpt-live/) | 2026-08-03 | 新工程正文（不重评 [Jul08 模型发布](../../07/09/README.md)）：旧实例在线、替身预填后切换；媒体路径与可修订/最终 transcript 分离；3 + 2 + 2 = 7 | 深入完成 | 整合：INFER-REQUEST-LIFECYCLE [Ch42](../../../../books/part-05-inference-system/42-what-happens-during-inference.md#会话状态可以并行重建交付责任要等就绪才切换)，写后独立复核通过 |
+| [TensorRT-LLM #17126：GB10 FP8 block-scales 实测追加](https://github.com/NVIDIA/TensorRT-LLM/issues/17126#issuecomment-5166238920) | 2026-08-03 | 同设备下前端架构判定与 C++ 派发的架构 alias 可让量化 scale 布局不一致；2 + 2 + 2 = 6 | 深入完成 | 仅报告：已见特定路径反证，Ch49 的布局契约不因未合入草案改变 |
+| [Qwen3.8-Max: A New Bar for Coding and Cowork](https://qwen.ai/blog?id=qwen3.8) | 2026-08-03 | 把真实工作 RL 扩容拆成任务、工作区、harness，再用跨类型验证与在线 batch 平衡联结；2 + 2 + 1 = 5 | 标准完成 | 仅报告：公布了部署设计方向，未隔离各因素对收益与成本的贡献 |
+| [Open General Intelligence: MiniMax H3 Is Now Open Source](https://www.minimax.io/news/minimax-h3-open-source) | 2026-08-03 | 新开放说明（不重评 [Jul31 首报](../01/README.md)）：本地 H3-Base 不等于开放 Context-IR、2K 重生成和 sparse 路径；2 + 2 + 1 = 5 | 深入完成 | 仅报告：受许可、开放组件和具体 artifact 版本约束，不采用托管端点的效果或性能宣称 |
 
 ## 4. 证据与知识整合
 
@@ -140,15 +152,38 @@
 
 评测将外观质量、action controllability、空间一致性与交互反应性分开，避免把视频观感外推为可规划环境。1,474 个案例与 20 个模型只证明该 suite 的区分能力，不证明 causal correctness。Ch66 应把 world-model evaluation 绑定 action schema、状态可达性与 closed-loop reactivity；自由视频生成分数不能替代环境契约。
 
+### [How we built a realtime system for responsive voice AI in six months](https://openai.com/index/continuous-voice-interaction-with-gpt-live/)
+
+采用 Aug03 工程文 *Enabling continuous inference*、*Deriving discrete turns* 与 *Safely testing*，不复算 Jul08 的模型能力。候选实例用新上下文预填并与旧实例短时并行，ready 再切换；因为压缩改旧 prefix 会失效原 KV，不应在媒体循环内同步等压缩完成。UI 能接受暂定转录，分析落盘则要求最终记录。厂商影子测试报告了 CPU 侧、队列、网络及重连/长会话瓶颈；未披露受测硬件、精度、并行、绝对容量及 cutover 原子条件，不能当成部署契约或端到端 SLO 保证。独立写前复核后，实写 `INFER-REQUEST-LIFECYCLE` [Ch42 恢复段](../../../../books/part-05-inference-system/42-what-happens-during-inference.md#会话状态可以并行重建交付责任要等就绪才切换)：旧章的恢复资格与 checkpoint 没覆盖活流在新前缀重建期间的交付责任；新增片段只吸收先保持旧服务权、付重叠计算与状态验证成本、候选就绪再切换。Ch23 的表示层状态提交不变。缺少 ready 证据或余量时继续旧实例或走明确重连/重建是设计推论，不归给原文未公开的回退实现；媒体顺序与指标未写入 Books。
+
+### [TensorRT-LLM #17126：GB10 FP8 block-scales 实测追加](https://github.com/NVIDIA/TensorRT-LLM/issues/17126#issuecomment-5166238920)
+
+原问题和修复草稿均早于本窗；本事件是 `2026-08-03T12:21:36Z` 的 GB10 实机证据。报告者分开观测 Python 的实际架构识别、C++ 的归一后派发与单个 FP8 GEMM 对 BF16 的数值对照：调用确实进入 SM120 兼容分支，但两端 scale dtype/layout 判断可失配。仅原评论的单处矩阵与设备，非同版全模型验收。[修复 PR](https://github.com/NVIDIA/TensorRT-LLM/pull/17166) 公开快照未合并，且另一配置的后续现场证据出现可启动但输出质量失配，不用于本窗支持，也不把别版证据归因于本窗测试。[Ch49](../../../../books/part-05-inference-system/49-tensorrt-llm.md) 已分开 scale 粒度/物理布局与实际 kernel 消费契约。版本确认与实际端到端数值回归不能省略。
+
+### [Qwen3.8-Max: A New Bar for Coding and Cowork](https://qwen.ai/blog?id=qwen3.8)
+
+[官方内容 API](https://qwen.ai/api/v2/article/retrieval?type=qwen_ai&language=en-US) `path=qwen3.8` 的 `extra.date` 和杭州发布证明 Aug03 技术披露，不以 Model Studio Aug02 日期级列项给本事件改归属。*Scaling Real-World RL Systems* 说明把任务时长、工作区复杂度和 harness 版本拆成单独可组合因素，异质评估由执行结果、rubric 与 Agent 检查汇合，训练批在任务/难度/工作区/harness 上在线平衡。文中学习曲线没有分因素干预；表格还混用或择优选择 harness，不能推出任一组件的因果或等预算模型优越。2.4T 总量、95B 激活和开放权重计划是厂商规格；这篇不证明硬件吞吐、显存节省或权重实际下载。
+
+### [Open General Intelligence: MiniMax H3 Is Now Open Source](https://www.minimax.io/news/minimax-h3-open-source)
+
+Aug03 原文 *System Overview*、*H3-Base*、*H3-Regenerate-2K*、*Local Deployment* 和 *License*；与 Jul31 的联合生成公开说明比较。此时新增可分辨的边界：H3-Base 以模态专用 encoder/VAE 入序列再由共享 Transformer 联合预测音频/视频 latent，但托管 Context-IR 与 2K 重生成未随初版开放，发布说明仅承诺 full-attention 推理，不能拿模型支持 sparse attention 证明发布包支持。作者演示不是同模型、输入、GPU 与预算固定的消融。社区许可不是无限开源许可；[当前模型仓](https://huggingface.co/MiniMaxAI/MiniMax-H3)可核文件/许可身份，但公开 HF 初始化提交已为北京时间 Aug04，未证明开链时刻或完整发布包在 Aug03 可下载，未运行权重。
+
 ## 5. 缺口与下一步
 
-无
+可执行补查已处理。以下为本窗的外部终态保留项，不用于正面证据、Books 或无遗漏断言。日期冲突的 45 个版本及其证据在[独立留档](../_sources/daily-20260804/ARXIV_DATE_HOLD_20261121.md)保留；因归属未证，Ch27 本轮草段撤回，仅恢复本轮两处新增片段，未改已有 Books。定点重开条件如下。
 
-本窗没有可执行未决或外部材料请求。20 项候选均完成证据判断与 Books 决定。
+外部覆盖限制：Google Research/Meta Publications 的当前目录不能提供 Aug03 主线日级截面；混元 Research 历史目录受外部入口限制；Seed Publications 第 1 页止于 Aug06，新站普通第 2 页参数不能恢复其前一段；MiMo Blog 的现版无日期项与 MiniMax 旧 Agent Tech Blog 迁站同样未恢复 Aug03 层。需要各官方入口的带可核日期的目标段原件，或作者官方导出/精确正文身份和日期来定点复查。不用本段限制冒充不存在新材料、证明候选来源铺齐或批准 Books 采用。
+
+日期保留：除上述 45 个编号月冲突版本，`2607.28636/28639/28640/28641/28642/28645/28667/28670/28674/28683` 的官方 v1 提交标记与精确 DOI 登记上界也无法把首次公开约束在同一个北京自然日。这些线索不计确认家族、不给正面证据、不作为 Books 采用依据。仅在取得对应精确 v1 的官方日公告/原始邮件、可信作者早稿公开时间，或 `28674` 对应 OpenReview 可核公开版时重开；第三方 `Aug03` 标签、当前页或无法验证的投稿时刻不能修正归属。
 
 ## 6. 复核
 
-复核者：独立复核智能体（2026-09-07）
-结论：通过
+原小时窗复核者：独立复核智能体（2026-09-07）
+原小时窗结论：通过
 
 复核纠正 11 项 false negative。以 1,275 个 official-announcement identity 为分母逐题摘重筛；20 项均复核 exact-v1、withdrawal、评分、证据边界与 owner。3 项已有覆盖真实，17 项长期机制均位于 canonical owner 的正文区。
+
+复核者：root（独立于补窗报告作者 `aug04_author`）
+结论：通过
+
+检查 14 个必查源的边界与三批 77 条精确 arXiv 导航分层；原 20 行与 20 个证据段逐字保留。独立核验全部 4 个确定的新事件的原件、日期与采用命题；复核筛选的 Circles、MAGE、JAX 重复挂载、DeepEP、Kubeflow 与代表性论文排除。官方的发号月份规则使 45 个初稿候选不能只凭时间包络入表，另十个日期跨日；全部隔离并写明定点重开条件。Ch42 实际改动写后通过，未采用未确日期的 Ch27 草稿。见[终审与范围](../_sources/daily-20260804/SUPPLEMENT_20261121.md#独立终审)。V3 与范围内差异检查通过，不等同全源无遗漏。

@@ -1,0 +1,1187 @@
+[
+  {
+    "tag": "h5",
+    "id": "modal-title",
+    "text": "Report GitHub Issue"
+  },
+  {
+    "tag": "p",
+    "id": "selectedTextModalDescription",
+    "text": "Content selection saved. Describe the issue below:"
+  },
+  {
+    "tag": "h1",
+    "id": null,
+    "text": "Mean-to-Score Discrete Diffusion: Posterior-Mean Denoisers for Score Entropy"
+  },
+  {
+    "tag": "p",
+    "id": "abstract1.1",
+    "text": "Score Entropy Discrete Diffusion (SEDD) parameterizes discrete reverse processes with unconstrained positive score ratios. Although positivity ensures nonnegative reverse jump rates, it does not ensure Bayes realizability: at a fixed noisy state, all candidate score ratios must arise jointly from a single clean-token posterior under the forward kernel. We show that the score-entropy loss has the correct population optimum but does not enforce Bayes realizability away from it. In a trained pure-uniform SEDD checkpoint, roughly one quarter of complete score vectors violate the coordinate box, while more than half satisfy every coordinate bound but remain materially incompatible with any valid clean-token posterior. Although the corresponding continuous-time reverse jump rates remain nonnegative, these violations can induce negative pre-normalization weights in the finite-step sampler update. Projecting the checkpoint’s raw scores onto the bridge polytope removes all observed negative weights and lowers external generative PPL from 203.6 to 175.1 without changing the sampler. To enforce Bayes realizability by construction rather than through post-hoc projection, we introduce mean-to-score (M2S): the network predicts a clean-token posterior mean and converts it to the score through an exact kernel-dependent linear map. The map applies to any known coordinate-wise continuous-time Markov chain (CTMC) satisfying a mild support condition. For uniform corruption, it maps the probability simplex onto the bridge polytope; for absorbing-mask corruption, the resulting objective recovers MD4 exactly. In a controlled 28.4M-parameter CIFAR-10 comparison, M2S lowers test BPD from 3.173 to 3.129 and FID-50k from 42.83 to 28.09 . A 170M-parameter M2S model trained on approximately 262B OpenWebText token slots outperforms the evaluated pure-uniform SEDD, GIDD, and Neural CTMC checkpoints at every tested sampling budget, reaching generative PPL 143.3 at 128 steps compared with 183.6 for the strongest pure-uniform baseline."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "1 Introduction"
+  },
+  {
+    "tag": "p",
+    "id": "S1.p1.1",
+    "text": "Discrete diffusion models generate finite-valued data by reversing a continuous-time Markov chain (CTMC) that progressively corrupts a sample [ 1 , 4 ] . We study pure-uniform corruption, which treats vocabulary states symmetrically without an absorbing mask token. For site i , let X 0 i denote the clean token and μ i ⋆ ( x , t ) := Pr ( X 0 i = ⋅ ∣ X t = x ) ∈ Δ K − 1 its posterior given the noisy sequence X t = x , where Δ K − 1 is the probability simplex over a vocabulary of size K . Unlike absorbing-mask training, which reduces to a weighted clean-token cross-entropy on marked positions, uniform corruption does not reveal which positions changed and requires the reverse model to coordinate transitions across the full vocabulary [ 21 , 23 ] ."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p2.1",
+    "text": "MD4 [ 23 ] already highlights a closely related parameterization issue for absorbing-mask diffusion: a freely parameterized score need not be induced by the conditional clean-token mean under the forward process. MD4 therefore predicts this mean and constructs the masked reverse model from it. We ask a vector-level question: whether one valid clean-token posterior induces the complete concrete-score vector predicted by SEDD. We call this property Bayes realizability . It reduces to MD4’s score–mean constraint for an absorbing mask, but under pure-uniform corruption it couples all K − 1 scores."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p3.1",
+    "text": "In score-based CTMC models, each reverse jump rate uses a concrete score ratio p t ​ ( x i → y ) / p t ​ ( x ) . SEDD [ 15 ] predicts each ratio with an exponentiated network output, guaranteeing positive scores and nonnegative continuous-time reverse jump rates. Positivity alone, however, does not ensure that all candidate score ratios arise from one clean-token posterior."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p4.1",
+    "text": "Formally, at noisy state x and site i with k = x i , a candidate-score vector s = ( s y ) y ≠ k satisfies Bayes realizability if s = B t , k ​ μ for some posterior μ ∈ Δ K − 1 . Under uniform corruption, any score induced by a clean-token posterior must lie in the coordinate box 𝒞 t , k := [ ρ t , ρ t − 1 ] K − 1 . This restriction concerns Bayes realizability, not requirement for nonnegative continuous-time reverse rates, which only require s y > 0 . The coordinate box is necessary but not sufficient for Bayes realizability: the complete score vector must lie in the strictly smaller bridge polytope 𝒫 t , k = B t , k ​ ( Δ K − 1 ) ⊊ 𝒞 t , k . Thus, constraining a SEDD head to positive outputs is insufficient to ensure Bayes realizability: its output may lie outside both the bridge polytope and even the coordinate box. Score entropy therefore has the correct population optimum but does not enforce Bayes realizability away from that optimum. Figure 1 visualizes the distinction for K = 3 . The coordinate-box interval strictly contains its intersection with the bridge polytope, and panel (c) shows 𝒫 t , k ⊊ 𝒞 t , k ⊊ ℝ > 0 2 . Point A passes every coordinate bound but has a negative signed inverse component."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p5.1",
+    "text": "Failure of Bayes realizability has measurable consequences at language scale. In a pure-uniform SEDD checkpoint, 6.69 % of 3.29 billion audited candidate scores leave the coordinate box. To test Bayes realizability during generation, we run this checkpoint with SEDD’s released sampler on 128 sequences and audit the unmodified score vector at every position and sampling step. Of these vectors, 25.02 % contain a coordinate violation, while another 56.23 % pass every scalar check but admit no valid joint posterior. During these runs, the sampler update encounters negative pre-normalization weights and operationally samples from their positive part. To isolate the effect, we project the scores onto 𝒫 t , k for 1,024 paired sequences while holding the time grid, initial states, random-number stream, final denoising, and sampler code fixed. Projection removes all observed negative weights and lowers external generative PPL from 203.60 to 175.07 ."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p6.1",
+    "text": "Rather than project scores at inference time, we enforce Bayes realizability in the model. For any known coordinate-wise forward kernel satisfying a mild support condition, the one-site clean-token posterior recovers every concrete score:"
+  },
+  {
+    "tag": "table",
+    "id": "S1.E1",
+    "text": "| | s i ⋆ ​ ( x , t , y ) = 𝔼 ⁡ [ P t ( i ) ​ ( y ∣ X 0 i ) P t ( i ) ​ ( x i ∣ X 0 i ) | X t = x ] , | | (1)"
+  },
+  {
+    "tag": "p",
+    "id": "S1.p6.2",
+    "text": "where the integrand depends only on the clean token at site i . Mean-to-score (M2S) predicts μ θ i ​ ( x t , t ) = softmax ⁡ ( x θ i ​ ( x t , t ) ) and applies the known linear map B t to obtain the score. Because μ θ i is a distribution, M2S enforces Bayes realizability. It changes the admissible off-optimum geometry, not the population target."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p7.1",
+    "text": "The bridge uses only a one-site posterior, not a posterior over the full sequence. For uniform corruption it is injective on the simplex, has a closed form, and evaluates all scores in O ⁡ ( K ) time per site. For absorbing-mask corruption, the same construction recovers the weighted clean-token cross-entropy of MD4 exactly. We also show that the conditional score-entropy risk is uniquely minimized at the true score (Proposition 4.3 ) and derive the rank condition rank ⁡ ( [ B + ⊤ , 𝟏 ] ⊤ ) = K under which this optimum uniquely recovers the clean-token posterior (Theorem 4.4 ); pure-uniform corruption satisfies this condition."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p8.1",
+    "text": "Our experiments ask whether enforcing Bayes realizability matters for image and language generation. On 256-state MNIST, we compare M2S with SEDD: the two models share the architecture, forward process, objective, training budget, and sampler, and M2S improves FID from 126.1 ± 0.4 to 71.1 ± 4.3 . On CIFAR-10, an augmentation-free 28.4M-parameter M2S checkpoint reaches a test BPD upper bound of 3.129 , compared with 3.173 for SEDD under the same evaluation protocol; under the same 256-step Euler sampler, M2S also lowers FID-50k from 42.83 to 28.09 . On OpenWebText [ 9 ] , the best configuration of our 169.9M-parameter M2S model reaches generative PPL 143.3 at 128 steps and outperforms the evaluated pure-uniform SEDD [ 15 ] , GIDD [ 28 ] , and Neural CTMC [ 14 ] baselines at all tested budgets. Figure 2 further compares M2S with pure-uniform SEDD through Bayes realizability and score-entropy audits, and adds a CIFAR-10 optimization trace under identical compute. Keeping the SEDD checkpoint fixed, we also project its scores onto 𝒫 t , k during sampling using the simplex-constrained Euclidean projection in Eq. ( 11 ), lowering external GenPPL from 203.60 to 175.07 (Section 5.1 )."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Contributions."
+  },
+  {
+    "tag": "p",
+    "id": "S1.I1.i1.p1.1",
+    "text": "We introduce joint Bayes realizability for discrete score vectors. A complete score vector satisfies Bayes realizability exactly when it is induced by one valid clean-token posterior. Positivity and even coordinate-wise feasibility do not suffice. Under uniform corruption, such vectors form a strict bridge polytope 𝒫 t , k ⊊ 𝒞 t , k , and score entropy does not enforce this constraint away from its population optimum."
+  },
+  {
+    "tag": "p",
+    "id": "S1.I1.i2.p1.1",
+    "text": "We derive M2S to enforce Bayes realizability. M2S maps a one-site clean-token posterior to all concrete scores through an exact kernel-dependent linear bridge. We establish score consistency and posterior recovery, derive the uniform-kernel form, and recover the MD4 objective under absorbing-mask corruption."
+  },
+  {
+    "tag": "p",
+    "id": "S1.I1.i3.p1.1",
+    "text": "We show empirically that Bayes realizability matters. For a fixed pure-uniform SEDD checkpoint, simplex-constrained Euclidean projection removes negative sampler weights and lowers generative PPL from 203.6 to 175.1 . On MNIST and CIFAR-10, M2S improves FID over SEDD under identical settings, while a 170M-parameter OpenWebText model outperforms the evaluated pure-uniform SEDD, GIDD, and Neural CTMC baselines at every tested sampling budget."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "2 Related Work"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Discrete diffusion."
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS0.SSS0.Px1.p1.1",
+    "text": "Diffusion probabilistic models originate from progressively corrupting Markov chains [ 24 ] . Discrete variants use multinomial, structured, or absorbing transition kernels [ 12 , 1 , 3 , 11 , 30 ] . Continuous-time formulations learn reverse CTMC rates or more general denoising Markov dynamics [ 4 , 25 , 2 ] . Discrete score learning includes concrete and target-concrete score matching [ 16 , 29 ] , while SEDD learns marginal probability ratios with score entropy [ 15 ] . Recent scalable systems use score, clean-token denoiser, interpolating-kernel, or factorized-rate parameterizations [ 21 , 23 , 17 , 28 , 14 ] . M2S retains SEDD’s score-entropy CTMC and changes how the complete score vector is parameterized."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Posterior and score parameterizations."
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS0.SSS0.Px2.p1.1",
+    "text": "Posterior parameterizations construct reverse dynamics from clean-token predictions, as in D3PM and subsequent reparameterized or absorbing models [ 1 , 11 , 30 ] . For absorbing corruption, RADD factors the concrete score through conditional clean-data probabilities [ 17 ] , while MDLM and MD4 reduce their objectives to weighted clean-token cross-entropy and MD4 highlights score–mean consistency [ 21 , 23 ] . GIDD interpolates between masked and uniform corruption [ 28 ] , and concurrent work derives exact coordinate-level score–denoiser conversions for uniform diffusion [ 10 ] . These works characterize individual score coordinates or population objectives. M2S instead asks whether the complete SEDD score vector is induced by one clean-token posterior, audits this joint condition in trained checkpoints, and enforces it by construction."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "3 Preliminaries"
+  },
+  {
+    "tag": "p",
+    "id": "S3.p1.1",
+    "text": "Let 𝒱 = { 1 , … , K } be a finite state space. A time-inhomogeneous CTMC on 𝒱 over [ 0 , T ] is specified by a rate matrix Q t satisfying Q t ​ ( a , b ) ≥ 0 for a ≠ b and ∑ b Q t ​ ( a , b ) = 0 ."
+  },
+  {
+    "tag": "p",
+    "id": "S3.Thmtheorem1.p1.1",
+    "text": "For some start time s and end time t = s + Δ ( t > s ) as Δ → 0 , we have"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E2",
+    "text": "| | q t | s ​ ( b ∣ a ) = δ a , b + Q t ​ ( a , b ) ​ Δ + o ⁡ ( Δ ) , | | (2)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.Thmtheorem1.p1.2",
+    "text": "where Q t is called the forward transition rate."
+  },
+  {
+    "tag": "p",
+    "id": "S3.p2.1",
+    "text": "The Kolmogorov forward equation d d ​ t ​ q t = q t ​ Q t determines the finite-time transition kernel P t | s [ 4 ] . For the corruption processes considered here, we use the kernel in Definition 3.2 , which covers both uniform and absorbing corruption."
+  },
+  {
+    "tag": "p",
+    "id": "S3.Thmtheorem2.p1.1",
+    "text": "The cumulative transition probabilities of the CTMC are given by"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E3",
+    "text": "| | q t | 0 ​ ( a ∣ z ) = Cat ⁡ ( a ; P t ​ ( z , ⋅ ) ) , P t = α t ​ I + β t ​ 𝟏 ​ π ⊤ , | | (3)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.Thmtheorem2.p1.2",
+    "text": "where α t + β t = 1 , with α 0 = 1 and α T = 0 , and π is a fixed distribution on 𝒱 . For uniform corruption, π = 𝟏 / K ; for absorbing corruption, π = e m , where e m is the one-hot vector for the mask state m . Here 𝟏 is the all-ones vector. As t → T , q t | 0 ( ⋅ ∣ z ) → π for every z ∈ 𝒱 , so the reference distribution is p ref = π ."
+  },
+  {
+    "tag": "p",
+    "id": "S3.p3.1",
+    "text": "For sequences, the forward process acts independently across sites. With site-wise kernels P t ( i ) and rates Q t ( i ) , q t ​ ( x t ∣ x 0 ) = ∏ i = 1 L P t ( i ) ​ ( x t i ∣ x 0 i ) and p t ​ ( x ) = ∑ x 0 p data ​ ( x 0 ) ​ ∏ j = 1 L P t ( j ) ​ ( x j ∣ x 0 j ) ."
+  },
+  {
+    "tag": "p",
+    "id": "S3.Thmtheorem3.p1.1",
+    "text": "For a sequence state x ∈ 𝒱 L and a candidate token y ≠ x i , let x i → y denote the sequence obtained by replacing site i of x with y . Whenever p t ​ ( x ) > 0 , the concrete score and its corresponding reverse transition rate are"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E4",
+    "text": "| | s i ⋆ ​ ( x , t , y ) = p t ​ ( x i → y ) p t ​ ( x ) , Q ¯ t ( i ) ​ ( x i , y ∣ x ) = Q t ( i ) ​ ( y , x i ) ​ s i ⋆ ​ ( x , t , y ) , | | (4)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.Thmtheorem3.p1.2",
+    "text": "respectively [ 4 , 15 ] ."
+  },
+  {
+    "tag": "p",
+    "id": "S3.p4.1",
+    "text": "MDLM and GIDD use an x 0 parameterization, whereas SEDD directly predicts the concrete score in Definition 3.3 . M2S instead predicts the site-wise clean posterior μ i ​ ( x t , t ) ∈ Δ K − 1 , with"
+  },
+  {
+    "tag": "table",
+    "id": "S3.Ex1",
+    "text": "| | [ μ i ​ ( x t , t ) ] z = Pr ⁡ ( X 0 i = z ∣ X t = x t ) , |"
+  },
+  {
+    "tag": "p",
+    "id": "S3.p4.2",
+    "text": "and maps it to the concrete score in Section 4 ."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "4 Methodology"
+  },
+  {
+    "tag": "p",
+    "id": "S4.p1.1",
+    "text": "This section presents the M2S bridge, its training loss, and its connection to MD4. All proofs are provided in Appendix A ."
+  },
+  {
+    "tag": "p",
+    "id": "S4.Thmtheorem1.p1.1",
+    "text": "Under Assumption A.1 , for any site i , candidate token y , and noisy state x with p t ​ ( x ) > 0 , let π ⋆ ​ ( z ) = Pr ⁡ ( X 0 i = z ∣ X t = x ) . For every z ∈ supp ⁡ ( π ⋆ ) , we have P t ( i ) ​ ( x i ∣ z ) > 0 . Then"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E5",
+    "text": "| | s i ⋆ ​ ( x , t , y ) = 𝔼 ⁡ [ P t ( i ) ​ ( y ∣ X 0 i ) P t ( i ) ​ ( x i ∣ X 0 i ) | X t = x ] = ∑ z ∈ supp ⁡ ( π ⋆ ) π ⋆ ​ ( z ) ​ P t ( i ) ​ ( y ∣ z ) P t ( i ) ​ ( x i ∣ z ) . | | (5)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.p2.1",
+    "text": "Replacing the exact posterior in Theorem 4.1 with the neural network prediction μ θ i ​ ( x , t ) defines the M2S score as"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E6",
+    "text": "| | s θ , i ​ ( x , t , y ) = ∑ z = 1 K [ μ θ i ​ ( x , t ) ] z ​ P t ( i ) ​ ( y ∣ z ) P t ( i ) ​ ( x i ∣ z ) = : ( B ​ μ θ i ) y . | | (6)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.p2.2",
+    "text": "For the uniform process, define the off-diagonal-to-diagonal kernel ratio as ρ t = ( β t / K ) / ( α t + β t / K ) ∈ ( 0 , 1 ) . At a noisy input x t , Equation ( 6 ) then simplifies, for each candidate y ≠ x t i , to"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E7",
+    "text": "| | s θ , i ​ ( x t , t , y ) = 1 + ( ρ t − 1 ) ​ [ μ θ i ​ ( x t , t ) ] x t i + ( ρ t − 1 − 1 ) ​ [ μ θ i ​ ( x t , t ) ] y . | | (7)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.p2.3",
+    "text": "All candidate scores in Equation ( 7 ) are computed in O ⁡ ( K ) time. We next introduce the training objective."
+  },
+  {
+    "tag": "p",
+    "id": "S4.Thmtheorem2.p1.2",
+    "text": "For the uniform CTMC with α t = e − σ ⁡ ( t ) and σ ˙ ​ ( t ) ≥ 0 , let x 0 ∼ p data , t ∼ Unif ⁡ [ 0 , 1 ] , and x t ∼ q t ( ⋅ ∣ x 0 ) . For y ≠ x t i , define r i ​ ( x 0 , x t , t , y ) = P t ( i ) ​ ( y ∣ x 0 i ) / P t ( i ) ​ ( x t i ∣ x 0 i ) . For s , r > 0 , define h ⁡ ( s , r ) = s − r ​ log ⁡ s + r ​ log ⁡ r − r = r ⁡ ( s / r − 1 − log ⁡ ( s / r ) ) ≥ 0 , with equality if and only if s = r , and extend this definition continuously to r = 0 by h ⁡ ( s , 0 ) = s . Define the M2S objective"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E8",
+    "text": "| | ℒ M2S ​ ( θ ) | = 𝔼 t , x 0 , x t ​ [ ∑ i = 1 L ∑ y ≠ x t i w t , i ​ ( x t i , y ) ​ h ​ ( ( B ​ μ θ i ) y , r i ​ ( x 0 , x t , t , y ) ) ] , | | (8) | | w t , i ​ ( x t i , y ) | = Q t ( i ) ​ ( y , x t i ) = σ ˙ ​ ( t ) K ​ ( y ≠ x t i ) . |"
+  },
+  {
+    "tag": "p",
+    "id": "S4.Thmtheorem2.p1.3",
+    "text": "Let p θ , 0 be the time-zero marginal obtained by initializing the reverse process from p ref and replacing s i ⋆ with s θ , i in its rates. Then"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E9",
+    "text": "| | 𝔼 x 0 ∼ p data [ − log p θ , 0 ( x 0 ) ] ≤ ℒ M2S ( θ ) + 𝔼 x 0 ∼ p data D KL ( q T ( ⋅ ∣ x 0 ) ∥ p ref ) . | | (9)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.p3.1",
+    "text": "The following results show that minimizing this objective recovers the true score and the clean posterior."
+  },
+  {
+    "tag": "p",
+    "id": "S4.Thmtheorem3.p1.1",
+    "text": "For fixed t , x , i , y with s i ⋆ ​ ( x , t , y ) > 0 , the conditional risk R x ​ ( s ) := 𝔼 ⁡ [ h ⁡ ( s , r i ) ∣ X t = x ] satisfies R x ​ ( s ) − R x ​ ( s i ⋆ ) = h ⁡ ( s , s i ⋆ ) ≥ 0 , with equality if and only if s = s i ⋆ ."
+  },
+  {
+    "tag": "p",
+    "id": "S4.Thmtheorem4.p1.1",
+    "text": "For fixed t , x , i , let π ⋆ be the clean posterior from Theorem 4.1 , let 𝒴 + = { y ≠ x i : w t , i ​ ( x i , y ) > 0 } , and let B + contain the rows of B indexed by 𝒴 + . Assume s i ⋆ ​ ( x , t , y ) > 0 for every y ∈ 𝒴 + . Then μ minimizes the conditional M2S risk if and only if B + ​ μ = B + ​ π ⋆ . Moreover, B + is injective on Δ K − 1 if and only if"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E10",
+    "text": "| | ker ⁡ ( B + ) ∩ { v ∈ ℝ K : 𝟏 ⊤ ​ v = 0 } = { 0 } , equivalently rank ⁡ [ B + 𝟏 ⊤ ] = K . | | (10)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.Thmtheorem4.p1.2",
+    "text": "When this rank condition holds, the unique minimizer is μ = π ⋆ . For the uniform kernel, σ ˙ ​ ( t ) > 0 makes every candidate positively weighted, and α t ∈ ( 0 , 1 ) makes the augmented matrix in Eq. ( 10 ) full rank. Therefore, μ ⋆ = π ⋆ = 𝔼 ⁡ [ e X 0 i ∣ X t = x ] ."
+  },
+  {
+    "tag": "p",
+    "id": "S4.p4.1",
+    "text": "Beyond the realizable case, this exact-recovery result suggests a canonical repair for an arbitrary predicted score: project it onto the bridge image and then invert the bridge. The uniform bridge is injective on the probability simplex, so each realizable score vector corresponds to a unique posterior. Fix t , x , i , let k = x i , and let B t , k ∈ ℝ ( K − 1 ) × K map a posterior to its scores for candidates y ≠ k . Given any score vector s ∈ ℝ K − 1 , define the posterior whose induced score is closest to s by"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E11",
+    "text": "| | μ proj ​ ( s ) := arg ​ min μ ∈ Δ K − 1 ⁡ ∥ B t , k ​ μ − s ∥ 2 2 . | | (11)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.p5.1",
+    "text": "This projection distinguishes coordinate-wise feasibility from joint Bayes realizability. Define the coordinate box and the bridge polytope by"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E12",
+    "text": "| | 𝒞 t , k := [ ρ t , ρ t − 1 ] K − 1 , 𝒫 t , k := B t , k ​ ( Δ K − 1 ) . | | (12)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.p5.2",
+    "text": "Equation ( 7 ) gives 𝒫 t , k ⊆ 𝒞 t , k , with strict inclusion for K > 2 . Hence the score space has the following exact disjoint decomposition:"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E13",
+    "text": "| | ℝ K − 1 = ℝ K − 1 ∖ 𝒞 t , k ⏟ coordinate-outside ​ ∪ ˙ ​ 𝒞 t , k ∖ 𝒫 t , k ⏟ joint-only non-realizable ​ ∪ ˙ ​ 𝒫 t , k ⏟ Bayes-realizable . | | (13)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.p5.3",
+    "text": "The coordinate envelope is therefore necessary but not sufficient: a vector can satisfy every scalar bound while its unique affine inverse has a negative posterior component. Appendix D evaluates this same decomposition on raw SEDD scores. To separate material violations from sign-level floating-point effects, it divides the middle class at ε μ = 10 − 6 into material and numerical-boundary subclasses; their union corresponds to 𝒞 t , k ∖ 𝒫 t , k under the computed-sign convention."
+  },
+  {
+    "tag": "p",
+    "id": "S4.Thmtheorem5.p1.1",
+    "text": "Let π ⋆ = Pr ( X 0 i = ⋅ ∣ X t = x ) and let s ⋆ = ( s i ⋆ ​ ( x , t , y ) ) y ≠ k = B t , k ​ π ⋆ . For the uniform kernel with α t ∈ ( 0 , 1 ) , the projection in Eq. ( 11 ) uniquely recovers the clean posterior:"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E14",
+    "text": "| | μ proj ​ ( s ⋆ ) = π ⋆ . | | (14)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.p6.1",
+    "text": "Proposition 4.5 guarantees exact recovery only at the population optimum. For an arbitrary learned score s , μ proj ​ ( s ) is a valid posterior but need not be the true one. We next show that, for the absorbing-mask process, the M2S objective in Eq. ( 8 ) reduces exactly to the MD4 loss [ 23 ] ."
+  },
+  {
+    "tag": "p",
+    "id": "S4.Thmtheorem6.p1.1",
+    "text": "Let m be an absorbing mask. For every clean token z ≠ m , let P t ​ ( z ∣ z ) = α t and P t ​ ( m ∣ z ) = 1 − α t , and let P t ​ ( m ∣ m ) = 1 , with no transitions between distinct clean tokens. Suppose that each μ θ i is a distribution over the clean vocabulary, so [ μ θ i ] m = 0 . Then"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E15",
+    "text": "| | ℒ M2S abs ( θ ) = ℒ MD4 ( θ ) := 𝔼 t , x 0 , x t [ ∑ i : x t i = m − α ˙ t 1 − α t ( − log [ μ θ i ( x t , t ) ] x 0 i ) ] . | | (15)"
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "5 Experiments"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "5.1 Same-Checkpoint Score Repair"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS1.p1.1",
+    "text": "To isolate Bayes realizability at inference time from training differences, we generate 1,024 paired sequences from the epoch-32 pure-uniform SEDD checkpoint with the same released sampler and coupled random-number stream. Replacing only s SEDD by its Euclidean projection onto the bridge polytope lowers external GenPPL from 203.60 to 175.07 ; the paired average-NLL difference is − 0.1510 with 95% bootstrap interval [ − 0.1774 , − 0.1251 ] . The complete protocol, the distinction between direct, reconstructed, and projected scores, and the partition relative to the bridge polytope are given in Appendix D ."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "5.2 Image and Language Generation"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS2.p1.1",
+    "text": "We evaluate M2S on discrete image and language generation tasks. All models use the uniform forward process (Appendix B ) with α t = 1 − t and β t = t . For a fair comparison, M2S adopts the same DiT [ 19 ] backbone and parameter count as the mainstream baselines; full hyperparameters are given in Appendix C ."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS2.p2.1",
+    "text": "Image Generation: We train M2S on MNIST, representing each 28 × 28 image as a sequence over 𝒮 = { 0 , 1 , … , 255 } . Using identical architectures, parameter counts, optimization hyperparameters, training budgets, and samplers, M2S reduces FID by more than 52 points relative to SEDD at every tested sampling budget, with full details provided in Appendix C.1 ."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS2.p3.1",
+    "text": "We also evaluate M2S on CIFAR-10 using a 28.4M-parameter U-Net with self-attention. Following the MD4 setup, we match its total training budget of 512M image presentations while using pure-uniform corruption and the M2S parameterization. Without data augmentation, the model reaches a test BPD upper bound of 3.129 , compared with 3.173 for SEDD under the same evaluation protocol. Thus, M2S lowers test BPD by approximately 0.045 . With the same 256-step Euler sampler and coupled random-number stream, M2S also lowers FID-50k from 42.83 to 28.09 (a 34.4 % reduction); qualitative samples and the complete protocol are reported in Appendix C.2 . It also improves over the D3PM and Campbell et al. results in Table 1 . This result provides evidence that the Bayes-realizable parameterization remains effective beyond MNIST. Full training and evaluation details are given in Appendix C.2 ."
+  },
+  {
+    "tag": "table",
+    "id": "S5.T1.7",
+    "text": "| Method | # Params | BPD ( ↓ ) | Autoregressive | PixelRNN [ 26 ] | – | 3.00 | Gated PixelCNN [ 27 ] | – | 3.03 | PixelCNN++ [ 22 ] | 53M | 2.92 | PixelSNAIL [ 5 ] | 46M | 2.85 | Image Transformer [ 18 ] | – | 2.90 | Sparse Transformer [ 6 ] | 59M | 2.80"
+  },
+  {
+    "tag": "table",
+    "id": "S5.T1.8",
+    "text": "| Method | # Params | BPD ( ↓ ) | Pure-uniform discrete diffusion | M2S (ours) | 28.4M | ≤ 3.129 | SEDD [ 15 ] | 28.4M | ≤ 3.173 | Absorbing-mask discrete diffusion | D3PM Absorb [ 1 ] | 37M | ≤ 4.40 | Campbell et al. Absorb [ 4 ] | 28M | ≤ 3.52 | MD4 [ 23 ] | 28M | ≤ 2.75 | Discrete-Gaussian diffusion | D3PM Gauss + logistic [ 1 ] | 36M | ≤ 3.44 | Campbell et al. ( τ LDR) [ 4 ] | 36M | ≤ 3.59"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS2.p4.1",
+    "text": "Language Modeling: We compare M2S against SEDD [ 15 ] , MDLM [ 21 ] , GIDD [ 28 ] , and Neural CTMC [ 14 ] on OpenWebText [ 9 ] . To ensure a fair comparison, M2S and all baselines (SEDD, MDLM, GIDD, Neural CTMC) use an identical backbone architecture (12-layer DiT-style Transformer, 768 hidden dim, 12 heads, ∼ 169M parameters); the only difference across methods is the parameterization of the reverse process and its associated loss. For GIDD we report results with p unif ∈ { 0.0 , 0.1 , 0.2 } , where p unif = 0.0 corresponds to a pure mask process. For evaluation, we draw 1024 unconditional samples from each model and score them with a pretrained Gemma2-9B model to obtain generative perplexity (PPL); each method is run with multiple sampling seeds and we report the best PPL across seeds."
+  },
+  {
+    "tag": "table",
+    "id": "S5.T2.7",
+    "text": "| Type | Method | Train Toks | Max Len | 16 | 32 | 64 | 128 | mask | SEDD [ 15 ] | 682B | 1024 | 825.5 | 337.9 | 186.5 | 127.2 | MDLM [ 21 ] | 262B | 1024 | 1432.8 | 553.7 | 301.6 | 210.5 | GIDD ( p unif = 0.0 ) [ 28 ] | 262B | 512 | 2773.1 | 993.7 | 529.6 | 414.3 | mixture | GIDD ( p unif = 0.1 ) [ 28 ] | 262B | 512 | 702.0 | 398.9 | 270.8 | 249.8 | GIDD ( p unif = 0.2 ) [ 28 ] | 262B | 512 | 770.4 | 430.1 | 344.3 | 293.0 | uniform | Neural CTMC [ 14 ] | 262B | 512 | 578.3 | 258.8 | 189.7 | 183.6 | SEDD [ 15 ] | 262B | 512 | 963.9 | 353.2 | 247.7 | 204.1 | GIDD [ 28 ] | 262B | 512 | 2134.0 | 455.6 | 271.7 | 226.0 | M2S (Bayes, cosine) | 262B | 512 | 254.6 ¯ | 175.3 ¯ | 152.6 ¯ | 148.8 ¯"
+  },
+  {
+    "tag": "p",
+    "id": "S5.T2.8",
+    "text": "Note: (1) The losses of SEDD (mask) and GIDD ( p unif = 0.0 ) are equivalent to the MDLM loss. (2) Checkpoint and sampler details are given in Appendix C.3 ."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS2.p5.1",
+    "text": "Table 2 shows that M2S with Bayes sampling on the cosine grid achieves the best overall PPL at 16–64 steps ( 254.6 , 175.3 , and 152.6 ) and the best PPL among 262B-token checkpoints at 128 steps ( 148.8 ). Figure 3 (b) compares the M2S sampling configurations and shows that Bayes sampling on the linear grid achieves the best 128-step PPL of 143.3 . Overall, M2S outperforms every evaluated uniform and mixture model at all four budgets. Against the strongest uniform baseline, M2S reduces PPL by 56 % at 16 steps ( 578.3 to 254.6 ) and by 22 % at 128 steps ( 183.6 to 143.3 ), demonstrating a consistent advantage across the full sampling range. At 128 steps, M2S ranks second overall only to SEDD (mask), which uses 682B training tokens compared with 262B for M2S."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "6 Conclusion"
+  },
+  {
+    "tag": "p",
+    "id": "S6.p1.1",
+    "text": "This work identifies Bayes realizability as a structural requirement for discrete score vectors. Positive SEDD scores define valid reverse CTMC rates, but the complete vector need not be induced by any clean-token posterior. We characterize this gap and introduce M2S, which predicts the one-site clean-token posterior and maps it to all candidate scores through the known forward kernel. The construction applies to known coordinate-wise kernels under a mild support condition, restricts uniform-corruption scores to the bridge polytope, and recovers MD4 under absorbing-mask corruption. Empirically, M2S improves FID over SEDD under identical MNIST and CIFAR-10 settings and outperforms the evaluated pure-uniform baselines on OpenWebText at every tested sampling budget. A fixed-checkpoint intervention further shows that projecting SEDD scores onto the bridge polytope removes the observed negative sampler weights and improves generative PPL. These results establish Bayes realizability as a practical design principle for score-based discrete diffusion."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "References"
+  },
+  {
+    "tag": "p",
+    "id": "p1.1",
+    "text": "Appendix"
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Contents"
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Appendix A Proofs"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p3.1",
+    "text": "For each clean token z , define"
+  },
+  {
+    "tag": "table",
+    "id": "A1.Ex4",
+    "text": "| | A z := ∑ x 0 : x 0 i = z p data ( x 0 ) ∏ j ≠ i P t ( j ) ( x j ∣ x 0 j ) , P z := P t ( i ) ( x i ∣ z ) . |"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p3.2",
+    "text": "These quantities collect all contributions outside site i . They give"
+  },
+  {
+    "tag": "table",
+    "id": "A1.Ex5",
+    "text": "| | p t ​ ( x ) = ∑ z A z ​ P z , p t ​ ( x i → y ) = ∑ z A z ​ P t ( i ) ​ ( y ∣ z ) . |"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p3.3",
+    "text": "The one-site posterior satisfies"
+  },
+  {
+    "tag": "table",
+    "id": "A1.Ex6",
+    "text": "| | Pr ⁡ ( X 0 i = z ∣ X t = x ) = A z ​ P z p t ​ ( x ) . |"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p3.4",
+    "text": "Let 𝒵 ⋆ = supp ⁡ ( π ⋆ ) = { z : A z ​ P z > 0 } . For every z ∈ 𝒵 ⋆ , we have P z > 0 , so define"
+  },
+  {
+    "tag": "table",
+    "id": "A1.Ex7",
+    "text": "| | g ⁡ ( z ) := P t ( i ) ​ ( y ∣ z ) P t ( i ) ​ ( x i ∣ z ) |"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p3.5",
+    "text": "on 𝒵 ⋆ . Expanding the conditional expectation over its support gives"
+  },
+  {
+    "tag": "table",
+    "id": "A1.EGx1",
+    "text": "| | 𝔼 ⁡ [ g ⁡ ( X 0 i ) ∣ X t = x ] | = ∑ z ∈ 𝒵 ⋆ π ⋆ ​ ( z ) ​ g ​ ( z ) | | | | = ∑ z ∈ 𝒵 ⋆ A z ​ P z p t ​ ( x ) ​ P t ( i ) ​ ( y ∣ z ) P z | | | | = 1 p t ​ ( x ) ​ ∑ z ∈ 𝒵 ⋆ A z ​ P t ( i ) ​ ( y ∣ z ) . |"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p3.6",
+    "text": "If z ∉ 𝒵 ⋆ , then either A z = 0 or P z = 0 . In the latter case, whenever A z > 0 , the token z occurs in the clean support at site i , so Assumption A.1 implies P t ( i ) ​ ( y ∣ z ) = 0 . Thus A z ​ P t ( i ) ​ ( y ∣ z ) = 0 outside 𝒵 ⋆ , and the restricted sum can be extended to all z . Hence"
+  },
+  {
+    "tag": "table",
+    "id": "A1.Ex11",
+    "text": "| | 𝔼 ⁡ [ g ⁡ ( X 0 i ) ∣ X t = x ] = ∑ z A z ​ P t ( i ) ​ ( y ∣ z ) p t ​ ( x ) = p t ​ ( x i → y ) p t ​ ( x ) . |"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p3.7",
+    "text": "The first equality above is the posterior expansion in the theorem, and the last equality is the concrete score s i ⋆ ​ ( x , t , y ) . ∎"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p5.1",
+    "text": "For u = s / r > 0 , the inequality u − 1 − log ⁡ u ≥ 0 gives h ⁡ ( s , r ) = r ⁡ ( u − 1 − log ⁡ u ) ≥ 0 , with equality only at u = 1 ."
+  },
+  {
+    "tag": "p",
+    "id": "A1.p6.1",
+    "text": "Theorem 3.6 of Lou et al. [15] , based on the continuous-time ELBO of Campbell et al. [4] , includes the target-only normalization r ⁡ ( log ⁡ r − 1 ) = r ​ log ⁡ r − r . Its integrand is therefore exactly h ⁡ ( s , r ) . Since T = 1 , the theorem gives, for every x 0 ,"
+  },
+  {
+    "tag": "table",
+    "id": "A1.EGx2",
+    "text": "| | − log ⁡ p θ , 0 ​ ( x 0 ) ≤ | ∫ 0 1 𝔼 x t ∼ q t ( ⋅ ∣ x 0 ) [ ∑ x ~ ≠ x t Q t ( x ~ , x t ) h ( s θ ( x t , t ; x ~ ) , q t ​ ( x ~ ∣ x 0 ) q t ​ ( x t ∣ x 0 ) ) ] d t | | | | + D KL ( q T ( ⋅ ∣ x 0 ) ∥ p ref ) , |"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p6.2",
+    "text": "written here in our row-generator convention."
+  },
+  {
+    "tag": "p",
+    "id": "A1.p7.1",
+    "text": "The coordinate-wise generator has a nonzero off-diagonal entry only when x ~ = x t i → y for some i and y ≠ x t i . For this pair,"
+  },
+  {
+    "tag": "table",
+    "id": "A1.Ex16",
+    "text": "| | Q t ​ ( x ~ , x t ) = Q t ( i ) ​ ( y , x t i ) , q t ​ ( x ~ ∣ x 0 ) q t ​ ( x t ∣ x 0 ) = P t ( i ) ​ ( y ∣ x 0 i ) P t ( i ) ​ ( x t i ∣ x 0 i ) = r i ​ ( x 0 , x t , t , y ) . |"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p7.2",
+    "text": "For the uniform process, Q t ( i ) ​ ( y , x t i ) = σ ˙ ​ ( t ) / K for y ≠ x t i . Hence the integral, after averaging over x 0 ∼ p data , is exactly ℒ M2S ​ ( θ ) because t ∼ Unif ⁡ [ 0 , 1 ] . Averaging the pointwise bound proves Eq. ( 9 ). ∎"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p9.1",
+    "text": "Condition on X t = x and write s ⋆ = s i ⋆ ​ ( x , t , y ) . Since 𝔼 ⁡ [ r i ∣ X t = x ] = s ⋆ by Theorem 4.1 ,"
+  },
+  {
+    "tag": "table",
+    "id": "A1.EGx3",
+    "text": "| | R x ​ ( s ) | : = 𝔼 ⁡ [ h ⁡ ( s , r i ) ∣ X t = x ] | | | | = s − s ⋆ ​ log ⁡ s + C x , |"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p9.2",
+    "text": "where C x is independent of s . Moreover,"
+  },
+  {
+    "tag": "table",
+    "id": "A1.Ex19",
+    "text": "| | R x ′ ​ ( s ) = 1 − s ⋆ s , R x ′′ ​ ( s ) = s ⋆ s 2 > 0 . |"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p9.3",
+    "text": "Thus R x is strictly convex and uniquely minimized at s ⋆ , with"
+  },
+  {
+    "tag": "table",
+    "id": "A1.Ex20",
+    "text": "| | R x ​ ( s ) − R x ​ ( s ⋆ ) = s − s ⋆ − s ⋆ ​ log ⁡ s s ⋆ = h ⁡ ( s , s ⋆ ) . |"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p9.4",
+    "text": "∎"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p11.1",
+    "text": "By Theorem 4.1 ,"
+  },
+  {
+    "tag": "table",
+    "id": "A1.Ex22",
+    "text": "| | B π ⋆ = s i ⋆ ( x , t ; ⋅ ) . |"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p11.2",
+    "text": "Write w y = w t , i ​ ( x i , y ) and let ℛ x ​ ( μ ) denote the conditional M2S risk summed over y ∈ 𝒴 + . Applying Proposition 4.3 to each candidate gives, for every μ with finite conditional risk,"
+  },
+  {
+    "tag": "table",
+    "id": "A1.EGx4",
+    "text": "| | ℛ x ​ ( μ ) − ℛ x ​ ( π ⋆ ) | = ∑ y ∈ 𝒴 + w y ​ h ​ ( ( B ​ μ ) y , ( B ​ π ⋆ ) y ) | | | | ≥ 0 . |"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p11.3",
+    "text": "Here every w y and ( B ​ π ⋆ ) y = s i ⋆ ​ ( x , t , y ) is positive. Since h ⁡ ( s , r ) = 0 if and only if s = r , equality holds exactly when"
+  },
+  {
+    "tag": "table",
+    "id": "A1.Ex25",
+    "text": "| | B + ​ μ = B + ​ π ⋆ . |"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p11.4",
+    "text": "This proves the first claim."
+  },
+  {
+    "tag": "p",
+    "id": "A1.p12.1",
+    "text": "We next prove the rank characterization. If μ , ν ∈ Δ K − 1 satisfy B + ​ μ = B + ​ ν , then v = μ − ν satisfies"
+  },
+  {
+    "tag": "table",
+    "id": "A1.Ex26",
+    "text": "| | B + ​ v = 0 , 𝟏 ⊤ ​ v = 𝟏 ⊤ ​ μ − 𝟏 ⊤ ​ ν = 0 . |"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p12.2",
+    "text": "Thus the null-space condition in Eq. ( 10 ) implies v = 0 and hence μ = ν , so B + is injective on Δ K − 1 ."
+  },
+  {
+    "tag": "p",
+    "id": "A1.p13.1",
+    "text": "For the converse, suppose there exists a nonzero v ∈ ker ⁡ ( B + ) with 𝟏 ⊤ ​ v = 0 . Let"
+  },
+  {
+    "tag": "table",
+    "id": "A1.Ex27",
+    "text": "| | μ ¯ = 1 K ​ 𝟏 , 0 < ε < 1 K ​ ∥ v ∥ ∞ , μ ± = μ ¯ ± ε ​ v . |"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p13.2",
+    "text": "The choice of ε ensures that every coordinate of μ ± is positive, while 𝟏 ⊤ ​ v = 0 gives 𝟏 ⊤ ​ μ ± = 1 . Hence μ + , μ − ∈ Δ K − 1 and μ + ≠ μ − . However,"
+  },
+  {
+    "tag": "table",
+    "id": "A1.Ex28",
+    "text": "| | B + ​ μ + − B + ​ μ − = 2 ​ ε ​ B + ​ v = 0 , |"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p13.3",
+    "text": "so B + is not injective on Δ K − 1 . This proves"
+  },
+  {
+    "tag": "table",
+    "id": "A1.Ex29",
+    "text": "| | B + is injective on Δ K − 1 ⟺ ker ( B + ) ∩ ker ( 𝟏 ⊤ ) = { 0 } . |"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p13.4",
+    "text": "Finally,"
+  },
+  {
+    "tag": "table",
+    "id": "A1.Ex30",
+    "text": "| | ker ⁡ [ B + 𝟏 ⊤ ] = ker ⁡ ( B + ) ∩ ker ⁡ ( 𝟏 ⊤ ) . |"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p13.5",
+    "text": "Because the augmented matrix has K columns, its kernel is trivial if and only if its column rank is K . This establishes both equivalences in Eq. ( 10 ). When they hold, B + ​ μ = B + ​ π ⋆ forces μ = π ⋆ ."
+  },
+  {
+    "tag": "p",
+    "id": "A1.p14.1",
+    "text": "For the uniform kernel, σ ˙ ​ ( t ) > 0 makes every candidate y ≠ x i positively weighted, so B + = B . Moreover, α t ∈ ( 0 , 1 ) implies ρ t ∈ ( 0 , 1 ) . Let k = x i and suppose μ , ν ∈ Δ K − 1 satisfy B ​ μ = B ​ ν . For any η ∈ Δ K − 1 , summing Eq. ( 7 ) over y ≠ k gives"
+  },
+  {
+    "tag": "table",
+    "id": "A1.EGx5",
+    "text": "| | F ⁡ ( η ) | : = ∑ y ≠ k ( ( B ​ η ) y − 1 ) | | | | = ( K − 1 ) ​ ( ρ t − 1 ) ​ η k + ( ρ t − 1 − 1 ) ​ ( 1 − η k ) . |"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p14.2",
+    "text": "The coefficient of η k is"
+  },
+  {
+    "tag": "table",
+    "id": "A1.Ex33",
+    "text": "| | ( K − 1 ) ​ ( ρ t − 1 ) − ( ρ t − 1 − 1 ) = ( ρ t − 1 ) ​ ( ( K − 1 ) + ρ t − 1 ) , |"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p14.3",
+    "text": "which is nonzero for ρ t ∈ ( 0 , 1 ) . Since B ​ μ = B ​ ν implies F ⁡ ( μ ) = F ⁡ ( ν ) , it follows that μ k = ν k . For each y ≠ k , Eq. ( 7 ) then gives"
+  },
+  {
+    "tag": "table",
+    "id": "A1.EGx6",
+    "text": "| | 0 | = ( B ​ μ ) y − ( B ​ ν ) y | | | | = ( ρ t − 1 ) ​ ( μ k − ν k ) + ( ρ t − 1 − 1 ) ​ ( μ y − ν y ) | | | | = ( ρ t − 1 − 1 ) ​ ( μ y − ν y ) . |"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p14.4",
+    "text": "Because ρ t − 1 − 1 ≠ 0 , we obtain μ y = ν y for every y ≠ k . Thus μ = ν , proving that the uniform bridge is injective on Δ K − 1 ; by the equivalence above, its augmented matrix has rank K . The unique minimizer is therefore μ = π ⋆ = 𝔼 ⁡ [ e X 0 i ∣ X t = x ] . ∎"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p16.1",
+    "text": "Because π ⋆ ∈ Δ K − 1 and s ⋆ = B t , k ​ π ⋆ , choosing μ = π ⋆ in Eq. ( 11 ) gives objective value zero. Hence every minimizer μ ^ satisfies B t , k ​ μ ^ = s ⋆ = B t , k ​ π ⋆ . The uniform bridge is injective on Δ K − 1 when α t ∈ ( 0 , 1 ) by Theorem 4.4 , so μ ^ = π ⋆ . Thus the minimizer is unique and equals the clean posterior. ∎"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p18.1",
+    "text": "Masked sites. Fix a site with x t i = m and let c t = α t / ( 1 − α t ) . The bridge and conditional target reduce to"
+  },
+  {
+    "tag": "table",
+    "id": "A1.Ex39",
+    "text": "| | s θ , i ( x t , t ; y ) = c t [ μ θ i ( x t , t ) ] y , r i ( x 0 , x t , t ; y ) = c t 𝟏 { y = x 0 i } . |"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p18.2",
+    "text": "Using h ⁡ ( s , 0 ) = s , substitution into the inner score-entropy sum in Eq. ( 8 ) gives"
+  },
+  {
+    "tag": "table",
+    "id": "A1.Ex40",
+    "text": "| | ∑ y ≠ m [ c t [ μ θ i ] y − c t 𝟏 { y = x 0 i } log ( c t [ μ θ i ] y ) + c t 𝟏 { y = x 0 i } log c t − c t 𝟏 { y = x 0 i } ] . |"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p18.3",
+    "text": "Because μ θ i is supported on the clean vocabulary, ∑ y ≠ m [ μ θ i ] y = 1 . The first and last terms therefore cancel after summation, and the two occurrences of log ⁡ c t also cancel. The remaining loss is"
+  },
+  {
+    "tag": "table",
+    "id": "A1.Ex41",
+    "text": "| | − c t ​ log ⁡ [ μ θ i ] x 0 i . |"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p18.4",
+    "text": "The Kolmogorov equation gives the clean-to-mask rate Q t ( i ) ( y , m ) = − α ˙ t / α t , independent of the clean candidate y . Therefore,"
+  },
+  {
+    "tag": "table",
+    "id": "A1.Ex42",
+    "text": "| | Q t ( i ) ​ ( y , m ) ​ c t = − α ˙ t α t ​ α t 1 − α t = − α ˙ t 1 − α t . |"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p18.5",
+    "text": "Thus, summing over masked sites and taking the expectation gives exactly Eq. ( 15 )."
+  },
+  {
+    "tag": "p",
+    "id": "A1.p19.1",
+    "text": "Unmasked sites. Now let x t i = x 0 i = k ≠ m . For every candidate y ≠ k , Q t ( i ) ​ ( y , k ) = 0 : clean-to-clean rates vanish, and the absorbing state has no outgoing rate. Thus every candidate weight is zero, so unmasked sites make no contribution. This completes the reduction. ∎"
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Appendix B Algorithms"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "B.1 Training Algorithm"
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS1.p1.1",
+    "text": "During training, a clean token z is corrupted according to the uniform kernel"
+  },
+  {
+    "tag": "table",
+    "id": "A2.E16",
+    "text": "| | q t ( y ∣ z ) = α t 𝟏 { y = z } + 1 − α t K , α t = 1 − t , | | (16)"
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS1.p1.2",
+    "text": "where y is the corrupted token, K is the vocabulary size, and t ∈ [ 0 , 1 ] ."
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS1.p2.1",
+    "text": "Algorithm 1 summarizes the training procedure. Given a clean sequence x 0 and a diffusion time t , we sample x t from the forward kernel in Eq. ( 16 ). The model predicts the clean-token posterior, converts it to concrete scores through the M2S bridge, and is optimized with the loss in Eq. ( 8 )."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "B.2 Sampling Algorithms"
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS2.p1.1",
+    "text": "M2S pairs Euler and Bayes updates with either a linear or cosine time grid. This gives four samplers: Euler-linear, Euler-cosine, Bayes-linear, and Bayes-cosine."
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS2.p2.1",
+    "text": "For M sampling steps, let t 0 > t 1 > ⋯ > t M denote the reverse-time grid:"
+  },
+  {
+    "tag": "table",
+    "id": "A2.E17",
+    "text": "| | t m lin = 1 − m M , t m cos = cos ( π ​ m 2 ​ M ) , m = 0 , … , M , | | (17)"
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS2.p2.2",
+    "text": "Let Δ m = t m − t m + 1 . Both grids start at t 0 = 1 and end at t M = 0 . All samplers initialize X t 0 from the uniform distribution and update all sites in parallel. At step m , the model predicts the clean-token posterior μ θ , i from the current sequence x = X t m and maps it to scores using Eq. ( 7 ). Euler sampling uses the reverse rates"
+  },
+  {
+    "tag": "table",
+    "id": "A2.E18",
+    "text": "| | R m , i ​ ( y ) = Q t m ( i ) ​ ( y , x i ) ​ s θ , i ​ ( x , t m , y ) , y ≠ x i . | | (18)"
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS2.p3.1",
+    "text": "Bayes sampling draws directly from the finite-time posterior instead of discretizing the reverse rates. For the current token k = X t m i , marginalizing over μ θ , i gives"
+  },
+  {
+    "tag": "table",
+    "id": "A2.E19",
+    "text": "| | p ~ m , i ​ ( y ) = ∑ z = 1 K [ μ θ , i ] z ​ q t m + 1 ​ ( y ∣ z ) ​ q t m | t m + 1 ​ ( k ∣ y ) q t m ​ ( k ∣ z ) . | | (19)"
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Appendix C Experimental Details"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "C.1 MNIST Experiments"
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS1.p1.1",
+    "text": "We compare M2S and SEDD on 28 × 28 MNIST images quantized to K = 256 gray levels. For a fair comparison, both methods use the same width-64 U-Net architecture and parameter count, optimization hyperparameters (AdamW with a learning rate of 2 × 10 − 4 ), uniform transition kernel and forward process α t = e − t , 50-epoch training budget and generate samples with the same sampler, while differing only in the training parameterization: M2S predicts the posterior mean, whereas SEDD predicts the log-score directly. We generate 5000 samples for each model and compute FID against the first 5000 MNIST test images."
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS1.p2.1",
+    "text": "Table 3 compares the two methods with 50, 100, and 200 sampling steps while holding all other settings fixed. M2S lowers FID by more than 52 points at every budget."
+  },
+  {
+    "tag": "table",
+    "id": "A3.T3.5",
+    "text": "| Objective | 50 steps | 100 steps | 200 steps | M2S (ours) | 72.80 | 72.87 | 73.44 | SEDD | 127.18 | 126.81 | 126.19"
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS1.p3.1",
+    "text": "Figure 4 shows the first 64 uncurated samples from the 200-step runs. M2S produces clearer strokes and fewer isolated bright pixels than SEDD, consistent with the FID comparison."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "C.2 CIFAR-10 Experiments"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Training setup."
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS2.SSS0.Px1.p1.1",
+    "text": "We follow the CIFAR-10 [ 13 ] setup of MD4 [ 23 ] . Each 32 × 32 RGB image is represented as a length-3072 sequence with 256 states per color channel. We use the same approximately 28M-parameter U-Net with self-attention, AdamW with learning rate 4 × 10 − 4 and weight decay 0.01 . The warmup covers 25,600 image presentations, equal to 100 MD4 batch-256 updates and 6.25 of our large-batch updates, and is followed by cosine learning-rate decay. The model is trained without data augmentation. M2S retains the clean-token posterior head but uses pure-uniform corruption and maps its output to concrete scores as described in Section 4 ."
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS2.SSS0.Px1.p2.1",
+    "text": "MD4 trains for 2M updates with batch size 256. We use a global batch size of 4096 for 125,000 updates, matching its total budget of 512M image presentations (10,240 CIFAR-10-equivalent epochs). The resulting 28,427,520-parameter checkpoint achieves a CIFAR-10 test BPD upper bound of 3.129 . Re-evaluating SEDD under exactly the same test protocol gives 3.173 , so M2S lowers test BPD by approximately 0.045 ."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Optimization trace."
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS2.SSS0.Px2.p1.1",
+    "text": "The two parameterizations are trained with the same complete score-entropy objective: M2S maps posterior logits to a log-score through the uniform bridge, whereas SEDD predicts the log-score directly, after which both use the same time distribution, corruption kernel, token sum, and batch mean. We log the all-reduced raw objective over all 16 ranks at every optimizer step and convert step u to 4096 ​ u / 50,000 CIFAR-10-equivalent epochs. M2S starts higher and optimizes more slowly early in training, but its trailing 625-step mean makes its final crossover below SEDD at equivalent epoch 3963.6 and remains lower thereafter. Over the final 5,000 updates, the mean raw loss is 6770.1 for M2S and 6901.9 for SEDD. This curve is an optimization diagnostic, distinct from the held-out BPD estimates above."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Generation protocol."
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS2.SSS0.Px3.p1.1",
+    "text": "We compare the EMA weights at update 125,000 for M2S and SEDD. Both checkpoints have 28,427,520 parameters and were trained without augmentation using the same optimizer, schedule, global batch size, and 512M image-presentation budget. For each method, we generate 50,000 images with the same 256-step categorical Euler discretization, cosine time grid, eight-GPU rank assignment, per-GPU batch size 256, and seed 20260723. Every rank-local batch is independently seeded from its first global sample index, so corresponding M2S and SEDD images use the same initial noise and categorical random-number stream even after a restart. We do not apply a final clean-token projection, rejection, or sample filtering. The generation paths differ only in the learned model output and the corresponding reverse-rate construction: M2S maps a posterior through the bridge, whereas SEDD exponentiates a directly predicted log-score."
+  },
+  {
+    "tag": "table",
+    "id": "A3.T4.10",
+    "text": "| Method | Admissible score set | Test BPD ( ↓ ) | FID-50k ( ↓ ) | M2S (ours) | 𝒫 t , k = B t , k ​ ( Δ K − 1 ) | ≤ 3.129 | 28.09 | SEDD | ℝ > 0 K − 1 | ≤ 3.173 | 42.83"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Connection to Bayes realizability."
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS2.SSS0.Px4.p1.1",
+    "text": "Theorem 4.1 shows that the true score vector is induced by one clean-token posterior. Because M2S predicts that posterior in the simplex, its entire off-diagonal score vector lies in the bridge polytope 𝒫 t , k from Eq. ( 12 ) at every network iterate. SEDD enforces positivity coordinate by coordinate but does not enforce this joint constraint. Under finite data, capacity, and optimization, the M2S parameterization therefore removes non-Bayesian score degrees of freedom and promotes a coherent reverse-rate field. In the controlled experiment, this structural restriction coincides with a 14.74 -point FID reduction ( 34.4 % ), the lower test BPD in Table 4 , and fewer isolated high-saturation pixels and local texture breaks in Figure 6 . Both parameterizations contain the population-optimal score, so the theorem alone does not imply a universal FID ordering; the paired result is empirical evidence consistent with the proposed finite-training mechanism."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "C.3 OpenWebText Experiments"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "M2S training."
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS3.SSS0.Px1.p1.1",
+    "text": "We train a 169.7M-parameter diffusion Transformer on OpenWebText with GPT-2 [ 20 ] tokenization and a maximum sequence length of 512. We use the uniform forward process and the M2S loss in Eq. ( 8 ), setting the time-sampling cutoff to 10 − 3 . The global batch size is 1584 across 24 H100 GPUs. We use AdamW with a peak learning rate of 5 × 10 − 4 , 3200 linear warmup steps, cosine decay, gradient clipping at 1.0 , and bf16 precision. The model is trained on 262B tokens."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "GenPPL evaluation."
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS3.SSS0.Px2.p1.1",
+    "text": "For each method and sampling-step budget, we draw 1024 unconditional samples and score 512 tokens per sample with the same Gemma2-9B evaluator. For checkpoints with max_len =1024, we evaluate only the first 512 generated tokens; all other checkpoints generate 512-token sequences. We report GenPPL as the exponentiated average next-token NLL assigned by the evaluator. To evaluate the baselines with their intended sampling procedures, MDLM, GIDD, SEDD, and Neural CTMC each use the sampler specified in the corresponding paper [ 21 , 28 , 15 , 14 ] . The sampling algorithms used for M2S are described in Appendix B . Generated samples are shown in Appendix E ."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Appendix D SEDD Bayes Realizability: Projection Repair, Violation Rates, and Sample Quality"
+  },
+  {
+    "tag": "p",
+    "id": "A4.p1.1",
+    "text": "This appendix develops and evaluates projection repair for SEDD scores. We first distinguish affine reconstruction, which reveals whether a score has a valid clean-token posterior, from simplex-constrained projection, which maps an non-realizable score to the nearest Bayes-realizable one. We then measure Bayes-realizability violations during SEDD sampling. Finally, we compare sample quality before and after projection repair at a fixed checkpoint and describe the projected SEDD sampler."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "D.1 Projection Repair"
+  },
+  {
+    "tag": "p",
+    "id": "A4.SS1.p1.1",
+    "text": "For current token k , time t , and an SEDD candidate-score vector s , we seek the valid clean-token posterior whose induced score is closest to s :"
+  },
+  {
+    "tag": "table",
+    "id": "A4.Ex43",
+    "text": "| | μ proj ​ ( s ) = arg ​ min μ ∈ Δ K − 1 ⁡ ∥ B t , k ​ μ − s ∥ 2 2 , s proj ​ ( s ) = B t , k ​ μ proj ​ ( s ) . |"
+  },
+  {
+    "tag": "p",
+    "id": "A4.SS1.p1.2",
+    "text": "Thus s proj ​ ( s ) is the Euclidean projection of s onto the set of scores produced by valid posteriors, 𝒫 t , k = B t , k ​ ( Δ K − 1 ) . Euclidean projection onto the probability simplex is a standard optimization primitive [ 8 , 7 ] . Our objective measures distance after the linear score map B t , k , so Section D.4 derives a specialized solver for the uniform bridge."
+  },
+  {
+    "tag": "p",
+    "id": "A4.SS1.p2.1",
+    "text": "The simplex constraint is what makes this projection nontrivial. The matrix B t , k ∈ ℝ ( K − 1 ) × K has full row rank, so if μ were allowed to be an arbitrary real vector, every s ∈ ℝ K − 1 could be written exactly as B t , k ​ μ and the projection would leave s unchanged. Even after imposing 𝟏 ⊤ ​ μ ~ = 1 , every s has a unique affine inverse, but this inverse may contain negative entries. Requiring μ ~ ∈ Δ K − 1 , including nonnegativity, is what restricts the score to 𝒫 t , k ."
+  },
+  {
+    "tag": "p",
+    "id": "A4.SS1.p3.1",
+    "text": "For the uniform bridge, this affine inverse has a closed form. Let n = K − 1 , d t = 1 − ρ t , and b t = d t / ρ t . Then"
+  },
+  {
+    "tag": "table",
+    "id": "A4.Ex44",
+    "text": "| | m ⁡ ( s ) = ∑ y ≠ k ( s y − ρ t ) d t ​ ( n + ρ t − 1 ) , μ ~ k = 1 − m ⁡ ( s ) , μ ~ y = s y − ρ t − d t ​ m ​ ( s ) b t . |"
+  },
+  {
+    "tag": "p",
+    "id": "A4.SS1.p3.2",
+    "text": "It is important to distinguish reconstruction from projection. The SEDD head produces"
+  },
+  {
+    "tag": "table",
+    "id": "A4.Ex45",
+    "text": "| | s y SEDD = exp ⁡ ( a θ , y ) , y ≠ k . |"
+  },
+  {
+    "tag": "p",
+    "id": "A4.SS1.p3.3",
+    "text": "Applying the affine inverse above gives a unique signed vector μ ~ ​ ( s SEDD ) with 𝟏 ⊤ ​ μ ~ = 1 . Reapplying the bridge defines the reconstruction"
+  },
+  {
+    "tag": "table",
+    "id": "A4.Ex46",
+    "text": "| | s rec := B t , k ​ μ ~ ​ ( s SEDD ) = s SEDD . |"
+  },
+  {
+    "tag": "p",
+    "id": "A4.SS1.p3.4",
+    "text": "The last equality is an algebraic identity on the full affine hyperplane, so s rec is a numerical consistency check, not a repair. In particular, a negative entry of μ ~ can coexist with s rec = s SEDD ."
+  },
+  {
+    "tag": "p",
+    "id": "A4.SS1.p4.1",
+    "text": "Bayes realizability requires μ ~ ∈ Δ K − 1 . Consequently, only the simplex-constrained projection changes a score outside the bridge polytope:"
+  },
+  {
+    "tag": "table",
+    "id": "A4.Ex47",
+    "text": "| | μ proj := μ proj ​ ( s SEDD ) , s proj := B t , k ​ μ proj . |"
+  },
+  {
+    "tag": "p",
+    "id": "A4.SS1.p4.2",
+    "text": "Thus s proj = s SEDD if and only if μ ~ ∈ Δ K − 1 ."
+  },
+  {
+    "tag": "p",
+    "id": "A4.SS1.p5.1",
+    "text": "Section D.4 derives the scalar-threshold solver used by the projected SEDD sampler."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "D.2 Bayes-Realizability Violation Rates"
+  },
+  {
+    "tag": "p",
+    "id": "A4.SS2.p1.1",
+    "text": "We use three sets of samples for different purposes: four trajectories for the diagnostic in Figure 2 (b), 128 trajectories to measure Bayes-realizability violations, and 1,024 paired sequences to evaluate projection repair. Because the three analyses use different units, their reported percentages should be interpreted separately."
+  },
+  {
+    "tag": "table",
+    "id": "A4.T5.5",
+    "text": "| Data | Purpose | Reported unit | 4 SEDD trajectories | Negative-weight diagnostic in Figure 2 (b) | Step-averaged candidate-score and position rates | 128 SEDD trajectories | Bayes-realizability violation rates | 8,388,608 position-step score vectors | 1,024 paired sequences | Sample quality before and after projection repair | 67,633,152 position updates and sequence quality"
+  },
+  {
+    "tag": "p",
+    "id": "A4.SS2.p2.1",
+    "text": "For the first two analyses, we used the original SEDD scores throughout sampling. At each state and position, we recorded the complete score vector and checked whether every coordinate lay in the required interval and whether the complete vector was induced by a valid clean-token posterior. These checks did not alter the generated trajectories. Only the projection experiment in Section D.3 replaced s SEDD with s proj during sampling."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Sampler-weight violations."
+  },
+  {
+    "tag": "p",
+    "id": "A4.SS2.SSS0.Px1.p1.1",
+    "text": "We ran four length-512 sequences with the 128-step SEDD sampler. At each step we evaluated the SEDD score s SEDD and its projection on the same current states. Averaged over steps, 9.781 % of off-diagonal candidate scores violated the coordinate box, and 37.632 % of positions had at least one negative pre-normalization weight. Projection removed all observed negative weights, giving the diagnostic in Figure 2 (b)."
+  },
+  {
+    "tag": "p",
+    "id": "A4.SS2.SSS0.Px1.p2.1",
+    "text": "For the 128-trajectory analysis, we used the partition in Eq. ( 13 ). To distinguish material violations from numerical effects near the boundary, we split 𝒞 t , k ∖ 𝒫 t , k at ε μ = 10 − 6 . Table 6 reports the resulting four classes over 512 positions and 128 sampler steps per trajectory."
+  },
+  {
+    "tag": "table",
+    "id": "A4.T6.5",
+    "text": "| Position-step class | Criterion | Fraction | Count | Outside 𝒞 t , k | s SEDD ∉ 𝒞 t , k | 25.0177 % | 2,098,635 | In 𝒞 t , k ∖ 𝒫 t , k , material | s SEDD ∈ 𝒞 t , k ∖ 𝒫 t , k and min ⁡ μ ~ < − 10 − 6 | 56.2310 % | 4,716,994 | In 𝒞 t , k ∖ 𝒫 t , k , boundary | s SEDD ∈ 𝒞 t , k ∖ 𝒫 t , k and − 10 − 6 ≤ min ⁡ μ ~ < 0 | 18.7419 % | 1,572,188 | In 𝒫 t , k | s SEDD ∈ 𝒫 t , k | 0.0094 % | 791"
+  },
+  {
+    "tag": "p",
+    "id": "A4.SS2.SSS0.Px1.p3.1",
+    "text": "Across position-steps, 25.0177 % lay outside 𝒞 t , k , 56.2310 % were material violations in 𝒞 t , k ∖ 𝒫 t , k , 18.7419 % formed its numerical boundary band, and only 0.0094 % lay in 𝒫 t , k . The 56.2310 % rate was counted directly because the marginal coordinate and posterior-sign violations overlap ( 1.2584 % )."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "D.3 Sample Quality after Projection Repair"
+  },
+  {
+    "tag": "p",
+    "id": "A4.SS3.p1.1",
+    "text": "To isolate the effect of projection repair, we kept the pure-uniform SEDD checkpoint and sampler fixed and changed only the score passed to the sampler. It received either s SEDD or s proj = B t , k ​ μ proj . For each setting, we generated 1,024 sequences of length 512 with 128 sampling steps. Each pair started from the same initial noise and used the same random numbers and final denoising update."
+  },
+  {
+    "tag": "p",
+    "id": "A4.SS3.p2.1",
+    "text": "With projected scores, none of the observed pre-normalization sampler weights was negative. We decoded the samples with the GPT-2 tokenizer and measured external GenPPL using the same Gemma2-9B evaluator as in the main language experiment. Table 7 summarizes the comparison; confidence intervals are estimated by sequence bootstrap, with samples paired across the two settings."
+  },
+  {
+    "tag": "table",
+    "id": "A4.T7.5",
+    "text": "| Score input | Average NLL | External GenPPL | 95% GenPPL interval | s SEDD | 5.31615 | 203.60 | [ 196.64,210.45 ] | s proj = B t , k ​ μ proj | 5.16518 | 175.07 | [ 169.10,181.19 ]"
+  },
+  {
+    "tag": "p",
+    "id": "A4.SS3.p3.1",
+    "text": "Using projected scores lowered external GenPPL from 203.60 to 175.07 , a 14.0 % reduction. The paired bootstrap consistently favored projection, and all generated sequences were distinct in both settings, so the gain was not explained by sequence collapse."
+  },
+  {
+    "tag": "p",
+    "id": "A4.SS3.p4.1",
+    "text": "Because the checkpoint and sampler were unchanged, this comparison isolates the effect of projection repair at inference time for this checkpoint. It does not imply that post-hoc projection is equivalent to training M2S; external GenPPL is also an external measure of sample quality, not the model’s likelihood."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "D.4 Projected SEDD Sampler"
+  },
+  {
+    "tag": "p",
+    "id": "A4.SS4.p1.1",
+    "text": "The uniform bridge permits an exact reduction of the simplex-constrained projection to a scalar threshold. Let u = μ − k , z = s − k SEDD − ρ t ​ 𝟏 , n = K − 1 , d = 1 − ρ t , and b = d / ρ t . Since μ k = 1 − 𝟏 ⊤ ​ u , Eq. ( 7 ) gives"
+  },
+  {
+    "tag": "table",
+    "id": "A4.E20",
+    "text": "| | min u ≥ 0 , 1 ⊤ ​ u ≤ 1 ⁡ ‖ ( b ​ I + d ​ 𝟏𝟏 ⊤ ) ​ u − z ‖ 2 2 . | | (20)"
+  },
+  {
+    "tag": "p",
+    "id": "A4.SS4.p1.2",
+    "text": "For the objective in Eq. ( 20 ), define"
+  },
+  {
+    "tag": "table",
+    "id": "A4.Ex48",
+    "text": "| | c = b 2 , h = d 2 ​ ( n + 2 ρ t ) , g y = b ​ z y + d ​ ∑ v ≠ k z v . |"
+  },
+  {
+    "tag": "p",
+    "id": "A4.SS4.p1.3",
+    "text": "The KKT conditions give"
+  },
+  {
+    "tag": "table",
+    "id": "A4.Ex49",
+    "text": "| | u y = [ g y − θ ] + c . |"
+  },
+  {
+    "tag": "p",
+    "id": "A4.SS4.p1.4",
+    "text": "If the mass constraint is inactive, the scalar threshold satisfies ∑ y ≠ k u y = θ / h with θ ∈ [ 0 , h ] . If it is active, it satisfies ∑ y ≠ k u y = 1 with θ ∈ [ h , max y ≠ k ⁡ g y ] . At the branch point θ = h , let m h = c − 1 ​ ∑ y ≠ k [ g y − h ] + . The mass constraint is active exactly when m h > 1 . In either branch, the mass on the left decreases monotonically while the target on the right is nondecreasing, so batched bisection solves all positions without sorting the vocabulary. Here [ a ] + = max ⁡ { a , 0 } . The resulting projection is applied at every position before the standard SEDD update, as summarized in Algorithm 4 ."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Appendix E Sample Generation"
+  },
+  {
+    "tag": "p",
+    "id": "A5.p1.1",
+    "text": "The following passages are randomly selected excerpts from samples generated by the M2S model using 128 sampling steps."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Instructions for reporting errors"
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the methods listed below:"
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "Tip: You can select the relevant text first, to include it in your report."
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "Our team has already identified the following issues . We appreciate your time reviewing and reporting rendering errors we may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability should not be a barrier to accessing research. Thank you for your continued support in championing open access for all."
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion , and welcome developer contributions ."
+  }
+]

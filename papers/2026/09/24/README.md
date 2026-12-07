@@ -2,26 +2,35 @@
 
 **规范：** V3
 **窗口：** 2026-09-23T09:00:00+08:00 ～ 2026-09-24T09:00:00+08:00
+**窗口说明：** 按用户 2026-11-21 恢复授权，保留旧滚动窗、候选日期、评分、URL 和有效证据；只在前一北京时间自然日补查遗漏。
+**补充窗口：** 2026-09-23 ～ 2026-09-23
+**冻结候选日期：** [原报告逐字保存](../_sources/daily-20260924/baseline-before-supplement-20261121.md)
 **状态：** 完成
 **Books：** 纳入本次
-**检查时间：** 2026-09-24T19:29:44+08:00
+**检查时间：** 2026-11-21T23:31:39+08:00
 
 ## 1. 结论
 
-本窗不应把旧论文的修订或次日才公告的论文搬进来。已定点审阅多条改变系统设计边界的路线：KV 容量风险与工作集估计、PD 弹性容量、训练恢复、推测解码关键路径、评价题目有效性、具身状态，以及 Agent Context/Tool 的证据门。对应长期增量已写入各自 Books owner；不是把所有 arXiv 相关论文都入选。Google DeepMind 的持久云端记忆只取得厂商博客，尚缺技术白皮书，不把安全保证写入 Books。已补齐本窗 arXiv 主题查询、官方 New 停止点与跨类去重；剩余来源限制按 §5 隔离，独立语义验收的实际范围见 §6。
+**2026-11-22 定点增补（独立复核通过）：** 定点恢复 09-23 日报曾记录但未入选的 `2609.26061` 日期线索。官方首发是 09-23 自然日，对应该日报的补充窗；原 37 项不调整，合计 38。下文旧结论只描述原批，其他已验材料不重跑。
+
+09-23 自然日补查新增 **2 个候选家族**：TSS 提供同一草稿路径下更换验证器的受限实证，标准审阅完成，实际机制已由 Ch48 覆盖；Dual-Frontier 将 World Model 的使用资格收窄到候选相对参考的收益与相关模型误差，必要证据已深入审阅，差额已落实 Ch25，写后与日级独立复核见 §6。原 35 个家族仍在，合计 37；原 [Private AI Compute 简报](https://services.google.com/fh/files/misc/private_ai_compute_technical_brief.pdf) 已定点恢复并按设计边界写入 Ch72，不重新评分或改变归属。未取得 GravityOCR 较早同核心原件的历史可见性日期，隔离为归属保留。Sol/Luna 与缓存公告已在前一份日报处理，不重复计入。
+
+以下保留原滚动窗的历史观察；与 PAC 的补证结果及补窗限制分别见 §4 与 §5。
+
+本窗不应把旧论文的修订或次日才公告的论文搬进来。已定点审阅多条改变系统设计边界的路线：KV 容量风险与工作集估计、PD 弹性容量、训练恢复、推测解码关键路径、评价题目有效性、具身状态，以及 Agent Context/Tool 的证据门。对应长期增量已写入各自 Books owner；不是把所有 arXiv 相关论文都入选。原审阅时 Google DeepMind 的持久云端记忆只取得厂商博客，补证见 §4；不把安全保证写入 Books。已补齐本窗 arXiv 主题查询、官方 New 停止点与跨类去重；剩余来源限制按 §5 隔离，独立语义验收的实际范围见 §6。
 
 ## 2. 来源覆盖
 
 | 来源 | 检查范围与依据 | 结果 | 缺口 |
 | --- | --- | --- | --- |
-| SRC-OPENAI | [官方 News RSS](https://openai.com/news/rss.xml) 按倒序读到 09-23 00:00 UTC 窗外停止点；窗内八条含 Academy、商业案例、政策发言及 MentalHealthBench；[Research](https://openai.com/research/index/) 亦已检查 | 已检查 | 八条未见改变本项目长期机制的研究，MentalHealthBench 是特定临床沟通评价，不扩成通用 LLM 系统证据 |
+| SRC-OPENAI | 原窗 [News RSS](https://openai.com/news/rss.xml) 八条及 [Research](https://openai.com/research/index/) 保留；补窗按 RSS `pubDate` 转北京时间得 11/1,421 条，Sol/Luna 为 02:00、prompt caching 为 05:00；详见[补查原件与筛选](../_sources/daily-20260924/SUPPLEMENT_20261121.md#openai两个同家族发布事件与其他-rss-命中) | 已检查 | 两技术发布已在 09-23 日报判断，API 版本事实不推未披露底层；其余 9 条客户、开放范围、政策、教育或领域评估不入候选 |
 | SRC-ANTHROPIC | [Research](https://www.anthropic.com/research) 顶部 09-23 生命科学公告与次项 09-17；Publication 列表首项 09-17 | 已检查 | 生命科学发现/实验室公告在本项目当前暂缓的 AI for Science 范围，未见本窗项目范围新研究；不为排除项追索小时级日期 |
-| SRC-GOOGLE-AI | [DeepMind News](https://deepmind.google/blog/) 的 [Private AI Compute 更新](https://deepmind.google/blog/advancing-private-ai-compute-with-secure-server-side-memory/) HTML `datePublished=2026-09-23T16:00:57.674000+00:00`，即北京时间 09-24 00:00；[Google Research Blog](https://www.research.google/blog/) 日期倒序首项 09-18；[Publications](https://research.google/pubs/) 只给年份、不给可靠日时刻 | 受阻 | private memory technical brief PDF 未取得；Publications 无法以目录证明本窗零新增，仅作为隔离的覆盖限制，不能据此断言无遗漏 |
+| SRC-GOOGLE-AI | 原窗 [Private AI Compute](https://deepmind.google/blog/advancing-private-ai-compute-with-secure-server-side-memory/) 仍归 09-24 00:00 后，原 [technical brief](https://services.google.com/fh/files/misc/private_ai_compute_technical_brief.pdf) 已取得；补窗 [DeepMind RSS](https://deepmind.google/blog/rss.xml) 1/100 项 Gemini 3.8 TTS，查公告与模型卡；[Google Research Blog RSS](https://research.google/blog/rss/) 0/100；详见[补查证据](../_sources/daily-20260924/SUPPLEMENT_20261121.md#其他机构与定点版本) | 受阻 | TTS 未有新生成机制；[Publications](https://research.google/pubs/) 无可靠按日目录，隔离覆盖限制；PAC 剩余安全主张另见 §5 |
 | SRC-META-AI | [Research](https://ai.meta.com/research/) 动态首页不可用；改查官方按日期倒序的 [results](https://ai.meta.com/results/)，最新 Publication 为 09-06 | 已检查 | 此停止点只覆盖官方 results 目录，不外推 Meta 全组织所有仓库无事件 |
-| SRC-QWEN | 旧入口 [qwenlm.github.io](https://qwenlm.github.io/) 已跳转；[官方 Research 关联页面](https://qwen.ai/research/qwen3.8-livetranslate) 的 Latest Research 首项为 09-20，以下为 09-18；[Qwen3.8-Omni v1](https://arxiv.org/abs/2609.25611) 属前一日 arXiv 公告批次 | 已检查 | 本窗未在可读官方研究序列中见新增；窗外论文回拨真实归属日，不重复评分 |
+| SRC-QWEN | 旧入口 [qwenlm.github.io](https://qwenlm.github.io/) 已跳转；[官方 Research 关联页面](https://qwen.ai/research/qwen3.8-livetranslate) 的 Latest Research 首项为 09-20，以下为 09-18；[Qwen3.8-Omni v1](https://arxiv.org/abs/2609.25611) 属前一日 arXiv 公告批次 | 已检查 | 补窗仅点查 [preview/nightly 原件](../_sources/daily-20260924/SUPPLEMENT_20261121.md#其他机构与定点版本)，共用条目与单项修复不作新机制；原窗未在可读官方研究序列中见新增；窗外论文回拨真实归属日，不重复评分 |
 | SRC-DEEPSEEK | [Research & News](https://www.deepseek.com/en/news/) News 首项 09-10，Research Index 首项 06-24 | 已检查 | 官方该序列未见本窗研究；不把普通仓库更新时间当论文发表 |
-| SRC-MOONSHOT | [平台博客](https://platform.kimi.com/blog) 倒序首项 2025-11-07；未把仓库 `push` 时间当新研究事件 | 已检查 | 此结论限博客入口；若后续仓库出现有署名新报告或重要发布，定点核其真实首次公开日 |
-| SRC-TENCENT-HUNYUAN | [Research](https://hunyuan.tencent.com/research) 页面超时后，官方 `publicList` 接口返回 9/9 条；新增同题博客《When Do Larger Batches Help Scale LLM Reinforcement Learning?》的 `publicAt=2026-09-23T16:05:28+08:00`，次项为 08-28 | 已检查 | 对应 [arXiv:2608.29296v1](https://arxiv.org/abs/2608.29296) 已于 08-29 提交；可核摘要的 batch/throughput/time-to-target 机制相同。博客正文此次不可访问，不能断言完全相同，也不凭延迟博客重复评分；只有发现独立新增机制才定点重开 |
+| SRC-MOONSHOT | [平台博客](https://platform.kimi.com/blog) 倒序首项 2025-11-07；未把仓库 `push` 时间当新研究事件 | 已检查 | 补窗另查 [Kimi Code 2.1.0](https://github.com/MoonshotAI/kimi-code/releases/tag/@moonshot-ai/kimi-code@2.1.0)；重要工作区安全修复已在 [PR #3964](https://github.com/MoonshotAI/kimi-code/pull/3964) 较早公开，2.1.0 只确认已纳入该版本，不重复评分或作安全保证 |
+| SRC-TENCENT-HUNYUAN | [Research](https://hunyuan.tencent.com/research) 页面超时后，官方 `publicList` 接口返回 9/9 条；新增同题博客《When Do Larger Batches Help Scale LLM Reinforcement Learning?》的 `publicAt=2026-09-23T16:05:28+08:00`，次项为 08-28 | 受阻 | 对应 [arXiv:2608.29296v1](https://arxiv.org/abs/2608.29296) 已于 08-29 提交；可核摘要的 batch/throughput/time-to-target 机制相同。博客正文此次不可访问，不能断言完全相同，也不凭延迟博客重复评分；补窗依用户停止要求未复访或换入口，留覆盖限制；在用户重新授权且取得原件前不重开 |
 | SRC-ZAI | [Research](https://www.zhipuai.cn/zh/research) 可见时间排序，首项 08-26；官方 [模型发布说明](https://docs.z.ai/release-notes/new-released) 倒序首项亦为 08-26 | 受阻 | 发布说明可闭合，但 Research 动态页未建立可靠翻页终点；隔离其零新增断言，获可读列表/API 后定点重开 |
 | SRC-BYTEDANCE-SEED | [Research](https://seed.bytedance.com/en/research) 博客首项 SeedRealtime 的[正文](https://seed.bytedance.com/en/blog/seedrealtime-audio-visual-full-duplex-llm-released-toward-omni-modal-natural-interaction) 标 08-05；[论文目录](https://seed.bytedance.com/en/public_papers) 按 newest→oldest 首项 08-18 | 已检查 | 可读官方博客和论文目录未见本窗新增 |
 | SRC-BAIDU-ERNIE | [Blog](https://ernie.baidu.com/blog/zh/) 首项 05-09；[Publication](https://ernie.baidu.com/blog/zh/publication/) 仅列历史技术报告 | 已检查 | 官方两入口未见本窗新增；未对仓库普通 commit 做论文事件推断 |
@@ -29,13 +38,18 @@
 | SRC-MINIMAX | [英文](https://www.minimax.io/blog) 与[中文](https://www.minimax.cn/blog) Research Blog 倒序首项均为 08-13 | 已检查 | 两站可读研究序列未见本窗新增 |
 | SRC-ARXIV | 2026-09-24 [官方 New](https://arxiv.org/list/cs.CL/new) 的 `cs.CL/LG/DC/AI/CV/RO/AR/PL/OS/PF/IR/MA` 十二类均读至 New 段结束，排除 Cross/Replacement；分别为 73/115/8/59/106/91/10/0/1/1/13/7，按 arXiv ID 去重后为 484 个原始身份，**不是候选数**。另用 [官方查询接口](https://export.arxiv.org/api/query) 在提交时间 09-22～09-24 UTC 的宽范围做四组主题补检：模型 `language model/LLM/Transformer/MoE`（CL/LG/AI）243；多模态 `multimodal/vision-language/world model/video generation/robot policy`（CV/RO/CL/LG）118；Infra `KV cache/GPU/distributed training/serving/checkpoint/kernel`（DC/AR/OS/PF/LG/CL）71；Agent/Eval `agent/tool/benchmark/evaluation/retrieval/memory`（AI/IR/MA/CL/RO）441。均 `start=0,max_results=500`，单页结果少于上限；提交时间只作召回，最终仍与 09-24 New 交叉，四组交集去重 295，不转成 295 篇摘要队列。对 New 身份按项目主题浏览标题，含糊/高疑似再读完整摘要；独立复核另定点读约 31 条（与先前题摘样本有重叠，不能直接相加）。34 个 arXiv 入选 ID 均在 New 且互异 | 已检查 | 主题词补检与标题浏览不是全学科无遗漏保证；尤其新命名、题目不显机制的论文可能漏掉。官方 New 而非 Submitted 字段决定本窗归属；通用 CXL 分层 [xTier](https://arxiv.org/abs/2609.27266) 题摘未涉及大模型状态/训练/推理合同，故不入候选 |
 
+前批补窗复用 [09-23 官方 Catchup 十二类](../_sources/daily-20260924/DISCOVERY_20261121.md) 的主题定位；对 8 条明确线索定点核完整题摘及相应 New 段，独立校准正反侧，不把更宽列表转为候选或宣称逐项筛完。前批两项和本次一项见 §3，日期保留项见 §5。
+
+另仅定点核 [cs.NI 09-23 New 公告中的 2609.26061](https://arxiv.org/catchup?subject=cs.NI&date=2026-09-23#2609.26061) 和同 DOI 的日登记；第二天为 Replacement。新增一家族，不扫描 cs.NI 整类。
+
 ## 3. 候选与判断
 
-本窗冻结 35 个经题摘贡献筛选的独立材料家族（34 个 arXiv New 论文、1 个官方博客）；484 个跨类去重后的 arXiv New 原始身份绝不是候选数。分数顺序为 Design Delta + System Reach + Durability；`标准完成` 不等于对所有正文逐页审计，`深入完成` 也不等于独立复现。Books 路径均为真实已写入或经对读后作出的决定，最终独立验收见 §6。
+本窗冻结 35 个经题摘贡献筛选的独立材料家族（34 个 arXiv New 论文、1 个官方博客）；484 个跨类去重后的 arXiv New 原始身份绝不是候选数。分数顺序为 Design Delta + System Reach + Durability；`标准完成` 不等于对所有正文逐页审计，`深入完成` 也不等于独立复现。Books 路径均为真实已写入或经对读后作出的决定，最终独立验收见 §6。 前批补窗新增两家族，本次定点再补一家族（日期仅标官方公开日）。PAC 原家族恢复原件，不重评分。
 
 | 材料 | 公开时间 | 项目贡献与评分 | 审阅结果 | Books决定 |
 | --- | --- | --- | --- | --- |
-| [Google Private AI Compute server-side memory](https://deepmind.google/blog/advancing-private-ai-compute-with-secure-server-side-memory/) | 2026-09-24T00:00:57+08:00 | 无状态 enclave 到跨设备持久记忆的控制/密钥归属变化，需核可验证软件及威胁模型。2 + 3 + 3 = 8/9 | 受阻 | 暂缓：`PLATFORM-SECURITY` / `AGENT-MEMORY`，仅报告厂商披露架构，不将保证写入 Books |
+| [TopoCompress：压缩后的流量回馈专家部署](https://arxiv.org/pdf/2609.26061v1) | 2026-09-23 | 把已压缩与路由之后的跨节点流量用作下一 epoch 专家放置输入；2 + 2 + 2 = 6 | 标准完成 | 仅报告：异构边缘仿真的通信—质量取舍，不把局部模拟变成调度默认项 |
+| [Google Private AI Compute server-side memory](https://deepmind.google/blog/advancing-private-ai-compute-with-secure-server-side-memory/) | 2026-09-24T00:00:57+08:00 | 无状态 enclave 到跨设备持久记忆的控制/密钥归属变化，需核可验证软件及威胁模型。2 + 3 + 3 = 8/9 | 深入完成 | 整合：`PLATFORM-SECURITY` [Ch72](../../../../books/part-06-ai-infrastructure/72-security.md#private-inference-是跨协议编码内存与硬件的联合合同)，仅采用设计与信任边界 |
 | [KITE](https://arxiv.org/html/2609.27294v1) | 2026-09-24T08:00:00+08:00 | 将历史 KV 生产者与只读预测容量分开，避免所有新增层重复处理 prompt。2 + 3 + 3 = 8/9 | 深入完成 | 整合：`MODEL-DECODER-ONLY` [Ch18](../../../../books/part-02-model/18-decoder-only.md) |
 | [Frozen Flows Forget](https://arxiv.org/html/2609.28414v1) | 2026-09-24T08:00:00+08:00 | 稀疏 latent waypoint 可能保端点却丢中途运动，评价不能只看平均像素误差。2 + 2 + 2 = 6/9 | 深入完成 | 整合：`MULTIMODAL-WORLD-MODELS` [Ch25](../../../../books/part-03-multimodal-world-models/25-multimodal-world-models.md) |
 | [Counterfactual Memory Audit](https://arxiv.org/html/2609.27247v1) | 2026-09-24T08:00:00+08:00 | 区分机器人 policy 对记忆敏感与按真实历史选对动作。2 + 2 + 3 = 7/9 | 深入完成 | 整合：`MULTIMODAL-EMBODIED-VLA` [Ch26](../../../../books/part-03-multimodal-world-models/26-multimodal-embodied-vla.md) |
@@ -70,8 +84,10 @@
 | [TwinCheck](https://arxiv.org/html/2609.26911v1) | 2026-09-24T08:00:00+08:00 | Tool 动作替换要以 trace-local 错误假设、反序对照及 exact replay 的 rescue/harm 验收。2 + 2 + 2 = 6/9 | 深入完成 | 整合：`AGENT-TOOL-CALLING` [Ch78](../../../../books/part-07-agent/78-tool-calling.md) |
 | [EmbodiedMemory-Bench](https://arxiv.org/html/2609.28236v1) | 2026-09-24T08:00:00+08:00 | 具身记忆须评测 observation–action–feedback 后的状态利用，不能只测静态视觉回忆。2 + 2 + 2 = 6/9 | 深入完成 | 整合：`MULTIMODAL-EMBODIED-VLA` [Ch26](../../../../books/part-03-multimodal-world-models/26-multimodal-embodied-vla.md) |
 | [DeltaS](https://arxiv.org/html/2609.27470v1) | 2026-09-24T08:00:00+08:00 | Hybrid 模型用固定大小的 recurrent state drift 指导未知未来查询时的 Full-Attention 视频 KV 淘汰。2 + 2 + 2 = 6/9 | 深入完成 | 整合：`INFER-KV-CACHE` [Ch45](../../../../books/part-05-inference-system/45-why-kv-cache-speeds-up.md) |
+| [TSS: Target-Side Sparsification for Speculative Decoding in Domain-Specific Large Language Models](https://arxiv.org/html/2609.26100v1) | 2026-09-23 | 已知域固定原草稿而改用稀疏验证器；必须声明改变目标、同时校准任务质量与接受进度。2 + 2 + 2 = 6/9 | 标准完成 | 已有覆盖：`INFER-SPECULATIVE-DECODING` [Ch48](../../../../books/part-05-inference-system/48-speculative-decoding.md#允许改变分布之后质量仲裁不是透明加速) 已解释近似验证器和 dense 分布的分责 |
+| [Dual-Frontier: When Can an Agent Trust Its World Model?](https://arxiv.org/html/2609.26293v1) | 2026-09-23 | 被动轨迹不能分解回报损失的来源；消费预测须把候选和参考行为的优势与决策相关误差作比较。3 + 2 + 2 = 7/9 | 深入完成 | 整合：`MULTIMODAL-WORLD-MODELS` [Ch25](../../../../books/part-03-multimodal-world-models/25-multimodal-world-models.md#prediction-error-不能替代-update-的反事实效用)，只采用动作比较的误差门，不作执行授权 |
 
-- [Qwen3.8-Omni v1](https://arxiv.org/abs/2609.25611) 与 [Flash-dLLM v1](https://arxiv.org/abs/2609.26796)：官方 `cs.CL/pastweek` 均列于 09-23 New；对应北京时间 09-23 08:00 公告，回拨 09-23 归属日，不计入本窗候选。
+- [Qwen3.8-Omni v1](https://arxiv.org/abs/2609.25611) 与 [Flash-dLLM v1](https://arxiv.org/abs/2609.26796)：官方 `cs.CL/pastweek` 均列于 09-23 New；对应北京时间 09-23 08:00 公告，回拨 09-23 归属日，不计入本窗候选。 补窗内两篇已有更早日报记录，按同家族复用，本日不重复计数。
 
 ## 4. 证据与知识整合
 
@@ -79,9 +95,11 @@
 
 `SF-2026-ARXIV-2609-27981`：旧 KV eviction 以给定容量下的平均质量为主，容量决策容易忽略少数请求的大幅退化。exact-v1 §3.1–3.2 把完整 KV 的同请求效用作为 paired baseline，声明退化阈值 `τ`、允许的超阈请求比例 `ε` 和校准错误概率 `δ`；预先固定由保守到激进的策略序列，以独立校准样本逐项检验，未通过则退回 full KV。§4–5 的实验是 Llama-3.1-8B/Mistral-7B、LongBench/RULER-32K、所列四种固定预算淘汰器与 ReFreeKV；例如在 Llama LongBench，按校准经验风险选点会比有限样本认证少保留 5–10 个百分点 KV，这不是端到端服务吞吐改进。§7 明确保证只针对任务均匀混合的校准分布，要求各任务独立采样和预先固定 policy/order；不保证单请求、漂移任务、绝对答案质量，也没有真实 serving latency/throughput 实验。与 Ch45 既有 importance-score 偏差和 full-KV 回退衔接后，补入“压缩上线的风险合同”；Ch54 只保留物理容量 owner，不重复这段部署决策。
 
-### [Private AI Compute server-side memory](https://deepmind.google/blog/advancing-private-ai-compute-with-secure-server-side-memory/)
+### [Google Private AI Compute server-side memory](https://deepmind.google/blog/advancing-private-ai-compute-with-secure-server-side-memory/)
 
-官方技术博客披露设备持有解密密钥、加密通道、隔离计算环境、按用户保存持久记忆与软件记录核验的目标架构；它把先前 stateless enclave 的请求后清空边界改为可跨设备连续使用的密文状态。该页面是厂商说明，不是独立安全证明。关联 [technical brief](https://services.google.com/fh/files/misc/private_ai_compute_technical_brief.pdf) 本次获取失败，尚不能检查密钥轮换、撤销、多设备恢复、威胁模型和独立审计范围；因此只保留为带明确材料缺口的官方披露，不把“连 Google 也无法访问”等保证直接写入书稿。
+原审阅（历史记录）：官方技术博客披露设备持有解密密钥、加密通道、隔离计算环境、按用户保存持久记忆与软件记录核验的目标架构；它把先前 stateless enclave 的请求后清空边界改为可跨设备连续使用的密文状态。该页面是厂商说明，不是独立安全证明。关联 [technical brief](https://services.google.com/fh/files/misc/private_ai_compute_technical_brief.pdf) 本次获取失败，尚不能检查密钥轮换、撤销、多设备恢复、威胁模型和独立审计范围；因此只保留为带明确材料缺口的官方披露，不把“连 Google 也无法访问”等保证直接写入书稿。
+
+补证：`SF-2026-GOOGLE-PRIVATE-AI-COMPUTE-SECURE-MEMORY`。已读取关联官方简报 §02 p.8 与 §03 pp.10–13（Fig.3、Key management、Threat model）：不用历史时，请求临时状态清理即可；引入跨设备历史后，加密的用户记录可持久保存，恢复读取必须检查 enclave 的证明及已背书的记忆软件身份，再允许密钥进入。厂商描述临时明文与持久密文的不同生命周期，这不是运行验证或独立安全证明。仅将这条差异写入 [Ch72 Private Inference](../../../../books/part-06-ai-infrastructure/72-security.md#private-inference-是跨协议编码内存与硬件的联合合同)，已独立核实际书稿；不写绝对隐私、无残留、撤销/删除和备份恢复保证。
 
 ### [KITE](https://arxiv.org/html/2609.27294v1)
 
@@ -217,11 +235,29 @@
 
 此前对 [Flash-dLLM 精确 v1](https://arxiv.org/html/2609.26796v1) 的部分阅读属于前一日事件，不作为今日审阅进度。
 
+### [TSS: Target-Side Sparsification for Speculative Decoding in Domain-Specific Large Language Models](https://arxiv.org/html/2609.26100v1)
+
+`SF-2026-ARXIV-2609-26100`：官方 [CL Catchup New](https://arxiv.org/catchup?subject=cs.CL&date=2026-09-23) 确认落窗。v1 §4.1–4.4 以小校准集共同约束接受进度和任务分数，搜索每个已知域的跳层配置，整请求保同一配置、保留完整参数，陌生域回 dense。跳过的是验证器各层执行，既不是裁剪草稿，也不意味着改变规则之前的 dense target 仍被保持。§5 与 Appendix A 的 Native / +TSS 保持草稿及接受规则，采用 Vicuna-7B/EAGLE、Llama-2-13B/SAMD、FP16、RTX 4090 实验环境及 greedy 最多 96 个新 token；译文中出现更短但漏词、BLEU 从 0.142 降到 0.101 的单例，说明聚合选点不保每请求无损；更松阈值下 RAG 的接受长度提升可伴 F1 更低。搜索需多次离线验证，权重未删，不等驻留显存下降；输入长度分布、在线流量、并发及生产 SLO 不在本次采用范围。 [Ch48](../../../../books/part-05-inference-system/48-speculative-decoding.md#允许改变分布之后质量仲裁不是透明加速) 已规定验证器变化要重写目标和质量边界；其“验证预算”章节还明确近似 target 内的验证即使成立也不保 dense law。该论文提供选型的受限正反例，不再写成第二次机制整合。
+
+### [Dual-Frontier: When Can an Agent Trust Its World Model?](https://arxiv.org/html/2609.26293v1)
+
+`SF-2026-ARXIV-2609-26293`：官方 [AI Catchup New](https://arxiv.org/catchup?subject=cs.AI&date=2026-09-23) 确认 v1 公告；v2 的 09-24 提交不计补窗。v1 §3 Eq.1–3 固定决策程序、信息、预算，仅切换供给的世界，分离程序能力不足与模型引发的有符号回报差；构造同一被动轨迹、未试动作不同的有限世界，证明仅靠实际执行日志无法恢复这份反事实。§4 Eq.4/9、Cor.2 和 §5 Eq.21 将“预测有益”变成扣除两种行为的决策相关模型误差及求值误差后仍有正余量；近似精度并不直接决定动作排序。附录 G 用同提案、参考行为和测试流的受限仿真对照，证书在小预算时可能完全弃权；附录 H 冻结共同候选与调用预算后比较路由，用 BFCL v4、API-Bank 与 NexusRaven 的持出参考校准，基于交换性的是总体覆盖，不是通过门槛的子人群保证；不等于实地执行、更不证明逐行动安全。 [Ch25 同节](../../../../books/part-03-multimodal-world-models/25-multimodal-world-models.md#prediction-error-不能替代-update-的反事实效用) 原有 update/hold 验收 checkpoint 的更新效用；新差额是在更窄的候选-参考比较里，缺少关键未试 action 时拒绝归因，比较剩余余量决定是否送往独立执行门。原训练分支保留，未运行实现或复现。
+
+### [TopoCompress：压缩后的流量回馈专家部署](https://arxiv.org/pdf/2609.26061v1)
+
+[官方 cs.NI 09-23 New](https://arxiv.org/catchup?subject=cs.NI&date=2026-09-23#2609.26061) 与 [同 DOI 的 DataCite 登记](https://api.datacite.org/dois/10.48550/arXiv.2609.26061) `2026-09-23T02:28:37Z` 界定首公开为北京时间 09-23；不把 v1 提交栏或跨列举当首公开。v1 §III–VI 快路径在当前已提交的专家部署下管 token 压缩/派发，慢路径消费处理后的真实模拟流量重算放置、复制和 CPU/GPU 驻留，而不是仅用变换前热度。压缩不等于专家 FLOP 或生产尾延迟下降；十边缘节点的模拟、有限三个 MoE 及困惑度/任务评分须分报。§VI.H/Fig.8 冻结慢路径后跨服务器流量反而增加；移除拓扑约束虽损通信，其质量降幅反稍缓，不能用通信改善代理质量。第56章已有拓扑、expert 热度/副本、传输和重新放置闭环，本例仅补受限真实问题的模拟对照，不支持线上 SLO、普适无损或进一步写书。
+
 ## 5. 缺口与下一步
 
-本窗 arXiv 已按 §2 记录主题查询、New 停止点与跨分类去重；宽列表只用于定向查漏，不变成逐篇深审义务。独立复核的范围和边界见 §6。今日不是 Weekly 截点，历史 cursor 未在本报告中启动。
+本次只复核补入的一家族；原覆盖外部保留项的定点重开条件不变，不回填其他已验证材料。
 
-外部材料限制作为**终态保留项**分别隔离；其未核部分不用于正面证据、Books 或无遗漏断言。定点重开条件如下：Google [Private AI Compute technical brief](https://services.google.com/fh/files/misc/private_ai_compute_technical_brief.pdf) 获取失败，无法核密钥、撤销和威胁模型；重新取得该同版白皮书才重开安全主张。Google [Publications](https://research.google/pubs/) 缺可靠日时刻、智谱 [Research](https://www.zhipuai.cn/zh/research) 动态列表无法建立翻页终点、小米 [MiMo Blog](https://mimo.xiaomi.com/) 缺文章时间；因此这些入口不支持“本窗零新增”，待有官方可读时间序列或 API 后只补对应窗口。混元官方列表证明同题博客晚于 08-29 arXiv v1，论文摘要已覆盖 batch 调参/throughput 取舍；博客正文当前不可读，故不声称逐句同版，也不把晚传播当新论文。若正文出现独立机制，再定点重开该 family，不重扫整个日期。
+补窗普通待办为零，已通过 §6 独立复核。arXiv 的主题查漏有明确停止位置，覆盖不等于全学科无遗漏；初始线索和筛选范围见 [补查证据](../_sources/daily-20260924/SUPPLEMENT_20261121.md)。不另启 Weekly 或其他历史范围。
+
+本窗终态保留项不用于正面证据、Books 或无遗漏断言。定点重开条件如下：
+
+- [GravityOCR v1](https://arxiv.org/html/2609.26638v1) 见 09-23 官方 New，但[作者 HF 历史模型卡](https://huggingface.co/trillionlabs/GravityOCR/raw/a9d63d17de2c3638a0bfa7904ebe8ce4e7b8b745/README.md) 的 09-21 commit 已包含同核心双路径及后训练，缺当时已公开或私转公的记录。要用可核首次公开公告、同期可访问快照或平台可见性记录才能归属；此轮不评分、不入候选或 Books。
+- PAC 技术简报已取得，已收敛到厂商设计证据；待独立审计或可复查部署证据覆盖密钥撤销/记录删除、备份与恢复路径及临时状态清理，方能定点复核这些未采用保证。
+- Google [Publications](https://research.google/pubs/) 缺可靠日期、智谱 [Research](https://www.zhipuai.cn/zh/research) 动态列表无法建立翻页终点、小米 [MiMo Blog](https://mimo.xiaomi.com/) 缺文章时间；有官方可读时间序列后只补对应窗口。混元动态 Research 按用户要求停止，不复访任何入口、替代或镜像；旧清单和同题家族证据不变，只有用户实际解除停止且同题博客原件可得时才定点重开。
 
 题摘阶段已具体关闭：[AWM-VLA](https://arxiv.org/abs/2609.27753) 的 object-centric future-token alignment 与权重调节仍是既有 VLA/world-model 责任下的局部表示/基准增量；[AR 视频记忆综述](https://arxiv.org/abs/2609.28466) 分类既有方法而没有新的机制或可修正本项目判断的受控反证；[Shared Global KV](https://arxiv.org/abs/2609.28006) 的小模型短上下文 perplexity 对照尚未改变 Ch19/Ch45 的 KV 所有权或服务设计结论。三项不是因没有章节或全文工作量而排除；若后续实验给出跨层/跨负载系统边界，再定点重评。AWM-VLA 的 arXiv Submitted 日早于 9 月，但列于官方 09-24 New，排除理由是贡献而非错误日期。
 
@@ -229,8 +265,11 @@
 
 ## 6. 复核
 
-复核者：独立只读子 Agent（`independent_daily_audit`）。
+非作者 `located_cue_audit` 对读 cs.NI New/次日 Replacement 以及同 DOI 原登记与精确 v1；报告保通信与质量不同时改善的反侧、模拟与局部优化的局限；09-23 仅补去向，既有候选不动。定点通过，未重验此前全日或改 Books。 以下既有复核记录继续对应原批。
 
+原滚动窗的独立复核和覆盖边界逐字保存在[原报告 §6](../_sources/daily-20260924/baseline-before-supplement-20261121.md#6-复核)；不以原完成声明替代增量终审。
+
+复核者：独立复核（非作者）
 结论：通过
 
-有限独立语义验收的范围：复核重算官方 New 十二类共 484 个去重身份，34/34 个 arXiv 入选项均在本窗且无重复；核对四组主题补检、7 条补漏线索的 6 入选/1 排除、35 条候选的准入与 Books owner，并对新增六条的来源命题、长期机制、代价和外推边界逐项复核。它未逐篇读完 484 个摘要、未独立逐页重审全部 35 篇原文，也不声称全学科零漏或独立复现。Google 白皮书及部分官方列表的限制已按 §5 隔离，具备明确重开条件；不把这些受限项写成已证实机制。
+独立核官方 09-23 `cs.CL`、`cs.AI` 公告与两项必要原证：TSS 改 verifier 不保原目标分布，Ch48 已覆盖；Dual-Frontier 的误差余量只用于固定候选与参考的比较，不保证获选子群或闭环安全，Ch25 正文及相邻交接已读回。PAC 原日期、评分和链接不动，官方简报与 Ch72 写后复核通过，只采用厂商所述持久读权限，不采用未验证的撤销、删除与恢复保证。GravityOCR 的历史正文与其当时可见性分开，Sol/Luna 与缓存事实不重复。核对原 35 项材料、日期、评分及两项增量，保留 §5 来源及日期边界。

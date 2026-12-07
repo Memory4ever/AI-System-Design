@@ -5,6 +5,7 @@
 **窗口说明：** 用户要求保留已有候选日期、评分、小时窗及有效证据，只补遗漏；下方旧记录不搬移归属。
 **补充窗口：** 2026-06-14 ～ 2026-06-14
 **冻结候选日期：** [补查前原档案](../_sources/daily-20260615/baseline-before-supplement-20261026.md)
+**恢复候选日期：** [补查前原候选队列](../_sources/daily-20260615/canonical-owner-candidate-queue-v1.json)；2606.13904v1 2606.14000v1 2606.14130v1 2606.14249v1
 **状态：** 完成
 **Books：** 纳入本次
 **检查时间：** 2026-10-26T11:39:46+08:00
@@ -789,6 +790,17 @@ Claim boundary：只使用 `arXiv:2606.14674v1` official HTML，未用 later ver
 Fresh-context 独立复核以 level-2 `Review notes` 为正文边界。44 个冻结候选中，13 项已有完整正文机制链，31 项有不依赖 source trace 的命题级覆盖。此次将 10 项仅能复述现有机制或局部 operating point 的提案降级；新增 6 项逐条核对唯一 canonical marker、正文边界、完整机制链和章节衔接，章末 trace、source marker 和 proposal artifact 均未被用作正文落地证明。
 
 ## 5. 缺口与下一步
+
+**旧日期定点核验（2026-11-22）。** 四条不在紧邻补查前的 V3 档案；更早的原队列记录了原栏位、`retained` 状态和本日报归属。原 §3 日期与 v1 提交时刻的美东自然日一致，逐字保留，不作为本窗首公开或新增命中。
+
+| 精确 v1 | 冻结日期 | arXiv 提交（UTC） | 同 DOI `registered`（UTC） |
+| --- | --- | --- | --- |
+| [2606.13904v1](https://arxiv.org/abs/2606.13904v1) | 2026-06-11 | 06-11 20:51:44 | [06-15 01:43:24](https://api.datacite.org/dois/10.48550/arXiv.2606.13904) |
+| [2606.14000v1](https://arxiv.org/abs/2606.14000v1) | 2026-06-11 | 06-12 00:45:42 | [06-15 01:45:25](https://api.datacite.org/dois/10.48550/arXiv.2606.14000) |
+| [2606.14130v1](https://arxiv.org/abs/2606.14130v1) | 2026-06-12 | 06-12 05:30:53 | [06-15 01:48:10](https://api.datacite.org/dois/10.48550/arXiv.2606.14130) |
+| [2606.14249v1](https://arxiv.org/abs/2606.14249v1) | 2026-06-12 | 06-12 08:27:11 | [06-15 01:50:41](https://api.datacite.org/dois/10.48550/arXiv.2606.14249) |
+
+依据 [arXiv 日程与公告时发号规则](https://info.arxiv.org/help/availability.html)，本批最早可公告为北京时间 06-15 08:00；各 `arxiv.content` 同 DOI 均为 `findable`，登记上界在同一北京自然日。因此只确认 arXiv 公告日为 06-15，不声称精确公开时刻、早于原 09:00 截点或全球首发。登记用 `registered`，不是旧回执的 `created`。这次只补日期出处和校验兼容，原审阅、评分及 Books 决定不重开。
 
 本次具名旧owner修复：14000/14130既成必要与Books层复用，14249只缺失必要/actualowner已由reader16§78具体NC通过；三项报告恢复真实SAVE及reader16§80终存读回通过，无本修复普通待办，不重全来源/Methods。
 

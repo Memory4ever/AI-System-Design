@@ -1,0 +1,41 @@
+# 2026-09-06 Daily：9 月 5 日自然日增补
+
+北京时间 2026-09-05，等于 UTC 09-04 16:00（含）到 09-05 16:00（不含）。2026-11-21 北京时间晚间检查。只处理该自然日的新事件，原滚动窗和零候选审阅结果保留。滚动窗的已验来源证据继续用于去重与相邻观察，不以现在的最新条目冒充历史窗口。入口到目标日后即停止；未启动周频或按需扩扫。
+
+## 日期水位与停止范围
+
+| 每日来源 | 增量检查和停止点 |
+| --- | --- |
+| SRC-OPENAI | [官方 RSS](https://openai.com/news/rss.xml) 的 1,421 条按 `pubDate` 转北京时间，9 月 5 日无条目。旧报告 Research index 与同源 RSS 已把两篇最容易混入的 09-06 研究定位到北京时间 16:00 和 17:00。不将现在 Research index 的首页当历史全集。 |
+| SRC-ANTHROPIC | [官方 Research 较早目录快照](https://www.anthropic.com/research?hsLang=en) Publications 的邻项为 09-09、09-04 FLT、08-28；旧报告已有 FLT 的精确公开记录，且[原归属日报](../../05/README.md)已检查同一事件的项目范围。09-05 无独立题目。 |
+| SRC-GOOGLE-AI | [DeepMind RSS](https://deepmind.google/blog/rss.xml)、[Google Research RSS](https://research.google/blog/rss/)各 100 条，按北京时间 09-05 均无。研究目录不重新扫年：复用当时 09-04 12:04–12:07+08 对目录原 235 项公开详情的完整观察，及随后目录唯一新增 CSIG 的[正式 DOI 日期](https://api.crossref.org/works/10.1145/3789240.3829179)为 08-11。该证据排除旧集合的首次公开，不排除未入索引或后补登记；没有具名重要修订信号。 |
+| SRC-META-AI | 复用旧日报官方 publication 原第 1–2 页（第 2 页已越过目标日），结合[当前可见出版目录](https://ai.meta.com/results/?content_types%5B0%5D=publication&page=2&sort_by=most_recent)时间邻项 09-07、09-06 Text-Audiobox、08-04；09-06 卡是[既有 Sep04 arXiv 事件](https://arxiv.org/abs/2609.03992v1)的同一身份。限已见卡片、非完整出版史。 |
+| SRC-QWEN | [官方英中 Research API](https://qwen.ai/api/v2/article/retrieval?type=qwen_ai&language=en-US)各 41 条，按 `extra.date` 已跨 09-03 10:00 到 09-18 15:00，目标日无。代码仓的两个当日 GitHub 发布、npm 不同露出时间和实质变化见下。 |
+| SRC-DEEPSEEK | [官方更新日志](https://api-docs.deepseek.com/zh-cn/updates/)明确有 09-10 Flash 与此前 08-21 Flash Vision；到 08-21 已越过窗口。旧官网入口观察与此相容；无 09-05 模型／运行时发布信号。 |
+| SRC-MOONSHOT | [平台博客](https://platform.kimi.com/blog)可见内容停在 2025 年，[官方研究博客](https://www.kimi.com/blog/)邻项 10-24、07-16。结合旧报告对 43 仓库的相邻时点记录，定点核 [kimi-code](https://api.github.com/repos/MoonshotAI/kimi-code/releases?per_page=100) 与 [kimi-cli](https://api.github.com/repos/MoonshotAI/kimi-cli/releases?per_page=100)各首个 100 条实际列表，均已越过窗口：kimi-code `0.41.0`（09-04 11:01:07Z）到 `0.42.0`（09-09 06:24:42Z），kimi-cli 近窗口只有 `1.50.0`（09-01 16:53:20Z）；[Kimi Code npm](https://registry.npmjs.org/@moonshot-ai%2Fkimi-code)目标日无制品。 |
+| SRC-TENCENT-HUNYUAN | 沿用既有安全停止，不复访或换入口。原用户截图九行最上 08-28，不能证明未显示部分。缺目标自然日“全部”目录的官方导出／截图，或该日具名条目官方链接；收到后仅核对应日和条目。 |
+| SRC-ZAI | [研究目录](https://www.zhipuai.cn/zh/research)日期至 08-26／08-14；[New Released](https://docs.z.ai/release-notes/new-released)至 08-26／08-18，均已早于窗口；无目录指向 09-05 的模型或 Agent 工程事件。 |
+| SRC-BYTEDANCE-SEED | [Publications](https://seed.bytedance.com/en/public_papers)按 Newest→oldest 首页（1–20/278）已越过 09-19→09-01→08-31；从 [Research](https://seed.bytedance.com/en/research)取 foundation、AI infrastructure、visual、audio、frontier research 五个 `/en/blog_list/<topic>` 页面，检查这些入口的可见日期卡。foundation 最新 06-23、ai-infra 卡至 2025-08-14、audio 08-05、frontier 07-07；visual 非严格排序，页面卡片日期集合有 11-09／07-31 但无 09-05。无当日独立线索，不把分类页视作完整历史。 |
+| SRC-BAIDU-ERNIE | [ERNIE 博客](https://ernie.baidu.com/blog/zh/)目录从 11-05 的 Base 发布跳到 05-09，再至 04-30；[官方 ERNIE 代码发布订阅](https://github.com/PaddlePaddle/ERNIE/releases.atom)见 2025-06-30 旧发布，不把 feed 内容之外的 GitHub 行为作覆盖结论。 |
+| SRC-XIAOMI-MIMO | [Paper / Blog](https://mimo.xiaomi.com/) Paper 最近为 06-29，旧技术 Blog 身份的官方 frontmatter / iframe 至六月及更早。[精确 tag 的 package.json](https://github.com/XiaomiMiMo/MiMo-Code/blob/v0.1.14/packages/opencode/package.json)标出 `@mimo-ai/cli`；[官方 npm](https://registry.npmjs.org/@mimo-ai%2Fcli)的 `0.1.14` 为 09-02 `09:06:56.846Z`（北京时间 17:06:56；原归 Sep03 日报），`0.1.15` 为 09-22 `15:16:28.680Z`，全部版本按 09-05 UTC 区间过滤无制品。[同版本 GitHub release](https://github.com/XiaomiMiMo/MiMo-Code/releases/tag/v0.1.14) `released this` 是 09-23 `08:10:10Z`，对应晚公告，而 Atom 的 `updated` 和 tag 对应的 commit 验签日期均不代替首发。 |
+| SRC-MINIMAX | [英文研究](https://www.minimax.io/blog)和[中文研究](https://www.minimax.cn/blog)的相邻发布日期都是 10-19／08-13；[Code 技术博客](https://code.minimax.io/docs/techblog)公开目录最早列到 09-19；原 Agent Team 05 月日期证据保留，没有当日候选线索。 |
+| SRC-ARXIV | 按[初始发现](DISCOVERY_20261121.md)复用正、负对照：09-05 官方 Catchup 的 12 个约定分类日期正确但没有 New / Cross / Replacement 分组；09-04 官方日页有三组。没有按提交日重建公开事件或给空搜索证明力。 |
+
+厂商 GitHub 仅对报告、模型、制品或重要修订信号作定点检查；不把 organization-wide 未枚举的普通 commit 当未办队列。GitHub 通用组织列表复查曾收到明确 rate limit，不能据此说这些组织无新内容；本次日期水位以官方日页、博客／研究目录、旧直接观察和有信号的具名 release 为限。除混元既存平台停止外，具体受限的官方门类另按上表记录，不影响已确认的 Qwen 事件。
+
+## Qwen Code：同日两次发布，一个家族
+
+1. [夜版 `v0.23.0-nightly.20260905.e3d26283e6`](https://github.com/QwenLM/qwen-code/releases/tag/v0.23.0-nightly.20260905.e3d26283e6) [GitHub 发布元数据](https://api.github.com/repos/QwenLM/qwen-code/releases/tags/v0.23.0-nightly.20260905.e3d26283e6) `published_at=2026-09-05T05:28:24Z`（北京时间 13:28:24），npm `2026-09-05T05:45:17.013Z`（13:45:17.013）。
+2. [预览版 `v0.23.1-preview.0`](https://github.com/QwenLM/qwen-code/releases/tag/v0.23.1-preview.0) [GitHub 发布元数据](https://api.github.com/repos/QwenLM/qwen-code/releases/tags/v0.23.1-preview.0) `published_at=2026-09-05T15:56:57Z`（北京时间 23:56:57），`prerelease=true`，有 7 个 release assets。npm `2026-09-05T16:12:18.515Z`（次日 00:12:18.515）属于同一版本的第二种分发，不移归次日。不要将晚 9 月 6 日多个更新的仓库原始 UTC 日期或 tag 字符串当北京时间。
+3. 参考基线是[已审 Sep03 正式版 `v0.23.0`](../../04/README.md#qwen-code-v0230)。官方 [夜版→preview.0 比较](https://api.github.com/repos/QwenLM/qwen-code/compare/v0.23.0-nightly.20260905.e3d26283e6...v0.23.1-preview.0) 为 `diverged`，preview 侧报 18 个提交；并非线性升级。共同的改动从 release notes 交集识别，不将所有 `What's Changed` 行当作两个独立首次事件。
+
+### 准入与证据
+
+- **跨会话投递与执行授权分账（夜版，preview 继承）**。[#11026](https://github.com/QwenLM/qwen-code/pull/11026) `What / Why / Before & After / Tested on` 对照旧默认接收和新同类投递；已定点对读[夜版 `inbound-gate.ts`](https://github.com/QwenLM/qwen-code/blob/v0.23.0-nightly.20260905.e3d26283e6/packages/core/src/ipc/inbound-gate.ts) 的 default matrix 与设置优先级。默认只在两个会话的审核类别相同时即时交付，跨类或未声明类别先留置；接收类变化仍可由运行时重新判断，不等同人工逐条确认。显式策略可优先，可信仓库只能相对上层默认收紧而不能放宽，系统级强制规则保留最终优先级。维护者报告 Linux 打包构建、真实 POSIX socket、tmux、dummy provider，配合设置层与 gate 回归；不能据此推断发送者账号认证、已读或工具动作授权。旧[候审状态回执和超时 #10809](https://github.com/QwenLM/qwen-code/pull/10809)在此前合并，作为辅助边界：默认留置有期限但可配置为不失效，回执终态不等于工具终态，旧客户端可能不识别新的拒收码；不把接收端无 inbox 的 host 算已覆盖。
+- **工作区 Skills 的持久声明与实时目录（preview 新增）**。[#10697](https://github.com/QwenLM/qwen-code/pull/10697) `Why / Reviewer Test Plan / Risk & Scope`、[精确 tag 的设计说明](https://github.com/QwenLM/qwen-code/blob/v0.23.1-preview.0/docs/design/daemon-workspace-runtime-skills.md)分开 workspace 持久配置和运行时发现，分别跟踪配置 revision 与 runtime epoch；不允许旧 runtime 的迟到结果替换当前快照。发现期间保配置目录，能力未公告时保旧 daemon 路径；配置落盘不表示活动会话已收敛，目录可见不签发 Skill 权限。证据是维护者 macOS 的聚焦 route/coordinator/SDK/Web Shell 测试和构建，未做浏览器自动化或 Windows/Linux 人工 UI 压测。
+- **何时停止 Goal turn 以交给独立 verifier（preview 新增）**。[#11011](https://github.com/QwenLM/qwen-code/pull/11011) `Why / Reviewer Test Plan / Evidence` 对照 ACP 忽略终止信号、和饱和证据目录被误归用量限制两个问题，并定点对读了[精确 tag 的 `goal-tools.ts`](https://github.com/QwenLM/qwen-code/blob/v0.23.1-preview.0/packages/core/src/goals/goal-tools.ts#L338-L352)。普通 daemon turn 保存整批工具响应后收尾；目录截断且非重复阻塞提案时，不登记终态提案，先 checkpoint 后续跑取得新证据。权限取消和循环保护仍优先；渠道交付还要无工具的最终回复，不能用 turn boundary 充当完成。维护者报告 203 个 Goal / 820 个 Session 测试通过、构建和检查通过；原模型长跑没有原样重放，不计算 token 节省或验证正确率。
+- **发行安全与兼容性边界（定点加深，不另计家族）**。夜版 [#11025](https://github.com/QwenLM/qwen-code/pull/11025) 把自动分类器误拒的部分恢复交回同一动作的一次性、显式人工确认；不产生持久批准，不削弱确定性保护。维护者以 mock 工具／模型验证，非真实供应商的端到端安全实验。[#10924](https://github.com/QwenLM/qwen-code/pull/10924) 更早已合并、随同日两份制品公告的 writer lease 收紧，需要同会话 writer 持租约，且外层唯一 daemon 所有者门仍在；跨身份域无法证实失效时按占用保守处理，异常退出可能损可恢复性，不推论开放多写、透明复原或分布式一致性。[#10945](https://github.com/QwenLM/qwen-code/pull/10945)同样是此前合并，定点只采用阻止新日志写下凭据的防御事实；历史记录并未被清理，建连期间抑制同一路日志会牺牲可观察性，维护者单位测试与既有生产观察不能替代新版全环境验收。preview [#9812](https://github.com/QwenLM/qwen-code/pull/9812) 删去旧 WebUI，是真实迁移事实但非新 Agent 架构；[#11075](https://github.com/QwenLM/qwen-code/pull/11075) 加固并发初始化请求的等待／取消边界，不将其解读为全过程取消。无攻击复现、触发步骤或绕行建议。
+
+评分 `2 + 2 + 2 = 6`，给版本实际新增而非成熟授权原则：具体机制变化涉及会话间交付、workspace 持久／实时目录与 ACP 边界，约束在其他多 host runtime 也成立；安全与纠错信号对受影响内容加深。只作版本证据，不宣称本地复现、性能或安全保证。无模型、硬件、量化、输入输出长度、batch、concurrency 或 SLO 评测比较；不适用性能结论。
+
+排除/校准样本：[夜版预览的 cockpit 视觉测试 #11014](https://github.com/QwenLM/qwen-code/pull/11014)及[后续建议文案 #10851](https://github.com/QwenLM/qwen-code/pull/10851)仅 UI／测试变化，无新的调度语义；[Meta Text-Audiobox](https://arxiv.org/abs/2609.03992v1)为已核身份的旧论文事件而非新版；[Anthropic FLT](https://www.anthropic.com/research/formalizing-fermats-last-theorem)为旧归属日期且项目未纳入科学领域的规模案例；不对这三类记新候选或评分。

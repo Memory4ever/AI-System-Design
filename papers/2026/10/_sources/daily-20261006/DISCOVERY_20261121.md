@@ -1,0 +1,8 @@
+# 2026-10-06 Daily：增量查漏初始发现
+
+仅补 2026-10-05 北京自然日。原窗口、候选、日期、评分、链接和有效证据保留。
+
+- [当日官方 arXiv Catchup](https://arxiv.org/catchup?subject=cs.CL&date=2026-10-05) 十二个分类原始分组（New/Cross/Replacement）：CL 63/51/72、LG 197/104/160、AI 124/146/136、CV 99/29/63、DC 16/9/7、RO 59/23/43、AR 13/4/3、PL 5/3/4、OS 1/0/1、PF 2/1/2、IR 4/7/6、MA 3/15/8。多类可重复，仅作主题定位，不是候选分母；原报告已经有效处置的身份不重审。初步题名定位 [2610.02744](https://arxiv.org/abs/2610.02744)、[2610.03515](https://arxiv.org/abs/2610.03515)、[2610.02324](https://arxiv.org/abs/2610.02324)、[2610.02359](https://arxiv.org/abs/2610.02359)、[2610.02381](https://arxiv.org/abs/2610.02381)、[2610.02700](https://arxiv.org/abs/2610.02700)、[2610.02781](https://arxiv.org/abs/2610.02781)、[2610.02860](https://arxiv.org/abs/2610.02860)、[2610.02953](https://arxiv.org/abs/2610.02953)、[2610.02957](https://arxiv.org/abs/2610.02957)；不是准入决定，须读题摘和去重。
+- 官方 RSS 日期记录：[OpenAI](https://openai.com/news/rss.xml)（1421 项中 2 项日期命中）：[Our approach to EU text provenance rules](https://openai.com/index/eu-text-provenance)；[Building advertising for the way people use AI](https://openai.com/index/new-chatgpt-ads-format-and-measurement)。[DeepMind](https://deepmind.google/blog/rss.xml)（100 项中 0 项日期命中）。[Google Research](https://research.google/blog/rss/)（100 项中 0 项日期命中）；需分辨新机制、旧家族后续、客户案例和政策。
+- 官方包登记日期线索（时间为 UTC，仅定位 exact release）：[Qwen Code](https://registry.npmjs.org/@qwen-code%2Fqwen-code) `0.24.7-nightly.20261004.9915c7ff8f` 2026-10-04T22:19:20.288Z、`0.25.0` 2026-10-05T09:55:55.980Z；[Kimi Code](https://registry.npmjs.org/@moonshot-ai%2Fkimi-code) 无命中。按先公开原件而非 npm 转发时间归属，普通 nightly 或测试版不自动入选。
+- 其他日频或确有触发项仍按当日实际覆盖核验。不扫周源；混元动态 Research 保留外部限制，不复访或换入口。

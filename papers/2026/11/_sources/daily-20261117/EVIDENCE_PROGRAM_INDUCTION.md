@@ -1,0 +1,17 @@
+# 2611.18485v1 — Interactive Program Induction
+
+Interactive Program Induction with Language Model Priors；exact https://arxiv.org/html/2611.18485v1 / RAW_html_18485.gz，Mon16资格既有。2+2+2=6：LM自己选query/停机不分行为假设置信→有限inputset上的function等价类/LMproposal重要性重权与EIG、prior过早错收敛反例→重审queryoracleeffort-v生成算费/可证对象。actual§2–6完整机制/statement、B/D/E1/E4–5/C1完整PACproof，未C2/C3全部queryproof/E2/3/6与Fprompt或代码复现；一般程序学习不做offensive代码。
+
+未知deterministicfunction oracle可任意input得精确output，程序timeouterror当独立输出使functiontotal；countablesupportprior目标positive。μ指定输入人口，S~iidμ的**精确一致**为真equivalencerelation；epsilon近似相似不传递但非实际用于partition。Class mass把同S输出的多个实现聚合，不等code文本相似。2.1/C1 unionbound实际完整核：fixedprior每program分δp0(f)，全部f在targetclass同时μerror≤(ln1/p0(f)+ln1/δ)/N；不证明任意合成S/域外input或有限particle返回正确class。
+
+exactposteriorconsistentindicator重权，EIG对classentropy选S内query，>1/2class停。Theorem3.1 targetdrawfromprior/finiteclassentropy/eachguaranteedinfoγ>0给entropyquerybound，3.2perinstance另positiveinitialtargetmass/γ；本文正面只statement/前提，C2/C3没全proof不授全部定理证明。最多Noracleinputs，非保证总计算少；classmajority有可能wrong，终局posterior>1/2只prior-correct校准情境不是benchmark经验trueprob。大S更细class/少mass与更严μcertificate取舍可采，不叫globalprogramequivalence。
+
+practical q_t是LM看已见I/O写implementation，p0=q0；M64/ESS<4resample，N64上执行所有candidate/按outputs聚class。SNIS的**implementedweight只extractedcode**去前置reason与samplingtemperature，而理论应wholecompletion exactdensity；故实用近似不是精确Bayesian算法，closedAPI未必logprob两prompt。Missingtargetparticles或wrongclass>half会早停，不采PAC无条件actualcorrect。E4approx-vexacttemperature1/T7 100problems3seeds无显著accuracy差不是等价，许多cellCI宽；统一weightsoraclecost更高但accuracy不同小不独证priorcalibrated。
+
+CodeARC匿名1114Pythonfunctions/1或10visible seed/30IObudget包括seed，LMagent另2EQ更强oracle权限、ours无EQ提交一次Mokav测试。μ固定用**全部10seed**由Llama8Btemp1.1生成，1seed设置间接多先验支持，不是真只见1seed统一公平。D重建visible1seed五model差≤.02但32B .342→.280显退；不是所有小影响，shareinputS仅.3%碰seed也不排间接支持。MokavQwen32B生成counterexample是extrinsic测试非严格函数等价真值，模型可能pretrain见HumanEval/MBPP/APPS，匿名名不除body记忆。
+
+5independentseeds CI，E4部分3seed/100selectedproblem另人口；final多数model增accuracy/少oracle，但Ministral两seed设置 .170/.226劣agent.239/.264、32B10seedAvgIO19.66>18.75。EIG .70–.99guaranteedbits是particleestimated同protocol值，跨querystrategytermination图**仅initialparticles含targetclass**，不是所有runs。其他criteriaaccuracyCI重叠不等效。T4wrongclass .34–.63/无consistent .13–.49是关键信号，不能用converged样本conditionalcorrect冒总体accuracy。112programsamplingcontrol另不取queries，有五model显著改善但不是同oracle/执行成本；EIG主要savingoracleeffort不总体free。
+
+BF16/vLLMbatchinvariantkernels，≤8BsingleGPU/32B4×24GB或1×96GB、CPUloop/SSH；具体GPUmodel未披露，wall不同cluster并发load下indicative，不采102vs289等为净速。ours32–78LMcalls/约110program*64S*多轮/两promptlogprob，对agent5–10call；programsampling数匹配不等生成tokens/执行/搜索成本全匹配。除prior/μ/ESS/stop超参还prompt/temp按screening选，完整teacherinput生成/Mokav/execution与失败、选择/五seed费用保。
+
+拟Only：保有限oracleguided程序恢复的class粒度/先验失配与实用importance/EIG实验增量，不把exactposterior条件query界或SNISmajority写成当前Agent的可靠停机/问询合同。成熟EIG本身不另算新一般原理；真正新增理论域是精确oracle/可执行候选与固定μ类，有限LM近似恰受错先验/漏候选所限，没有将查询权授普通noisysource/人或发布正确性。不是因smallmodel/低accuracy排价值或要求普遍规律，保具名反例；未来具体oracleprogramconsumer的samepermission/费用和停止误差支持可重开，不冒现书已含全部算法。标准6/Only待sole核，不预闭。

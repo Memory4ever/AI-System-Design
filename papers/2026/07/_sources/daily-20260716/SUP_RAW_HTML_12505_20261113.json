@@ -1,0 +1,615 @@
+{
+  "name": "HTML_12505",
+  "url": "https://arxiv.org/html/2607.12505v1",
+  "checked_at": "2026-11-13T21:48:27.817180+08:00",
+  "status": 200,
+  "final_url": "https://arxiv.org/html/2607.12505v1",
+  "bytes": 180426,
+  "body": "Realizable N:M Sparse Transformer Inference via Search–Kernel Co-Design \nSkip to main content \nReport GitHub Issue \n× \nTitle: \nContent selection saved. Describe the issue below: \nDescription: \nSubmit without GitHub \nSubmit in GitHub \nWhy HTML? \nReport Issue \nBack to Abstract \nDownload PDF \nContents \nReading mode \nColour theme \nAbstract \n1 \nIntroduction \n2 \nBackground and Motivation \n2.1 \nVision Transformers and Layer-wise N:M Configuration \n2.2 \nThe Lack of Efficient Sparse Execution Mechanisms \n2.3 \nThe Need for Latency-Grounded Layer-wise Configuration \n3 \nProblem Formulation and Method Overview \n4 \nMD-SpMM: Dataflow-Centric N:M Sparse Kernels \n4.1 \nDesign Methodology \n4.2 \nMicro-Dense: From N:M Sparsity to Tensor Core Dataflow \n4.3 \nAdaptive Parallelism: Split-K for Inference-Scale SpMM \n5 \nLatency-Grounded Layer-wise Sparsity Search \n5.1 \nLookup Table-based Latency Modeling \n5.2 \nHardware-Aware Layer-wise Sparsity Search \n6 \nExperiments \n6.1 \nMD-SpMM Kernel Evaluation \n6.2 \nFeasible-Region-Aware Search\nValidation \n6.3 \nOverall Evaluation \n7 \nConclusion \nAcknowledgements \nDisclosure of Interests. \nReferences \nLicense: CC BY 4.0 \narXiv:2607.12505v1 [cs.AR] 14 Jul 2026 \nRealizable N:M Sparse Transformer Inference via Search–Kernel Co-Design \nYiming Liu \nAffiliation: \nUniversity of Science and Technology of China, Hefei, China \nWenqi Lou✉ \nAffiliation: \nSuzhou Institute of Advanced Research, University of Science and Technology of China, Suzhou, China \nZhiguang Wang \nAffiliation: \nNational Key Laboratory of Modeling and Simulation for Complex Systems, China \n, , \nE-mail \nliuyiming9974@mail.ustc.edu.cn \nZhiwei Ke \nAffiliation: \nUniversity of Science and Technology of China, Hefei, China \nFengrui Zuo \nAffiliation: \nUniversity of Science and Technology of China, Hefei, China \nChao Wang \nAffiliation: \nUniversity of Science and Technology of China, Hefei, China \nXuehai Zhou \nE-mail \nlouwenqi@ustc.edu.cn \nE-mail \ncswang@ustc.edu.cn \nAffiliation: \nUniversity of Science and Technology of China, Hefei, China \nAbstract \nVision Transformers (ViTs) achieve strong accuracy but incur high inference latency. Semi-structured N:M sparsity can reduce arithmetic cost, yet its theoretical savings often fail to translate into proportional end-to-end speedups on modern GPUs. This mismatch arises because deployment latency depends not only on arithmetic reduction but also on execution regularity and hardware scheduling under sparsity. Achieving practical acceleration, therefore, requires coordinated design across sparse execution and sparsity configuration.\nTo this end, we propose a hardware-software co-design framework for N:M sparse ViT inference. On the hardware side, we design MD-SpMM, an N:M sparse CUDA kernel that reorganizes sparse GEMM into micro-dense, Tensor-Core-aligned dataflow and uses inference-aware adaptive parallelism to sustain utilization.\n\nOn the software side, we perform layer-wise sparsity search under explicit end-to-end latency budgets using a three-stage heuristic search with constraint relaxation to avoid premature convergence and enable deployment-aware sparsity allocation.\nExperiments on multiple ViT/Swin models and GPU platforms show that the framework achieves over 2.2× latency speedup while maintaining comparable accuracy and delivering superior accuracy under the same latency constraint. The source code is publicly available at \nhttps://github.com/liuganhuo/realizable-nm-sparse-transformer \n. \nKeywords: \nSemi-structured sparsity Hardware–software co-design Vision Transformer CUDA kernels. \n1 \nIntroduction \nVision Transformers (ViTs) leverage self-attention to capture long-range dependencies and achieve strong performance in tasks such as image classification and semantic segmentation \n[ \n20 \n] \n. However, this benefit comes with high inference cost: ViTs rely heavily on matrix multiplications in projection and feed-forward layers, imposing substantial compute and memory demands that make deployment on real hardware increasingly challenging \n[ \n24 \n, \n16 \n] \n. \nModel compression, especially pruning, has been widely studied to mitigate this burden by removing redundant parameters while preserving accuracy \n[ \n2 \n] \n. Among pruning schemes, semi-structured N:M sparsity has emerged as a practical compromise between accuracy preservation and hardware regularity, and has been adopted across CNNs, ViTs, and related accelerators \n[ \n25 \n, \n10 \n, \n12 \n, \n9 \n] \n. \nDespite this progress, the theoretical savings of N:M sparsity often fail to translate into proportional end-to-end latency gains in real inference, especially under INT8 deployment, as evidenced by the experimental comparisons in Section 6.\nIn this regime, latency depends not only on arithmetic reduction but also on execution regularity, memory behavior, and scheduling effects under sparsity. This reveals a persistent gap between theoretical efficiency and practical performance. The gap is often misinterpreted as sparsity being “ineffective”, whereas it is more accurately attributed to the difficulty of realizing sparsity efficiently on current deployment stacks. \nWe therefore focus on \nrealizable acceleration \n: whether N:M sparsity can deliver a target end-to-end latency reduction on a real deployment stack, rather than merely improving proxy metrics such as FLOPs, global sparsity, or isolated operator speedups \n[ \n4 \n, \n23 \n, \n18 \n] \n. From a system perspective, realizable acceleration requires satisfying two tightly coupled conditions. First, sparse computation must be \nexecution-realizable \n: sparse operators should deliver stable and efficient execution on real hardware instead of exhibiting irregular behavior that prevents consistent latency reduction \n[ \n10 \n] \n. Second, sparsity assignment must be \nlatency-grounded \n: when N:M sparsity is applied in a layer-wise manner, per-layer ratios should be selected under explicit deployment-level latency constraints rather than abstract sparsity or FLOPs-based objectives that poorly reflect end-to-end cost \n[ \n8 \n] \n. Violating either condition leads to unrealizable speedups in practice, even when theoretical computation reduction is significant. Yet existing approaches often optimize only one side \n[ \n7 \n, \n9 \n, \n10 \n, \n13 \n] \n, motivating an end-to-end co-design framework that couples execution-realizable sparse kernels with latency-grounded layer-wise configuration and lightweight candidate evaluation. \nTo this end, we propose a hardware-software co-design framework for realizable N:M sparse inference acceleration. On the hardware side, we design MD-SpMM, an N:M sparse CUDA kernel that restructures sparse computation into Tensor-Core-aligned execution through micro-dense restructuring and adaptive parallelism.\nOn the software side, we introduce a latency-grounded layer-wise search pipeline that combines a profiling-based latency predictor and a feasible-region-aware evolutionary solver to evaluate candidates efficiently.\nBy integrating execution-realizable kernels with latency-grounded sparsity search, the framework consistently translates sparsity-induced computation reduction into end-to-end latency improvement on real deployment stacks. \nIn summary, this work makes the following contributions: \n• \nWe present a \nsearch–kernel co-design framework \nfor \nrealizable \nN:M sparse Transformer acceleration, built on execution realizability and configuration realizability under deployment latency constraints, and enabling more accurate and reliable acceleration under the same target speedup. \n• \nWe design \nMD-SpMM \n, an execution-realizable Tensor-Core-native N:M sparse kernel that converts sparse computation into regular MMA-centric execution with scalable inference parallelism. Across diverse matrix multiplication shapes and sparsity levels, it delivers 2.0 \n× \n\\times \naverage speedup over cuBLAS dense GEMM and 1.6 \n× \n\\times \n–4.0 \n× \n\\times \nspeedup over nmSPARSE \n[ \n10 \n] \n. \n• \nWe propose a latency-grounded layer-wise N:M search pipeline that integrates a calibrated LUT-based latency predictor with a feasible-region-aware evolutionary solver to efficiently discover high-quality sparse configurations. With our hardware–software co-design, the resulting solutions achieve over 2.2× latency reduction while delivering higher accuracy, yielding up to +1.4% Top-1 accuracy on ImageNet-1K and consistently outperforming prior methods across ViT and Swin inference settings. \n2 \nBackground and Motivation \n2.1 \nVision Transformers and Layer-wise N:M Configuration \nVision Transformers (ViTs) process an image as a sequence of patch embeddings and forward it through a stack of Transformer blocks. In practice, inference is dominated by the Q/K/V projections, the attention output projection, and the two FFN linear layers. For common vision workloads, these matrix-heavy operators account for most of the end-to-end inference time, making them the primary targets for sparsification \n[ \n24 \n] \n. \nN:M sparsity constrains each group of \nM \nM \nweights to retain \nN \nN \nnonzeros. In ViTs, it is often applied uniformly across all Transformer blocks, as illustrated in Fig. \n2 \n. However, despite their similar block structure, layers at different depths contribute unequally to model accuracy and inference latency due to their depth-dependent roles \n[ \n8 \n, \n18 \n, \n5 \n] \n. This leads to heterogeneous sparsity sensitivity across blocks, making a single global N:M ratio suboptimal. Consequently, ViT sparsification is more naturally formulated as a layer-wise N:M configuration problem. \nFigure 1: \nN:M sparsity and uniform vs. layer-wise configurations in ViTs. \nFigure 2: \nRoofline analysis of N:M sparse INT8 inference on GPUs. \n2.2 \nThe Lack of Efficient Sparse Execution Mechanisms \nAlthough N:M sparsity reduces multiply-accumulate operations, it does not\ndirectly yield efficient execution on modern Tensor Core GPUs. This mismatch is especially pronounced for INT8 inference, where dense GEMM already achieves high efficiency through regular dataflow, predictable control flow, and high MMA utilization \n[ \n15 \n, \n14 \n, \n1 \n] \n. In this regime, sparse speedup depends not only on arithmetic reduction but also on whether execution remains compatible with the hardware execution model. Existing sparse kernels often rely on metadata handling, runtime decoding, and irregular memory accesses, which disrupt Tensor Core dataflow and reduce utilization \n[ \n6 \n, \n10 \n, \n22 \n] \n. \nAs illustrated by the Roofline analysis in Fig. \n2 \n, existing approaches exhibit a clear execution trade-off. nmSPARSE \n[ \n10 \n] \nfollows sparse decoding and irregular access patterns, leading to low arithmetic intensity and limited utilization, whereas cuBLAS sustains high efficiency with dense GEMM but cannot exploit N:M structure. This gap highlights the need for sparse execution mechanisms that preserve Tensor-Core-friendly regularity while exposing the arithmetic benefit of N:M sparsity. \n2.3 \nThe Need for Latency-Grounded Layer-wise Configuration \nIntroducing latency constraints into sparse configuration search is necessary but challenging, since meeting a target latency requires different sparsity levels across models, layers, and deployment environments. Traditional methods that optimize proxy metrics such as sparsity ratio or FLOPs often fail to capture real deployment behavior. Even with similar overall sparsity, different layer-wise assignments can lead to substantially different end-to-end latencies. Moreover, enforcing latency constraints fragments the feasible space by discarding invalid configurations, weakening search-space connectivity and making exploration prone to narrow feasible regions. \nTo address this issue, sparse configuration optimization must incorporate deployment-level latency semantics. In particular, latency models built on the target hardware and deployment stack are needed to guide the search toward configurations that both satisfy latency constraints and enable realizable end-to-end acceleration. This mitigates the mismatch between abstract optimization objectives and real hardware behavior \n[ \n3 \n, \n4 \n, \n19 \n] \n. \n3 \nProblem Formulation and Method Overview \nGiven a Transformer model and a target end-to-end latency budget, the problem is to realize N:M sparse inference that preserves model quality while delivering actual speedup on the target hardware. \nAs shown in Fig. \n3 \n, we address this problem through two coordinated components. At the execution level, we design MD-SpMM, a sparse kernel that realizes N:M sparsity through Tensor-Core-aligned execution. At the configuration level, we build a latency-grounded layer-wise search pipeline, in which a calibrated LUT-based latency predictor enforces deployment feasibility and a hardware-aware search strategy explores the fragmented feasible region under explicit latency constraints. \nTogether, these components instantiate the two requirements of realizable acceleration introduced in Section 1. MD-SpMM addresses execution realizability, while the latency-grounded search addresses configuration realizability by identifying layer-wise N:M assignments aligned with end-to-end deployment behavior. In this sense, realizable acceleration is achieved only when sparse execution and sparsity configuration are jointly optimized. \nFigure 3: \nOverview of the search-kernel co-design framework for N:M sparse Transformer acceleration. \n4 \nMD-SpMM: Dataflow-Centric N:M Sparse Kernels \n4.1 \nDesign Methodology \nFrom the perspective of execution realizability, INT8 inference with N:M sparsity depends not only on reduced arithmetic but also on whether sparse execution matches the hardware execution model. We identify two first-order requirements: (i) \ndataflow regularity \nto sustain Tensor Core MMA utilization, and (ii) \ninference-scale parallelism \nto maintain high SM occupancy across varying operator shapes. Violating either requirement by introducing index-driven control, irregular memory access, or insufficient thread-block parallelism can erase theoretical sparsity gains in end-to-end latency. As shown in Fig. 4, MD-SpMM uses three mechanisms: (1) Weight Packing for decode-friendly sparse storage, (2) Micro-Dense Execution for MMA-centric regular tiles, and (3) Adaptive Parallelism to improve occupancy while bounding reduction overhead. \n4.2 \nMicro-Dense: From N:M Sparsity to Tensor Core Dataflow \nTo make N:M sparsity compatible with Tensor Core execution, we introduce \nMicro-Dense \n, which reformulates N:M SpMM as an MMA-centric regular dataflow. Under N:M sparsity, each window of size \nM \nM \ncontains \nN \nN \nnonzeros. Rather than exposing them to the compute stage as irregular sparse operands, Micro-Dense materializes only these \nN \nN \nnonzeros into fixed MMA-compatible dense tiles aligned with Tensor Core fragment shapes, so Tensor Cores still operate on regular dense fragments and runtime computation remains entirely MMA-based. \nThis design shifts sparsity irregularity out of the MMA compute path and into the loading-and-decoding stage. To keep the resulting overhead low, we adopt a decode-friendly packed representation ( \nB_pack \n) that jointly encodes nonzero values and their positions within each N:M window. This removes separate index loads and enables lightweight decoding, which is overlapped with shared-memory placement and MMA issuance. \nTherefore, Micro-Dense confines sparsity handling to packed loading and lightweight decoding, allowing runtime computation to operate directly on MMA-aligned tiles. Overall, it establishes a clear execution mapping: N:M sparsity \n→ \n\\rightarrow \nMicro-Dense tiles \n→ \n\\rightarrow \nTensor Core dataflow. \nFigure 4: \nOverview of the MD-SpMM kernel design. \n4.3 \nAdaptive Parallelism: Split-K for Inference-Scale SpMM \nMicro-Dense improves per-block Tensor Core efficiency, but inference can still suffer from \nunder-occupancy \nwhen operator shapes expose limited parallel work. End-to-end performance therefore depends not only on efficient single-block execution, but also on scalable and predictable parallelism across workloads. \nWe address this with split-K parallelism, which partitions the reduction dimension so multiple thread blocks compute partial sums in parallel, expanding the parallel space from the output dimensions \n( \nM \n, \nN \n) \n(M,N) \nto \n( \nM \n, \nN \n, \nsplitK \n) \n(M,N,\\textit{splitK}) \n. Split-K boosts occupancy but introduces reduction and extra write-back overhead, so its benefit must be controlled. \nWe therefore adopt a rule-driven splitK selection strategy. First, \nparallelism priority \n: splitK is increased until the number of blocks is sufficient to fully schedule SMs. Second, \ncontrolled reduction \n: splitK is restricted to a small discrete candidate set so that K-splits remain aligned with Tensor Core granularity and reduction overhead stays predictable. When \nK \nK \nis small or reduction dominates, the strategy reverts to a smaller splitK. \nIn this approach, all splits share the same compute template and partial sums are merged only in the final stage, avoiding additional control complexity. Combined with Micro-Dense, this adaptive parallelism enables consistent speedup across deployment scenarios. \n5 \nLatency-Grounded Layer-wise Sparsity Search \nWhile MD-SpMM makes N:M sparsity execution-realizable, determining an effective layer-wise sparsity configuration remains challenging, since accuracy alone is insufficient and the end-to-end latency impact of sparsity is strongly deployment-dependent. We therefore develop a latency-grounded search strategy that explicitly incorporates latency constraints to guide the search toward higher-quality and deployment-feasible configurations. \n5.1 \nLookup Table-based Latency Modeling \nAccuracy ranking alone is insufficient, since the search must also satisfy an end-to-end latency budget. Because measuring full-model latency for every candidate is too costly, we build a lightweight predictor for feasibility checks \n[ \n3 \n, \n5 \n, \n11 \n, \n21 \n] \n. \nFigure 5: \nPredicted vs. measured end-to-end latency on platforms and architectures. \nUnder a fixed hardware–software stack, we profile MD-SpMM operators and build an operator-level sparsity–latency lookup table (LUT). For each operator shape and candidate N:M ratio, we benchmark sparse matrix multiplication latency (average repeated runs). Empirically, the latency is largely determined by operator shape and sparsity level, yielding a LUT indexed by \n( \nshape \n, \nsparsity \n) \n(\\textit{shape},\\textit{sparsity}) \n. Since ViT-family models reuse only a small set of operator shapes, the LUT can be rebuilt offline within seconds when the deployment environment changes. \nTo predict end-to-end latency, we fit a first-order linear model on top of the LUT. Let \nt \nℓ \n​ \n( \ns \nℓ \n) \nt_{\\ell}(s_{\\ell}) \ndenote the LUT latency of layer \nℓ \n\\ell \nunder sparsity setting \ns \nℓ \ns_{\\ell} \n, then \nT \npred \n= \n∑ \nℓ \n= \n1 \nL \nγ \nℓ \n​ \nt \nℓ \n​ \n( \ns \nℓ \n) \n+ \nb \n, \nT_{\\text{pred}}=\\sum_{\\ell=1}^{L}\\gamma_{\\ell}\\,t_{\\ell}(s_{\\ell})+b, \n(1) \nwhere \nγ \nℓ \n≥ \n0 \n\\gamma_{\\ell}\\geq 0 \nand \nb \n≥ \n0 \nb\\geq 0 \nare calibrated by non-negative least squares (NNLS) using a small number of full-model measurements.\nThis calibration absorbs graph-level scheduling, runtime overhead, and compiler optimizations beyond single-operator profiling. After calibration, the predictor enables constant-time feasibility checks during search with within-5% error (Fig. \n5 \n), grounding layer-wise sparsity decisions in deployment latency rather than abstract sparsity metrics. \n5.2 \nHardware-Aware Layer-wise Sparsity Search \nAlgorithm 1 \nHW-aware heuristic search algorithm \nInput: \nModel \nM \nM \n; latency budget \n𝒯 \ntarget \n\\mathcal{T}_{\\text{target}} \n; number of generations \n𝒢 \n\\mathcal{G} \n; number of offspring \nλ \n\\lambda \n; \n//define: parent \nx \nx \n; child \ny \ny \n. \n1 \nInitialization: \nc \n​ \na \n​ \nn \n​ \nd \n​ \ni \n​ \nd \n​ \na \n​ \nt \n​ \ne \n= \n𝚄𝚗𝚒𝚂𝚙𝚊𝚛𝙶𝚎𝚗 \n⁡ \n( \n𝒯 \nt \n​ \na \n​ \nr \n​ \ng \n​ \ne \n​ \nt \n, \nM \n) \n; \ncandidate=\\mathtt{UniSparGen}(\\mathcal{T}_{target},M); \n2 \nx \n1 \n= \n𝚁𝚊𝚗𝚍 \n​ \n_ \n​ \n𝚂𝚙𝚊𝚛 \n​ \n( \nc \n​ \na \n​ \nn \n​ \nd \n​ \ni \n​ \nd \n​ \na \n​ \nt \n​ \ne \n, \nt \n​ \no \n​ \nw \n​ \na \n​ \nr \n​ \nd \n= \n𝒯 \nt \n​ \na \n​ \nr \n​ \ng \n​ \ne \n​ \nt \n) \n; \nx_{1}=\\mathtt{Rand\\_Spar}(candidate,\\,toward=\\mathcal{T}_{target}); \n3 \nSearch: for \ng \ng \nin \n[ \n1 \n, \n𝒢 \n] \n[1,\\mathcal{G}] \ndo \n4 \no \n​ \nf \n​ \nf \n​ \ns \n​ \np \n​ \nr \n​ \ni \n​ \nn \n​ \ng \n​ \ns \n= \n[ \n] \n; \noffsprings=[]; \n5 \n3Stage-OffspringGen: for \ni \ni \nin \n[ \n1 \n, \nλ \n] \n[1,\\;\\lambda] \ndo \n6 \ny \ni \n= \nx \ng \n; \ny_{i}=x_{g}; \n7 \nfor \nl \nl \nin \n𝚁𝚊𝚗𝚍𝚘𝚖 \n​ \n_ \n​ \n𝙺 \n​ \n( \n{ \nl \n| \ny \ni \n​ \n[ \nl \n] \n< \n8 \n} \n) \n\\mathtt{Random\\_K}(\\,\\{\\,l\\,|\\,y_{i}[l]<8\\,\\}) \ndo \n8 \ny \ni \n​ \n[ \nl \n] \n= \nN \n+ \n1 \n; \ny_{i}[l]=N+1; \n//Densify the \nl \nl \n-th layer of \ny \ni \ny_{i} \n(e.g., 4:8 to 5:8), keeping other layers unchanged. \n9 \nwhile \nL \n​ \na \n​ \nt \n​ \ne \n​ \nn \n​ \nc \n​ \ny \n​ \n( \ny \ni \n) \n> \n𝒯 \nt \n​ \na \n​ \nr \n​ \ng \n​ \ne \n​ \nt \nLatency(y_{i})>\\mathcal{T}_{target} \ndo \n10 \nl \n= \n𝚁𝚊𝚗𝚍𝚘𝚖 \n​ \n_ \n​ \n𝟷 \n​ \n( \n{ \nl \n| \ny \ni \n​ \n[ \nl \n] \n> \n1 \n} \n) \n; \nl=\\mathtt{Random\\_1}(\\,\\{\\,l\\,|\\,y_{i}[l]>1\\,\\}\\,); \n11 \ny \ni \n​ \n[ \nl \n] \n= \nN \n− \n1 \n; \ny_{i}[l]=N-1; \n//Sparsify the \nl \nl \n-th layer of \ny \ni \ny_{i} \n12 \nD \n:= \n{ \nl \n∣ \n( \ny \ni \n​ \n[ \nl \n] \n< \n8 \n) \n∧ \nΔ \n​ \n𝙵𝚒𝚝𝚗𝚎𝚜𝚜 \nl \n≥ \n0 \n} \n; \nD:=\\{\\,l\\mid(y_{i}[l]<8)\\wedge\\ \\Delta\\mathtt{Fitness}_{l}\\geq 0\\}; \n//layers whose densification yields a fitness gain. \n13 \nwhile \nD \n≠ \n∅ \nD\\neq\\emptyset \ndo \n14 \ny \ni \n​ \n[ \n𝚁𝚊𝚗𝚍𝚘𝚖 \n​ \n_ \n​ \n𝟷 \n​ \n( \nD \n) \n] \n= \nN \n+ \n1 \n; \ny_{i}[\\mathtt{Random\\_1}(D)]\\!=\\!N\\!+\\!1; \n//Random densify one layer \n15 \nD \n:= \n{ \nl \n∣ \n( \ny \ni \n​ \n[ \nl \n] \n< \n8 \n) \n∧ \nΔ \n​ \n𝙵𝚒𝚝𝚗𝚎𝚜𝚜 \nl \n≥ \n0 \n} \n; \nD:=\\{\\,l\\mid(y_{i}[l]<8)\\wedge\\ \\Delta\\mathtt{Fitness}_{l}\\geq 0\\}; \n//Update \n16 \no \n​ \nf \n​ \nf \n​ \ns \n​ \np \n​ \nr \n​ \ni \n​ \nn \n​ \ng \n​ \ns \n. \na \n​ \np \n​ \np \n​ \ne \n​ \nn \n​ \nd \n​ \n( \ny \ni \n) \n; \noffsprings.append(y_{i}); \n17 \nSelection: \nx \ng \n+ \n1 \n= \n𝙼𝙰𝚇 \n​ \n_ \n​ \n𝙵𝚒𝚝𝚗𝚎𝚜𝚜 \n​ \n( \no \n​ \nf \n​ \nf \n​ \ns \n​ \np \n​ \nr \n​ \ni \n​ \nn \n​ \ng \n​ \ns \n) \n; \nx_{g+1}=\\mathtt{MAX\\_Fitness}(offsprings); \n18 \nreturn \nx \n𝒢 \n+ \n1 \n; \nx_{\\mathcal{G}+1}; \n(final sparse configuration) \nGiven the latency predictor, we search for a layer-wise N:M configuration that maximizes model quality under a target latency budget. Let \nM \nM \ndenote the model, and let \ns \n= \n[ \ns \n1 \n, \n… \n, \ns \nL \n] \ns=[s_{1},\\dots,s_{L}] \ndenote the layer-wise N:M configuration, where each \ns \nℓ \ns_{\\ell} \nis selected from a discrete set of hardware-supported N:M ratios. We solve \nmax \ns \n⁡ \nA \n​ \nc \n​ \nc \n​ \n( \nℳ \n⁡ \n( \ns \n) \n) \ns.t. \n𝒯 \npred \n​ \n( \nℳ \n⁡ \n( \ns \n) \n) \n≤ \n𝒯 \ntarget \n, \n\\max_{s}\\;Acc\\big(\\mathcal{M}(s)\\big)\\quad\\text{s.t.}\\quad\\mathcal{T}_{\\text{pred}}\\big(\\mathcal{M}(s)\\big)\\leq\\mathcal{T}_{\\text{target}}, \n(2) \nwhere \nA \n​ \nc \n​ \nc \n​ \n( \n⋅ \n) \nAcc(\\cdot) \ndenotes the Top-1 accuracy on ImageNet-1K and \n𝒯 \ntarget \n\\mathcal{T}_{\\text{target}} \nis the target end-to-end latency budget. \nThis problem is challenging because, under layer-wise N:M sparsity, the mapping from sparsity configuration to deployment latency is highly nonlinear. The latency constraint therefore partitions the search space into multiple disconnected feasible regions. As a result, prior local-perturbation-based methods \n[ \n17 \n] \ntend to get trapped on small “feasibility islands”, causing the search to stagnate. \nTo address this, we adopt a feasible-region-aware \n( \n1 \n+ \nλ \n) \n(1+\\lambda) \nevolutionary search that follows an \novershoot–repair–refine \nprocedure, enabling effective transitions across fragmented feasible regions in the sparsity–latency landscape. The overall pipeline is summarized in Algorithm \n1 \n.\nThe search is instantiated within the standard one-shot sparsity search framework \n[ \n8 \n] \n, where the supernet training stage remains unchanged and each candidate configuration is scored by its inherited accuracy under the trained supernet. \nDuring initialization, we first construct several latency-feasible configurations with approximately uniform sparsity distributions and select the one with the highest \n𝚏𝚒𝚝𝚗𝚎𝚜𝚜 \n\\mathtt{fitness} \nscore (Eq. \n3 \n) as the initial parent. We then repeatedly invoke \n3Stage-OffspringGen \nto produce \nλ \n\\lambda \noffspring via the following three stages: \n𝙵𝚒𝚝𝚗𝚎𝚜𝚜 \n⁡ \n( \n𝒮 \n) \n= \n{ \n𝙰𝚌𝚌 \nInherit \n​ \n( \nℳ \n​ \n( \ns \n) \n) \n, \n𝒯 \npred \n​ \n( \nℳ \n⁡ \n( \ns \n) \n) \n≤ \nT \ntarget \n, \n− \n∞ \n, \notherwise \n. \n\\mathtt{Fitness}(\\mathcal{S})=\\begin{cases}\\mathtt{Acc}_{\\text{Inherit}}\\big(\\mathcal{M}(s)\\big),&\\mathcal{T}_{\\text{pred}}\\big(\\mathcal{M}(s)\\big)\\leq T_{\\text{target}},\\\\\n-\\infty,&\\text{otherwise}.\\end{cases} \n(3) \n1) \nOvershoot \n(Lines 7–8) adopts a “relax-first” strategy: a small random subset of layers is moved to the next denser sparsity level, deliberately violating the latency budget. This avoids the vanishing effect (noise-level score variations) of conventional 1:1 “sparsify-dens” perturbations near the feasibility boundary. \n2) \nRepair \n(Lines 9–11) then restores feasibility by increasing sparsity on randomly sampled layers until the latency constraint is met, avoiding the directional bias of greedy, latency-guided repair and encouraging diverse search trajectories. \n3) \nRefine \n(Lines 12–15) then explores the feasible boundary by gradually densifying the model while retaining only latency-valid updates. Candidate configurations with non-decreasing \n𝚏𝚒𝚝𝚗𝚎𝚜𝚜 \n\\mathtt{fitness} \nare accepted, allowing the search to advance along the feasible boundary iteratively. \nThroughout the search, the latency predictor provides constant-time feasibility checks, and the final configuration is selected through offspring competition under the latency constraint. Overall, this design enables more effective exploration of the fragmented feasible space and improves the quality of deployment-feasible layer-wise N:M configurations. \n6 \nExperiments \n6.1 \nMD-SpMM Kernel Evaluation \nBenchmark \nWe evaluate MD-SpMM using a benchmark across matrix shapes and sparsity levels. The matrices are defined by the dimensions \nM \nM \n, \nN \nN \n, and \nK \nK \nfor matrix multiplication, where \nM \nM \nis the number of rows, and \nN \nN \nand \nK \nK \nare the number of columns in the input and output matrices, respectively. We consider sparsity levels of 50%, 75%, and 87.5%, with \nM \n∈ \n{ \n64,128,256,512 \n} \nM\\in\\{64,128,256,512\\} \nand \nN \n, \nK \n∈ \n{ \n128,256,512 \n, \n1024 \n} \nN,K\\in\\{128,256,512,1024\\} \n. Experiments are performed on A100, RTX 4060, and RTX 4090 GPUs using Ubuntu 22.04 and CUDA 12.2, with C++/CUDA kernel implementation compiled using \nnvcc \n. We report latency excluding one-time offline weight packing, since \nB_pack \nconstruction is performed once before deployment. All runtime costs during inference are included, including decoding overhead, data movement, and MMA computation. Thus, both kernel latency and end-to-end latency correspond to pure inference-time execution. \nBaselines \nWe compare MD-SpMM against state-of-the-art dense and sparse baselines: cuBLAS, NVIDIA’s highly optimized dense GEMM library representing the vendor-optimized upper bound, and nmSPARSE \n[ \n10 \n] \n, a representative library for N:M sparse matrix multiplication. \nTable 1: \nAdaptive parallel strategy across platforms and sparsity levels. \nPlatform \nA100 \nRTX 4090 \nRTX 4060 \nSparsity \n50% \n75% \n87.5% \n50% \n75% \n87.5% \n50% \n75% \n87.5% \nTop-1 Hit Rate \n0.813 \n0.875 \n0.827 \n0.799 \n0.711 \n0.690 \n0.720 \n0.763 \n0.714 \nAvg. Norm. Perf. \n0.990 \n0.990 \n0.990 \n0.983 \n0.965 \n0.958 \n0.972 \n0.968 \n0.960 \nWorst Norm. Perf. \n0.818 \n0.774 \n0.803 \n0.786 \n0.746 \n0.739 \n0.773 \n0.694 \n0.696 \nFigure 6: \nSpeedup over cuBLAS across matrix shapes under different sparsity levels. \nResults \nWe first evaluate the adaptive parallel strategy against fixed Split-K settings. For each shape–sparsity pair, we test multiple Split-K candidates and use the lowest latency as the oracle optimum. Table \n1 \nsummarizes the Top-1 hit rate, average normalized performance, and worst-case normalized performance. The adaptive strategy selects the oracle-optimal configuration in most cases and remains close to optimal even in non-hit cases, while also maintaining strong worst-case robustness. Compared with a fixed parallel setting, it improves overall kernel performance by more than 50%. \nFig. \n6 \nreports the kernel speedup of MD-SpMM and nmSPARSE over dense cuBLAS across matrix shapes under different N:M sparsity levels. The vertical axis shows speedup normalized to dense cuBLAS, while the horizontal axis indexes different matrix shapes; speedups above 4 are truncated for clarity. \nMD-SpMM consistently outperforms nmSPARSE and delivers stable acceleration across platforms. On A100, it achieves around 2.0 \n× \n\\times \naverage speedup over cuBLAS and 1.6 \n× \n\\times \n–4.0 \n× \n\\times \nspeedup over nmSPARSE \n[ \n10 \n] \n. Similar trends are observed on RTX 4060 and RTX 4090, with absolute gains varying due to hardware characteristics such as compute capability and memory bandwidth. \nThese results show that practical N:M sparse acceleration requires not only arithmetic reduction, but also regularized Tensor-Core-friendly execution together with shape-aware parallel adaptation. Overall, MD-SpMM substantially improves the execution realizability of N:M sparsity under deployment-relevant conditions. \n6.2 \nFeasible-Region-Aware Search\nValidation \nFigure 7: \nComparison of search trajectories between Evo-Press and our method across models and speedup settings. \nBenchmark: \nWe evaluate the proposed search strategy on DeiT-Small, DeiT-Base, and Swin-Small under 1.5 \n× \n\\times \n, 2.0 \n× \n\\times \n, and 2.5 \n× \n\\times \ntarget speedups on A100 , RTX 4060 and RTX 4090 GPUs. To improve efficiency, search is conducted on ImageNet-300, a subset of ImageNet-1K with 300 classes, 500 training images, and 50 validation images per class. We find that it preserves the search trends and final configurations observed on full ImageNet-1K while substantially reducing search cost. \nBaseline: \nWe instantiate our method within the standard one-shot layer-wise sparsity search framework, keeping supernet training unchanged and replacing only the post-training search stage with our latency-grounded search algorithm. We compare against Evo-Press \n[ \n17 \n] \n, a representative evolutionary method for layer-wise sparsity search, under the same one-shot framework and latency prediction setup. Under this setting, the dominant cost still comes from supernet training; the full pipeline with 200 search generations takes about 10 hours on three A100 GPUs. \nResults: \nFig. \n7 \nshows the search trajectories of our method and Evo-Press across different models and target speedups. Our method exhibits more stable convergence and consistently reaches better final solutions, while Evo-Press more often stagnates near inferior local regions. In many cases, our method overtakes Evo-Press as early as the 20th–30th generation, and the gap further widens under higher speedup targets, where the feasible region becomes more constrained and fragmented. Moreover, the search typically converges within about 100 generations, indicating good search efficiency in practice. These results demonstrate that explicitly incorporating latency constraints into the search process improves both search quality and robustness under practical deployment budgets. \n6.3 \nOverall Evaluation \nBenchmark \nTo evaluate the end-to-end effectiveness of the proposed search-kernel co-design framework, we conduct INT8 sparse inference experiments on DeiT-Small and DeiT-Base using an NVIDIA A100 GPU. All methods are tested under the same inference stack and deployment setting. \nBaselines \nWe compare different combinations of sparsity configuration strategies and execution backends. On the search side, we consider uniform N:M sparsity, EvoPress \n[ \n17 \n] \n, and our latency-grounded layer-wise search. On the execution side, we compare nmSPARSE \n[ \n10 \n] \nand MD-SpMM as sparse execution backends, while cuBLAS serves as the dense reference. This allows us to isolate the effect of search, kernel, and their combination under the same deployment constraint. \nFigure 8: \nAccuracy-speedup trade-offs across search and kernel combinations. \nResults: \nFig. \n8 \nsummarizes the resulting accuracy–speedup trade-offs, where the shaded feasible region denotes configurations satisfying the target speedup. Improving sparse execution alone is insufficient if sparsity allocation remains weak or latency-unaware. When deploying N:M sparse models with nmSPARSE, irregular execution overhead often offsets arithmetic savings, so more aggressive sparsity is required to meet the target speedup, which in turn causes noticeable accuracy degradation. Conversely, improving sparsity allocation alone is also insufficient without a realizable sparse backend. Uniform N:M sparsity and proxy-driven approaches, such as EvoPress, optimize abstract objectives that are misaligned with deployment latency, often over-pruning latency-critical layers or producing configurations that fail to satisfy the latency constraint. Together, these results show that practical sparse acceleration requires both realizable sparse execution and latency-aligned layer-wise sparsity search. \nBy contrast, the proposed framework achieves the best overall result by coupling latency-grounded search with MD-SpMM. The former allocates layer-wise sparsity according to deployment behavior, while the latter ensures that these allocations translate into realizable end-to-end speedup on hardware. As a result, compared with conventional strategy combinations, our method consistently delivers better accuracy–speedup trade-offs across all evaluated settings, with an average 2.2 \n× \n\\times \nspeedup gain and 1.4% accuracy improvement. \nOverall, these results highlight a key principle for practical N:M acceleration: neither sparsity search nor sparse execution alone is sufficient. Favorable accuracy–speedup trade-offs require jointly optimizing layer-wise sparsity configuration and hardware-realizable sparse execution, so that algorithmic sparsity decisions remain aligned with deployment performance. \n7 \nConclusion \nThis paper argues that practical N:M sparse Transformer acceleration is a search-kernel co-design problem. MD-SpMM makes sparse execution more realizable on Tensor-Core GPUs, while the proposed latency-grounded layer-wise search pipeline allocates sparsity by deployment behavior rather than abstract sparsity objectives. Together, they turn N:M sparsity into a more stable and deployment-effective acceleration mechanism under explicit latency targets. \nAcknowledgements \nThis work was supported in part by the Strategic Priority Research Program of the Chinese Academy of Sciences, Grant Nos. XDB0660101, XDB0660000, and XDB0660100, in part by the National Natural Science Foundation of China under Grant No. 62502489, in part by Jiangsu Provincial Natural Science Foundation under Grants BK20241818 and BK20250479. \nDisclosure of Interests. \nThe authors have no competing interests to declare that are relevant to the content of this article. \nReferences \n[1] \nZ. Chen \net al. \n(2021) \nEfficient tensor core-based gpu kernels for structured sparsity under reduced precision \n. \nIn \nSC \n, \npp. 1–14 \n. \nCited by: \n§2.2 \n. \n[2] \nL. Deng \net al. \n(2020) \nModel compression and hardware acceleration for neural networks: a comprehensive survey \n. \nProc. IEEE \n108 \n( \n4 \n), \npp. 485–532 \n. \nCited by: \n§1 \n. \n[3] \nC. Feng \net al. \n(2024) \nLitePred: transferable and scalable latency prediction for hardware-aware neural architecture search \n. \nIn \nProc. NSDI \n, \npp. 1463–1477 \n. \nCited by: \n§2.3 \n, \n§5.1 \n. \n[4] \nE. Frantar \net al. \n(2022) \nSPDY: accurate pruning with speedup guarantees \n. \nIn \nProc. ICML \n, \npp. 6726–6743 \n. \nCited by: \n§1 \n, \n§2.3 \n. \n[5] \nW. Fu \net al. \n(2025) \nUniCoS: a unified neural and accelerator co-search framework for cnns and vits \n. \nIn \nDAC \n, \npp. 1–6 \n. \nCited by: \n§2.1 \n, \n§5.1 \n. \n[6] \nT. Gale \net al. \n(2020) \nSparse gpu kernels for deep learning \n. \nIn \nProc. SC \n, \npp. 1–14 \n. \nCited by: \n§2.2 \n. \n[7] \nY. He \net al. \n(2018) \nAMC: automl for model compression and acceleration on mobile devices \n. \nIn \nECCV \n, \npp. 784–800 \n. \nCited by: \n§1 \n. \n[8] \nN. Huang \net al. \n(2024) \nELSA: exploiting layer-wise n: m sparsity for vision transformer acceleration \n. \nIn \nProc. CVPR \n, \npp. 8006–8015 \n. \nCited by: \n§1 \n, \n§2.1 \n, \n§5.2 \n. \n[9] \nX. Kang \net al. \n(2025) \nSUArch: accelerating layer-wise n: m sparse pattern with a unified architecture for deep-learning edge device \n. \nIn \nProc. ASP-DAC \n, \npp. 700–705 \n. \nCited by: \n§1 \n, \n§1 \n. \n[10] \nB. Lin \net al. \n(2023) \nEfficient gpu kernels for n: m-sparse weights in deep learning \n. \nIn \nProc. MLSys \n, \npp. 513–525 \n. \nCited by: \n2nd item \n, \n§1 \n, \n§1 \n, \n§2.2 \n, \n§2.2 \n, \n§6.1 \n, \n§6.1 \n, \n§6.3 \n. \n[11] \nW. Liu \net al. \n(2024) \nArch2End: two-stage unified system-level modeling for heterogeneous intelligent devices \n. \nIEEE Trans. Comput.-Aided Des. Integr. Circuits Syst. \n43 \n( \n11 \n), \npp. 4154–4165 \n. \nCited by: \n§5.1 \n. \n[12] \nZ. Liu \net al. \n(2022) \nS2TA: exploiting structured sparsity for energy-efficient mobile cnn acceleration \n. \nIn \nProc. HPCA \n, \npp. 573–586 \n. \nCited by: \n§1 \n. \n[13] \nW. Lou \net al. \n(2024) \nUnleashing network/accelerator co-exploration potential on fpgas: a deeper joint search \n. \nIEEE Trans. Comput.-Aided Des. Integr. Circuits Syst. \n43 \n( \n10 \n), \npp. 3041–3054 \n. \nCited by: \n§1 \n. \n[14] \nA. Mishra \net al. \n(2021) \nAccelerating sparse deep neural networks \n. \narXiv \n. \nCited by: \n§2.2 \n. \n[15] \nNVIDIA \n(2020) \nNVIDIA A100 Tensor Core GPU Architecture \n. \nNote: \nWhitepaper \nCited by: \n§2.2 \n. \n[16] \nY. Qin \net al. \n(2024) \nEnhancing long sequence input processing in fpga-based transformer accelerators through attention fusion \n. \nIn \nProc. GVLSI \n, \npp. 599–603 \n. \nCited by: \n§1 \n. \n[17] \nO. Sieberling \net al. \n(2024) \nEvoPress: towards optimal dynamic model compression via evolutionary search \n. \nIn \nICML \n, \nCited by: \n§5.2 \n, \n§6.2 \n, \n§6.3 \n. \n[18] \nW. Sun \net al. \n(2021) \nDominoSearch: find layer-wise fine-grained n: m sparse schemes from dense neural networks \n. \nAdv. Neural. Inf. Process. Syst. \n34 \n, \npp. 20721–20732 \n. \nCited by: \n§1 \n, \n§2.1 \n. \n[19] \nC. Tang \net al. \n(2026) \nCloserToMe: a unified framework for accurate and transferable latency prediction across heterogeneous devices \n. \nIn \nProc. AAAI \n, \npp. 25805–25813 \n. \nCited by: \n§2.3 \n. \n[20] \nH. Touvron \net al. \n(2021) \nTraining data-efficient image transformers & distillation through attention \n. \nIn \nProc. ICML \n, \npp. 10347–10357 \n. \nCited by: \n§1 \n. \n[21] \nZ. Wang \net al. \n(2025) \nUniCoX: a unified cost model for tensorized program tuning across ubiquitous accelerators \n. \nIEEE Trans. Comput. \n75 \n( \n1 \n), \npp. 305–319 \n. \nCited by: \n§5.1 \n. \n[22] \nZ. Wang \net al. \n(2025) \nUniSparTa: a unified sparse tensor program tuning framework \n. \nIEEE Trans. Comput.-Aided Des. Integr. Circuits Syst. \n. \nCited by: \n§2.2 \n. \n[23] \nT. Yang \net al. \n(2018) \nNetAdapt: platform-aware neural network adaptation for mobile applications \n. \nIn \nECCV \n, \npp. 285–300 \n. \nCited by: \n§1 \n. \n[24] \nH. You \net al. \n(2023) \nViTCoD: vision transformer acceleration via dedicated algorithm and accelerator co-design \n. \nIn \nProc. HPCA \n, \npp. 273–286 \n. \nCited by: \n§1 \n, \n§2.1 \n. \n[25] \nA. Zhou \net al. \n(2021) \nLearning n: m fine-grained structured sparse neural networks from scratch \n. \nIn \nProc. ICLR \n, \nCited by: \n§1 \n. \nExperimental support, please \nview the build logs \nfor errors. Generated by \nL \nA \nT \nE \nxml \n. \nInstructions for reporting errors \nWe are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile\n      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the\n      methods listed below: \nClick the \"Report Issue\" \n( \n) \nbutton, located in the page header. \nTip: \nYou can select the relevant text first, to include it in your report. \nOur team has already identified \nthe following issues \n. We appreciate your time reviewing and reporting rendering errors we\n      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability\n      should not be a barrier to accessing research. Thank you for your continued support in championing open access for\n      all. \nHave a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a \nlist of packages that need conversion \n, and welcome \ndeveloper contributions \n. \nWe gratefully acknowledge support from our \nmajor funders \n, \nmember institutions \n, \n,\n        and all contributors. \nAbout \n· \nHelp \n· \nContact \n· \nSubscribe \n· \nCopyright \n· \nPrivacy \n· \nAccessibility \n· \nOperational Status \n(opens in new tab)",
+  "links": [
+    {
+      "text": "Skip to main content ",
+      "href": "#infobox"
+    },
+    {
+      "text": "",
+      "href": "https://arxiv.org/IgnoreMe"
+    },
+    {
+      "text": "",
+      "href": "https://arxiv.org/"
+    },
+    {
+      "text": "Why HTML? ",
+      "href": "https://info.arxiv.org/about/accessible_HTML.html"
+    },
+    {
+      "text": "Back to Abstract ",
+      "href": "/abs/2607.12505v1"
+    },
+    {
+      "text": "Download PDF ",
+      "href": "/pdf/2607.12505v1"
+    },
+    {
+      "text": "Abstract ",
+      "href": "#abstract1"
+    },
+    {
+      "text": "1 Introduction ",
+      "href": "#S1"
+    },
+    {
+      "text": "2 Background and Motivation ",
+      "href": "#S2"
+    },
+    {
+      "text": "2.1 Vision Transformers and Layer-wise N:M Configuration ",
+      "href": "#S2.SS1"
+    },
+    {
+      "text": "2.2 The Lack of Efficient Sparse Execution Mechanisms ",
+      "href": "#S2.SS2"
+    },
+    {
+      "text": "2.3 The Need for Latency-Grounded Layer-wise Configuration ",
+      "href": "#S2.SS3"
+    },
+    {
+      "text": "3 Problem Formulation and Method Overview ",
+      "href": "#S3"
+    },
+    {
+      "text": "4 MD-SpMM: Dataflow-Centric N:M Sparse Kernels ",
+      "href": "#S4"
+    },
+    {
+      "text": "4.1 Design Methodology ",
+      "href": "#S4.SS1"
+    },
+    {
+      "text": "4.2 Micro-Dense: From N:M Sparsity to Tensor Core Dataflow ",
+      "href": "#S4.SS2"
+    },
+    {
+      "text": "4.3 Adaptive Parallelism: Split-K for Inference-Scale SpMM ",
+      "href": "#S4.SS3"
+    },
+    {
+      "text": "5 Latency-Grounded Layer-wise Sparsity Search ",
+      "href": "#S5"
+    },
+    {
+      "text": "5.1 Lookup Table-based Latency Modeling ",
+      "href": "#S5.SS1"
+    },
+    {
+      "text": "5.2 Hardware-Aware Layer-wise Sparsity Search ",
+      "href": "#S5.SS2"
+    },
+    {
+      "text": "6 Experiments ",
+      "href": "#S6"
+    },
+    {
+      "text": "6.1 MD-SpMM Kernel Evaluation ",
+      "href": "#S6.SS1"
+    },
+    {
+      "text": "6.2 Feasible-Region-Aware Search\nValidation ",
+      "href": "#S6.SS2"
+    },
+    {
+      "text": "6.3 Overall Evaluation ",
+      "href": "#S6.SS3"
+    },
+    {
+      "text": "7 Conclusion ",
+      "href": "#S7"
+    },
+    {
+      "text": "Acknowledgements ",
+      "href": "#S7.SS0.SSSx1"
+    },
+    {
+      "text": "Disclosure of Interests. ",
+      "href": "#S7.SS0.SSSx2"
+    },
+    {
+      "text": "References ",
+      "href": "#bib"
+    },
+    {
+      "text": "License: CC BY 4.0 ",
+      "href": "https://info.arxiv.org/help/license/index.html#licenses-available"
+    },
+    {
+      "text": "",
+      "href": "https://orcid.org/0009-0009-2079-8359"
+    },
+    {
+      "text": "",
+      "href": "https://orcid.org/0000-0002-2240-6672"
+    },
+    {
+      "text": "",
+      "href": "https://orcid.org/0009-0002-5829-3339"
+    },
+    {
+      "text": "liuyiming9974@mail.ustc.edu.cn ",
+      "href": "mailto:liuyiming9974@mail.ustc.edu.cn"
+    },
+    {
+      "text": "",
+      "href": "https://orcid.org/0009-0003-7636-2446"
+    },
+    {
+      "text": "",
+      "href": "https://orcid.org/0009-0003-3468-9280"
+    },
+    {
+      "text": "",
+      "href": "https://orcid.org/0000-0002-9403-5575"
+    },
+    {
+      "text": "",
+      "href": "https://orcid.org/0000-0002-8360-3143"
+    },
+    {
+      "text": "louwenqi@ustc.edu.cn ",
+      "href": "mailto:louwenqi@ustc.edu.cn"
+    },
+    {
+      "text": "cswang@ustc.edu.cn ",
+      "href": "mailto:cswang@ustc.edu.cn"
+    },
+    {
+      "text": "https://github.com/liuganhuo/realizable-nm-sparse-transformer ",
+      "href": "https://github.com/liuganhuo/realizable-nm-sparse-transformer"
+    },
+    {
+      "text": "20 ",
+      "href": "#bib.bib18"
+    },
+    {
+      "text": "24 ",
+      "href": "#bib.bib20"
+    },
+    {
+      "text": "16 ",
+      "href": "#bib.bib15"
+    },
+    {
+      "text": "2 ",
+      "href": "#bib.bib2"
+    },
+    {
+      "text": "25 ",
+      "href": "#bib.bib21"
+    },
+    {
+      "text": "10 ",
+      "href": "#bib.bib10"
+    },
+    {
+      "text": "12 ",
+      "href": "#bib.bib12"
+    },
+    {
+      "text": "9 ",
+      "href": "#bib.bib9"
+    },
+    {
+      "text": "4 ",
+      "href": "#bib.bib4"
+    },
+    {
+      "text": "23 ",
+      "href": "#bib.bib19"
+    },
+    {
+      "text": "18 ",
+      "href": "#bib.bib17"
+    },
+    {
+      "text": "10 ",
+      "href": "#bib.bib10"
+    },
+    {
+      "text": "8 ",
+      "href": "#bib.bib8"
+    },
+    {
+      "text": "7 ",
+      "href": "#bib.bib7"
+    },
+    {
+      "text": "9 ",
+      "href": "#bib.bib9"
+    },
+    {
+      "text": "10 ",
+      "href": "#bib.bib10"
+    },
+    {
+      "text": "13 ",
+      "href": "#bib.bib25"
+    },
+    {
+      "text": "10 ",
+      "href": "#bib.bib10"
+    },
+    {
+      "text": "24 ",
+      "href": "#bib.bib20"
+    },
+    {
+      "text": "2 ",
+      "href": "#S2.F2"
+    },
+    {
+      "text": "8 ",
+      "href": "#bib.bib8"
+    },
+    {
+      "text": "18 ",
+      "href": "#bib.bib17"
+    },
+    {
+      "text": "5 ",
+      "href": "#bib.bib5"
+    },
+    {
+      "text": "15 ",
+      "href": "#bib.bib14"
+    },
+    {
+      "text": "14 ",
+      "href": "#bib.bib13"
+    },
+    {
+      "text": "1 ",
+      "href": "#bib.bib1"
+    },
+    {
+      "text": "6 ",
+      "href": "#bib.bib6"
+    },
+    {
+      "text": "10 ",
+      "href": "#bib.bib10"
+    },
+    {
+      "text": "22 ",
+      "href": "#bib.bib24"
+    },
+    {
+      "text": "2 ",
+      "href": "#S2.F2"
+    },
+    {
+      "text": "10 ",
+      "href": "#bib.bib10"
+    },
+    {
+      "text": "3 ",
+      "href": "#bib.bib3"
+    },
+    {
+      "text": "4 ",
+      "href": "#bib.bib4"
+    },
+    {
+      "text": "19 ",
+      "href": "#bib.bib22"
+    },
+    {
+      "text": "3 ",
+      "href": "#S3.F3"
+    },
+    {
+      "text": "3 ",
+      "href": "#bib.bib3"
+    },
+    {
+      "text": "5 ",
+      "href": "#bib.bib5"
+    },
+    {
+      "text": "11 ",
+      "href": "#bib.bib11"
+    },
+    {
+      "text": "21 ",
+      "href": "#bib.bib23"
+    },
+    {
+      "text": "5 ",
+      "href": "#S5.F5"
+    },
+    {
+      "text": "17 ",
+      "href": "#bib.bib16"
+    },
+    {
+      "text": "1 ",
+      "href": "#algorithm1"
+    },
+    {
+      "text": "8 ",
+      "href": "#bib.bib8"
+    },
+    {
+      "text": "3 ",
+      "href": "#S5.E3"
+    },
+    {
+      "text": "10 ",
+      "href": "#bib.bib10"
+    },
+    {
+      "text": "1 ",
+      "href": "#S6.T1"
+    },
+    {
+      "text": "6 ",
+      "href": "#S6.F6"
+    },
+    {
+      "text": "10 ",
+      "href": "#bib.bib10"
+    },
+    {
+      "text": "17 ",
+      "href": "#bib.bib16"
+    },
+    {
+      "text": "7 ",
+      "href": "#S6.F7"
+    },
+    {
+      "text": "17 ",
+      "href": "#bib.bib16"
+    },
+    {
+      "text": "10 ",
+      "href": "#bib.bib10"
+    },
+    {
+      "text": "8 ",
+      "href": "#S6.F8"
+    },
+    {
+      "text": "§2.2 ",
+      "href": "#S2.SS2.p1.1"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p2.1"
+    },
+    {
+      "text": "§2.3 ",
+      "href": "#S2.SS3.p2.1"
+    },
+    {
+      "text": "§5.1 ",
+      "href": "#S5.SS1.p1.1"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p4.1"
+    },
+    {
+      "text": "§2.3 ",
+      "href": "#S2.SS3.p2.1"
+    },
+    {
+      "text": "§2.1 ",
+      "href": "#S2.SS1.p2.1"
+    },
+    {
+      "text": "§5.1 ",
+      "href": "#S5.SS1.p1.1"
+    },
+    {
+      "text": "§2.2 ",
+      "href": "#S2.SS2.p1.1"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p4.1"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p4.1"
+    },
+    {
+      "text": "§2.1 ",
+      "href": "#S2.SS1.p2.1"
+    },
+    {
+      "text": "§5.2 ",
+      "href": "#S5.SS2.p3.1"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p2.1"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p4.1"
+    },
+    {
+      "text": "2nd item ",
+      "href": "#S1.I1.i2.p1.1"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p2.1"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p4.1"
+    },
+    {
+      "text": "§2.2 ",
+      "href": "#S2.SS2.p1.1"
+    },
+    {
+      "text": "§2.2 ",
+      "href": "#S2.SS2.p2.1"
+    },
+    {
+      "text": "§6.1 ",
+      "href": "#S6.SS1.p2.1"
+    },
+    {
+      "text": "§6.1 ",
+      "href": "#S6.SS1.p5.1"
+    },
+    {
+      "text": "§6.3 ",
+      "href": "#S6.SS3.p2.1"
+    },
+    {
+      "text": "§5.1 ",
+      "href": "#S5.SS1.p1.1"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p2.1"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p4.1"
+    },
+    {
+      "text": "§2.2 ",
+      "href": "#S2.SS2.p1.1"
+    },
+    {
+      "text": "§2.2 ",
+      "href": "#S2.SS2.p1.1"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "§5.2 ",
+      "href": "#S5.SS2.p2.1"
+    },
+    {
+      "text": "§6.2 ",
+      "href": "#S6.SS2.p2.1"
+    },
+    {
+      "text": "§6.3 ",
+      "href": "#S6.SS3.p2.1"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p4.1"
+    },
+    {
+      "text": "§2.1 ",
+      "href": "#S2.SS1.p2.1"
+    },
+    {
+      "text": "§2.3 ",
+      "href": "#S2.SS3.p2.1"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "§5.1 ",
+      "href": "#S5.SS1.p1.1"
+    },
+    {
+      "text": "§2.2 ",
+      "href": "#S2.SS2.p1.1"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p4.1"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "§2.1 ",
+      "href": "#S2.SS1.p1.1"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p2.1"
+    },
+    {
+      "text": "view the build logs ",
+      "href": "./2607.12505v1/__stdout.txt"
+    },
+    {
+      "text": "L A T E xml ",
+      "href": "https://math.nist.gov/~BMiller/LaTeXML/"
+    },
+    {
+      "text": "the following issues ",
+      "href": "https://github.com/arXiv/html_feedback/issues"
+    },
+    {
+      "text": "list of packages that need conversion ",
+      "href": "https://github.com/brucemiller/LaTeXML/wiki/Porting-LaTeX-packages-for-LaTeXML"
+    },
+    {
+      "text": "developer contributions ",
+      "href": "https://github.com/brucemiller/LaTeXML/issues"
+    },
+    {
+      "text": "major funders ",
+      "href": "https://info.arxiv.org/about/major_funders.html"
+    },
+    {
+      "text": "member institutions ",
+      "href": "https://info.arxiv.org/about/ourmembers.html"
+    },
+    {
+      "text": "About ",
+      "href": "https://info.arxiv.org/about"
+    },
+    {
+      "text": "Help ",
+      "href": "https://info.arxiv.org/help"
+    },
+    {
+      "text": "Contact ",
+      "href": "https://info.arxiv.org/help/contact.html"
+    },
+    {
+      "text": "Subscribe ",
+      "href": "https://info.arxiv.org/help/subscribe.html"
+    },
+    {
+      "text": "Copyright ",
+      "href": "https://info.arxiv.org/help/license/index.html"
+    },
+    {
+      "text": "Privacy ",
+      "href": "https://info.arxiv.org/help/policies/privacy_policy.html"
+    },
+    {
+      "text": "Accessibility ",
+      "href": "https://info.arxiv.org/help/web_accessibility.html"
+    },
+    {
+      "text": "Operational Status (opens in new tab) ",
+      "href": "https://status.arxiv.org/"
+    },
+    {
+      "text": "",
+      "href": "javascript:toggleReadingMode();"
+    }
+  ]
+}

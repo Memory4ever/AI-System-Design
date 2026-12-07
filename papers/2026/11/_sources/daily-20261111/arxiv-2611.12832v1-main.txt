@@ -1,0 +1,597 @@
+What the Loss Curve Misses:
+FP4 Pretraining Slows the Acquisition of Rare Facts
+Chang Lu
+Affiliation: Independent Researcher
+Correspondence to: luchang.cs@gmail.com
+Mengjiao Zhang
+Affiliation: Independent Researcher
+Abstract
+Low-precision pretraining is usually judged by validation loss. We ask whether matching loss also means learning rare
+facts as efficiently. We train transformers from scratch with emulated 4-bit matrix multiplications on synthetic
+biographies with controlled exposure counts, on their own and mixed into web text. NVFP4 needs 1.32 and
+1.52 as many exposures as BF16 to match its recall while validation loss differs by only 0.5% and 2%, and
+1.26 and 1.30 when both models are evaluated with BF16 matrix multiplications. Under our primary
+readout, the exposure cost is about 1.2 at matched loss. Zero-mean gradient noise reproduces the cost of
+quantizing only the backward pass, which barely moves the loss. In a controlled experiment at twice the NVFP4
+error, noise fed only to Adam’s second-moment estimate acts like a lower learning rate and its cost fades, whereas
+noise in the update lowers its signal-to-noise ratio and carries about two thirds of the cost through the end of
+training. Raising the learning rate to offset the smaller average step does not recover the cost, either for this
+noise or for NVFP4. Gradient statistics of BF16 checkpoints rank the costs of formats, partial quantizations and noise controls
+without fitting (Spearman 0.96). We suggest measuring
+rare-fact acquisition alongside loss when evaluating low-precision recipes.
+Keywords:
+low-precision training, FP4, NVFP4, knowledge acquisition, language models
+Figure 1: BF16 (black) and NVFP4 (red) training of the same 40M architecture, mean over six seeds per regime.
+(a, c) Validation loss over the last 70% of training. (b, d) Final recall against exposures per fact (1
+standard error over seeds), with BF16 recall interpolated to the NVFP4 final validation loss in gray. Arrows mark
+the horizontal shift of the mean curves at recall 0.3, 0.5 and 0.7.
+1 Introduction
+Two training runs can produce nearly identical loss curves and still leave models that know different things. Train
+the same transformer twice on the same data, once with BF16 matrix multiplications and once with NVIDIA’s 4-bit
+NVFP4 format. The final validation losses differ by half a percent, yet the 4-bit model needs about a third more
+exposures to learn the same facts (Figure 1 ).
+This gap matters because low-precision training is judged by loss. FP8 training is established at
+scale ( Micikevicius et al., 2022 ; Peng et al., 2023 ; Fishman et al., 2025 ; DeepSeek-AI, 2024 ) , and 4-bit (FP4) recipes now approach
+the loss and benchmark scores of higher
+precision ( Wang et al., 2025 ; Castro et al., 2025 ; Chmiel et al., 2025 ; Tseng et al., 2025 ; Agrusa et al., 2026 ; Cao et al., 2026 ) . The
+published NVFP4 recipe, for example, trains a 12B model on 10T tokens close to an FP8
+baseline ( NVIDIA, 2025 ) . Knowledge of the long tail, however, such as facts about less popular
+entities ( Kandpal et al., 2023 ; Mallen et al., 2023 ) , must be learned from few
+exposures ( Chang et al., 2024 ; Allen-Zhu & Li, 2025 ) , and token-averaged loss gives such facts little weight. We
+therefore ask whether low precision changes how many exposures a model needs to learn a fact .
+We answer by controlling exposure directly. We train transformers from scratch on synthetic
+biographies ( Allen-Zhu & Li, 2024 ) whose subjects appear 1 to 256 times, on their own and mixed into
+FineWeb-Edu ( Penedo et al., 2024 ) , with BF16 or emulated FP8, MXFP4 and NVFP4 matrix multiplications. The
+exposure multiplier , the factor by which a low-precision model needs more exposures to reach the same recall,
+condenses the gap into one number. NVFP4 needs 1.32 as many exposures on synthetic data and 1.52 on
+natural text at matched training tokens, and about 1.2 at matched validation loss. Reading both models with
+BF16 matrix multiplications, which removes quantization error at evaluation time, leaves 1.26 and
+1.30, so the deficit is not only an evaluation-time effect. Unlike the knowledge loss reported after
+compression or the collapse of ternary training ( Jaiswal et al., 2024 ; Paudel & Sheshappanavar, 2026 ) , this cost arises with
+emulated production formats and shows up as slower learning without any collapse.
+To locate the cost, we quantize the forward and backward passes separately. Quantizing only the backward pass leaves
+the loss essentially unchanged but costs exposures, and adding zero-mean noise of the same size and shape to BF16
+gradients does the same. Since such noise leaves the expected gradient unchanged, we look for its cost in how the
+optimizer uses the gradient. Adam ( Kingma & Ba, 2015 ) divides each update by a running estimate of the gradient’s
+magnitude. Gradient noise inflates that estimate and so shrinks every step, as a lower learning rate would.
+Noise also takes the place of signal in the update. Feeding controlled noise to only one of Adam’s two moments
+separates the two effects. Over our training runs the step-size cost fades, while the signal-to-noise cost persists
+and carries about two thirds of the total. Raising the learning rate to offset the smaller average step does not
+reduce the cost for the noise or for NVFP4, in tests whose criteria we fixed in advance. Full FP4 training also introduces
+biased gradient error, so this decomposition accounts for the noise-driven part of its cost rather than all of it.
+The step-size part of this picture, computed from gradient statistics of a BF16 checkpoint, already ranks the costs
+of the formats, partial quantizations and noise controls we test (Spearman 0.96).
+Remedies judged by loss can overstate how much factual acquisition recovers. Our adaptation of the published
+NVFP4 recipe closes 60% of the loss gap but only 42% of the exposure cost, and on natural text an estimated eighth
+of it, with a wide interval. Exposure-controlled recall requires only an instrumented
+slice of the corpus.
+We summarize our contributions as follows.
+•
+Measurement. The exposure multiplier measures a cost that loss hides. NVFP4 pretraining needs
+1.2–1.5 as many exposures to reach the same recall at nearly equal loss, in every seed of the primary
+comparisons (Sections 4 and 7 ).
+•
+Mechanism. In controlled interventions, zero-mean gradient noise suffices, and Adam turns it into a
+step-size cost that fades and a signal-to-noise cost that persists over training and that a larger learning rate
+does not remove (Sections 2 and 5 ).
+•
+Practice. Checkpoint gradient statistics rank costs without fitting, and tested remedies close the
+loss gap faster than the exposure gap (Sections 5
+and 6 ).
+2 Measuring and Modelling the Cost
+The exposure multiplier.
+We compare a low-precision run with its BF16 reference through their recall curves , recall as a function of
+exposures, made nondecreasing by a running maximum. For a curve let
+be the log-exposure at which it first reaches recall .
+Definition 1 (Exposure multiplier) .
+For recall curves (low precision) and (reference), defined for all real , and
+a set of recall levels ,
+let contain the levels at which and are
+both finite, and . The exposure
+multiplier is with .
+The multiplier is undefined if is empty, and for a single level, , it is .
+Proposition 1 .
+(i) If is delayed by a constant in exposures,
+for all , then for every and
+whenever is nonempty. (ii) For any strictly increasing , replacing both curves by and
+by leaves the gap at each level equal to , and hence unchanged.
+Part (i) states what measures. If low precision delays learning by a constant factor in exposures,
+is that factor, whatever levels are used. Part (ii) states that a recall measure which is a strictly increasing
+function of another yields the same multiplier for correspondingly transformed levels. These are properties of the
+underlying curves, which finite-grid interpolation does not always preserve (Appendix C.1 ).
+Figure 2: The model of Section 2 for one coordinate and one fact (illustrative shapes). (a) Zero-mean
+gradient error widens the distribution of the minibatch gradient and raises Adam’s normalizer from to
+. (b) Each exposure then adds less first-order progress, so the threshold is reached after
+times as many exposures (Proposition 2 ). (c) A common delay shifts the recall curve by
+at every level (Proposition 1 ).
+One exposure under Adam.
+We model AdamW’s adaptive update ( Loshchilov & Hutter, 2019 ) , which divides the update of coordinate by
+, where is Adam’s running estimate of the second moment of the
+minibatch gradient . A
+low-precision training configuration replaces by , where is the error that quantized matrix
+multiplications (GEMMs) add to the gradient, with per-coordinate second moment . For a fact , one attribute value of one
+person (Section 3 ), let be the gradient of the loss on its value tokens (the tokens of that value),
+which one exposure contributes.
+Assumption 1 .
+(a) Locally, the two configurations share fixed , and learning rate , and is also
+fixed. The error
+has zero mean given , the error and the minibatch fluctuations of are uncorrelated across steps, and the
+second-moment estimates equal their expectations.
+Neglecting Adam’s , the normalizers are and . (b) An exposure’s momentum
+contribution is integrated at these fixed normalizers. Recall occurs when accumulated first-order progress exceeds a
+format-independent threshold . Forgetting, curvature, weight decay and interactions between facts are omitted.
+Proposition 2 .
+Let . (i) Under Assumption 1 (a), an exposure of moves coordinate by
+in expectation instead of . Under
+Assumption 1 , the ratio of the exposure counts needed to recall in the low-precision and reference
+runs, treated as continuous, is
+(1)
+for every threshold . If for all , then , and scaling the error by gives
+. (ii) Under Assumption 1 (a), if , the zero-mean part of the
+update of coordinate keeps its variance to leading order, so the ratio of the update’s mean to its standard
+deviation falls by the factor . (iii) With the noisy gradient only in Adam’s second moment, the
+update of coordinate equals the reference update at learning rate . With it only in the first
+moment, the expected update is unchanged and its variance grows by the factor .
+Part (i) is a step-size effect. Zero-mean error dilutes the expected progress of every exposure by , which
+depends only on where the error falls relative to the gradient noise. If the error matched the gradient noise on every
+coordinate (), each exposure would count as of a reference exposure. Part (ii) is a
+signal-to-noise effect. Where gradient noise dominates, Adam’s normalized update keeps its size, so the error takes
+the place of signal. Part (iii) gives two interventions that separate the effects (Section 5 ). A change
+of learning rate scales the expected update and its noise together, so it can restore the expected step of part (i)
+but not the signal-to-noise ratio of part (ii). Under Assumption 1 , does not depend on , so progress
+towards every threshold is delayed alike (Figure 2 ). Proposition 2 yields four
+predictions.
+(P1)
+The single-level multiplier is approximately constant across recall levels if
+varies little across facts. Zero-mean error does not guarantee this.
+(P2)
+For small errors, scaling the error by gives , where
+, and and denote the plain mean over
+coordinates and the mean weighted by .
+(P3)
+At equal total error power , an error with the same on every coordinate has a
+larger coefficient in P2 than one with when
+(Appendix C.2 gives sufficient conditions). Block-scaled rounding is closer to the proportional case, so
+the ordering must be checked empirically.
+(P4)
+Noise confined to the second moment acts as a per-coordinate learning-rate cut whose effect on a fact’s
+first-order progress equals a uniform cut by . Where a uniform cut describes it well, its cost should match BF16
+trained at the rate divided by .
+Measuring , and on a BF16 checkpoint gives a prediction without fitting to exposure multipliers
+(Section 5 ). Biased gradient error also changes the expected update, which Eq. ( 1 ) takes as
+, and adds the cross term to its second moment. Applying
+Eq. ( 1 ) to such configurations tests it only as a diagnostic, outside the assumption.
+Assumption 1 (b) prices only the expected step, so it implies that a larger learning rate always speeds
+acquisition. In the model, an interior optimum such as the one we observe (Section 7 ) arises from the
+update noise of part (ii). A linearized model of one coordinate (Appendix C.4 ) shows how the two effects
+differ over time. A smaller step only slows the approach to the same time-averaged displacement of a repeatedly seen
+fact, whereas update noise raises the stationary spread of the weights. The first suggests a delay that fades, and
+the second a lasting penalty.
+What validation loss sees.
+In the synthetic regime the validation stream consists of 2,000 freshly sampled biographies whose persons are drawn
+in proportion to their exposures, as in the training stream.
+Proposition 3 .
+Let facts at log-exposure have differentiable value-token loss under the reference and
+under low precision, for a constant delay in exposures. Let a fraction of facts have
+log-exposure , and the validation stream contain each fact in proportion to . Then the excess value-token loss is
+with and some . If recall is a fixed decreasing function of the
+value-token loss, then for every and .
+Loss thus weights the delay by the learning-curve slope under a distribution tilted towards frequent facts. If
+those facts are already learned (), their loss changes little despite a nonzero multiplier.
+With nine equally populated bins, the most frequent
+bin holds half of all value tokens and the two most frequent bins three quarters. Template words, which every
+biography repeats, dilute the gap further.
+3 Setup
+Facts with controlled exposure.
+Following the synthetic biography (bioS) construction ( Allen-Zhu & Li, 2024 ) , each of persons has six
+attributes (birth date, birth city, university, major, employer, work city), and each attribute value of a person is
+one fact. One exposure is one biography, with six sentences in random order, each from one of five templates. Persons
+are split evenly into nine bins seen times. The -th person goes to bin , and names and
+attribute values are drawn independently, so the bins are exchangeable. The facts and their bins are fixed across
+seeds and configurations, and all exposures are shuffled into one stream. Recall is probed for 200 persons per bin
+with a prompt per attribute, the first of its five training templates cut before the value. We report the accuracy
+of the first value token (Appendix F shows a biography and its probes). Scoring exact match of the whole value instead moves every multiplier in Figure 3 by at most
+0.07 (Appendix A ).
+Regimes.
+Synthetic : the stream consists of biographies only (word-level vocabulary). is set so that the run has a
+target training budget (0.7–5.1 tokens per parameter). Natural : biographies of 20,000 persons are inserted
+as separate documents at random boundaries in FineWeb-Edu ( Penedo et al., 2024 ) . The resulting 1B-token mixture
+contains 72M biography tokens (7.2%) and uses a 16k byte-level BPE vocabulary. Validation loss is measured on
+held-out FineWeb-Edu documents without inserted biographies.
+Models and training.
+We use pre-norm transformers with RMSNorm ( Zhang & Sennrich, 2019 ) , rotary embeddings ( Su et al., 2024 ) , SwiGLU
+MLPs ( Shazeer, 2020 ) and untied embeddings. The architectures are labeled 12M (6 blocks, width ,
+10.6M non-embedding parameters), 40M (8 blocks, width 512, 25.7M) and 100M (12 blocks, width 768, 92.0M).
+With the synthetic vocabulary, their total sizes are 12.9M, 28.7M and 96.6M, and the 40M architecture has 42.5M
+parameters with the natural-text vocabulary. Tokens per parameter count all parameters ( Hoffmann et al., 2022 ) .
+We train with AdamW ( Loshchilov & Hutter, 2019 ) (, weight decay 0.1 on matrices only,
+gradients clipped to global norm 1), a peak learning rate of and a warmup–stable–decay
+schedule ( Hu et al., 2024 ; Hägele et al., 2024 ) with 2% warmup and linear decay to zero over the last 20% of steps.
+The batch is tokens at every size (100M uses four micro-batches per optimizer step). Seeds change the
+initialization and the random draws of training (stochastic rounding, Hadamard signs, injected noise). The fact set
+and the order of the training stream are the same in every run.
+Low-precision configurations.
+All transformer-block linear layers quantize both operands of the forward, data-gradient and weight-gradient GEMMs
+along the reduction dimension. Embeddings, the output head, attention score computations, normalization and optimizer
+state stay in FP32. The BF16 reference rounds the operands of these GEMMs to BF16, and master weights remain FP32 in
+every run. NVFP4 uses E2M1 elements (2 exponent bits and 1 mantissa bit, with E4M3 and E5M2 named alike) in
+16-element blocks with E4M3 scales under an FP32 tensor scale, stochastic rounding ( Gupta et al., 2015 ) in the
+backward pass, and a random 16-point Hadamard transform (RHT) ( Xi et al., 2023 ; Ashkboos et al., 2024 ) on the
+weight-gradient inputs. We call this configuration plain NVFP4 when comparing it with the recipe variants of
+Section 6 . MXFP4 (microscaling) uses E2M1 elements in 32-element blocks with power-of-two
+scales ( Rouhani et al., 2023 ) . FP8 uses per-tensor E4M3 forward and E5M2 backward ( Micikevicius et al., 2022 ) . GEMMs are emulated by quantizing operands exactly to the format and multiplying in
+FP32 (TF32 disabled). This isolates operand rounding and scaling. We do not validate bitwise agreement with Blackwell
+kernels or measure native FP4 throughput. All runs use one NVIDIA RTX 4090.
+Computing the multiplier.
+The recall levels are (20–80%), and recall is observed at and interpolated
+linearly in . On this range we estimate by the levels bracketed by both curves, excluding levels at or below either curve’s first
+observed recall and those above either curve’s maximum. Token-matched multipliers use the final BF16
+checkpoint as reference. Loss-matched multipliers use the BF16 recall curve interpolated along its trajectory
+at the low-precision run’s final validation loss, interpolating linearly in validation loss between BF16 evaluations
+(every 100 of about 2,000 steps on synthetic data and every 1,000 of 30,517 on natural text). No comparison is made
+outside the observed BF16 loss range. The low-precision run and its reference see every fact on the same schedule,
+with its exposures spread uniformly over training. The multipliers are horizontal shifts across exposure bins and do
+not directly measure the wall-clock time that native FP4 hardware would save. We report the geometric mean over seeds
+with a 95% -interval on the scale, given in brackets. Since the probed facts and the data order are fixed,
+these intervals reflect the randomness of initialization and training, and resampling the probed persons as well
+changes them little (Appendix A ). Comparisons between configurations are paired by seed. Our primary
+comparisons are NVFP4 against BF16 in the two regimes. They and their main controls use six seeds, and the
+split-moment and learning-rate tests with noise at twice the NVFP4 error use eight because their effects are
+smaller. Secondary variants (other noise levels, splits at the NVFP4 error, single-operand quantization, training
+settings, the natural-text recipe and analyses of saved checkpoints) use at least three. Table 1 and
+Appendix E give the multiplier, interval and seed count of every configuration. The text gives
+intervals only for the main results, and those outside the primary comparisons are not adjusted for multiple
+comparisons.
+4 FP4 Needs More Exposures per Fact
+Figure 3: Exposure multipliers against BF16 at matched tokens (gray) and matched validation loss (red), with 95%
+intervals and seed counts at matched tokens/loss (T/L). Values above 1 mean more exposures are needed. 40M synthetic
+data unless labeled otherwise.
+Further settings are in Table 1 .
+Figure 1 (b, d) shows the final recall curves, and Figure 3 the resulting multipliers. On
+synthetic data (40M) NVFP4 shifts the curve right by 1.32 [1.16, 1.50] at matched tokens and 1.25
+[1.13, 1.38] at matched validation loss, with every seed above 1 (sign test ), while the final validation loss
+differs by only 0.1–0.9%. On natural text the validation loss gap is larger (+1.9 to +2.1%) and so is the
+token-matched shift, 1.52 [1.35, 1.71]. At matched loss it is 1.22 [1.10, 1.36], again with all six seeds above 1 in both comparisons. On
+natural text, where facts seen eight times or fewer are rarely learned, the recall levels are crossed between about
+10 and 100 exposures, so the multiplier describes the learnable part of the tail. The natural-text loss-matched
+BF16 point lies inside the
+learning-rate decay
+(step 28,700–28,900 of 30,517), where BF16 has seen 5–6% fewer tokens and has not finished the decay. The
+loss-matched control therefore compares different training stages, rather than removing all differences except precision.
+Both lower BF16 recall at that point, biasing the loss-matched multiplier towards 1.
+How the delay depends on the recall level (P1).
+Measured at single recall levels of 30%, 50% and 70% (matched tokens, Appendix A ), the NVFP4
+multiplier is 1.44/1.52/1.48 on natural text and 1.38/1.34/1.26 on synthetic data. On synthetic data
+the multiplier is larger at 30% than at 70% in 18 of 19 settings, typically by a quarter on the scale
+(the ratio of the shifts at 70% and 30% is 0.72 for NVFP4, 0.69 for backward-only quantization and 0.91 for i.i.d. noise),
+whereas an exact shift of the BF16 curves, read on our exposure grid, gives 0.93. The delay is therefore approximately
+a constant factor. On synthetic data it is largest at low recall levels, which the curves reach at the fewest
+exposures, and this is the direction in which the checkpoint diagnostic predicts slightly larger for rarer
+facts (Section 5 ). The multiplier averaged over levels summarizes this shift.
+Figure 4: Where the deficit sits (40M, mean over six seeds per regime). (a, b) Recall of NVFP4 minus BF16 per
+exposure bin during training (red: NVFP4 behind). (c) Final value-token loss gap per bin (1 standard error
+over seeds) and the share of synthetic validation value tokens in each bin (right axis).
+The deficit follows the learning front.
+Figure 4 (a, b) shows when and where NVFP4 falls behind. On synthetic data the deficit appears first
+for facts seen 256 times, a fifth of the way into training, and moves to rarer facts as training proceeds. It is
+largest at 16–32 exposures by mid-training and at 2–4 exposures at the end (0.11–0.12 recall), while facts seen
+32 times or more end within 0.01. On natural text it sits at 64–128 exposures for most of training and at 32 at
+the end, growing from 0.10 to 0.17 during the learning-rate decay. A delay predicts this pattern, because the recall
+difference is largest where the learning curve is steepest and that point moves to rarer facts over training.
+Loss sees the delay weighted by frequency.
+Stratifying the loss of the value tokens by exposure count shows the weighting of Proposition 3
+directly (Figure 4 (c)). On synthetic data NVFP4 raises it by 0.67–0.85 nats for facts seen 1–4 times and by at most 0.07 nats
+for facts seen 32 times or more. Averaged with equal weight per fact the gap is 0.32 nats. Averaged with the training
+frequency, as in the validation stream, it is 0.04 nats, because half of the value tokens belong to facts
+seen 256 times, which both models recall. Over all validation tokens the loss rises by 0.5%. On natural text, where
+facts need more exposures, frequency weighting shrinks the gap less (0.53 to 0.32 nats), and the validation loss,
+measured on web text, contains none of the inserted biographies. The two regimes thus test two limitations of
+validation loss. The synthetic stream contains the facts in proportion to their frequency and isolates the weighting
+of Proposition 3 . The natural-text validation set, as in practice, lacks the rare facts a model should
+acquire.
+Matched tokens versus matched loss.
+For plain NVFP4, token-matched estimates exceed 1 under every tested readout, with intervals that exclude 1. Reading the NVFP4 weights with BF16 forward GEMMs, which removes quantization error at evaluation time,
+gives 1.26 on synthetic data and 1.30 on natural text (Appendix A ). Evaluation-time
+quantization thus accounts for part of the default-readout gap, 15% and 37% of its size, but not for all
+of it. The loss-matched cost is more fragile. BF16-forward evaluation gives 1.21 (synthetic) and 1.11 [0.97, 1.26] (natural
+text), and scoring the probability of the correct value gives 1.19 and 1.09. Part of the loss-matched gap, especially on natural text, is thus quantization error at evaluation
+time rather than missing knowledge. We treat the token-matched multiplier as the primary measure
+of acquisition and the loss-matched one as a control for the loss gap.
+5 Mechanism: Gradient Noise Through Adam
+Figure 5: Where the cost arises (40M synthetic, 95% intervals). (a) Partial quantization and forward noise at
+matched tokens (gray) and matched loss (red), with seed counts (T/L). (b) Zero-mean noise at 0.5, 1 and 2 times the
+NVFP4 error on backward GEMM outputs, i.i.d. (blue) or block-shaped (green), or on forward GEMM outputs (purple),
+at matched tokens. Dashed and dotted: NVFP4 backward-only and forward-only quantization. (c) Multiplier predicted
+by Eq. ( 1 ) against the observed token-matched multiplier for the 17 configurations of
+Table 6 . Open markers: bias ratio above 0.1 (Appendix D ). Dashed: equality.
+Gradient error costs exposures.
+At matched tokens, quantizing only the forward GEMMs costs 1.18 and only the backward GEMMs 1.13
+[1.04, 1.21], with every seed above 1 in both, and the two costs approximately multiply to the full effect ( against 1.32). Backward-only quantization runs the forward pass in BF16 and
+changes validation loss by just on average, so its cost is nearly invisible in the loss. Its gradient error
+is approximately zero-mean (stochastic rounding, Appendix D ), and exactly zero-mean noise reproduces
+its cost. We add Gaussian noise to
+the outputs of both backward GEMMs of BF16 training, with the per-tensor RMS of the NVFP4 error of each GEMM, and
+scale it by the maximum magnitude of each 16-element block as in block-scaled rounding. This block-shaped noise costs
+1.11, and 0.99 [0.94, 1.04] relative to backward-only quantization (paired by seed). The same RMS
+spread uniformly over each tensor costs more, 1.25, or 1.12 [1.01, 1.24] relative to block-shaped
+noise. This is the ordering of P3, since uniform noise places relatively more
+error where the gradient is small. The cost grows with the noise scale (Figure 5 (b)). Block-shaped
+noise at 0.5, 1 and 2 times the NVFP4 error costs 1.05, 1.11 and 1.38, and i.i.d. noise
+costs 1.02, 1.25 and 1.33 (Table 1 ). Zero-mean gradient error is therefore
+sufficient to cause an exposure cost. Running the backward GEMMs of NVFP4 in FP8 lowers its cost from 1.32
+to 1.23, close to forward-only quantization. Quantizing only the forward weights or activations costs
+1.11 or 1.14.
+Figure 6: Splitting gradient noise between Adam’s moments (40M synthetic, i.i.d. noise at twice the NVFP4 error,
+8 seeds, 95% intervals). (a) Token-matched multiplier against BF16 at , recomputed at every evaluation, for
+BF16 at (gray), noise in the second moment only (blue) and noise in both moments (red). (b) Horizontal
+gap per exposure bin against BF16 at , averaged over evaluations (Appendix E ). (c)
+Multipliers against BF16 at for training at (filled) and at the rate raised by (open).
+Adam turns gradient noise into two costs.
+Proposition 2 distinguishes two effects of zero-mean gradient error under Adam. A larger normalizer
+shrinks the expected step like a lower learning rate, and noise in the update lowers its signal-to-noise ratio. We
+separate them by splitting the i.i.d. noise configuration at the optimizer, at twice the NVFP4 error where both
+effects are large. At every step a second backward pass computes the BF16 gradient of the same batch, scaled by the
+global-norm clipping factor of the noisy gradient, and Adam’s two moments receive different gradients
+(Proposition 2 (iii)). The shared factor barely couples them. In seed-0 reruns that log the gradient
+norm, clipping acts on 3–4% of steps for each configuration, mostly early in training, and in the second-moment-only
+variant on the same steps as it would for the BF16 gradient (Appendix E ).
+With the noisy gradient in the second moment only, this variant acts as a learning-rate cut. Before training it, we
+fixed the factor that Eq. ( 1 ) predicts for this noise and trained BF16 at , holding
+the product of learning rate and weight decay fixed. The second-moment-only variant closely matches this reduced-rate
+BF16. At the end of training it costs 1.02 [0.93, 1.13] relative to it, an interval that excludes
+differences larger than 13%. The paired ratio stays within 0.93–1.03 at every evaluation from step 700 on
+(Figure 6 (a)), and no exposure bin shows a detectable difference (Figure 6 (b)). The cost of such a
+cut fades over training. Against BF16 at , the reduced rate costs 1.08 [0.96, 1.21] at the end of
+training, and within each exposure bin its gap shrinks by 0.36 [0.19, 0.54] exposures per thousand steps.
+This match to a uniform cut did not hold above the default rate. At , the second-moment-only variant
+costs 1.66 [1.33, 2.07] more than BF16 at , against a pre-specified prediction of no
+difference (Appendix E ). The cut is per coordinate and spares coordinates without injected error, such
+as the output head. Where BF16’s cost rises steeply with the rate, as it does above , those coordinates may
+set the cost.
+Noise in the update carries the rest of the cost, and over our runs this part does not fade, including during the
+learning-rate decay to zero in the last 20% of training. Against the reduced-rate BF16, noise in both moments costs
+1.22 at step 1,600, as the decay begins, and 1.23 at the end. At equal expected step, noise in both
+moments costs 1.21 [1.05, 1.39] more than noise in the second moment only (paired, , 7 of 8 seeds),
+two thirds of its -cost of 1.33 (seed bootstrap 38–91%). These shares describe zero-mean
+noise at twice the NVFP4 error. Full NVFP4 training adds biased gradient error (Table 6 ), so they
+may not transfer to it. Against the reduced-rate BF16, the gap of noise in both moments shows no trend within an
+exposure bin (+0.06 [0.09, 0.21] per thousand steps) but grows as facts become rarer. At the same step,
+every halving of a fact’s exposures widens it by 0.08 [0.04, 0.12] exposures, from 0.97 for facts
+seen 64 times to 1.30 for facts seen twice (Figure 6 (b)). Because rarer
+facts are also less learned at any step, this profile does not separate exposure count from recall level. With the
+noise in the first moment only, the normalizer no longer grows with the noise, but the update does. At the NVFP4
+error this costs 1.06 (Table 1 ), and at twice that error 6 of 8 runs diverged (validation loss
+rose by more than one nat above its running minimum). Correcting Adam’s normalizer for the error thus removes the
+step-size cost but enlarges the update noise.
+If the cost were a uniformly shrunken step, a larger learning rate would remove it. Raising the rate by , with the
+product of rate and decay fixed, restores the average expected step of part (i) under the local model but leaves the
+signal-to-noise ratio of part (ii) unchanged. We fixed the predictions of this test before the runs (Appendix E ). The cost does not fall
+(Figure 6 (c)). Relative to its multiplier at , the noise at the raised rate costs 1.08
+[0.95, 1.24], against 0.75 if the cost were the shrunken step. NVFP4 at a rate raised by its own factor
+costs 0.99 [0.87, 1.13], against 0.76. At the raised rate the noise costs 1.19 against BF16 at the
+same rate, close to the update-noise cost at the default rate. The test rules out a
+cost that consists only of a uniformly shrunken step. A larger rate also changes the trajectory in other ways, which this test
+does not separate.
+A fit-free checkpoint diagnostic.
+Eq. ( 1 ) needs only quantities measured on a BF16 checkpoint. On each of three BF16 checkpoints (40M) we
+estimate from 32 training batches, for every configuration as the mean squared difference
+between its gradient and the BF16 gradient of the same batch, and for 96 facts seen 4–16 times
+(Appendix D ). Nothing is fitted to observed multipliers. Across 17 configurations (formats, partial
+quantization, and i.i.d., block-shaped and forward noise at three scales each), the prediction ranks the observed
+costs with Spearman correlation 0.96 (bootstrap interval over configurations [0.84, 0.99]). The correlation is 0.95
+without the 0.5 and 2 scales, whose order Eq. ( 1 ) fixes by construction, and 0.89 among the
+seven configurations with zero-mean gradient error. The prediction lies inside the observed 95% interval for 15 of
+the 17 (Figure 5 (c), Table 6 ). It ranks the costs but does not calibrate them. For
+zero-mean error it matches i.i.d. noise at twice the NVFP4 error (1.36 predicted, 1.33 observed) but
+underestimates smaller errors (1.13 against 1.25 for i.i.d. noise at the NVFP4 error, 1.06 against
+1.13 for backward-only quantization), and its value depends on how the normalizer is estimated
+(Appendix D ). The split-moment variants deviate in the directions Proposition 2
+implies. Eq. ( 1 ) sees only the normalizer, so it assigns the second-moment-only variant the full prediction
+of its noise (1.36 against 1.10 observed) and the first-moment-only variant none (1.00 against 1.06).
+For NVFP4 the predicted vary little across facts (10th–90th percentile 1.16–1.26) and are slightly
+larger for rarer facts (1.22/1.19/1.19 at 4/8/16 exposures). Configurations that quantize or perturb the
+forward pass have biased gradient error, outside Assumption 1 (a), and for them the diagnostic tracks the
+cost without explaining it.
+Checkpoint seeds agree closely (standard deviation of predictions at most 0.06). We have tested the
+diagnostic only at one model size and within this training regime.
+Zero-mean forward noise.
+Zero-mean Gaussian noise on the outputs of the BF16 forward GEMMs, with the per-tensor RMS of the NVFP4 forward
+error and a BF16 backward pass, costs 1.19 at matched tokens (every seed above 1, evaluated without the
+noise), about as much as forward-only quantization. A cost thus does not require systematic
+error at the perturbed output. Forward noise does, however, bias the gradient error
+(Appendix D ), so this control cannot isolate the zero-mean mechanism.
+Lenient readouts recover little of the deficit.
+A model could hold a fact yet fail to generate it. At the position before the answer, where factual associations are
+retrieved ( Geva et al., 2023 ; Meng et al., 2022 ) , we score the candidate values of the attribute at the output and,
+through the final norm and unembedding, after each block (the logit
+lens ( nostalgebraist, 2020 ; Belrose et al., 2023 ) ). A top-five readout at the output tests whether correct
+values fall just below the top prediction. On three seeds rerun with saved checkpoints, it reduces the multiplier
+only modestly, from 1.36 to 1.30 for NVFP4, from 1.21 to 1.17 for the adapted
+recipe and from 1.18 to 1.14 for i.i.d. noise (Figure 9 in Appendix B ).
+It preserves 71–92% of the log-exposure shift in all nine pairs of seed and configuration. Correct-value probability
+gives similar token-matched multipliers (1.32 synthetic, 1.46 natural text, Appendix A ).
+Other probes might still find the knowledge, and Appendix B gives intermediate-layer results and
+probe limitations.
+6 Mitigation: Loss Recovers Faster Than Recall
+Figure 7: Share of the validation-loss gap (horizontal) and of the exposure cost at matched tokens
+(vertical) of plain NVFP4 that each remedy removes, on shared seeds (six synthetic, three natural). Bars: 95%
+Fieller intervals for the cost share (Appendix B ). Below the diagonal, loss recovers faster than
+factual acquisition. Loss-matched values are in Table 4 .
+Tested interventions.
+We test the interventions a practitioner would reach for first, each against plain NVFP4 on the same seeds:
+backward GEMMs in FP8; BF16 for the learning-rate decay (the last 20% of steps, ‘BF16 cooldown’); a simplified
+recipe (BF16 in the last 2 of 8 blocks, RHT also on the data gradient); the published NVFP4 recipe adapted to our models;
+and that recipe with FP8 backward GEMMs. All of them lower the estimated exposure cost, and none removes it. Every
+remedy’s token-matched multiplier stays above 1 with an interval that excludes 1.
+We adapt the published recipe ( NVIDIA, 2025 ) as follows: 1616 two-dimensional scaling for weights,
+so the forward
+and data-gradient GEMMs see the same quantized weight; stochastic rounding only for gradients (nearest rounding for
+weights and activations); RHT only on the weight-gradient inputs; and high-precision final layers (we
+keep 2 of 8 blocks in BF16, more than its 15%). Figure 7 shows that this adaptation removes
+60% of the validation loss gap but 42% of the exposure cost at matched tokens (37% at matched loss,
+where the remaining 1.15 is above 1 in all six seeds, Table 4 ). Training the whole
+learning-rate decay in BF16, which the recipe suggests for closing the loss gap, running the backward GEMMs in FP8,
+and a simplified recipe fall in the same region. Every remedy we tried lies below the diagonal, where loss recovers
+faster than factual acquisition. When seeds are resampled jointly for both shares, the difference between them
+excludes zero for the adapted recipe (18 percentage points [2, 29]) and for the BF16 cooldown (11 [3, 29]). For the
+other remedies its interval is wide.
+Running the recipe’s backward GEMMs in FP8 changes little (1.16 against 1.17 at matched tokens).
+The BF16 cooldown does not repair facts seen before it. Among facts seen at most 8 times, those whose exposures all
+precede it keep the full NVFP4 recall deficit (cooldown minus plain NVFP4: [, 0.011], about
+2,400 facts per seed). Those seen only during the cooldown keep 54% [36, 70] of the deficit (288 facts per seed),
+and facts seen on both sides of the switch are excluded (Appendix B ). An NVFP4-trained model thus
+continues to learn new facts less efficiently after switching to BF16. This suggests a training-history effect, such as a later formation of the shared circuits that
+support recall ( Zucchet et al., 2025 ) , in addition to the noise of the current update.
+Natural text.
+In the point estimates, the discrepancy is larger on natural text (blue point). Paired with the same BF16 runs, the
+adapted recipe shrinks the validation-loss gap from 1.96% to 1.15% but changes the exposure cost little, at 1.41 at
+matched tokens against 1.48 for plain NVFP4 on the same seeds, and 1.23 at matched validation loss
+against 1.16, above 1 in all three seeds. The larger loss-matched estimate
+does not imply worse acquisition. Because the recipe ends closer to BF16 in loss, its loss-matched BF16 checkpoint is
+a later one, so it is compared against a better-trained reference. At matched tokens it removes about an eighth of
+the excess cost ( scale), 12% [75, 45] over three seeds (Figure 7 ).
+Directions suggested by the model.
+Proposition 2 places the cost in the gradient error relative to the gradient noise,
+, and Section 5 finds most of it in the update’s signal-to-noise ratio, which a
+change of step size does not restore. Remedies should therefore lower where it is largest rather than
+rescale the step. Two routes follow from our results. First, the error can be shaped to follow the gradient’s scale.
+At equal RMS, block-shaped gradient noise costs 1.11 against 1.25 for i.i.d. noise. Second,
+precision can be spent on the backward pass, whose cost loss barely registers. FP8 backward GEMMs lower the cost of
+NVFP4 from 1.32 to 1.23. Correcting Adam’s normalizer for the error, for instance from the known
+variance of stochastic rounding, does not help. An oracle version removes the step-size part but enlarges the update
+noise, and at twice the NVFP4 error it destabilized 6 of 8 runs. Finally, since the cost acts approximately as a
+constant delay, sampling knowledge-dense data about times more often would restore the number of exposures,
+although its effect on other capabilities is untested.
+7 Robustness Across Training Settings
+Figure 8: Loss-matched exposure multiplier of NVFP4 against BF16 vs. training tokens per parameter for the 12M,
+40M and 100M architectures (12.9M, 28.7M and 96.6M parameters with the synthetic vocabulary, all counted) on
+synthetic data, with 95% intervals over 3–6 seeds per point.
+Precision and training budget.
+The cost increases as precision decreases. Paired by seed, the matched-token multiplier of NVFP4 is 1.19
+[1.02, 1.40] that of FP8, and that of MXFP4 is 1.22 [1.01, 1.47] that of NVFP4. FP8 training shows a small
+cost near the measurement resolution, 1.11 at matched tokens and at matched loss, with intervals that touch or
+include 1 (Table 1 ). Two of its seeds end below the BF16 validation loss and have no loss-matched
+point. MXFP4 costs more than NVFP4 (1.61 vs. 1.32 at matched tokens, 1.41 vs. 1.25
+at matched loss). At 100M the loss-matched cost grows with training tokens per parameter, from 1.05 at 0.67 to
+1.10 at 1.35 and 1.22 at 2.3, where it matches 40M. Because the synthetic stream grows
+with the number of persons ( from 9,100 to 68,000), tokens per parameter and facts per parameter change
+together in Figure 8 , so these trends reflect training budget and memorization load jointly. At 40M we
+see no trend between 1.1
+and 4.5 tokens per parameter. At 12M seed variance exceeds the effect. Production models train far beyond these
+ratios, and our natural-text runs (about 24 tokens per parameter) are the closest point. The cost also persists under
+a different schedule. With linear decay over the whole run it is 1.26 at matched loss and 1.42 at
+matched tokens, above 1 in every seed.
+Learning-rate sensitivity.
+We also train both formats at peak rates and (40M, three seeds). Selecting each
+format’s rate by mean final recall over facts seen 1–8 times selects for both. On these selection seeds
+the token-matched multiplier is 1.37. On three further seeds, which played no part in the selection, it
+is 1.27 [1.02, 1.58] at matched tokens and 1.20 [1.01, 1.44] at matched loss, so the cost survives
+rate selection, although a three-point sweep cannot exclude an untested rate. NVFP4 at performs
+comparably but has lower mean recall. Its 1.47 comparison to BF16 at uses an alternative rate for
+NVFP4 and does not compare best-recall settings (Appendix B ). This sweep keeps the weight decay
+coefficient fixed, so the decay per step grows with the rate. Proposition 2 motivates a sharper test
+that holds the product of rate and decay fixed. Raising the rate by then restores the average expected step of
+part (i) but not the signal-to-noise ratio of part (ii). Raising the rate of NVFP4 by its in this way leaves its
+cost unchanged, at 0.99 of its multiplier at (pre-specified, Section 5 ), and at the
+raised rate it costs 1.31 against BF16 at .
+Neither test finds a learning rate at which the cost disappears.
+8 Related Work
+Low-precision training.
+Reduced-precision training rests on two ideas that our configurations inherit, a high-precision master copy of the
+weights ( Micikevicius et al., 2018 ) and stochastic rounding, which makes quantization
+unbiased ( Gupta et al., 2015 ) .
+FP8 training is now standard at scale ( Micikevicius et al., 2022 ; Peng et al., 2023 ; Fishman et al., 2025 ; DeepSeek-AI, 2024 ) . Earlier
+4-bit training work used integer formats with Hadamard transforms against outliers ( Xi et al., 2023 ) and unbiased,
+logarithmically scaled quantization of the neural gradients ( Chmiel et al., 2023 ) . Current
+FP4 recipes combine fine-grained block scaling ( Rouhani et al., 2023 ) , stochastic rounding of gradients, random
+Hadamard rotations and high-precision layers ( NVIDIA, 2025 ; Wang et al., 2025 ; Tseng et al., 2025 ; Castro et al., 2025 ; Chmiel et al., 2025 ) .
+These methods are typically compared by loss gap and benchmarks ( Agrusa et al., 2026 ; Cao et al., 2026 ) , and precision-aware scaling laws
+model low-precision training as a loss in effective parameter count ( Kumar et al., 2025 ) . All of these are
+loss-based or aggregate evaluations. We instead measure the exposures required for factual recall and show that
+this criterion responds differently to precision and recipe changes.
+Quantization and knowledge.
+Post-training compression can preserve perplexity while degrading knowledge-intensive tasks ( Jaiswal et al., 2024 ) ,
+and its damage grows with the amount of pretraining ( Kumar et al., 2025 ; Ouyang et al., 2025 ) . Rotation-based and
+second-order methods reduce it ( Frantar et al., 2023 ; Ashkboos et al., 2024 ) . In controlled settings, language models
+store about 2 bits of knowledge per parameter after enough exposures, and int4 post-training quantization reduces
+this to about 0.7 bits ( Allen-Zhu & Li, 2025 ) . Closest to us, ternary-weight training stores far fewer facts
+than FP16 while perplexity rises only moderately, through a learning-rate-dependent collapse localized in the output
+head ( Paudel & Sheshappanavar, 2026 ) . We study emulated versions of the FP4 formats used in production, with both passes quantized and a
+high-precision output head. Our question is exposure efficiency rather than retained capacity. We observe a
+rightward shift of the recall curve without the collapse reported for ternary training, and we locate part of it in
+the gradients, since quantizing only the backward pass, with a BF16 forward pass, already costs exposures. As in that
+work, the deficit arises during training, unlike damage introduced by post-training compression.
+Acquiring facts during pretraining.
+Language models answer factual queries from their parameters ( Petroni et al., 2019 ) , but their accuracy depends
+strongly on how often a fact appears in pretraining ( Kandpal et al., 2023 ; Mallen et al., 2023 ) . Controlled studies
+show that facts are acquired through repeated exposures and partly forgotten in between ( Chang et al., 2024 ) , that
+memorization depends on model size and repetition ( Tirumala et al., 2022 ; Carlini et al., 2023 ) , and that
+synthetic biographies with diverse phrasings make knowledge extractable ( Allen-Zhu & Li, 2024 ) . We use this
+setting as a measuring instrument for numerical precision. Our noise experiments relate it to work that measures how
+gradient noise limits the progress of each optimization step ( McCandlish et al., 2018 ) and to analyses of
+Adam in which the per-coordinate step shrinks as the relative variance of the gradient grows ( Balles & Hennig, 2018 ; Malladi et al., 2022 ) .
+Chmiel et al. (2025) relate the effectiveness of FP4 training to the ratio of gradient norm to quantization noise.
+Eq. ( 1 ) is a per-coordinate counterpart of that ratio, weighted by the gradient of a fact, and we relate it
+to the exposures a fact needs. Gradient noise added for differential privacy likewise lowers accuracy most on
+underrepresented classes ( Bagdasaryan et al., 2019 ) . We show how Adam turns such noise into a cost per exposure.
+9 Discussion
+What the model explains.
+The model is an optimizer-level account supported by interventions and does not provide a closed-form theory of
+factual acquisition. It separates two costs of zero-mean gradient error under Adam and predicts how each responds to
+the split-moment intervention. The step-size cost matched a learning-rate cut fixed in advance at the default rate,
+but not above it, and a larger rate that restores the average expected step did not reduce the cost, as the signal-to-noise
+part implies. Its quantitative part, Eq. ( 1 ), prices only the expected step. It ranks configurations but
+underestimates small errors, and the signal-to-noise cost, which carries two thirds of the measured cost at twice the
+NVFP4 error, has no closed-form multiplier in our account. The linearized model explains why one cost fades and
+the other persists over our runs, but its link from weight spread to recall is heuristic. The account is local and
+omits forgetting between exposures ( Chang et al., 2024 ) , curvature and interactions between facts. A later
+formation of the shared attention circuits that support recall ( Zucchet et al., 2025 ) would also shift every
+exposure bin. The BF16 cooldown, after which facts seen only in BF16 keep about half of the deficit, is consistent
+with such training-history effects, and our experiments do not separate them from slower progress on each fact. Finally, the
+evidence that zero-mean gradient noise causes the cost concerns its backward-pass part. The correlation across 17
+configurations does not establish that the same mechanism causes the cost of full FP4 training, whose gradient error
+is biased.
+Loss parity at scale.
+Reports of loss and downstream parity for FP4 pretraining at scale ( NVIDIA, 2025 ; Chmiel et al., 2025 ) can be
+reconciled with these results, because token-averaged loss weights frequent content (Proposition 3 ) and
+aggregate benchmarks do not isolate rare facts. Higher throughput can offset the cost only insofar as the additional
+tokens contain further occurrences of the relevant facts, from repeated data or new documents, and we do not measure
+this trade-off. Whether the multiplier shrinks or grows
+at production scale remains open (Section 7 ).
+Other optimizers.
+Only the step-size cost depends on coordinatewise normalization. SGD with momentum has no normalizer to inflate, so
+under the same approximation zero-mean error leaves its expected step unchanged. The signal-to-noise cost does not
+depend on normalization, since the error adds variance to any stochastic update, and under Adam it is the larger
+part. Switching to SGD would therefore not necessarily avoid the cost. Matrix-based optimizers such as Muon ( Liu et al., 2025 ) require
+a different analysis. Optimizer comparisons are a direct test for future work.
+Implications for evaluating low-precision recipes.
+Our adapted NVFP4 recipe recovers loss more effectively than factual acquisition, especially on natural text.
+We therefore suggest reporting an exposure-controlled recall curve alongside the loss gap. This requires an
+instrumented training corpus and a factual probe. In our natural-text runs, biographies occupy 7.2% of tokens.
+Equation ( 1 ) offers an additional checkpoint diagnostic before retraining candidate recipes, although its
+predictive value beyond these models remains untested.
+10 Limitations
+Our models have at most 96.6M parameters and see at most 1B tokens. Production-scale generalization remains open,
+and the natural-text setting reaches about 24 tokens per parameter. FP4 GEMMs are emulated, with no native-hardware
+validation or throughput measurement. Facts are synthetic biographies, on their own or mixed into one web corpus,
+rather than naturally occurring long-tail knowledge. We test only AdamW, a three-rate sweep at 40M with three seeds,
+and one alternative schedule. Forward-noise controls are i.i.d., and we do not test block-shaped forward noise.
+Recall is probed with a template seen in training, and we do not test paraphrased questions. All runs share one data order, so the
+seed intervals do not include its variability.
+The model assumes zero-mean gradient error, which holds exactly for the noise controls and approximately for
+backward-only NVFP4 (Appendix D ), and fixed local statistics. Eq. ( 1 ) uses final BF16
+checkpoints at learning rate rather than statistics along the training trajectory, its value depends on how
+the normalizer is estimated, and it underestimates small errors. The split-moment intervention uses i.i.d. noise at
+two scales, with clipping statistics from one rerun per configuration. Its second-moment-only variant matched a
+uniform learning-rate cut at the default rate but not at , and the profile of the signal-to-noise
+cost over exposure counts does not separate exposure count from recall level. The compensation test raises the rate
+by one factor per configuration.
+Finally, loss-matched estimates depend on the readout. For plain NVFP4 their intervals include 1 under
+correct-value probability in both regimes and under BF16-forward evaluation on natural text
+(Appendix A ), whereas token-matched intervals exclude 1 under every readout.
+Impact Statement
+This paper studies how 4-bit training affects what language models learn from rarely seen data. A model that
+acquires rare facts more slowly may be less reliable on knowledge about less frequent entities, topics and
+languages, although we have not tested such effects. Measuring exposure costs may help
+practitioners assess these risks alongside efficiency gains. Our experiments use fictitious biographies and a
+public web corpus.

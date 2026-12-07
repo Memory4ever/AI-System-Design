@@ -1,0 +1,1079 @@
+{
+  "name": "HTML_12204",
+  "url": "https://arxiv.org/html/2607.12204v1",
+  "checked_at": "2026-11-13T20:30:10.035507+08:00",
+  "status": 200,
+  "final_url": "https://arxiv.org/html/2607.12204v1",
+  "bytes": 354943,
+  "body": "Forgetful Attention: A Trainable Support-Vector Memorywith Certified Selection and Exact Unlearning \nSkip to main content \nReport GitHub Issue \n× \nTitle: \nContent selection saved. Describe the issue below: \nDescription: \nSubmit without GitHub \nSubmit in GitHub \nWhy HTML? \nReport Issue \nBack to Abstract \nDownload PDF \nContents \nReading mode \nColour theme \nAbstract \n1 \nIntroduction \nScope of the claims. \n2 \nRelated Work \n3 \nMethod \n3.1 \nThe support-vector gate \n3.2 \nExact fp64 increments and decrements \n3.3 \nThe inverse-reusing custom backward \n3.4 \nA stabilized batched training path \n3.5 \nA causal layer and a local path \nHybrid deletion semantics. \n4 \nExact forgetting \nRemoving a planted secret. \nEquivalence to retraining. \nThe cost of a deletion. \n5 \nCertified selection \nThe gate earns its keep under redundancy. \nThe gate is load-bearing on selective copying. \nMatched-budget selection beats heavy-hitter eviction. \nAn adaptive bounded state outlasts a fixed-state recurrence. \n6 \nCapabilities on real data \nSurgical forgetting and exact editing on a trained model \nRight-to-be-forgotten and certified retention on real ICU streams \nDownstream prediction is competitive. \nA certified, forgettable retrieval memory over real text \n7 \nThe gate is correct and trainable \nMaintained-solver and gradient verification. \nThe batched solver makes the gate trainable at scale. \n8 \nA language-model usability probe \n9 \nDiscussion \n10 \nLimitations \n11 \nConclusion \nReferences \nA \nThe implicit vector–Jacobian product \nB \nThe batched projected-gradient solver \nC \nExperimental details \nModels and training. \nThroughput protocol. \nMatched-state protocol. \nExact-forgetting protocol. \nD \nPer-seed matched-state results \nLarger scales. \nLicense: CC BY 4.0 \narXiv:2607.12204v1 [cs.LG] 13 Jul 2026 \nForgetful Attention: A Trainable Support-Vector Memory \nwith Certified Selection and Exact Unlearning \nVishwajith Ramesh \nvish@vylabs.ai \nAffiliation: \nVy Labs, Inc. \nAbstract \nAttention can be viewed as an online learner over context, yet existing test-time\nmemories cannot certify that dropping a token leaves outputs unchanged or delete\nits influence outright. We introduce \nSupport Vector Attention\n(SV-Attention) \n, a max-margin memory whose weights are support coefficients of a\none-class SVM with fixed box parameter \nC \nC \n. Its active-set partition gives reserve\ntokens exactly zero weight, certifying output-preserving eviction; a reversible\nincremental solver deletes a token to recover the state produced by retraining\nwithout it under the same \nC \nC \n. In fp64 experiments, decrement and refit recover\nidentical partitions whenever the optimum is unique, and their decision functions\nmatch to a median deviation of about \n10 \n− \n9 \n10^{-9} \n( \n10 \n− \n13 \n10^{-13} \non learned keys); the \n10 \n− \n2 \n10^{-2} \nworst case is confined to ill-conditioned duplicates and remains below\ncoefficient decay in every regime. The exact path reuses the maintained KKT inverse\nin a custom backward. Training uses a separate stabilized batched approximation and\ndoes not carry the exact-deletion certificate; it reaches \n9,125 \n9{,}125 \ntokens/s on a \n3.22 \n3.22 \nM-parameter model, while remaining \n35.8 \n35.8 \ntimes slower than an MPS softmax\nreference. At matched budgets, certified selection reaches \n0.86 \n0.86 \nvs. \n0.32 \n0.32 \nrare-item recall and retains \n0.80 \n0.80 \nvs. \n0.05 \n0.05 \ndeterioration hours on real\nMIMIC-IV streams. We also demonstrate surgical forgetting, exact editing,\npatient-record deletion, and a forgettable retrieval memory over real sentence\nembeddings. On enwik8, the hybrid obtains \n2.178 \n2.178 \nBPC vs. \n2.383 \n2.383 \nfor a\nmatched-state sliding-window Transformer across seven seeds ( \n8.6 \n% \n8.6\\% \npaired\nimprovement, \np \n= \n0.001 \np=0.001 \n); a three-seed TinyStories result is directionally positive\nbut not significant ( \np \n= \n0.057 \np=0.057 \n). \n1 \nIntroduction \nAttention is increasingly understood not as a similarity heuristic but as a learning\nalgorithm that runs at inference time. In this test-time-learning (TTL) view, a layer\nmaintains a memory fit online to the (key, value) pairs of the context and answers\nqueries by reading that memory out \n( \nKatharopoulos et al., 2020 \n; \nYang et al., 2024 \n; \nvon Oswald et al., 2023 \n) \n. The members of this\nfamily are distinguished by the inner problem they solve: DeltaNet takes a single\nonline gradient (delta-rule) step per token \n( \nYang et al., 2024 \n) \n, the mesa layer solves an\nonline ridge regression in closed form \n( \nvon Oswald et al., 2023 \n; \nvon Oswald et al., 2025 \n) \n, Titans trains a deep\nmemory by gradient descent with a surprise gate and decay-based\nforgetting \n( \nBehrouz et al., 2025 \n) \n, and selective state-space models gate what enters a fixed\nrecurrent state \n( \nGu and Dao, 2024 \n) \n. The family has a conspicuous gap. Every member fits an \nunconstrained \n, dense least-squares-style or recurrent memory in which every\ntoken retains some weight, and the only lever for removing a token is an exponential\ndecay that erodes it slowly and never fully. Two questions therefore have no principled\nanswer: \nwhich context tokens can be dropped with no effect on the output \n, and \nhow a single token’s contribution can be deleted outright \n. \nBoth questions are practical. Long-context inference is memory-bound, and production\nsystems prune the key–value cache with scored heuristics that come with no guarantee\nabout what was discarded \n( \nZhang et al., 2023 \n; \nLi et al., 2024b \n) \n. Separately, the EU GDPR’s right to erasure\nand clinical consent withdrawal can require a specific record to be deleted from a\ndeployed model on demand; the usual remedies (clearing a buffer, gradient ascent,\nscaling a coefficient toward zero) leave a residual that is hard to bound and therefore\nhard to defend to an auditor \n( \nBourtoule et al., 2021 \n; \nHuang et al., 2024 \n) \n. Fast attention has, by default,\naccepted both approximations. We show that for a well-chosen member of the TTL family\nneither is necessary. \nThe lever is a classical algorithm. \nCauwenberghs and Poggio (2000) \nshowed that the support vector\nmachine solution can be constructed \nexactly \none point at a time: an adiabatic\nincrement raises a point’s coefficient while preserving the Karush–Kuhn–Tucker (KKT)\nconditions on all previous points, and the procedure is reversible, so a point can be\ndecrementally removed, leaving the solution identical to one never trained on it. In\nthe maintained fp64 implementation, the algorithm keeps the inverse of the bordered\nKKT matrix over the margin support vectors. We observe that this single object pays\nfor itself three times: it drives the forward solve, it certifies which tokens are\ninert, and by the implicit function theorem it is precisely the operator needed by a\ncustom backward pass. The stabilized batched implementation used for training is a\nseparate numerical path, described in Section \n3.4 \n. \nWe make this concrete in \nSupport Vector Attention (SV-Attention) \n, the\nconstrained, max-margin member of the TTL family: a layer whose attention weights over\ncontext tokens are the support coefficients of a one-class SVM fit to the keys. Tokens\nthe margin classifies as \nreserve \nreceive exactly zero weight; tokens on or beyond\nthe margin carry the readout. From this single construction the layer inherits two\nproperties that gradient-based memories structurally lack, certified selection and\nexact forgetting, along with a third property that makes it trainable. Our\ncontributions are as follows: \n1. \nExact forgetting in the maintained solver. \nExact (“perfect”)\nunlearning is equivalence to retraining from scratch without the\ndata \n( \nCao and Yang, 2015 \n; \nBourtoule et al., 2021 \n) \n. We test the fp64 decremental path against a\nretrain-without run of the same algorithm with the same primitive box hyperparameter \nC \nC \nheld fixed. It recovers the \nidentical \nsupport-vector partition wherever the\noptimum is unique ( \n98 \n98 \n– \n100 \n% \n100\\% \nof trials on Gaussian, real\nMIMIC-IV \n( \nJohnson et al., 2023 \n) \n, and trained-model keys), and its decision function, the\nmetric invariant to the non-unique optimum on duplicates, matches that refit to a\nmedian of \n∼ \n10 \n− \n9 \n{\\sim}10^{-9} \n( \n10 \n− \n13 \n10^{-13} \non learned keys). The worst case of \n1.1 \n× \n10 \n− \n2 \n1.1\\times 10^{-2} \nis confined to ill-conditioned near-duplicate streams and remains\nbelow coefficient decay’s deviation in every regime (Section \n4 \n). \n2. \nCertified selection. \nThe active-set partition is a certificate rather\nthan a score: complementary slackness makes reserve eviction provably\noutput-preserving. At a matched token budget under skewed redundancy, certified\nselection beats H2O-style heavy-hitter eviction on rare-item recall by a wide margin\n( \n0.86 \n0.86 \nvs. \n0.32 \n0.32 \n, even with H2O given oracle access to the evaluation queries), and\nan adaptive support set retains \n0.95 \n0.95 \nrecall at \n40 \n40 \ndistinct items where a\nmatched-state DeltaNet recurrence collapses to \n0.06 \n0.06 \n(Section \n5 \n). \n3. \nA trainable max-margin memory with two numerical paths. \nFor the exact\nmaintained solver, a custom vector–Jacobian product reuses the forward-maintained\nbordered-KKT inverse with no second solve and no unrolling (gradients match finite\ndifferences under double-precision \ngradcheck \n). The separate batched training\npath finds approximate partitions for all (sequence, head, chunk) problems at once,\nthen uses a \n10 \n− \n3 \n10^{-3} \n-ridged \ntorch.linalg.solve \nand its autograd backward.\nIts coefficients are a stabilized differentiable approximation, not exact\ncoefficients and not an exact-deletion certificate. In a full-model benchmark this\npath reaches \n9,125 \n9{,}125 \ntokens/s, \n6.1 \n× \n6.1\\times \nslower than an unfused PyTorch CPU\nsoftmax reference and \n35.8 \n× \n35.8\\times \nslower than its MPS reference\n(Section \n7 \n). \n4. \nCapabilities demonstrated on real data. \nUsing the exact fp64 solver on\nlearned keys and on records we did not construct, we show surgical fact forgetting\nthat leaves other facts intact, exact knowledge editing, a right-to-be-forgotten\npatient deletion on real MIMIC-IV streams (zero leakage; \n0.80 \n0.80 \nvs. \n0.05 \n0.05 \nretention\nof critical hours against heavy-hitter eviction), and a certified, forgettable\nretrieval memory over real sentence embeddings (Section \n6 \n). \nScope of the claims. \nThe contribution is a pair of \nproperties \n,\ncertified selection and exact fixed- \nC \nC \nforgetting, for the long-range gate evaluated\nwith the maintained fp64 solver, together with a custom inverse-reusing backward for\nthat solver. No standard sequence layer offers either property, and both hold on real\ndata independent of language-model scale. The batched language-model path is a\nstabilized training approximation and does not itself certify exact deletion; the\nhybrid’s dense local path is deleted by masking and renormalization, not by an SV\ncertificate (Section \n3.5 \n). The layer is not positioned as a\nthroughput- or accuracy-competitive general-purpose replacement for attention: on\nnon-redundant context the gate is near-uniform and the layer behaves as plain kernel\nattention, and on raw predictive accuracy against standard sequence baselines it is\ncompetitive rather than dominant. A language-model probe (Section \n8 \n)\nconfirms the layer is a usable sequence layer, with a matched-state advantage specific\nto small scale. On redundant, anomaly-driven streams with deletion obligations, the\nlong-range certificates are worth their cost. \n2 \nRelated Work \nTest-time learning and fast weights. \nLinear attention reads the context as an\nassociative memory updated by outer products \n( \nKatharopoulos et al., 2020 \n; \nSchlag et al., 2021 \n) \n; DeltaNet replaces the\nHebbian update with an online delta rule \n( \nYang et al., 2024 \n) \n; the mesa layer solves the\nregularized least-squares problem exactly each step \n( \nvon Oswald et al., 2023 \n; \nvon Oswald et al., 2025 \n) \n; Titans trains\na deep memory online with momentum and a forgetting gate \n( \nBehrouz et al., 2025 \n) \n; and selective\nstate-space models gate what enters a fixed recurrent state \n( \nGu and Dao, 2024 \n) \n. All maintain\nan \nunconstrained \nleast-squares-style or recurrent state, which is why they lack\nthe active-set structure, and hence the certificates, of our constrained, max-margin\ngate. Our experiments compare against DeltaNet and linear attention, the constant-state\nmembers with standard reference implementations; the mesa layer and Titans differ in\ntheir inner objective but share the dense, decay-only state the contrast targets, so the\nstructural argument, though not the empirical comparison, carries over to them\nunchanged. \nAttention and support vector machines. \nTarzanagh et al. (2023) \nshowed that gradient\ndescent on a one-layer attention model converges in direction to a hard-margin SVM that\nseparates optimal from non-optimal tokens, a \ndescriptive \nresult about training\ndynamics. Ours is \nconstructive \n: we place a one-class SVM in the layer, solve it\nwith an exact fp64 maintained path for the certificates, and use a separate stabilized\ndifferentiable approximation for batched training. \nMachine unlearning and knowledge editing. \nExact unlearning by retraining shards\n(SISA, \nBourtoule et al., 2021 \n) is costly, and weight-space approximate unlearning (gradient\nascent, scrubbing) leaves residual influence that is hard to bound; decremental SVM\nunlearning was revisited for deep classifiers by ECO \n( \nHuang et al., 2024 \n) \n, which removes \ntraining \ndata through a final-layer SVM. The current benchmarks for language-model\nunlearning (TOFU, \nMaini et al., 2024 \n; MUSE, \nShi et al., 2025 \n; WMDP, \nLi et al., 2024a \n) evaluate \nparametric \nforgetting (editing weights so a fact is no longer recalled), and\nreport a stubborn forget-versus-utility trade: MUSE finds approximate unlearning degrades\nretained-task utility by \n24 \n24 \n– \n100 \n% \n100\\% \n. Our scope is different: SV-Attention forgets from\nthe \ncontext memory \nrather than from weights, and its decrement is zero-collateral\nby construction, because the retained tokens are re-solved under the same fixed \nC \nC \nto\nthe optimum they would have reached without the deleted one, so there is no\nutility-for-forgetting trade to tune. We hold the fp64 result to the exact-unlearning\ndefinition of \nCao and Yang (2015) \n(equivalence to retraining with the same algorithm and\nhyperparameters), whose in-layer analogue is coefficient decay, our baseline.\nKnowledge-editing methods such as ROME \n( \nMeng et al., 2022 \n) \nand MEMIT \n( \nMeng et al., 2023 \n) \nedit facts by\nmodifying weights; our edit is an exact remove-and-add in the context memory whose old\nbinding leaves a residual at machine precision. \nKV-cache eviction and long context. \nH2O \n( \nZhang et al., 2023 \n) \nand SnapKV \n( \nLi et al., 2024b \n) \nrank cache entries by accumulated attention mass, a frequency signal with no guarantee\nabout what eviction discards. A more recent line restores losslessness by \nkeeping \nthe full cache: VeriCache \n( \nYao et al., 2026 \n) \ndrafts from a compressed cache and verifies\neach token against the retained full cache, guaranteeing identical outputs. We differ on\nboth axes. Our certified reserve is \nstructurally \ninert by complementary slackness\nrather than by a verification pass, so its eviction cannot change the output, and we\nretain no full cache to fall back on. The same machinery supports exact \ndeletion \n,\nwhich a verify-against-full-cache scheme does not address. The hybrid layer’s\nglobal-plus-local pattern follows the long-context literature \n( \nBeltagy et al., 2020 \n) \n; its\nexactly solved global memory can be certified, while its local current-chunk path is\ndeleted directly by masking and carries no SV certificate. \nDifferentiable optimization. \nA layer that contains an optimization problem can\nbe differentiated by the implicit function theorem on its KKT system, as in\nOptNet \n( \nAmos and Kolter, 2017 \n) \nand differentiable convex layers \n( \nAgrawal et al., 2019 \n) \n; the usual price is a\nmatrix factorization in the backward pass. The exact maintained path avoids that price,\nbecause its forward state carries the relevant inverse \n( \nCauwenberghs and Poggio, 2000 \n) \n, reducing its\ncustom backward to a multiply. The batched training path\n(Section \n3.4 \n) instead calls \ntorch.linalg.solve \non a ridged\nsystem and relies on autograd; it does not share the no-second-solve claim. \n3 \nMethod \n3.1 \nThe support-vector gate \nGiven context keys \nx \ni \n∈ \nℝ \nd \nx_{i}\\in\\mathbb{R}^{d} \nand values \nv \ni \n∈ \nℝ \nd \nv \nv_{i}\\in\\mathbb{R}^{d_{v}} \n, \ni \n= \n1 \n, \n… \n, \nn \ni=1,\\dots,n \n, and a query \nq \nq \n, SV-Attention computes a kernel-weighted average\ngated by support coefficients \nα \n\\alpha \n, \no \n( \nq \n) \n= \n∑ \ni \nα \ni \n​ \nκ \n​ \n( \nq \n, \nx \ni \n) \n​ \nv \ni \n∑ \ni \nα \ni \n​ \nκ \n​ \n( \nq \n, \nx \ni \n) \n, \nκ \n( \na \n, \nb \n) \n= \nexp \n( \n− \n∥ \na \n− \nb \n∥ \n2 \n/ \nσ \n2 \n) \n, \no(q)=\\frac{\\sum_{i}\\alpha_{i}\\,\\kappa(q,x_{i})\\,v_{i}}{\\sum_{i}\\alpha_{i}\\,\\kappa(q,x_{i})},\\qquad\\kappa(a,b)=\\exp(-\\lVert a-b\\rVert^{2}/\\sigma^{2}), \n(1) \nwhere \nσ \n\\sigma \nis the kernel bandwidth and \nα \n= \n( \nα \n1 \n, \n… \n, \nα \nn \n) \n\\alpha=(\\alpha_{1},\\dots,\\alpha_{n}) \nsolves\nthe one-class support vector data description \n( \nSchölkopf et al., 2001 \n; \nTax and Duin, 2004 \n) \nover the keys, \nmin \nα \n⁡ \nα \n⊤ \n​ \nK \n​ \nα \n− \ndiag \n​ \n( \nK \n) \n⊤ \n​ \nα \ns.t. \n∑ \ni \nα \ni \n= \n1 \n, \n0 \n≤ \nα \ni \n≤ \nC \n, \n\\min_{\\alpha}\\;\\alpha^{\\top}K\\alpha-\\mathrm{diag}(K)^{\\top}\\alpha\\quad\\text{s.t.}\\quad\\textstyle\\sum_{i}\\alpha_{i}=1,\\;0\\leq\\alpha_{i}\\leq C, \n(2) \nwith \nK \ni \n​ \nj \n= \nκ \n⁡ \n( \nx \ni \n, \nx \nj \n) \nK_{ij}=\\kappa(x_{i},x_{j}) \nthe key Gram matrix. The box \nC \nC \nis the primitive\nsolver hyperparameter and remains fixed as tokens are admitted or deleted. When we\nreport the familiar budget parameter \nν \n∈ \n( \n0 \n, \n1 \n] \n\\nu\\in(0,1] \n, it is used only once to\ncalibrate \nC \n:= \n1 \n/ \n( \nν \n​ \nn \n0 \n) \nC:=1/(\\nu n_{0}) \nat a declared admission/reference size \nn \n0 \nn_{0} \n; we do \nnot \nreplace \nn \n0 \nn_{0} \nby the changing context size. Feasibility requires \nn \n​ \nC \n≥ \n1 \nnC\\geq 1 \n; the causal implementation uses an ungated warm-up until at least \n⌈ \n1 \n/ \nC \n⌉ \n+ \n2 \n\\lceil 1/C\\rceil+2 \nkeys are available and issues no SV certificate during that\nwarm-up. The attention weight of a token is its query similarity \ngated by its\nsupport coefficient in a max-margin description of the key distribution \n. The KKT\nconditions partition the context into the \nmargin set \nS \nS \n(coefficients strictly inside the box, \n0 \n< \nα \ni \n< \nC \n0<\\alpha_{i}<C \n), the \nerror set \nE \nE \n(coefficients at \nC \nC \n; boundary and outlier keys), and the \nreserve set \nR \nR \n(coefficients exactly zero; keys interior to the description). A reserve token’s\ncoefficient is not merely small; it is identically zero, and by complementary slackness\nremoving it leaves the optimum, and hence the readout, unchanged. This is the\ncertificate: eviction of \nR \nR \nprovably cannot alter the output (Figure \n1 \n). \nFigure 1: \nThe SV-Attention layer, on a real ICU stay. \nContext keys are fit by a\none-class SVM whose active-set partition gates the readout. \nLeft: \nthe \n120 \n120 \nhourly\nvital tokens of one MIMIC-IV ICU stay, projected onto their top two principal components\n(the gate is fit in the full \n6 \n6 \n-D vital space; the curve is the real boundary sliced\nthrough the PC plane). The solver certifies most hours as \nreserve \n( \nα \n= \n0 \n\\alpha=0 \n, gray), a few as \nmargin \nsupport vectors ( \nS \nS \n, blue), and atypical\nhours as the \nerror set \n( \nE \nE \n, red); the rare deterioration hours (ringed) fall on\nthe support set ( \n16 \n16 \nof \n22 \n22 \n). \nCenter: \nthe coefficients \nα \ni \n\\alpha_{i} \nare sparse\n( \n38 \n38 \nof \n120 \n120 \nnonzero) and capped at fixed \nC \nC \n, calibrated once at the figure’s\nreference size \nn \n0 \n= \n120 \nn_{0}=120 \n. \nRight: \nthe readout weights \nκ \n⁡ \n( \nq \n, \nx \ni \n) \n\\kappa(q,x_{i}) \nby \nα \ni \n\\alpha_{i} \n; right of the dashed line (the support/reserve cutoff), a\nreserve token’s weight is identically zero, so it contributes nothing and is safe to\nevict. In the exact maintained path, the single bordered-KKT inverse \nℛ \n= \nM \n− \n1 \n\\mathcal{R}=M^{-1} \npays three times: certified selection, exact forgetting, and the\ncustom backward pass. \n3.2 \nExact fp64 increments and decrements \nFor certificate experiments we compute \nα \n\\alpha \nin fp64 with the maintained\nincremental algorithm of \nCauwenberghs and Poggio (2000) \n(the same exact add/remove machinery was\ndeveloped for support vector regression by \nMa et al., 2003 \n), which we ported and\nverified (Section \n7 \n). The solver receives \nC \nC \ndirectly and keeps it\nunchanged for its lifetime. It adds one key at a time, raising its coefficient\nadiabatically while preserving the KKT conditions of all previous keys, with set\nmigrations handled by rank-one updates of \nℛ \n= \nM \n− \n1 \n\\mathcal{R}=M^{-1} \n, the inverse of the\nbordered KKT matrix \nM \n= \n[ \n0 \n𝟏 \n⊤ \n𝟏 \n2 \n​ \nK \nS \n​ \nS \n] \n, \nM=\\begin{bmatrix}0&\\mathbf{1}^{\\top}\\\\\n\\mathbf{1}&2K_{SS}\\end{bmatrix}, \n(3) \nwhere \nK \nS \n​ \nS \nK_{SS} \nis the Gram matrix restricted to the margin set. With \nC \nC \nheld fixed,\nthe procedure is reversible: driving a coefficient back to zero along the same path\nremoves the key \nexactly \n, returning the solver to the state it would occupy had\nthe key never entered under the same algorithm and hyperparameters. In our fp64\nverification suite a decrement composed with the increment that preceded it restored\nthe solution to within \n∼ \n10 \n− \n16 \n{\\sim}10^{-16} \non well-conditioned data. All exact-deletion\nclaims use this path, not the batched training approximation below. \n3.3 \nThe inverse-reusing custom backward \nFor the exact maintained path, within a fixed partition the free variables \nu \n= \n[ \nρ \n; \nα \nS \n] \nu=[\\rho;\\,\\alpha_{S}] \nsatisfy \nM \n​ \nu \n= \nc \nMu=c \n, where \nρ \n\\rho \nis the multiplier of the\nequality constraint and \nc \nc \ncollects the constant terms contributed by \nE \nE \n. By the\nimplicit function theorem, a custom vector–Jacobian product for an upstream\ncotangent \nu \n¯ \n\\bar{u} \nreuses \nℛ \n\\mathcal{R} \n: with \nw \n= \nℛ \n⊤ \n​ \nu \n¯ \nw=\\mathcal{R}^{\\top}\\bar{u} \n, the gradient \n∂ \nL \n/ \n∂ \nK \n\\partial L/\\partial K \nis a sum of\nrank-one outer products of \nw \nw \nand \nα \nS \n\\alpha_{S} \n(full expressions in\nAppendix \nA \n). Because the forward pass already maintains \nℛ \n\\mathcal{R} \n,\nthis custom backward performs no second system solve. Set migrations are measure-zero,\npiecewise-smooth boundaries, which we treat as ReLU-style kinks and do not\ndifferentiate through. The expressions match finite differences under double-precision \ngradcheck \n(Section \n7 \n). This no-second-solve statement does\nnot apply to the batched path. \n3.4 \nA stabilized batched training path \nSolved per (sequence, head) and, in the causal layer, per chunk boundary, a sequential\nactive-set walk in Python does not use the GPU and is the layer’s throughput\nbottleneck. We therefore use a separate, stabilized approximation for training\n(Figure \n2 \na). First, a single \nbatched \naccelerated\nprojected-gradient solver (FISTA, \nBeck and Teboulle, 2009 \n) estimates the partition for all\nproblems at once: ( \n2 \n) is a box- and sum-constrained convex quadratic\nprogram, so each iteration is a dense batched matrix product plus a vectorized\ncapped-simplex projection, fused into one compiled graph and masked so problems of\ndifferent prefix length pack into one batch (Algorithm \n1 \n,\nAppendix \nB \n). We run this partition finder in single precision on\nApple-silicon GPUs through MLX \n( \nHannun et al., 2023 \n) \n. Second, the PyTorch path constructs the\nbordered KKT system for those masks, adds a ridge of \n10 \n− \n3 \n10^{-3} \nto the margin block,\nand calls \ntorch.linalg.solve \n; standard autograd differentiates that solve.\nWe denote the resulting coefficients \nα \n~ \n\\widetilde{\\alpha} \n. The ridge stabilizes\nredundant-key batches, but it also means \nα \n~ \n\\widetilde{\\alpha} \nis an approximation to\nthe coefficients of ( \n2 \n). This path neither uses the inverse-reusing custom\nVJP nor supplies an exact-deletion certificate. Its throughput consequence is in\nSection \n7 \n. \n3.5 \nA causal layer and a local path \nWe lift the block gate to a causal, multi-head sequence layer with a chunk-frozen update\n(Titans-MAC style): the sequence is processed in chunks, and queries in a chunk read\nagainst the gate state fit on the causal prefix. Under exact inference, each boundary\nadmits the new keys to the fixed- \nC \nC \nmaintained solver and may evict certified-inert\nreserve tokens; batched training instead recomputes the approximate partition. Within\na fixed estimated partition the per-chunk readout is differentiable through the ridged\nbatched solve and autograd, so the layer trains end-to-end; the gate state is detached\nacross chunk boundaries (a chunk-frozen approximation controlled by the chunk length),\nwhich costs \n0.04 \n% \n0.04\\% \nbits-per-character against a token-level update ablation at small\nscale. \nTrained as a pure chunk-frozen gate the layer plateaus as a language-model layer. We\nlocalize the cause by ablation (Section \n8 \n): it is neither the kernel nor\nthe gate but the chunk-frozen \ncontract \nitself, which makes a query read the gate fit\non the prefix \nbefore \nits chunk and therefore never see the most recent tokens, the\nlocal context that dominates next-token prediction. We add a local path\n(Figure \n2 \nb): a query at position \nt \nt \nattends, with a learned \nq \n⋅ \nk \nq\\!\\cdot\\!k \nsoftmax, over all of \n[ \n0 \n, \nt \n] \n[0,t] \n, where the chunk-frozen long-range prefix is weighted by\nthe gate coefficient and the recent tokens inside its own chunk are read directly.\nThis is a gated-global, dense-local pattern in the spirit of long-context sparse\nattention \n( \nBeltagy et al., 2020 \n) \n; it preserves causality and differentiability (verified by\ngradient check). \nHybrid deletion semantics. \nThe support-vector certificate applies to the \nlong-range \nprefix when it is solved by the exact fixed- \nC \nC \nmaintained solver:\ndeleting an admitted token follows the decremental reverse path and re-solves the\nremaining gate. A token in the \ncurrent chunk \nhas not yet been admitted to that\ngate. Deleting it masks its raw key/value slot and its attention weight, then\nrenormalizes the remaining weights; the mask also excludes it at future admissions.\nThis is direct local-cache deletion, not a support-vector certificate. During training,\nthe long-range gate uses the stabilized batched approximation while the local path\nremains dense; exact deletion is certified only when the long-range gate is recomputed\nby the fp64 maintained path. \nFigure 2: \nThe trainable layer and its claim boundary. \n(a) \nThe batched\ntraining path stacks all \nB \n⋅ \nH \nB\\!\\cdot\\!H \n(sequence, head, chunk) problems. FISTA estimates\nthe active-set masks \n( \nS \n, \nE \n) \n(S,E) \n; a \ntorch.linalg.solve \nof the bordered system with\na \n10 \n− \n3 \n10^{-3} \nmargin-block ridge returns stabilized coefficients \nα \n~ \n\\widetilde{\\alpha} \n, and autograd differentiates the solve. This path is not the\nexact-deletion solver; its end-to-end throughput is reported in\nSection \n7 \n. \n(b) \nThe hybrid\nSV-memory layer: a query at position \nt \nt \nreads two paths. Under the exact fp64\nfixed- \nC \nC \nsolver, the \nlong-range memory \nhas certified reserve tokens\n( \nα \n= \n0 \n\\alpha=0 \n) and supports exact decremental deletion. The \nlocal window \n(the\ncurrent chunk up to \nt \nt \n) is read directly by learned \nq \n⋅ \nk \nq\\!\\cdot\\!k \nsoftmax. A local\ndeletion masks the raw slot/weight and renormalizes; it has no SV certificate. The\npure chunk-frozen gate plateaus because it cannot see this local window, so the hybrid\nadds the recent path while keeping the certificate boundary explicit. \n4 \nExact forgetting \nWe test exact forgetting twice: first as a concrete, legible removal, then against the\nformal definition of exact unlearning. Every deletion and selection certificate in this\nand the next two sections uses the maintained CPU solver in fp64. For trained-model\nexperiments, the model supplies frozen learned keys, which are then solved and deleted\nwith that fp64 path. Language-model training and the throughput benchmark use the\nstabilized batched path and are not used to certify exact deletion. \nRemoving a planted secret. \nWe add a distinctive (key, value) pair to \n14 \n14 \nordinary context tokens ( \nd \n= \n4 \nd=4 \n, \nσ \n= \n1.5 \n\\sigma=1.5 \n), giving admission size \nn \n0 \n= \n15 \nn_{0}=15 \n.\nThe reporting parameter \nν \n= \n0.5 \n\\nu=0.5 \ncalibrates \nC \n= \n1 \n/ \n( \nν \n​ \nn \n0 \n) \n= \n2 \n/ \n15 \nC=1/(\\nu n_{0})=2/15 \nonce, and that \nC \nC \nis held fixed for deletion and the never-saw-it reference. We probe near every\nkey over \n30 \n30 \ntrials. Before forgetting, a probe near the secret retrieved it in \n80 \n% \n80\\% \nof trials. The\nexact decrement left a maximum readout deviation of \n8.9 \n× \n10 \n− \n5 \n8.9\\times 10^{-5} \nfrom a layer that\nnever contained the secret, and the secret was retrieved in \n0 \n% \n0\\% \nof trials.\nDecay-style forgetting (scaling the secret’s coefficient by \nγ \n\\gamma \n) left deviations of \n0.57 \n0.57 \n, \n0.34 \n0.34 \n, and \n0.16 \n0.16 \nat \nγ \n= \n0.5 \n, \n0.1 \n, \n0.01 \n\\gamma=0.5,0.1,0.01 \n, and still surfaced the secret in \n80 \n% \n80\\% \n, \n40 \n% \n40\\% \n, and \n7 \n% \n7\\% \nof trials. Even a \n99 \n% \n99\\% \ndecay leaves the layer measurably\nshaped by the token; the decremental path removes the shape itself, because the remaining\ncoefficients are re-solved to the optimum they would have reached without it. \nEquivalence to retraining. \nExact (“perfect”) unlearning is defined as\nequivalence to retraining from scratch without the data \n( \nCao and Yang, 2015 \n; \nBourtoule et al., 2021 \n) \n. That\nreference must use the same learning algorithm and hyperparameters. Here \nC \nC \nis the\nprimitive hyperparameter: decrement and retrain-without both retain the \nC \nC \ncalibrated\nat \nn \n0 \nn_{0} \n. Replacing it by \n1 \n/ \n( \nν \n⁡ \n( \nn \n0 \n− \n1 \n) \n) \n1/(\\nu(n_{0}-1)) \nafter one deletion would change the\noptimization problem and would not be a same-algorithm unlearning test. We evaluate the\nfixed- \nC \nC \ndecrement on two levels. \nState-level. \nWhere the SVDD optimum is unique,\nthe decremental reverse path recovers the same active-set partition \n( \nS \n, \nE \n, \nR \n) \n(S,E,R) \nand\ncoefficients \nα \n\\alpha \n, up to fp64 numerical tolerance, as a from-scratch refit on the\nretained tokens. The observed partition-match rates are \n99 \n% \n99\\% \n, \n98 \n% \n98\\% \n, and \n100 \n% \n100\\% \non Gaussian, real MIMIC-IV, and trained-model keys respectively\n(Table \n1 \n). On exact duplicates the optimum is non-unique, so \nα \n\\alpha \nand\nthe partition can legitimately differ ( \n52 \n% \n52\\% \nmatch) without any forgetting failure,\nwhich is why we also measure at the function level. \nFunction-level (the\nduplicate-invariant metric). \nWe compare the\ndecision functions \nf \n⁡ \n( \nx \n) \n= \n2 \n​ \n∑ \ni \nα \ni \n​ \nκ \n​ \n( \nx \n, \nx \ni \n) \n− \nρ \nf(x)=2\\sum_{i}\\alpha_{i}\\kappa(x,x_{i})-\\rho \nof the decrement and the\nrefit on probes spanning the retained, forgotten, and jittered points, over \n300 \n300 \ntrials per\nregime. The deviation has a median of \n4.5 \n× \n10 \n− \n13 \n4.5\\times 10^{-13} \non the trained model’s learned keys\nand \n∼ \n10 \n− \n9 \n{\\sim}10^{-9} \non well-conditioned Gaussian and real-ICU keys, rising to a worst case of \n1.1 \n× \n10 \n− \n2 \n1.1\\times 10^{-2} \nconfined to the ill-conditioned near-duplicate tail, which deduplication\nremoves (Figure \n3 \nb); the mean is pulled up by that tail, so the median is the\nrepresentative figure. Coefficient decay, on the identical metric, deviates by \n2.2 \n× \n10 \n− \n2 \n2.2\\times 10^{-2} \nto \n2.4 \n× \n10 \n− \n1 \n2.4\\times 10^{-1} \n(median), larger than our \nworst \ncase in\nevery regime and five to eleven orders of magnitude larger at the median, because it never\nre-solves and its gate still reflects the forgotten token. The precise boundary of the\nclaim is therefore algorithmic equivalence to the same fixed- \nC \nC \nretrain-without\nproblem, realized numerically in fp64 and reported with the measured function\ndeviations above. The threat model is decision/readout influence, not membership\ninference. \nThe cost of a deletion. \nThe decrement is also cheap: an active-token removal\nuses rank-one updates on the maintained KKT inverse, while a certified-inert reserve token\ndeletes directly. In our deterministic benchmark, a uniformly selected deletion completes\nin \n0.31 \n0.31 \n– \n1.23 \n1.23 \nms on an Apple M3 Ultra CPU for contexts of \n120 \n120 \n– \n512 \n512 \ntokens (the\nregime of our ICU streams), \n18 \n18 \n– \n197 \n× \n197\\times \nfaster than a from-scratch retained-set QP\nrefit with the same primitive box \nC \nC \nheld fixed (median over \n30 \n30 \ntrials per context length; \nexperiments/deletion_latency.py \n). Across all trials, the maximum decision-function\ndeviation from that refit was \n5.3 \n× \n10 \n− \n4 \n5.3\\times 10^{-4} \n. \nTable 1: \nExact forgetting as equivalence to retraining ( \n300 \n300 \ntrials/regime). The\ndecrement and from-scratch reference run the same fp64 algorithm with the primitive\nbox \nC \nC \nheld fixed. “partition match” is the fraction of trials in which they recover\nthe same active-set partition \n( \nS \n, \nE \n, \nR \n) \n(S,E,R) \n; where the optimum is unique this is the\nstate-level equivalence test. “decrement f-dev” is the decision-function\ndeviation of the decrement from that refit; “decay f-dev” is the same metric for coefficient\ndecay. The mean is pulled up by the ill-conditioned tail, so the median is the typical figure.\nPartition match below \n100 \n% \n100\\% \non duplicates reflects the non-unique optimum, not a forgetting\nfailure; the decision function still matches, and decay exceeds even our worst case everywhere. \nregime \npartition match \ndecrement f-dev (median / mean / worst) \ndecay f-dev (median) \nGaussian (distinct) \n99 \n% \n99\\% \n2.4 \n​ \ne \n− \n9 \n2.4\\mathrm{e}{-}9 \n/ \n3.1 \n​ \ne \n− \n5 \n3.1\\mathrm{e}{-}5 \n/ \n6.4 \n​ \ne \n− \n3 \n6.4\\mathrm{e}{-}3 \n8.3 \n​ \ne \n− \n2 \n8.3\\mathrm{e}{-}2 \nredundant (duplicates) \n52 \n% \n52\\% \n5.7 \n​ \ne \n− \n7 \n5.7\\mathrm{e}{-}7 \n/ \n3.1 \n​ \ne \n− \n5 \n3.1\\mathrm{e}{-}5 \n/ \n9.6 \n​ \ne \n− \n4 \n9.6\\mathrm{e}{-}4 \n2.4 \n​ \ne \n− \n1 \n2.4\\mathrm{e}{-}1 \nMIMIC-IV (real ICU) \n98 \n% \n98\\% \n1.6 \n​ \ne \n− \n9 \n1.6\\mathrm{e}{-}9 \n/ \n5.6 \n​ \ne \n− \n5 \n5.6\\mathrm{e}{-}5 \n/ \n1.1 \n​ \ne \n− \n2 \n1.1\\mathrm{e}{-}2 \n1.5 \n​ \ne \n− \n1 \n1.5\\mathrm{e}{-}1 \ntrained model keys \n𝟏𝟎𝟎 \n% \n\\mathbf{100\\%} \n4.5 \n​ \ne \n− \n𝟏𝟑 \n\\mathbf{4.5\\mathrm{e}{-}13} \n/ \n9.7 \n​ \ne \n− \n13 \n9.7\\mathrm{e}{-}13 \n/ \n1.1 \n​ \ne \n− \n11 \n1.1\\mathrm{e}{-}11 \n2.2 \n​ \ne \n− \n2 \n2.2\\mathrm{e}{-}2 \nFigure 3: \nFixed- \nC \nC \nfp64 decrement equals retraining; decay does not. \n(a) \nDecision-function deviation from a from-scratch refit: the decrement’s \nworst case \n(blue) against coefficient decay’s \nmedian \n(red), on the same metric, across four\nregimes. This is the conservative comparison, and the decrement’s worst case still falls below\ndecay’s typical everywhere (reaching \n∼ \n10 \n− \n11 \n{\\sim}10^{-11} \non the trained model’s learned keys). \n(b) \nThe functional deviation as a function of the gate Gram condition number: \n∼ \n10 \n− \n13 \n{\\sim}10^{-13} \nfor well-conditioned keys (left cluster), \n∼ \n10 \n− \n9 \n{\\sim}10^{-9} \nin the typical\nregime, rising only into an ill-conditioned tail (near-duplicate streams) that deduplication\nremoves. \n5 \nCertified selection \nCertified selection is the second property the active-set partition confers: because\nreserve tokens are provably inert, evicting them to a bounded budget cannot change the\noutput. We establish it on the smallest tasks that can falsify it, against the eviction\nbaselines (H2O-style heavy hitters, recency, random) and the efficient-attention\nbaselines (linear attention, DeltaNet) a deployed selector must beat. \nThe gate earns its keep under redundancy. \nA control experiment first scopes\nwhere the gate does and does not help. On a causal multi-query associative-recall\nsweep \n( \nArora et al., 2024 \n) \nover \ndistinct \nkeys (Table \n2 \n), the\ndistance-kernel readout holds recall@1 at \n0.96 \n0.96 \n– \n0.99 \n0.99 \nwhile softmax decays from \n0.87 \n0.87 \nto \n0.14 \n0.14 \nand the matched-state inner-product recurrences (DeltaNet, linear) collapse to\nchance: the distance kernel retrieves where dot-product memories cannot. But a gate-off\nablation (uniform weights, same readout) \nmatches \nthe gate on distinct keys and\nslightly \nexceeds \nit at the highest load ( \n0.99 \n0.99 \nvs. \n0.88 \n0.88 \nat \n64 \n64 \nitems): on\nclean, non-redundant keys the max-margin gate can drop a still-needed key for no benefit.\nThe advantage there is the distance kernel, not the gate. The gate earns its keep under\nredundancy, which the next results isolate. \nTable 2: \nCausal multi-query recall@1 vs. standard sequence baselines (chunk-frozen\ntraining), sweeping the number of distinct key–value pairs ( \nn \nquery \n= \n8 \nn_{\\text{query}}=8 \n, \n400 \n400 \nheld-out instances; bold = best per row). “SV (no gate)” is the uniform-weight ablation.\nInner-product memories of matched state collapse as distinct items grow; the gate \n≈ \n\\approx \nthe ablation on distinct keys and slightly trails it at the highest load (the\nadvantage there is the distance kernel, not the gate). \n# distinct items \nsoftmax \nDeltaNet \nlinear \nSV (no gate) \nSV-Attn \n4 \n0.870 \n0.295 \n0.422 \n0.965 \n0.979 \n8 \n0.779 \n0.140 \n0.202 \n0.980 \n0.985 \n16 \n0.692 \n0.077 \n0.077 \n0.982 \n0.976 \n32 \n0.411 \n0.029 \n0.032 \n0.984 \n0.976 \n64 \n0.144 \n0.017 \n0.017 \n0.987 \n0.875 \nThe gate is load-bearing on selective copying. \nThe selective-copying\ntask \n( \nGu and Dao, 2024 \n) \nis the opposite regime: a handful of informative (content, value)\ntokens must be recovered from a growing field of near-duplicate zero-value filler. With \n8 \n8 \ninformative tokens and \nF \nF \nfiller tokens (Table \n3 \n), SV-Attention holds\nrecall@1 at \n∼ \n0.99 \n{\\sim}0.99 \nas \nF \nF \ngrows from \n8 \n8 \nto \n120 \n120 \n, while softmax is diluted to \n0.48 \n0.48 \n– \n0.76 \n0.76 \nand the fixed-state recurrences fade. The mechanism is the certified\nreserve: the support set stays at \n11 \n11 \n– \n14 \n14 \ntokens regardless of length, so the working\nstate does not grow with the distractor mass. \nTable 3: \nSelective copying \n( \nGu and Dao, 2024 \n) \n: \n8 \n8 \ninformative (content, value) tokens buried in \nF \nF \nnear-duplicate zero-value filler tokens; the probe reproduces one informative token’s\nvalue (recall@1, \n300 \n300 \nheld-out instances, chance \n0.125 \n0.125 \n). “SV state” is the mean\ncertified support size; filler is sent to the inert reserve, so the working state stays\nbounded as length \nL \nL \ngrows. \nfiller \nF \nF \n(length \nL \nL \n) \nSV-Attn \nsoftmax \nDeltaNet \nlinear \nSV state \n8 \n8 \n( \n16 \n16 \n) \n0.990 \n0.707 \n0.353 \n0.153 \n11.6 \n24 \n24 \n( \n32 \n32 \n) \n0.993 \n0.477 \n0.310 \n0.180 \n11.0 \n56 \n56 \n( \n64 \n64 \n) \n0.990 \n0.757 \n0.290 \n0.167 \n11.1 \n120 \n120 \n( \n128 \n128 \n) \n0.993 \n0.693 \n0.230 \n0.183 \n14.0 \nMatched-budget selection beats heavy-hitter eviction. \nWe construct contexts\nwith skewed redundancy: \n6 \n6 \nrare groups of one key each and \n6 \n6 \ndense groups of \n10 \n10 \nnear-duplicate keys ( \nn \n= \n66 \nn=66 \ntokens, \n12 \n12 \neffective items); two queries probe each group.\nWe fix a token budget equal to the gate’s support size and compare selection policies with\nan \nidentical \nuniform-RBF readout, so only the selection differs: the certified\nsupport set; an H2O-style policy keeping the top- \nk \nk \ntokens by accumulated attention\nmass \n( \nZhang et al., 2023 \n) \n, given an \noracle \nform (scoring with the evaluation queries) and a \nwarm \nform (scoring with an early half, then serving unseen queries); recency; and\nrandom. Over \n60 \n60 \ntrials at a \n∼ \n56 \n% \n{\\sim}56\\% \nbudget (Table \n4 \n), the certified\ngate beats every baseline; the gap is starkest on rare items ( \n0.86 \n0.86 \nvs. \n0.32 \n0.32 \nfor H2O),\nbecause under redundancy the heavy hitters are the duplicated keys. The gate also exceeds\nfull-context recall ( \n0.93 \n0.93 \nvs. \n0.86 \n0.86 \n), as evicting certified-inert duplicates removes\nmass that crowds rare keys out of the kernel sum, and the advantage grows as the budget\ntightens: at a \n41 \n% \n41\\% \nbudget, rare-item recall is \n0.94 \n0.94 \n(gate) vs. \n0.21 \n0.21 \n(H2O). Streaming\na redundant context through the causal layer with an online bounded budget (deciding\neviction before future queries are known), certified selection retains rare items at \n0.93 \n0.93 \nversus \n0.30 \n0.30 \nfor streaming heavy-hitter eviction, confirming the result survives causal\noperation. \nTable 4: \nMatched-budget eviction, multi-query recall under skewed redundancy ( \n60 \n60 \ntrials, \n∼ \n56 \n% \n{\\sim}56\\% \nbudget). Only the selection policy differs (identical uniform-RBF readout). \npolicy \nrecall, all groups \nrecall, rare groups \nSV gate (certified, query-independent) \n0.929 \n0.861 \nH2O heavy-hitter (oracle queries) \n0.571 \n0.319 \nH2O heavy-hitter (warm/streaming) \n0.571 \n0.317 \nrecency- \nk \nk \n0.336 \n0.000 \nrandom- \nk \nk \n0.733 \n0.472 \nfull context (no eviction) \n0.861 \n0.722 \nAn adaptive bounded state outlasts a fixed-state recurrence. \nA fair capacity\ncomparison against DeltaNet must isolate state \ncapacity \nfrom the similarity\nfunction, since the distance kernel retrieves on non-orthogonal keys where inner-product\nmemories cannot. We therefore use near-orthogonal content keys, on which every method\nretrieves perfectly at low load, and grow the number of \ndistinct \nitems at a fixed\nblock of \n20 \n20 \nfiller tokens (Table \n5 \n). All methods ace \n8 \n8 \nitems\n(confirming fairness), then the fixed-state baselines fade as distinct items exceed\ncapacity (DeltaNet \n→ \n0.06 \n0.93\\!\\to\\!0.06 \n), while SV-Attention holds near \n1.0 \n1.0 \nthrough \n24 \n24 \nitems and \n0.95 \n0.95 \nat \n40 \n40 \n, its support set growing adaptively ( \n→ \n37 \n9\\!\\to\\!37 \n) but well below\nfull context. DeltaNet’s capacity scales with its state dimension, so this is a \nmatched-state \nclaim, not an absolute one. \nTable 5: \nFair capacity comparison on near-orthogonal keys with \n20 \n20 \nfiller tokens.\nRecall@1 (nearest value), \n300 \n300 \nheld-out instances. “SV state” is the mean support-set\nsize. \n# distinct items \nSV-Attn \nsoftmax (full) \nDeltaNet \nlinear \nSV state \n8 \n1.000 \n1.000 \n1.000 \n1.000 \n9 \n16 \n1.000 \n1.000 \n0.930 \n0.250 \n16 \n24 \n1.000 \n0.857 \n0.317 \n0.077 \n23 \n40 \n0.947 \n0.783 \n0.060 \n0.023 \n37 \n6 \nCapabilities on real data \nWe now demonstrate the two properties as concrete capabilities on a trained model, on\nreal intensive-care records, and on real text, rather than as aggregate metrics alone.\nIn each case, the certificate is computed by the exact fixed- \nC \nC \nfp64 solver. \nSurgical forgetting and exact editing on a trained model \n(Figure \n4 \n). We freeze the learned keys of a trained multi-query\nassociative-recall model \n( \nArora et al., 2024 \n) \n(recall@1 \n= \n1.0 \n=1.0 \n) and pass them to the fp64\nmaintained solver. Forgetting one fact drops its retrieval from \n1.0 \n1.0 \nto chance while\nevery other fact remains perfectly answerable: the unlearning is targeted, with no\ncollateral damage. An exact fixed- \nC \nC \nremove-and-add edits a fact (“carol \n→ \n\\to \ncairo”\nbecomes “carol \n→ \n\\to \ntokyo”); the old binding’s residual influence is \n0 \n0 \nto machine\nprecision, versus \n1.15 \n1.15 \nfor decay. Under redundancy, certified eviction keeps a queried\nrare fact \n100 \n% \n100\\% \nof the time at a token budget where heavy-hitter (H2O) eviction keeps it \n21 \n% \n21\\% \n. \nFigure 4: \nAuditable fp64 memory on a trained recall model. \nFrozen learned keys\nare solved with the exact fixed- \nC \nC \nmaintained path. \n(a) \nForgetting one fact\n(carol) flips only its own retrieval; the other seven facts remain answerable, so the\nunlearning is targeted with no collateral damage. \n(b) \nAn exact remove-and-add\ncorrects a fact; the old binding leaves residual influence \n0 \n0 \n(machine precision) versus \n1.15 \n1.15 \nfor decay. \n(c) \nUnder redundancy, certified eviction keeps a queried rare\nfact at a budget where heavy-hitter (H2O), recency, and random eviction discard it. \nRight-to-be-forgotten and certified retention on real ICU streams \n(Figure \n5 \n). Intensive-care vital-sign records are a near-ideal stress test:\na patient is monitored for days, most hours are physiologically stable and nearly identical\nto their neighbors, and the decisive moments are rare and irregular. We built hourly token\nstreams from the MIMIC-IV v3.1 ICU module \n( \nJohnson et al., 2023 \n) \n: \n1,465 \n1{,}465 \nstays of at least \n48 \n48 \nhours, six routine vitals binned to hourly means, forward-filled and standardized, a\nHarutyunyan-style feature set \n( \nHarutyunyan et al., 2019 \n) \n. Solving the gate per stay, the\ncertified-inert reserve fraction is \n0.667 \n0.667 \nand stable with length: roughly two of every\nthree monitored hours are provably redundant. At a matched budget equal to the support-set\nsize (mean \n33 \n% \n33\\% \nof the stream), with an identical uniform-RBF readout, the certified gate\nretained \n0.80 \n0.80 \nof the rare deterioration hours a clinician must not lose, against \n0.05 \n0.05 \nfor heavy-hitter eviction (Table \n6 \n); deterioration hours are physiologic\noutliers, and the one-class support set is outlier-aware by construction, whereas\nheavy-hitter mass concentrates on the dense, stable hours. Separately, fixed- \nC \nC \nfp64\ndecremental forgetting of one of several patients sharing a context removed only that\npatient (no longer retrievable; the others untouched and the retained state an exact solution, KKT residual \n∼ \n10 \n− \n12 \n{\\sim}10^{-12} \n), and the forgotten patient’s record leaked zero weight into the readout,\nagainst \n0.29 \n0.29 \nand \n0.09 \n0.09 \nunder decay: a right-to-be-forgotten deletion with a numerical\ncertificate, on real records. \nTable 6: \nMatched-budget selection on real MIMIC-IV ICU streams ( \n∼ \n33 \n% \n{\\sim}33\\% \nbudget, \n1,329 \n1{,}329 \nstays). Retention: fraction of deterioration hours kept. Retrieval: a\ndeterioration hour’s nearest retained neighbor is also one. \npolicy \ndeterioration-hour retention \ndeterioration-hour retrieval \nSV gate (certified, query-independent) \n0.80 \n0.95 \nH2O heavy-hitter \n0.05 \n0.13 \nrecency- \nk \nk \n0.30 \n0.45 \nrandom- \nk \nk \n0.34 \n0.61 \nFigure 5: \nRight-to-be-forgotten on real MIMIC-IV ICU records with the exact\nfixed- \nC \nC \nfp64 solver. \n(a) \nDeleting one\npatient removes only that patient (no longer retrievable); the others are untouched and the\nretained state stays exact (KKT \n∼ \n10 \n− \n12 \n{\\sim}10^{-12} \n). \n(b) \nThe forgotten patient’s record\nleaks nothing after exact deletion, versus coefficient decay. \n(c) \nAt a matched token\nbudget the certified gate keeps \n0.80 \n0.80 \nof the rare deterioration hours, versus \n0.05 \n0.05 \nfor\nheavy-hitter eviction (computed on a \n400 \n400 \n-stay subset; full-cohort numbers in\nTable \n6 \n). \nDownstream prediction is competitive. \nBeyond selection, we ask the\nhead-to-head question directly: at each hour, predict whether any vital crosses a\ndeterioration threshold within the next six hours, a \nfuture-outcome \ntask, so the\nlabel and the gate do not read the same hour’s vitals. Training the causal SV-Attention\nlayer and the sequence baselines (Table \n7 \n), SV-Attention is\ncompetitive but not best: AUROC \n0.70 \n0.70 \nversus \n0.78 \n0.78 \nfor an LSTM and \n0.75 \n0.75 \nfor softmax.\nA \n2 \n× \n2 \n2\\times 2 \nablation crossing the gate update (chunk-frozen vs. per-token) with\nthe selection mechanism (max-margin gate vs. uniform-RBF readout) localizes the gap: a\nuniform-RBF readout with per-token updates \nmatches \nsoftmax ( \n0.751 \n0.751 \n),\nwhile the chunk-frozen blind spot (a query misses the most recent hours) and the\nmax-margin selection (weight on atypical rather than recently-trending tokens) each cap\nAUROC near \n0.70 \n0.70 \nand are partly redundant. The selection that wins certified retention\nis the same selection that mildly costs prediction, here \n∼ \n0.05 \n{\\sim}0.05 \nAUROC. \nTable 7: \nDownstream next- \n6 \n6 \nh deterioration prediction on held-out MIMIC-IV ICU stays\n(AUROC/AUPRC). SV-Attention is competitive but not the best raw predictor; its\nadditional value is certified selection and exact forgetting when its long-range gate\nis run with the fixed- \nC \nC \nfp64 solver. \nmodel \nAUROC \nAUPRC \nLSTM \n0.783 \n0.709 \nsoftmax \n0.751 \n0.664 \nDeltaNet \n0.746 \n0.665 \nlinear \n0.746 \n0.660 \nSV-Attention \n0.696 \n0.598 \nA certified, forgettable retrieval memory over real text \n(Figure \n6 \n). We build a retrieval memory whose fact keys are real MiniLM\nsentence embeddings and whose gate is the exact fixed- \nC \nC \nfp64 one-class SVM; it\nanswers \n7 \n/ \n7 \n7/7 \nnatural-language\nquestions. Deleting “Alice’s password” makes the system return “no\nrecord—forgotten” on that query while other facts answer unchanged, and under\nboilerplate redundancy certified eviction keeps a rare fact answerable ( \n1.00 \n1.00 \n) where\nheavy-hitter eviction does not ( \n0.00 \n0.00 \n). This is the deployable framing: a\nretrieval-augmented memory \n( \nLewis et al., 2020 \n) \nfor a language model whose retention and deletion\nare auditable rather than scored. \nFigure 6: \nA certified, forgettable retrieval memory over real text \n(MiniLM\nsentence embeddings; exact fixed- \nC \nC \nfp64 solver). \n(a) \nDeleting “Alice’s\npassword” makes the system answer “no\nrecord—forgotten” on that query while other facts answer unchanged. \n(b) \nUnder\nboilerplate redundancy, certified eviction keeps a rare fact answerable at a budget where\nheavy-hitter, recency, and random eviction do not. \n7 \nThe gate is correct and trainable \nMaintained-solver and gradient verification. \nWe verify the exact path’s\ncustom implicit backward with double-precision \ngradcheck \n( \nϵ \n= \n10 \n− \n6 \n\\epsilon=10^{-6} \n), differentiating through the kernel map so perturbations\npreserve the symmetry of \nK \nK \nand the partition is locally stable; gradcheck passes for\na scalarization of \n( \nα \n, \nρ \n) \n(\\alpha,\\rho) \n, for the decision scores, and for the full layer\nreadout \no \n⁡ \n( \nq \n) \no(q) \nwith respect to keys, values, and queries. A student layer trained by\nAdam to match a teacher SV-Attention mapping reduced loss by \n99 \n% \n99\\% \nin \n200 \n200 \nsteps,\nconfirming that custom-VJP gradients are usable, not merely correct. We separately\ngradcheck the batched \ntorch.linalg.solve \n/autograd path end to end; that check\nvalidates the derivative of the ridged approximation, not exact coefficients of\n( \n2 \n). We verified the maintained incremental solver against an independent\ninterior-point QP: on well-conditioned data it matched the batch optimum at every point\nof a \n45 \n45 \n-point stream (worst decision-value gap \n1.6 \n× \n10 \n− \n6 \n1.6\\times 10^{-6} \n), removal matched\nthe batch optimum on the retained set ( \n2.7 \n× \n10 \n− \n7 \n2.7\\times 10^{-7} \n), and\ndecrement \n∘ \n\\circ \nincrement restored the state to \n4.4 \n× \n10 \n− \n16 \n4.4\\times 10^{-16} \n. On near-duplicate\npoints the key Gram matrix can reach condition number \n∼ \n10 \n11 \n{\\sim}10^{11} \nand the optimum\nis effectively non-unique, so fixed- \nC \nC \nretraining equivalence is reported at the\ndecision-function level with a logged numerical tolerance. \nThe batched solver makes the gate trainable at scale. \nTable \n8 \ntimes a full forward/backward step at the \n3.22 \n3.22 \nM\nconfiguration (four layers, \nd \nmodel \n= \n256 \nd_{\\text{model}}{=}256 \n, block \n256 \n256 \n, batch \n16 \n16 \n).\nEach direct row is the median of seven synchronized repetitions after three warm-ups.\nThe current hybrid path spans PyTorch on CPU (model, ridged KKT solve, and autograd)\nand MLX on the Apple GPU (FISTA partition finder), including transfers between them.\nIt reaches \n9,125 \n9{,}125 \ntokens/s: \n6.11 \n× \n6.11\\times \nthe step time of an unfused PyTorch CPU\nsoftmax reference and \n35.80 \n× \n35.80\\times \nthe step time of the corresponding MPS reference.\nThe two exact active-set rows are historical RBF-only diagnostics, measured directly\nat batch \n2 \n2 \nand linearly extrapolated to batch \n16 \n16 \n; they are not like-for-like hybrid\nmeasurements. A \n50 \n50 \nk-step projection for the directly measured mixed path is \n6.23 \n6.23 \nhours, excluding optimizer updates, data loading, evaluation, and checkpoints. The \n10 \n10 \nM model we study (Section \n8 \n; \nd \nmodel \n= \n384 \nd_{\\text{model}}{=}384 \n, block \n512 \n512 \n)\nruns at \n∼ \n2,400 \n{\\sim}2{,}400 \ntokens/s and trains for \n6,000 \n6{,}000 \nsteps in under six hours.\nThe comparison establishes practical small-scale training, not throughput parity; a\nfused softmax kernel would widen the accelerator gap. \nTable 8: \nFull-model training-step throughput at the \n3.22 \n3.22 \nM configuration\n(forward \n+ \n+ \nbackward; Apple M3 Ultra; \n4,096 \n4{,}096 \ntokens/step). Direct rows report\nbatch \n16 \n16 \nmedians; starred exact-solver rows extrapolate batch \n2 \n2 \nmeasurements\nlinearly by \n8 \n× \n8\\times \nand implement the RBF, not hybrid, readout. Relative time is\nagainst the CPU softmax row. All accelerator work is synchronized. \nmethod \ndevice / measurement \nms/step \ntokens/s \nrel. time \nsoftmax reference \nPyTorch CPU, direct \n73.4 \n73.4 \n55,789 \n55{,}789 \n1.00 \n× \n1.00\\times \nsoftmax reference \nPyTorch MPS, direct \n12.5 \n12.5 \n326,648 \n326{,}648 \n0.17 \n× \n0.17\\times \nSV exact re-stream RBF \n∗ \nCPU, extrapolated \n17,336 \n17{,}336 \n236 \n236 \n236.12 \n× \n236.12\\times \nSV exact persistent RBF \n∗ \nCPU, extrapolated \n10,538 \n10{,}538 \n389 \n389 \n143.53 \n× \n143.53\\times \nSV hybrid, batched \nPyTorch CPU + MLX GPU, direct \n448.9 \n\\mathbf{448.9} \n9,125 \n\\mathbf{9{,}125} \n6.11 \n× \n\\mathbf{6.11\\times} \n8 \nA language-model usability probe \nThis section asks whether the hybrid layer is a usable sequence layer at a matched token\nbudget. We use byte-level corpora with no tokenizer, where a controlled comparison is\ncleanest, and report on both standard enwik8 and the contemporary TinyStories\ncorpus \n( \nEldan and Li, 2023 \n) \nat two model scales. The only fair state-matched comparison is\nagainst a sliding-window softmax Transformer (“Transformer++,” swa), whose window we set\nto the hybrid’s measured state; recurrent baselines (DeltaNet, linear) carry their own\nstate and are reported at it (full protocol in Appendix \nC \n). \nAt \n3.22 \n3.22 \nM parameters (Table \n9 \n), the seven-seed mean BPC is \n2.178 \n2.178 \nfor the hybrid and \n2.383 \n2.383 \nfor the matched-state Transformer++. Every paired\nseed favors the hybrid, with a mean relative improvement of \n8.6 \n% \n8.6\\% \n( \n95 \n% \n95\\% \nCI \n[ \n5.2 \n, \n12.0 \n] \n% \n[5.2,12.0]\\% \n; paired \nt \n= \n5.95 \nt=5.95 \n, two-sided \np \n= \n0.001 \np=0.001 \n;\nAppendix \nD \n). The DeltaNet, linear-attention, and full-softmax entries are\nsingle-seed reference runs, so we do not use them for multi-seed inference; they\nsuggest that DeltaNet, with its larger matrix state, is the stronger raw predictor.\nOn TinyStories, all three paired seeds favor the hybrid by \n14.2 \n% \n14.2\\% \non average, but\nthis is a directional replication at \nn \n= \n3 \nn=3 \n, not a statistically confirmed result\n( \np \n= \n0.057 \np=0.057 \n). The hybrid’s distinction is the certifiable exact-solver memory that the\nrecurrences cannot provide, not dominance in raw perplexity. \nThe small-scale edge does not extend to larger models. \nRepeating the\nmatched-state comparison at \n10 \n10 \nM parameters (block \n512 \n512 \n, five seeds) is a wash: SV is \n2.5 \n% \n2.5\\% \nworse \nthan swa on average with very high seed variance (sd \n∼ \n15 \n% \n{\\sim}15\\% \n;\nnot significant), and a single \n32 \n32 \nM run is similar. Two effects compound. At block \n512 \n512 \nthe matched window is most of the context, so the sliding-window baseline is already\nnear-full attention and leaves little for a selective long-range memory to win. More\nimportantly, the chunk-frozen gate optimizes more slowly and less stably at scale: several \n10 \n10 \nM seeds (and the \n32 \n32 \nM run) had not converged within our \n6,000 \n6{,}000 \n-step budget (their\nloss was still descending), so the fixed-budget comparison penalizes them. We therefore\nscope the language-model edge to the small-scale regime and treat scalable, stable\noptimization of the gate as an open problem. This is a limitation of the \nlanguage-modeling \nuse; certified selection and exact deletion are properties of\nthe separate fp64 maintained solve, established on real data and independent of\nlanguage-model scale. \nTable 9: \nMatched-state language modeling ( \n3.22 \n3.22 \nM params, four layers, block \n256 \n256 \n,\nenwik8 BPC; lower is better). SV and matched swa are seven-seed means and form the\npaired significance comparison (Appendix \nD \n). DeltaNet, linear attention,\nand full softmax are single-seed references only. “State” is the token budget each\nlayer reads. The supported comparison is the small-scale matched-state SV–swa result;\nthe other rows provide directional context, not multi-seed claims. \nlayer \nBPC \naggregation \nstate \nDeltaNet \n1.961 \n1.961 \nsingle seed \nd \nk \n× \nd \nv \nd_{k}{\\times}d_{v} \nmatrix \nSV hybrid (ours) \n2.178 \n\\mathbf{2.178} \nseven-seed mean \ngated long-range \n+ \n+ \nlocal \nlinear attention \n2.215 \n2.215 \nsingle seed \nd \nd \n-dim \nTransformer++ (sliding window, matched) \n2.383 \n2.383 \nseven-seed mean \nwindow (matched) \nsoftmax (full attention) \n2.359 \n2.359 \nsingle seed \nfull context \n9 \nDiscussion \nThe experiments support a single thesis: when the inner problem of a test-time-learning\nlayer is constrained and max-margin rather than dense and least-squares, the layer acquires\nstructure that can be \ncertified \nrather than merely measured. For the exact\nfixed- \nC \nC \nsolve, the active-set partition is not a score to be thresholded; it is a\nstatement, backed by complementary slackness, about which tokens the readout provably\nignores. This is the right lens on the empirical\nresults. Heavy-hitter eviction lost on rare items not because its scoring is poorly tuned but\nbecause accumulated attention mass is a \npopularity \nstatistic: under redundancy,\npopularity concentrates on duplicates, and the rare singletons that carry the information are\nexactly what gets evicted. The one-class gate inverts this failure mode by construction,\nspending its budget on the boundary of the key distribution, and the MIMIC-IV result is the\nsame mechanism on data we did not design: deterioration hours are physiologic outliers, so a\ngate that keeps outliers keeps them, at a \n0.80 \n0.80 \nvs. \n0.05 \n0.05 \nretention gap. \nExactness of forgetting deserves a separate comment, because its value is regulatory as much\nas technical. Every gradient-based memory forgets by decay, which leaves behind an influence\none can only bound empirically and argue about; the fp64 decremental path instead returns the\nsolver to the state it would hold without the token under the same fixed \nC \nC \n, to a\ntolerance we log. We checked this not against a convenient probe but against the formal\ndefinition of exact unlearning, equivalence to same-algorithm retraining, on real ICU\nrecords and on a trained model’s own keys, and we\nmeasured coefficient decay on the identical yardstick so the gap is not an artifact of metric\nchoice. When deleting a record is a legal or clinical obligation, “the residual was small”\nand “the model was provably re-solved without it” are not the same statement, and only the\nsecond is one an auditor can act on. This also marks where the layer does \nnot \nhelp: the\ncertificate is a statement about redundancy and atypicality, and a context with neither gives\nthe gate nothing to certify, so it falls back to ordinary kernel attention. Fortunately the\nworkloads that motivate long-context memory (boilerplate documents, vitals stable for hours,\ndialogue that repeats) are redundant in precisely this sense. In the hybrid, this\ncertificate stops at the long-range gate: current-chunk tokens belong to the dense local\npath and are removed by masking and renormalization. \n10 \nLimitations \n• \nThe advantage is regime-specific. \nThe selection advantage requires\nthe informative tokens to be distributional outliers, or the context to be redundant; the\ngate is a one-class anomaly detector and confers no benefit where importance does not\ncoincide with atypicality. It is an active-set solve, not a fused kernel. The current\nmixed CPU–MLX implementation is \n6.1 \n× \n6.1\\times \nslower than an unfused CPU softmax\nreference and \n35.8 \n× \n35.8\\times \nslower than its MPS reference, so it is not a\nthroughput-competitive general-purpose attention layer. \n• \nThe language-model edge is confined to small scale. \nThe significant\nenwik8 matched-state win ( \n8.6 \n% \n8.6\\% \n, \np \n= \n0.001 \np=0.001 \n, seven seeds) is at \n3.22 \n3.22 \nM\nparameters. TinyStories is a three-seed directional replication ( \n14.2 \n% \n14.2\\% \nmean\nimprovement, \np \n= \n0.057 \np=0.057 \n), not statistical confirmation. At \n10 \n10 \nM (five seeds) the\ncomparison is a wash and a \n32 \n32 \nM run is similar. The chunk-frozen gate converges\nmarkedly slower and less stably than softmax at \n10 \n10 \nM– \n32 \n32 \nM; a stable,\nbudget-efficient optimizer for the gate at scale is an open problem we do not solve\nhere. This is the central obstacle to the language-modeling use; it does not affect the\nexact-solver certificate experiments. \n• \nThe training path is approximate and the hybrid certificate is\nlong-range only. \nBatched training uses an estimated partition, a \n10 \n− \n3 \n10^{-3} \nridge, \ntorch.linalg.solve \n, and autograd. It does not produce exact SVDD coefficients,\ndoes not reuse a maintained inverse in backward, and carries no exact-deletion\ncertificate. Exact deletion requires the fixed- \nC \nC \nfp64 maintained solver. Within the\nhybrid, that certificate covers admitted long-range tokens; deleting a current-chunk\nlocal token masks its raw slot/weight and renormalizes, with no SV certificate. \n• \nExactness carries a logged tolerance on ill-conditioned streams. \nWhere\nthe optimum is unique, the fixed- \nC \nC \ndecrement and retrain-without target the same\nstate; in fp64 we report the observed partition match and function deviation. On\nnear-duplicate keys the optimum is non-unique and conditioning degrades, with a logged\nworst-case decision-function deviation of \n1.1 \n× \n10 \n− \n2 \n1.1\\times 10^{-2} \n; deduplication is required\non maximally redundant streams. We also found one edge case (the margin set emptying\nmid-decrement) unhandled in both our solver and the reference, which deduplication\navoids but a production decrement path should cover. Finally, fixed- \nC \nC \nfeasibility\nrequires \nn \n​ \nC \n≥ \n1 \nnC\\geq 1 \nafter deletion; below the implementation’s \n⌈ \n1 \n/ \nC \n⌉ \n+ \n2 \n\\lceil 1/C\\rceil+2 \nadmission threshold it falls back to the ungated path and makes no\nSV certificate. \n• \nForgetting threat model. \nWe measure decision/readout influence, not membership\ninference; deploying for compliance would require a privacy evaluation appropriate to the\nregulation. \n• \nThe contribution is scale-independent. \nCertified selection and exact\ndeletion are properties of the fixed- \nC \nC \nfp64 solve, established on real MIMIC-IV\nrecords and a trained model’s learned representations; they do not depend on\nlanguage-model scale, so the small-scale probe caveat above does not weaken those\nsolver-level results. \n11 \nConclusion \nWe added the constrained, max-margin member to the test-time-learning family of attention\nlayers. Its exact fixed- \nC \nC \nfp64 maintained solver provides certified selection, exact\nforgetting relative to same-algorithm retraining, and a custom backward that reuses the\nforward-maintained KKT inverse. A separate \n10 \n− \n3 \n10^{-3} \n-ridged batched \ntorch.linalg.solve \n/autograd path makes training practical, but its coefficients\nare approximate and it does not inherit the exact-deletion certificate. We verified the\nsolver-level properties on real clinical streams and learned representations and made\nthe hybrid boundary explicit: the certificate covers the long-range gate, while a\ncurrent-chunk deletion masks and renormalizes the local path. As attention systems take\non longer contexts and stricter retention obligations, such precisely scoped guarantees\ncan be evaluated alongside predictive and throughput benchmarks. \nBroader Impact \nExact, auditable deletion of a token’s influence is a capability with an obvious upside for\ndeployed systems that must honor erasure requests: a mechanism whose removals can be\ndemonstrated is preferable to one whose removals can only be claimed. We are deliberate\nabout its limits. The guarantee applies to the exact fixed- \nC \nC \nfp64 long-range gate, not\nthe ridged batched training path or the hybrid’s local-path mask. It concerns decision\nand readout behavior, not membership inference, so a deleted long-range token is\n“forgotten” in the sense that the memory’s outputs match a same-hyperparameter model\nthat never held it, not in the sense of a formal privacy bound; a compliance use would\nneed to be paired with a privacy evaluation matched to the relevant regulation. The clinical\nstudy is retrospective on de-identified MIMIC-IV data used under its credentialed agreement,\nthe deterioration labels are alarm thresholds rather than validated endpoints, and none of\nthis constitutes a clinical tool absent prospective validation. \nData Availability and Reproducibility \nThe clinical experiments use the MIMIC-IV v3.1 ICU module \n( \nJohnson et al., 2023 \n) \n, a de-identified\nrecord dataset released by the MIT Laboratory for Computational Physiology through PhysioNet\nand available to credentialed researchers under the PhysioNet Credentialed Health Data Use\nAgreement; the data were used in accordance with that agreement. Because the agreement\nprohibits redistribution of the dataset or its derivatives, we release the full preprocessing\nand experiment code, which reproduces every clinical result from the raw PhysioNet files, but\nnot the data or any derived caches. The verified solver, the batched GPU gate, the\nhybrid layer, the full verification suite, and every synthetic experiment and figure are\nreleased as code with fixed seeds. Source and reproducibility materials are available at \nhttps://github.com/vishrmsh/sv-attention \n. \nReferences \nAgrawal \net al. \n(2019) \nA. Agrawal, B. Amos, S. Barratt, S. Boyd, S. Diamond, and J. Z. Kolter \nDifferentiable convex optimization layers \n. \nIn \nAdvances in Neural Information Processing Systems (NeurIPS) \n, \nExternal Links: \nLink \nCited by: \n§2 \n. \nAmos and Kolter (2017) \nB. Amos and J. Z. Kolter \nOptNet: differentiable optimization as a layer in neural networks \n. \nIn \nInternational Conference on Machine Learning (ICML) \n, \nExternal Links: \nLink \nCited by: \n§2 \n. \nArora \net al. \n(2024) \nS. Arora, S. Eyuboglu, A. Timalsina, I. Johnson, M. Poli, J. Zou, A. Rudra, and C. Ré \nZoology: measuring and improving recall in efficient language models \n. \nIn \nInternational Conference on Learning Representations (ICLR) \n, \nExternal Links: \nLink \nCited by: \n§5 \n, \n§6 \n. \nBeck and Teboulle (2009) \nA. Beck and M. Teboulle \nA fast iterative shrinkage-thresholding algorithm for linear inverse problems \n. \nSIAM Journal on Imaging Sciences \n2 \n( \n1 \n), \npp. 183–202 \n. \nExternal Links: \nLink \nCited by: \n§3.4 \n. \nBehrouz \net al. \n(2025) \nA. Behrouz, P. Zhong, and V. Mirrokni \nTitans: learning to memorize at test time \n. \nIn \nAdvances in Neural Information Processing Systems (NeurIPS) \n, \nExternal Links: \nLink \nCited by: \n§1 \n, \n§2 \n. \nBeltagy \net al. \n(2020) \nI. Beltagy, M. E. Peters, and A. Cohan \nLongformer: the long-document transformer \n. \nIn \narXiv preprint arXiv:2004.05150 \n, \nExternal Links: \nLink \nCited by: \n§2 \n, \n§3.5 \n. \nBourtoule \net al. \n(2021) \nL. Bourtoule, V. Chandrasekaran, C. A. Choquette-Choo, H. Jia, A. Travers, B. Zhang, D. Lie, and N. Papernot \nMachine unlearning \n. \nIn \nIEEE Symposium on Security and Privacy (S&P) \n, \nExternal Links: \nLink \nCited by: \nitem 1 \n, \n§1 \n, \n§2 \n, \n§4 \n. \nCao and Yang (2015) \nY. Cao and J. Yang \nTowards making systems forget with machine unlearning \n. \nIn \nIEEE Symposium on Security and Privacy (S&P) \n, \nExternal Links: \nLink \nCited by: \nitem 1 \n, \n§2 \n, \n§4 \n. \nCauwenberghs and Poggio (2000) \nG. Cauwenberghs and T. Poggio \nIncremental and decremental support vector machine learning \n. \nIn \nAdvances in Neural Information Processing Systems (NeurIPS) \n, \nExternal Links: \nLink \nCited by: \n§1 \n, \n§2 \n, \n§3.2 \n. \nEldan and Li (2023) \nR. Eldan and Y. Li \nTinyStories: how small can language models be and still speak coherent english? \n. \narXiv preprint arXiv:2305.07759 \n. \nExternal Links: \nLink \nCited by: \nAppendix D \n, \n§8 \n. \nGu and Dao (2024) \nA. Gu and T. Dao \nMamba: linear-time sequence modeling with selective state spaces \n. \nIn \nConference on Language Modeling (COLM) \n, \nExternal Links: \nLink \nCited by: \n§1 \n, \n§2 \n, \n§5 \n, \nTable 3 \n. \nHannun \net al. \n(2023) \nA. Hannun, J. Digani, A. Katharopoulos, and R. Collobert \nMLX: efficient and flexible machine learning on apple silicon \n. \nExternal Links: \nLink \nCited by: \nAppendix B \n, \n§3.4 \n. \nHarutyunyan \net al. \n(2019) \nH. Harutyunyan, H. Khachatrian, D. C. Kale, G. Ver Steeg, and A. Galstyan \nMultitask learning and benchmarking with clinical time series data \n. \nScientific Data \n6 \n( \n1 \n), \npp. 96 \n. \nExternal Links: \nLink \nCited by: \nAppendix C \n, \n§6 \n. \nHuang \net al. \n(2024) \nY. Huang, P. Wu, and C. Wang \nECO: efficient computational optimization for exact machine unlearning in deep neural networks \n. \nIn \nICML 2024 Workshop on Advancing Neural Network Training (WANT) \n, \nExternal Links: \nLink \nCited by: \n§1 \n, \n§2 \n. \nJohnson \net al. \n(2023) \nA. E. W. Johnson, L. Bulgarelli, L. Shen, A. Gayles, A. Shammout, S. Horng, T. J. Pollard, S. Hao, B. Moody, B. Gow, L. H. Lehman, L. A. Celi, and R. G. Mark \nMIMIC-IV, a freely accessible electronic health record dataset \n. \nScientific Data \n10 \n( \n1 \n). \nExternal Links: \nLink \nCited by: \nitem 1 \n, \n§6 \n, \nData Availability and Reproducibility \n. \nKatharopoulos \net al. \n(2020) \nA. Katharopoulos, A. Vyas, N. Pappas, and F. Fleuret \nTransformers are RNNs: fast autoregressive transformers with linear attention \n. \nIn \nInternational Conference on Machine Learning (ICML) \n, \nExternal Links: \nLink \nCited by: \n§1 \n, \n§2 \n. \nLewis \net al. \n(2020) \nP. Lewis, E. Perez, A. Piktus, F. Petroni, V. Karpukhin, N. Goyal, H. Küttler, M. Lewis, W. Yih, T. Rocktäschel, S. Riedel, and D. Kiela \nRetrieval-augmented generation for knowledge-intensive NLP tasks \n. \nIn \nAdvances in Neural Information Processing Systems (NeurIPS) \n, \nExternal Links: \nLink \nCited by: \n§6 \n. \nLi \net al. \n(2024a) \nN. Li, A. Pan, A. Gopal, S. Yue, D. Berrios, \net al. \nThe WMDP benchmark: measuring and reducing malicious use with unlearning \n. \nIn \nInternational Conference on Machine Learning (ICML) \n, \nExternal Links: \nLink \nCited by: \n§2 \n. \nLi \net al. \n(2024b) \nY. Li, Y. Huang, B. Yang, B. Venkitesh, A. Locatelli, H. Ye, T. Cai, P. Lewis, and D. Chen \nSnapKV: LLM knows what you are looking for before generation \n. \nIn \nAdvances in Neural Information Processing Systems (NeurIPS) \n, \nExternal Links: \nLink \nCited by: \n§1 \n, \n§2 \n. \nMa \net al. \n(2003) \nJ. Ma, J. Theiler, and S. Perkins \nAccurate on-line support vector regression \n. \nNeural Computation \n15 \n( \n11 \n), \npp. 2683–2703 \n. \nExternal Links: \nLink \nCited by: \n§3.2 \n. \nMaini \net al. \n(2024) \nP. Maini, Z. Feng, A. Schwarzschild, Z. C. Lipton, and J. Z. Kolter \nTOFU: a task of fictitious unlearning for LLMs \n. \narXiv preprint arXiv:2401.06121 \n. \nExternal Links: \nLink \nCited by: \n§2 \n. \nMeng \net al. \n(2022) \nK. Meng, D. Bau, A. Andonian, and Y. Belinkov \nLocating and editing factual associations in GPT \n. \nIn \nAdvances in Neural Information Processing Systems (NeurIPS) \n, \nExternal Links: \nLink \nCited by: \n§2 \n. \nMeng \net al. \n(2023) \nK. Meng, A. S. Sharma, A. Andonian, Y. Belinkov, and D. Bau \nMass-editing memory in a transformer \n. \nIn \nInternational Conference on Learning Representations (ICLR) \n, \nExternal Links: \nLink \nCited by: \n§2 \n. \nSchlag \net al. \n(2021) \nI. Schlag, K. Irie, and J. Schmidhuber \nLinear transformers are secretly fast weight programmers \n. \nIn \nInternational Conference on Machine Learning (ICML) \n, \nExternal Links: \nLink \nCited by: \n§2 \n. \nSchölkopf \net al. \n(2001) \nB. Schölkopf, J. C. Platt, J. Shawe-Taylor, A. J. Smola, and R. C. Williamson \nEstimating the support of a high-dimensional distribution \n. \nNeural Computation \n13 \n( \n7 \n), \npp. 1443–1471 \n. \nExternal Links: \nLink \nCited by: \n§3.1 \n. \nShi \net al. \n(2025) \nW. Shi, J. Lee, Y. Huang, S. Malladi, J. Zhao, A. Holtzman, D. Liu, L. Zettlemoyer, N. A. Smith, and C. Zhang \nMUSE: machine unlearning six-way evaluation for language models \n. \nIn \nInternational Conference on Learning Representations (ICLR) \n, \nExternal Links: \nLink \nCited by: \n§2 \n. \nTarzanagh \net al. \n(2023) \nD. A. Tarzanagh, Y. Li, C. Thrampoulidis, and S. Oymak \nTransformers as support vector machines \n. \narXiv preprint arXiv:2308.16898 \n. \nExternal Links: \nLink \nCited by: \n§2 \n. \nTax and Duin (2004) \nD. M. J. Tax and R. P. W. Duin \nSupport vector data description \n. \nMachine Learning \n54 \n( \n1 \n), \npp. 45–66 \n. \nExternal Links: \nLink \nCited by: \n§3.1 \n. \nvon Oswald \net al. \n(2025) \nJ. von Oswald, N. Scherrer, S. Kobayashi, L. Versari, S. Yang, M. Schlegel, K. Maile, Y. Schimpf, O. Sieberling, A. Meulemans, R. A. Saurous, G. Lajoie, C. Frenkel, R. Pascanu, B. Agüera y Arcas, and J. Sacramento \nMesaNet: sequence modeling by locally optimal test-time training \n. \narXiv preprint arXiv:2506.05233 \n. \nExternal Links: \nLink \nCited by: \n§1 \n, \n§2 \n. \nvon Oswald \net al. \n(2023) \nJ. von Oswald, M. Schlegel, A. Meulemans, S. Kobayashi, E. Niklasson, N. Zucchet, N. Scherrer, N. Miller, M. Sandler, B. Agüera y Arcas, M. Vladymyrov, and J. Sacramento \nUncovering mesa-optimization algorithms in transformers \n. \narXiv preprint arXiv:2309.05858 \n. \nExternal Links: \nLink \nCited by: \n§1 \n, \n§2 \n. \nYang \net al. \n(2024) \nS. Yang, B. Wang, Y. Zhang, Y. Shen, and Y. Kim \nParallelizing linear transformers with the delta rule over sequence length \n. \nIn \nAdvances in Neural Information Processing Systems (NeurIPS) \n, \nExternal Links: \nLink \nCited by: \n§1 \n, \n§2 \n. \nYao \net al. \n(2026) \nJ. Yao, S. Shen, K. Du, S. Feng, D. Seo, R. Zhang, Y. Huang, Y. Liu, S. Lu, and J. Jiang \nVeriCache: turning lossy KV cache into lossless LLM inference \n. \narXiv preprint arXiv:2605.17613 \n. \nExternal Links: \nLink \nCited by: \n§2 \n. \nZhang \net al. \n(2023) \nZ. Zhang, Y. Sheng, T. Zhou, T. Chen, L. Zheng, R. Cai, Z. Song, Y. Tian, C. Ré, C. Barrett, Z. Wang, and B. Chen \nH2O: heavy-hitter oracle for efficient generative inference of large language models \n. \nIn \nAdvances in Neural Information Processing Systems (NeurIPS) \n, \nExternal Links: \nLink \nCited by: \n§1 \n, \n§2 \n, \n§5 \n. \nAppendix A \nThe implicit vector–Jacobian product \nThis section describes the custom backward for the exact fp64 maintained solver; it is\nnot the backward used by the stabilized batched training path. Within a fixed\nactive-set partition \n( \nS \n, \nE \n, \nR \n) \n(S,E,R) \nthe free variables \nu \n= \n[ \nρ \n; \nα \nS \n] \nu=[\\rho;\\,\\alpha_{S}] \nsatisfy the bordered KKT system \nM \n​ \nu \n= \nc \nMu=c \n, with \nM \n= \n[ \n[ \n0 \n, \n𝟏 \n⊤ \n] \n, \n[ \n𝟏 \n, \n2 \n​ \nK \nS \n​ \nS \n] \n] \nM=[[0,\\mathbf{1}^{\\top}],[\\mathbf{1},2K_{SS}]] \nand \nc \n= \n[ \n1 \n− \n| \nE \n| \n​ \nC \ndiag \n​ \n( \nK \n) \nS \n− \n2 \n​ \nC \n​ \nK \nS \n​ \nE \n​ \n𝟏 \n] \n, \nu \n= \nℛ \n​ \nc \n, \nℛ \n= \nM \n− \n1 \n. \nc=\\begin{bmatrix}1-|E|\\,C\\\\\n\\mathrm{diag}(K)_{S}-2C\\,K_{SE}\\mathbf{1}\\end{bmatrix},\\qquad u=\\mathcal{R}c,\\quad\\mathcal{R}=M^{-1}. \n(4) \nFor a loss \nL \nL \nwith upstream cotangents \nρ \n¯ \n, \nα \n¯ \nS \n\\bar{\\rho},\\bar{\\alpha}_{S} \n, let \nu \n¯ \n= \n[ \nρ \n¯ \n; \nα \n¯ \nS \n] \n\\bar{u}=[\\bar{\\rho};\\,\\bar{\\alpha}_{S}] \nand \nw \n= \nℛ \n⊤ \n​ \nu \n¯ \nw=\\mathcal{R}^{\\top}\\bar{u} \nwith margin block \nw \nS \nw_{S} \n. Differentiating \nu \n= \nℛ \n​ \nc \nu=\\mathcal{R}c \nand using \nd \n​ \nℛ \n= \n− \nℛ \n​ \nd \n​ \nM \n​ \nℛ \nd\\mathcal{R}=-\\mathcal{R}\\,dM\\,\\mathcal{R} \ngives \nd \n​ \nL \n= \nw \n⊤ \n​ \nd \n​ \nc \n− \nw \n⊤ \n​ \nd \n​ \nM \n​ \nu \ndL=w^{\\top}dc-w^{\\top}dM\\,u \n; collecting the coefficients of \nd \n​ \nK \ni \n​ \nj \ndK_{ij} \n, \n∂ \nL \n∂ \nK \ni \n​ \ni \n\\displaystyle\\frac{\\partial L}{\\partial K_{ii}} \n+ \n= \n[ \nw \nS \n] \ni \n\\displaystyle\\mathrel{+}=[w_{S}]_{i} \n( \ni \n∈ \nS \n) \n, \n\\displaystyle(i\\in S), \n∂ \nL \n∂ \nK \ni \n​ \ne \n\\displaystyle\\frac{\\partial L}{\\partial K_{ie}} \n+ \n= \n− \n2 \nC \n[ \nw \nS \n] \ni \n\\displaystyle\\mathrel{+}=-2C\\,[w_{S}]_{i} \n( \ni \n∈ \nS \n, \ne \n∈ \nE \n) \n, \n\\displaystyle(i\\in S,\\,e\\in E), \n∂ \nL \n∂ \nK \ni \n​ \nj \n\\displaystyle\\frac{\\partial L}{\\partial K_{ij}} \n+ \n= \n− \n2 \n[ \nw \nS \n] \ni \n[ \nα \nS \n] \nj \n\\displaystyle\\mathrel{+}=-2\\,[w_{S}]_{i}\\,[\\alpha_{S}]_{j} \n( \ni \n, \nj \n∈ \nS \n) \n. \n\\displaystyle(i,j\\in S). \n(5) \nEvery term is a rank-one assembly, and the custom backward only multiplies by \nℛ \n⊤ \n\\mathcal{R}^{\\top} \n, which the exact forward pass already maintains; it performs no\nsecond system solve. Changes in the active set happen on a measure-zero set of inputs\nacross which the map is piecewise smooth; as with the kink in a ReLU, we do not route\ngradient through the discrete change in set membership. The expressions are verified\nagainst finite differences by double-precision \ngradcheck \n. This\ninverse-reuse/no-second-solve statement does not apply to Appendix \nB \n. \nAppendix B \nThe batched projected-gradient solver \nThe language-model training forward uses a stabilized approximation for every\n(sequence, head, chunk) problem. A sequential active-set walk solves one problem at a\ntime; instead, the single-precision accelerated projected gradient of\nAlgorithm \n1 \nestimates all partitions at once. Because ( \n2 \n) is a\nbox- and sum-constrained convex quadratic program, each FISTA step is a dense batched\nmatrix product and a vectorized projection onto the capped simplex \n{ \na \n: \n∑ \ni \na \ni \n= \n1 \n, \n0 \n≤ \na \ni \n≤ \nC \n} \n\\{a:\\sum_{i}a_{i}=1,\\,0\\leq a_{i}\\leq C\\} \n, computed by bisection on the dual\nvariable. The projection and step are fused into one compiled graph and run through\nMLX \n( \nHannun et al., 2023 \n) \n; a per-row mask lets problems of different prefix length share one\nbatch. \nThe estimated coefficients define masks \n( \nS \n, \nE \n) \n(S,E) \n. In PyTorch, the implementation packs\ntheir bordered KKT systems, adds a fixed ridge \nλ \n= \n10 \n− \n3 \n\\lambda=10^{-3} \nto each valid margin\ndiagonal, and computes \nM \n~ \n​ \nu \n= \nc \n, \nM \n~ \n= \nM \n+ \nλ \n​ \ndiag \n​ \n( \n0 \n, \n𝟏 \nS \n) \n, \nα \n~ \nS \n= \nu \nS \n\\widetilde{M}u=c,\\qquad\\widetilde{M}=M+\\lambda\\,\\mathrm{diag}(0,\\mathbf{1}_{S}),\\qquad\\widetilde{\\alpha}_{S}=u_{S} \n(6) \nwith \ntorch.linalg.solve \n. Standard autograd differentiates this solve. Thus \nα \n~ \n\\widetilde{\\alpha} \nis the exact solution of the \nridged packed system \n, but only\na stabilized approximation to the unregularized coefficients of ( \n2 \n). This\npath neither invokes the custom VJP of Appendix \nA \nnor inherits its\nno-second-solve property, and it is not used for an exact-deletion certificate. \nAlgorithm 1 \nStabilized batched SVDD training approximation (one FISTA step shown; all\nproblems in parallel). \n1: \ninput \nGram tensors \nK \n∈ \nℝ \nG \n× \nn \n× \nn \nK\\in\\mathbb{R}^{G\\times n\\times n} \n, box \nC \nC \n, mask \nμ \n∈ \n{ \n0 \n, \n1 \n} \nG \n× \nn \n\\mu\\in\\{0,1\\}^{G\\times n} \n2: \nL \n← \n2 \n​ \nλ \nmax \n​ \n( \nK \n) \nL\\leftarrow 2\\,\\lambda_{\\max}(K) \n⊳ \n\\triangleright \nLipschitz constant; batched power iteration \n3: \na \n← \nμ \n/ \n∑ \nμ \n, \ny \n← \na \n, \nt \n← \n1 \na\\leftarrow\\mu/\\!\\sum\\mu,\\;y\\leftarrow a,\\;t\\leftarrow 1 \n4: \nfor \nk \n= \n1 \n, \n… \n, \nT \nk=1,\\dots,T \ndo \n5: \ng \n← \n2 \n​ \nK \n​ \ny \n− \ndiag \n⁡ \n( \nK \n) \ng\\leftarrow 2Ky-\\mathrm{diag}(K) \n⊳ \n\\triangleright \nbatched gradient \n6: \na \n′ \n← \nΠ \n△ \nC \n​ \n( \ny \n− \ng \n/ \nL \n, \nμ \n) \na^{\\prime}\\leftarrow\\Pi_{\\triangle_{C}}\\!\\big(y-g/L,\\,\\mu\\big) \n⊳ \n\\triangleright \ncapped-simplex projection (bisection) \n7: \nt \n′ \n← \n1 \n2 \n​ \n( \n1 \n+ \n1 \n+ \n4 \n​ \nt \n2 \n) \n, \ny \n← \na \n′ \n+ \nt \n− \n1 \nt \n′ \n​ \n( \na \n′ \n− \na \n) \nt^{\\prime}\\leftarrow\\tfrac{1}{2}\\big(1+\\sqrt{1+4t^{2}}\\big),\\quad y\\leftarrow a^{\\prime}+\\tfrac{t-1}{t^{\\prime}}(a^{\\prime}-a) \n8: \na \n← \na \n′ \n, \nt \n← \nt \n′ \na\\leftarrow a^{\\prime},\\;t\\leftarrow t^{\\prime} \n9: \nend \nfor \n10: \nderive estimated masks \n( \nS \n, \nE \n) \n(S,E) \nfrom \na \na \n11: \nM \n~ \n← \nM \n+ \n10 \n− \n3 \n​ \ndiag \n​ \n( \n0 \n, \n𝟏 \nS \n) \n\\widetilde{M}\\leftarrow M+10^{-3}\\,\\mathrm{diag}(0,\\mathbf{1}_{S}) \n12: \nu \n← \ntorch.linalg.solve \n​ \n( \nM \n~ \n, \nc \n) \nu\\leftarrow\\texttt{torch.linalg.solve}(\\widetilde{M},c) \n⊳ \n\\triangleright \nautograd differentiates the ridged solve \n13: \nreturn \nstabilized \nα \n~ \n\\widetilde{\\alpha} \nAppendix C \nExperimental details \nModels and training. \nThe backbone is a pre-norm decoder with token and learned\npositional embeddings, a weight-tied output head, and a pluggable attention module so every\nvariant shares an identical backbone. The \n3.22 \n3.22 \nM configuration is \nd \nmodel \n= \n256 \nd_{\\text{model}}{=}256 \n, \n4 \n4 \nlayers, \n4 \n4 \nheads, block \n256 \n256 \n; the \n10 \n10 \nM configuration is \nd \nmodel \n= \n384 \nd_{\\text{model}}{=}384 \n, \n6 \n6 \nlayers, \n6 \n6 \nheads, block \n512 \n512 \n. All variants train with AdamW ( \nβ \n= \n( \n0.9 \n, \n0.95 \n) \n\\beta=(0.9,0.95) \n, weight\ndecay \n0.1 \n0.1 \n), gradient clip \n1.0 \n1.0 \n, a cosine schedule, batch \n16 \n16 \n, on enwik8 bytes\n(vocabulary \n256 \n256 \n); we report the best validation BPC over training. The primitive\nsolver hyperparameter is the box \nC \nC \n. The language-model runs set \nC \n= \n0.25 \nC=0.25 \ndirectly.\nIn studies that report \nν \n\\nu \n, we calibrate \nC \n:= \n1 \n/ \n( \nν \n​ \nn \n0 \n) \nC:=1/(\\nu n_{0}) \nonce at the declared\nadmission/reference size \nn \n0 \nn_{0} \n, record that scalar, and do not recompute it as the\ncontext size changes. Because the constrained problem requires \nn \n​ \nC \n≥ \n1 \nnC\\geq 1 \n, the causal\nimplementation uses an ungated warm-up below \n⌈ \n1 \n/ \nC \n⌉ \n+ \n2 \n\\lceil 1/C\\rceil+2 \navailable keys and\nissues no SV certificate there. The gate uses an RBF kernel, chunk length \n64 \n64 \n, and \n80 \n80 \nFISTA iterations in the batched solver. \nAll selection and exact-forgetting certificates use the maintained CPU solver in fp64\nwith fixed \nC \nC \n. The language-model training and throughput paths use the\nsingle-precision batched partition finder followed by the \n10 \n− \n3 \n10^{-3} \n-ridged \ntorch.linalg.solve \n/autograd path; their coefficients are a stabilized\ntraining approximation. When a certificate is reported on a trained model, its frozen\nlearned keys are re-solved by the fp64 maintained solver. Clinical experiments use\nMIMIC-IV under its credentialed data use agreement. \nThroughput protocol. \nWe run \npython -m experiments.g1_throughput --paper \non an Apple M3 Ultra\n(32 physical CPU cores, 512 GiB unified memory), macOS 26.5, Python 3.11.14,\nPyTorch 2.12.1, NumPy 2.4.6, and MLX 0.31.2. A timed step is \nzero_grad \nplus full-model forward, cross-entropy, and backward; it excludes\nthe optimizer update, data loading, evaluation, and checkpointing. Direct rows use\nbatch \n16 \n16 \nand report the median and interquartile range of seven separately\nsynchronized samples after three warm-ups. The mixed SV row includes PyTorch CPU\nwork, host/device transfers, MLX-GPU FISTA, the ridged PyTorch KKT solve, and\nbackward. The two exact active-set diagnostics implement the RBF readout, are\nmeasured at batch \n2 \n2 \n, and are linearly extrapolated by \n8 \n× \n8\\times \n; they are retained\nas historical diagnostics rather than like-for-like hybrid comparisons. Softmax is\nthe repository’s unfused masked implementation, not FlashAttention. \nMatched-state protocol. \nFor each seed we train the SV hybrid, measure its mean\nactive state \n| \nS \n∪ \nE \n| \n|S\\cup E| \non held-out data, and set the sliding-window Transformer’s window to\nthat state plus the local-window length, so the two layers see a matched token budget. The\nrecurrent baselines (DeltaNet, linear attention) carry their own fixed state and are reported\nat it; full softmax is the unbounded reference. The seven-seed paired comparison is only\nSV versus matched swa; the DeltaNet, linear, and full-softmax rows are single-seed\nreferences. Every variant uses the identical backbone, optimizer, schedule, and training\ntoken budget. \nExact-forgetting protocol. \nFor each trial we build a context, calibrate or\nset \nC \nC \nonce, solve the gate in fp64, and forget a token two ways: (i) the\nCauwenberghs–Poggio decremental reverse path, and (ii) a from-scratch refit on the\nretained tokens with that same \nC \nC \n(the “retrain-without” reference). This is required\nby the same-algorithm definition: recomputing \nC \nC \nfrom the smaller retained-set size\nwould change a primitive hyperparameter. We compare their decision functions \nf \n⁡ \n( \nx \n) \n= \n2 \n​ \n∑ \ni \nα \ni \n​ \nκ \n​ \n( \nx \n, \nx \ni \n) \n− \nρ \nf(x)=2\\sum_{i}\\alpha_{i}\\kappa(x,x_{i})-\\rho \non probes spanning the retained, forgotten,\nand jittered points, and report the maximum deviation. We use the decision function rather\nthan the raw coefficients because on exact duplicates the SVDD optimum is non-unique\n( \nα \n\\alpha \nand the partition may differ while the function is identical), so the function is\nthe correct equivalence test. The decay baseline scales the forgotten token’s coefficient by \nγ \n\\gamma \nand\nis evaluated on the same metric. Regimes: Gaussian keys ( \nd \n= \n6 \nd{=}6 \n), redundant near-duplicate\nclusters, real MIMIC-IV hourly vitals (six Harutyunyan-style core vitals \n( \nHarutyunyan et al., 2019 \n) \n,\ndeduplicated within \n0.1 \n0.1 \nstandardized units), and a trained recall model’s learned key\nprojections; \n300 \n300 \ntrials each. \nAppendix D \nPer-seed matched-state results \nTable \n10 \ngives the per-seed bits-per-character for the SV hybrid and the\nmatched-state sliding-window Transformer (swa) at \n3.22 \n3.22 \nM parameters, the basis for the\nsignificance test in Section \n8 \n. Every one of the seven seeds favors the\nhybrid. Mean BPC is \n2.178 \n2.178 \nfor SV and \n2.383 \n2.383 \nfor swa; the mean paired relative\nimprovement is \n8.6 \n% \n8.6\\% \n( \n95 \n% \n95\\% \nCI \n[ \n5.2 \n, \n12.0 \n] \n% \n[5.2,12.0]\\% \n), with a paired \nt \nt \n-test \nt \n= \n5.95 \nt=5.95 \n( \np \n= \n0.001 \np=0.001 \n), a distribution-free Wilcoxon signed-rank \np \n= \n0.016 \np=0.016 \n,\nand Cohen \nd \nz \n= \n2.25 \nd_{z}=2.25 \n. \nTable 10: \nPer-seed matched-state language modeling (enwik8 BPC; \n3.22 \n3.22 \nM params).\nEach seed sets the model initialization, data order, and matched window; the hybrid\nwins on all seven. The final column gives mean BPC for the model rows and mean paired\nrelative improvement for the final row. \nseed \n0 \n1 \n2 \n3 \n4 \n5 \n6 \nmean \nSV hybrid \n2.110 \n2.104 \n2.139 \n2.120 \n2.310 \n2.303 \n2.159 \n2.178 \nTransformer++ (matched) \n2.287 \n2.297 \n2.469 \n2.415 \n2.389 \n2.420 \n2.405 \n2.383 \nimprovement (%) \n7.7 \n8.4 \n13.4 \n12.2 \n3.3 \n4.8 \n10.2 \n8.6 \nOn the contemporary TinyStories corpus \n( \nEldan and Li, 2023 \n) \n(also \n3.22 \n3.22 \nM,\nbyte-level), the hybrid wins directionally on all three seeds: BPC \n1.329 \n/ \n1.185 \n/ \n1.269 \n1.329/1.185/1.269 \nversus matched swa \n1.434 \n/ \n1.451 \n/ \n1.526 \n1.434/1.451/1.526 \n, a mean improvement of \n14.2 \n% \n14.2\\% \n(paired \nt \n= \n4.0 \nt=4.0 \n, \np \n= \n0.057 \np=0.057 \nat \nn \n= \n3 \nn=3 \n). This is a small directional\nreplication on a second corpus, not statistical confirmation. \nLarger scales. \nAt \n10 \n10 \nM parameters (block \n512 \n512 \n, five seeds) the\nmatched-state comparison does not favor the hybrid: per-seed SV vs. swa BPC is \n2.406 \n/ \n2.502 \n2.406/2.502 \n, \n2.249 \n/ \n2.661 \n2.249/2.661 \n, \n2.415 \n/ \n2.426 \n2.415/2.426 \n, \n2.475 \n/ \n2.286 \n2.475/2.286 \n, \n3.127 \n/ \n2.524 \n3.127/2.524 \n, a mean of \n+ \n2.5 \n% \n+2.5\\% \n(SV worse) with a standard deviation of \n∼ \n15 \n% \n{\\sim}15\\% \n(not significant). The SV runs are\nthemselves high-variance: the two worst seeds had not converged within the \n6,000 \n6{,}000 \n-step\nbudget (their loss was still descending steeply), so the comparison is partly a fixed-budget\nartifact rather than a clean quality verdict. A single \n32 \n32 \nM run tells the same story: the\nSV-hybrid reached only \n4.456 \n4.456 \nBPC and was still descending at step \n6,000 \n6{,}000 \n, versus a\nconverged swa at \n3.106 \n3.106 \n. The chunk-frozen gate optimizes slower and less stably at scale,\nand we scope the language-model edge to the small-scale regime accordingly\n(Section \n10 \n). \nExperimental support, please \nview the build logs \nfor errors. Generated by \nL \nA \nT \nE \nxml \n. \nInstructions for reporting errors \nWe are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile\n      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the\n      methods listed below: \nClick the \"Report Issue\" \n( \n) \nbutton, located in the page header. \nTip: \nYou can select the relevant text first, to include it in your report. \nOur team has already identified \nthe following issues \n. We appreciate your time reviewing and reporting rendering errors we\n      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability\n      should not be a barrier to accessing research. Thank you for your continued support in championing open access for\n      all. \nHave a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a \nlist of packages that need conversion \n, and welcome \ndeveloper contributions \n. \nWe gratefully acknowledge support from our \nmajor funders \n, \nmember institutions \n, \n,\n        and all contributors. \nAbout \n· \nHelp \n· \nContact \n· \nSubscribe \n· \nCopyright \n· \nPrivacy \n· \nAccessibility \n· \nOperational Status \n(opens in new tab)",
+  "links": [
+    {
+      "text": "Skip to main content ",
+      "href": "#infobox"
+    },
+    {
+      "text": "",
+      "href": "https://arxiv.org/IgnoreMe"
+    },
+    {
+      "text": "",
+      "href": "https://arxiv.org/"
+    },
+    {
+      "text": "Why HTML? ",
+      "href": "https://info.arxiv.org/about/accessible_HTML.html"
+    },
+    {
+      "text": "Back to Abstract ",
+      "href": "/abs/2607.12204v1"
+    },
+    {
+      "text": "Download PDF ",
+      "href": "/pdf/2607.12204v1"
+    },
+    {
+      "text": "Abstract ",
+      "href": "#abstract1"
+    },
+    {
+      "text": "1 Introduction ",
+      "href": "#S1"
+    },
+    {
+      "text": "Scope of the claims. ",
+      "href": "#S1.SS0.SSS0.Px1"
+    },
+    {
+      "text": "2 Related Work ",
+      "href": "#S2"
+    },
+    {
+      "text": "3 Method ",
+      "href": "#S3"
+    },
+    {
+      "text": "3.1 The support-vector gate ",
+      "href": "#S3.SS1"
+    },
+    {
+      "text": "3.2 Exact fp64 increments and decrements ",
+      "href": "#S3.SS2"
+    },
+    {
+      "text": "3.3 The inverse-reusing custom backward ",
+      "href": "#S3.SS3"
+    },
+    {
+      "text": "3.4 A stabilized batched training path ",
+      "href": "#S3.SS4"
+    },
+    {
+      "text": "3.5 A causal layer and a local path ",
+      "href": "#S3.SS5"
+    },
+    {
+      "text": "Hybrid deletion semantics. ",
+      "href": "#S3.SS5.SSS0.Px1"
+    },
+    {
+      "text": "4 Exact forgetting ",
+      "href": "#S4"
+    },
+    {
+      "text": "Removing a planted secret. ",
+      "href": "#S4.SS0.SSS0.Px1"
+    },
+    {
+      "text": "Equivalence to retraining. ",
+      "href": "#S4.SS0.SSS0.Px2"
+    },
+    {
+      "text": "The cost of a deletion. ",
+      "href": "#S4.SS0.SSS0.Px3"
+    },
+    {
+      "text": "5 Certified selection ",
+      "href": "#S5"
+    },
+    {
+      "text": "The gate earns its keep under redundancy. ",
+      "href": "#S5.SS0.SSS0.Px1"
+    },
+    {
+      "text": "The gate is load-bearing on selective copying. ",
+      "href": "#S5.SS0.SSS0.Px2"
+    },
+    {
+      "text": "Matched-budget selection beats heavy-hitter eviction. ",
+      "href": "#S5.SS0.SSS0.Px3"
+    },
+    {
+      "text": "An adaptive bounded state outlasts a fixed-state recurrence. ",
+      "href": "#S5.SS0.SSS0.Px4"
+    },
+    {
+      "text": "6 Capabilities on real data ",
+      "href": "#S6"
+    },
+    {
+      "text": "Surgical forgetting and exact editing on a trained model ",
+      "href": "#S6.SS0.SSS0.Px1"
+    },
+    {
+      "text": "Right-to-be-forgotten and certified retention on real ICU streams ",
+      "href": "#S6.SS0.SSS0.Px2"
+    },
+    {
+      "text": "Downstream prediction is competitive. ",
+      "href": "#S6.SS0.SSS0.Px3"
+    },
+    {
+      "text": "A certified, forgettable retrieval memory over real text ",
+      "href": "#S6.SS0.SSS0.Px4"
+    },
+    {
+      "text": "7 The gate is correct and trainable ",
+      "href": "#S7"
+    },
+    {
+      "text": "Maintained-solver and gradient verification. ",
+      "href": "#S7.SS0.SSS0.Px1"
+    },
+    {
+      "text": "The batched solver makes the gate trainable at scale. ",
+      "href": "#S7.SS0.SSS0.Px2"
+    },
+    {
+      "text": "8 A language-model usability probe ",
+      "href": "#S8"
+    },
+    {
+      "text": "9 Discussion ",
+      "href": "#S9"
+    },
+    {
+      "text": "10 Limitations ",
+      "href": "#S10"
+    },
+    {
+      "text": "11 Conclusion ",
+      "href": "#S11"
+    },
+    {
+      "text": "References ",
+      "href": "#bib"
+    },
+    {
+      "text": "A The implicit vector–Jacobian product ",
+      "href": "#A1"
+    },
+    {
+      "text": "B The batched projected-gradient solver ",
+      "href": "#A2"
+    },
+    {
+      "text": "C Experimental details ",
+      "href": "#A3"
+    },
+    {
+      "text": "Models and training. ",
+      "href": "#A3.SS0.SSS0.Px1"
+    },
+    {
+      "text": "Throughput protocol. ",
+      "href": "#A3.SS0.SSS0.Px2"
+    },
+    {
+      "text": "Matched-state protocol. ",
+      "href": "#A3.SS0.SSS0.Px3"
+    },
+    {
+      "text": "Exact-forgetting protocol. ",
+      "href": "#A3.SS0.SSS0.Px4"
+    },
+    {
+      "text": "D Per-seed matched-state results ",
+      "href": "#A4"
+    },
+    {
+      "text": "Larger scales. ",
+      "href": "#A4.SS0.SSS0.Px1"
+    },
+    {
+      "text": "License: CC BY 4.0 ",
+      "href": "https://info.arxiv.org/help/license/index.html#licenses-available"
+    },
+    {
+      "text": "Katharopoulos et al., 2020 ",
+      "href": "#bib.bib1"
+    },
+    {
+      "text": "Yang et al., 2024 ",
+      "href": "#bib.bib2"
+    },
+    {
+      "text": "von Oswald et al., 2023 ",
+      "href": "#bib.bib5"
+    },
+    {
+      "text": "Yang et al., 2024 ",
+      "href": "#bib.bib2"
+    },
+    {
+      "text": "von Oswald et al., 2023 ",
+      "href": "#bib.bib5"
+    },
+    {
+      "text": "von Oswald et al., 2025 ",
+      "href": "#bib.bib6"
+    },
+    {
+      "text": "Behrouz et al., 2025 ",
+      "href": "#bib.bib7"
+    },
+    {
+      "text": "Gu and Dao, 2024 ",
+      "href": "#bib.bib3"
+    },
+    {
+      "text": "Zhang et al., 2023 ",
+      "href": "#bib.bib8"
+    },
+    {
+      "text": "Li et al., 2024b ",
+      "href": "#bib.bib9"
+    },
+    {
+      "text": "Bourtoule et al., 2021 ",
+      "href": "#bib.bib11"
+    },
+    {
+      "text": "Huang et al., 2024 ",
+      "href": "#bib.bib13"
+    },
+    {
+      "text": "Cauwenberghs and Poggio (2000) ",
+      "href": "#bib.bib17"
+    },
+    {
+      "text": "3.4 ",
+      "href": "#S3.SS4"
+    },
+    {
+      "text": "Cao and Yang, 2015 ",
+      "href": "#bib.bib12"
+    },
+    {
+      "text": "Bourtoule et al., 2021 ",
+      "href": "#bib.bib11"
+    },
+    {
+      "text": "Johnson et al., 2023 ",
+      "href": "#bib.bib25"
+    },
+    {
+      "text": "4 ",
+      "href": "#S4"
+    },
+    {
+      "text": "5 ",
+      "href": "#S5"
+    },
+    {
+      "text": "7 ",
+      "href": "#S7"
+    },
+    {
+      "text": "6 ",
+      "href": "#S6"
+    },
+    {
+      "text": "3.5 ",
+      "href": "#S3.SS5"
+    },
+    {
+      "text": "8 ",
+      "href": "#S8"
+    },
+    {
+      "text": "Katharopoulos et al., 2020 ",
+      "href": "#bib.bib1"
+    },
+    {
+      "text": "Schlag et al., 2021 ",
+      "href": "#bib.bib18"
+    },
+    {
+      "text": "Yang et al., 2024 ",
+      "href": "#bib.bib2"
+    },
+    {
+      "text": "von Oswald et al., 2023 ",
+      "href": "#bib.bib5"
+    },
+    {
+      "text": "von Oswald et al., 2025 ",
+      "href": "#bib.bib6"
+    },
+    {
+      "text": "Behrouz et al., 2025 ",
+      "href": "#bib.bib7"
+    },
+    {
+      "text": "Gu and Dao, 2024 ",
+      "href": "#bib.bib3"
+    },
+    {
+      "text": "Tarzanagh et al. (2023) ",
+      "href": "#bib.bib19"
+    },
+    {
+      "text": "Bourtoule et al., 2021 ",
+      "href": "#bib.bib11"
+    },
+    {
+      "text": "Huang et al., 2024 ",
+      "href": "#bib.bib13"
+    },
+    {
+      "text": "Maini et al., 2024 ",
+      "href": "#bib.bib14"
+    },
+    {
+      "text": "Shi et al., 2025 ",
+      "href": "#bib.bib15"
+    },
+    {
+      "text": "Li et al., 2024a ",
+      "href": "#bib.bib16"
+    },
+    {
+      "text": "Cao and Yang (2015) ",
+      "href": "#bib.bib12"
+    },
+    {
+      "text": "Meng et al., 2022 ",
+      "href": "#bib.bib27"
+    },
+    {
+      "text": "Meng et al., 2023 ",
+      "href": "#bib.bib28"
+    },
+    {
+      "text": "Zhang et al., 2023 ",
+      "href": "#bib.bib8"
+    },
+    {
+      "text": "Li et al., 2024b ",
+      "href": "#bib.bib9"
+    },
+    {
+      "text": "Yao et al., 2026 ",
+      "href": "#bib.bib10"
+    },
+    {
+      "text": "Beltagy et al., 2020 ",
+      "href": "#bib.bib29"
+    },
+    {
+      "text": "Amos and Kolter, 2017 ",
+      "href": "#bib.bib20"
+    },
+    {
+      "text": "Agrawal et al., 2019 ",
+      "href": "#bib.bib21"
+    },
+    {
+      "text": "Cauwenberghs and Poggio, 2000 ",
+      "href": "#bib.bib17"
+    },
+    {
+      "text": "3.4 ",
+      "href": "#S3.SS4"
+    },
+    {
+      "text": "Schölkopf et al., 2001 ",
+      "href": "#bib.bib22"
+    },
+    {
+      "text": "Tax and Duin, 2004 ",
+      "href": "#bib.bib23"
+    },
+    {
+      "text": "1 ",
+      "href": "#S3.F1"
+    },
+    {
+      "text": "Cauwenberghs and Poggio (2000) ",
+      "href": "#bib.bib17"
+    },
+    {
+      "text": "Ma et al., 2003 ",
+      "href": "#bib.bib24"
+    },
+    {
+      "text": "7 ",
+      "href": "#S7"
+    },
+    {
+      "text": "A ",
+      "href": "#A1"
+    },
+    {
+      "text": "7 ",
+      "href": "#S7"
+    },
+    {
+      "text": "2 ",
+      "href": "#S3.F2"
+    },
+    {
+      "text": "Beck and Teboulle, 2009 ",
+      "href": "#bib.bib33"
+    },
+    {
+      "text": "2 ",
+      "href": "#S3.E2"
+    },
+    {
+      "text": "1 ",
+      "href": "#alg1"
+    },
+    {
+      "text": "B ",
+      "href": "#A2"
+    },
+    {
+      "text": "Hannun et al., 2023 ",
+      "href": "#bib.bib31"
+    },
+    {
+      "text": "2 ",
+      "href": "#S3.E2"
+    },
+    {
+      "text": "7 ",
+      "href": "#S7.SS0.SSS0.Px2"
+    },
+    {
+      "text": "8 ",
+      "href": "#S8"
+    },
+    {
+      "text": "2 ",
+      "href": "#S3.F2"
+    },
+    {
+      "text": "Beltagy et al., 2020 ",
+      "href": "#bib.bib29"
+    },
+    {
+      "text": "7 ",
+      "href": "#S7.SS0.SSS0.Px2"
+    },
+    {
+      "text": "Cao and Yang, 2015 ",
+      "href": "#bib.bib12"
+    },
+    {
+      "text": "Bourtoule et al., 2021 ",
+      "href": "#bib.bib11"
+    },
+    {
+      "text": "1 ",
+      "href": "#S4.T1"
+    },
+    {
+      "text": "3 ",
+      "href": "#S4.F3"
+    },
+    {
+      "text": "Arora et al., 2024 ",
+      "href": "#bib.bib4"
+    },
+    {
+      "text": "2 ",
+      "href": "#S5.T2"
+    },
+    {
+      "text": "Gu and Dao, 2024 ",
+      "href": "#bib.bib3"
+    },
+    {
+      "text": "3 ",
+      "href": "#S5.T3"
+    },
+    {
+      "text": "Gu and Dao, 2024 ",
+      "href": "#bib.bib3"
+    },
+    {
+      "text": "Zhang et al., 2023 ",
+      "href": "#bib.bib8"
+    },
+    {
+      "text": "4 ",
+      "href": "#S5.T4"
+    },
+    {
+      "text": "5 ",
+      "href": "#S5.T5"
+    },
+    {
+      "text": "4 ",
+      "href": "#S6.F4"
+    },
+    {
+      "text": "Arora et al., 2024 ",
+      "href": "#bib.bib4"
+    },
+    {
+      "text": "5 ",
+      "href": "#S6.F5"
+    },
+    {
+      "text": "Johnson et al., 2023 ",
+      "href": "#bib.bib25"
+    },
+    {
+      "text": "Harutyunyan et al., 2019 ",
+      "href": "#bib.bib26"
+    },
+    {
+      "text": "6 ",
+      "href": "#S6.T6"
+    },
+    {
+      "text": "6 ",
+      "href": "#S6.T6"
+    },
+    {
+      "text": "7 ",
+      "href": "#S6.T7"
+    },
+    {
+      "text": "6 ",
+      "href": "#S6.F6"
+    },
+    {
+      "text": "Lewis et al., 2020 ",
+      "href": "#bib.bib32"
+    },
+    {
+      "text": "2 ",
+      "href": "#S3.E2"
+    },
+    {
+      "text": "8 ",
+      "href": "#S7.T8"
+    },
+    {
+      "text": "8 ",
+      "href": "#S8"
+    },
+    {
+      "text": "Eldan and Li, 2023 ",
+      "href": "#bib.bib30"
+    },
+    {
+      "text": "C ",
+      "href": "#A3"
+    },
+    {
+      "text": "9 ",
+      "href": "#S8.T9"
+    },
+    {
+      "text": "D ",
+      "href": "#A4"
+    },
+    {
+      "text": "D ",
+      "href": "#A4"
+    },
+    {
+      "text": "Johnson et al., 2023 ",
+      "href": "#bib.bib25"
+    },
+    {
+      "text": "https://github.com/vishrmsh/sv-attention ",
+      "href": "https://github.com/vishrmsh/sv-attention"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/1910.12430"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.p5.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/1703.00443"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.p5.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/2312.04927"
+    },
+    {
+      "text": "§5 ",
+      "href": "#S5.SS0.SSS0.Px1.p1.1"
+    },
+    {
+      "text": "§6 ",
+      "href": "#S6.SS0.SSS0.Px1.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://doi.org/10.1137/080716542"
+    },
+    {
+      "text": "§3.4 ",
+      "href": "#S3.SS4.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/2501.00663"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/2004.05150"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.p4.1"
+    },
+    {
+      "text": "§3.5 ",
+      "href": "#S3.SS5.p2.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/1912.03817"
+    },
+    {
+      "text": "item 1 ",
+      "href": "#S1.I1.i1.p1.1"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p2.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.p3.1"
+    },
+    {
+      "text": "§4 ",
+      "href": "#S4.SS0.SSS0.Px2.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://doi.org/10.1109/SP.2015.35"
+    },
+    {
+      "text": "item 1 ",
+      "href": "#S1.I1.i1.p1.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.p3.1"
+    },
+    {
+      "text": "§4 ",
+      "href": "#S4.SS0.SSS0.Px2.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://papers.nips.cc/paper_files/paper/2000/hash/155fa09596c7e18e50b58eb7e0c6ccb4-Abstract.html"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p3.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.p5.1"
+    },
+    {
+      "text": "§3.2 ",
+      "href": "#S3.SS2.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/2305.07759"
+    },
+    {
+      "text": "Appendix D ",
+      "href": "#A4.p2.1"
+    },
+    {
+      "text": "§8 ",
+      "href": "#S8.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/2312.00752"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.p1.1"
+    },
+    {
+      "text": "§5 ",
+      "href": "#S5.SS0.SSS0.Px2.p1.1"
+    },
+    {
+      "text": "Table 3 ",
+      "href": "#S5.T3"
+    },
+    {
+      "text": "Link ",
+      "href": "https://github.com/ml-explore/mlx"
+    },
+    {
+      "text": "Appendix B ",
+      "href": "#A2.p1.1"
+    },
+    {
+      "text": "§3.4 ",
+      "href": "#S3.SS4.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://doi.org/10.1038/s41597-019-0103-9"
+    },
+    {
+      "text": "Appendix C ",
+      "href": "#A3.SS0.SSS0.Px4.p1.1"
+    },
+    {
+      "text": "§6 ",
+      "href": "#S6.SS0.SSS0.Px2.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://openreview.net/forum?id=SeBVP0zxKp"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p2.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.p3.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://doi.org/10.1038/s41597-022-01899-x"
+    },
+    {
+      "text": "item 1 ",
+      "href": "#S1.I1.i1.p1.1"
+    },
+    {
+      "text": "§6 ",
+      "href": "#S6.SS0.SSS0.Px2.p1.1"
+    },
+    {
+      "text": "Data Availability and Reproducibility ",
+      "href": "#Sx2.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/2006.16236"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/2005.11401"
+    },
+    {
+      "text": "§6 ",
+      "href": "#S6.SS0.SSS0.Px4.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/2403.03218"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.p3.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/2404.14469"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p2.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.p4.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://doi.org/10.1162/089976603322385117"
+    },
+    {
+      "text": "§3.2 ",
+      "href": "#S3.SS2.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/2401.06121"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.p3.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/2202.05262"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.p3.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/2210.07229"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.p3.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/2102.11174"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://doi.org/10.1162/089976601750264965"
+    },
+    {
+      "text": "§3.1 ",
+      "href": "#S3.SS1.p1.2"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/2407.06460"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.p3.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/2308.16898"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.p2.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://doi.org/10.1023/B:MACH.0000008084.60811.49"
+    },
+    {
+      "text": "§3.1 ",
+      "href": "#S3.SS1.p1.2"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/2506.05233"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/2309.05858"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/2406.06484"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/2605.17613"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.p4.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/2306.14048"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p2.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.p4.1"
+    },
+    {
+      "text": "§5 ",
+      "href": "#S5.SS0.SSS0.Px3.p1.1"
+    },
+    {
+      "text": "B ",
+      "href": "#A2"
+    },
+    {
+      "text": "1 ",
+      "href": "#alg1"
+    },
+    {
+      "text": "2 ",
+      "href": "#S3.E2"
+    },
+    {
+      "text": "Hannun et al., 2023 ",
+      "href": "#bib.bib31"
+    },
+    {
+      "text": "2 ",
+      "href": "#S3.E2"
+    },
+    {
+      "text": "A ",
+      "href": "#A1"
+    },
+    {
+      "text": "Harutyunyan et al., 2019 ",
+      "href": "#bib.bib26"
+    },
+    {
+      "text": "10 ",
+      "href": "#A4.T10"
+    },
+    {
+      "text": "8 ",
+      "href": "#S8"
+    },
+    {
+      "text": "Eldan and Li, 2023 ",
+      "href": "#bib.bib30"
+    },
+    {
+      "text": "10 ",
+      "href": "#S10"
+    },
+    {
+      "text": "view the build logs ",
+      "href": "./2607.12204v1/__stdout.txt"
+    },
+    {
+      "text": "L A T E xml ",
+      "href": "https://math.nist.gov/~BMiller/LaTeXML/"
+    },
+    {
+      "text": "the following issues ",
+      "href": "https://github.com/arXiv/html_feedback/issues"
+    },
+    {
+      "text": "list of packages that need conversion ",
+      "href": "https://github.com/brucemiller/LaTeXML/wiki/Porting-LaTeX-packages-for-LaTeXML"
+    },
+    {
+      "text": "developer contributions ",
+      "href": "https://github.com/brucemiller/LaTeXML/issues"
+    },
+    {
+      "text": "major funders ",
+      "href": "https://info.arxiv.org/about/major_funders.html"
+    },
+    {
+      "text": "member institutions ",
+      "href": "https://info.arxiv.org/about/ourmembers.html"
+    },
+    {
+      "text": "About ",
+      "href": "https://info.arxiv.org/about"
+    },
+    {
+      "text": "Help ",
+      "href": "https://info.arxiv.org/help"
+    },
+    {
+      "text": "Contact ",
+      "href": "https://info.arxiv.org/help/contact.html"
+    },
+    {
+      "text": "Subscribe ",
+      "href": "https://info.arxiv.org/help/subscribe.html"
+    },
+    {
+      "text": "Copyright ",
+      "href": "https://info.arxiv.org/help/license/index.html"
+    },
+    {
+      "text": "Privacy ",
+      "href": "https://info.arxiv.org/help/policies/privacy_policy.html"
+    },
+    {
+      "text": "Accessibility ",
+      "href": "https://info.arxiv.org/help/web_accessibility.html"
+    },
+    {
+      "text": "Operational Status (opens in new tab) ",
+      "href": "https://status.arxiv.org/"
+    },
+    {
+      "text": "",
+      "href": "javascript:toggleReadingMode();"
+    }
+  ]
+}

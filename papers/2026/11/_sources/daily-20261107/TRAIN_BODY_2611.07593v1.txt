@@ -1,0 +1,910 @@
+TACT-KV: Tri-Axis Cosine Transform for Compressing Volumetric KV Caches in Medical VLMs
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Method
+2.1 Volumetric KV Layout
+2.2 3-D DCT-II
+2.3 Reverse Water-Filling Bit Allocation
+2.4 Codebook Encoding
+3 Experiments and Results
+3.1 Experimental Setup
+3.2 Main Results: Medical CT
+3.3 Theorem 1 Closure
+3.4 Ablation Studies
+3.5 Cross-Domain Generalization: Video-MME
+3.6 Deployment Profiling
+4 Discussion and Conclusion
+References
+Appendix
+A Proof of Theorem
+B Per-Axis Spectral Flatness
+C Reproducibility Statement
+C.1 Dataset Details
+C.2 Per-VLM Implementation Details
+D Per-Subtype 1-bit Results
+D.1 RSNA-ICH
+D.2 CT-RATE
+D.3 Video-MME
+E Additional Baseline Comparisons
+E.1 Implementation Details
+F Closure at Higher Bit Rates
+G Reconstruction Error of the Inner Scalar Quantizer
+H Tile-Fused Inverse-DCT Attention Kernel
+I Detailed Related Work
+J Limitations
+License: CC BY 4.0
+arXiv:2611.07593v1 [cs.CV] 05 Nov 2026
+TACT-KV: Tri-Axis Cosine Transform for Compressing Volumetric KV Caches in Medical VLMs
+Chongyu Qu
+Affiliation: Vanderbilt University
+Ritchie Zhao
+Affiliation: NVIDIA[0.5em]
+https://github.com/Chongyu1117/TACT-KV
+Yufan He
+Affiliation: NVIDIA[0.5em]
+https://github.com/Chongyu1117/TACT-KV
+Dong Yang
+Affiliation: NVIDIA[0.5em]
+https://github.com/Chongyu1117/TACT-KV
+Zhengyi Lu
+Affiliation: Vanderbilt University
+Junchao Zhu
+Affiliation: Vanderbilt University
+Tianyuan Yao
+Affiliation: Vanderbilt University
+Juming Xiong
+Affiliation: Vanderbilt University
+Junlin Guo
+Affiliation: Vanderbilt University
+Yanfan Zhu
+Affiliation: Vanderbilt University
+Yuechen Yang
+Affiliation: Vanderbilt University
+Daguang Xu
+Affiliation: NVIDIA[0.5em]
+https://github.com/Chongyu1117/TACT-KV
+Bennett A. Landman
+Affiliation: Vanderbilt University
+Affiliation: Vanderbilt University Medical Center
+Yucheng Tang
+Affiliation: NVIDIA[0.5em]
+https://github.com/Chongyu1117/TACT-KV
+Yuankai Huo
+† † thanks: Corresponding author: Yuankai Huo ( yuankai.huo@vanderbilt.edu ).
+Affiliation: Vanderbilt University
+Abstract
+Vision-language models (VLMs) applied to 3D medical scans face a structural memory wall. A single CT or MRI volume produces tens of thousands of vision tokens, and the resulting key-value (KV) cache scales linearly with both batch and context. Existing KV compression methods operate on the cache’s feature or token statistics, or apply 1D and 2D transforms, leaving the three-axis spatial structure in the cache unexploited. We propose TACT-KV ( T ri- A xis C osine T ransform), a calibration-free KV compression method that exploits strong spatial correlations in visual KV states along all three anatomical axes of 3D scans. This correlation concentrates the KV cache energy under a frequency-domain transform. TACT-KV applies a separable 3D discrete cosine transform to the KV cache, allocates a per-layer bit budget across frequency bins via reverse water-filling (more bits to high-energy components), and quantizes each bin with a fixed scalar codebook. We derive a closed-form relation: the distortion reduction from adaptive bit allocation is dominated by the spectral concentration of the transformed cache.
+Across six medical VLMs and two 3D CT benchmarks, TACT-KV achieves the lowest 1-bit prediction-flip rate on eleven of twelve model and dataset pairs in our main comparison. The same advantage reproduces on four general-purpose VLMs evaluated on video tasks, indicating that the benefit of exploiting three-axis structure generalizes beyond medical imaging. At equal high-bandwidth memory (HBM), TACT-KV scales the decoding batch size on a single GPU by up to 8\times .
+1 Introduction
+Vision-language models (VLMs) are increasingly used for 3D medical image analysis Luo et al. (2023) , with applications spanning computed tomography (CT) report generation, magnetic resonance imaging (MRI) anomaly detection, and multimodal diagnostic assistance Sellergren et al. (2025) ; Jiang et al. (2025) ; Li et al. (2023) . Unlike 2D natural images, a 3D medical scan contains hundreds of slices that capture fine-grained anatomical detail such as small lesions, subtle nodules, and vascular structures driving clinical diagnosis Hamamci et al. (2025) ; Blankemeier et al. (2024) ; Bai et al. (2024) . The scan then produces tens of thousands of vision tokens after the vision encoder, and the resulting key-value (KV) cache scales linearly with both batch size and sequence length. Clinical sites typically operate on single-card or small-cluster GPUs Lan et al. (2026) , where this cache quickly dominates GPU memory and becomes the bottleneck during inference. Compressing the visual KV cache without sacrificing diagnostic fidelity is therefore a gating problem for clinical deployment.
+KV cache compression directly addresses this bottleneck, and existing methods split into two categories by their target. (1) LLM-targeted methods, including KIVI Liu et al. (2024) , KVQuant Hooper et al. (2024) , and TurboQuant Zandieh et al. (2025) , quantize the cache along its 1D token or channel axis. (2) VLM-targeted methods, including AKVQ-VL Su et al. (2025) and VL-Cache Tu et al. (2024) , exploit attention-derived saliency to allocate precision or evict cache entries. A separate line of work instead transforms the cache into the frequency domain before compression. FreqKV Kai et al. (2025) applies a 1D discrete cosine transform (DCT) along the token sequence, FlashCache Yang et al. (2025) extracts a low-frequency baseline and handles outliers via IDCT and uses the reconstruction residual to identify outlier KV pairs for retention, KVTC Staniszewski and Łańcucki (2025) performs feature-dimension PCA with adaptive bit allocation, and Fourier-VLM Wang et al. (2025) applies a 2D DCT to vision encoder features before they enter the cache. None of these methods exploit the spatial continuity that 3D scans carry along all three axes.
+A closer analog is video KV cache compression, which exploits redundancy between adjacent 2D frames Sai et al. (2026) ; Wan et al. (2024) ; Tao et al. (2025) . Medical VLMs commonly treat a 3D scan as a sequence of 2D slices Sellergren et al. (2025) ; Jiang et al. (2025) , but the slice axis differs from the temporal axis. The temporal axis is motion-induced, with attention concentrated on a few salient frames, while the slice axis is anatomically continuous, with diagnostic signal spread across many slices rather than localized in a sparse subset. Directly applying video-domain compression to medical scans is therefore questionable.
+Figure 1: Motivation. Tokens at the same in-plane spatial position across adjacent slices in the visual KV cache exhibit high pairwise similarity, and within each slice neighboring tokens are also strongly correlated. The cache energy then concentrates in a small set of low-frequency components along every axis, a three-axis structure that previous work leaves unexploited.
+3D medical scans carry a distinctive structural property. Nearby slices are highly similar, just like neighboring pixels within a single image. We observe that this structure also appears in the visual KV cache of the language model decoder: tokens at the same spatial location across adjacent slices have high similarity (Fig. 1 ), and the cache shows strong autocorrelation along all three spatial axes. This spatial correlation concentrates the cache energy in a small set of low-frequency components, which a frequency-domain transform can compress.
+Motivated by this observation, we propose TACT-KV ( T ri- A xis C osine T ransform for KV Cache). TACT-KV reshapes the visual KV cache into a 3D tensor with dimensions (slice, height, width), then applies a separable 3D DCT across these three spatial axes. After transforming the cache into the frequency domain, TACT-KV allocates bits to different frequency components using a reverse water-filling strategy and compresses them with standard scalar quantization. The method requires no calibration data and introduces no additional learnable parameters.
+We further prove that the gain of water-filling over uniform bit allocation grows as the cache energy concentrates in fewer frequency components, and verify this empirically. We evaluate TACT-KV on six medical VLMs using two 3D CT benchmarks, RSNA-ICH Flanders et al. (2020) and CT-RATE Hamamci et al. (2024) . Even at 1-bit quantization, TACT-KV performs close to the uncompressed cache, while existing LLM and VLM compression methods often fail. We also test TACT-KV on Video-MME Fu et al. (2025) ; Jiang et al. (2025) using four general-purpose VLMs and observe similar improvements, suggesting that the method generalizes beyond medical imaging. At the same GPU memory budget, TACT-KV can increase the maximum decoding batch size by up to 8 \times . Our contributions are:
+•
+We propose TACT-KV, to our knowledge the first method to treat the visual KV cache as a volumetric tensor and exploit the three-axis spatial correlation from 3D scans.
+•
+We prove a closed-form expression for the distortion gain of water-filling over uniform bit allocation in terms of the spectral concentration of the cache, which we verify empirically.
+•
+We evaluate TACT-KV across six medical VLMs (4B-32B), two 3D CT benchmarks, and four general-purpose VLMs on Video-MME. TACT-KV achieves the lowest 1-bit flip rate on eleven of twelve medical VLM and dataset pairs in our main comparison, while delivering up to 8\times larger decoding batch at equal HBM.
+Figure 2: TACT-KV pipeline.
+A medical VLM encodes a volumetric CT scan and a clinical prompt into visual and text embeddings \mathbf{e}_{v},\mathbf{e}_{t} . Inside each decoder block, visual keys/values K_{v},V_{v} enter the four-stage pipeline below, while text K_{t},V_{t} bypass at bf16.
+Volumetric KV Layout: the visual cache is reshaped into a (S,H,W) grid inherited from the vision encoder.
+3-D DCT-II: a separable transform along the three axes concentrates energy at the DC corner (magma colormap, \log_{2}\sigma^{2} ).
+Reverse Water-Filling: a per-layer bit budget is allocated above water level \lambda , with bins below dropped (bar color = bit width 4/2/1/0).
+Codebook Encoding: surviving bins are gain-shape encoded against the corresponding Lloyd–Max codebook (1/2/4-bit tiles shown).
+All spectral statistics are estimated on the fly, requiring no calibration data.
+2 Method
+We introduce TACT-KV, a calibration-free method for compressing the visual portion of the KV cache held by a decoder-only vision–language model during generation. For a backbone with L transformer layers and n_{h} attention heads per layer, a single sequence at layer \ell produces a key tensor K^{(\ell)} and a value tensor V^{(\ell)} with per-head feature dimension d . In a vision–language model, tokens originate from two sources, a vision encoder and a text tokenizer. When the input is a volumetric medical scan or a video, visual tokens dominate the count and inherit a known three-dimensional grid S\times H\times W from the vision encoder, where S is the slice or temporal axis token count and H,W are the spatial pooling dimensions. We exploit this structural prior by allocating the per-layer bit budget for the visual KV cache in a frequency-domain representation of this grid, retaining the information required by downstream tasks at low bit precision. The pipeline introduces no learned parameters and runs once per layer per sequence in a single forward pass. Figure 2 illustrates the four stages.
+2.1 Volumetric KV Layout
+Let K_{v}\in\mathbb{R}^{B\times n_{h}\times n_{v}\times d} denote the visual portion of the layer- \ell key cache and K_{t}\in\mathbb{R}^{B\times n_{h}\times n_{t}\times d} denote the text portion, with B the batch dimension, n_{v}=S\cdot H\cdot W the visual token count, and n_{t} the text token count. The value tensors V_{v},V_{t} are defined analogously. The grid parameters (S,H,W) are emitted by the vision encoder for each input and are read directly by our pipeline. We do not estimate any per-sample structural quantity. We reshape the visual key tensor into the volumetric grid:
+X=\mathrm{reshape}(K_{v})\in\mathbb{R}^{B\times n_{h}\times S\times H\times W\times d},
+(1)
+and reshape the visual value tensor identically. The remaining pipeline (3-D DCT, water-filling allocation, codebook encoding) runs independently on K_{v} and V_{v} with separate per-bin variance estimates and bit budgets. The batch and head dimensions (B,n_{h}) act as outer indices for the remainder of the pipeline and are omitted from subsequent equations. The text portion K_{t},V_{t} is held at bf16 (bfloat16) Kalamkar et al. (2019) throughout the pipeline.
+2.2 3-D DCT-II
+The discrete cosine transform of type II is an orthonormal energy-compacting transform Ahmed et al. (1974) . For a real sequence of length M , its M\times M matrix D has entries indexed by output frequency k and input sample m ,
+D[k,m]=\alpha_{k}\cos\!\left[\frac{\pi}{M}\!\left(m+\tfrac{1}{2}\right)k\right],\qquad 0\leq k,m\leq M-1,
+(2)
+with normalization constants \alpha_{0}=\sqrt{1/M} and \alpha_{k\geq 1}=\sqrt{2/M} chosen so that DD^{\!\top}=I . For a first-order Markov source, the DCT-II asymptotically approaches the Karhunen–Loève transform, and variants of it underpin the block transform in JPEG and successor image and video codecs Wallace (1991) .
+We extend the DCT-II to the reshaped tensor X\in\mathbb{R}^{S\times H\times W\times d} . Let D_{s}\in\mathbb{R}^{S\times S} , D_{h}\in\mathbb{R}^{H\times H} , and D_{w}\in\mathbb{R}^{W\times W} be the DCT-II matrices on the corresponding axis lengths, each constructed by ( 2 ). The frequency-domain tensor F\in\mathbb{R}^{S\times H\times W\times d} is defined by the mode product Kolda and Bader (2009) :
+F=X\times_{1}D_{s}\times_{2}D_{h}\times_{3}D_{w},
+(3)
+where \times_{n} denotes matrix multiplication along the n -th tensor axis. The separable three-axis structure reduces the per-layer cost from \mathcal{O}(n_{v}^{2}\cdot d) for a non-separable transform to \mathcal{O}\!\big((S+H+W)\cdot n_{v}\cdot d\big) , and the parameter count from (SHW)^{2} to S^{2}+H^{2}+W^{2} . The feature axis d is left untransformed and is handled by the scalar quantizer (SQ) in Section 2.4 . Because D_{s},D_{h},D_{w} are each orthonormal, ( 3 ) is a lossless invertible change of variable that preserves the \ell_{2} norm. Compression is introduced in the next subsection by allocating the per-layer bit budget across frequency bins.
+2.3 Reverse Water-Filling Bit Allocation
+Let the per-bin variance of the frequency tensor in ( 3 ), averaged over the batch, head, and feature dimensions, be
+\sigma_{i}^{2}=\mathbb{E}_{B,\,n_{h},\,d}\!\left[F_{i}^{2}\right],\qquad i=1,\ldots,N,\quad N=SHW.
+(4)
+Given a per-layer bit budget R_{\ell} , our goal is to allocate non-negative integer bits b_{i} to each frequency bin so as to minimize the total reconstruction MSE. Under the high-rate scalar-quantization distortion model for a Gaussian source Gersho and Gray (2012) , the per-bin distortion is \mathcal{D}_{i}(b_{i})=c\cdot\sigma_{i}^{2}\cdot 2^{-2b_{i}} with c a constant determined by the quantizer geometry Cover et al. (1991) , and the problem reduces to
+\min_{b_{i}\in\mathbb{Z}_{\geq 0}}\sum_{i}\sigma_{i}^{2}\cdot 2^{-2b_{i}},\quad\text{s.t.}\quad\sum_{i}b_{i}\leq R_{\ell}.
+(5)
+A Lagrangian relaxation with a non-negativity constraint yields the reverse water-filling solution
+b_{i}=\max\!\left(0,\;\left\lfloor\tfrac{1}{2}\log_{2}(\sigma_{i}^{2}/\lambda)\right\rfloor\right),
+(6)
+where the water level \lambda is determined by a bisection search on the budget equation. The \max(0,\cdot) in ( 6 ) enforces non-negativity, the floor produces integer bits, and a greedy \pm 1 correction enforces \sum_{i}b_{i}=R_{\ell} exactly. In our implementation b_{i} is capped at 8 .
+The following theorem expresses the distortion improvement of reverse water-filling over uniform allocation as a closed-form function of the spectral shape. Let \mathcal{D}_{\mathrm{uniform}} and \mathcal{D}_{\mathrm{water\text{-}fill}} denote the total distortion summed over all bins under the two allocations.
+Theorem 1 .
+Let \{\sigma_{i}^{2}\}_{i=1}^{N} be the per-bin variances in ( 4 ), and define the spectral flatness
+\gamma=\frac{\left(\prod_{i}\sigma_{i}^{2}\right)^{1/N}}{(1/N)\,\sum_{i}\sigma_{i}^{2}}\in(0,1].
+(7)
+Under matched bit budget R_{\ell} and the high-rate Gaussian distortion model,
+\mathcal{D}_{\mathrm{uniform}}\,/\,\mathcal{D}_{\mathrm{water\text{-}fill}}=\frac{(1/N)\sum_{i}\sigma_{i}^{2}}{\left(\prod_{i}\sigma_{i}^{2}\right)^{1/N}}=\frac{1}{\gamma}.
+(8)
+Sketch.
+Substituting b_{i}=R_{\ell}/N into the distortion model gives \mathcal{D}_{\mathrm{uniform}}=c\cdot 2^{-2R_{\ell}/N}\cdot\sum_{i}\sigma_{i}^{2} . Substituting the continuous solution of ( 6 ) into the per-bin distortion gives \mathcal{D}_{i}=c\lambda , independent of i , so \mathcal{D}_{\mathrm{water\text{-}fill}}=cN\lambda . The budget equation \sum_{i}b_{i}=R_{\ell} then yields \lambda=\left(\prod_{i}\sigma_{i}^{2}\right)^{1/N}\cdot 2^{-2R_{\ell}/N} . Dividing the two expressions gives ( 8 ). The full proof appears in Appendix A .
+∎
+Theorem 1 expresses 1/\gamma as the closed-form distortion improvement of reverse water-filling over uniform allocation. 1 1
+1
+The result applies to the continuous relaxation that drops the floor in ( 6 ), assumes the high-rate Gaussian distortion model, and implicitly assumes that every bin receives positive rate so that \mathcal{D}_{\mathrm{water\text{-}fill}}=cN\lambda . The integer floor and the \pm 1 correction contribute a finite-rate penalty to the water-filling distortion, and both the high-rate model and the all-active assumption lose validity as the average bit rate per coordinate approaches zero. As \gamma\to 1 , the spectrum is flat and water-filling reduces to uniform allocation. As \gamma\to 0 , energy concentrates in a small subset of bins and the closed-form 1/\gamma grows without bound. In practice the integer water-filling in ( 6 ) drops the inactive bins and the realized gain is finite. Figure 3 compares this closed-form prediction to the empirical noise-variance ratio on RSNA-ICH. Three of six cells fall within the 30\% closure band, one cell sits at 40\% (directional agreement), and two cells (Hulu-Med 4B and 7B) lie above the identity line in the low-rate regime where the high-rate Gaussian distortion model underlying Theorem 1 relaxes. When noise or motion weakens spatial correlation and flattens the cache spectrum, \gamma approaches one and the predicted allocation gain decreases.
+2.4 Codebook Encoding
+The integer bit allocation b_{i} from ( 6 ) routes each frequency bin to a scalar quantizer of matching width.
+Figure 3: Theorem 1 closure on RSNA-ICH. Empirical \mathcal{D}_{\mathrm{uniform}}/\mathcal{D}_{\mathrm{water\text{-}fill}} versus closed-form 1/\gamma at 1 -bit average rate ( N=3000 studies, six VLMs). Shaded band marks \leq 30\% deviation from y=1/\gamma .
+We use a gain-shape scalar quantizer as the backend. For each bin with b_{i}\geq 1 , we extract the \ell_{2} norm g , normalize the residual onto the unit sphere, apply a fixed orthogonal rotation shared across all bins Chee et al. (2023) , and look up each rotated coordinate against a precomputed Lloyd–Max boundary table Lloyd (1982) at width b_{i} . The total per-layer cache occupancy is \sum_{i:\,b_{i}\geq 1}(b_{i}\cdot d+32) bits plus a small index overhead, where the fp32 scalar g contributes the constant 32 for each non-empty bin. We compare gain-shape SQ against symmetric uniform and NormalFloat backends in Section 3 . Decoding inverts the steps above. We read the indices, dequantize, undo the rotation, multiply by g , and apply the transpose mode product to recover \hat{X}=\hat{F}\times_{1}D_{s}^{\!\top}\times_{2}D_{h}^{\!\top}\times_{3}D_{w}^{\!\top} . Both the inverse DCT and the codebook dequantization are deterministic and remain transparent to the attention implementation. A fused implementation of the inverse path is described in Appendix H .
+3 Experiments and Results
+3.1 Experimental Setup
+Datasets and VLMs.
+We evaluate on three benchmarks across ten VLMs in two domains. For medical CT , we use RSNA-ICH Flanders et al. (2020) on a stratified N{=}3{,}000 subset of the 2019 training split under the standard six-label hemorrhage protocol, and CT-RATE Hamamci et al. (2024) on the full validation split ( N{=}3{,}039 volumes) under the official 18 -abnormality multi-label protocol. We evaluate six medical VLMs on these benchmarks: MedGemma 1.5/4B/27B Sellergren et al. (2025) and Hulu-Med 4B/7B/32B Jiang et al. (2025) . For cross-domain transfer , we use Video-MME Fu et al. (2025) in the no-subtitle setting on all 2{,}700 four-way multiple-choice questions (MCQs), with four general-purpose VLMs: Qwen2.5-VL-7B Bai et al. (2025b) , Qwen3-VL-8B Bai et al. (2025a) , LLaVA-OneVision-7B Li et al. (2024) , and VideoLLaMA3-7B Zhang et al. (2025) . The lineup spans three VL variants, three vision encoders, and four LLM versions (Qwen2, Qwen2.5, Qwen3, Gemma-3).
+Implementation.
+All experiments run on NVIDIA RTX PRO 6000 (96 GiB) GPUs. For the medical benchmarks we use rank classification on assertion-style completions Gao et al. (2021) ; for Video-MME we use the four-letter MCQ prompt with greedy decoding. All methods compress only the visual portion of the cache and use the same inputs and prompts, with non-visual tokens (chat template, boundary markers) held at bf16. This isolates the contribution of our method and is consistent with prior VLM-targeted compression that treats visual and text tokens separately Su et al. (2025) ; Tao et al. (2025) ; Tu et al. (2024) . We report bit budgets \{1,2,3,4\} , with primary focus on the 1-bit setting where compression methods diverge most sharply. The 8 -bit setting is approximately lossless across all backends Liu et al. (2024) ; Hooper et al. (2024) and is omitted. Full per-VLM configurations and protocols are in Appendix C.2 .
+Metrics.
+The primary metric is the macro prediction-flip rate relative to the bf16 reference, the fraction of per-study per-label binary predictions whose label changes under quantization, averaged over labels. Flip rate measures consistency with the bf16 decision boundary, a desirable property when a deployed system swaps in a compressed cache. We complement flip rate with macro AUROC and 95\% bootstrap CIs. For Video-MME we report per-question accuracy on the four-way MCQ.
+3.2 Main Results: Medical CT
+Table 1: Macro prediction-flip rate (%) relative to bf 16 on RSNA-ICH and CT-RATE. Entries include Wald 95\% CI half-widths. Bold and underline mark the lowest and second-lowest measured values in each column. RSNA-ICH uses a stratified subset of N{=}3{,}000 studies under the six-label challenge protocol Flanders et al. (2020) . Each CT-RATE entry aggregates 54{,}702 predictions from N{=}3{,}039 official validation volumes under the 18 -abnormality protocol Hamamci et al. (2024) . Bit budgets denote nominal quantizer rates and exclude metadata. For KVTC, the budget is the average number of bits per PCA coefficient before entropy coding.
+RSNA-ICH ( N{=}3{,}000 )
+CT-RATE ( N{=}3{,}039 )
+Method
+1-bit
+2-bit
+3-bit
+4-bit
+1-bit
+2-bit
+3-bit
+4-bit
+MedGemma 1.5 4B
+TACT-KV (ours)
+3.78 \pm 0.28
+1.91 \pm 0.20
+1.29 \pm 0.17
+1.09 \pm 0.15
+4.69 \pm 0.18
+2.33 \pm 0.13
+1.89 \pm 0.11
+1.54 \pm 0.10
+TurboQuant
+6.27 \pm 0.35
+4.47 \pm 0.30
+2.16 \pm 0.21
+1.41 \pm 0.17
+9.14 \pm 0.24
+4.61 \pm 0.18
+2.46 \pm 0.13
+1.87 \pm 0.11
+KIVI
+10.74 \pm 0.45
+1.96 \pm 0.20
+1.12 \pm 0.15
+1.06 \pm 0.15
+23.22 \pm 0.35
+4.66 \pm 0.18
+1.59 \pm 0.10
+1.51 \pm 0.10
+KVQuant
+9.19 \pm 0.42
+2.31 \pm 0.22
+1.26 \pm 0.16
+1.02 \pm 0.15
+9.46 \pm 0.25
+3.49 \pm 0.15
+1.66 \pm 0.11
+1.51 \pm 0.10
+KVTC
+16.55 \pm 0.54
+6.93 \pm 0.37
+1.53 \pm 0.18
+2.26 \pm 0.22
+37.75 \pm 0.41
+17.91 \pm 0.32
+7.04 \pm 0.21
+2.86 \pm 0.14
+VidKV
+7.54 \pm 0.39
+2.92 \pm 0.25
+–
+–
+9.13 \pm 0.24
+6.01 \pm 0.20
+–
+–
+AKVQ-VL
+28.54 \pm 0.66
+2.10 \pm 0.21
+–
+–
+20.72 \pm 0.34
+4.10 \pm 0.17
+–
+–
+MedGemma 4B
+TACT-KV (ours)
+2.37 \pm 0.22
+0.91 \pm 0.14
+0.64 \pm 0.12
+0.67 \pm 0.12
+2.95 \pm 0.14
+1.98 \pm 0.12
+1.69 \pm 0.11
+1.57 \pm 0.10
+TurboQuant
+4.41 \pm 0.30
+1.21 \pm 0.16
+0.81 \pm 0.13
+0.64 \pm 0.12
+7.33 \pm 0.22
+3.97 \pm 0.16
+2.22 \pm 0.12
+2.20 \pm 0.12
+KIVI
+2.43 \pm 0.23
+0.84 \pm 0.13
+0.67 \pm 0.12
+0.63 \pm 0.12
+11.58 \pm 0.27
+3.80 \pm 0.16
+1.73 \pm 0.11
+1.56 \pm 0.10
+KVQuant
+10.58 \pm 0.45
+1.22 \pm 0.16
+0.73 \pm 0.12
+0.61 \pm 0.11
+7.92 \pm 0.23
+2.84 \pm 0.14
+2.09 \pm 0.12
+1.65 \pm 0.11
+KVTC
+7.12 \pm 0.38
+24.77 \pm 0.63
+3.45 \pm 0.27
+1.38 \pm 0.17
+16.86 \pm 0.31
+13.67 \pm 0.29
+5.57 \pm 0.19
+2.17 \pm 0.12
+VidKV
+14.13 \pm 0.51
+0.90 \pm 0.14
+–
+–
+15.09 \pm 0.30
+2.99 \pm 0.14
+–
+–
+AKVQ-VL
+2.20 \pm 0.21
+0.76 \pm 0.13
+–
+–
+23.28 \pm 0.35
+3.58 \pm 0.16
+–
+–
+MedGemma 27B
+TACT-KV (ours)
+0.37 \pm 0.09
+0.26 \pm 0.08
+0.22 \pm 0.07
+0.28 \pm 0.08
+2.63 \pm 0.13
+1.33 \pm 0.10
+1.44 \pm 0.10
+1.38 \pm 0.10
+TurboQuant
+4.31 \pm 0.30
+0.47 \pm 0.10
+0.31 \pm 0.08
+0.24 \pm 0.07
+9.14 \pm 0.24
+3.76 \pm 0.16
+1.63 \pm 0.11
+1.64 \pm 0.11
+KIVI
+16.37 \pm 0.54
+0.42 \pm 0.09
+0.21 \pm 0.07
+0.21 \pm 0.07
+19.83 \pm 0.33
+2.26 \pm 0.12
+1.61 \pm 0.11
+1.38 \pm 0.10
+KVQuant
+20.75 \pm 0.59
+0.38 \pm 0.09
+0.32 \pm 0.08
+0.25 \pm 0.07
+14.13 \pm 0.29
+2.73 \pm 0.14
+1.72 \pm 0.11
+1.49 \pm 0.10
+KVTC
+50.57 \pm 0.73
+10.56 \pm 0.45
+0.27 \pm 0.08
+0.18 \pm 0.06
+28.43 \pm 0.38
+6.88 \pm 0.21
+2.19 \pm 0.12
+0.96 \pm 0.08
+VidKV
+2.79 \pm 0.24
+0.38 \pm 0.09
+–
+–
+14.49 \pm 0.29
+2.10 \pm 0.12
+–
+–
+AKVQ-VL
+15.48 \pm 0.53
+0.43 \pm 0.10
+–
+–
+12.48 \pm 0.28
+1.72 \pm 0.11
+–
+–
+Hulu-Med 7B
+TACT-KV (ours)
+6.08 \pm 0.35
+3.51 \pm 0.27
+2.33 \pm 0.22
+1.86 \pm 0.20
+10.44 \pm 0.26
+4.71 \pm 0.18
+3.43 \pm 0.15
+2.78 \pm 0.14
+TurboQuant
+36.25 \pm 0.70
+28.07 \pm 0.66
+40.44 \pm 0.72
+52.33 \pm 0.73
+52.95 \pm 0.42
+35.24 \pm 0.40
+43.01 \pm 0.41
+36.42 \pm 0.40
+KIVI
+25.38 \pm 0.64
+4.37 \pm 0.30
+2.25 \pm 0.22
+1.67 \pm 0.19
+56.62 \pm 0.42
+8.53 \pm 0.23
+4.77 \pm 0.18
+3.48 \pm 0.15
+KVQuant
+8.29 \pm 0.40
+4.10 \pm 0.29
+2.32 \pm 0.22
+1.90 \pm 0.20
+16.82 \pm 0.31
+7.38 \pm 0.22
+5.06 \pm 0.18
+3.28 \pm 0.15
+KVTC
+60.38 \pm 0.71
+13.57 \pm 0.50
+3.12 \pm 0.25
+1.75 \pm 0.19
+48.76 \pm 0.42
+43.15 \pm 0.42
+6.38 \pm 0.20
+3.31 \pm 0.15
+VidKV
+22.18 \pm 0.61
+4.02 \pm 0.29
+–
+–
+45.51 \pm 0.42
+8.19 \pm 0.23
+–
+–
+AKVQ-VL
+32.76 \pm 0.69
+3.26 \pm 0.26
+–
+–
+56.24 \pm 0.42
+6.33 \pm 0.20
+–
+–
+Hulu-Med 4B
+TACT-KV (ours)
+8.53 \pm 0.41
+3.91 \pm 0.28
+2.43 \pm 0.23
+2.05 \pm 0.21
+7.22 \pm 0.22
+3.70 \pm 0.16
+2.78 \pm 0.14
+2.33 \pm 0.13
+TurboQuant
+76.86 \pm 0.62
+78.61 \pm 0.60
+19.47 \pm 0.58
+4.30 \pm 0.30
+39.06 \pm 0.41
+37.06 \pm 0.40
+27.99 \pm 0.38
+5.69 \pm 0.19
+KIVI
+77.01 \pm 0.61
+4.65 \pm 0.31
+2.37 \pm 0.22
+2.00 \pm 0.20
+37.03 \pm 0.40
+4.77 \pm 0.18
+2.66 \pm 0.13
+2.37 \pm 0.13
+KVQuant
+28.85 \pm 0.66
+6.51 \pm 0.36
+2.80 \pm 0.24
+2.16 \pm 0.21
+17.17 \pm 0.32
+5.70 \pm 0.19
+3.02 \pm 0.14
+2.41 \pm 0.13
+KVTC
+40.44 \pm 0.72
+75.53 \pm 0.63
+5.82 \pm 0.34
+3.28 \pm 0.26
+56.24 \pm 0.42
+27.44 \pm 0.37
+6.70 \pm 0.21
+2.94 \pm 0.14
+VidKV
+30.52 \pm 0.67
+4.34 \pm 0.30
+–
+–
+24.68 \pm 0.36
+4.77 \pm 0.18
+–
+–
+AKVQ-VL
+75.68 \pm 0.63
+3.70 \pm 0.28
+–
+–
+36.13 \pm 0.40
+3.71 \pm 0.16
+–
+–
+Hulu-Med 32B
+TACT-KV (ours)
+9.13 \pm 0.42
+4.40 \pm 0.30
+3.05 \pm 0.25
+2.71 \pm 0.24
+10.04 \pm 0.25
+4.33 \pm 0.17
+2.75 \pm 0.14
+2.21 \pm 0.12
+TurboQuant
+24.91 \pm 0.63
+6.66 \pm 0.36
+4.02 \pm 0.29
+3.25 \pm 0.26
+22.24 \pm 0.35
+6.75 \pm 0.21
+3.64 \pm 0.16
+2.84 \pm 0.14
+KIVI
+43.32 \pm 0.72
+5.89 \pm 0.34
+2.95 \pm 0.25
+2.51 \pm 0.23
+65.09 \pm 0.40
+5.14 \pm 0.18
+2.71 \pm 0.14
+2.06 \pm 0.12
+KVQuant
+11.30 \pm 0.46
+5.32 \pm 0.33
+3.22 \pm 0.26
+2.57 \pm 0.23
+14.39 \pm 0.29
+6.05 \pm 0.20
+2.98 \pm 0.14
+2.30 \pm 0.13
+KVTC
+48.36 \pm 0.73
+23.02 \pm 0.62
+3.31 \pm 0.26
+2.46 \pm 0.23
+52.08 \pm 0.42
+28.90 \pm 0.38
+3.51 \pm 0.15
+2.30 \pm 0.13
+VidKV
+34.67 \pm 0.70
+5.56 \pm 0.33
+–
+–
+30.80 \pm 0.39
+4.79 \pm 0.18
+–
+–
+AKVQ-VL
+35.31 \pm 0.70
+4.20 \pm 0.29
+–
+–
+50.47 \pm 0.42
+5.46 \pm 0.19
+–
+–
+Table 1 reports macro prediction-flip rate on RSNA-ICH and CT-RATE for all six medical VLMs against six representative baselines.
+Figure 4: Macro-averaged ROC curves at 1-bit on RSNA-ICH ( N{=}3{,}000 ). One panel per medical VLM. The black dashed line marks the bf16 reference; translucent bands are 95\% CIs from 1{,}000 bootstrap resamples.
+TACT-KV achieves the lowest 1-bit flip rate on eleven of twelve VLM–dataset pairs.
+Across the eleven leading pairs, the next-best method has an average flip rate 2.60\times that of TACT-KV. Several baselines incur large prediction changes at 1-bit. KIVI’s per-channel grouped-uniform primitive collapses on Hulu-Med 4B RSNA-ICH (77% flip) and Hulu-Med 32B CT-RATE (65%). TurboQuant exceeds 35% flip on two of six VLMs. VidKV and AKVQ-VL reach worst-case 1-bit flip rates of 45.5% and 75.7% respectively. We attribute these failures to fixed quantization grids that, at 1-bit, lack the dynamic range to absorb the heavy-tailed visual KV distribution Dettmers et al. (2022) ; Xiao et al. (2023) ; Lin et al. (2024) ; Frantar et al. (2022) . TACT-KV avoids this regime by allocating bits adaptively in the spectral domain, where the cache energy is concentrated.
+TACT-KV stays within the bf16 confidence band on every VLM at 1-bit.
+Figure 4 shows macro-averaged ROC curves at 1-bit on RSNA-ICH. TACT-KV tracks the bf16 reference within its 95\% bootstrap CI on all six VLMs, while baseline curves drift outside the band on the Hulu-Med variants. The contrast is sharper on Hulu-Med than MedGemma because the Hulu-Med backbone uses full attention at every layer Jiang et al. (2025) , exposing all layers to the 1 -bit codebook, whereas the Gemma-3 backbone interleaves five sliding-window layers per global layer Team et al. (2025) and we leave the sliding-window layers at bf16 following the production convention of vLLM Kwon et al. (2023) .
+3.3 Theorem 1 Closure
+We extend the closure check of Theorem 1 from the six RSNA-ICH points in Figure 3 to all twelve
+Figure 5: Post-DCT K-cache coefficient distribution is heavy-tailed.
+VLM–dataset pairs at 1-bit average rate. We isolate the allocation step by holding the 3D DCT and Gain-shape SQ (§ 2.4 ) fixed and swapping reverse water-filling for uniform allocation. The empirical ratio \hat{r} is computed from the per-study per-label logit-margin variance under the two allocations and serves as a first-order proxy for the cache distortion ratio \mathcal{D}_{\text{uniform}}/\mathcal{D}_{\text{water-fill}} predicted by Theorem 1 . Table 2 shows that eight of twelve pairs fall within 50\% of the closed-form 1/\gamma_{K} . The remaining four are Hulu-Med 4B and 7B on both datasets, where the 1-bit setting falls outside the high-rate regime. Results at 2 and 4 bits are provided in Appendix F .
+Table 2: Theorem 1 closure on twelve VLM-dataset pairs at 1-bit average rate. For each pair we report the K-cache spectral flatness \gamma_{K} , the closed-form prediction 1/\gamma_{K} , the empirical ratio \hat{r} , and the closure |\hat{r}-1/\gamma_{K}|/(1/\gamma_{K}) . Bold marks closure within 30\% of 1/\gamma_{K} , underline within 50\% . The four unmarked entries (Hulu-Med 4B and 7B) lie outside the high-rate regime in which Theorem 1 holds.
+RSNA-ICH
+CT-RATE
+VLM
+\gamma_{K}
+1/\gamma_{K}
+\hat{r}
+Closure
+\gamma_{K}
+1/\gamma_{K}
+\hat{r}
+Closure
+MedGemma 1.5 4B
+0.279
+3.58\times
+3.41\times
+4.9%
+0.171
+5.85\times
+4.21\times
+28.0%
+MedGemma 4B
+0.327
+3.06\times
+4.30\times
+40.6%
+0.200
+5.00\times
+7.49\times
+49.8%
+MedGemma 27B
+0.265
+3.77\times
+4.85\times
+28.6%
+0.180
+5.56\times
+6.70\times
+20.6%
+Hulu-Med 7B
+0.206
+4.85\times
+40.1\times
+727\%
+0.132
+7.58\times
+38.0\times
+401\%
+Hulu-Med 4B
+0.253
+3.95\times
+60.9\times
+1440\%
+0.162
+6.17\times
+100.3\times
+1524\%
+Hulu-Med 32B
+0.224
+4.46\times
+3.38\times
+24.2%
+0.152
+6.58\times
+3.72\times
+43.5%
+3.4 Ablation Studies
+Quantizer attribution. We substitute Gain-shape SQ in the 3-axis DCT + reverse water-filling pipeline with two alternatives, a symmetric uniform quantizer with per-vector absmax scaling and NormalFloat Dettmers et al. (2023) . Table 3 shows that gain-shape SQ achieves the lowest flip rate across all settings, with the largest gap at 1-bit. We attribute this gap to the heavy-tailed post-DCT coefficient distribution (Figure 5 , median absmax-to-std 4.81 versus the Gaussian reference 3.01 at d{=}256 ). Naive absmax scaling assigns codebook levels to the spectrum tail rather than the bulk, while gain-shape SQ’s decomposition factors out per-vector magnitude before quantization. Per-quantizer reconstruction MSE is in Appendix G .
+Table 3: Quantizer attribution: macro flip rate (%) on RSNA-ICH under three scalar quantizers inside the 3-axis DCT + reverse water-filling pipeline. The DCT and water-filling stages are held fixed and only the per-bin scalar quantizer differs. Gain-shape SQ is the configuration used in TACT-KV. Bold marks the lowest entry in a column, underline marks the second-lowest. Each entry aggregates 18{,}000 binary predictions.
+MedGemma 1.5 4B
+Hulu-Med 7B
+Quantizer
+1-bit
+2-bit
+3-bit
+4-bit
+1-bit
+2-bit
+3-bit
+4-bit
+Gain-shape SQ
+3.78
+1.91
+1.29
+1.09
+6.08
+3.51
+2.33
+1.86
+Uniform sym
+24.04
+15.56
+8.45
+1.41
+36.25
+25.88
+4.94
+2.12
+NormalFloat Dettmers et al. (2023)
+23.26
+12.40
+5.34
+1.29
+37.05
+24.41
+11.74
+6.60
+Table 4: Transform and allocation ablations. RSNA-ICH flip rate (%) at 1 bit.
+MedGemma
+Hulu-Med
+Configuration
+1.5 4B
+7B
+3-axis DCT + water-filling (ours)
+3.78
+6.08
+2-axis DCT + water-filling
+5.00
+6.21
+1-axis DCT + water-filling
+6.00
+9.65
+w/o DCT + water-filling
+6.61
+42.20
+3-axis DCT + uniform allocation
+9.97
+25.76
+Transform and bit-allocation ablations.
+With gain-shape SQ fixed, Table 4 isolates the roles of the transform and bit allocation. The reduced-axis variants follow the axis choices of FreqKV Kai et al. (2025) and Fourier-VLM Wang et al. (2025) . Flip rate increases as fewer spatial axes are transformed. Removing the DCT is particularly costly on Hulu-Med 7B, where flip rate rises from 6.08\% to 42.20\% . Uniform allocation also degrades both models, showing that the transform and adaptive allocation each contribute to prediction fidelity.
+3.5 Cross-Domain Generalization: Video-MME
+We evaluate on Video-MME (no-subtitle) across four general-purpose VLMs. Table 5 reports per-question accuracy on the four-way MCQ with Wald 95\% CI half-widths. TACT-KV is the highest-accuracy method on every VLM at 1-bit, and the worst-case drop from bf16 is 4.77 pp on Qwen3-VL-8B. Other baselines collapse at 1-bit (KIVI below 13\% on every VLM). The advantage of three-axis structural compression therefore extends beyond medical imaging to video tasks.
+Table 5: Video-MME no-subtitle accuracy (%) of the compressed cache across four general-purpose VLMs. Each entry is per-question accuracy on 2{,}700 four-way MCQs followed by the Wald 95\% CI half-width. Bold marks the highest accuracy in a column, underline marks the second-highest, ranked over methods with measured values.
+Method
+1-bit
+2-bit
+3-bit
+4-bit
+1-bit
+2-bit
+3-bit
+4-bit
+Qwen2.5-VL-7B (bf16: 60.00 \pm 1.85 )
+Qwen3-VL-8B (bf16: 72.33 \pm 1.69 )
+TACT-KV (ours)
+57.15 \pm 1.87
+59.52 \pm 1.85
+60.00 \pm 1.85
+59.93 \pm 1.85
+67.56 \pm 1.77
+71.00 \pm 1.71
+71.69 \pm 1.70
+71.93 \pm 1.69
+TurboQuant
+23.04 \pm 1.59
+25.04 \pm 1.63
+21.33 \pm 1.55
+44.85 \pm 1.88
+14.33 \pm 1.32
+54.26 \pm 1.88
+70.93 \pm 1.71
+71.67 \pm 1.70
+KIVI
+12.04 \pm 1.23
+59.70 \pm 1.85
+60.37 \pm 1.84
+59.96 \pm 1.85
+3.44 \pm 0.69
+71.30 \pm 1.71
+71.89 \pm 1.70
+72.22 \pm 1.69
+VidKV
+19.70 \pm 1.50
+59.33 \pm 1.85
+–
+–
+26.63 \pm 1.67
+71.67 \pm 1.70
+–
+–
+AKVQ-VL
+39.44 \pm 1.84
+59.89 \pm 1.85
+–
+–
+7.37 \pm 0.99
+71.37 \pm 1.71
+–
+–
+LLaVA-OneVision-7B (bf16: 59.26 \pm 1.85 )
+VideoLLaMA3-7B (bf16: 65.19 \pm 1.80 )
+TACT-KV (ours)
+55.63 \pm 1.87
+58.70 \pm 1.86
+58.78 \pm 1.86
+58.93 \pm 1.86
+62.00 \pm 1.83
+64.89 \pm 1.80
+65.07 \pm 1.80
+64.93 \pm 1.80
+TurboQuant
+39.56 \pm 1.84
+47.67 \pm 1.88
+40.22 \pm 1.85
+38.04 \pm 1.83
+40.81 \pm 1.85
+56.44 \pm 1.87
+27.41 \pm 1.68
+52.78 \pm 1.88
+KIVI
+7.63 \pm 1.00
+58.30 \pm 1.86
+58.59 \pm 1.86
+59.48 \pm 1.85
+7.44 \pm 0.99
+64.67 \pm 1.80
+65.04 \pm 1.80
+64.70 \pm 1.80
+VidKV
+40.00 \pm 1.85
+58.85 \pm 1.86
+–
+–
+40.56 \pm 1.85
+65.04 \pm 1.80
+–
+–
+AKVQ-VL
+18.96 \pm 1.48
+58.56 \pm 1.86
+–
+–
+12.44 \pm 1.25
+64.19 \pm 1.81
+–
+–
+3.6 Deployment Profiling
+We profile the iso-HBM decoding behavior of TACT-KV on a single 96 GiB NVIDIA RTX PRO 6000 GPU at S=60 axial slices. To avoid materializing the full reconstructed cache at decode, we implement a tile-fused inverse path that integrates index dequantization and the inverse three-axis DCT into the FlashAttention Dao et al. (2022) kernel. The per-step intermediate footprint is then bounded by the FlashAttention block size and is independent of B (kernel details in Appendix H ).
+Table 6: Memory and wall-clock performance on one 96 GiB RTX PRO 6000 GPU at S=60 slices. Factors in parentheses give batch expansion, cache reduction, and throughput gain relative to bf16. Cache size is measured at B=1 after prefill. Decode step time and throughput are averaged over five CT-RATE volumes at each method’s maximum batch. Headroom is the device-reported capacity (102.6 GB) minus model weights.
+Method
+Max decoding B
+Per-request cache (MB)
+Decode step (ms)
+Throughput (tok/s)
+Hulu-Med 4B (Weights 9.0 GB, HBM headroom 93.6 GB)
+bf16
+32
+2333
+165
+194
+TACT-KV
+128 (4.00\times)
+309 (7.55\times)
+467
+274 (1.42\times)
+Hulu-Med 7B (Weights 16.1 GB, HBM headroom 86.5 GB)
+bf16
+64
+915
+136
+472
+TACT-KV
+400 (6.25\times)
+132 (6.93\times)
+723
+553 (1.17\times)
+Hulu-Med 32B (Weights 66.4 GB, HBM headroom 36.2 GB)
+bf16
+8
+4140
+121
+66
+TACT-KV
+64 (8.00\times)
+543 (7.62\times)
+481
+133 (2.02\times)
+Cache savings support larger batches and higher throughput. We increase B until the timed decode loop runs out of memory and report the largest batch that fits for each method in Table 6 . Across the three scales, the per-request KV cache size shrinks by 6.9 – 7.6\times , and the largest decoding batch a single GPU sustains grows by 4.00\times , 6.25\times , and 8.00\times respectively. The larger batches translate into 1.17 – 2.02\times higher aggregate decoding throughput. The batch ratio rises monotonically with the weight-to-headroom fraction. When weights occupy 66.4 GB of 102.6 GB and the cache becomes the dominant non-weight term (Hulu-Med 32B), the cache savings translate most directly into a batch-capacity multiplier. At smaller scales, the larger non-cache headroom dilutes the gain.
+Table 7: Decode latency at matched batch sizes. Each model uses bf16’s maximum B . Parentheses show speedup.
+Decode step (ms)
+Model
+B
+bf16
+TACT-KV
+Hulu-Med 4B
+32
+165
+114 (1.45\times)
+Hulu-Med 7B
+64
+136
+119 (1.14\times)
+Hulu-Med 32B
+8
+121
+110 (1.10\times)
+TACT-KV also reduces latency at the same batch size. For each model, we use the largest batch supported by bf16 and retain the same five CT-RATE volumes. Table 7 shows that TACT-KV reduces step latency on all three models, with speedups of 1.10 – 1.45\times . Both methods generate the same number of tokens per step at fixed B , so the latency reduction gives the same factor of improvement in aggregate throughput.
+4 Discussion and Conclusion
+We presented TACT-KV, a transform-coding pipeline for compressing the
+visual KV cache of vision–language models on volumetric token grids.
+TACT-KV reshapes the cache into a (S,H,W) tensor, applies a
+separable three-axis DCT-II for spatial decorrelation, allocates a
+per-layer bit budget by reverse water-filling, and quantizes each
+frequency bin with a scalar codebook. The pipeline is calibration-free
+and adds no learned parameters. The volumetric prior we exploit is
+absent from the text and natural-image settings that prior KV
+compressors target, and we prove that the distortion gain of reverse
+water-filling over uniform allocation has a closed form, 1/\gamma ,
+in the spectral flatness of the transformed cache. Across six medical VLMs on two 3D CT benchmarks, TACT-KV achieves the lowest 1-bit flip rate on eleven of twelve model and dataset pairs in our main comparison. The method also transfers to four general-purpose VLMs on Video-MME, and its gain in maximum decoding batch size at equal HBM increases with model scale, reaching 8\times on Hulu-Med 32B.
+The margin between TACT-KV and 1D quantizers on
+these benchmarks also measures how much volumetric structure scalar
+codebooks alone cannot recover, and that margin widens as the input
+becomes more spatially coherent.
+Integrating TACT-KV with attention-aware eviction on the text portion
+of the cache is a natural next step and orthogonal to the
+bit-allocation savings reported here.
+Limitation.
+The closed-form prediction of Theorem 1 holds in
+the high-rate regime in which every frequency bin receives
+non-trivial bit allocation, and the lowest-rate operating points on
+the smaller Hulu-Med variants fall outside this regime
+(Section 3.3 ). Our pipeline also compresses the
+visual portion of the cache only, leaving text tokens at bf16, so the
+savings reported here are tied to inputs in which visual tokens
+dominate. The volumetric prior is validated on chest CT and head CT
+only, and whether it transfers to other 3D modalities such as MRI,
+PET, and 3D ultrasound is not measured. Although the same pipeline
+transfers to Video-MME without modification, the temporal axis differs
+in origin from the slice axis, and the gains we observe there are
+empirical rather than predicted by the volumetric assumption that
+motivates the design.
+Broader Impact.
+Lower memory requirements can broaden access to volumetric medical VLMs at clinical sites with limited GPU capacity Lan et al. (2026) . Prediction changes introduced by compression could lead to missed findings or unnecessary follow-up in clinical use. Evaluation on local data should therefore examine per-label prediction changes and diagnostic accuracy, especially for rare findings that aggregate metrics may obscure.
+Acknowledgments
+This research was supported by the National Institutes of Health (NIH) under grant R01DK135597, with $20,000 representing 66% of the total project costs. The content is solely the responsibility of the authors and does not necessarily represent the official views of the National Institutes of Health. This material is based upon work supported by the U.S. National Science Foundation under Award Number 2434229. A total of $5,000, representing 17% of the total project costs, was financed with this funding. Any opinions, findings, and conclusions or recommendations expressed in this material are those of the author(s) and do not necessarily reflect the views of the U.S. National Science Foundation. Non-governmental support was provided by the Vanderbilt Internal Grants. A total of $5,000, representing 17% of the total project costs, was financed with non-governmental funds.
+The authors declare no additional competing interests.
+

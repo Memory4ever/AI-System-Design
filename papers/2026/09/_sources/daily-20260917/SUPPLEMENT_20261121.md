@@ -1,0 +1,59 @@
+# 2026-09-17 Daily 增量证据
+
+2026-11-21 夜间核查。只处理北京时间 09-16 自然日的遗漏及重要新事件；[原报告快照](baseline-before-supplement-20261121.md)、[旧筛选账](screening-ledger.md)、[旧证据](evidence-notes.md)和[旧 Books 队列](books-queue.md)各自保留。这里的「增量」是待独立终审的作者处置，不是覆盖所有当日公开论文的声明。
+
+## 日频入口与触发
+
+- [OpenAI RSS](https://openai.com/news/rss.xml)：解析完整 XML 的 `pubDate`，取 2026-09-15 16:00 UTC 至 09-16 16:00 UTC（右端不含）。窗内为 [广告](https://openai.com/index/reimagining-advertising-with-ai)、[Hex 采用案例](https://openai.com/index/hex-gpt-6-astra)、[使用与业务价值](https://openai.com/index/how-to-connect-ai-usage-to-business-value)、[工作方式调查](https://openai.com/index/unlocking-new-ways-of-working)，均非新的模型、运行机制或可比系统评价。初始发现未列 [misalignment reporting](https://openai.com/index/model-misalignment-reporting-framework/)，以题名/链接定点恢复 RSS 条目：`Wed, 16 Sep 2026 17:00:00 GMT`，即 09-17 01:00 UTC+8；[older adults](https://openai.com/index/helping-older-adults-use-ai-in-everyday-life) 是 09-16 16:00 UTC，也不在本补充窗。只纠正原日期保留，不打开其关联案例或扩大窗口。
+- [Anthropic Research](https://www.anthropic.com/research) 与 [News / Models](https://www.anthropic.com/news/models) 按相邻日期定位。[Fable/Mythos 5.1 介绍](https://www.anthropic.com/claude-fable-and-mythos-5-1) 由目录标为官方 09-15，所述模型及首发兼容合同已经在 [09-01 API 发行记录](https://platform.claude.com/docs/en/release-notes/overview#september-1-2026) 同家族公开；不作为新发行，不靠时区猜测强分日。09-17 Life Sciences 项为范围外，不追查其技术细节。
+- [DeepMind RSS](https://deepmind.google/blog/rss.xml) 和 [Google Research RSS](https://research.google/blog/rss/) 的已定位日片见[初始发现](DISCOVERY_20261121.md)。Gemini 的 DeepMind RSS 项转向[同一官方主文](https://blog.google/innovation-and-ai/models-and-research/gemini-models/gemini-3-8-live-gemini-3-8-live-extended-thinking/)：官方 JSON-LD `datePublished=2026-09-15T17:00:00+00:00`，是北京时间 09-16 01:00，RSS 01:05:57 不是另一事件。与 [API 09-15 GA 记录](https://aistudio.google.com/docs/changelog#09-15-2026)、[现行模型卡](https://deepmind.google/models/model-cards/gemini-3-8-audio/) 一并核对：确有两个 Live 模型 ID，但 [2025 I/O API 原文](https://developers.googleblog.com/en/gemini-api-io-updates/#async-function-calling)已公开对话不断流的异步函数接口，[既有 3.1 Flash Live](https://blog.google/innovation-and-ai/models-and-research/gemini-models/gemini-3-1-flash-live/) 已有实时语音思考模式；本次公开档位与采用信息不构成可验证的独立通用机制或测量协议。当前主文标注 09-17 更新，模型卡目录标注 09-24 更新；不将当前展示的全部数值倒灌成 09-16 独立评估，也不从排名反推内部并行实现。前日和原日报未把它列为候选，不补计品牌上线。另 [Retrieve-for-Train 解读](https://research.google/blog/bypassing-inference-bottlenecks-accelerating-complex-ai-search-with-retrieve-for-train/) 的官方 Paper 链实际回到 [2603.06397](https://arxiv.org/abs/2603.06397)，仍为同一 set-level reward、合成监督与 diffusion retriever 三步；未见当窗独立版本或交付契约，复用[前日原处理](../daily-20260916/screening-ledger.md)。
+- [Meta FAIR Research](https://ai.meta.com/research/)／[Blog](https://ai.meta.com/blog/)：查可见相邻入口，并用 Meta/Research 域名限定 09-15～17 的 model/training/serving/agent 术语；未定位当窗机制条目，受目录和搜索可见性限制。
+- [Qwen 官方新博客](https://qwen.ai/blog) 与 [npm time](https://registry.npmjs.org/@qwen-code%2Fqwen-code)：`0.23.5-preview.0` npm 09-16T09:17:19.070Z、[GitHub 发行](https://api.github.com/repos/QwenLM/qwen-code/releases/tags/v0.23.5-preview.0) 08:54:15Z；`0.24.0` npm 13:37:16.481Z、[GitHub 发行](https://api.github.com/repos/QwenLM/qwen-code/releases/tags/v0.24.0) 13:14:28Z。只计一个家族。精确[预发版 → 稳定版比较](https://github.com/QwenLM/qwen-code/compare/v0.23.5-preview.0...v0.24.0) 分支分叉，共同基点 `e4755ef6abb53a83316076f0e9e53f5f08c1f844`；稳定版一侧 12 提交（包括发布提交），停止于 `56b003be0785412ed06673948f781dc70a686b5a`。[#11943](https://github.com/QwenLM/qwen-code/pull/11943)、[#11931](https://github.com/QwenLM/qwen-code/pull/11931)、[#11932](https://github.com/QwenLM/qwen-code/pull/11932)、[#11911](https://github.com/QwenLM/qwen-code/pull/11911)、[#11940](https://github.com/QwenLM/qwen-code/pull/11940)、[#11979](https://github.com/QwenLM/qwen-code/pull/11979) 由同日 preview 已列，并非这次稳定版相对差额；[#11864](https://github.com/QwenLM/qwen-code/pull/11864) 已见 [09-16 日报的 nightly 行](../../16/README.md#4-证据与知识整合)。稳定版真正采用证据为 [#11998](https://github.com/QwenLM/qwen-code/pull/11998) 和 [#12019](https://github.com/QwenLM/qwen-code/pull/12019) 的发行内行为；预算仅含已观察的直接前台及相应 verifier 检查，没有全进程或真实账单保证；媒体作者试验为本地替身。没有扩查无关修复或安全操作。
+- [DeepSeek](https://www.deepseek.com/) 与 [API 更新](https://api-docs.deepseek.com/updates/)：回到 09-10 [V4.1-Flash 发布原文](https://api-docs.deepseek.com/news/news260910/)及 09-14 相关服务说明；日期限缩的 model/research 范围无 09-16 可确认增量。
+- [Kimi Platform Blog](https://platform.kimi.com/blog)、[Kimi Code npm](https://registry.npmjs.org/@moonshot-ai%2Fkimi-code)，以及 [kimi-cli 官方发行列表](https://api.github.com/repos/MoonshotAI/kimi-cli/releases?per_page=100)：npm 窗内无制品；发行首 100 条边界覆盖 2025-10-24～2026-09-22，无目标日条目，不外推到整个组织。
+- SRC-TENCENT-HUNYUAN：保持既有平台停止，从本次复查中明确隔离；未请求目录、替代入口或镜像。
+- [Z.ai Research](https://www.zhipuai.cn/zh/research)／[发布说明](https://docs.z.ai/release-notes/new-released) 与 GLM 相关仓库发布、窄日期搜索：[GLM-5.3-Flash](https://z.ai/blog/glm-5.3-flash) 正式原文日期为 08-26，后续产品页或编号不改首发日期。
+- [Seed Research](https://seed.bytedance.com/en/research) 与 [Public Papers](https://seed.bytedance.com/en/public_papers) 的索引可见 09-01／09-19 相邻条目，相关 [VeOmni 发行列表](https://api.github.com/repos/ByteDance-Seed/VeOmni/releases?per_page=100) 18 项覆盖两端、无本窗命中。[火山模型表](https://docs.volcengine.com/docs/82379/1330310?lang=en) 只证实 260915 Pro/Lite 制品当前可辨认；未由 model ID 或非官方用例倒推 09-16 新机制。
+- [ERNIE 技术博客](https://ernie.baidu.com/blog/zh/) 与 [官方发版列表](https://api.github.com/repos/PaddlePaddle/ERNIE/releases?per_page=100)，[MiMo 官方页](https://mimo.xiaomi.com/) 与 [官方仓库](https://github.com/XiaomiMiMo/MiMo)，[MiniMax 英文博客](https://www.minimax.io/blog)、[中文博客](https://www.minimaxi.com/blog)、[Agent Tech Blog](https://agent.minimax.io/docs/techblog) 与 [OpenAgentCore 发行列表](https://github.com/MiniMax-AI/OpenAgentCore/releases)：定点补 09-15～17 的模型、训练推理及 Agent 机制；无可确认的当窗新机制。没有把网络故障、仓库 404 或搜索不见当作完整覆盖；例如 MiniMax Agent 博客最近可见 09-19、09-22，发行列表当前最早 09-29。
+- 未查每周源。没有新会议批次、协议/按需框架释放或来源条目信号触发全源级扫描；POSPAN 的已知会议正文仅作单篇身份去重。日源以外的作者 repo/部署记录均为特定证据恢复，不作新扫描池。
+
+## arXiv：窗口、停止点与具名裁决
+
+复查公开 [09-16 的官方 Catchup](https://arxiv.org/catchup?subject=cs.CL&date=2026-09-16) 的 New/Cross/Replacement 分类页及组末，12 类实际组数见[初始发现](DISCOVERY_20261121.md)，`cs.OS` 仅 Replacement。先按 serving/KV/kernel、模型训练与蒸馏、world/action/VLA、Agent/RAG/evaluation 等题名等义词定位，并补扫靠近已有记录的少量语义题名；跨类按 arXiv ID，候选身份定点比本日原表及前日表。Replacement 另以上述相关主题结合评论中「撤回、纠错、实验更新、实质修订」等信号筛查，再核对有效版本。没有将页长相加、将其当候选集或重新深审全部旧判断。
+
+### 当窗新家族日期
+
+| 家族 | 当窗目录/精确版本 | v1 submitted（UTC） | DataCite registered（UTC） |
+| --- | --- | --- | --- |
+| LoopSpec | [cs.LG New](https://arxiv.org/catchup?subject=cs.LG&date=2026-09-16#2609.17184)，同时 cs.CL Cross；[v1](https://arxiv.org/abs/2609.17184v1) | 2026-09-15 13:43:31 | [2026-09-16 02:29:55.000](https://api.datacite.org/dois/10.48550/arxiv.2609.17184) |
+| ECHO | [cs.CL New](https://arxiv.org/catchup?subject=cs.CL&date=2026-09-16#2609.17241)；[v1](https://arxiv.org/abs/2609.17241v1) | 2026-09-15 14:21:33 | [2026-09-16 02:31:09.000](https://api.datacite.org/dois/10.48550/arxiv.2609.17241) |
+| SAVLA | [cs.RO New](https://arxiv.org/catchup?subject=cs.RO&date=2026-09-16#2609.16641)；[v1](https://arxiv.org/abs/2609.16641v1) | 2026-09-15 05:02:02 | [2026-09-16 02:18:30.000](https://api.datacite.org/dois/10.48550/arxiv.2609.16641) |
+
+三个 DataCite DOI 均为 `arxiv.content`、`findable`。[arXiv 公告及给号](https://info.arxiv.org/help/availability.html)按纽约 EDT 的周二 20:00 为最早可能公告界（09-16 00:00Z）；与各自 registered 上界组合均在北京 09-16。没有拿 submitted 当公告，更没有赋予公告精确时分秒。[LoopSpec 作者项目 09-14 唯一旧提交](https://github.com/kaist-flexml-lab/loopspec/tree/bf6d630982101cf71788ecdf61ffd028259e0d92) 只有标题，没有方法或结果；[ECHO 作者仓库](https://api.github.com/repos/whucs21Mzy/ECHO) 09-19 创建，EMNLP 后续正式发表不是另一次首发。SAVLA 按精确题名与作者定点查早稿，未见早于窗内的可用正文。
+
+### 去重、排除与保留
+
+- [WholeBodyWAM](https://arxiv.org/abs/2609.16644v1) 不以 09-16 arXiv 重收。[初始公开入口](https://wholebodywam.github.io/)的 [GitHub Pages 部署](https://api.github.com/repos/wholebodywam/wholebodywam.github.io/deployments/6450671058/statuses) 显示 `success` 于 09-15T02:49:25Z（北京 10:49:25）；部署指向 `cf87dfd40a3d0a0d53f448e4f6abf29dedf5f949`。[该原件快照](https://github.com/wholebodywam/wholebodywam.github.io/blob/cf87dfd40a3d0a0d53f448e4f6abf29dedf5f949/index.html) 不只是标题或公告：研究总结、模型与结果已给出分立视觉/手部与全身控制流、UWBC 统一语义字段加残差槽、意图与低层跟踪分责，展示三 controller 的对照和限域外结果。arXiv v1 给出较完整配置（§III 表 I、§IV），未定位与已说明核心相分离的当窗改动，不重新计分；真实首公开线索属于 09-16 Daily。
+- [SAAC-JEPA v1](https://arxiv.org/abs/2609.16071v1) 的具体反样本：17→10 CNC 传感通道、source-only 和封存目标测试；预训练没改善源预测，目标误差没赢现成同域对照，归一化改善点误差却恶化校准。诊断在双机、特定单位与传感器预测设置有效，未证明基础世界/动作模型的可迁移机制。旧「标题关闭」理由过粗；以此为完整摘要校准。
+- [POSPAN](https://arxiv.org/abs/2609.16061v1) 是早于本窗的 CIKM ’23 [正式稿](https://doi.org/10.1145/3583780.3615197)；作者[全文](https://chenmengdx.github.io/papers/CIKM23-POSPAN.pdf) 的同题、作者、位置—长度联合遮盖机制和评估与摘要一致，不给 arXiv 上传新分。R4T、Gemini 的处置见日频段。前日已有 [PipeSwift](../../16/README.md)、Calibrate Then Route、LLM Inference in a Flash、Partial Answer Quality、Ground Truth as Code、JustFit、Modality-Autoregressive WAM、ReDraft、CCL 与 Edge LLM 调度等家族，按身份去重，不重复使用已有实验。
+- 读完整题摘的其他代表例： [Narrow MatMul](https://arxiv.org/abs/2609.16009v1) 是 Ascend 单 token MLA 内核把原有闲置向量单元用于伴随计算的局部实现，摘要未区分端到端瓶颈或给可迁移配置边界；[World-Action Models Survey](https://arxiv.org/abs/2609.16074v1) 归纳已知 taxonomy，未增加机制或有对照的新评价；[REALM](https://arxiv.org/abs/2609.16053v1) 的学习式选择、检索反馈与记忆重整组合仍处于已有 derived-memory 设计边界，未区分版本/失效的新合同；[ORDER](https://arxiv.org/abs/2609.17012v1) 按 query cluster 在预建候选索引路由，摘要的历史语料效果不证新索引生命周期；[AdaDE](https://arxiv.org/abs/2609.16503v1) 保持 dense 初始函数并学习关闭 VLA expert 的证据只落个别参数保活/任务设置，未证明端侧实际装载、时延或公共 MoE 阈值，不将 deactivated 写成已验证的硬件节约。数据/优化与明确领域项不以标题关键词本身准入。
+- [Bias Audits v1](https://arxiv.org/abs/2609.15995v1) 的同样本看不同 audit 量尺排名及正对照符合贡献方向；[09-16 New](https://arxiv.org/catchup?subject=cs.CL&date=2026-09-16#2609.15995) 和 [DataCite](https://api.datacite.org/dois/10.48550/arxiv.2609.15995) `registered=2026-09-16T02:04:53.000Z` 确定 arXiv 公告，不确定正文全球首发。[作者仓库初始提交](https://github.com/williamguey/bias-audit-agreement/tree/61a8f4847ad2f5c4cf878933ae7c7b4d1088f448) 07-09T14:40:03Z 包含 `paper/agreement_paper.tex`，[随后的提交](https://github.com/williamguey/bias-audit-agreement/commit/e77f9cae9fac90093cca6ce09efb08800c5de6c1) 07-09T14:51:40Z 移除此稿。GitHub 当前可读、旧git时间及仓库成立时间不能证明该稿在 7 月已对外；题名、作者、仓库公共事件的定点恢复未得历史可见性。作为外部保留项；只在可核验当时公开的快照或首发说明到达后定点重开，不取其结论或评分。
+
+### 重要修订与具名信号
+
+三项均由标记 `Wed, 16 Sep 2026` 的官方 Replacement 组直接确认当窗修订公告，不用精确版本页的旧 submitted 时间作公开日，也不把 DataCite 旧 v1 登记挪用给 v2。
+
+| 版本 | 目录证据 | 相对旧版的实际变更及查看位置 |
+| --- | --- | --- |
+| [HoloAegis v2](https://arxiv.org/pdf/2608.08485v2) | [cs.AI Replacement](https://arxiv.org/catchup?subject=cs.AI&date=2026-09-16#2608.08485)；v2 submitted 09-15 12:22:48Z | 首页纠错、§4.2/4.7–4.8、表 8–9：删掉不可追溯数据，统一冻结测试／验证集阈值／bootstrap；旧判定全空间界撤回，不套用旧版跨论文排名或零样本口径。只保守使用测量与已披露局限。 |
+| [AWSRC v2](https://arxiv.org/html/2608.23144v2) | [cs.CL Replacement](https://arxiv.org/catchup?subject=cs.CL&date=2026-09-16#2608.23144)；v2 submitted 09-15 13:13:56Z | 对 [v1 表 4](https://arxiv.org/html/2608.23144v1#S4.SS2) 与 v2 表 2：同一 RTN-SDQ 和同 sidecar bytes 新增 10 校准种子均值/样本标准差，原 seeded 最佳 PPL 不能保留，且不改变 kernel 未验证边界。 |
+| [Off-Target Effects v2](https://arxiv.org/html/2609.11291v2) | [cs.AI Replacement](https://arxiv.org/catchup?subject=cs.AI&date=2026-09-16#2609.11291)；版本页 v2 submitted 为 09-14 | v2 comments、近阈值轮换试验、评分器缺陷说明及 Limitations：有无效完成被计作合法选项，原件不足以重算，旧数字未动；只保留判决对格式的依赖，不认可新精度或通用身份假设。 |
+
+- [FADE v5](https://arxiv.org/abs/2606.29431v5) 是正式作者清单修正，精确版本意见未指向技术纠错；未重新计入。[拒答方向 v2](https://arxiv.org/html/2602.02132v2) 新增共享评估池、有限抽样和判定者对照，结论仍为 v1 的类别相关性而非已采判断被反转；仅关闭说明，不抽取可用于规避的操作内容。
+- [P³Rec](https://arxiv.org/abs/2609.13993) 依官方撤回说明只保留身份，不评分、不转述未采用结论。RegNetAgents、CASCADE、Orchestra 的纠错属于已明确暂停的基因组学方向，不加载其技术材料；保留有纠错信号的排除理由，不等于它们的正文已完成审阅。
+
+## 作者边界及复核交接
+
+首批 LoopSpec/ECHO、CNC、Qwen 经独立校准；后续分别确认 VLA 的机制/对照门槛、Qwen stable/preview 差额与三项实际修订。补充窗没有发现需要落实到 Books 的新长期命题；LoopSpec 的已有承载定位在 Ch48「流水不同 token 的递归深度」两段（现有源绑定 2609.23033），SAVLA 涉及 Ch26 已分隔的视觉语义和动作坐标，但所增效果仅限定在受测旋转及前端。其它不将目前可推断的实验差异扩大到普遍规则。未安装、运行或复现论文/发布实现。
+
+终审请核对：原 25 行及旧 §4 原文、首发三项的合证及早稿，三条修订的公开 Replacement 和真正差额，Qwen stable 与 preview 的重叠，WholeBodyWAM 部署状态与原方法/评估内容，OpenAI 订阅时间和 Bias 日期隔离，以及针对已排除项的分层抽查。所有状态仍以当前 [Daily](../../17/README.md) 的 §6 为准。

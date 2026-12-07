@@ -1,0 +1,2411 @@
+OPOD: On-Policy Omni Distillation
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+Introduction
+Related Work
+On-policy distillation.
+Omni-modal post-training.
+On-Policy Omni Distillation
+Preliminaries
+Overview
+One-Sided Teacher Guidance
+Adaptive Modality Control
+Verification Reward
+Training Objective
+Experiments
+Experimental Setup
+Models and teachers.
+Baselines.
+Benchmarks.
+Implementation details.
+Main Results
+Overall performance.
+Specialist consolidation.
+Cross-modal balance.
+Scaling across student backbones.
+Ablation Study
+Core components.
+Modality control.
+Reward decomposition.
+Analysis of Adaptive Modality Control
+Modality-specific calibration.
+Data-driven control trajectories.
+Conclusion
+References
+License: arXiv.org perpetual non-exclusive license
+arXiv:2607.20918v1 [cs.AI] 23 Jul 2026
+OPOD: On-Policy Omni Distillation
+Tong Zhao
+†
+†
+thanks:
+Work done during an internship at Tencent.
+Yuyang Hu
+Reed Li
+Yu Lu
+Haibo Shi
+Yutao Zhu
+Zhicheng Dou
+\corresponding
+Abstract
+Omni-modal models can handle text, images, and audio in one system, but improving all of these abilities together remains difficult. Training a single model on pooled multimodal data often fails to match models specialized for individual modalities. On-policy distillation (OPD) offers a way to combine such specialists: the student generates a response, and a teacher evaluates that same response, so the student learns directly from behaviors it actually produces. Yet using several teachers can introduce competing guidance and improve one modality at the expense of another. We present On-Policy Omni Distillation (
+OPOD
+), which routes each student response to the matching text, image, or audio teacher.
+OPOD
+keeps teacher guidance only on tokens where the teacher assigns a higher probability than the student, adjusts the influence of each modality teacher independently during training, and asks the routed teacher to assess both the final answer and whether the reasoning supports the correct answer. Across twelve benchmarks and three backbone sizes,
+OPOD
+achieves the best average score at every scale, reaching 70.8, 51.7, and 46.2 and exceeding the strongest comparator by 2.1, 1.8, and 1.7 points. On the 30B model, it outperforms both the base model and a counterpart post-trained jointly on pooled multimodal data on all twelve benchmarks, and ranks first or second on eleven even when the individual specialists are included. The specialists are discarded after training, leaving one deployable omni-modal model. These results show that coordinating modality-specific teachers is an effective way to improve a shared model while maintaining cross-modal balance.
+1
+Renmin University of China
+2
+Tencent
+zhaotong7@ruc.edu.cn, dou@ruc.edu.cn
+Introduction
+The rapid progress of multimodal pre-training and instruction tuning has enabled foundation models to process language, images, and audio through a unified interface
+(
+Li et al. 2023
+;
+Dai et al. 2023
+;
+Chu et al. 2024
+;
+Xu et al. 2025a
+;
+Xu et al. 2025b
+)
+. Yet sharing one backbone does not guarantee that improvements learned from different modalities will coexist. Text, image, and audio tasks impose different reasoning demands
+(
+Wang et al. 2024
+;
+Yue et al. 2024
+;
+Lu et al. 2024
+;
+Sakshi et al. 2025
+)
+, and reinforcement-learning post-training can strengthen these capabilities while also introducing cross-modal trade-offs
+(
+Zhang et al. 2025
+)
+. This motivates our central question:
+How can we integrate modality-specific expertise into one omni-modal policy without degrading its other capabilities?
+Figure 1:
+Motivating observations for
+OPOD
+. (a) With GRPO held fixed, text, image, and audio specialists exhibit complementary strengths, whereas a model trained on pooled data does not consistently match them. These specialists subsequently serve as teachers. (b) The same teachers show frequent pairwise conflicts in their parameter-displacement directions relative to the common base model. (c)
+OPOD
+produces broader benchmark gains than the base model, native OPD, and ExOPD.
+The simplest reinforcement-learning strategy is to post-train one model on the union of text, image, and audio data. We examine how well this strategy preserves modality-specific gains in a controlled diagnostic using GRPO as the common policy-optimization algorithm
+(
+Shao et al. 2024
+)
+. Starting from the same base model, we train three specialists separately on their corresponding modality data and a fourth model on the pooled data. The three specialists, which subsequently serve as our teachers, develop complementary strengths, whereas the pooled model does not consistently match the corresponding specialist, as shown in Figure
+1
+(a). This motivates us to consolidate the specialists rather than rely on pooled training alone.
+Knowledge distillation offers a direct way to transfer the behavior of several teachers into a single student without retaining an ensemble at inference
+(
+Hinton et al. 2015
+;
+You et al. 2017
+;
+Wan et al. 2024
+)
+. Conventional sequence distillation often relies on fixed or teacher-generated responses that may differ from the responses produced by the student. On-policy distillation (OPD) instead lets the student generate a response and asks the teacher to evaluate that same response
+(
+Gu et al. 2024
+;
+Agarwal et al. 2024
+)
+. Among possible consolidation strategies, this makes OPD a natural fit for our setting: each student response can be routed by its modality to the corresponding specialist, while deployment still requires only the shared student.
+OPD alone does not determine how heterogeneous teachers should share one backbone. For the same specialists in Figure
+1
+(a), Figure
+1
+(b) reveals frequent pairwise conflicts among their parameter-displacement directions relative to the common base, indicating that their preferred changes need not align. Recent multi-teacher OPD methods route domain experts or arbitrate between heterogeneous teachers
+(
+Ma et al. 2026
+;
+Yin et al. 2026
+)
+, but primarily study language-domain teachers or text and vision-language teachers. Coordinating text, image, and audio specialists in a native omni-modal backbone therefore remains largely unexplored. We address this problem with On-Policy Omni Distillation (
+OPOD
+), a modality-decoupled framework for coordinating all three teachers in one student. As previewed in Figure
+1
+(c), native OPD and ExOPD
+(
+Yang et al. 2026
+)
+improve selected capabilities but retain uneven benchmark profiles, whereas
+OPOD
+produces broad gains across modalities.
+OPOD
+coordinates teacher guidance at the token, modality, and trajectory levels. At the token level, one-sided guidance is active only when the routed teacher assigns a higher likelihood than the student, retaining useful correction without pulling the student back after it has caught up. At the modality level, an adaptive controller learns a separate guidance strength for text, image, and audio instead of imposing one shared schedule. At the trajectory level, the routed teacher also serves as a verifier that assesses both the final answer and whether the student’s reasoning makes the correct answer more likely
+(
+Lightman et al. 2024
+;
+Setlur et al. 2025
+)
+. This provides feedback beyond final-answer correctness without human step annotations or an auxiliary search tree. Together, these components coordinate heterogeneous teacher signals while consolidating complementary modality expertise into a single student.
+Our main contributions are threefold:
+•
+We formulate
+OPOD
+, an on-policy omni distillation framework that consolidates text, image, and audio teachers through modality-decoupled multi-teacher guidance.
+•
+We develop one-sided token guidance, modality-specific dual control, and teacher-derived reasoning verification to address teacher ceilings, cross-modal interference, and coarse outcome rewards.
+•
+Extensive experiments on twelve text, vision, audio, and omni-modal benchmarks show that
+OPOD
+achieves the highest average on all three evaluated backbones, exceeding the strongest comparator by 2.1, 1.8, and 1.7 points at 30B, 7B, and 3B.
+Figure 2:
+Overview of
+OPOD
+. Student rollouts are routed by input modality to the corresponding teacher trained offline with GRPO.
+OPOD
+combines one-sided token guidance, modality-specific constraint control, and teacher-based verification through answer confidence and reasoning gain. The resulting policy loss, teacher constraint, and reference regularizer jointly update the shared student.
+Related Work
+On-policy distillation.
+Knowledge distillation transfers the behavior of a strong teacher to a student by matching softened predictions or learning from teacher-generated sequences
+(
+Hinton et al. 2015
+;
+Kim and Rush 2016
+;
+Sanh et al. 2019
+)
+. In autoregressive language models, such off-policy distillation suffers from a distribution mismatch because the student is trained on trajectories that may differ from its own generations. On-policy distillation addresses this issue by sampling trajectories from the student and computing teacher feedback on these trajectories
+(
+Agarwal et al. 2024
+;
+Gu et al. 2024
+)
+. Recent work has expanded OPD in several directions, including reward extrapolation for learning beyond the teacher
+(
+Yang et al. 2026
+)
+, black-box OPD without teacher logits
+(
+Ye et al. 2025
+;
+Wang et al. 2026
+)
+, analyses of OPD training dynamics
+(
+Li et al. 2026c
+)
+, and data balancing on both the student side and the teacher side
+(
+Hou et al. 2026
+)
+. These methods strengthen OPD as a post-training recipe, while
+OPOD
+extends it to coordinated modality specialists that constrain one shared omni-modal backbone.
+Omni-modal post-training.
+Traditional multimodal training builds generalist models through paired pretraining and supervised instruction tuning, where an LLM is aligned with visual or audio encoders using large-scale curated data
+(
+Li et al. 2023
+;
+Liu et al. 2023
+;
+Dai et al. 2023
+;
+Bai et al. 2023
+;
+Chu et al. 2024
+)
+. Recent omni-modal models further extend this recipe to unified text, image, audio, and video interfaces
+(
+Xu et al. 2025a
+;
+Li et al. 2026b
+)
+. The field is now shifting from supervised alignment to post-training methods that improve reasoning and task reliability, including multimodal RL pre-alignment, on-policy distillation for video grounding, and offline preference optimization for omni-modal models
+(
+Wang et al. 2026
+;
+Li et al. 2026a
+;
+Li et al. 2026b
+;
+Zhang et al. 2025
+)
+. These works show the importance of post-training for multimodal agents, while
+OPOD
+targets joint text, image, and audio consolidation through modality-decoupled on-policy learning.
+On-Policy Omni Distillation
+Preliminaries
+We consider a student policy
+π
+θ
+\pi_{\theta}
+with a shared omni-modal backbone. The training data consist of prompts from different modalities, denoted as
+(
+x
+i
+,
+m
+i
+)
+(x_{i},m_{i})
+, where
+m
+i
+∈
+{
+text
+,
+audio
+,
+image
+}
+m_{i}\in\{\mathrm{text},\mathrm{audio},\mathrm{image}\}
+. For each modality
+m
+m
+, we assume a specialized teacher policy
+π
+T
+m
+\pi_{T}^{m}
+. At each training iteration, the student samples a response
+y
+i
+=
+(
+y
+i
+,
+1
+,
+…
+,
+y
+i
+,
+T
+i
+)
+y_{i}=(y_{i,1},\ldots,y_{i,T_{i}})
+of length
+T
+i
+T_{i}
+from
+π
+θ
+(
+⋅
+∣
+x
+i
+)
+\pi_{\theta}(\cdot\mid x_{i})
+, and the teacher selected by
+m
+i
+m_{i}
+evaluates the same student-generated trajectory.
+On-policy distillation optimizes the student on its own sampled responses. Given a prefix
+(
+x
+i
+,
+y
+i
+,
+<
+t
+)
+(x_{i},y_{i,<t})
+, the teacher provides token-level supervision by comparing the log probability assigned by the teacher and the student:
+r
+i
+,
+t
+opd
+=
+log
+⁡
+π
+T
+m
+i
+​
+(
+y
+i
+,
+t
+∣
+x
+i
+,
+y
+i
+,
+<
+t
+)
+−
+log
+⁡
+π
+θ
+​
+(
+y
+i
+,
+t
+∣
+x
+i
+,
+y
+i
+,
+<
+t
+)
+.
+r_{i,t}^{\mathrm{opd}}=\log\pi_{T}^{m_{i}}(y_{i,t}\mid x_{i},y_{i,<t})-\log\pi_{\theta}(y_{i,t}\mid x_{i},y_{i,<t}).
+(1)
+This log-ratio corresponds to the dense token-level reward induced by reverse KL on student rollouts.
+Overview
+Figure
+2
+summarizes the training pipeline of
+OPOD
+. Given a query
+x
+i
+x_{i}
+from modality
+m
+i
+m_{i}
+, the omni-modal student samples a rollout
+y
+i
+y_{i}
+. The known modality label
+m
+i
+m_{i}
+routes this rollout to the corresponding offline teacher
+π
+T
+m
+i
+\pi_{T}^{m_{i}}
+. Each teacher is obtained by applying GRPO to its modality-specific data and evaluates the student-generated trajectory rather than producing a target response.
+OPOD
+converts this evaluation into three complementary components. One-Sided Teacher Guidance retains only positive token-level teacher–student margins, removing the constraint where the student already matches or exceeds the routed teacher. Adaptive Modality Control maintains a separate constraint budget and dual weight for each modality, producing the modality-controlled teacher loss
+ℒ
+tc
+\mathcal{L}_{\mathrm{tc}}
+. Verification Reward reuses the routed teacher as a trajectory verifier and combines correctness-gated answer confidence with ungated reasoning gain. The verification reward is added to the task reward to form the rollout advantage used by
+ℒ
+rl
+\mathcal{L}_{\mathrm{rl}}
+. Finally,
+ℒ
+rl
+\mathcal{L}_{\mathrm{rl}}
+,
+ℒ
+tc
+\mathcal{L}_{\mathrm{tc}}
+, and the reference regularizer
+α
+​
+ℒ
+ref
+\alpha\mathcal{L}_{\mathrm{ref}}
+are jointly optimized to update the shared student, while the offline teachers remain fixed. The teachers are discarded after post-training, so inference retains a single student without teacher-ensemble latency or memory. The following subsections detail these components.
+One-Sided Teacher Guidance
+For each sample
+(
+x
+i
+,
+m
+i
+)
+(x_{i},m_{i})
+, the modality label selects the routed teacher
+π
+T
+m
+i
+\pi_{T}^{m_{i}}
+. We use the OPD reward
+r
+i
+,
+t
+opd
+r_{i,t}^{\mathrm{opd}}
+defined above as a teacher-student margin on the sampled token. A positive margin means that the routed teacher assigns a higher probability than the student, while a negative margin means that the student already assigns a higher probability. Instead of treating both sides symmetrically,
+OPOD
+keeps only the positive part:
+c
+i
+,
+t
+=
+ReLU
+⁡
+(
+r
+i
+,
+t
+opd
+)
+.
+c_{i,t}=\mathrm{ReLU}\left(r_{i,t}^{\mathrm{opd}}\right).
+(2)
+Thus, teacher guidance is applied only where the teacher is ahead of the student. Once the student matches or exceeds the teacher on a token, the constraint becomes zero and no longer pulls the student back. We summarize the remaining teacher guidance on a rollout by
+c
+i
+=
+1
+T
+i
+​
+∑
+t
+=
+1
+T
+i
+c
+i
+,
+t
+.
+c_{i}=\frac{1}{T_{i}}\sum_{t=1}^{T_{i}}c_{i,t}.
+This one-sided form preserves guidance on weak tokens while leaving room for the student to improve beyond saturated teachers.
+Adaptive Modality Control
+After obtaining the one-sided constraint,
+OPOD
+controls its strength at the modality level. This is important because text, audio, and image teachers can progress at different speeds during on-policy training. We therefore maintain a separate trust-region weight
+β
+m
+\beta_{m}
+for each modality.
+For a mini-batch
+ℬ
+\mathcal{B}
+, let
+ℬ
+m
+=
+{
+i
+∈
+ℬ
+:
+m
+i
+=
+m
+}
+\mathcal{B}_{m}=\{i\in\mathcal{B}:m_{i}=m\}
+be the subset of samples from modality
+m
+m
+. For each modality represented in the mini-batch, we compute its average routed constraint as
+c
+¯
+m
+=
+1
+|
+ℬ
+m
+|
+​
+∑
+i
+∈
+ℬ
+m
+c
+i
+.
+\bar{c}_{m}=\frac{1}{|\mathcal{B}_{m}|}\sum_{i\in\mathcal{B}_{m}}c_{i}.
+Each modality has a target constraint budget
+ϵ
+m
+>
+0
+\epsilon_{m}>0
+. We estimate this budget once from the mean warm-up constraint for that modality, lower-bounded by a shared floor
+ϵ
+min
+\epsilon_{\min}
+, and then keep it fixed. The trust-region weight is updated as
+β
+m
+←
+clip
+⁡
+(
+β
+m
++
+η
+⁡
+(
+c
+¯
+m
+−
+ϵ
+m
+)
+,
+β
+min
+,
+β
+max
+)
+,
+\beta_{m}\leftarrow\mathrm{clip}\left(\beta_{m}+\eta(\bar{c}_{m}-\epsilon_{m}),\beta_{\min},\beta_{\max}\right),
+(3)
+where
+η
+>
+0
+\eta>0
+is the dual step size and
+0
+≤
+β
+min
+<
+β
+max
+0\leq\beta_{\min}<\beta_{\max}
+are the lower and upper bounds on the dual weight. This update is applied only when
+|
+ℬ
+m
+|
+>
+0
+|\mathcal{B}_{m}|>0
+. When the student is far from a modality teacher,
+c
+¯
+m
+\bar{c}_{m}
+exceeds the target budget and the corresponding weight increases; when the constraint is already small, the weight decreases. The current weights define the routed teacher constraint
+ℒ
+tc
+=
+1
+|
+ℬ
+|
+​
+∑
+i
+∈
+ℬ
+β
+m
+i
+​
+c
+i
+.
+\mathcal{L}_{\mathrm{tc}}=\frac{1}{|\mathcal{B}|}\sum_{i\in\mathcal{B}}\beta_{m_{i}}c_{i}.
+This per-modality control prevents one teacher from dominating the shared backbone update and allows each modality to keep its own pace during distillation.
+Verification Reward
+Beyond token-level guidance, the routed teacher can also assess the quality of a complete rollout. We therefore reuse the same modality teacher as a verifier and add a reward that evaluates both the final answer and the reasoning trace produced by the student.
+Let
+a
+i
+a_{i}
+be the final answer extracted from
+y
+i
+y_{i}
+,
+a
+i
+⋆
+a_{i}^{\star}
+be the gold answer, and
+S
+i
+S_{i}
+denote the token positions of the final answer. We first measure whether the routed teacher supports the student’s final answer:
+A
+i
+=
+1
+|
+S
+i
+|
+​
+∑
+t
+∈
+S
+i
+log
+⁡
+π
+T
+m
+i
+​
+(
+y
+i
+,
+t
+∣
+x
+i
+,
+y
+i
+,
+<
+t
+)
+.
+A_{i}=\frac{1}{|S_{i}|}\sum_{t\in S_{i}}\log\pi_{T}^{m_{i}}(y_{i,t}\mid x_{i},y_{i,<t}).
+To avoid rewarding confident but wrong answers, this term is gated by final correctness:
+A
+~
+i
+=
+𝟏
+[
+a
+i
+=
+a
+i
+⋆
+]
+⋅
+clip
+(
+A
+i
+,
+−
+C
+,
+0
+)
+.
+\tilde{A}_{i}=\mathbf{1}[a_{i}=a_{i}^{\star}]\cdot\mathrm{clip}(A_{i},-C,0).
+Here
+C
+>
+0
+C>0
+is the clipping threshold shared with the reasoning-gain term below.
+We further measure whether the student’s reasoning trace helps the teacher infer the correct answer. Let
+z
+i
+z_{i}
+be the reasoning trace before the final answer. The reasoning gain is
+B
+i
+=
+log
+⁡
+π
+T
+m
+i
+​
+(
+a
+i
+⋆
+∣
+x
+i
+,
+z
+i
+)
+−
+log
+⁡
+π
+T
+m
+i
+​
+(
+a
+i
+⋆
+∣
+x
+i
+)
+.
+B_{i}=\log\pi_{T}^{m_{i}}(a_{i}^{\star}\mid x_{i},z_{i})-\log\pi_{T}^{m_{i}}(a_{i}^{\star}\mid x_{i}).
+Unlike the answer-confidence term, this gain is not gated by final correctness. Thus, difficult samples can still provide learning signal when the reasoning trace moves the teacher toward the correct answer, even if the final answer is wrong. We clip it as
+B
+~
+i
+=
+clip
+⁡
+(
+B
+i
+,
+−
+C
+,
+C
+)
+.
+\tilde{B}_{i}=\mathrm{clip}(B_{i},-C,C).
+The process reward is then
+r
+i
+proc
+=
+w
+A
+​
+A
+~
+i
++
+w
+B
+​
+B
+~
+i
+,
+r_{i}^{\mathrm{proc}}=w_{A}\tilde{A}_{i}+w_{B}\tilde{B}_{i},
+(4)
+where
+w
+A
+w_{A}
+and
+w
+B
+w_{B}
+control the relative strength of answer confidence and reasoning gain.
+Training Objective
+For each rollout, we combine the task reward with the verification reward:
+r
+i
+=
+r
+i
+task
++
+r
+i
+proc
+.
+r_{i}=r_{i}^{\mathrm{task}}+r_{i}^{\mathrm{proc}}.
+For each rollout
+i
+i
+, let
+𝒢
+i
+⊆
+ℬ
+\mathcal{G}_{i}\subseteq\mathcal{B}
+contain the rollouts sampled from the same prompt. Let
+μ
+i
+\mu_{i}
+and
+σ
+i
+\sigma_{i}
+denote the mean and standard deviation of
+{
+r
+j
+:
+j
+∈
+𝒢
+i
+}
+\{r_{j}:j\in\mathcal{G}_{i}\}
+, respectively. We compute the rollout-level advantage as
+R
+^
+i
+=
+r
+i
+−
+μ
+i
+σ
+i
++
+δ
+,
+\hat{R}_{i}=\frac{r_{i}-\mu_{i}}{\sigma_{i}+\delta},
+where
+δ
+>
+0
+\delta>0
+is a numerical stabilizer. We then optimize the student with an on-policy objective
+ℒ
+rl
+=
+−
+1
+|
+ℬ
+|
+∑
+i
+∈
+ℬ
+R
+^
+i
+1
+T
+i
+∑
+t
+=
+1
+T
+i
+log
+π
+θ
+(
+y
+i
+,
+t
+∣
+x
+i
+,
+y
+i
+,
+<
+t
+)
+.
+\mathcal{L}_{\mathrm{rl}}=-\frac{1}{|\mathcal{B}|}\sum_{i\in\mathcal{B}}\hat{R}_{i}\frac{1}{T_{i}}\sum_{t=1}^{T_{i}}\log\pi_{\theta}(y_{i,t}\mid x_{i},y_{i,<t}).
+Let
+h
+i
+,
+t
+=
+(
+x
+i
+,
+y
+i
+,
+<
+t
+)
+h_{i,t}=(x_{i},y_{i,<t})
+and let
+π
+ref
+\pi_{\mathrm{ref}}
+be the fixed policy before on-policy training. We use the rollout-averaged reference KL
+ℒ
+ref
+=
+1
+|
+ℬ
+|
+∑
+i
+∈
+ℬ
+1
+T
+i
+∑
+t
+=
+1
+T
+i
+D
+KL
+(
+π
+θ
+(
+⋅
+∣
+h
+i
+,
+t
+)
+∥
+π
+ref
+(
+⋅
+∣
+h
+i
+,
+t
+)
+)
+.
+\mathcal{L}_{\mathrm{ref}}=\frac{1}{|\mathcal{B}|}\sum_{i\in\mathcal{B}}\frac{1}{T_{i}}\sum_{t=1}^{T_{i}}D_{\mathrm{KL}}\!\left(\pi_{\theta}(\cdot\mid h_{i,t})\,\|\,\pi_{\mathrm{ref}}(\cdot\mid h_{i,t})\right).
+The overall objective combines the policy loss, the routed teacher constraint, and this reference regularizer:
+ℒ
+=
+ℒ
+rl
++
+ℒ
+tc
++
+α
+​
+ℒ
+ref
+.
+\mathcal{L}=\mathcal{L}_{\mathrm{rl}}+\mathcal{L}_{\mathrm{tc}}+\alpha\mathcal{L}_{\mathrm{ref}}.
+(5)
+Here
+α
+≥
+0
+\alpha\geq 0
+controls the reference KL strength. In this objective, task rewards determine final correctness, verification rewards provide process-level guidance, and one-sided teacher constraints keep each modality aligned with its specialized expert.
+Model
+Text
+Vision
+Audio
+Omni
+Overall
+AIME25
+AIME26
+HQA
+MMLU-Pro
+GPQA
+MMMU
+MathV.
+ChartQA
+AOKVQA
+MMAU
+AVQA
+OmniBench
+Avg.
+Qwen3-Omni-30B-A3B
+Text teacher
+47.9
+57.7
+41.5
+76.8
+65.8
+67.7
+76.3
+86.5
+87.7
+76.0
+79.8
+61.1
+68.7
+Image teacher
+47.9
+52.1
+27.3
+77.3
+64.8
+68.2
+77.3
+87.8
+88.6
+75.7
+80.8
+61.5
+67.4
+Audio teacher
+52.1
+59.2
+27.3
+76.9
+64.0
+67.4
+76.4
+87.2
+88.9
+79.1
+84.4
+55.6
+68.2
+Base
+49.2
+52.9
+26.8
+77.0
+65.3
+67.9
+76.3
+85.8
+87.6
+75.6
+79.3
+60.3
+67.0
+GRPO
+49.2
+53.8
+28.0
+76.7
+65.3
+67.9
+76.7
+86.2
+87.9
+76.2
+80.5
+59.7
+67.3
+Native OPD
+51.7
+55.8
+41.1
+77.5
+64.9
+68.4
+76.4
+73.4
+88.0
+75.8
+81.2
+60.3
+67.9
+ExOPD
+50.0
+64.2
+41.0
+77.1
+63.5
+68.0
+76.5
+87.2
+88.7
+65.1
+83.2
+58.8
+68.6
+OPOD
+55.0
+63.3
+41.1
+78.2
+68.7
+68.7
+77.6
+87.6
+89.1
+76.6
+82.6
+61.1
+70.8
+Qwen2.5-Omni-7B
+Base
+5.0
+3.3
+24.1
+32.5
+31.8
+51.7
+67.5
+66.2
+85.1
+71.4
+76.8
+47.2
+46.9
+GRPO
+10.0
+3.3
+22.9
+38.5
+32.1
+51.4
+67.7
+67.2
+86.5
+73.0
+80.3
+44.8
+48.1
+Native OPD
+6.7
+3.3
+28.8
+52.4
+32.3
+53.1
+66.8
+69.1
+81.7
+73.1
+80.0
+47.3
+49.5
+ExOPD
+6.7
+8.3
+29.5
+52.4
+30.8
+51.4
+66.4
+73.8
+82.6
+72.0
+78.4
+46.3
+49.9
+OPOD
+11.7
+6.7
+29.8
+52.5
+31.1
+54.0
+67.5
+79.7
+85.7
+75.0
+79.1
+48.0
+51.7
+Qwen2.5-Omni-3B
+Base
+1.7
+1.7
+18.1
+22.8
+24.5
+42.8
+53.8
+57.3
+81.9
+69.9
+72.4
+41.2
+40.7
+GRPO
+3.3
+1.7
+17.4
+24.5
+29.0
+44.6
+56.4
+59.7
+83.8
+71.6
+74.9
+41.7
+42.4
+Native OPD
+1.7
+3.3
+23.5
+36.4
+26.5
+44.9
+59.4
+61.2
+84.3
+69.3
+75.4
+42.6
+44.0
+ExOPD
+1.7
+3.3
+24.5
+37.9
+30.3
+43.9
+59.9
+62.3
+83.6
+69.9
+76.3
+40.2
+44.5
+OPOD
+5.0
+6.7
+25.6
+41.5
+28.5
+45.8
+60.5
+67.5
+83.7
+70.8
+76.9
+41.5
+46.2
+Table 1:
+Main results across text, visual, audio, and omni-modal benchmarks. All numbers are accuracy in percentage. For each column within a backbone block, the best result is shown in
+bold
+and the second-best result is
+underlined
+; specialist teachers are included in the upper-block comparison.
+Experiments
+Experimental Setup
+Models and teachers.
+Our main experiments use Qwen3-Omni-30B-A3B-Instruct
+(
+Xu et al. 2025b
+)
+as the student backbone. Starting from the same backbone, we construct three modality-specialized teachers by applying GRPO separately to the corresponding text, image, and audio training data. During distillation, each student rollout is routed to the teacher that matches the modality of the prompt. We also evaluate smaller Qwen2.5-Omni students
+(
+Xu et al. 2025a
+)
+to test whether the same recipe transfers to dense omni-modal models with a different multimodal tokenizer and processor.
+Baselines.
+We compare
+OPOD
+with several baselines. The base model is the original omni-modal instruction model before further training. GRPO
+(
+Shao et al. 2024
+)
+trains one student on the union of the text, image, and audio data using task rewards only, without teacher distillation. Native OPD applies standard on-policy distillation from the routed modality teacher
+(
+Agarwal et al. 2024
+;
+Gu et al. 2024
+)
+. ExOPD follows reward extrapolation and uses a stronger teacher direction to encourage improvement beyond the teacher
+(
+Yang et al. 2026
+)
+. We also report the three separately GRPO-trained modality specialists as references rather than as deployable ensemble models.
+Benchmarks.
+We evaluate text, visual, audio, and omni-modal reasoning. The text benchmarks include AIME25, AIME26, HotpotQA
+(
+Yang et al. 2018
+)
+, MMLU-Pro
+(
+Wang et al. 2024
+)
+, and GPQA
+(
+Rein et al. 2023
+)
+. The visual benchmarks include MMMU
+(
+Yue et al. 2024
+)
+, MathVista
+(
+Lu et al. 2024
+)
+, ChartQA
+(
+Masry et al. 2022
+)
+, and A-OKVQA
+(
+Schwenk et al. 2022
+)
+. The audio benchmarks include MMAU
+(
+Sakshi et al. 2025
+)
+and AVQA
+(
+Yang et al. 2022
+)
+, and we use OmniBench
+(
+Li et al. 2026d
+)
+for omni-modal evaluation. All results are reported as accuracy, and the overall score is the average over these twelve benchmarks.
+Implementation details.
+We train on a cluster of 32 NVIDIA H20 GPUs. Unless otherwise specified, student training uses 16 GPUs, while the remaining GPUs host the text, audio, and image teacher servers for online guidance. We use eight samples per prompt, a rollout batch size of 16, and a global batch size of 64. The maximum prompt length and the maximum response length are both 8,192 tokens. For
+OPOD
+, we use the verification reward with
+w
+A
+=
+0.2
+w_{A}=0.2
+,
+w
+B
+=
+0.1
+w_{B}=0.1
+, and clipping threshold
+C
+=
+2.0
+C=2.0
+. The dual controller estimates each
+ϵ
+m
+\epsilon_{m}
+from a 10-step warm-up and uses
+ϵ
+min
+=
+0.02
+\epsilon_{\min}=0.02
+. We keep a reference KL regularizer in all on-policy runs to reduce policy drift.
+Variant
+Text
+Vision
+Audio
+Omni
+Overall
+AIME25
+AIME26
+HQA
+MMLU-Pro
+GPQA
+MMMU
+MathV.
+ChartQA
+AOKVQA
+MMAU
+AVQA
+OmniBench
+Avg.
+𝚫
+\mathbf{\Delta}
+Full
+OPOD
+55.0
+63.3
+41.1
+78.2
+68.7
+68.7
+77.6
+87.6
+89.1
+76.6
+82.6
+61.1
+70.8
+—
+−
+-
+One-Sided Guidance
+50.0
+60.0
+40.5
+77.0
+63.4
+68.2
+76.7
+87.2
+87.7
+76.3
+80.9
+60.3
+69.0
+−
+1.8
+-1.8
+−
+-
+Modality Control
+47.1
+60.4
+36.9
+77.6
+65.6
+67.9
+76.0
+86.5
+88.5
+76.0
+80.3
+60.5
+68.6
+−
+2.2
+-2.2
+−
+-
+Verification Reward
+48.3
+60.0
+40.6
+77.3
+65.9
+66.9
+76.1
+86.5
+87.9
+75.3
+80.8
+59.7
+68.8
+−
+2.0
+-2.0
+−
+-
+Reasoning Gain
+52.9
+63.3
+38.8
+77.1
+65.0
+67.7
+76.4
+85.8
+88.0
+76.0
+80.1
+59.1
+69.2
+−
+1.6
+-1.6
+−
+-
+Answer Confidence
+51.7
+60.0
+40.9
+77.1
+64.1
+68.1
+76.8
+87.8
+88.6
+76.0
+81.7
+59.8
+69.4
+−
+1.4
+-1.4
+Table 2:
+Ablation results on Qwen3-Omni-30B-A3B.
+Δ
+\Delta
+denotes the change in Avg. relative to Full
+OPOD
+.
+Main Results
+Overall performance.
+Table
+1
+reports the main evaluation results. On Qwen3-Omni-30B-A3B,
+OPOD
+achieves the best overall average of 70.8, outperforming the base model, mixed-modality GRPO, native OPD, ExOPD, and the strongest modality-specialized teacher by 3.8, 3.5, 2.9, 2.2, and 2.1 points, respectively, while retaining a single deployable model. It surpasses both the base model and GRPO on all 12 benchmarks, improves over native OPD on 11 while tying the remaining one, and exceeds ExOPD on 10. When the specialist teachers are included,
+OPOD
+ranks first or second on 11 of 12 benchmarks.
+Specialist consolidation.
+The 30B result goes beyond selecting the best teacher benchmark by benchmark. Compared separately with the text, image, and audio teachers,
+OPOD
+scores higher on 10 of 12 benchmarks against each specialist. Moreover, an oracle that selects the strongest teacher separately for every benchmark reaches an average of 70.3, still 0.5 points below the single
+OPOD
+student. Surpassing this oracle shows that joint consolidation recovers improvements beyond preserving the strongest specialist for each benchmark.
+Cross-modal balance.
+More importantly,
+OPOD
+improves all modality groups rather than trading one capability for another. Relative to the base model, its aggregated text, vision, audio, and omni-modal scores increase by 7.0, 1.4, 2.2, and 0.8 points, respectively. In contrast, GRPO drops by 0.6 points on omni-modal evaluation, native OPD loses 2.9 points on vision, and ExOPD loses 3.3 points on audio and 1.5 points on omni-modal evaluation. These results support the need to control teacher guidance separately across modalities when training a shared omni-modal backbone.
+Figure 3:
+Improvement in the 12-benchmark average over the corresponding base model across student backbones.
+OPOD
+provides the largest gain at every scale.
+Scaling across student backbones.
+Figure
+3
+summarizes the average improvement over the corresponding base model at each scale.
+OPOD
+delivers the largest gain throughout, improving the 3B, 7B, and 30B-A3B students by 5.5, 4.8, and 3.8 points, respectively. At 7B and 3B, it ranks first or second on 10 and 9 benchmarks; its largest base-relative gains span MMLU-Pro (20.0 and 18.7 points) and ChartQA (13.5 and 10.2). This consistency shows that the method transfers across dense and mixture-of-experts omni-modal backbones.
+The comparison also separates general post-training headroom from method-specific gains. Improvements over the base become smaller as backbone capacity increases for every baseline, yet
+OPOD
+retains a 3.8-point gain on 30B-A3B, compared with 1.6 points for ExOPD, 0.9 for native OPD, and 0.3 for GRPO. Consequently, its margin over the strongest alternative grows from 1.7 points at 3B to 1.8 at 7B and 2.2 at 30B-A3B. The advantage therefore persists even when a stronger base leaves less room for generic post-training improvements.
+The method ordering is unchanged across scales, and
+OPOD
+maintains margins of 3.8, 3.6, and 3.5 points over mixed-modality GRPO, reinforcing that its gain is not tied to one parameter regime.
+Figure 4:
+Dynamics of adaptive modality control in the Qwen3-Omni-30B-A3B
+OPOD
+run. (a) Running estimates of the modality-specific constraint budgets during the 10-step warm-up, yielding frozen values of
+0.020
+0.020
+,
+0.191
+0.191
+, and
+0.254
+0.254
+for text, image, and audio. (b) Five-update moving averages of the constraint gaps
+c
+¯
+m
+−
+ϵ
+m
+\bar{c}_{m}-\epsilon_{m}
+, where zero denotes each modality’s calibrated target. (c) The corresponding control weights
+β
+m
+\beta_{m}
+. Annotations mark the first optimization step at which each weight reaches
+β
+min
+=
+0.1
+\beta_{\min}=0.1
+.
+Ablation Study
+Core components.
+Table
+2
+reports the Qwen3-Omni-30B-A3B results. Removing one-sided guidance, adaptive modality control, or the verification reward lowers the average by 1.8, 2.2, and 2.0 points, respectively. Full
+OPOD
+outperforms each variant on all 12 benchmarks, showing that the three components contribute consistently rather than through a small set of favorable tasks.
+Modality control.
+Replacing the three adaptive weights
+β
+m
+\beta_{m}
+with one fixed weight shared across modalities produces the largest degradation. The corresponding text, vision, audio, and omni-modal scores decrease by 3.7, 1.0, 1.5, and 0.6 points, respectively. The decline in every evaluation group shows that uniform teacher pressure creates broad cross-modal trade-offs rather than an isolated benchmark failure. Text drops most even though image retains guidance longest in Figure
+4
+, confirming that guidance duration reflects calibrated constraint gaps rather than modality difficulty.
+Reward decomposition.
+We further separate the two terms in the verification reward. Removing reasoning gain and answer confidence reduces the average by 1.6 and 1.4 points, respectively. Full
+OPOD
+matches or exceeds the variant without reasoning gain on every benchmark and outperforms the variant without answer confidence on 11 of 12. Their profiles also differ: reasoning gain has larger effects on AVQA and OmniBench, whereas answer confidence has larger effects on AIME25, AIME26, and GPQA. The former evaluates whether the generated reasoning makes the gold answer more likely, while the latter measures teacher support for a correct final answer. The two signals therefore capture complementary aspects of trajectory quality.
+Analysis of Adaptive Modality Control
+Adaptive modality control produces the largest drop in the overall average when removed, so we further examine how the controller responds to modality-specific constraint signals during training. Figure
+4
+reports controller statistics extracted from the full 30B
+OPOD
+training run, while restricting the visualization to the 10-step warm-up and the first 80 optimization steps.
+Modality-specific calibration.
+During warm-up, the running estimates in Figure
+4
+(a) yield frozen budgets of
+ϵ
+text
+=
+0.020
+\epsilon_{\mathrm{text}}=0.020
+,
+ϵ
+image
+=
+0.191
+\epsilon_{\mathrm{image}}=0.191
+, and
+ϵ
+audio
+=
+0.254
+\epsilon_{\mathrm{audio}}=0.254
+. The largest budget is approximately
+12.7
+×
+12.7\times
+the smallest, showing that the observed warm-up scale of the one-sided constraints differs substantially across modalities and motivating separate calibrated targets. Because the final warm-up batch contains no image sample, the image endpoint denotes the budget frozen from the available image observations rather than an additional measurement.
+Data-driven control trajectories.
+After calibration, Figure
+4
+(b) shows the five-update moving average of each constraint gap
+c
+¯
+m
+−
+ϵ
+m
+\bar{c}_{m}-\epsilon_{m}
+. A positive gap indicates that the discrepancy exceeds the calibrated budget and increases the corresponding teacher weight, whereas a negative gap allows the controller to reduce it. The audio gap remains below its target throughout the plotted post-warm-up window, the text gap gradually moves farther below its target, and the image gap remains closer to its boundary for longer. Consequently, although all three weights begin near
+0.6
+0.6
+, they first reach
+β
+min
+=
+0.1
+\beta_{\min}=0.1
+at different optimization steps: 24 for audio, 54 for text, and 80 for image, as shown in Figure
+4
+(c). These trajectories show that the modality weights are neither shared nor governed by a prescribed common annealing schedule. Instead, the controller independently releases teacher pressure for modalities whose constraints fall within budget while retaining guidance longer for modalities that remain near their calibrated boundaries. This behavior provides a mechanism-level interpretation of the 2.2-point degradation observed when adaptive modality control is removed.
+Conclusion
+We presented
+OPOD
+, an on-policy omni distillation framework that consolidates text, image, and audio specialists into a single omni-modal policy through modality-decoupled multi-teacher guidance. Unlike uniform multi-teacher supervision,
+OPOD
+coordinates the specialists at three complementary levels. Its one-sided token constraint retains guidance only where the routed teacher is ahead, its modality-specific controller adapts teacher pressure to separately calibrated budgets, and its verification reward evaluates both answer confidence and reasoning gain over complete trajectories. Across twelve benchmarks,
+OPOD
+achieves the best overall average on all three evaluated backbones, outperforming the strongest comparator by 2.1, 1.8, and 1.7 points on 30B, 7B, and 3B. On the 30B backbone, it exceeds the base model and mixed-modality GRPO on every benchmark and ranks first or second on eleven when the specialist teachers are included. Ablations show that all three levels contribute, with adaptive modality control producing the largest degradation when replaced by a fixed shared weight. The controller analysis further reveals distinct calibrated budgets and independently emerging teacher-weight trajectories, providing direct evidence that the three teachers require different guidance schedules. The teachers are discarded after post-training, retaining single-student inference without ensemble overhead. Together, these results establish
+OPOD
+as an effective approach to consolidating modality specialists into a deployable omni-modal agent.
+References
+Agarwal
+et al.
+(2024)
+R. Agarwal, N. Vieillard, Y. Zhou, P. Stanczyk, S. R. Garea, M. Geist, and O. Bachem
+On-policy distillation of language models: learning from self-generated mistakes
+.
+In
+The Twelfth International Conference on Learning Representations,
+ICLR 2024, Vienna, Austria, May 7-11, 2024
+,
+External Links:
+Link
+Cited by:
+Introduction
+,
+On-policy distillation.
+,
+Baselines.
+.
+Bai
+et al.
+(2023)
+J. Bai, S. Bai, S. Yang, S. Wang, S. Tan, P. Wang, J. Lin, C. Zhou, and J. Zhou
+Qwen-vl: A frontier large vision-language model with versatile abilities
+.
+CoRR
+abs/2308.12966
+.
+External Links:
+Link
+,
+Document
+,
+2308.12966
+Cited by:
+Omni-modal post-training.
+.
+Chu
+et al.
+(2024)
+Y. Chu, J. Xu, Q. Yang, H. Wei, X. Wei, Z. Guo, Y. Leng, Y. Lv, J. He, J. Lin, C. Zhou, and J. Zhou
+Qwen2-audio technical report
+.
+CoRR
+abs/2407.10759
+.
+External Links:
+Link
+,
+Document
+,
+2407.10759
+Cited by:
+Introduction
+,
+Omni-modal post-training.
+.
+Dai
+et al.
+(2023)
+W. Dai, J. Li, D. Li, A. M. H. Tiong, J. Zhao, W. Wang, B. Li, P. Fung, and S. C. H. Hoi
+InstructBLIP: towards general-purpose vision-language models with instruction tuning
+.
+In
+Advances in Neural Information Processing Systems 36: Annual Conference
+on Neural Information Processing Systems 2023, NeurIPS 2023, New Orleans,
+LA, USA, December 10 - 16, 2023
+,
+A. Oh, T. Naumann, A. Globerson, K. Saenko, M. Hardt, and S. Levine (Eds.)
+,
+External Links:
+Link
+Cited by:
+Introduction
+,
+Omni-modal post-training.
+.
+Gu
+et al.
+(2024)
+Y. Gu, L. Dong, F. Wei, and M. Huang
+MiniLLM: knowledge distillation of large language models
+.
+In
+The Twelfth International Conference on Learning Representations,
+ICLR 2024, Vienna, Austria, May 7-11, 2024
+,
+External Links:
+Link
+Cited by:
+Introduction
+,
+On-policy distillation.
+,
+Baselines.
+.
+Hinton
+et al.
+(2015)
+G. E. Hinton, O. Vinyals, and J. Dean
+Distilling the knowledge in a neural network
+.
+CoRR
+abs/1503.02531
+.
+External Links:
+Link
+,
+1503.02531
+Cited by:
+Introduction
+,
+On-policy distillation.
+.
+Hou
+et al.
+(2026)
+W. Hou, S. Peng, W. Wang, Z. Ruan, Y. Zhang, Z. Zhou, M. Gao, Y. Chen, K. Wang, H. Yang, C. Zhang, Z. Tian, H. Hu, Y. Yang, F. Wu, and H. Fan
+Uni-opd: unifying on-policy distillation with a dual-perspective recipe
+.
+CoRR
+abs/2605.03677
+.
+External Links:
+Link
+,
+Document
+,
+2605.03677
+Cited by:
+On-policy distillation.
+.
+Kim and Rush (2016)
+Y. Kim and A. M. Rush
+Sequence-level knowledge distillation
+.
+In
+Proceedings of the 2016 Conference on Empirical Methods in Natural
+Language Processing, EMNLP 2016, Austin, Texas, USA, November 1-4,
+2016
+,
+J. Su, X. Carreras, and K. Duh (Eds.)
+,
+pp. 1317–1327
+.
+External Links:
+Link
+,
+Document
+Cited by:
+On-policy distillation.
+.
+Li
+et al.
+(2026a)
+J. Li, H. Yin, H. Xu, B. Xu, W. Tan, Z. He, J. Ju, Z. Luo, and J. Luan
+Video-opd: efficient post-training of multimodal large language models for temporal video grounding via on-policy distillation
+.
+CoRR
+abs/2602.02994
+.
+External Links:
+Link
+,
+Document
+,
+2602.02994
+Cited by:
+Omni-modal post-training.
+.
+Li
+et al.
+(2023)
+J. Li, D. Li, S. Savarese, and S. C. H. Hoi
+BLIP-2: bootstrapping language-image pre-training with frozen image encoders and large language models
+.
+In
+International Conference on Machine Learning, ICML 2023, 23-29 July
+2023, Honolulu, Hawaii, USA
+,
+A. Krause, E. Brunskill, K. Cho, B. Engelhardt, S. Sabato, and J. Scarlett (Eds.)
+,
+Proceedings of Machine Learning Research
+, Vol.
+202
+,
+pp. 19730–19742
+.
+External Links:
+Link
+Cited by:
+Introduction
+,
+Omni-modal post-training.
+.
+Li
+et al.
+(2026b)
+X. Li, W. Jiao, J. Jin, S. Wang, G. Dong, J. Jin, H. Wang, Y. Wang, J. Wen, Y. Lu, and Z. Dou
+OmniGAIA: towards native omni-modal AI agents
+.
+CoRR
+abs/2602.22897
+.
+External Links:
+Link
+,
+Document
+,
+2602.22897
+Cited by:
+Omni-modal post-training.
+.
+Li
+et al.
+(2026c)
+Y. Li, Y. Zuo, B. He, J. Zhang, C. Xiao, C. Qian, T. Yu, H. Gao, W. Yang, Z. Liu, and N. Ding
+Rethinking on-policy distillation of large language models: phenomenology, mechanism, and recipe
+.
+CoRR
+abs/2604.13016
+.
+External Links:
+Link
+,
+Document
+,
+2604.13016
+Cited by:
+On-policy distillation.
+.
+Li
+et al.
+(2026d)
+Y. Li, G. Zhang, Y. Ma, R. Yuan, H. Guo, Y. Liang, J. Liu, N. Wang, J. Yang, S. Wu,
+et al.
+Omnibench: towards the future of universal omni-language models
+.
+Advances in Neural Information Processing Systems
+38
+.
+Cited by:
+Benchmarks.
+.
+Lightman
+et al.
+(2024)
+H. Lightman, V. Kosaraju, Y. Burda, H. Edwards, B. Baker, T. Lee, J. Leike, J. Schulman, I. Sutskever, and K. Cobbe
+Let’s verify step by step
+.
+In
+The Twelfth International Conference on Learning Representations,
+ICLR 2024, Vienna, Austria, May 7-11, 2024
+,
+External Links:
+Link
+Cited by:
+Introduction
+.
+Liu
+et al.
+(2023)
+H. Liu, C. Li, Q. Wu, and Y. J. Lee
+Visual instruction tuning
+.
+CoRR
+abs/2304.08485
+.
+External Links:
+Link
+,
+Document
+,
+2304.08485
+Cited by:
+Omni-modal post-training.
+.
+Lu
+et al.
+(2024)
+P. Lu, H. Bansal, T. Xia, J. Liu, C. Li, H. Hajishirzi, H. Cheng, K. Chang, M. Galley, and J. Gao
+Mathvista: evaluating mathematical reasoning of foundation models in visual contexts
+.
+In
+International Conference on Learning Representations
+,
+Vol.
+2024
+,
+pp. 23439–23554
+.
+Cited by:
+Introduction
+,
+Benchmarks.
+.
+Ma
+et al.
+(2026)
+W. Ma, J. Wei, L. Zhao, H. Zhang, B. Xiao, L. Li, Q. Yang, B. Gao, Y. Wang, R. Li, J. Dong, Z. Sui, and F. Luo
+MOPD: multi-teacher on-policy distillation for capability integration in LLM post-training
+.
+CoRR
+abs/2606.30406
+.
+External Links:
+Link
+,
+Document
+,
+2606.30406
+Cited by:
+Introduction
+.
+Masry
+et al.
+(2022)
+A. Masry, J. Q. Tan, S. Joty, E. Hoque,
+et al.
+Chartqa: a benchmark for question answering about charts with visual and logical reasoning
+.
+In
+Findings of the association for computational linguistics: ACL 2022
+,
+pp. 2263–2279
+.
+Cited by:
+Benchmarks.
+.
+Rein
+et al.
+(2023)
+D. Rein, B. L. Hou, A. C. Stickland, J. Petty, R. Y. Pang, J. Dirani, J. Michael, and S. R. Bowman
+GPQA: A graduate-level google-proof q&a benchmark
+.
+CoRR
+abs/2311.12022
+.
+External Links:
+Link
+,
+Document
+,
+2311.12022
+Cited by:
+Benchmarks.
+.
+Sakshi
+et al.
+(2025)
+S. Sakshi, U. Tyagi, S. Kumar, A. Seth, R. Selvakumar, O. Nieto, R. Duraiswami, S. Ghosh, and D. Manocha
+Mmau: a massive multi-task audio understanding and reasoning benchmark
+.
+In
+International Conference on Learning Representations
+,
+Vol.
+2025
+,
+pp. 84929–84964
+.
+Cited by:
+Introduction
+,
+Benchmarks.
+.
+Sanh
+et al.
+(2019)
+V. Sanh, L. Debut, J. Chaumond, and T. Wolf
+DistilBERT, a distilled version of BERT: smaller, faster, cheaper and lighter
+.
+CoRR
+abs/1910.01108
+.
+External Links:
+Link
+,
+1910.01108
+Cited by:
+On-policy distillation.
+.
+Schwenk
+et al.
+(2022)
+D. Schwenk, A. Khandelwal, C. Clark, K. Marino, and R. Mottaghi
+A-okvqa: a benchmark for visual question answering using world knowledge
+.
+In
+European conference on computer vision
+,
+pp. 146–162
+.
+Cited by:
+Benchmarks.
+.
+Setlur
+et al.
+(2025)
+A. Setlur, C. Nagpal, A. Fisch, X. Geng, J. Eisenstein, R. Agarwal, A. Agarwal, J. Berant, and A. Kumar
+Rewarding progress: scaling automated process verifiers for LLM reasoning
+.
+In
+The Thirteenth International Conference on Learning Representations,
+ICLR 2025, Singapore, April 24-28, 2025
+,
+External Links:
+Link
+Cited by:
+Introduction
+.
+Shao
+et al.
+(2024)
+Z. Shao, P. Wang, Q. Zhu, R. Xu, J. Song, M. Zhang, Y. K. Li, Y. Wu, and D. Guo
+DeepSeekMath: pushing the limits of mathematical reasoning in open language models
+.
+CoRR
+abs/2402.03300
+.
+External Links:
+Link
+,
+Document
+,
+2402.03300
+Cited by:
+Introduction
+,
+Baselines.
+.
+Wan
+et al.
+(2024)
+F. Wan, X. Huang, D. Cai, X. Quan, W. Bi, and S. Shi
+Knowledge fusion of large language models
+.
+In
+The Twelfth International Conference on Learning Representations,
+ICLR 2024, Vienna, Austria, May 7-11, 2024
+,
+External Links:
+Link
+Cited by:
+Introduction
+.
+Wang
+et al.
+(2026)
+S. Wang, W. Huang, X. Yu, Z. Yang, H. Lin, K. Wu, C. Xiao, C. Chen, W. Wang, B. Zhu, Y. Zhang, and C. Qin
+PRISM: pre-alignment via black-box on-policy distillation for multimodal reinforcement learning
+.
+CoRR
+abs/2604.28123
+.
+External Links:
+Link
+,
+Document
+,
+2604.28123
+Cited by:
+On-policy distillation.
+,
+Omni-modal post-training.
+.
+Wang
+et al.
+(2024)
+Y. Wang, X. Ma, G. Zhang, Y. Ni, A. Chandra, S. Guo, W. Ren, A. Arulraj, X. He, Z. Jiang,
+et al.
+Mmlu-pro: a more robust and challenging multi-task language understanding benchmark
+.
+Advances in Neural Information Processing Systems
+37
+,
+pp. 95266–95290
+.
+Cited by:
+Introduction
+,
+Benchmarks.
+.
+Xu
+et al.
+(2025a)
+J. Xu, Z. Guo, J. He, H. Hu, T. He, S. Bai, K. Chen, J. Wang, Y. Fan, K. Dang, B. Zhang, X. Wang, Y. Chu, and J. Lin
+Qwen2.5-omni technical report
+.
+CoRR
+abs/2503.20215
+.
+External Links:
+Link
+,
+Document
+,
+2503.20215
+Cited by:
+Introduction
+,
+Omni-modal post-training.
+,
+Models and teachers.
+.
+Xu
+et al.
+(2025b)
+J. Xu, Z. Guo, H. Hu, Y. Chu, X. Wang, J. He, Y. Wang, X. Shi, T. He, X. Zhu,
+et al.
+Qwen3-omni technical report
+.
+arXiv preprint arXiv:2509.17765
+.
+Cited by:
+Introduction
+,
+Models and teachers.
+.
+Yang
+et al.
+(2022)
+P. Yang, X. Wang, X. Duan, H. Chen, R. Hou, C. Jin, and W. Zhu
+Avqa: a dataset for audio-visual question answering on videos
+.
+In
+Proceedings of the 30th ACM international conference on multimedia
+,
+pp. 3480–3491
+.
+Cited by:
+Benchmarks.
+.
+Yang
+et al.
+(2026)
+W. Yang, W. Liu, R. Xie, K. Yang, S. Yang, and Y. Lin
+Learning beyond teacher: generalized on-policy distillation with reward extrapolation
+.
+CoRR
+abs/2602.12125
+.
+External Links:
+Link
+,
+Document
+,
+2602.12125
+Cited by:
+Introduction
+,
+On-policy distillation.
+,
+Baselines.
+.
+Yang
+et al.
+(2018)
+Z. Yang, P. Qi, S. Zhang, Y. Bengio, W. W. Cohen, R. Salakhutdinov, and C. D. Manning
+HotpotQA: A dataset for diverse, explainable multi-hop question answering
+.
+CoRR
+abs/1809.09600
+.
+External Links:
+Link
+,
+1809.09600
+Cited by:
+Benchmarks.
+.
+Ye
+et al.
+(2025)
+T. Ye, L. Dong, Z. Chi, X. Wu, S. Huang, and F. Wei
+Black-box on-policy distillation of large language models
+.
+CoRR
+abs/2511.10643
+.
+External Links:
+Link
+,
+Document
+,
+2511.10643
+Cited by:
+On-policy distillation.
+.
+Yin
+et al.
+(2026)
+Q. Yin, H. Yao, Y. Cai, J. Chen, Z. Wang, M. Yang, F. Su, and Z. Zhao
+H-opd: confidence aware heterogeneous multi-teacher multimodal on-policy distillation
+.
+External Links:
+2607.02592
+,
+Link
+Cited by:
+Introduction
+.
+You
+et al.
+(2017)
+S. You, C. Xu, C. Xu, and D. Tao
+Learning from multiple teacher networks
+.
+In
+Proceedings of the 23rd ACM SIGKDD International Conference on
+Knowledge Discovery and Data Mining, Halifax, NS, Canada, August 13
+- 17, 2017
+,
+pp. 1285–1294
+.
+External Links:
+Link
+,
+Document
+Cited by:
+Introduction
+.
+Yue
+et al.
+(2024)
+X. Yue, Y. Ni, K. Zhang, T. Zheng, R. Liu, G. Zhang, S. Stevens, D. Jiang, W. Ren, Y. Sun,
+et al.
+Mmmu: a massive multi-discipline multimodal understanding and reasoning benchmark for expert agi
+.
+In
+Proceedings of the IEEE/CVF conference on computer vision and pattern recognition
+,
+pp. 9556–9567
+.
+Cited by:
+Introduction
+,
+Benchmarks.
+.
+Zhang
+et al.
+(2025)
+Y. Zhang, T. Yu, H. Tian, C. Fu, P. Li, J. Zeng, W. Xie, Y. Shi, H. Zhang, J. Wu, X. Wang, Y. Hu, B. Wen, T. Gao, Z. Zhang, F. Yang, D. Zhang, L. Wang, and R. Jin
+MM-RLHF: the next step forward in multimodal LLM alignment
+.
+In
+Forty-second International Conference on Machine Learning, ICML
+2025, Vancouver, BC, Canada, July 13-19, 2025
+,
+A. Singh, M. Fazel, D. Hsu, S. Lacoste-Julien, F. Berkenkamp, T. Maharaj, K. Wagstaff, and J. Zhu (Eds.)
+,
+Proceedings of Machine Learning Research
+, Vol.
+267
+.
+External Links:
+Link
+Cited by:
+Introduction
+,
+Omni-modal post-training.
+.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+      methods listed below:
+Click the "Report Issue"
+(
+)
+button, located in the page header.
+Tip:
+You can select the relevant text first, to include it in your report.
+Our team has already identified
+the following issues
+. We appreciate your time reviewing and reporting rendering errors we
+      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+      should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+      all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a
+list of packages that need conversion
+, and welcome
+developer contributions
+.
+We gratefully acknowledge support from our
+major funders
+,
+member institutions
+,
+,
+        and all contributors.
+About
+·
+Help
+·
+Contact
+·
+Subscribe
+·
+Copyright
+·
+Privacy
+·
+Accessibility
+·
+Operational Status
+(opens in new tab)

@@ -1,0 +1,29 @@
+# 2611.17857v1 — standard necessary
+
+Fuse-All MoE Inference Kernel with Load Balancing on TPUs，exact https://arxiv.org/html/2611.17857v1 / RAW_html_17857.gz，Mon16已核。2+2+2=6：MoE producer放置改变易混route语义/return位置且token均衡不等decode权重负载→固定token-slot destination+实际writer完成计数、phase相关row/activeexpert/tile负载与symmetricTP2→先分路由、计算放置、输出消费再验净速。非只34.5%数字准入。
+
+实际§2–6全部必要/Alg1–2/T1–6、F1–15仅caption与正文，未图像素/源码/编译产物/TPU实测或复现。5.3明确多项ablation是未来验证不是已完成实验，5.1/5.4/5.5要求记录不能冒已给reproducible配置或productionrollout证据。
+
+IronwoodTPU7x每chip两TensorCore/各HBMspace，8chip16EPdevices；16rank不是16physicalchip。MXU/VPU/VMEM64MiB/SMEM分责，device/chip峰值不混。caller先sortassignments并全inputtable复制每deviceHBM（sequenceparallel先allgather），collection仅本地索引DMA不含跨deviceinputdispatch；routing/preparation/exchange与weightedcombine仍核外。FP4e2m1 packedweights/FP32blockscale/globalprojection独立，scale实际blockwidth与model/deployment/source revision未披露；W4A8或W4A16需具体报告，不能读FP4即硬件全FP4运算/FP32全累加。
+
+blockmatmul请求FP32后转BF16sharedaccumulator、scale/sum/activation也BF16rounding，TPpartialsFP32不恢复前期误差；perexpertRMSnorm在routerweightsum前，不能改sum后norm。finalckexpert-slotlanding保、后处理FP32sum再cast，消auxreceive/scatter不消最终buffer。token-slot唯一writer以完整routepermutation为前提，同expert可出不同slot；droppedroute未写项要zero，shape不证明覆盖，padding映realexpert+0weight并排validload。
+
+entryreadiness保护destination/semaphore、sourcecompletion保护sendbuffer、taildrain+EPbarrier+expectedreceive才保输出consumer；idle rank仍参与，不以三sendbuffer/无periodicbarrier授无同步。改placement会改local/remoteclassification和receivecounts/loopbounds，weightcopy也entry后/exitdrain；少count留状态/多count等不存在输出。metadata仅destination两slab窗16KiB有界，tokenindices4M/schedule仍随work量长，不叫全routingmetadata常量。
+
+weightresidency需每projectionring放下全matrix、同expert连续tile才少重载；例16fold只weightreads非layertraffic。rowbuckets保leadingpadding且codebudget，instructionoverlay约66–70K仅一compilercase非物理统一容量。hotinterleave多VMEMbank/可能W2重复读，borrowed在tail；caller/kernelrowheight须编译一致，supportedstaticshapeprecompile不等任意routing/shape不重编译。
+
+chipmate每invocation至多一个expertmove/每pair，可并行多个pair，不改permanentownership；输入已全复制故不用新dispatch。plannerrowmax或activeexpertproxy未显式transfercost，fewrow仍全24MiBweights+scales，tiedmax局部改善不必降全局慢rank。staticroutercolumn与expertweights同permute保语义，calibrationpreloadedcopy不runtimeweightmove；wholeexpert home-or-holder而非splitrows，optionalbankdecode<=512且默认disabled，不把未评prefillextension当已跑。
+
+symmetricEP8TP2两core同tile/rowbucket互补weights，partial延后一路与后tileoverlap/分行owner唯一writer，clock非lockstep；FP4/BF16inputs/T<=512且token数须device整除。PD场景prefillEP16 T>=1024/decodeEP8TP2 T<=512，不授colocated按T动态换并行策略。activeexpert/tiles成本代理不保证所有prefillcomputebound/decodeBWbound。
+
+reportedskewprefill2.3→1.09用同balancedfixedreference，不是先各归一不同分母；decode32–512最多21.3%对自家fusedEP16kerneloperation，serving12–34.5%对MegabloxEP16 whole-stack伴其它stack改动，三数字不可相乘/归纯kernel。未给完整latency表/绝对ms/并发/请求mix/重复CI/最终scale-blockwidth与源revision，无法升生产SLO或等质量净费。5.4仅作者称productionevalpassed无suite/error汇总，非逐bit等价；5.5提出需rolloutrecord但未给，不签已核生产日志。
+
+5.3weightonlyFLOPs/bytes与SOL是解析乐观bound、padding/scale/metadata/quant/VPU/ICI/同步/真实慢rank另计，依赖示意图非profiletimeline。全部upstreamallgather/routeprep/index/quant/weightcopies+HBM/驻留/编译specialization与回退、postnormsum、质量与整层/服务回归费保。可保已披露接口/设计条件，不把futureablation/quality文句补成实验完成；Books待具体owner。
+
+Books实际Ch21完整EP/assignment/slot/combine与Ch49 grouped总述/dispatch1350–1387/placement1405–1442、characterization3094–3102已读。phase代理和route-vplacement已覆盖，不为其添第二份；真实差额是fusedexpertcompute后直接定址token-slot、无接收scatter而仍保最终slot及actualwriter完成协议。唯一 `INFER-TENSORRT-LLM`，拟“Grouped execution 可以减少…”完整段后/“MoE Dispatch…”小标题前一段，作为原融合代价的具体条件分支，不把未闭benchmark/TPU全部框架搬书。
+
+逐字PRE：
+
+> 融合expert计算与返回时，还可以让每个结果直接写到原token的route-slot地址，而不先落接收暂存区再scatter；前提是每个有效assignment恰有一个最终writer。这样专家执行顺序、借算或放置改变时，目的地址仍由token/slot决定，但实际writer的变化必须同步更新本地/远端分类与预期接收数。一个[受限TPU分支](https://arxiv.org/html/2611.17857v1#S3.SS4)因此分别等待目的端就绪、源send-buffer可复用和最终接收完成，空闲rank也不能跳过协议；少一次receive-scatter不等没有最终expert-slot缓冲，专家级归一化和router加权仍由后处理按原语义完成。路线被丢弃时须初始化未写slot，形状正确不证明写入覆盖；低比特block结果的早期BF16舍入也不会因后段FP32求和消失。完整input复制/交换、routing metadata、全部权重与输出搬运、同步/后处理和数值回归都付费；覆盖、计数、精度或净费用不合时，保成熟dispatch/combine与已验grouped kernel，不从直接定址、融合标签或伴随其它stack修改的吞吐数字批准全层无损和服务SLO。<!-- source-family:SF-2026-ARXIV-2611-17857 -->
+
+本人note拟：`SF-2026-ARXIV-2611-17857` — Daily2026-11-17窗Nov16，exactv1§2–6/Alg1–2/T1–6必要，2+2+2=6；仅fused expert结果直写route-slot及actualwriter完成协议差额深入，phase代理/route-vplacement复用既有。保input全复制核外/最终slot和后normsum仍在、BF16rounding、三性能分母及futureablation/未披露productionrecord边界；未核代码/TPU或复现，不授净速/无损和上线保证。PRE/SAVE/fullselfread/same soleactualPOST以后到实际层。

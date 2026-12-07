@@ -2,11 +2,18 @@
 
 **规范：** V3
 **窗口：** 2026-09-03T09:00:00+08:00 ～ 2026-09-04T09:00:00+08:00
+**窗口说明：** 按用户授权保留原滚动窗、既有候选日期、评分、链接与有效证据，只增补原先遗漏。
+**补充窗口：** 2026-09-03 ～ 2026-09-03
+**冻结候选日期：** [补查前原窗口与候选表](../_sources/daily-20260904/baseline-before-supplement-20261121.md)
 **状态：** 完成
 **Books：** 纳入本次
-**检查时间：** 2026-09-07T16:25:00+08:00
+**检查时间：** 2026-11-21T21:41:00+08:00
 
 ## 1. 结论
+
+本次增补保留六个首次公开／正式发布候选家族及一个既有论文家族的实质修订，4 项标准审阅、3 项定点深入，均通过独立终审。原 56 行不变，合计 63 行；原六项中心争议仍按原证据隔离。新增的一条长期设计判断已写入 Ch25 并通过写后复核：离线 rollout 应同时注明预测长度与可用测量的校正节奏，再用对应闭环选型检验代理。DreamLedger v3 的等拒绝量对照表明，少使用预测即可降低失败绝对数，不能只凭少失败就宣称更会辨识风险；Qwen 的版本修复说明授权决定仍须归到持有相应会话和工作区状态的运行时。其余新增材料不为增加案例数改写书稿。
+
+**原滚动窗已验收的结论（原检查 2026-09-07T16:25:00+08:00）：**
 
 继续用户认可的初筛尺度，不继承旧177/91分母或完成标签。47项原拟留与8项排除侧恢复已由Root读真实题摘独立准入。对齐正式报告时发现04105在本窗官方primary-new、active v1且有直接执行/训练边界，却未出现在初筛输出，已单项恢复并由Root认可；没有据此重开全池。当前56项是工作集合，不是56项已证明长期贡献。
 
@@ -35,9 +42,11 @@
 
 只处理每日来源及实际触发，不重扫每周来源。arXiv公开时间以官方primary-new批次及公告时制20:00 EDT换算本日08:00；RSS午夜日期只是标签，submitted不当公开时刻。中国新增来源与机构边界共享一次记录，不在每日报复制全年审计。
 
+补窗的检查和停止水位见[增量来源及筛选记录](../_sources/daily-20260904/SUPPLEMENT_20261121.md)和[原发现记录](../_sources/daily-20260904/DISCOVERY_20261121.md)。arXiv 日页 12 个类别核至分组尾，按主题和身份定点查漏，不逐项打开宽队列。机构侧：OpenAI 官方 RSS 5 条均未构成独立新机制；Google 窗边 RSS 跨日复用更早官方发布；Qwen 仅新增一次版本正确性事件。Anthropic、Seed、DeepSeek、Kimi、Z.ai、百度、MiniMax 的目录／发行版水位详见记录，未见其他具名当窗新候选；Meta 和 MiMo 没有可证明日期覆盖的完整目录，属检索受限。混元动态目录维持平台停止，补窗未访问、未换渠道；不是零命中。原 Google 两项及 Defense Factory 架构页日期缺口不因本补查关闭。
+
 ## 3. 候选与判断
 
-下表是本窗56个唯一候选的最终处置；有限命题通过不等于整篇所有结论成立。安全、纠错和实质Books缺口即使不足7分也按采用范围深入。独立依据见Root记录、精确证据复用与实际Books及其余31项独立复核。
+下表前 56 行为原滚动窗处置，末尾 7 行为补窗事件；有限命题通过不等于整篇所有结论成立。安全、纠错和实质 Books 缺口即使不足 7 分也按受影响范围深入。原窗独立依据见 §6；补窗作者证据及采用边界见 §4。
 
 | 材料 | 公开时间 | 项目贡献与评分 | 审阅结果 | Books决定 |
 | --- | --- | --- | --- | --- |
@@ -97,6 +106,13 @@
 | [FailBench: How Reliable are VLMs at Judging Robot Task Success?](https://arxiv.org/abs/2609.03611v1) | 2026-09-04T08:00:00+08:00 | 跨域finetune退化与不可见contact证据分层限制VLA失败检测器的使用；2 + 1 + 3 = 6 | 争议 | 暂缓 — `PLATFORM-EVALUATION-SYSTEM` 当前材料实质冲突未澄清 |
 | [Where Does Harness-Optimization Value Live? Localized Gains and the Budget-Splitting Trap in Self-Evolving LLM Agents](https://arxiv.org/abs/2609.02889v1) | 2026-09-04T08:00:00+08:00 | iso-budget槽位优化与WebShop全null分开搜索预算不足和无可优化收益；2 + 1 + 3 = 6 | 争议 | 暂缓 — `AGENT-PLATFORM` 当前材料实质冲突未澄清 |
 | [Hardware-Aware FP4 FlashAttention-4](https://arxiv.org/abs/2609.04105v1) | 2026-09-04T08:00:00+08:00 | 概率量化与TMEM生命周期约束分开，受测FP4 P/V训练发散限制forward到training推广；3 + 2 + 3 = 8 | 深入完成 | 整合 — `INFER-TENSORRT-LLM` [Ch49](../../../../books/part-05-inference-system/49-tensorrt-llm.md) |
+| [Do Better Imagined Rollouts Mean Better Robot Control? A Controlled Study of World-Model Evaluation Under Feedback](https://arxiv.org/html/2609.02811v1) | 2026-09-03 | 固定预测长度后，校正节奏可改变离线模型选型对闭环指标的代理资格；2 + 1 + 3 = 6 | 深入完成 | 整合 — `MULTIMODAL-WORLD-MODELS` [Ch25](../../../../books/part-03-multimodal-world-models/25-multimodal-world-models.md#open-loop-imagination-vs-closed-loop-correction) |
+| [Modeling What Changes: Sparse, Residual World Models for Object-Centric Manipulation](https://arxiv.org/html/2609.02046v1) | 2026-09-03 | 每对象变更门保存静态状态，移动对象的动态预测与规划有效性不能由总体误差替代；2 + 1 + 2 = 5 | 标准完成 | 仅报告 — 受控状态域的有界增量，未证实更好的移动对象转移或控制 |
+| [Belief-Calibrated Optimization: An Explicit World Model for Agentic Optimization](https://arxiv.org/html/2609.01861v1) | 2026-09-03 | 将编辑后果的信念作为跨轮修订状态，用同形伪内容区分预测信息与文档形式；2 + 1 + 2 = 5 | 标准完成 | 仅报告 — 所测轨迹有信息线索，未改变独立 held-out 与总预算的判定规则 |
+| [CHIME: Credit-Aware Hierarchical Memory Evolution for Long-Horizon Agentic Planning](https://arxiv.org/html/2609.02074v1) | 2026-09-03 | 终局结果先由诊断分给规划、执行、两者或均不写，再分别更新阶段记忆；2 + 2 + 2 = 6 | 标准完成 | 仅报告 — 结构化自评的局部消融，不提高记忆来源的证据权限 |
+| [On-Policy Distillation Meets Off-Policy GRPO: Training Compact Instruction-Following Rerankers](https://arxiv.org/html/2609.01947v1) | 2026-09-03 | 同为学生采样，完整排序的软评分不同于教师分布匹配；2 + 1 + 2 = 5 | 标准完成 | 仅报告 — 固定候选池中的局部证据，不能改写其它生成任务中的蒸馏建议 |
+| [DreamLedger: Where to Refuse World-Model Imagination Using Execution-Settled Credit — v3 修订](https://arxiv.org/html/2608.23863v3) | 2026-09-03 | 重要修订：新增等拒绝量对照，分开失败绝对数、单位消费失败率与完成率；同旧论文家族，不重复评分 | 深入完成 | 仅报告 — 有界的归因反证，不把当前 gate 或阈值当通用上线条件 |
+| [Qwen Code v0.23.0](https://github.com/QwenLM/qwen-code/releases/tag/v0.23.0) | 2026-09-03 | 修正审批与会话路由、工作区信任和配置状态的绑定；2 + 2 + 2 = 6 | 深入完成 | 已有覆盖 — `AGENT-PLATFORM` [Ch84](../../../../books/part-07-agent/84-agent-platform.md) |
 
 ## 4. 证据与知识整合
 
@@ -324,9 +340,39 @@ rubric-only能预测judge标签只证明关联，不能排除题目难度或正�
 
 只采用绝对分数、相对排名、检测灵敏度需分开的测量原则；原文原题/改写题差异仍受model-specific难度影响。clean-base与公共中位数参照写法及74模型/表内42计数未解，headline与3/188定量保持争议，不宣称rank一致是无污染证书。Ch66污染/provenance与scorer适用域已有覆盖。 精确采用范围与实际Books对读。
 
+以下为补窗新增证据，不重开上面的 56 个既有条目：
+
+### [Do Better Imagined Rollouts Mean Better Robot Control? A Controlled Study of World-Model Evaluation Under Feedback](https://arxiv.org/html/2609.02811v1)
+
+v1 §4–5.4、Figs. 5–6、§6–7。三种协议中，离线 replay 的轨迹固定而可校正，纯预测仍回放已有里程计但不使用地标校正；闭环模拟允许估计影响后续动作和观测。六个估计器、24 个传感退化条件、十个评测种子；固定 H=20，从每步使用可用测量到不校正，Spearman 0.916→0.774，和每条件闭环最佳者不一致的数量 5→18（中间存在 19/24，不是严格单调）。同 H=80 的两端相关 0.90 与 0.32，后者 24/24 不一致，不能理解为安全失败。更长失联训练仅在部分 EKF 组合条件获益。Ch25 原有运行时短期重规划与误差触发校正；本次仅将评估时 H×校正节奏及配对闭环选型合同写入 [Open-loop imagination vs closed-loop correction](../../../../books/part-03-multimodal-world-models/25-multimodal-world-models.md#open-loop-imagination-vs-closed-loop-correction)，已通过写后独立复核。单一模拟器任务，非真机或 VLA 效能主张；无自行运行。
+
+### [Modeling What Changes: Sparse, Residual World Models for Object-Centric Manipulation](https://arxiv.org/html/2609.02046v1)
+
+v1 正文 §V–IX、Tables I–IV。共享对象特征后用 per-object gate 决定是否应用残差，否则复制不变；参数可比的逐级对照显示门控主要减少静物被错误改写，不是移动对象残差学得更好。只预测不动的 no-op 在总 rollout 上仍更好；无非对象化 dense-residual 对照，不把差额全归对象表示。真实模拟器 oracle 能让同一 CEM planner 完成任务，原预测模型均为 0；同时改输入特征及补采规划访问的状态后稀疏支 0.23±0.06（三 seed），不显著好于 random 0.15；作者明确说明这两点比 abs-v1 headline 窄。仅 MuJoCo 已给定对象状态，未核真实感知、独立规划归因、墙钟提速或代码复现。Ch25 的 action-conditioned transition 与状态误差压力不需由这一局部结果改写，不采用作普遍控制机制。
+
+### [Belief-Calibrated Optimization: An Explicit World Model for Agentic Optimization](https://arxiv.org/html/2609.01861v1)
+
+v1 §3–4、Tables 1–3。固定运行工件/目标模型/评价环境，提案前留下编辑的按任务类型预期，运行评价后据观察修订持久文档；无文档的标准循环是主对照。每次优化后的 held-out 未参加方案选择。另固定候选、父源码、差分和判分输入，预测者只切换 None／同形伪内容／原文档；方向性证据偏向原文档，但 40 候选嵌在四次运行中，独立单位是运行（双侧符号检验 $p=0.125$）；该诊断用末轮文档移除该候选结果块，不是对新优化轨迹的前瞻验证。自由笔记只比较单任务三个短运行；AppWorld 换目标模型时，长 scratchpad 使全分母结果逆转。只留跨迭代状态的可检验设计，不认定校准后验、机制唯一因果、成本持平或一般迁移成功。
+
+### [CHIME: Credit-Aware Hierarchical Memory Evolution for Long-Horizon Agentic Planning](https://arxiv.org/html/2609.02074v1)
+
+v1 §4–6、Tables 1–2、4。冻结策略以 task、plan、trace、终止结果和读出的记忆作结构化诊断，再把反馈、内容与复用分数只交给规划/执行/两者或都不更新。四任务、两个骨干的训练与固定 bank 的迁移分别比较；Qwen3.5-Flash 上 Avg@3，单 bank（31.27 对 34.87）和直接 outcome 更新（32.43 对 34.87）两项各有退步，但去掉全部记忆并非每任务都最差。诊断稳定性是与自己多次采样的一致性，重跑救回也不标定导致上次失败的真实原因。新增自评、检索、写入与 rerank 仍付费。Ch77 已限定内容归因只能约束写入而不能取代证据，本次保留其局部双 bank 对照，不用模型归因批准长期记忆写入或删除。
+
+### [On-Policy Distillation Meets Off-Policy GRPO: Training Compact Instruction-Following Rerankers](https://arxiv.org/html/2609.01947v1)
+
+v1 §3.2、§4.2–4.3、§5.2/Table 3。4B 教师先用离线反馈优化；1B 学生采样完整排序，固定教师对这些排序给软分。A9 保持学生采样而改为教师分布匹配，另用 A1 离线 listwise、A2 教师采样及 A10 离线 pairwise 排除只换一个成熟设置的解释。冻结 MAIR-11 候选池（869 查询），A3/A9 nDCG@6 为 0.7670/0.7386；同域 hard-label 在部分验证指标更好，no-KL 也限制全目标必要性。使用 H200；采样、教师打分和各算法端到端总开销未充分等价核对，不把点估计当跨任务因果或部署价格。仅留小排序器的有限对照。
+
+### [DreamLedger: Where to Refuse World-Model Imagination Using Execution-Settled Credit — v3 修订](https://arxiv.org/html/2608.23863v3)
+
+精确 v3 §V-B/Tables IV–VII、与适用边界有关的 §V-D。既有做法是用历史执行核销被采用预测；本次只保新反证：比较拒绝位置时须匹配拒绝量，同时分母用实际消费次数，并另报任务完成。导航十 seeds/阈值网格同拒绝率下，随机门少消费约 56 次/episode，绝对失败相近而 reach 低 0.06；单位消费失败率的 +0.003 只在 pooled bootstrap 排除零，按 seed 的区间不排除零。warm-only 与完整方案区分不开；严重退化时各臂完成率约为零，随机反有失败率优势。操作实验 9/10 种子匹配，完成率差 +5.4pp 证据边缘，失败率区间跨零；低探测开销与成功率更高也不是同一比较对象。实机 5 cm 只分析反事实门决策，不是实际接管安全。只报告本修订改变的评价归因，不采用 gate、阈值或整篇生产保证；后来的 v4 不纳入本窗。
+
+### [Qwen Code v0.23.0](https://github.com/QwenLM/qwen-code/releases/tag/v0.23.0)
+
+精确版本 v0.23.0，发布提交短 ID `98a9c96`。依据发行说明及两项相关修复：[工作区信任的状态来源](https://github.com/QwenLM/qwen-code/pull/10470)回到会话所绑定的工作区配置，而不是沿用共享的设置缓存；[审批决定的路由](https://github.com/QwenLM/qwen-code/pull/10793)由服务能力选择带会话身份的路径，保留旧端兼容分支。两者分别修正策略取值与决定送达，不能用“收到请求”替代权限已核。维护者报告了跨工作区和兼容分支的回归证据，未复验实现或生产隔离。Ch84 的「Human Participant 与审批协议」及 Thread/Turn/Item 已要求审批绑定主体、具体请求与等待中的 transition；这是受限产品修复，不在 Books 增加实现细节，也不展开缺陷触发步骤。
+
 ## 5. 缺口与下一步
 
-普通作者、Books落实及非作者审阅待办为零。下列具名限制均为本窗终态保留项，不支持正面证据、Books或无遗漏断言；材料到达时只定点重开。已有精确证据只有采用范围未变才复用，并重新核实际Books段落，不从review文件存在直接推完成。
+补窗无可执行待办。本窗终态保留项不用于正面证据、Books 或无遗漏断言。定点重开条件：Meta FAIR、MiMo 的历史截面或原保留的 Google、Defense Factory 具名日期须有官方日目录或实际原件发布时间，材料到达仅重开对应事件。混元动态源保持平台停止，本次不复访、不换源，见下列原始目录所缺原件。以下保留原滚动窗的具名限制和依据；不由本次补查重计旧证据。
 
 | 材料 | 缺少什么及为什么必要 | 可接受材料与定点续跑 |
 | --- | --- | --- |
@@ -338,13 +384,20 @@ rubric-only能预测judge标签只证明关联，不能排除题目难度或正�
 | [02889 Harness-Optimization](https://arxiv.org/html/2609.02889v1) | 同rendered input逐位相同rollout声明与stock/空harness结果不一致 | 冻结input、reset/seed/backend配置及相应trace或官方解释，建议`2609.02889v1-run-identity.md` |
 | Google两项日期 | Security Prompt Hardening与HCRG code migration只有年份，不能确认本窗 | 官方带时间发布记录、匹配arXiv/DOI或更早快照；与Sep01–05共享`google-116-118-first-public.json`请求，不重扫全年 |
 | [Defense Factory](https://openai.com/the-defense-factory/) | 关联公告不证明架构页自身首次公开时刻 | 官方RSS/frontmatter/发布记录，建议`defense-factory-first-public.json`；恢复日期后才判断本窗归属 |
-| [浑元Research目录](https://hunyuan.tencent.com/research) | 截图可见行在窗外，但可点击完整列表仍取不到 | 完整目录HTML、API或带日期链接的官方导出；复用七天共享请求，不重复索要七份 |
+| 混元 Research 动态目录（原记录） | 截图可见行在原窗外；本次保留平台停止边界，不能再查目录，也不能认定无更新 | 仅在用户提供已取得、获准的带日期原始记录时定点复核，不另开渠道或自动重试 |
 
 02899另有clean-base/public-median参照和controlled cohort分组的未采用定量争议，详见该节；它不阻碍已明确的测量分层原则及NoChange判断。若日后采用headline，需先取得相应更正，不将可选强主张变成本轮额外待办。
 
 已排除的其他旧候选不自动进入56项，也不清理其已有证据或Books。若发现具体身份/贡献错误，只定点恢复。
 
 ## 6. 复核
+
+复核者：独立复核（非作者）
+结论：通过
+
+独立复查官方日页五项 New 与一项 Replacement 的精确版本，并核当日 Qwen v0.23.0 实际绑定的两个发布变化；4 项标准不扩读全文或多版，重要修订仅保等拒绝量和反证，另两项深入为已核确切发布变化及长期评价缺口。抽查范围外 WMLLM、接受标签重列、同家族 Astra 与 Qwen-Drive，不以旧日期挪材料。实际复核 Ch25 新段、前后邻接及章末注，保留模拟闭环、两种离线观测节奏及选型错误不等于安全事件；Ch84 已有覆盖，不再写书。原窗口、原 56 行及有效证据逐字一致，V3、链接和限定路径差额检查通过。
+
+**原滚动窗复核记录：**
 
 复核者：`/root`与`/root/screen_sep01`，独立于Sep04原作者。
 

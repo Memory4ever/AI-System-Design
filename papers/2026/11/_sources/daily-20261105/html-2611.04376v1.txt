@@ -1,0 +1,430 @@
+Aligning Training and Rollout Policies for End-to-End FP4 RL on Mixture-of-Experts LLMs
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Preliminaries
+2.1 Residual Correction and RolloutResQ
+2.2 Mixture-of-Experts LLMs
+3 Symmetry Restores Training–Inference Alignment in FP4 MoE RL
+4 MoeResQ: Method and Results
+5 Conclusion
+References
+License: CC BY-NC-ND 4.0
+arXiv:2611.04376v1 [cs.LG] 03 Nov 2026
+\workshoptitle
+The 10th Machine Learning for Systems Workshop at Neurips 2026, Sydney, Australia
+Aligning Training and Rollout Policies for End-to-End FP4 RL on Mixture-of-Experts LLMs
+Hei Yi Mak *
+Hoang Le *
+Mehran Taghian Jazi
+Yunke Peng
+Huan Lin
+Zhengzhi Tang
+Affiliation: Zhexu Liu, Yao Wang, Yaoyuan Wang, Anandharaju Durai Raju, Tanzila Rahman
+Affiliation: Huawei
+Affiliation: {hei.yi.mak1, pengyunke}@huawei.com
+Abstract
+In this work, we study end-to-end FP4 reinforcement learning (RL) post-training for Mixture-of-Experts (MoE) large language models. Recent work on FP4 RL has introduced effective recovery recipes that restore accuracy under aggressive low-precision quantization for dense models, but we find that the same approach yields no improvement over the naive FP4 baseline in the MoE setting. We conduct an in-depth study to understand why. Our analysis identifies the root cause in the routing mechanism unique to MoE: because the router makes discrete expert-selection decisions, training–inference policy alignment becomes acutely sensitive to whether the same recovery technique is applied symmetrically on the training and inference sides. When an asymmetric recipe is used—including the dense-model approach, which corrects only the rollout—training–inference alignment deteriorates sharply, as measured by the Pearson correlation coefficient between training and inference probabilities, and router selection matching rates. Building on this finding, we propose MoeResQ, a quantization-recovery recipe for MoE RL post-training that enforces symmetry between the training- and inference-side corrections. MoeResQ restores training–inference alignment and substantially closes the accuracy gap to full precision, establishing symmetric recovery as the key principle in FP4 RL for MoE models.
+1 1 footnotetext: Equal contribution.
+1 Introduction
+Large Language Models (LLMs) have achieved strong performance across a wide range of tasks, including mathematical problem solving, code generation, and agentic workflows Brown et al. (2020) ; Ouyang et al. (2022b) . Reinforcement Learning with Verifiable Rewards, using policy-gradient algorithms such as GRPO Shao et al. (2024) , has become a successful paradigm for LLM post-training DeepSeek-AI (2017) . Despite its effectiveness for reasoning, RL post-training is highly resource-intensive in both memory and computation. Quantization has emerged as an effective means of reducing memory footprint and computational cost.
+Prior work has explored low-precision computation for RL, with 8-bit formats on the rollout side, and Li et al. (2026) on both the training and rollout policies Xi et al. (2026) . Most recently, QeRL Huang et al. (2026) applied weight-only quantization to the rollout policy in combination with LoRA Hu et al. (2021) , keeping activations and gradients in higher precision, while RolloutResQ Mak et al. (2026) introduced a residual correction for the rollout activations and quantized both the training and rollout sides to 4-bit. A central challenge shared by these methods is the mismatch between the training and rollout sides, which has so far been studied only for dense models Yao et al. (2025) .
+Mixture-of-Experts (MoE) LLMs, which combine dynamic routing with sparse activation, attain higher performance at reduced computational Liu et al. (2024) ; Jiang et al. (2024) , making them a natural next target for low-precision RL. In this paper, we ask whether RolloutResQ, the quantization recovery recipe developed for dense models in FP4 RL, transfers to MoE models.
+Through a systematic study, we find that
+RolloutResQ
+fails to recover any accuracy over the FP4 baseline in the MoE setting.
+We trace this failure to the training–rollout mismatch introduced by the routing mechanism, whose expert selection is highly sensitive to quantization error. In particular, an asymmetric recipe—in which the quantization recovery method adopted in training differs from that used in rollout—suffers substantially more degradation than a symmetric recipe that applies the same method on both sides.
+Guided by this finding, we propose MoeResQ, which adapts RolloutResQ to align the training and rollout sides by applying a residual correction on the training side as well. We further study a fine-grained configuration that quantizes the linear layers of the experts only. Together, these choices close the training-inference alignment as well as the accuracy gap to full precision (BF16) for FP4 RL on MoE models.
+Dataset
+BF16
+HiF4
+RolloutResQ
+MoeResQ
+RolloutResQ
+(experts only)
+MoeResQ
+(experts only)
+AMC23
+85.10
+65.23 (-19.87)
+62.34 (-22.76)
+84.45 (-0.65)
+78.75 (-6.35)
+84.61 (-0.49)
+AIME24
+48.23
+23.96 (-24.27)
+25.00 (-23.23)
+44.48 (-3.75)
+37.39 (-10.84)
+46.98 (-1.25)
+AIME25
+34.38
+20.83 (-13.55)
+19.06 (-15.32)
+29.69 (-4.69)
+29.06 (-5.32)
+32.92 (-1.46)
+MATH500
+86.71
+79.21 (-7.50)
+74.00 (-12.71)
+85.42 (-1.29)
+82.46 (-4.25)
+86.17 (-0.54)
+Table 1 : Evaluation results for Qwen3-30B-A3B trained on DAPO-Math-17K with GRPO. For HiF4, RolloutResQ and MoeResQ, the attention projections and expert projections are in HiF4 precision. For RolloutResQ (experts only) and MoeResQ (experts only), only expert projections are in HiF4 precision. In all experiments, the routing layers, constituting only 0.041% of the total parameters, are kept in BF16 as outputs are highly sensitive to routing selection.
+2 Preliminaries
+2.1 Residual Correction and RolloutResQ
+Prior work has identified activation outliers as a primary obstacle to low-precision quantization. As highlighted in Mak et al. (2026) ; Zhang et al. (2025) ; Wang et al. (2025) , such outliers widen the dynamic range of the represented values, forcing the limited FP4 grid to allocate its few available levels across an inflated range and thereby collapsing a large fraction of smaller values to zero. Mak et al. (2026) ; Zhang et al. (2025) address this issue by residual correction (RC), which computes an activation residual and uses it to correct the output. Formally, for each linear layer ℓ \ell , the activation residual is given by Δ ​ X ℓ = X ℓ − Q ⁡ ( X ℓ ) \Delta X_{\ell}=X_{\ell}-Q(X_{\ell}) , where Q Q is the quantization operator. The residual is then quantized to recover the precision loss through two FP4 GEMMs,
+Y ℓ ^ = Q ⁡ ( X ℓ ) ​ Q ​ ( W ℓ ) ⊤ + Q ⁡ ( Δ ​ X ℓ ) ​ Q ​ ( W ℓ ) ⊤ . \hat{Y_{\ell}}=Q(X_{\ell})Q(W_{\ell})^{\top}+Q(\Delta X_{\ell})Q(W_{\ell})^{\top}.
+(1)
+In FP4 RL post-training setting, Mak et al. (2026) identifies rollout activation is the primary source of degradation and propose an effective recipe, RolloutResQ, to recover accuracy loss for dense LLMs, which applies residual correction on rollout activations. In this work, we use HiF4 Luo et al. (2026) as the FP4 quantization format and do not quantize the routers of the MoE models as they constitute only 0.38 % 0.38\% of the active parameters and the outputs are sensitive to routing selection. Due to hardware limitations, all experiments are conducted under simulated quantization.
+2.2 Mixture-of-Experts LLMs
+Mixture-of-Experts (MoE) LLMs have recently emerged as a leading recipe for scaling
+model capacity without a proportional increase in computational cost. By replacing the
+dense feed-forward networks (FFNs) of a standard Transformer with a collection of expert
+FFNs and a lightweight router that activates only the top- k k experts per token, MoE models
+decouple total parameter count from per-token compute Shazeer et al. (2017) ; Fedus et al. (2022) .
+This design has powered some of the strongest open-weight reasoning models to date:
+DeepSeek-V4 DeepSeek-AI et al. (2026) , Qwen3 Yang et al. (2025) , Kimi-K3 Team et al. (2026) .
+Given this combination of
+strong reasoning ability and favorable compute–performance trade-off, MoE models are a natural
+target for low-precision RL post-training.
+This sparsity, however, comes at the cost of training difficulty. Because the router performs a
+discrete , input-dependent top- k k expert selection, MoE training is prone to instabilities
+such as routing collapse Shazeer et al. (2017) ; Fedus et al. (2022) ; Chen et al. (2025) , and is unusually
+sensitive to small perturbations of the router’s input activations. This sensitivity is amplified
+in low-precision RL: when rollout and training run under different numerical conditions, the router
+can select different experts for the same token, so a response is generated under one
+effective policy but scored under another—a rollout–training mismatch that widens the off-policy
+gap and can severely degrade or even collapse training Ma et al. (2025) . This same
+sensitivity is what makes the interaction between MoE routing and quantization non-trivial, and it
+motivates the analysis in the following sections.
+Figure 1 : Visualization of the alignment between training and inference probabilities for BF16, HiF4, RC Inference, RC Training, and RC Both.
+RC
+RC (Experts Only)
+Metric
+BF16
+HiF4
+Inference
+Training
+Both
+Inference
+Training
+Both
+PCC
+0.9951
+0.9410
+0.9444
+0.9580
+0.9940
+0.9702
+0.9796
+0.9952
+top_k_match_frac
+Layer 0
+0.9869
+0.9801
+0.8100
+0.8195
+0.9709
+0.9867
+0.9875
+0.9867
+Layer 12
+0.8799
+0.6172
+0.6279
+0.6590
+0.8682
+0.7373
+0.7879
+0.8730
+Layer 23
+0.8562
+0.5883
+0.5990
+0.6402
+0.8418
+0.7209
+0.7674
+0.8506
+Layer 35
+0.8459
+0.6256
+0.6514
+0.6836
+0.8359
+0.7354
+0.7947
+0.8455
+Layer 47
+0.8680
+0.6926
+0.7092
+0.7297
+0.8846
+0.7748
+0.8059
+0.8687
+topk_overlap_mean
+0.9850
+0.9580
+0.9550
+0.9600
+0.9840
+0.9710
+0.9770
+0.9840
+Table 2 : Training-inference alignment base on three metrics: the Pearson correlation coefficient (PCC) between training and inference probabilities, the fraction of tokens whose top- k k expert set matches exactly ( top_k_match_frac ), and the mean pairwise overlap of the top- k k sets ( topk_overlap_mean ). For top_k_match_frac , we measured the values for layer 0, 12, 23, 35, and 47. RC denotes applying RC when quantizing both attention linear projections and expert linear projections, and RC (Experts only) denotes applying RC when quantizing expert linear projection only.
+3 Symmetry Restores Training–Inference Alignment in FP4 MoE RL
+Table 1 contains the evaluation results of training Qwen3-30B-A3B Yang et al. (2025) with GRPO in BF16 precision and HiF4 precision. The degradation is significant, with 19.87%, 24.27%, 13.55%, 7.50% accuracy drops across the evaluation AMC-2023 Ouyang et al. (2022a) , AIME-2024 Jia (2024) , AIME-2025 MathArena (2025) , and MATH-500 Hendrycks et al. (2021) , respectively.
+While RolloutResQ shows great success in recovering accuracy on dense models Mak et al. (2026) ; we ask whether it transfers to the MoE architecture.
+The outcome is not merely a smaller gain—it is a reversal. As shown in Table 1 ,
+applying RolloutResQ fails to recover accuracy and, on three of four benchmarks, performs
+even worse than the naive HiF4 baseline that applies no recovery at all. On AMC23 it drops
+22.76 22.76 points from BF16 ( 62.34 62.34 vs. 85.10 85.10 ), below HiF4’s already-degraded 65.23 65.23 ;
+on AIME25 it falls to 19.06 19.06 , below HiF4’s 20.83 20.83 ; and on MATH500 it reaches
+only 74.00 74.00 , below HiF4’s 79.21 79.21 .
+The disappointing outcome naturally leads to a key question: Why does a low precision RL recipe that works on dense models fail so decisively on MoE? We hypothesize that this is due to the asymmetric nature of RolloutResQ, where residual correction is applied only on inference side but not on training side. In the MoE setting this mismatch can be amplified by a mechanism absent in dense models: the router. Because expert selection is a discrete argmax over gate logits, a small perturbation to activations does not merely shift an output—it can flip which experts are executed. When correction is applied during rollout but not during training, this can encourage the inference and training policies to route tokens to different experts, and the resulting divergence compounds.
+Table 2 supports this hypothesis.
+It compares the training and inference alignment on rollout generated from the inference policy with vLLM, using three metrics:
+the Pearson correlation coefficient (PCC) between training and inference probabilities, top_k_full_match_frac , and topk_overlap_mean .
+Under the full-scope setting (quantizing experts and attention projections), one-sided RC
+leaves alignment near the HiF4 level: PCC is 0.9444 0.9444 ( RC Inference ) and 0.9580 0.9580 ( RC Training ), against HiF4’s 0.9410 0.9410 and BF16’s 0.9951 0.9951 ; topk_overlap_mean and top_k_full_match_frac exhibit the same pattern—RC Inference and RC Training hover around HiF4’s level and remain far from BF16.
+Applying RC to both sides ( Both ) restores every metric back to near-BF16: PCC 0.9940 0.9940 ,
+overlap 0.9840 0.9840 ,
+and top_k_full_match_frac recovering close to BF16 standard at all five layers. Figure 1 further illustrates the alignment between training and inference probabilities across configurations. Notably, the points for RC Both cluster much more tightly along the diagonal (perfect alignment) than those for HiF4 and the asymmetric recipes, closely mirroring BF16. The same behavior holds when quantization is restricted to expert layers only ( experts only ), where the symmetric recipe recovers alignment almost fully on all metrics.
+In every scope and at every layer, applying RC on only one side brings nearly no improvement over HiF4,
+but applying to both sides restores every alignment metric to BF16 level, demonstrating that symmetry is the key to closing the alignment gap.
+4 MoeResQ: Method and Results
+Base on the above analysis, we present MoeResQ, an symmetric recipe for recovering the precision loss induced by the training–inference mismatch in MoE models under fully FP4 RL.
+Having identified that applying quantization recovery to only one side—training or inference—is the principal failure mode,
+MoeResQ applies RC to the same layers on both training and inference, maximizing the symmetry between the two policies and thereby minimizing the mismatch.
+Concretely, during rollout we apply the activation correction of Equation 1 . During training, the forward pass uses the same residual correction as the inference side (Equation 1 ).
+For the backward pass, given the input X ℓ X_{\ell} , the weight W ℓ W_{\ell} , and the output gradient d ​ Y ℓ dY_{\ell} , the input and weight gradients are computed as d ​ X ℓ = d ​ Y ℓ ​ W ℓ dX_{\ell}=dY_{\ell}\,W_{\ell} and d ​ W ℓ = ( d ​ Y ℓ ) ⊤ ​ X ℓ dW_{\ell}=(dY_{\ell})^{\top}X_{\ell} , respectively.
+To correct the quantization error in the backward pass, we apply the residual correction to both d ​ Y ℓ dY_{\ell} and X ℓ X_{\ell} , so that the computation retains d ​ Y ℓ dY_{\ell} , Δ ​ d ​ Y ℓ \Delta dY_{\ell} , X ℓ X_{\ell} , and Δ ​ X ℓ \Delta X_{\ell} , where Δ ​ X ℓ = X ℓ − Q ⁡ ( X ℓ ) \Delta X_{\ell}=X_{\ell}-Q(X_{\ell}) and Δ ​ d ​ Y ℓ = d ​ Y ℓ − Q ⁡ ( d ​ Y ℓ ) \Delta dY_{\ell}=dY_{\ell}-Q(dY_{\ell}) .
+We also consider the setting in which only the expert linear layers are quantized to FP4—the "experts only" scope studied in Section 3. The expert projections account for the majority of the model’s parameters—up to 94.66% in Qwen3-30B-A3B—so quantizing them alone captures most of the efficiency benefit of FP4. The attention linear layers are kept in BF16, which limits perturbation to the router’s input and preserves routing quality.
+Our experiments are conducted using VeRL Sheng et al. (2024) , with vLLM Kwon et al. (2023) for rollout and FSDP Zhao et al. (2023) for training. We train Qwen3-30B-A3B on DAPO-Math-17k Yu et al. (2026) with GRPO and evaluate it on AMC-2023, AIME-2024, AIME-2025, and MATH-500. As shown in Table 1 , MoeResQ recovers near-BF16 accuracy across all four benchmarks, substantially narrowing the gap between HiF4 and the BF16 baseline: from 19.87 % 19.87\% to 0.65 % 0.65\% on AMC23, from 24.27 % 24.27\% to 3.75 % 3.75\% on AIME24, from 13.55 % 13.55\% to 4.69 % 4.69\% on AIME25, and from 7.5 % 7.5\% to 1.29 % 1.29\% on MATH500.
+When quantization is applied only to the expert layers, MoeResQ pushes performance even closer to BF16, closing the gap to just 0.49 % 0.49\% , 1.25 % 1.25\% , 1.46 % 1.46\% , and 0.54 % 0.54\% on AMC23, AIME24, AIME25, and MATH500, respectively. Remarkably, in this configuration MoeResQ lands within about 0.5 % 0.5\% of BF16 on both AMC23 and MATH500, and within 1.5 % 1.5\% on all four benchmarks—effectively matching full-precision accuracy in a fully FP4 setting. These results demonstrate that MoeResQ recovers near-BF16 accuracy in end-to-end FP4 RL post-training of MoE LLMs, a low-precision regime in which RolloutResQ is insufficient.
+5 Conclusion
+We studied end-to-end FP4 RL post-training for MoE LLMs and found that RolloutResQ, the dense-model residual-correction recipe, does not transfer to this setting. The cause is the router: since expert selection is a discrete argmax over gate logits, the mismatch from an asymmetric recovery recipe is amplified into divergent routing that degrades training–inference alignment. Our recipe, MoeResQ, applies residual correction symmetrically on both sides, restoring alignment and recovering near-BF16 accuracy—revealing that training–inference symmetry is the key to accuracy recovery in FP4 RL for MoE models.
+A promising direction for future work is to push the efficiency of this recipe further while sustaining near-BF16 accuracy.
+References
+[1]
+T. B. Brown, B. Mann, N. Ryder, M. Subbiah, J. Kaplan, P. Dhariwal, et al. (2020)
+Language models are few-shot learners .
+Advances in Neural Information Processing Systems .
+Cited by: §1 .
+[2]
+L. Ouyang, J. Wu, X. Jiang, D. Almeida, C. Wainwright, P. Mishkin, C. Zhang, S. Agarwal, K. Slama, A. Ray, et al. (2022)
+Training language models to follow instructions with human feedback .
+Advances in neural information processing systems 35 , pp. 27730–27744 .
+Cited by: §1 .
+[3]
+Z. Shao, P. Wang, Q. Zhu, R. Xu, J. Song, X. Bi, H. Zhang, M. Zhang, Y. Li, Y. Wu, et al. (2024)
+Deepseekmath: pushing the limits of mathematical reasoning in open language models .
+arXiv preprint arXiv:2402.03300 .
+Cited by: §1 .
+[4]
+D. DeepSeek-AI (2017)
+R1: incentivizing reasoning capability in llms via reinforcement learning, 2025 .
+URL: https://arxiv. org/abs/2501.12948 .
+Cited by: §1 .
+[5]
+Y. Li, R. Elangovan, X. Dong, P. Panda, and B. Khailany (2026)
+QuRL: low-precision reinforcement learning for efficient reasoning .
+In The Fourteenth International Conference on Learning Representations ,
+External Links: Link
+Cited by: §1 .
+[6]
+H. Xi, C. Ruan, P. Liao, Y. Lin, H. Cai, Y. Zhao, S. Yang, K. Keutzer, S. Han, and L. Zhu (2026)
+Jet-rl: enabling on-policy fp8 reinforcement learning with unified training and rollout precision flow .
+arXiv preprint arXiv:2601.14243 .
+Cited by: §1 .
+[7]
+W. Huang, Y. Ge, S. Yang, Y. Xiao, H. Mao, Y. Lin, H. Ye, S. Liu, K. C. Cheung, H. D. Yin, et al. (2026)
+QeRL: beyond efficiency-quantization-enhanced reinforcement learning for llms .
+In International Conference on Learning Representations ,
+Vol. 2026 , pp. 99338–99361 .
+Cited by: §1 .
+[8]
+E. J. Hu, Y. Shen, P. Wallis, Z. Allen-Zhu, Y. Li, S. Wang, L. Wang, and W. Chen (2021)
+Lora: low-rank adaptation of large language models .
+arXiv preprint arXiv:2106.09685 .
+Cited by: §1 .
+[9]
+H. Y. Mak, S. Golestan, H. Le, M. T. Jazi, Y. Peng, Y. Wang, Y. Wang, J. Wang, T. Hu, F. He, et al. (2026)
+HiFloat4 format for end-to-end reinforcement learning post-training of large language models .
+arXiv preprint arXiv:2607.26515 .
+Cited by: §1 ,
+§2.1 ,
+§2.1 ,
+§3 .
+[10]
+F. Yao, L. Liu, D. Zhang, C. Dong, J. Shang, and J. Gao (2025)
+On the rollout-training mismatch in modern rl systems .
+In OPT 2025: Optimization for Machine Learning ,
+Cited by: §1 .
+[11]
+A. Liu, B. Feng, B. Xue, B. Wang, B. Wu, C. Lu, C. Zhao, C. Deng, C. Zhang, C. Ruan, et al. (2024)
+Deepseek-v3 technical report .
+arXiv preprint arXiv:2412.19437 .
+Cited by: §1 .
+[12]
+A. Q. Jiang, A. Sablayrolles, A. Roux, A. Mensch, B. Savary, C. Bamford, D. S. Chaplot, D. d. l. Casas, E. B. Hanna, F. Bressand, et al. (2024)
+Mixtral of experts .
+arXiv preprint arXiv:2401.04088 .
+Cited by: §1 .
+[13]
+P. Zhang, J. Wei, J. Zhang, J. Zhu, and J. Chen (2025)
+Accurate int8 training through dynamic block-level fallback .
+arXiv preprint arXiv:2503.08040 .
+Cited by: §2.1 .
+[14]
+R. Wang, Y. Gong, X. Liu, G. Zhao, Z. Yang, B. Guo, Z. Zha, and P. CHENG (2025)
+Optimizing large language model training using FP4 quantization .
+In Forty-second International Conference on Machine Learning ,
+External Links: Link
+Cited by: §2.1 .
+[15]
+Y. Luo, J. Huang, Y. Cheng, Z. Yu, K. Tang, X. Ma, X. Wang, A. Tong, G. Hu, Y. Xu, M. Taghian, P. Wu, G. Li, Y. Peng, T. Hu, M. Chen, M. B. Mi, H. Liu, X. Zhou, J. Wang, Q. Lin, and H. Liao (2026)
+HiFloat4 format for language model inference .
+External Links: 2602.11287 ,
+Link
+Cited by: §2.1 .
+[16]
+N. Shazeer, A. Mirhoseini, K. Maziarz, A. Davis, Q. Le, G. Hinton, and J. Dean (2017)
+OUTRAGEOUSLY large neural networks: the sparsely-gated mixture-of-experts layer .
+In International Conference on Learning Representations ,
+External Links: Document ,
+Link
+Cited by: §2.2 ,
+§2.2 .
+[17]
+W. Fedus, B. Zoph, and N. Shazeer (2022)
+Switch transformers: scaling to trillion parameter models with simple and efficient sparsity .
+Journal of Machine Learning Research 23 ( 120 ), pp. 1–39 .
+External Links: Link
+Cited by: §2.2 ,
+§2.2 .
+[18]
+DeepSeek-AI, A. Xu, B. Lin, B. Xue, B. Wang, B. Xu, B. Wu, B. Zhang, C. Lin, et al. (2026)
+DeepSeek-v4: towards highly efficient million-token context intelligence .
+External Links: 2606.19348 ,
+Link
+Cited by: §2.2 .
+[19]
+A. Yang, A. Li, B. Yang, B. Zhang, B. Hui, B. Zheng, B. Yu, C. Gao, C. Huang, C. Lv, et al. (2025)
+Qwen3 technical report .
+arXiv preprint arXiv:2505.09388 .
+Cited by: §2.2 ,
+§3 .
+[20]
+K. Team, T. Bai, Y. Bai, Y. Bao, M. C., J. Cai, X. Cai, P. Cao, Y. Cao, Z. Chai, Y. Charles, H. S. Che, G. Chen, G. Chen, et al. (2026)
+Kimi k3: open frontier intelligence .
+External Links: 2607.24653 ,
+Link
+Cited by: §2.2 .
+[21]
+Z. Chen, X. Hu, D. Yang, Z. Xu, Z. Yuan, S. Zhou, et al. (2025)
+MoEQuant: enhancing quantization for mixture-of-experts large language models via expert-balanced sampling and affinity guidance .
+In Forty-second International Conference on Machine Learning ,
+Cited by: §2.2 .
+[22]
+W. Ma, H. Zhang, L. Zhao, Y. Song, Y. Wang, Z. Sui, and F. Luo (2025)
+Stabilizing moe reinforcement learning by aligning training and inference routers .
+External Links: 2510.11370 ,
+Link
+Cited by: §2.2 .
+[23]
+L. Ouyang, J. Wu, X. Jiang, D. Almeida, C. L. Wainwright, P. Mishkin, C. Zhang, S. Agarwal, K. Slama, A. Ray, J. Schulman, J. Hilton, F. Kelton, L. Miller, M. Simens, A. Askell, P. Welinder, P. Christiano, J. Leike, and R. Lowe (2022)
+Training language models to follow instructions with human feedback .
+In Proceedings of the 36th International Conference on Neural Information Processing Systems ,
+NIPS ’22 , Red Hook, NY, USA .
+External Links: ISBN 9781713871088
+Cited by: §3 .
+[24]
+M. Jia (2024)
+AIME_2024 .
+Note: Hugging Face dataset https://huggingface.co/datasets/Maxwell-Jia/AIME_2024
+Cited by: §3 .
+[25]
+MathArena (2025)
+AIME 2025 .
+Note: Hugging Face datasethttps://huggingface.co/datasets/MathArena/aime_2025
+Cited by: §3 .
+[26]
+D. Hendrycks, C. Burns, S. Kadavath, A. Arora, S. Basart, E. Tang, D. Song, and J. Steinhardt (2021)
+Measuring mathematical problem solving with the MATH dataset .
+In Thirty-fifth Conference on Neural Information Processing Systems Datasets and Benchmarks Track (Round 2) ,
+External Links: Link
+Cited by: §3 .
+[27]
+G. Sheng, C. Zhang, Z. Ye, X. Wu, W. Zhang, R. Zhang, Y. Peng, H. Lin, and C. Wu (2024)
+HybridFlow: a flexible and efficient rlhf framework .
+arXiv preprint arXiv: 2409.19256 .
+Cited by: §4 .
+[28]
+W. Kwon, Z. Li, S. Zhuang, Y. Sheng, L. Zheng, C. H. Yu, J. Gonzalez, H. Zhang, and I. Stoica (2023)
+Efficient memory management for large language model serving with pagedattention .
+In Proceedings of the 29th symposium on operating systems principles ,
+pp. 611–626 .
+Cited by: §4 .
+[29]
+Y. Zhao, A. Gu, R. Varma, L. Luo, C. Huang, M. Xu, L. Wright, H. Shojanazeri, M. Ott, S. Shleifer, et al. (2023)
+Pytorch fsdp: experiences on scaling fully sharded data parallel .
+arXiv preprint arXiv:2304.11277 .
+Cited by: §4 .
+[30]
+Q. Yu, Z. Zhang, R. Zhu, Y. Yuan, X. Zuo, YuYue, W. Dai, T. Fan, G. Liu, J. Liu, L. Liu, X. Liu, H. Lin, Z. Lin, B. Ma, G. Sheng, Y. Tong, C. Zhang, M. Zhang, R. Zhang, W. Zhang, H. Zhu, J. Zhu, J. Chen, J. Chen, C. Wang, H. Yu, Y. Song, X. Wei, H. Zhou, J. Liu, W. Ma, Y. Zhang, L. Yan, Y. Wu, and M. Wang (2026)
+DAPO: an open-source LLM reinforcement learning system at scale .
+In The Thirty-ninth Annual Conference on Neural Information Processing Systems ,
+External Links: Link
+Cited by: §4 .
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues . We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion , and welcome developer contributions .
+We gratefully acknowledge support from our major funders ,
+member institutions , ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

@@ -1,0 +1,15 @@
+# 2611.17442v1 — standard necessary
+
+Racing the Clock: Teaching VLNs Budget-Conditioned Object Search，exact https://arxiv.org/html/2611.17442v1 / RAW_html_17442.gz；已核Mon16公开。2+2+2=6标准：强fullyinformedexpert经imitation反较弱、以及相同观察下仅改countdown在共同horizon前改变轨迹，分别检teacher可模仿与budgetcondition非只多跑，非新task/room组合提分准入。
+
+实际完整III–VII必要/表I–III，未看图像素或核code/复现实机。Budget为primitivecount非wall/energy，target等权，更多权重/成本仅公式允许未验。Discovery是simgeometricreferee：≤1.5m/bearing39.5°/可达extent自动计数，不需模型真实识别或collect动作；排startingroom/unreachable，不能叫真实检索recall/物体识别成功。10heldoutscenes/50scene-category×2start=100budgetepisodes，bootstrap10k以episode单位未考虑同scene依赖/训练seed方差；不同budget重新rollout非同轨迹截断。
+
+Objectexpert已知全map/targets deterministicrouting；roomexpert读GT已见roomtype/object/显式graph与doorwayprior，不读未进room完整inventory；student只RGBhistory/countdown。抽象粒度/权限/执行同时变，expertreturn反转只证明方案排序不传，不独归减少特权。Crossscene181source五fold整fold排当前/benchmark全排、bankreward-cost-successor；仅di≤budget再renormalize是条件可适配outcome，不含超budget概率/return，不能称真实posterior/Bayesoptimal。Valuezero不是executionstop，无正证据仍nearestfrontier/末尾resweep；privilegedabstraction非无特权teacher。
+
+同student/recordcount/scenes/budgets/optimizer，20%records省countdown，budgetblind相同videolabel无countdown。4RTXPro6000Blackwell约62h/1epoch3032steps每model，真实训练/造bank/规划/长horizon费用并不消失。Roomstudent B150/400/800/2000 N31.6/58/64.5/72.7优object28.3/45/58.6/65.5；不代表优所有expert，greedyfrontierdirect800/2000 85.8/93.8更高。CI可重叠，不把独立均值差称统计显著；长时92–93%forward重复cell、explicitmemory只是可能解释未单独控制。
+
+Countdowndifference六heldoutpairs固定初obs/model/deterministicdecode、2–11action就diverge，支持input敏感度；更多collection仍混入多步数，不直接证明预算分配更高效。206minedpairs firstactionaccuracy.344→.572，但84expert需要换firstaction时双branch仍近chance，不授精确初时budgetswitch。Room-vobject budgetblind仍优但margin缩，情景/轨迹整体因素保。
+
+一个home/14chairs/每budget5run，chaircountSR是fraction不是整episode完成率，0.22sremoteGPUcallmean只4primitives响应/不含locomotion/networktail，真实run无固定budgetblind对照；相同起点/weightsbudget变化示例不是全现实泛化或安全。真实system时钟/低层odometry与actionbudget分责，不补生产SLO。same sole R67标准通过。
+
+拟NC：作者实际`MULTIMODAL-EMBODIED-VLA`Ch26 2237–2255完整teacher/studenthistory/特权latent与噪声、ASTEROID及下一cache交接，已具体承载“隐藏state同history要求不同expertact→student不能重现；不再只按原环境teacherreturn选专家；信息/采集与新旧闭环共同验”，不是仅主题同属imitation。本文room/object整体方案排序反转正是此条件的有限新验证，不授粒度/权限唯一因果，既有paragraph已容纳改变teacher权限/动作依赖的选项，不需再写room-specific planner。`AGENT-PLANNING`Ch79 18–64完整goal/constraint/budget/conditionalpolicy及belief输入权威已有预算作为约束/策略条件的接口；本次自然语言countdown六pair干预只证使用输入，不成为新最优budget控制机制。独立质量-v输入敏感度的具体probe与非均匀cost未测保持报告，不声称现书已有此exactVLN/countdown测试或Bellmanbank。无Books写入，待same sole具体NC核。

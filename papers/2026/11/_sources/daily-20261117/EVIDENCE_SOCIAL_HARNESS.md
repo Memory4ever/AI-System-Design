@@ -1,0 +1,21 @@
+# 18531/18533 sole先行Source后的作者Books判断
+
+作者已完整消费本日same sole R234 AlignmentbySocialization18531、R235 ModHarnessRL18533全部支持/反侧/限制，不再读Methods。正常官方exactv1原件已保留RAW_html_18531.html/RAW_html_18533.html，Mon16资格不变。以下不自授Source/Books通过。
+
+## 18531 Alignment by Socialization：拟Only
+
+2+1+2=5保持。R234采用域是共同exogenous rewardedstate/continuum/all-or-none繁殖、stationaryiid/有限situations；expectedloggrowth不是expectedtaskreward/真实安全。固定非负双权重logistic class非全部scalarreward，§4.3也可用scalar实现learnedpolicy；优势来自可达类/更新而非反标量化定律。Beta计数/真实state可见，不授LLM参数更新，fullhistorycounts非原文原始context。nH多数反转与独立监测首违反sqrt(nH)分别保，M固定/independent及尾从首轮存在；不能把反转前当零事故。Gradedfitness/instance-specificstate/threshold反侧会改最优和rate，有限记忆在nonstationary可更好。
+
+小网络2×32/人工p/144grid，stateBCE-vREINFORCE不同目标、fullreplay finiteoutputs与长期理想法另域；OOD支持/indicator/seed范围大与fullmemory纠错慢均保。真实LLM只是proposal未运行，finitezeroobservations不证明exactzero，Beta prior≠KLpenalty，rewardfrequency非所有人的正确价值/未建clarifydefer。所有updates/replay/seed与monitor费，不导实际禁令放宽或LLM安全率。
+
+拟Only保这个具体selectionmodel中policyclass、记忆和首违反-v多数反转的理论/合成证据；不因未测LLM本身判无价值，但本次精确成立条件同时是结论的主体，真实RLHF的reward噪声/有限人口/第三动作改变consumer，不能迁成当前项目训练或监督的时常/强prior配置。已有scalarRM/memory术语不能冒已有全部定理，也不将社会化类比写成训练史事实。不为摘一个成熟Kelly/Beta原则强造Booksgap；具名真实选择/训练consumer、其状态/反馈与适用假设有对应证据时定点重开。
+
+## 18533 ModHarness-RL：Ch75窄PRE
+
+2+2+2=6保持。R235 typedfullrecord/程序compression与conditionalsteer、compression先fit后固定-vsteer随policy演进采用；retrospective旧record上trigger趋势非counterfactual效果，新rollout gate有选型和重复小样本偏差，strict>不保真实单调。所有programcompile/repair/模型judge/新rollout与reservoirscan原record驻留计费，程序无LMcall不等免费。Baseline移植/teacher预算差、full组合只CodeSearch/其他component/同trainedmodel evalSD非重训CI、full负cell与contextbudget不硬totalcap、prefixcache反事实replay/只有3of4省prefill全部保。不授开放生成代码安全/任意harness程序执行或真实权限。
+
+actualCh75 421–458完整SemanticPolicy-vRecoverableBookkeeping/Harness1→Webrenderer→Compressionloss交接，330–343历史解释-v实际记录/visualartifact。已有固定模型harness与版本状态，不承载**基于训练policy配对的固定compression程序/动态steering程序两时钟**与旧record重放trigger-v新policygate分责。拟Harness1完整评价段后/2605.07134bindingstart前一段+note，不占Ch81/77。
+
+> 当policy本身还在训练，harness也可以成为需配对验收的程序，而不只是一份固定prompt：保留完整typed交互record，由独立程序把它渲染成有限history，再由条件程序提出当前guidance。[一条受限训练分支](https://arxiv.org/html/2611.18533v1#S3)先在basepolicy前拟合并固定compression，再让steering随policy更新；视图压缩不删除底层record，指导提案也不取得额外行动权限。把新trigger重放到旧rollout，只能发现可检测事件的历史趋势，不是旧policy在新harness下的反事实收益；仍须在当前冻结policy下用新rollout比较候选。重复小gate上的更高分会受选择偏差影响，不认证真实单调改进，更不能把十次同checkpoint评价当独立重训。Policy、renderer/steering版本、record来源与可回读性、context预算及gate人口应共同保存，全部creator/judge、编译修复、历史扫描和新rollout计费；支持、完整费用或权限不合时，保固定已验harness、完整/保守history与原policy，不由程序确定性、少LM压缩调用或较短最终prompt批准保义、prefixcache稳定和服务净速。<!-- source-family:SF-2026-ARXIV-2611-18533 -->
+
+本人note拟：`SF-2026-ARXIV-2611-18533` — Daily2026-11-17；Source复用same sole R235 actual§2–4/A1–4/C1–5必要，作者完整消费并具体owner读，2+2+2=6，仅训练policy配对的固定renderer/演进steering程序两时钟与旧record趋势-v新rolloutgate差额深入。保重复gate选偏/full组合范围/evalSD/费用估算、prefixcache反事实重放与3of4分母，不采具体D程序/Eprompt/执行安全或复现。PRE/SAVE/POST依真实后到层，不预I。

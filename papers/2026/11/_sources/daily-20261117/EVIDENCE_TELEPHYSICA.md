@@ -1,0 +1,19 @@
+# 2611.18078v1 — simulator state and video evidence boundaries
+
+TelePhysica: Agentic Reconstruction of Physically Interactive Scenes，exact https://arxiv.org/html/2611.18078v1 / RAW_html_18078.gz；精确题名由RAW_abs_title_18078.gz官方citation_title恢复，唯一v1 Nov13submitted与既有Mon16公开资格分开。2+2+2=6：视觉轮廓对齐未定支撑/后续物理可行→explicitstate与静置preflight/受控constitutiveproxy以及轨迹条件视频分验→可执行simworld、动作下稳定与生成视频相似不能互签。这是worldmodel/生成接口，不采用材料科学新定律或现实行动安全。
+
+实际完整题摘/§3–5/T1–3、AppA全部有限验证criteria；首轮输出4.1中段截断已独立重取完整；未AppB逐53video ledger、图像素/solvercode/复现。主要证据不是用物理词把组合实现升新机制：具体受控刚板-vcloth固定geometry/mass/friction/support/force，以及同state静置-v动作rollout失败边界提供限定反证，不称经典FEM/XPBD作者原创。
+
+单图agent先visualmask/contour/edge critique，再compile无外部actuation重力下1s preflight；任一stage失败回contact/drift诊断并允许几何修订/settling。静置modelstate有限门槛不证明真实scene参数正确、全时稳定或所有actuation可行。T1先视觉95候选曾过而最终85，原文未解释是否后来退回/预算停止，保不同阶段分母不默合成95%终成；81equilibrium不等49/100 full5saction。多数初稿失败是script/topology/metadata，不单深度歧义因果。
+
+闭环vs单次初稿增加median7submissions/17toolcalls，无等预算多采样/visual-only循环控制，不能把0→81完全归physicsgate。100rigidtabletop/3deformablehybrid选例，agent具体型号/搜索budget/repeatedseed/CI/rigidbenchmark生成来源在采用必要正文NotDisclosed，不授自然单图泛化与真实world恢复。2/3 autonomous静置另spongestack需dampedrelaxation，不写3/3完全自动原state成功。
+
+Solverstate持q/v/warmcontact/schedule等可branch，≤1e−12 replay仅同实现同state/有限测试，非跨机器bitexact一般保证。materialparameters来自priors而非单图辨识，1shot单目不唯一定真实E/mass/friction。T2 rigid-vcloth大运动差是自由度/constitutive改变下所测sim结果，fold rigid0由刚体定义，不能当新物理原理；cloth半步20.7mm差不是全面数值收敛/相同轨迹。不同glove831vertexXPBD及main198node不同参数分开，不拼同模型验证。
+
+video prior不拥有物理state，读取Canny/RGB结构流；七primary/twoCF共53video，N7不是53独立scene或全100scenevideo，noCI/seed。不带simtrajectory的DirectI2V与VACE有条件权限不同，非同信息puremodel能力胜负。与**sim自身轨迹**mask/centroid重合非独立真实世界GT；staticPSNR对初图可奖励冻结，DINO高非动力学正确，这正是proxy-vtask反侧。
+
+T3 RGB1.3BmotionIoU .8667高而DINO .6443，A14B .6152/.7643说明quality-vtrajectory取舍，Canny/RGB容量排序不普适；原“消除两failure”过强，仍finiteproxy。MiniMaxrigid3case768²124frames/8H100 FSDPUlysses含audio，与VACE512²81frames30steps/hardware未披不能直接time66s-v67s等资源排名。VACE 19.4vs41GB/time约68vs277–294只所列配置；精度/全render/agent/solver/condition成本未齐，不称全系统净速。
+
+AppA有限tol/SI/frame/quaternion/roles/mesh拓扑/数值health的验收合同，不用gate名字推物理truth或安全。collision/metadata/preflight/constitutive/真实geometry和生成fidelity分别验；仿真compile和多轮反馈/全部rollout+video费。Books具体owner待对照，不预NC/整合。
+
+拟Only：实际定位Ch25显式simulator-vlearnedtransition/状态归属和typedforce-v生成两段；不以这份一般覆盖声称本篇singleimagepreflight/constitutive受控实验已在书内。原文有效增量是有限reconstruction错误剖面与假设simworld内proxy-vmotion分离，现无真实material辨识、等预算闭环ablation或独立physicsGT来授一套可迁移的单图world验收门槛；不搬作者具体阈值或经典solver组合成新长期配方。保0→81/49不同结果与反转/rigidproxy反证供后续恢复，而不因物理/小样本本身否贡献。独立realstate/controlledbudget及具体producerconsumer校准支持后，定点恢复Ch25差额，不补研究范围外材料定律或现实操控。

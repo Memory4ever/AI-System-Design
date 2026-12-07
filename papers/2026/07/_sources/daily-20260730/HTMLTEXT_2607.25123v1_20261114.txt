@@ -1,0 +1,913 @@
+Endpoint Replay: Compressing the Recency Buffer in Deep Reinforcement Learning 
+ Skip to main content 
+ Report GitHub Issue
+ × 
+ Title: 
+ Content selection saved. Describe the issue below:
+ Description: 
+ Submit without GitHub 
+ Submit in GitHub 
+ Why HTML? 
+ Report Issue 
+ Back to Abstract 
+ Download PDF 
+ Contents 
+ Reading mode 
+ Colour theme 
+ Abstract 
+ 1 Introduction 
+ 2 Problem Formulation 
+ 3 Endpoint Replay 
+ 3.1 The unanchored bootstrap target issue 
+ 3.2 Expectile Sarsa: reducing the pessimistic bias from the n n -step targets in control 
+ 3.3 The Complete Endpoint Replay Algorithm 
+ 4 The impact of unanchored states in control 
+ 5 Benchmark Experiments for Endpoint replay 
+ 6 Conclusion 
+ References 
+ 7 Theory for expectile operators and action-values 
+ 7.1 n-step expectile values and Bellman operators 
+ 7.2 Ordered relationship between n-step values 
+ 7.3 Convergence under policy iteration 
+ 8 Algorithm Specification 
+ 9 The Pinball Environment 
+ 10 Selected Atari Games 
+ 11 Pinball Experiment Details 
+ 12 Atari Experiment Details 
+ 13 Sign Test 
+ 14 Atari Results in Individual Games 
+ License: CC BY 4.0
+arXiv:2607.25123v1 [cs.LG] 27 Jul 2026
+ Endpoint Replay: Compressing the Recency Buffer in Deep Reinforcement Learning 
+ Parham Mohammad Panahi, Armin Ashrafi, Haoyu Du et al. 
+ Keywords: Deep Reinforcement Learning, Experience Replay, Coresets, Multistep methods
+ Summary 
+ Nearly every off-policy deep reinforcement learning (DRL) algorithm uses the replay recipe established by DQN: a FIFO buffer of the last one million transitions, sampled uniformly. This paper asks whether that buffer can be compressed by an order of magnitude or more without sacrificing performance. We show that the natural approach-keeping a coreset of isolated, representative transitions—fails for a previously unrecognized reason: the resulting bootstrap targets are unanchored , querying values at states and actions that are never themselves updated, which corrupts the value function. We introduce Endpoint Replay, which compresses experience as it leaves a small recency buffer into a chain of connected n-step transitions, so every bootstrap target remains anchored, and which uses an expectile Sarsa update to counteract the pessimistic bias of n-step targets computed from older policies. We prove that the resulting n-step expectile updates are sound, and that policy iteration converges to the optimal policy under deterministic dynamics. Empirically, Endpoint Replay with 10x to 50x less storage matches large-buffer performance in Pinball and across twelve Atari 2600 games, and outperforms equal-sized buffers, reservoir-sampling coresets, and MeDQN. 
+ Contribution(s) 
+ 1. 
+ We introduce Endpoint Replay, a buffer-compression algorithm that pairs a small recency buffer with a coreset of chained n n -step transitions, updated with Expectile Sarsa. With 10x to 50x less storage, it matches the performance of a standard large recency buffer in Pinball and across twelve Atari 2600 games, and outperforms equal-sized recency buffers (with 1-step or 10-step targets), reservoir-sampling coresets, and MeDQN. Ablations show anchored bootstrap states and the expectile loss drive this performance.
+ Context: 
+We are not the first to shrink the buffer: continual RL has compressed buffers to improve tracking  ( Isele & Cosgun, 2018 ; Chaudhry et al., 2019 ) , MeDQN regularizes toward the target network to use an extremely small buffer  ( Lan et al., 2022 ) , and streaming methods remove the buffer entirely  ( Vasan et al., 2024 ; Elsayed et al., 2024 ) . Our goal differs: retaining the benefits of a large buffer at a fraction of its size, not eliminating replay. 
+ 2. 
+ We identify the previously unrecognized issue of unanchored bootstrap targets : a coreset of isolated transitions bootstraps off states (and actions) that are never updated by any transition in the buffer, yielding inaccurate targets. We demonstrate the issue in controlled prediction and control experiments, and show that Endpoint Replay’s chained n n -step construction reduces bootstrap target error where interval and reservoir sampling degrade.
+ Context: 
+Any coreset of isolated transitions is susceptible, including distance-based prototype selection from classical coreset construction  ( Mirzasoleiman et al., 2020 ) and prior continual RL buffers  Isele & Cosgun (2018) ; Yang et al. (2024) . The issue parallels bootstrapping on out-of-sample actions in offline RL  ( Xiao et al., 2023 ) . 
+ 3. 
+ We formalize n-step Expectile Sarsa, which mitigates the pessimistic bias of n n -step targets computed from older, more suboptimal policies. We define the n n -step expectile action-values, prove the associated Bellman operator converges for n ≥ 1 n\geq 1 , and prove policy iteration converges—to the optimal policy when dynamics are deterministic. Unlike the expected return, the fixed point depends on n n , and we prove an ordered relationship on the n-step expectile values.
+ Context: 
+Expectiles were used in offline RL by IQL  ( Kostrikov et al., 2022 ) to avoid out-of-distribution actions. Convergence with 1-step bootstrapping is known for the robust setting ( τ < 0.5 \tau<0.5 ); to our knowledge, n > 1 n>1 has not been analyzed. 
+ Abstract
+ Experience replay remains one of the most practical and useful algorithmic tools in the deep reinforcement learning (DRL) toolbox. Aside from the limited success of prioritized replay and specialized approaches for large asynchronous systems, most DRL algorithms make use of a large, uniformly sampled recency buffer—even the size, one million, remains unchanged. Could we store less data, reduce redundancy, or more effectively chain experience together to speed up value propagation and still retain the performance of large buffers? In this paper, we investigate a simple compression approach that stores representative transitions derived from the end-points of a chain of connected n n -step sequences. By curating these end-points in a smaller recency buffer, our method maintains an effective memory horizon comparable to a standard large buffer while requiring an order of magnitude less storage. Through empirical evaluation, we demonstrate that this approach prevents the systematic bias inherent in naive compression strategies and matches the performance of traditional large buffers in the Pinball environment and the Atari 2600 benchmark. 1 1 
+ 1 
+ Implementation and experiments code is available on github.com/panahiparham/endpoint-replay . 
+ 1 Introduction
+ The idea of storing and reusing raw recent experience, as in Experience Replay (ER), remains one of the most useful and practical algorithmic tools in Deep Reinforcement Learning (DRL). Replay is a key component of almost every successful off-policy DRL algorithm, playing multiple roles including: de-correlating samples to improve network training and avoiding catastrophic forgetting  ( Mnih et al., 2015 ) , retaining old data which is critical for hard exploration tasks  ( Fedus et al., 2020 ) , propagating error and sparse rewards  ( Panahi et al., 2024 ) , and learning many things in parallel  ( Andrychowicz et al., 2017 ; Mnih et al., 2016 ; Schaul et al., 2015 ; Jaderberg et al., 2017 ) . Widely used implementations of pretty much every popular RL algorithm, like, SAC, MPO, and even DreamerV3, all use basically the same recipe established in the original DQN paper: a FIFO buffer, sampled uniformly, with a replay ratio less than one, of size one million.
+ There have been many attempts to improve on this basic recipe.
+Motivated by hippocampal replay in the brain  ( Igata et al., 2021 ) , the success of prioritization in tabular planning  ( Peng & Williams, 1993 ; Moore & Atkeson, 1992 ) , and backward replay  ( Lin, 1991 ) , one line of work explores different weighting schemes based on error/surprise prioritization  ( Schaul et al., 2016 ; Panahi et al., 2024 ; Kumar & Nagaraj, 2022 ) , state similarity  ( Sun et al., 2020 ; Hong et al., 2022 ) , and temporal order  ( Lee et al., 2019 ) . Another line of work focuses on increasing the replay ratio; the number of gradient updates performed per environment step  ( D’Oro et al., 2022 ; Kang et al., 2025 ; Maheshwari et al., 2025 ) . Finally, instead of storing a buffer, a generative model could be used to simulate synthetic transitions from the real world  ( Lu et al., 2023 ; Wang et al., 2025 ) , which blurs the lines between replay and model-based RL  ( Pan et al., 2018 ; Van Hasselt et al., 2019 ) . All the above variants keep the idea that the buffer should be large. In conventional RL, large buffers are almost always preferred in terms of performance  ( Zhang & Sutton, 2017 ; Fedus et al., 2020 ) , though some work has shown that small buffers can be beneficial   ( Fedus et al., 2020 ; Zhang & Sutton, 2017 ; Chaudhry et al., 2019 ; Kang et al., 2025 ) . Motivated by necessity, work in continual RL has investigated the utility of smaller buffers to mitigate the impact of non-stationarity and task switches  ( Isele & Cosgun, 2018 ; Rolnick et al., 2019 ; Chaudhry et al., 2019 ; Chaudhry et al., 2021 ; Yang et al., 2024 ; Zheng et al., 2024b ) . Others have explored extremely small replay buffers  ( Lan et al., 2022 ) , or using no buffers at all   ( Elsayed et al., 2024 ; Vasan et al., 2024 ) . Our goal is to reduce the size of the replay buffer maintaining the benefits of large buffers as outlined above, not to eliminate them completely.
+ In this paper, we present a novel approach to reducing the replay buffer size while maintaining performance. The idea is to maintain a small recency buffer and a slightly larger buffer that, like prior work  ( Isele & Cosgun, 2018 ) stores transitions representative of a large buffer, called a coreset buffer   ( Mirzasoleiman et al., 2020 ; Zheng et al., 2024a ; Pan et al., 2018 ) . Together these two buffers can be 10 to 50 times the size of a conventional buffer. The idea of using multiple buffers is not new  ( Anand & Precup, 2026 ; Yang et al., 2024 ; Sinha et al., 2022 ; Mohd Aris et al., 2025 ; Futuhi et al., 2024 ; Hester et al., 2018 ; Wurman et al., 2022 ) , but care must be taken in how the coreset buffer is constructed and sampled.
+Our coreset buffer is always constructed from the data as it falls out of the smaller recency buffer. From that we construct a chain of connected jumpy n n -step transitions, dropping the transitions in between. This step is critical because a coreset buffer constructed from disconnected representative transitions (as done in prior work   ( Isele & Cosgun, 2018 ; Yang et al., 2024 ) ) would create temporally isolated bootstrap target values. These unanchored values provide bad bootstrap targets, significantly impacting performance as our experiments show. We call our approach Endpoint Replay . Our method differs from MeDQN  ( Lan et al., 2022 ) which also attempts to reduce the size of the replay buffer, but does so by regularizing the current value estimates to the target network. This approach can slow learning, but more importantly requires randomly generating states which could be invalid, hurting performance as our experiments show.
+ We provide experiments to illustrate the severity of unanchored states and show that Endpoint Replay is competitive with both large buffer and small buffer agents across multiple environments including 12 Atari 2600 games  ( Machado et al., 2018 ) . In particular, we demonstrate how unanchored next-states in the buffer can cause inaccurate bootstrap target values in prediction and control and how Endpoint replay mitigates this inaccuracy. Comparing Endpoint replay to MeDQN, and other baselines in the Pinball environment   ( Konidaris & Barto, 2009 ) , we find our approach comparable to a much larger recency buffer even with a 50 times reduction in buffer size. Experiments in Atari 2600 yield similar results, while ablations across both Pinball and Atari show the importance of both anchoring states and our expectile update  ( Kostrikov et al., 2022 ) . These results highlight that Endpoint replay achieves our goal of maintaining the performance of large buffers while achieving significant compression across two very different environments.
+ 2 Problem Formulation
+ The agent-environment interaction is formulated as a Markov Decision Processes (MDP) ℳ = ( 𝒮 , 𝒜 , 𝒫 , ℛ , γ ) \mathcal{M}=\left(\mathcal{S},\mathcal{A},\mathcal{P},\mathcal{R},\gamma\right) . 𝒮 \mathcal{S} is the state space and 𝒜 \mathcal{A} is the action space. The transition function 𝒫 : 𝒮 × 𝒜 → Δ ⁡ ( 𝒮 ) \mathcal{P}:\mathcal{S}\times\mathcal{A}\rightarrow\Delta(\mathcal{S}) describes the probability of transitioning from a state action pair to another state.
+The reward function is defined as ℛ : 𝒮 × 𝒜 × 𝒮 → ℝ \mathcal{R}:\mathcal{S}\times\mathcal{A}\times\mathcal{S}\rightarrow\mathbb{R} and discount factor is γ ∈ [ 0 , 1 ) \gamma\in[0,1) , which is set to zero at a terminal state ( White, 2017 ) in the episodic setting. The goal is to continually improve the agent’s policy, π : 𝒮 → Δ ⁡ ( 𝒜 ) \pi:\mathcal{S}\rightarrow\Delta(\mathcal{A}) , according to the discounted sum of the future reward, G t ≐ r t + 1 + γ ​ r t + 2 + γ 2 ​ r t + 3 + … G_{t}\doteq r_{t+1}+\gamma r_{t+2}+\gamma^{2}r_{t+3}+\dots , called the return . To do so, many methods learn an action-value function Q θ Q_{\theta} , parameterized by θ ∈ ℝ d \theta\in\mathbb{R}^{d} , to estimate the expected return under π \pi : 𝔼 π [ G t | S t = s , A t = a ] \mathbb{E}_{\pi}[G_{t}|S_{t}{=}s,A_{t}{=}a] , starting from state-action pair ( s , a ) (s,a) and taking actions according to π \pi .
+ In this paper, we particularly examine algorithms based on Deep Q-networks (DQN) ( Mnih et al., 2015 ) . DQN stores an experience replay buffer of the agent’s experience and does minibatch gradient descent updates on a transition ( s , a , s ′ , r , γ ) (s,a,s^{\prime},r,\gamma) using the update
+ Δ θ ≐ ( r + γ max a ′ ∈ 𝒜 Q θ − ( s ′ , a ′ ) − Q θ ( s , a ) ) ∇ Q θ ( s , a ) , \Delta\theta\doteq(r+\gamma\max_{a^{\prime}\in\mathcal{A}}Q_{\theta^{-}}(s^{\prime},a^{\prime})-Q_{\theta}(s,a))\nabla Q_{\theta}(s,a), 
+ where Q θ − ​ ( s ′ , a ′ ) Q_{\theta^{-}}(s^{\prime},a^{\prime}) is called a target network that changes more slowly than Q θ Q_{\theta} , providing a more stable target.
+Note that γ \gamma is included in the transition to indicate if s ′ s^{\prime} is terminal, in which case γ = 0 \gamma=0 to ensure the update is r ∇ Q θ ( s , a ) r\nabla Q_{\theta}(s,a) at termination.
+This update can suffer from maximization bias in the bootstrap term max a ′ ∈ 𝒜 ⁡ Q θ ​ ( s ′ , a ′ ) \max_{a^{\prime}\in\mathcal{A}}Q_{\theta}(s^{\prime},a^{\prime}) ( Hasselt, 2010 ) , ameliorated by a modified update called Double DQN ( Van Hasselt et al., 2016 ) :
+ Δ θ ≐ ( r + γ Q θ − ( s t + 1 , arg max a Q θ ( s t + 1 , a ) ) − Q θ ( s , a ) ) ∇ Q θ ( s , a ) . \Delta\theta\doteq(r+\gamma Q_{\theta^{-}}(s_{t+1},\text{arg}\max_{a}Q_{\theta}(s_{t+1},a))-Q_{\theta}(s,a))\nabla Q_{\theta}(s,a). 
+ A key question for these algorithms is how to curate the experience replay buffer. It can be impractical to store the experience from the beginning of agent learning. Further, using all of the data for the buffer may not be desirable, because less useful transitions from early learn may dominate the buffer and handling and using such a large buffer can be computationally inefficient. A common choice is to use a relatively large recency buffer, such as storing the last million samples, and dropping any older samples. Such a buffer, however, can still be quite large. There have been some attempts to compress this large recency buffer into a smaller set of transitions called a coreset , for example by using reservoir sampling  ( Isele & Cosgun, 2018 ) . This is the key question we tackle in our work: can we significantly compress a large recency buffer, to 10% or even smaller of its size, and maintain comparable performance?
+ 3 Endpoint Replay
+ In this section, we introduce a simple approach to compress a large recency buffer, which we call Endpoint replay . We first highlight that using a coreset with non-contiguous transitions selected from across the large recency buffer suffers from a previously unrecognized issue of unanchored bootstrap targets . We show that a simple approach based on n n -step targets ameliorates this issue. We then discuss the complete algorithm, which includes both a coreset of n n -step transitions and a smaller recency buffer as well as a modified (expectile) loss for the updates from the coreset to reduce bias from using n n -step returns.
+ 3.1 The unanchored bootstrap target issue
+ Let us start by considering an on-policy prediction setting. We have a policy π \pi that generates the dataset 𝒟 = { ( s 0 , a 0 , r 1 , γ 1 , s 1 , a 1 ) , … , ( s m − 1 , a m − 1 , r m , γ m , s m , a m ) \mathcal{D}=\{(s_{0},a_{0},r_{1},\gamma_{1},s_{1},a_{1}),\ldots,(s_{m-1},a_{m-1},r_{m},\gamma_{m},s_{m},a_{m}) } of m m transitions (with many episodes). We can think of this dataset as our replay buffer, and consider algorithms to compress it into a coreset buffer 𝒟 c \mathcal{D}_{c} . Many algorithms, such as using reservoir sampling or selecting representative samples, will create isolated transitions ( s t , a t , r t + 1 , s t + 1 , a t + 1 ) (s_{t},a_{t},r_{t+1},s_{t+1},a_{t+1}) where the next transition ( s t + 1 , a t + 1 , r t + 2 , s t + 2 , a t + 2 ) (s_{t+1},a_{t+1},r_{t+2},s_{t+2},a_{t+2}) is not in the coreset buffer 𝒟 c \mathcal{D}_{c} . For example, a simple algorithm that just selects every n n th point will have 𝒟 c = { ( s 0 , a 0 , r 1 , γ 1 , s 1 ) , ( s n , a n , r n + 1 , γ n + 1 , s n + 1 ) ​ … } \mathcal{D}_{c}=\{(s_{0},a_{0},r_{1},\gamma_{1},s_{1}),(s_{n},a_{n},r_{n+1},\gamma_{n+1},s_{n+1})\ldots\} . By spreading out these points, we are more likely to cover the space, but run into a previously unrecognized issue: unanchored bootstrap targets .
+ The issue is that we may never update the action-value for ( s t + 1 , a t + 1 ) (s_{t+1},a_{t+1}) used to bootstrap these isolated transitions. When we use the full buffer 𝒟 \mathcal{D} we are always updating the values for s t + 1 , a t + 1 s_{t+1},a_{t+1} , which then provide a reasonable bootstrap target for s t , a t s_{t},a_{t} . When we subsample to create isolated transitions, the value for s t + 1 , a t + 1 s_{t+1},a_{t+1} is no longer anchored by updates and instead these values will be shifted by generalization. If there are similar states in the coreset, then this issue may not arise. Otherwise, these estimates could become arbitrary, or—more likely—converge to values similar to those of a nearby state s t s_{t} . This issue resembles the out-of-sample action issue seen in offline learning, where specialized algorithms have been developed to avoid bootstrapping on actions not well-covered for a state in the dataset ( Xiao et al., 2023 ) . Yet, this issue has not been recognized when using coresets in the online RL setting, and is even more problematic because isolated transitions make both the next state and action out-of-sample.
+ We propose a simple fix for this problem: n n -step returns. We can still compress the size m m dataset 𝒟 \mathcal{D} to a coreset 𝒟 c \mathcal{D}_{c} of size m / n m/n using jumpy transitions that aggregate the reward for n n steps between states: for g t , n ≐ ∑ i = 0 n − 1 γ i ​ r t + i + 1 g_{t,n}\doteq\sum_{i=0}^{n-1}\gamma^{i}r_{t+i+1} , we store ( s t , a t , g t , n , γ n , s t + n , a t + n ) (s_{t},a_{t},g_{t,n},\gamma^{n},s_{t+n},a_{t+n}) . Our coreset buffer is
+ 𝒟 c = { ( s 0 , a 0 , g 0 , n , γ n , s n , a n ) , ( s n , a n , g n , n , γ n , s 2 ​ n , a 2 ​ n ) , ( s 2 ​ n , a 2 ​ n , g 2 ​ n , n , γ n , s 3 ​ n , a 3 ​ n ) ​ … } . \mathcal{D}_{c}=\{(s_{0},a_{0},g_{0,n},\gamma^{n},s_{n},a_{n}),(s_{n},a_{n},g_{n,n},\gamma^{n},s_{2n},a_{2n}),(s_{2n},a_{2n},g_{2n,n},\gamma^{n},s_{3n},a_{3n})\ldots\}. 
+ Now when we update with a transition ( s , a , g , γ n , s ′ , a ′ ) ∈ 𝒟 c (s,a,g,\gamma_{n},s^{\prime},a^{\prime})\in\mathcal{D}_{c} , the target g + γ n ​ q ​ ( s ′ , a ′ ) g+\gamma_{n}q(s^{\prime},a^{\prime}) is an n n -step target and further every s ′ , a ′ s^{\prime},a^{\prime} we bootstrap from is itself in the coreset as the beginning of another n n -step tuple that gets updated. This simple change to chain n n -step transitions now allows the same number of transitions to be stored as for the isolated, unanchored bootstrap targets, but with anchored bootstrap targets.
+ We demonstrate that this conceptual problem does indeed manifest in practice. Again, we start in prediction where conceptually this is already a clear problem and then also demonstrate it persists in control in Section 4 .
+We use the PinBall environment  ( Konidaris & Barto, 2009 ; Lo et al., 2024 ) for this experiment. We first train a Double DQN (DDQN) agent with ε \varepsilon -greedy exploration until it reaches good online performance. We use the ε \varepsilon -greedy policy of the trained agent to generate a dataset of 1,000 transitions. We use the same agent to generate 10 datasets under different seeds.
+ We then extract a 1-step unanchored coreset and a 10-step anchored coreset out of the full dataset. The two coresets have the same size of around 100 transitions, and they contain corresponding transitions ( s t + 9 , a t + 9 , r t + 10 , γ , s t + 10 , a t + 10 ) (s_{t+9},a_{t+9},r_{t+10},\gamma,s_{t+10},a_{t+10}) and ( s t , a t , g t , n = ∑ i = 0 9 γ i ​ r t + i + 1 , γ n , s t + 10 , a t + 10 ) (s_{t},a_{t},g_{t,n}=\sum_{i=0}^{9}\gamma^{i}r_{t+i+1},\gamma^{n},s_{t+10},a_{t+10}) for t ∈ { 0 , 10 , 20 , … } t\in\{0,10,20,\dots\} , respectively. In other words, we control the setup so that the same bootstrap states and actions ( s t + 10 , a t + 10 ) (s_{t+10},a_{t+10}) exist in the 1 1 -step coreset and the 10-step coreset. Note that n n -step aggregation can be terminated early, if a terminal state is reached. For example, if we have s t , a t , r t + 1 , γ t + 1 , s t + 1 , a t + 1 , r t + 2 , γ t + 2 , s t + 2 , a t + 2 s_{t},a_{t},r_{t+1},\gamma_{t+1},s_{t+1},a_{t+1},r_{t+2},\gamma_{t+2},s_{t+2},a_{t+2} and γ t + 2 = 0 \gamma_{t+2}=0 indicates termination, then we store ( s t , a t , g t , 2 = r t + 1 + γ ​ r t + 2 , γ n = 0 , s t + 2 , a t + 2 ) (s_{t},a_{t},g_{t,2}=r_{t+1}+\gamma r_{t+2},\gamma_{n}=0,s_{t+2},a_{t+2}) . The update does not bootstrap off of ( s t + 2 , a t + 2 ) (s_{t+2},a_{t+2}) , because γ n = 0 \gamma_{n}=0 , and ( s t + 2 , a t + 2 ) (s_{t+2},a_{t+2}) are actually the pair at the start of the next episode.
+ Figure 1 : Mean square error between the bootstrapped target Q ⁡ ( s t + 10 , a t + 10 ) Q(s_{t+10},a_{t+10}) and sample return g t + 10 g_{t+10} of anchored, unanchored, recency and supervised learners. Average over 100 seeds. Individual runs of 10 random seeds are shown in light thin lines to improve visibility. 
+ For this experiment, we also store the Monte Carlo returns G t + 10 G_{t+10} from the bootstrap state and action for each transition in the coreset, to compute the return error to evaluate the accuracy of the learned action-values for the bootstrap state and action.
+Specifically, we measure the deviation of the bootstrapped target Q ⁡ ( s t + 10 , a t + 10 ) Q(s_{t+10},a_{t+10}) to the sample return G t + 10 G_{t+10} using the mean squared error.
+ We have four learners: anchored, unanchored, recency, and supervised. The anchored, unanchored, and recency learners have the same architecture with online and target networks same as the agent that generates the dataset. They are trained with TD updates on randomly sampled mini-batches. The anchored and unanchored learners have a burn-in phase of 1,000 gradient updates, where they are trained on the full dataset. Then the anchored learner switches to the 10-step coreset, and the unanchored learner to the 1-step coreset. The recency learner is a baseline and is trained on the full dataset throughout. The other baseline is the supervised learner that directly learns on the sample returns G t G_{t} . All learners are trained with a total of 8,000 gradient updates.
+ As shown in Figure 1 , the anchored and supervised learners are able to learn the correct action-value of the bootstrapped targets. The recency learner, despite learning slowly, also finds the correct values eventually. In contrast, the unanchored learner diverges.
+ 3.2 Expectile Sarsa: reducing the pessimistic bias from the n n -step targets in control
+ In the prediction experiment above, there was no bias from using an n n -step target, because all the data is generated on-policy. However, in control, the buffer is composed of transitions from older policies. The n n -step target is biased, and likely pessimistic because the older policies were likely more suboptimal. Consider an example where state s t + n s_{t+n} has high value and we have stored transition ( s t , a t , ∑ i = 0 n − 1 γ i ​ r t + i + 1 , s t + n , a t + n ) (s_{t},a_{t},\sum_{i=0}^{n-1}\gamma^{i}r_{t+i+1},s_{t+n},a_{t+n}) collected under older policies. The current policy may be able to get higher rewards when going from s t s_{t} to s t + n s_{t+n} , or may be able to get there in fewer steps.
+ This bias is potentially one of the reasons larger n n are not used in DQN algorithms, when n n -step targets are used at all. Common choices are small values like n = 3 n=3 or 5 ( Tang et al., 2023 ; Hessel et al., 2018 ) . This bias could be reduced by using importance sampling, but this is generally avoided due to high variance ( Munos et al., 2016 ) .
+ We instead propose using an expectile loss to mitigate this pessimistic bias. While standard squared-error losses (like in DQN) estimate the expected value of a target, an expectile loss with parameter τ ∈ ( 0 , 1 ) \tau\in(0,1) learns a generalized mean called the expectile u u . Specifically, u u is the point where the expected downward deviations (weighted by 1 − τ 1-\tau ) balance the expected upward deviations (weighted by τ \tau ). More precisely, the expectile u u for a random variable X X satisfies ( 1 − τ ) ​ 𝔼 x < u ​ [ u − x ] = τ ​ 𝔼 x > u ​ [ x − u ] (1-\tau)\mathbb{E}_{x<u}[u-x]=\tau\mathbb{E}_{x>u}[x-u] . As τ \tau approaches 1 1 , u u shifts toward the maximum value of the distribution because the downward deviations must be heavily discounted to equal the remaining upward expectations. At τ = 0.5 \tau=0.5 , the expectile is the mean. To estimate u u , we employ an asymmetric loss
+that separately weight positive and negative deviations δ = x − u \delta=x-u :
+ ℓ τ ​ ( u ) ≐ τ ​ 𝕀 ​ ( δ ≥ 0 ) ​ δ 2 + ( 1 − τ ) ​ 𝕀 ​ ( δ < 0 ) ​ δ 2 . \ell_{\tau}(u)\doteq\tau\mathbb{I}(\delta\geq 0)\delta^{2}+(1-\tau)\mathbb{I}(\delta<0)\delta^{2}. 
+ The expectile for a random variables is defined as e τ ​ ( Z ) ≐ arg ⁡ min u ⁡ 𝔼 ⁡ [ ℓ τ ​ ( Z − u ) ] e_{\tau}(Z)\doteq\arg\min_{u}\mathbb{E}[\ell_{\tau}(Z-u)] .
+When τ = 0.5 \tau=0.5 , this formulation simplifies to the standard mean-squared error. This asymmetric property is leveraged by Implicit Q-Learning (IQL)  ( Kostrikov et al., 2022 ) , an offline RL algorithm that uses expectiles to maximize over 1-step transitions without querying actions outside the dataset, effectively avoiding out-of-distribution issues.
+ We use the expectile loss, from s t , a t s_{t},a_{t} , on targets G t ( n ) ​ ( Q ) ≐ ∑ i = 0 n − 1 γ i ​ r t + i + 1 + γ n ​ Q ​ ( s t + n , a t + n ) G_{t}^{(n)}(Q)\doteq\sum_{i=0}^{n-1}\gamma^{i}r_{t+i+1}+\gamma^{n}Q(s_{t+n},a_{t+n}) .
+We use Q ⁡ ( s t + n , a t + n ) Q(s_{t+n},a_{t+n}) , instead of the typical max a ~ ⁡ Q ⁡ ( s t + n , a ~ ) \max_{\tilde{a}}Q(s_{t+n},\tilde{a}) in control, to ensure we have anchored bootstrap targets. We need to use the a t + n a_{t+n} actually taken by the agent in the dataset because then we can ensure we update Q ⁡ ( s t + 1 , a t + 1 ) Q(s_{t+1},a_{t+1}) with its own n n -step target. If we used max a ~ ⁡ Q ⁡ ( s t + n , a ~ ) \max_{\tilde{a}}Q(s_{t+n},\tilde{a}) , and a ~ ≠ a t + n \tilde{a}\neq a_{t+n} , then we would be querying Q ⁡ ( s t + n , a ~ ) Q(s_{t+n},\tilde{a}) for an anchored state but unanchored action . We empirically investigate the utility of having both an anchored state and action, as opposed to only an anchored state in Section 4 . Because we use the actions from the policy that generated the data, we call this approach n n -step Expectile Sarsa .
+ Convergence under n-step expectile Bellman operators: We can formalize the action-values that are being approximated by n n -step Expectile Sarsa, and show that we can get sound Bellman updates with these action-values.
+For any policy π \pi , we define the n-step expectile action-values 
+as
+ Q τ , π ( n ) ​ ( s , a ) = e τ ​ ( G t ( n ) ​ ( Q τ , π ( n ) ) ) Q^{(n)}_{\tau,\pi}(s,a)=e_{\tau}(G^{(n)}_{t}(Q^{(n)}_{\tau,\pi})) 
+ (1) 
+ which is the expectile across all n-step returns under π \pi starting from s , a s,a . A key difference from standard n-step boostrapping approaches in RL (including the standard 1-step bootstrap) is that we lose linearity due to the expectile. There is still a recursion, but it is now non-linear. Fortunately, we can still define an n-step expectile Bellman operator and prove convergence. We formalize this statement and prove the result in Theorem 1 , Appendix 7.1 . This result also guarantees that a solution to the recursion in Equation 1 exists, and so Q τ , π ( n ) Q^{(n)}_{\tau,\pi} is well-defined.
+ There has been some work formalizing Bellman operators under expectiles. In the robust setting, with τ < 0.5 \tau<0.5 and 1-step bootstrapping, convergence with an expectile Bellman operator has been shown ( Clavier et al., 2024 ) . We provide a more general result for n ≥ 1 n\geq 1 ; to the best of our knowledge, n > 1 n>1 with expectile Bellman operators has not previously been analyzed. Risk-sensitive algorithms have been proposed that again look at 1-step updates ( Shen et al., 2014 ; Luo & Delage, 2026 ) . Multi-step distributional reinforcement learning has been analyzed, but this involved considering the whole distribution ( Tang et al., 2022 ) .
+ Ordering over n n -step expectile values: Another key difference from the standard expected return setting is that we get different action-values for different n n . In the tabular setting, with expected return, different choices of n n simply give a bias-variance trade-off during learning but do not impact the final convergence point. For n-step expectile action-values, the choice of n n reflects more or less conservative value estimates. Specifically, we show in Theorem 2 , Appendix 7.2 that for τ ≥ 0.5 \tau\geq 0.5 , for any multiplier a ∈ ℕ a\in\mathbb{N} 
+ V τ , π ( n ) ​ ( s ) ≥ V τ , π ( a ⋅ n ) ​ ( s ) V^{(n)}_{\tau,\pi}(s)\geq V^{(a\cdot n)}_{\tau,\pi}(s) . Intuitively, this makes sense, as taking the expectile over a longer n-step return has the chance for some cancellation in this sum as opposed to nesting the expectiles sooner. An important future direction is to better understand how to choose n n , in terms of the quality of the policy we obtain when greedifying on Q τ , π ( n ) Q^{(n)}_{\tau,\pi} .
+ Convergence under policy iteration: Ultimately, beyond ensuring soundness of our expectile updates for a fixed policy, we also want to do policy improvement. We show that we can get convergence to an optimal n-step expectile policy, under the standard policy iteration updates. As per above, the optimal policy could be different depending on the choice of τ \tau and n n , once again different from the expected return setting. This result also requires a stronger condition on the greedification that may not always be satisfied by soft-greedy policies like softmax or ϵ \epsilon -greedy policies.
+We provide these conditions, prove convergence under policy iteration in Theorem 3 and provide more discussion in Appendix 7.3 .
+ Convergence to the optimal policy under deterministic dynamics: We can finally also ask how these policies relate to the optimal policy. We can show that this procedure converges to the optimal policy, but under one key constraint: the environment dynamics are deterministic. The reason for this constraint is that the expectile loss can chase environment stochasticity rather than putting a higher weight on actions that result in higher expected return. For example, if the reward from ( s , a ) (s,a) has very high-variance, then Q τ , π ​ ( s , a ) Q_{\tau,\pi}(s,a) may also be high because the expectile more heavily weights returns that have rewards in this higher tail. 2 2 
+ 2 
+ IQL only used the expectile to maximize over actions in the dataset, specifically using ℓ τ ​ ( Q ⁡ ( s , a ) − V ⁡ ( s ) ) \ell_{\tau}(Q(s,a)-V(s)) to learn a value function V V that reflected the values for a greedified policy (where the level of greedification/maximization is determined by τ \tau ). The action-values are updated using one-step transitions that bootstrap off of V V : r + γ ​ V ​ ( s ′ ) r+\gamma V(s^{\prime}) . They therefore avoid this bias from maximizing over environment stochasticity. If the environment is deterministic, then this issue does not arise, and instead the expectile only maximizes over the sequence of actions. In other words, the expectile puts higher weight on returns that resulted from better sequences of actions. The updates concentrate on good actions without erroneously chasing stochasticity. We show that policy iteration with the n-step expectile values does converge to the optimal policy in the deterministic setting, in Corollary 1 in Appendix 7.3 .
+ We expect empirically that n n -step Expectile Sarsa will be robust to a small amount of environment stochasticity. With low environment stochasticity, using the expectile loss should largely be maximizing over action sequences, particularly in earlier learning when it is the dominant source of differences in returns. Bias due to stochasticity is also partially mitigated because the coreset buffer is gradually shifting. It can also be explicitly reduced by decaying τ \tau to 0.5 to shift to using the standard squared error which estimates the expected return. In its current form, however, this algorithm would not be appropriate for environments with high stochasticity.
+ 3.3 The Complete Endpoint Replay Algorithm
+ The final piece of the algorithm is to use two buffers: a small recency buffer for regular one-step updates on new data and the coreset buffer with n n -step targets to reinforce values on older data. This two-buffer approach has been previously used in continual RL to balance fast tracking and preventing forgetting  ( Yang et al., 2024 ; Anand & Precup, 2026 ) . The recency buffer 𝒟 r \mathcal{D}_{r} simply stores the most recent j j points and the coreset buffer 𝒟 c \mathcal{D}_{c} summarizes the experience j + 1 j+1 steps ago and older. By default, we pick a 90-10 rule: when trying to mimic a large recency buffer of size one million with approximately 10% of the storage, we use j = 10 ​ k j=10k for 𝒟 r \mathcal{D}_{r} and 90 ​ k 90k for the coreset 𝒟 c \mathcal{D}_{c} .
+ Our implementation technically maintains a third buffer, to convert the one-step transitions that age out of the small recency buffer into n n -step updates for the coreset. This tiny lag buffer stores up to n n transitions (e.g., n = 10 n=10 ), moved from the recency buffer to the end of the lag buffer. Once the lag buffer fills with n n transitions, the n n -step return is computed, and the transition ( s t , a t , ∑ i = 0 n − 1 γ i ​ r t + i + 1 , s t + n , a t + n ) (s_{t},a_{t},\sum_{i=0}^{n-1}\gamma^{i}r_{t+i+1},s_{t+n},a_{t+n}) is added to the coreset 𝒟 c \mathcal{D}_{c} .
+One small nuance is if termination occurs before n n steps, say in k < n k<n steps. In this case, the shorter k k -step return is computed and the k k -step transition added to the coreset buffer. The lag buffer would simply reset after k k steps.
+ On each step, a mixed mini-batch of samples from 𝒟 r \mathcal{D}_{r} and 𝒟 c \mathcal{D}_{c} are used, with the expectile Sarsa update used for samples from 𝒟 c \mathcal{D}_{c} and standard DDQN updates used on samples from 𝒟 r \mathcal{D}_{r} . One question is how many samples to use from each.
+The small recency buffer allows for updating on new experience, and the coreset acts to reinforce updates across the space. We found it more effective to sample more from the small recency, to learn more from these new experience, allowing for the samples from the coreset to play more of a regularizing effect. In addition, the expected number of updates per sample is highly sensitive in deep RL ( Fedus et al., 2020 ) ; by sampling less from coreset we bring expected update per coreset sample down to similar values had they been in a large recency buffer. Specifically, in our experiments we found a relatively high ratio of 7:1 to be effective.
+For example, for a mini-batch of size 32, we use 28 samples from 𝒟 r \mathcal{D}_{r} and 4 from 𝒟 c \mathcal{D}_{c} .
+ We summarize this in Algorithm 1 , in Appendix 8 . We call the algorithm Endpoint Replay, because a key design of the algorithm is to anchor endpoints in the coreset.
+ 4 The impact of unanchored states in control
+ This section investigates the impact of unanchored targets in the control setting. Earlier we showed unanchored bootstrap values can get worse over time when learning from isolated samples in the prediction setting. We hypothesize that the same effect also occurs in the control setting: unanchored bootstrap values degrade over time. Measuring and analyzing bootstrap value errors in the control setting is more difficult than in prediction because the policy continually changes meaning the value estimates and the ground truth values change over time, and even the return is no longer an unbiased estimate of the value.
+ To navigate the difficulty inherent in measuring value errors in control we designed the following experiment. First a DDQN agent with a large recency buffer is trained until a good policy is learned. This ensures the agent’s policy and value estimates are reasonably accurate. Then the agent’s buffer is replaced with an Endpoint replay buffer filled using with the agent’s interaction history. The agent then continues to interact with the environment, adding new data to both its recency and coreset buffers, and learn from buffer mini-batches. The goal is to check whether (1) an agent can maintain good performance (in terms of return) after switching to Endpoint replay compared with an unanchored coreset baseline and (2) the values of the boostrap states more accurate compared with an unanchored coreset baseline.
+ To measure bootstrap value errors, we compare the agent’s current target network estimate at bootstrap states in the buffer to the returns observed at the completion of episodes of those bootstrap states. The return measured at the end of a previous episode is not an unbiased estimate of the current value function, it is rather a rough approximation that we control by starting the experiment with a good policy and keeping the buffer size reasonable.
+We compute the squared error for all bootstrap states in the buffer and report the average error.
+ We use the Pinball domain  ( Konidaris & Barto, 2009 ; Lo et al., 2024 ) and start by training a tuned DDQN agent with a recency buffer of size 10k for 50k time steps until it reaches good but not optimal performance. Then we swap this recency buffer with a replay buffer with recency buffer of size 100 and coreset buffer of size 900. This Endpoint replay agent performs 10-step sub-sampling. The agent continues learning for another 50k steps over which we measure the undiscounted return and the root mean square of coreset buffer’s bootstrap target value errors as discussed above. We compare Endpoint replay with two unanchored baselines using 1-step DDQN updates. The first coreset, which we call Interval, sub-samples transitions every 10 steps, similar to the unanchored algorithm in Figure 1 . The second coreset is based on reservoir sampling ( Isele & Cosgun, 2018 ) and maintains a uniform sample of the history of the agent within the coreset buffer. Both of these baselines do not anchor states or actions. Each algorithm is run for 100 independent trials. See the supplementary materials for environment details and list of hyperparameters.
+ Figure 2 : Endpoint replay can maintain better performance (left) and has lower bootstrap target value error (right) compared with both unanchored coreset baselines. The vertical dashed line indicates the moment we switch from a large recency buffer to a smaller coreset buffer. The horizontal dashed line marks the performance of the agent before the switch. Results are averaged over 100 seeds, shaded regions are 95% bootstrap confidence intervals. 
+ Figure 2 shows the outcome of the experiment. After switching to the coreset, all three agents experience a dip in performance. Endpoint replay recovers quickly, with the initial dip due to the sudden switch to n-step updates. The unanchored agents performance just degrades to a suboptimal policy as we see in Figure 2 . This trend in performance is correlated with the measured bootstrap target value error of transitions in the buffer as shown in Figure 2 . We see an increase in the value error following the switch. After some time we see Endpoint’s bootstrap value errors reduce while errors continue to increase in the unanchored coresets.
+ The results presented in this section as well as those in the prediction setting presented earlier, show that isolated, unanchored transitions in a coreset buffer can lead to poor bootstrap value estimates and harm performance. We showed how Endpoint replay mitigates this issue by anchoring states with chained n-step targets and anchoring actions with expectile Sarsa updates, reducing bootstrap value error. In the next section we will demonstrate that the differences we see here in this controlled experiment translate into performance differences.
+ 5 Benchmark Experiments for Endpoint replay
+ In this section we benchmark Endpoint replay in two domains against several baselines. We use the Pinball environment and a subset of games in the Arcade Learning Environment ( Bellemare et al., 2013 ) . We also present ablation studies of Endpoint replay, demonstrating that anchoring
+states and actions is crucial for strong performance, and that expectile updates appear to reduce n n -step bias.
+ First, we compare the performance of Endpoint replay against several baselines in Pinball. We test a large 10k recency buffer, a small recency buffer, a small recency buffer with 10-step updates. The inclusion of the small recency buffer with 10-step helps distinguish if the benefits of Endpoint replay are completely explained by the use of n-step updates. We include a DDQN variant of   Lan et al. ’s MeDQN, which must sample random state-action pairs in order to compute the regularization to the target network values. This approach risks generating invalid or never visited state-action pairs, but is unavoidable without saving a large buffer which would defeat the purpose. We also include a coreset method based on reservoir sampling  ( Isele & Cosgun, 2018 ) using DDQN updates. Reservoir sampling ensures transitions added to the coreset are sampled uniformly over the agent’s history, though they are still isolated and unanchored. We consider two settings where the Endpoint replay buffers and small buffers are 10 and 20 times smaller than the big buffer (1000 and 500 transitions).
+ There are several important details to note.
+The batchsize of all agents is 32, Endpoint replay chooses 28 samples from the recency buffer and 4 samples from the coreset. All agents use a two layer neural network with 32 hidden units and ReLU activations updated with the Adam optimizer. The 1k Endpoint agent uses a 100 transition recency buffer and a 900 transition coreset. The 500 Endpoint agent uses 100 and 400 transitions for the recency and coreset buffers.
+The learning rate is tuned for the large recency baseline and the same value is used across all agents. The experiment was run for 100k time steps and averaged over 100 independent trials. MeDDQN used a buffer size of 1000 and 500. Prior work  ( Lan et al., 2022 ) suggested a batchsize of 32 could work but we found that performed quite badly. MeDDQN has a hyperparameter λ \lambda which weights the loss. We swept three different values of λ ∈ { 1 , 2 , 4 } \lambda\in\{1,2,4\} with 30 seeds each, then ran the best performing value ( λ = 2 \lambda=2 ) for another 100 seeds following the two-stage tuning approach  ( Patterson et al., 2024 ) . We report undiscounted return over time as performance metric. See the supplementary materials for the environment details, and list of hyperparameters used.
+ Figure 3 : Endpoint replay performs comparably to a much larger recency buffer while outperforms an equal size recency buffer. In Pinball we report mean performance over 100 seeds and shaded regions are 95% bootstrap confidence intervals. Atari results are aggregated scores across 12 games and 10 seeds, min-max normalized. 
+ Figures 3 and 3 summarize the results in Pinball. In both cases (10x and 20x smaller) Endpoint replay outperforms the small but an equal size recency buffer and approaches the performance of the tuned, much larger, recency buffer. The small recency baseline with 10-step targets does perform better than its 1-step counterpart but still under-performs compared to Endpoint replay. Interestingly, in the 20x smaller case, the performance of the small buffer and small 10-step buffer drops, whereas Endpoint’s performance hardly changes. MeDDQN performed poorly, likely because generating random states in Pinball is problematic due to obstacles and the fact that many combinations of velocity and position are not possible. Similarly reservoir sampling also performed poorly in Pinball suggesting unanchored updates can degrade performance even when the transitions are sampled over the agent’s entire lifetime.
+ Next we investigate performance of Endpoint replay in larger pixel-based environments. We select 12 games from the Arcade Learning Environment ( Bellemare et al., 2013 ) , including the Atari-5 games ( Aitchison et al., 2023 ) , and 7 games selected to highlight a diverse range of problems. See the supplementary materials for details about the selected games. Much like the Pinball experiments, we compare Endpoint replay with a recency buffer that is 10 times larger, consisting of one million samples, as is typical in Atari. Here the small baselines and Endpoint use 100k transitions.
+ We keep the relative sizes of buffers the same as in the Pinball experiment.
+In the 100k setting (10x smaller), we allocate 10k to the Endpoint replay’s recency buffer and 90k to its coreset. In the 20k setting (50x smaller) we allocate 10k to the Endpoint replay’s recency buffer and 10k to its coreset. The coreset sub-samples every 10 steps while accumulating 10-step targets. The batchsize is 32 and like Pinball, we sample 28 from the recency buffer and 4 from the coreset. All the other agent hyperparameters and network structure follow the Dopamine baseline which closely follows the original DQN and DDQN implementations ( Mnih et al., 2013 ; Van Hasselt et al., 2016 ) except using the Adam optimizer which is shown to outperform RMSprop ( Hessel et al., 2018 ) . We run the experiment for 50 million frames (to save computation but still allow plenty of time for learning, as in prior work  ( Lan et al., 2022 ) ) and report undiscounted return observed online during training. Performance is normalized by the best and worst performing seed in each game across algorithm variations. Each variation is run for 10 independent trials. We do not include MeDDQN to reduce computational costs as it performed so poorly in Pinball but do include reservoir sampling as another baseline with unanchored updates. See the supplementary materials for details about selected games, environment settings, and list of hyperparameters.
+ Figure 3 summarizes the results when the Endpoint buffer is 10x smaller. Endpoint replay outperforms equal size recency buffer (small) 3 3 
+ 3 
+ In the 100k setting Endpoint outperforms Small significantly according to the sign test: better in 82 / 120 paired seeds. and outperforms the small recency buffer with 10-step targets. In this particular setting, Endpoint replay performs even better than the large recency baseline. Looking at the individual game performance in supplement Figure   5 , we see Endpoint ties the large buffer in 1 game, outperforms in 6 games, and does slightly worse in 5. When Endpoint wins, it does so by a slightly larger margin because there are some games where a small buffer outperforms a large buffer, which has been observed before   ( Fedus et al., 2020 ; Zhang & Sutton, 2017 ) . Reservoir coreset performs poorly and similar to small recency buffer with 10-step targets. In the 50x smaller setting, shown in Figure 3 we see Endpoint replay outperforming both 1-step 4 4 
+ 4 
+ In the 20k setting Endpoint outperforms Small significantly according to the sign test: better in 80 / 120 paired seeds. and 10-step small recency baselines but this time does not quite reach the performance of large baseline. Even with a 50x smaller buffer Endpoint replay performs at least as well as the large buffer in 5 of 12 games as show in supplement Figure 6 . Reservoir sampling under performs Endpoint replay and both 1-step recency baselines in this setting as well. Per game learning curves are provided in supplement Figures 9 and 10 .
+ As in Pinball, we again see Endpoint replay outperforms the same sized small buffer outfit with 10-step updates.
+This suggests the different algorithm components of Endpoint replay work together to achieve good performance.
+ We preformed an ablation study to investigate importance of each of the major algorithmic choices in Endpoint replay. The experiment setup is identical to those presented earlier in this section. Specifically we consider the following ablations (1) squared versus expectile loss, (2) anchored versus unanchored actions (Sarsa vs DDQN updates), and (3) anchored versus unanchored states and actions (1-step vs chained 10-step). The 1-step unanchored variant uses squared loss and DDQN updates identical to the Interval coreset used in Sections 3.1 and 4 .
+ Figure 4 : Ablation study of Endpoint replay in Pinball and Atari. In Pinball we report mean performance over 100 seeds. The shaded regions are 95% bootstrap confidence intervals. Atari results are aggregated scores across 10 seeds in each of 12 games, min-max normalized. 
+ The results are presented in Figure 4 . In Pinball (Figures 4 and 4 ) we see Endpoint replay performs best. Anchoring states and actions appears to be crucial while anchoring actions is not as important. The expectile loss does matter and this effect is more pronounced in 20x smaller setting. The results in Atari games (Figures 4 and 4 ) largely agrees with Pinball results. Namely anchoring state and expectile updates matter most. 5 5 
+ 5 
+ Endpoint outperforms No Expectile significantly according to the sign test: better in 79 / 120 paired seeds in the 100k setting and better in 93 / 120 paired seeds in the 20k setting. Per game results can be found in supplement Figures 7 and 8 as well as learning curves in Figures 11 and 12 .
+ The ablation study presented above shows that the main design components of Endpoint replay, namely: anchoring the bootstrap state with chained n-step targets and correcting pessimistic bias of on-policy n-step SARSA updates with expectile loss contribute to the final performance. Although, anchoring the action mattered less in terms of performance, we view this as a positive result because action anchoring is more correct than not and it does not appear to hurt performance.
+ 6 Conclusion
+ In this paper we introduced Endpoint replay, a simple approach designed to compress a large recency buffer into a much smaller coreset and recency buffer with the goal to maintain comparable performance. We found we could reduce the size of the buffer by 10x or even 50x, and indeed maintain comparable performance to using a large recency buffer across twelve Atari environments. To motivate the algorithm, we identified a key issue with extending the typical approach to creating coresets to DRL: they produce isolated transitions that have unanchored bootstrap targets. These unanchored targets can cause the action-values to become highly inaccurate, as we demonstrated in carefully controlled experiments in both prediction and control. We resolved this using n n -step returns, to ensure each bootstrap target remains anchored in the coreset. To mitigate the pessimistic bias from using n n -step returns, we introduced an n n -step Expectile Sarsa and showed empirically that it improved performance over using a standard n n -step update.
+ Broader Impact Statement
+ Our work focuses on making deep RL methods use less resources while maintaining performance. Though this has a clear benefit in terms of reducing the environmental impact of training costs and democratizing research, one could simply use our advances to run even more experiments or larger agents muting the benefits. Our research is fundamentally algorithmic and applied to simulation problems that bare little resemblance to reality. Nevertheless we urge users of our research to consider the impacts of applying our work to real-world problems and in other scopes.
+ References
+ Aitchison et al. (2023) 
+Matthew Aitchison, Penny Sweetser, and Marcus Hutter.
+ Atari-5: Distilling the arcade learning environment down to five
+games.
+ In International Conference on Machine Learning , pp. 421–438. PMLR, 2023.
+ Anand & Precup (2026) 
+Nishanth Anand and Doina Precup.
+ Permanent and transient representations for continual reinforcement
+learning, 2026.
+ Andrychowicz et al. (2017) 
+Marcin Andrychowicz, Filip Wolski, Alex Ray, Jonas Schneider, Rachel Fong,
+Peter Welinder, Bob McGrew, Josh Tobin, Pieter Abbeel, and Wojciech Zaremba.
+ Hindsight experience replay.
+ In Advances in Neural Information Processing Systems ,
+volume 30, 2017.
+ Bellemare et al. (2013) 
+Marc G. Bellemare, Yavar Naddaf, Joel Veness, and Michael Bowling.
+ The Arcade Learning Environment: An evaluation platform for
+general agents.
+ Journal of Artificial Intelligence Research , 47:253–279, 2013.
+ Chaudhry et al. (2019) 
+Arslan Chaudhry, Marcus Rohrbach, Mohamed Elhoseiny, Thalaiyasingam Ajanthan,
+Puneet K Dokania, Philip HS Torr, and Marc’Aurelio Ranzato.
+ On tiny episodic memories in continual learning.
+ arXiv preprint arXiv:1902.10486 , 2019.
+ Chaudhry et al. (2021) 
+Arslan Chaudhry, Albert Gordo, Puneet Dokania, Philip Torr, and David
+Lopez-Paz.
+ Using hindsight to anchor past knowledge in continual learning.
+ In Proceedings of the AAAI conference on artificial
+intelligence , volume 35, pp. 6993–7001, 2021.
+ Clavier et al. (2024) 
+Pierre Clavier, Emmanuel Rachelson, Erwan Le Pennec, and Matthieu Geist.
+ Bootstrapping expectiles in reinforcement learning.
+ arXiv preprint arXiv:2406.04081 , 2024.
+ D’Oro et al. (2022) 
+Pierluca D’Oro, Max Schwarzer, Evgenii Nikishin, Pierre-Luc Bacon, Marc G
+Bellemare, and Aaron Courville.
+ Sample-efficient reinforcement learning by breaking the replay ratio
+barrier.
+ The Eleventh International Conference on Learning
+Representations , 2022.
+ Elsayed et al. (2024) 
+Mohamed Elsayed, Gautham Vasan, and A. Rupam Mahmood.
+ Streaming deep reinforcement learning finally works.
+ arXiv preprint arXiv:2410.14606 , 2024.
+ Fedus et al. (2020) 
+William Fedus, Prajit Ramachandran, Rishabh Agarwal, Yoshua Bengio, Hugo
+Larochelle, Mark Rowland, and Will Dabney.
+ Revisiting fundamentals of experience replay.
+ In International conference on machine learning , pp. 3061–3071. PMLR, 2020.
+ Futuhi et al. (2024) 
+Ehsan Futuhi, Shayan Karimi, Chao Gao, and Martin Müller.
+ Etgl-ddpg: a deep deterministic policy gradient algorithm for sparse
+reward continuous control.
+ arXiv preprint arXiv:2410.05225 , 2024.
+ Hasselt (2010) 
+Hado Hasselt.
+ Double q-learning.
+ Advances in neural information processing systems , 23, 2010.
+ Hessel et al. (2018) 
+Matteo Hessel, Joseph Modayil, Hado Van Hasselt, Tom Schaul, Georg Ostrovski,
+Will Dabney, Dan Horgan, Bilal Piot, Mohammad Azar, and David Silver.
+ Rainbow: Combining improvements in deep reinforcement learning.
+ In Proceedings of the AAAI conference on artificial
+intelligence , volume 32, 2018.
+ Hester et al. (2018) 
+Todd Hester, Matej Vecerik, Olivier Pietquin, Marc Lanctot, Tom Schaul, Bilal
+Piot, Dan Horgan, John Quan, Andrew Sendonaris, Ian Osband, et al.
+ Deep q-learning from demonstrations.
+ In Proceedings of the AAAI conference on artificial
+intelligence , volume 32, 2018.
+ Hong et al. (2022) 
+Zhang-Wei Hong, Tao Chen, Yen-Chen Lin, Joni Pajarinen, and Pulkit Agrawal.
+ Topological experience replay.
+ In International Conference on Learning Representations , 2022.
+ Igata et al. (2021) 
+Hideyoshi Igata, Yuji Ikegaya, and Takuya Sasaki.
+ Prioritized experience replays on a hippocampal predictive map for
+learning.
+ Proceedings of the National Academy of Sciences of the United
+States of America , 118(1):e2011266118, 2021.
+ Isele & Cosgun (2018) 
+David Isele and Akansel Cosgun.
+ Selective experience replay for lifelong learning.
+ In Proceedings of the AAAI conference on artificial
+intelligence , volume 32, 2018.
+ Jaderberg et al. (2017) 
+Max Jaderberg, Volodymyr Mnih, Wojciech Marian Czarnecki, Tom Schaul, Joel Z
+Leibo, David Silver, and Koray Kavukcuoglu.
+ Reinforcement learning with unsupervised auxiliary tasks.
+ In International Conference on Learning Representations , 2017.
+ Kang et al. (2025) 
+Zilin Kang, Chenyuan Hu, Yu Luo, Zhecheng Yuan, Ruijie Zheng, and Huazhe Xu.
+ A forget-and-grow strategy for deep reinforcement learning scaling in
+continuous control.
+ In International Conference on Machine Learning , pp. 28921–28942. PMLR, 2025.
+ Kingma & Ba (2015) 
+Diederik P Kingma and Jimmy Ba.
+ Adam: A method for stochastic optimization.
+ In 3rd International Conference on Learning Representations
+(ICLR) , 2015.
+ Konidaris & Barto (2009) 
+George Konidaris and Andrew Barto.
+ Skill chaining: Skill discovery in continuous domains.
+ In the Multidisciplinary Symposium on Reinforcement Learning,
+Montreal, Canada , 2009.
+ Kostrikov et al. (2022) 
+Ilya Kostrikov, Ashvin Nair, and Sergey Levine.
+ Offline reinforcement learning with implicit q-learning.
+ In International Conference on Learning Representations , 2022.
+ Kumar & Nagaraj (2022) 
+Ramnath Kumar and Dheeraj Mysore Nagaraj.
+ Introspective experience replay: Look back when surprised.
+ Transactions on Machine Learning Research , 2022.
+ Lan et al. (2022) 
+Qingfeng Lan, Yangchen Pan, Jun Luo, and A Rupam Mahmood.
+ Memory-efficient reinforcement learning with value-based knowledge
+consolidation.
+ Transactions on Machine Learning Research , 2022.
+ ISSN 2835-8856.
+ Lee et al. (2019) 
+Su Young Lee, Choi Sungik, and Sae-Young Chung.
+ Sample-efficient deep reinforcement learning via episodic backward
+update.
+ Advances in Neural Information Processing Systems , 32, 2019.
+ Lin (1991) 
+Long-Ji Lin.
+ Programming robots using reinforcement learning and teaching.
+ In Proceedings of the Ninth National Conference on Artificial
+Intelligence - Volume 2 , AAAI’91, pp. 781–786. AAAI Press, 1991.
+ Lo et al. (2024) 
+Chunlok Lo, Kevin Roice, Parham Mohammad Panahi, Scott M Jordan, Adam White,
+Gabor Mihucz, Farzane Aminmansour, and Martha White.
+ Goal-space planning with subgoal models.
+ Journal of Machine Learning Research , 25(330):1–57, 2024.
+ Lu et al. (2023) 
+Cong Lu, Philip Ball, Yee Whye Teh, and Jack Parker-Holder.
+ Synthetic experience replay.
+ Advances in Neural Information Processing Systems ,
+36:46323–46344, 2023.
+ Luo & Delage (2026) 
+Yudong Luo and Erick Delage.
+ Actor-critic algorithm for dynamic expectile and cvar.
+ arXiv preprint arXiv:2605.07857 , 2026.
+ Machado et al. (2018) 
+Marlos C Machado, Marc G Bellemare, Erik Talvitie, Joel Veness, Matthew
+Hausknecht, and Michael Bowling.
+ Revisiting the arcade learning environment: Evaluation protocols and
+open problems for general agents.
+ Journal of Artificial Intelligence Research , 61:523–562, 2018.
+ Maheshwari et al. (2025) 
+Mansi Maheshwari, John C. Raisbeck, and Bruno Castro da Silva.
+ AltNet: Alternating network resets for plasticity.
+ In Proceedings of the Fourth Conference on Lifelong Learning
+Agents (CoLLAs), Workshop Track , 2025.
+ Mirzasoleiman et al. (2020) 
+Baharan Mirzasoleiman, Jeff Bilmes, and Jure Leskovec.
+ Coresets for data-efficient training of machine learning models.
+ In Proceedings of the 37th International Conference on Machine
+Learning , volume 119, pp. 6950–6960. Proceedings of Machine Learning
+Research, PMLR, 2020.
+ Mnih et al. (2013) 
+Volodymyr Mnih, Koray Kavukcuoglu, David Silver, Alex Graves, Ioannis
+Antonoglou, Daan Wierstra, and Martin Riedmiller.
+ Playing atari with deep reinforcement learning.
+ NIPS Deep Learning Workshop 2013 , 2013.
+ Mnih et al. (2015) 
+Volodymyr Mnih, Koray Kavukcuoglu, David Silver, Andrei A Rusu, Joel Veness,
+Marc G Bellemare, Alex Graves, Martin Riedmiller, Andreas K Fidjeland, Georg
+Ostrovski, et al.
+ Human-level control through deep reinforcement learning.
+ nature , 518(7540):529–533, 2015.
+ Mnih et al. (2016) 
+Volodymyr Mnih, Adria Puigdomenech Badia, Mehdi Mirza, Alex Graves, Timothy
+Lillicrap, Tim Harley, David Silver, and Koray Kavukcuoglu.
+ Asynchronous methods for deep reinforcement learning.
+ In International conference on machine learning , pp. 1928–1937. PMLR, 2016.
+ Mohd Aris et al. (2025) 
+Teh Noranis Mohd Aris, Ningning Chen, Norwati Mustapha, and Maslina Zolkepli.
+ Dual experience replay enhanced deep deterministic policy gradient
+for efficient continuous data sampling.
+ PLoS One , 20(11):e0334411, 2025.
+ Moore & Atkeson (1992) 
+Andrew Moore and Christopher Atkeson.
+ Memory-based reinforcement learning: Efficient computation with
+prioritized sweeping.
+ Advances in neural information processing systems , 5, 1992.
+ Munos et al. (2016) 
+Rémi Munos, Tom Stepleton, Anna Harutyunyan, and Marc Bellemare.
+ Safe and efficient off-policy reinforcement learning.
+ Advances in neural information processing systems , 29, 2016.
+ Pan et al. (2018) 
+Yangchen Pan, Muhammad Zaheer, Adam White, Andrew Patterson, and Martha White.
+ Organizing experience: a deeper look at replay mechanisms for
+sample-based planning in continuous state domains.
+ In Proceedings of the 27th International Joint Conference on
+Artificial Intelligence , pp. 4794–4800, 2018.
+ Panahi et al. (2024) 
+Parham Mohammad Panahi, Andrew Patterson, Martha White, and Adam White.
+ Investigating the interplay of prioritized replay and generalization.
+ The Reinforcement Learning Journal , 1, 2024.
+ Patterson et al. (2024) 
+Andrew Patterson, Samuel Neumann, Martha White, and Adam White.
+ Empirical design in reinforcement learning.
+ Journal of Machine Learning Research , 25(318):1–63, 2024.
+ Peng & Williams (1993) 
+Jing Peng and Ronald J. Williams.
+ Efficient learning and planning within the Dyna framework.
+ In Proceedings of 1993 International Conference on Neural
+Networks (ICNN-93) , volume 1, pp. 168–174. IEEE, 1993.
+ Rolnick et al. (2019) 
+David Rolnick, Arun Ahuja, Jonathan Schwarz, Timothy Lillicrap, and Gregory
+Wayne.
+ Experience replay for continual learning.
+ Advances in Neural Information Processing Systems , 32, 2019.
+ Schaul et al. (2015) 
+Tom Schaul, Daniel Horgan, Karol Gregor, and David Silver.
+ Universal value function approximators.
+ In International Conference on Machine Learning , pp. 1312–1320. PMLR, 2015.
+ Schaul et al. (2016) 
+Tom Schaul, John Quan, Ioannis Antonoglou, and David Silver.
+ Prioritized experience replay.
+ In International Conference on Learning Representations
+(ICLR) , 2016.
+ Poster.
+ Shen et al. (2014) 
+Yun Shen, Michael J Tobia, Tobias Sommer, and Klaus Obermayer.
+ Risk-sensitive reinforcement learning.
+ Neural computation , 26(7):1298–1328,
+2014.
+ Sinha et al. (2022) 
+Samarth Sinha, Jiaming Song, Animesh Garg, and Stefano Ermon.
+ Experience replay with likelihood-free importance weights.
+ In Learning for Dynamics and Control Conference , pp. 110–123. PMLR, 2022.
+ Sun et al. (2020) 
+Peiquan Sun, Wengang Zhou, and Houqiang Li.
+ Attentive experience replay.
+ In Proceedings of the AAAI Conference on Artificial
+Intelligence , volume 34, pp. 5900–5907, 2020.
+ Tang et al. (2022) 
+Yunhao Tang, Rémi Munos, Mark Rowland, Bernardo Avila Pires, Will Dabney,
+and Marc Bellemare.
+ The nature of temporal difference errors in multi-step distributional
+reinforcement learning.
+ Advances in Neural Information Processing Systems ,
+35:30265–30276, 2022.
+ Tang et al. (2023) 
+Yunhao Tang, Rémi Munos, Mark Rowland, and Michal Valko.
+ Va-learning as a more efficient alternative to q-learning.
+ In International Conference on Machine Learning , pp. 33739–33757. PMLR, 2023.
+ Van Hasselt et al. (2016) 
+Hado Van Hasselt, Arthur Guez, and David Silver.
+ Deep reinforcement learning with double q-learning.
+ In Proceedings of the AAAI conference on artificial
+intelligence , volume 30, 2016.
+ Van Hasselt et al. (2019) 
+Hado P Van Hasselt, Matteo Hessel, and John Aslanides.
+ When to use parametric models in reinforcement learning?
+ Advances in Neural Information Processing Systems , 32, 2019.
+ Vasan et al. (2024) 
+Gautham Vasan, Mohamed Elsayed, S. Alireza Azimi, Jincheng He, Farzaneh
+Shahriar, Colin Bellinger, Martha White, and A. Rupam Mahmood.
+ Deep policy gradient methods without batch updates, target networks,
+or replay buffers.
+ In Advances in Neural Information Processing Systems ,
+volume 37, pp. 845–891, 2024.
+ Wang et al. (2025) 
+Renhao Wang, Kevin Frans, Pieter Abbeel, Sergey Levine, and Alexei A Efros.
+ Prioritized generative replay.
+ In The Thirteenth International Conference on Learning
+Representations , 2025.
+ White (2017) 
+Martha White.
+ Unifying task specification in reinforcement learning.
+ In International Conference on Machine Learning , pp. 3742–3750. PMLR, 2017.
+ Wurman et al. (2022) 
+Peter R Wurman, Samuel Barrett, Kenta Kawamoto, James MacGlashan, Kaushik
+Subramanian, Thomas J Walsh, Roberto Capobianco, Alisa Devlic, Franziska
+Eckert, Florian Fuchs, et al.
+ Outracing champion gran turismo drivers with deep reinforcement
+learning.
+ Nature , 602(7896):223–228, 2022.
+ Xiao et al. (2023) 
+Chenjun Xiao, Han Wang, Yangchen Pan, Adam White, and Martha White.
+ The in-sample softmax for offline reinforcement learning.
+ arXiv preprint arXiv:2302.14372 , 2023.
+ Yang et al. (2024) 
+Luke Yang, Levin Kuhlmann, and Gideon Kowadlo.
+ Augmenting replay in world models for continual reinforcement
+learning.
+ arXiv preprint arXiv:2401.16650 , 2024.
+ Zhang & Sutton (2017) 
+Shangtong Zhang and Richard S. Sutton.
+ A deeper look at experience replay.
+ Deep Reinforcement Learning Symposium, NIPS 2017 ,
+abs/1712.01275, 2017.
+ Zheng et al. (2024a) 
+Guangyao Zheng, Samson Zhou, Vladimir Braverman, Michael A. Jacobs, and
+Vishwa Sanjay Parekh.
+ Selective experience replay compression using coresets for lifelong
+deep reinforcement learning in medical imaging.
+ In Medical Imaging with Deep Learning , volume 227, pp. 1751–1764. Proceedings of Machine Learning Research, PMLR,
+2024a.
+ Zheng et al. (2024b) 
+Guangyao Zheng, Samson Zhou, Vladimir Braverman, Michael A Jacobs, and
+Vishwa Sanjay Parekh.
+ Selective experience replay compression using coresets for lifelong
+deep reinforcement learning in medical imaging.
+ In Medical Imaging with Deep Learning , pp. 1751–1764. PMLR,
+2024b.
+ Supplementary Materials
+ The following content was not necessarily subject to peer review. 
+   
+ 7 Theory for expectile operators and action-values
+ Throughout this section we will use the following expectile operator. We introduce the definition of the expectile with the influence function because it is convenient for the proofs.
+ Definition 1 . 
+ Define the expectile operator for the random variable of returns Z Z as 
+ e τ ​ ( Z ) ≐ arg ⁡ min u ⁡ 𝔼 ⁡ [ ℓ τ ​ ( Z − u ) ]  for  ​ ℓ τ ​ ( δ ) ≐ τ ​ 𝕀 ​ ( δ ≥ 0 ) ​ δ 2 + ( 1 − τ ) ​ 𝕀 ​ ( δ < 0 ) ​ δ 2 \displaystyle e_{\tau}(Z)\doteq\arg\min_{u}\mathbb{E}[\ell_{\tau}(Z-u)]\quad\quad\text{ for }\ell_{\tau}(\delta)\doteq\tau\mathbb{I}(\delta\geq 0)\delta^{2}+(1-\tau)\mathbb{I}(\delta<0)\delta^{2} 
+ This can be equivalently defined using the influence function 
+ ψ τ ​ ( x ) ≐ 2 ​ | τ − 𝕀 ⁡ ( x < 0 ) | ​ x \psi_{\tau}(x)\doteq 2|{}\tau-\mathbb{I}(x<0)|{}x 
+ where the expectile value satisfies 
+ 𝔼 ⁡ [ ψ τ ​ ( Z − e τ ​ ( Z ) ) ] = 0 \displaystyle\mathbb{E}[\psi_{\tau}(Z-e_{\tau}(Z))]=0 
+ There are several well-known properties of expectiles.
+ 1. 
+ [Uniqueness] For any bounded X X ( | X | ≤ B |X|\leq B ), there is a unique m ∈ [ − B , B ] m\in[-B,B] with H X ​ ( m ) ≐ E ⁡ [ ψ τ ​ ( X − m ) ] = 0 H_{X}(m)\doteq E[\psi_{\tau}(X-m)]=0 .
+ 2. 
+ [Translation invariance] e τ ​ ( X + c ) = e τ ​ ( X ) + c e_{\tau}(X+c)=e_{\tau}(X)+c for any constant c c .
+ 3. 
+ [Monotonicity] If X ≤ Y X\leq Y a.s., then e τ ​ ( X ) ≤ e τ ​ ( Y ) e_{\tau}(X)\leq e_{\tau}(Y) .
+ 4. 
+ [Subadditivity] For τ ≥ 0.5 \tau\geq 0.5 , e τ ​ ( X + Y ) ≤ e τ ​ ( X ) + e τ ​ ( Y ) e_{\tau}(X+Y)\leq e_{\tau}(X)+e_{\tau}(Y) 
+ 7.1 n-step expectile values and Bellman operators
+ We can define the n n -step expectile values and associated n n -step expectile Bellman operator.
+Assume rewards are a.s. bounded, | R | ≤ R max |R|\leq R_{\max} . Let 𝒱 = { v : 𝒮 → ℝ : ∥ v ∥ ∞ < ∞ } \mathcal{V}=\{v:\mathcal{S}\to\mathbb{R}:\|v\|_{\infty}<\infty\} with ‖ v ‖ ∞ = sup s | v ⁡ ( s ) | \|v\|_{\infty}=\sup_{s}|v(s)| .
+For v ∈ 𝒱 v\in\mathcal{V} , s ∈ 𝒮 s\in\mathcal{S} , n ≥ 1 n\geq 1 , define the n-step bootstrapped return
+ G s ( n ) ​ ( v ) ≐ ∑ k = 0 n − 1 γ k ​ R k + 1 + γ n ​ v ​ ( S n ) G_{s}^{(n)}(v)\;\doteq\;\sum_{k=0}^{n-1}\gamma^{k}R_{k+1}\;+\;\gamma^{n}v(S_{n}) 
+ where S 0 = s S_{0}=s and A k ∼ π ( ⋅ ∣ S k ) A_{k}\sim\pi(\cdot\mid S_{k}) . Since | G s ( n ) ​ ( v ) | ≤ 1 − γ n 1 − γ ​ R max + γ n ​ ‖ v ‖ ∞ |G_{s}^{(n)}(v)|\leq\frac{1-\gamma^{n}}{1-\gamma}R_{\max}+\gamma^{n}\|v\|_{\infty} , it’s a.s. bounded. G s , a ( n ) ​ ( q ) G_{s,a}^{(n)}(q) is defined analogously, assuming ( s , a ) (s,a) is given and we bootstrap with q q .
+The n-step expectile Bellman operator is defined as
+ ( T τ , π ( n ) ​ v ) ​ ( s ) ≐ e τ ​ ( G s ( n ) ​ ( v ) ) . (T_{\tau,\pi}^{(n)}v)(s)\doteq e_{\tau}\big(G_{s}^{(n)}(v)\big). 
+ (2) 
+ We prove this has a unique fixed point, in Theorem 1 , giving the corresponding n-step expectile values
+ V τ , π ( n ) ​ ( s ) \displaystyle V^{(n)}_{\tau,\pi}(s) 
+ ≐ e τ ​ ( G s ( n ) ​ ( V τ , π ( n ) ) ) \displaystyle\doteq e_{\tau}(G_{s}^{(n)}(V^{(n)}_{\tau,\pi})) 
+ (3) 
+ Q τ , π ( n ) ​ ( s , a ) \displaystyle Q^{(n)}_{\tau,\pi}(s,a) 
+ ≐ e τ ​ ( G s , a ( n ) ​ ( Q τ , π ( n ) ) ) \displaystyle\doteq e_{\tau}(G_{s,a}^{(n)}(Q^{(n)}_{\tau,\pi})) 
+ (4) 
+ Note that for n n large enough, the n n -step returns become Monte Carlo returns, and we define the limit of n n to be the expectile action-values and omit the n n rather than writing n = ∞ n=\infty :
+ V τ , π ​ ( s ) \displaystyle V_{\tau,\pi}(s) 
+ ≐ e τ ​ ( G s ​ ( V τ , π ) ) \displaystyle\doteq e_{\tau}(G_{s}(V_{\tau,\pi})) 
+ (5) 
+ Q τ , π ​ ( s , a ) \displaystyle Q_{\tau,\pi}(s,a) 
+ ≐ e τ ​ ( G s , a ​ ( Q τ , π ) ) \displaystyle\doteq e_{\tau}(G_{s,a}(Q_{\tau,\pi})) 
+ (6) 
+ Theorem 1 . 
+ For any τ ∈ ( 0 , 1 ) \tau\in(0,1) , n ≥ 1 n\geq 1 : 
+ ‖ T τ , π ( n ) ​ v 1 − T τ , π ( n ) ​ v 2 ‖ ∞ ≤ γ n ​ ‖ v 1 − v 2 ‖ ∞ \|T_{\tau,\pi}^{(n)}v_{1}-T_{\tau,\pi}^{(n)}v_{2}\|_{\infty}\leq\gamma^{n}\|v_{1}-v_{2}\|_{\infty} 
+ (7) 
+ for all v 1 , v 2 ∈ 𝒱 v_{1},v_{2}\in\mathcal{V} . Therefore this operator has a unique fixed point V τ , π ( n ) V_{\tau,\pi}^{(n)} , reached from any starting v 0 ∈ 𝒱 v_{0}\in\mathcal{V} . 
+ Proof.
+ Fix v 1 , v 2 ∈ 𝒱 v_{1},v_{2}\in\mathcal{V} , let Δ = ‖ v 1 − v 2 ‖ ∞ \Delta=\|v_{1}-v_{2}\|_{\infty} , and fix s ∈ 𝒮 s\in\mathcal{S} . Assume we see an n-step trajectory ( S 0 = s , A 0 , R 1 , S 1 , … , A n − 1 , R n , S n ) (S_{0}=s,A_{0},R_{1},S_{1},\dots,A_{n-1},R_{n},S_{n}) . Notice that 
+ v 1 ​ ( S n ) ≤ v 2 ​ ( S n ) + Δ v_{1}(S_{n})\leq v_{2}(S_{n})+\Delta 
+ because Δ \Delta bounds the gap at every state, including at S n S_{n} . Because they have the same n-step ∑ k = 0 n − 1 γ k ​ R k + 1 \sum_{k=0}^{n-1}\gamma^{k}R_{k+1} , we get 
+ G s ( n ) ​ ( v 1 ) = ∑ k = 0 n − 1 γ k ​ R k + 1 + γ n ​ v 1 ​ ( S n ) ≤ ∑ k = 0 n − 1 γ k ​ R k + 1 + γ n ​ ( v 2 ​ ( S n ) + Δ ) = G s ( n ) ​ ( v 2 ) + γ n ​ Δ . G_{s}^{(n)}(v_{1})=\sum_{k=0}^{n-1}\gamma^{k}R_{k+1}+\gamma^{n}v_{1}(S_{n})\;\leq\;\sum_{k=0}^{n-1}\gamma^{k}R_{k+1}+\gamma^{n}\big(v_{2}(S_{n})+\Delta\big)=G_{s}^{(n)}(v_{2})+\gamma^{n}\Delta. 
+ Using monotonicity and translation invariance, we get 
+ e τ ​ ( G s ( n ) ​ ( v 1 ) ) \displaystyle e_{\tau}\big(G_{s}^{(n)}(v_{1})\big) 
+ ≤ e τ ​ ( G s ( n ) ​ ( v 2 ) + γ n ​ Δ ) \displaystyle\leq e_{\tau}\big(G_{s}^{(n)}(v_{2})+\gamma^{n}\Delta\big) 
+ ⊳  monotonicity of  e τ \displaystyle\triangleright\text{ monotonicity of $e_{\tau}$} 
+ = e τ ​ ( G s ( n ) ​ ( v 2 ) ) + γ n ​ Δ \displaystyle=e_{\tau}\big(G_{s}^{(n)}(v_{2})\big)+\gamma^{n}\Delta 
+ ⊳  translation invariance of  e τ \displaystyle\triangleright\text{ translation invariance of $e_{\tau}$} 
+ This holds for every s ∈ 𝒮 s\in\mathcal{S} . 
+ Repeating the identical argument with v 1 , v 2 v_{1},v_{2} swapped gives ( T τ , π ( n ) ​ v 2 ) ​ ( s ) − ( T τ , π ( n ) ​ v 1 ) ​ ( s ) ≤ γ n ​ Δ (T_{\tau,\pi}^{(n)}v_{2})(s)-(T_{\tau,\pi}^{(n)}v_{1})(s)\leq\gamma^{n}\Delta for every s s . Putting this all together 
+ | ( T τ , π ( n ) ​ v 1 ) ​ ( s ) − ( T τ , π ( n ) ​ v 2 ) ​ ( s ) | ≤ γ n ​ Δ ∀ s ⇒ ‖ T τ , π ( n ) ​ v 1 − T τ , π ( n ) ​ v 2 ‖ ∞ ≤ γ n ​ Δ \big|(T_{\tau,\pi}^{(n)}v_{1})(s)-(T_{\tau,\pi}^{(n)}v_{2})(s)\big|\leq\gamma^{n}\Delta\quad\forall s\;\Rightarrow\;\|T_{\tau,\pi}^{(n)}v_{1}-T_{\tau,\pi}^{(n)}v_{2}\|_{\infty}\leq\gamma^{n}\Delta 
+ Because T τ , π ( n ) T_{\tau,\pi}^{(n)} is a γ n \gamma^{n} -contraction on the complete space ( 𝒱 , ∥ ⋅ ∥ ∞ ) (\mathcal{V},\|\cdot\|_{\infty}) , by Banach’s fixed-point theorem we know it has a unique fixed point V τ , π ( n ) V_{\tau,\pi}^{(n)} , reached from any starting v 0 ∈ 𝒱 v_{0}\in\mathcal{V} .
+∎ 
+ This can all be analagously shown for the n-step expectile action-values, by analyzing the n-step Bellman operator for action-values.
+ 7.2 Ordered relationship between n-step values
+ It is important to note that unlike n-step values for the expected return (when OPEN τ = 0.5 ) \tau=0.5) , these n-step values are not all equal to each other, even in the tabular setting. We can show they all converge under Bellman iteration (as per Theorem 1 ), but they will likely converge to different values depending on the choice of n n .
+For larger n n , the values are smaller, because we are taking the expectile over longer trajectories where the sums can cancel out some of the stochasticity. Bootstrapping earlier, on expectile values, results in larger values. Nesting the expectiles takes expectiles over another expectile, which is larger, rather than just one expectile over a random trajectory. We show that there is a strict ordering in Theorem 2 .
+ Lemma 1 (Subtower Property) . 
+ For τ ≥ 0.5 \tau\geq 0.5 , and random variables X , Y X,Y 
+ e τ ​ ( Y ) ≤ e τ ​ ( e τ ​ ( Y ∣ X ) ) e_{\tau}(Y)\leq e_{\tau}(e_{\tau}(Y\mid X)) 
+ Proof.
+ Let the random variable U = e τ ​ ( Y ∣ X ) U=e_{\tau}(Y\mid X) .
+By definition of the expectile, we have 
+ 𝔼 ⁡ [ ψ τ ​ ( Y − U ) ∣ X ] = 𝔼 ⁡ [ ψ τ ​ ( Y − e τ ​ ( Y ∣ X ) ) ∣ X ] = 0 \mathbb{E}[\psi_{\tau}(Y-U)\mid X]=\mathbb{E}[\psi_{\tau}(Y-e_{\tau}(Y\mid X))\mid X]=0 
+ because e τ ​ ( Y ∣ X ) e_{\tau}(Y\mid X) is the expectile of the RV Y | X Y\mid X .
+We can show 𝔼 ⁡ [ ψ τ ​ ( Y − U ) ] = 0 \mathbb{E}[\psi_{\tau}(Y-U)]=0 , implying the expectile value for the random variable Y − U Y-U is 0, i.e., e τ ​ ( Y − U ) = 0 e_{\tau}(Y-U)=0 because 𝔼 ⁡ [ ψ τ ​ ( Y − U ) ] = 𝔼 ⁡ [ ψ τ ​ ( Y − U − m ) ] \mathbb{E}[\psi_{\tau}(Y-U)]=\mathbb{E}[\psi_{\tau}(Y-U-m)] with m = 0 m=0 . 
+ 𝔼 ⁡ [ ψ τ ​ ( Y − U ) ] = 𝔼 ⁡ [ 𝔼 ⁡ [ ψ τ ​ ( Y − U ) ∣ X ] ] = 𝔼 ⁡ [ 0 ] = 0 \mathbb{E}[\psi_{\tau}(Y-U)]=\mathbb{E}[\mathbb{E}[\psi_{\tau}(Y-U)\mid X]]=\mathbb{E}[0]=0 
+ Using subadditivity of the expectile for τ ≥ 0.5 \tau\geq 0.5 , we get 
+ e τ ​ ( Y ) = e τ ​ ( U + ( Y − U ) ) ≤ e τ ​ ( U ) + e τ ​ ( Y − U ) = e τ ​ ( U ) = e τ ​ ( e τ ​ ( Y ∣ X ) ) e_{\tau}(Y)=e_{\tau}(U+(Y-U))\leq e_{\tau}(U)+e_{\tau}(Y-U)=e_{\tau}(U)=e_{\tau}(e_{\tau}(Y\mid X)) 
+ completing the proof.
+∎ 
+ Lemma 2 (Expectile Decomposition Lemma) . 
+ For any integers a , b ≥ 1 a,b\geq 1 and any bounded value function u ∈ 𝒱 u\in\mathcal{V} : 
+ T τ , π ( a + b ) ​ u ≤ T τ , π ( a ) ​ ( T τ , π ( b ) ​ u ) T_{\tau,\pi}^{(a+b)}u\leq T_{\tau,\pi}^{(a)}\big(T_{\tau,\pi}^{(b)}u\big) 
+ (8) 
+ Proof.
+ For simplicity of notation, we drop the subscripts and just write T a T^{a} for the operators. 
+ By definition of the ( a + b ) (a+b) -step operator: 
+ ( T ( a + b ) ​ u ) ​ ( s ) = e τ ​ ( ∑ j = 0 a + b − 1 γ j ​ R j + 1 + γ a + b ​ u ​ ( S a + b ) | S 0 = s ) (T^{(a+b)}u)(s)=e_{\tau}\left(\sum_{j=0}^{a+b-1}\gamma^{j}R_{j+1}+\gamma^{a+b}u(S_{a+b})\;\middle|{}\;S_{0}=s\right) 
+ If we split the discounted sum at step a a we get: 
+ ( T ( a + b ) ​ u ) ​ ( s ) = e τ ​ ( ∑ j = 0 a − 1 γ j ​ R j + 1 + γ a ​ [ ∑ i = 0 b − 1 γ i ​ R a + i + 1 + γ b ​ u ​ ( S a + b ) ] | S 0 = s ) (T^{(a+b)}u)(s)=e_{\tau}\left(\sum_{j=0}^{a-1}\gamma^{j}R_{j+1}+\gamma^{a}\left[\sum_{i=0}^{b-1}\gamma^{i}R_{a+i+1}+\gamma^{b}u(S_{a+b})\right]\;\middle|{}\;S_{0}=s\right) 
+ Let ℱ a \mathcal{F}_{a} denote the filtration (history) up to time step a a . The tower property of expectiles with τ ≥ 0.5 \tau\geq 0.5 states that for any random variables X , Y X,Y we have e τ ​ ( Y ) ≤ e τ ​ ( e τ ​ ( Y ∣ X ) ) e_{\tau}(Y)\leq e_{\tau}\big(e_{\tau}(Y\mid X)\big) . Using this, we know that conditioning on ℱ a \mathcal{F}_{a} inside the expectile cannot decrease the value, 
+ ( T ( a + b ) ​ u ) ​ ( s ) \displaystyle(T^{(a+b)}u)(s) 
+ ≤ e τ ​ ( e τ ​ ( ∑ j = 0 a − 1 γ j ​ R j + 1 + γ a ​ [ ∑ i = 0 b − 1 γ i ​ R a + i + 1 + γ b ​ u ​ ( S a + b ) ] | ℱ a ) | S 0 = s ) \displaystyle\leq e_{\tau}\left(e_{\tau}\left(\sum_{j=0}^{a-1}\gamma^{j}R_{j+1}+\gamma^{a}\left[\sum_{i=0}^{b-1}\gamma^{i}R_{a+i+1}+\gamma^{b}u(S_{a+b})\right]\;\middle|{}\;\mathcal{F}_{a}\right)\;\middle|{}\;S_{0}=s\right) 
+ = e τ ​ ( ∑ j = 0 a − 1 γ j ​ R j + 1 + γ a ​ e τ ​ ( ∑ i = 0 b − 1 γ i ​ R a + i + 1 + γ b ​ u ​ ( S a + b ) | ℱ a ) | S 0 = s ) \displaystyle=e_{\tau}\left(\sum_{j=0}^{a-1}\gamma^{j}R_{j+1}+\gamma^{a}e_{\tau}\left(\sum_{i=0}^{b-1}\gamma^{i}R_{a+i+1}+\gamma^{b}u(S_{a+b})\;\middle|{}\;\mathcal{F}_{a}\right)\;\middle|{}\;S_{0}=s\right) 
+ where the second step follows from that fact that
+ ∑ j = 0 a − 1 γ j ​ R j + 1 \sum_{j=0}^{a-1}\gamma^{j}R_{j+1} and γ a \gamma^{a} are not random give ℱ a \mathcal{F}_{a} and so can be pulled out of the expectile (the inner one in this case).
+By the Markov property of the MDP, the inner expectile depends only on the state S a S_{a} : 
+ e τ ​ ( ∑ i = 0 b − 1 γ i ​ R a + i + 1 + γ b ​ u ​ ( S a + b ) | S a ) = ( T ( b ) ​ u ) ​ ( S a ) e_{\tau}\left(\sum_{i=0}^{b-1}\gamma^{i}R_{a+i+1}+\gamma^{b}u(S_{a+b})\;\middle|{}\;S_{a}\right)=(T^{(b)}u)(S_{a}) 
+ Substituting this back into the outer expectile yields: 
+ ( T ( a + b ) ​ u ) ​ ( s ) ≤ e τ ​ ( ∑ j = 0 a − 1 γ j ​ R j + 1 + γ a ​ ( T ( b ) ​ u ) ​ ( S a ) | S 0 = s ) = ( T ( a ) ​ ( T ( b ) ​ u ) ) ​ ( s ) (T^{(a+b)}u)(s)\leq e_{\tau}\left(\sum_{j=0}^{a-1}\gamma^{j}R_{j+1}+\gamma^{a}(T^{(b)}u)(S_{a})\;\middle|{}\;S_{0}=s\right)=\big(T^{(a)}(T^{(b)}u)\big)(s) 
+ ∎ 
+ Theorem 2 . 
+ For any τ ≥ 1 / 2 \tau\geq 1/2 , for every n ∈ ℕ n\in\mathbb{N} and multiplier a ∈ ℕ a\in\mathbb{N} ( n , a ≥ 1 n,a\geq 1 ): 
+ V τ , π ( n ) ​ ( s ) ≥ V τ , π ( a ⋅ n ) ​ ( s ) V_{\tau,\pi}^{(n)}(s)\geq V_{\tau,\pi}^{(a\cdot n)}(s) 
+ (9) 
+ for every s s . 
+ Proof.
+ Pick any n ∈ ℕ n\in\mathbb{N} and any multiplier a ∈ ℕ a\in\mathbb{N} . As in Lemma 2 , to simplify notation for this proof, we write T ( n ) T^{(n)} instead of T τ , π ( n ) T_{\tau,\pi}^{(n)} , because it is clear here that we are taking about the expectile Bellman operators. 
+ Step 1: 
+We first show that 
+ T ( a ⋅ m ) ​ u ≤ T ( a ) ​ ( T ( a ⁡ ( m − 1 ) ) ​ u ) ≤ ( T ( a ) ) 2 ​ ( T ( a ⁡ ( m − 2 ) ) ​ u ) ≤ ⋯ ≤ ( T ( a ) ) m ​ u T^{(a\cdot m)}u\leq T^{(a)}\big(T^{(a(m-1))}u\big)\leq\big(T^{(a)}\big)^{2}\big(T^{(a(m-2))}u\big)\leq\dots\leq\big(T^{(a)}\big)^{m}u 
+ We can show this using induction.
+For m = 1 m=1 , the statement is trivial: T ( a ) ​ u ≤ ( T ( a ) ) 1 ​ u T^{(a)}u\leq(T^{(a)})^{1}u . 
+ For m = 2 m=2 , we set p = a p=a and q = a q=a and apply the expectile decomposition lemma (Lemma 2 ) directly to u u : 
+ T ( 2 ​ a ) ​ u = T ( a + a ) ​ u ≤ T ( a ) ​ ( T ( a ) ​ u ) = ( T ( a ) ) 2 ​ u T^{(2a)}u=T^{(a+a)}u\leq T^{(a)}\big(T^{(a)}u\big)=\big(T^{(a)}\big)^{2}u 
+ For m = 3 m=3 
+ T ( 3 ​ a ) ​ u = T ( a + 2 ​ a ) ​ u ≤ T ( a ) ​ ( T ( 2 ​ a ) ​ u ) T^{(3a)}u=T^{(a+2a)}u\leq T^{(a)}\big(T^{(2a)}u\big) 
+ For m = 2 m=2 case we already established that T ( 2 ​ a ) ​ u ≤ ( T ( a ) ) 2 ​ u T^{(2a)}u\leq\big(T^{(a)}\big)^{2}u , and because the operator T ( a ) T^{(a)} is monotone, is preserves order we can apply T ( a ) T^{(a)} to both sides without changing the inequality: 
+ T ( a ) ​ ( T ( 2 ​ a ) ​ u ) ≤ T ( a ) ​ ( ( T ( a ) ) 2 ​ u ) = ( T ( a ) ) 3 ​ u T^{(a)}\Big(T^{(2a)}u\Big)\leq T^{(a)}\left(\big(T^{(a)}\big)^{2}u\right)=\big(T^{(a)}\big)^{3}u 
+ giving
+ T ( 3 ​ a ) ​ u ≤ T ( a ) ​ ( T ( 2 ​ a ) ​ u ) ≤ ( T ( a ) ) 3 ​ u T^{(3a)}u\leq T^{(a)}\big(T^{(2a)}u\big)\leq\big(T^{(a)}\big)^{3}u . 
+ For the general inductive step k ≥ 1 k\geq 1 , assume T ( a ​ k ) ​ u ≤ ( T ( a ) ) k ​ u T^{(ak)}u\leq\big(T^{(a)}\big)^{k}u .
+To prove the step for k + 1 k+1 , we split the ( a ⁡ ( k + 1 ) ) (a(k+1)) -step horizon into p = a p=a and q = a ​ k q=ak using decomposition lemma 
+ T ( a ⁡ ( k + 1 ) ) ​ u = T ( a + a ​ k ) ​ u ≤ T ( a ) ​ ( T ( a ​ k ) ​ u ) T^{(a(k+1))}u=T^{(a+ak)}u\leq T^{(a)}\big(T^{(ak)}u\big) 
+ and use T ( a ​ k ) ​ u ≤ ( T ( a ) ) k ​ u T^{(ak)}u\leq(T^{(a)})^{k}u and the same monotone operator argument to get 
+ T ( a ⁡ ( k + 1 ) ) ​ u ≤ T ( a ) ​ ( T ( a ​ k ) ​ u ) ≤ T ( a ) ​ ( ( T ( a ) ) k ​ u ) = ( T ( a ) ) k + 1 ​ u T^{(a(k+1))}u\leq T^{(a)}\big(T^{(ak)}u\big)\leq T^{(a)}\left(\big(T^{(a)}\big)^{k}u\right)=\big(T^{(a)}\big)^{k+1}u 
+ Step 2: Next we use monotonicity of the operator T ( n ) T^{(n)} and iteration to get the desired upper bound. 
+ Define the composite operator W ≐ ( T ( n ) ) a W\doteq\big(T^{(n)}\big)^{a} . Because T ( n ) T^{(n)} is an order-preserving (monotone) γ n \gamma^{n} -contraction on the complete metric space ( 𝒱 , ∥ ⋅ ∥ ) ∞ (\mathcal{V},\|{}\cdot\|{}_{\infty}) , the operator W W is a monotone γ a ⋅ n \gamma^{a\cdot n} -contraction mapping.
+Moreover, the unique fixed point of W W is V τ , π ( n ) V_{\tau,\pi}^{(n)} , because T ( n ) ​ V τ , π ( n ) = V τ , π ( n ) T^{(n)}V_{\tau,\pi}^{(n)}=V_{\tau,\pi}^{(n)} . Applying the operator at the fixed point a a more times stays at the fixed point, so W ​ V τ , π ( n ) = V τ , π ( n ) WV_{\tau,\pi}^{(n)}=V_{\tau,\pi}^{(n)} . 
+ Because W W is order-preserving, we can apply it repeatedly to both sides of V τ , π ( a ⋅ n ) ≤ W ​ V τ , π ( a ⋅ n ) V_{\tau,\pi}^{(a\cdot n)}\leq WV_{\tau,\pi}^{(a\cdot n)} without flipping the inequality 
+ V τ , π ( a ⋅ n ) ≤ W ​ V τ , π ( a ⋅ n ) ≤ W 2 ​ V τ , π ( a ⋅ n ) ≤ ⋯ ≤ W k ​ V τ , π ( a ⋅ n ) V_{\tau,\pi}^{(a\cdot n)}\leq WV_{\tau,\pi}^{(a\cdot n)}\leq W^{2}V_{\tau,\pi}^{(a\cdot n)}\leq\dots\leq W^{k}V_{\tau,\pi}^{(a\cdot n)} 
+ Since W W is a contraction mapping, the sequence W k ​ V τ , π ( a ⋅ n ) W^{k}V_{\tau,\pi}^{(a\cdot n)} converges uniformly to the unique fixed point of W W as k → ∞ k\to\infty . Therefore 
+ V τ , π ( a ⋅ n ) ≤ lim k → ∞ W k ​ V τ , π ( a ⋅ n ) = V τ , π ( n ) V_{\tau,\pi}^{(a\cdot n)}\leq\lim_{k\to\infty}W^{k}V_{\tau,\pi}^{(a\cdot n)}=V_{\tau,\pi}^{(n)} 
+ completing the proof.
+∎ 
+ 7.3 Convergence under policy iteration
+ In this section, we consider policy iteration using n-step expectile values. This is trickier than the standard setting with τ = 0.5 \tau=0.5 , because of the nonlinearity in the expectile.
+Policy iteration algorithms with the n-step expectile action-values can follow a similar alternating approach: we estimate Q τ , π ( n ) Q^{(n)}_{\tau,\pi} and then pick a new policy that is greedier wrt to Q τ , π ( n ) Q^{(n)}_{\tau,\pi} (puts higher probability on higher-valued actions). We want to show convergence to the optimal policy under a general class of greedification updates for π \pi .
+One general condition that allows us to show convergence is given in the below definition.
+ Definition 2 (Monotonic Expectile Greedification) . 
+ Given a policy π \pi a new policy π ′ \pi^{\prime} is a monotonic expectile greedy policy if it satisfies 
+ ( T τ , π ′ ( n ) ​ V τ , π ( n ) ​ ( s ) ≥ V τ , π ( n ) ​ ( s ) CLOSE \displaystyle(T_{\tau,\pi^{\prime}}^{(n)}V_{\tau,\pi}^{(n)}(s)\geq V_{\tau,\pi}^{(n)}(s) 
+ (10) 
+ for all s s , with strict improvement if the inequality is strict for at least one s s . 
+ The first term ( T τ , π ′ ( n ) ​ V π ) (T_{\tau,\pi^{\prime}}^{(n)}V_{\pi}) is the expectile value for following policy π ′ \pi^{\prime} for n n steps and then bootstrapping from V π V_{\pi} (as if following π \pi afterwards). We will see that this condition allows us to show π ′ \pi^{\prime} has a higher expectile value than π \pi .
+Interestingly, we can see this is a generalization of the standard condition for expected returns ( τ = 0.5 \tau=0.5 ): π ′ \pi^{\prime} gives policy improvement if ∑ a ∈ 𝒜 π ′ ​ ( a | s ) ​ Q π ​ ( s , a ) ≥ ∑ a ∈ 𝒜 π ⁡ ( a | s ) ​ Q π ​ ( s , a ) = V π ​ ( s ) \sum_{a\in\mathcal{A}}\pi^{\prime}(a|s)Q_{\pi}(s,a)\geq\sum_{a\in\mathcal{A}}\pi(a|s)Q_{\pi}(s,a)=V_{\pi}(s) . This is because, for τ = 0.5 \tau=0.5 , we have ( T π ′ V π ) ( s ) = ∑ a ∈ 𝒜 π ′ ( a | s ) [ r ( s , a ) + γ 𝔼 [ V π ( s ′ ) | s , a ] = ∑ a ∈ 𝒜 π ′ ( a | s ) Q π ( s , a ) (T_{\pi^{\prime}}V_{\pi})(s)=\sum_{a\in\mathcal{A}}\pi^{\prime}(a|s)[r(s,a)+\gamma\mathbb{E}[V_{\pi}(s^{\prime})|s,a]=\sum_{a\in\mathcal{A}}\pi^{\prime}(a|s)Q_{\pi}(s,a) . We do not typically write the policy improvement condition using the Bellman operator T π ′ T_{\pi^{\prime}} , but it is equivalent.
+ The monotonic expectile greedy condition for τ ≠ 0.5 \tau\neq 0.5 , however, is harder to interpret since it relies on the stochastic returns G s ( n ) G_{s}^{(n)} rather than the learned action-values Q τ , π ( n ) ​ ( s , a ) Q_{\tau,\pi}^{(n)}(s,a) . In general, the condition usually used for expected returns—namely that ∑ a π ′ ​ ( a | s ) ​ Q π ​ ( s , a ) ≥ ∑ a π ⁡ ( a | s ) ​ Q π ​ ( s , a ) \sum_{a}\pi^{\prime}(a|s)Q_{\pi}(s,a)\geq\sum_{a}\pi(a|s)Q_{\pi}(s,a) —does not work for expectile values. Ideally, we would show that standard greedification approaches on Q τ , π ( n ) ​ ( s , a ) Q_{\tau,\pi}^{(n)}(s,a) produce a monotonic expectile greedy policy, even if they are not directly set to satisfy the condition. Unfortunately,
+this condition
+is not always satisfied by the standard greedification approaches, like softmax, ϵ \epsilon -greedy or ϵ \epsilon -greedy with a decay. We hypothesize it holds under using an ϵ \epsilon -greedy policy with additional assumptions on the size of ϵ \epsilon and gap between action-values, but leave this verification for future work.
+ We assume a compact policy space Π \Pi that can be a subset of all possible policies (e.g, it could be the set of soft-policies which have minimum probability of ϵ / | 𝒜 | \epsilon/|\mathcal{A}| on each action). For our convergence result, we need the policy class to be closed under the greedification operation.
+ Assumption 1 . 
+ The policy class Π \Pi is compact and is closed under the greedification operator: for π ∈ Π \pi\in\Pi , the policy greedification operator π ′ = T ⁡ ( π ) \pi^{\prime}=T(\pi) satisfies Definition 2 and has π ′ ∈ Π \pi^{\prime}\in\Pi . 
+ Theorem 3 . 
+ Assume the MDP has bounded rewards and that Assumption 1 is satisfied. Assume we start from any initial policy π 0 ∈ Π \pi_{0}\in\Pi and iteratively compute monotonic expectile greedy policies π t + 1 = T ⁡ ( π t ) \pi_{t+1}=T(\pi_{t}) .
+Then π t \pi_{t} as t → ∞ t\rightarrow\infty converges to the optimal expectile policy π τ ∗ ∈ Π \pi^{*}_{\tau}\in\Pi (i.e., V τ , π τ ∗ ( n ) ​ ( s ) ≥ V τ , π ( n ) ​ ( s ) V^{(n)}_{\tau,\pi^{*}_{\tau}}(s)\geq V^{(n)}_{\tau,\pi}(s) for all s s for any π ∈ Π \pi\in\Pi . 
+ Proof.
+ At time step t t , we have some policy π t \pi_{t} . By Theorem 1 , we know that T τ , π ′ ( n ) T^{(n)}_{\tau,\pi^{\prime}} is a monotone contraction with unique fixed point V τ , π ′ ( n ) V^{(n)}_{\tau,\pi^{\prime}} . Therefore, T τ , π ′ ( n ) T^{(n)}_{\tau,\pi^{\prime}} is order-preserving. We assumed that π ′ \pi^{\prime} is a monotonic expectile greedy policy, and so V τ , π ( n ) ≤ T τ , π ′ ( n ) ​ V τ , π ( n ) V^{(n)}_{\tau,\pi}\leq T_{\tau,\pi^{\prime}}^{(n)}V^{(n)}_{\tau,\pi} . We can apply T τ , π ′ ( n ) T^{(n)}_{\tau,\pi^{\prime}} repeatedly to both sides, and preserve the order: 
+ V τ , π ( n ) ≤ T τ , π ′ ( n ) ​ V τ , π ( n ) ≤ ( T τ , π ′ ( n ) ) 2 ​ V τ , π ( n ) ≤ … ≤ ( T τ , π ′ ( n ) ) k ​ V τ , π ( n ) ≤ … V^{(n)}_{\tau,\pi}\leq T_{\tau,\pi^{\prime}}^{(n)}V^{(n)}_{\tau,\pi}\leq(T_{\tau,\pi^{\prime}}^{(n)})^{2}V^{(n)}_{\tau,\pi}\leq\ldots\leq(T_{\tau,\pi^{\prime}}^{(n)})^{k}V^{(n)}_{\tau,\pi}\leq\ldots 
+ Because T τ , π ′ ( n ) T^{(n)}_{\tau,\pi^{\prime}} is a contraction, ( T τ , π ′ ( n ) ) k ​ V τ , π ( n ) → V τ , π ′ ( n ) (T_{\tau,\pi^{\prime}}^{(n)})^{k}V^{(n)}_{\tau,\pi}\rightarrow V^{(n)}_{\tau,\pi^{\prime}} as k → ∞ k\rightarrow\infty . Taking this limit gives V τ , π ( n ) ≤ V τ , π ′ ( n ) V^{(n)}_{\tau,\pi}\leq V^{(n)}_{\tau,\pi^{\prime}} . 
+ Iteratively applying this monotonic policy improvement must eventually stop, because V τ , π ( n ) V^{(n)}_{\tau,\pi} is upper bounded because the rewards are bounded and the value function space is bounded. Therefore, this procedure will stop at some π τ ∗ ∈ Π \pi^{*}_{\tau}\in\Pi that has the largest V τ , π τ ∗ ​ ( s ) ( n ) V^{(n)}_{\tau,\pi^{*}_{\tau}(s)} .
+∎ 
+ Corollary 1 . 
+ If the MDP is deterministic (deterministic transitions and rewards) and Π \Pi includes all deterministic policies, including the optimal policy π ∗ \pi^{*} (highest expected return), then π τ ∗ = π ∗ \pi^{*}_{\tau}=\pi^{*} . 
+ Proof.
+ In a deterministic environment with Π \Pi containing deterministic policies, π τ ∗ \pi^{*}_{\tau} will be deterministic (converge to following a deterministic optimal path) and the set of returns is composed of this one path. Therefore, we can also conclude that Q τ , π τ ∗ ( n ) ​ ( s , a ) = Q τ = 0.5 , π τ ∗ ​ ( s , a ) Q^{(n)}_{\tau,\pi_{\tau}^{*}}(s,a)=Q_{\tau=0.5,\pi_{\tau}^{*}}(s,a) because the mean and expectiles are the same for a single return. If π τ ∗ \pi^{*}_{\tau} were not optimal, then we could greedify to get a better policy π ′ ​ ( s ) \pi^{\prime}(s) , which would contradict the fact that there is no policy π ′ \pi^{\prime} that has a strictly better expectile action-value.
+∎ 
+ Note that if we used a strictly greedy policy in this deterministic setting, there is only one trajectory (no stochasticity) and the expectile operator is equivalent to the mean operator. Therefore, the above policy improvement result is trivially true if we use greedy policies, which is why we opt to show the result more generally for potentially stochastic policies.
+ The above corollary shows that doing policy improvement with expectile action-values eventually converges to the optimal policy in a deterministic setting. It does not, however, guarantee monotonic improvement in terms of the expected return. In fact, this procedure does not have monotonic improvement, because greedifying wrt the expectile action-values can actually produce a policy with reduced expected returns. We show this in the next proposition.
+ Proposition 1 . 
+ There exists a deterministic MDP and τ > 0.5 \tau>0.5 where π 1 , π 2 \pi_{1},\pi_{2} satisfy the conditions of Theorem 3 and we have V τ , π 1 ​ ( s ) ≤ V τ , π 2 ​ ( s ) V_{\tau,\pi_{1}}(s)\leq V_{\tau,\pi_{2}}(s) for all s s , but where V π 1 ​ ( s ) > V π 2 ​ ( s ) V_{\pi_{1}}(s)>V_{\pi_{2}}(s) for some s s . 
+ Proof.
+ Define the following deterministic MDP with two states s 0 s_{0} (the start state) and s 1 s_{1} , with two actions a 1 , a 2 a_{1},a_{2} . At s 0 s_{0} , taking action a 1 a_{1} gives a reward of 5 and terminates. Taking action a 2 a_{2} leads to s 1 s_{1} and a reward of 0 0 .
+From s 1 s_{1} , taking action a 1 a_{1} gives a reward of − 10 -10 and terminates. Taking action a 2 a_{2} gives a reward of 100 100 and terminates. 
+ Define π \pi and π ′ \pi^{\prime} to be the same at s 1 s_{1} : π ⁡ ( a 1 ∣ s 1 ) = 0.9 , π ⁡ ( a 2 ∣ s 1 ) = 0.1 \pi(a_{1}\mid s_{1})=0.9,\ \pi(a_{2}\mid s_{1})=0.1 . They differ only in the first decision at s 0 s_{0} :
+ π ⁡ ( a 1 ∣ s 0 ) = 1 \pi(a_{1}\mid s_{0})=1 (always take a 1 a_{1} )
+and π ′ ​ ( a 2 ∣ s 0 ) = 1 \pi^{\prime}(a_{2}\mid s_{0})=1 (always take a 2 a_{2} ). 
+ Now let us examine the returns under π \pi . G s 0 , a 1 G_{s_{0},a_{1}} is the point mass 5 5 (deterministic). G s 0 , a 2 G_{s_{0},a_{2}} has returns − 10 -10 w.p. 0.9 0.9 and + 100 +100 w.p. 0.1 0.1 . Setting τ = 0.9 \tau=0.9 gives 
+ Q 0.9 , π ​ ( s 0 , a 1 ) = 5 , Q 0.9 , π ​ ( s 0 , a 2 ) = 45 , V 0.9 , π ​ ( s 0 ) = 5 ​ ( a 1  always taken from  s 0 ) \displaystyle Q_{0.9,\pi}(s_{0},a_{1})=5,\qquad Q_{0.9,\pi}(s_{0},a_{2})=45,\qquad V_{0.9,\pi}(s_{0})=5\ (\text{$a_{1}$ always taken from $s_{0}$}) 
+ Notice also that 
+ ψ 0.9 ​ ( G s 0 , a 1 − V 0.9 , π ​ ( s 0 ) ) \displaystyle\psi_{0.9}(G_{s_{0},a_{1}}-V_{0.9,\pi}(s_{0})) 
+ = ψ 0.9 ​ ( 5 − 5 ) = 0 \displaystyle=\psi_{0.9}(5-5)=0 
+ ψ 0.9 ​ ( G s 0 , a 2 − V 0.9 , π ​ ( s 0 ) ) \displaystyle\psi_{0.9}(G_{s_{0},a_{2}}-V_{0.9,\pi}(s_{0})) 
+ = 0.9 ​ ψ 0.9 ​ ( − 10 − 5 ) + 0.1 ​ ψ 0.9 ​ ( 100 − 5 ) = 14.4 \displaystyle=0.9\psi_{0.9}(-10-5)+0.1\psi_{0.9}(100-5)=14.4 
+ We can see that π ′ \pi^{\prime} satisfies the monotonic expectile greedy condition (where all probability is on action a 2 a_{2} from s 0 s_{0} ) 
+ ∑ a π ′ ​ ( a | s 0 ) ​ ψ 0.9 ​ ( G s 0 , a − V 0.9 , π ​ ( s 0 ) ) = ψ 0.9 ​ ( G s 0 , a 2 − V 0.9 , π ​ ( s 0 ) ) = 14.4 > 0 \displaystyle\sum_{a}\pi^{\prime}(a|s_{0})\psi_{0.9}(G_{s_{0},a}-V_{0.9,\pi}(s_{0}))=\psi_{0.9}(G_{s_{0},a_{2}}-V_{0.9,\pi}(s_{0}))=14.4>0 
+ But when we check the expected return, π ′ \pi^{\prime} is worse: 
+ V 0.5 , π ​ ( s 0 ) = 5 > V 0.5 , π ′ ​ ( s 0 ) = 0.9 ​ ( − 10 ) + 0.1 ​ ( 100 ) = 1 \displaystyle V_{0.5,\pi}(s_{0})=5>V_{0.5,\pi^{\prime}}(s_{0})=0.9(-10)+0.1(100)=1 
+ ∎ 
+ 8 Algorithm Specification
+ Here we present the pseudocode for the Endpoint replay method, as introduced in 3 . π ϵ ​ ( s ) \pi_{\epsilon}(s) represents using the ϵ \epsilon -greedy exploration strategy with π ⁡ ( s ) = arg ⁡ max a ⁡ ( Q θ ​ ( s , a ) ) \pi(s)=\arg\max_{a}(Q_{\theta}(s,a)) . ℓ τ \ell_{\tau} represents the Expectile loss function defined for Expectile Sarsa in 3.2 . We set the value of τ \tau to 0.7 0.7 for Endpoint replay across all experiments. As previously mentioned, the discount factor γ \gamma is set to 0 in termination per ( White, 2017 ) .
+ Algorithm 1 Endpoint Replay 
+ 1: 
+ Initialize online network Q θ Q_{\theta} , target network Q θ − Q_{\theta^{-}} 
+ 2: 
+ Initialize recency buffer 𝒟 r \mathcal{D}_{r} , coreset buffer 𝒟 c \mathcal{D}_{c} , lag buffer 𝒟 lag \mathcal{D}_{\text{lag}} 
+ 3: 
+ Initialize capacities N recency N_{\text{recency}} , N coreset N_{\text{coreset}} target refresh frequency N target N_{\text{target}} , warmup steps N warmup N_{\text{warmup}} 
+ 4: 
+ Observe initial state s s , choose action a ∼ π ϵ ​ ( s ) a\sim\pi_{\epsilon}(s) 
+ 5: 
+ for t = 1 , 2 , … , T t=1,2,\dots,T do 
+ 6: 
+   Execute action a a , observe reward r r , next state s ′ s^{\prime} , and termination-aware discount factor γ \gamma .
+ 7: 
+   Choose next action a ′ ∼ π ϵ ​ ( s ′ ) a^{\prime}\sim\pi_{\epsilon}(s^{\prime}) 
+ 8: 
+   Add transition ( s , a , r , s ′ , a ′ , γ ) (s,a,r,s^{\prime},a^{\prime},\gamma) to 𝒟 r \mathcal{D}_{r} 
+ 9: 
+ ⊳ \triangleright Buffer Eviction & Coreset Summarization 
+ 10: 
+    if | 𝒟 r | > N recency |\mathcal{D}_{r}|>N_{\text{recency}} then 
+ 11: 
+    Pop oldest transition ( s e , a e , r e , s e ′ , a e ′ , γ ) (s_{e},a_{e},r_{e},s^{\prime}_{e},a^{\prime}_{e},\gamma) from 𝒟 r \mathcal{D}_{r} and append to 𝒟 lag \mathcal{D}_{\text{lag}} 
+ 12: 
+     if | 𝒟 lag | = = n |\mathcal{D}_{\text{lag}}|==n or termination then 
+ 13: 
+      Let k ← | 𝒟 lag | k\leftarrow|\mathcal{D}_{\text{lag}}| 
+ 14: 
+      Let ( s 0 , a 0 ) (s_{0},a_{0}) be the state and action from the first transition in 𝒟 lag \mathcal{D}_{\text{lag}} 
+ 15: 
+      Compute k k -step return: g ← ∑ i = 0 k − 1 γ i ​ r e − k + 1 + i g\leftarrow\sum_{i=0}^{k-1}\gamma^{i}r_{e-k+1+i} 
+ 16: 
+      Pop the first transition from 𝒟 lag \mathcal{D}_{\text{lag}} 
+ 17: 
+      Add summary transition ( s 0 , a 0 , g , s e ′ , a e ′ , γ ) (s_{0},a_{0},g,s^{\prime}_{e},a^{\prime}_{e},\gamma) to 𝒟 c \mathcal{D}_{c} 
+ 18: 
+     end if 
+ 19: 
+    end if 
+ 20: 
+ ⊳ \triangleright Network Updates 
+ 21: 
+    if t > N warmup t>N_{\text{warmup}} then 
+ 22: 
+    Sample batch ℳ r \mathcal{M}_{r} of size B r B_{r} from 𝒟 r \mathcal{D}_{r} , and batch ℳ c \mathcal{M}_{c} of size B c B_{c} from 𝒟 c \mathcal{D}_{c} 
+ 23: 
+    ⊳ \triangleright Compute Targets
+ 24: 
+     for each ( s , a , r , s ′ , γ ) ∈ ℳ r (s,a,r,s^{\prime},\gamma)\in\mathcal{M}_{r} do 
+ 25: 
+       y r ← r + γ ​ Q θ − ​ ( s ′ , arg ⁡ max a ∗ ​ Q θ ​ ( s ′ , a ∗ ) ) y_{r}\leftarrow r+\gamma Q_{\theta^{-}}(s^{\prime},\arg\max_{a^{*}}Q_{\theta}(s^{\prime},a^{*})) 
+ ⊳ \triangleright DDQN target
+ 26: 
+     end for 
+ 27: 
+     for each ( s e , a e , g , s end , a end , γ ) ∈ ℳ c (s_{e},a_{e},g,s_{\text{end}},a_{\text{end}},\gamma)\in\mathcal{M}_{c} do 
+ 28: 
+       y c ← g + γ k ​ Q θ − ​ ( s end , a end ) y_{c}\leftarrow g+\gamma^{k}Q_{\theta^{-}}(s_{\text{end}},a_{\text{end}}) 
+ ⊳ \triangleright SARSA target
+ 29: 
+     end for 
+ 30: 
+    ⊳ \triangleright Compute Losses & Optimize
+ 31: 
+   
+ 32: 
+     ℒ r ​ ( θ ) ← 1 | ℳ r | ​ ∑ ℳ r ( y r − Q θ ​ ( s , a ) ) 2 \mathcal{L}_{r}(\theta)\leftarrow\frac{1}{|\mathcal{M}_{r}|}\sum_{\mathcal{M}_{r}}\left(y_{r}-Q_{\theta}(s,a)\right)^{2} 
+ 33: 
+     ℒ c ​ ( θ ) ← 1 | ℳ c | ​ ∑ ℳ c ℓ τ ​ ( y c − Q θ ​ ( s e , a e ) ) \mathcal{L}_{c}(\theta)\leftarrow\frac{1}{|\mathcal{M}_{c}|}\sum_{\mathcal{M}_{c}}\ell_{\tau}\big(y_{c}-Q_{\theta}(s_{e},a_{e})\big) 
+ 34: 
+    Update θ \theta by minimizing ℒ r ​ ( θ ) + ℒ c ​ ( θ ) \mathcal{L}_{r}(\theta)+\mathcal{L}_{c}(\theta) via gradient descent
+ 35: 
+    end if 
+ Algorithm 2 Endpoint Replay (Continued) 
+ 36: 
+    if t ( mod N target ) = = 0 t\pmod{N_{\text{target}}}==0 then 
+ 37: 
+     θ − ← θ \theta^{-}\leftarrow\theta 
+ 38: 
+    end if 
+ 39: 
+    if t ​ e ​ r ​ m ​ i ​ n ​ a ​ t ​ i ​ o ​ n termination then 
+ 40: 
+    Observe new initial state s s , choose action a ∼ π ϵ ​ ( s ) a\sim\pi_{\epsilon}(s) 
+ 41: 
+    else 
+ 42: 
+     s ← s ′ s\leftarrow s^{\prime} , a ← a ′ a\leftarrow a^{\prime} 
+ 43: 
+    end if 
+ 44: 
+ end for 
+ 9 The Pinball Environment
+ The Pinball domain ( Konidaris & Barto, 2009 ; Lo et al., 2024 ) is an episodic environment with simplified physics, where the objective is to navigate the ball to the goal, while avoiding obstacles, by applying force to the ball in all four cardinal directions. The observation space is a 4 dimensional vector of agent’s position and velocity in the plane. There are 5 actions, applying force in cardinal directions and a fifth no-op action. The original version of the environment used a complex reward function making analysis difficult. We chose to follow Lo et al. (2024) ’s lead and simplify the reward function to be -1 per step. The discount factor is 0.99 and the environment terminates when the agent reaches the goal region or times out after 1000 steps.
+ 10 Selected Atari Games
+ We selected 12 games from the Arcade Learning Environment ( Bellemare et al., 2013 ; Machado et al., 2018 ) suite for our empirical evaluation. First we use the Atari-5 games ( Aitchison et al., 2023 ) , selected to correlate with the aggregate score of all the Atari games. In addition, we also selected the following games, specifically chosen to present a diverse set of problem structures:
+ • 
+ Pong: Selected to test learning under sparse, delayed rewards.
+ • 
+ Breakout: Chosen as a baseline for environments with smooth, continuous score changes.
+ • 
+ Seaquest: Included due to its complex, cyclic dynamics.
+ • 
+ Centipede: Selected to evaluate robustness against constantly changing input distributions.
+ • 
+ Ms. Pac-Man: Included to test adaptability to the high variance induced by unpredictable ghost movements.
+ • 
+ Beam Rider: Chosen for its somewhat drastic sector and environment changes.
+ • 
+ Space Invaders: Selected due to its combination of irreversible state changes and large, sparse rewards.
+ 11 Pinball Experiment Details
+ In Pinball we use a small DDQN agent as the base learning algorithm of all the methods. The large recency buffer baseline, whose hyperparameters are available in Table 1 , is tuned by sweeping the learning rate over { 0.0005 , 0.001 , 0.002 , 0.004 , 0.008 } \{0.0005,0.001,0.002,0.004,0.008\} for 10 seeds and selecting the best average performance. All tested algorithms have the same shared hyperparameters except replay buffer size.
+ Hyperparameter 
+ Value 
+ Exploration ϵ \epsilon 
+ 0.1 0.1 
+ Target Network Refresh Rate 
+ 100 100 
+ Buffer Size 
+ 10,000 10,000 
+ Warmup Steps 
+ 1,000 1,000 
+ batchsize 
+ 32 32 
+ Network 
+ Two layer ReLU of size 32 
+ Optimizer 
+ Adam 
+ Learning Rate 
+ 0.002 0.002 
+ Adam β 1 \beta_{1} 
+ 0.9 0.9 
+ Adam β 2 \beta_{2} 
+ 0.999 0.999 
+ Table 1 : Hyperparameters for the large buffer DDQN agent in the Pinball environment. Values are in terms of the number of interaction steps. 
+ 12 Atari Experiment Details
+ In the Atari experiments we use DDQN’s original architecture ( Van Hasselt et al., 2016 ) and use Dopamine’s hyperparameters, selected to closely follow the original DQN paper ( Mnih et al., 2015 ) , but adopts some aspects of Rainbow such as the Adam optimizer ( Kingma & Ba, 2015 ) . Similar to Pinball we present the list of hyperparameters for the large buffer baseline in Table 2 .
+ Parameter 
+ Value 
+ Final exploration ϵ final \epsilon_{\text{final}} 
+ 0.01 
+ Exploration Annealing Frames 
+ 1,000,000 
+ Buffer Size 
+ 1,000,000 
+ Warmup Frames 
+ 80,000 
+ batchsize 
+ 32 
+ Update Frequency 
+ 16 Frames 
+ Target Network Refresh 
+ 32,000 Frames 
+ Optimizer 
+ Adam 
+ Learning Rate 
+ 6.25 × 10 − 5 6.25\times 10^{-5} 
+ β 1 \beta_{1} 
+ 0.9 
+ β 2 \beta_{2} 
+ 0.999 
+ ϵ adam \epsilon_{\text{adam}} 
+ 1.5 × 10 − 4 1.5\times 10^{-4} 
+ Table 2 : Hyperparameters for the large recency DDQN agent in the Atari environment. 
+ We closely follow the conventional environment settings for the Arcade Learning Environment, adopting sticky actions ( Machado et al., 2018 ) instead of initial no-ops. The complete list of environment settings is presented in Table 3 .
+ Setting 
+ Value 
+ Episode Cutoff 
+ 108,000 Frames 
+ Repeat Action Probability 
+ 0.25 
+ Frame Skip 
+ 4 
+ Frame Stack 
+ 4 
+ Action Set 
+ Limited 
+ Image size 
+ 84 × 84 84\times 84 
+ Grayscale 
+ Yes 
+ Table 3 : Environment settings for the Atari experiments. 
+ In the paper we present aggregated performance of agents in Atari. We use min–max normalization to aggregate the results. In each game, we map the performance of worst performing run among the algorithms of interest to 0.0, while mapping the best run to 1.0. Then we report the averaged normalized performance.
+ 13 Sign Test
+ We use the sign test as our statistical significance test for comparing the
+performances of agents in the Atari experiments. We tested 12 Atari games,
+each with 10 seeds. To compare two agents X X and Y Y , we have in total 120
+pairs of average returns ( x i , y i ) (x_{i},y_{i}) for games and seeds. The pairs that have
+no difference in x i x_{i} and y i y_{i} are omitted, and eventually we can have n n 
+pairs.
+ We perform a one-sided test by asking if X X has a higher return than Y Y :
+ X > Y X>Y . Let w w be the number of pairs where x i > y i x_{i}>y_{i} , and the null
+hypothesis
+ H 0 : Pr ​ ( X > Y ) = 0.5 . H_{0}:\text{Pr}(X>Y)=0.5. 
+ Assuming that H 0 H_{0} is true, then W W follows a binomial distribution
+ W ∼ ℬ ⁡ ( n , 0.5 ) . W\sim\mathcal{B}(n,0.5). 
+ The right-tail value is computed by
+ p = Pr ​ ( W ≥ w ) , p=\text{Pr}(W\geq w), 
+ which is the p p -value for the alternative hypothesis
+ H 1 : Pr ​ ( X > Y ) > 0.5 H_{1}:\text{Pr}(X>Y)>0.5 . We choose a significance level α = 0.05 \alpha=0.05 . If p ≤ α p\leq\alpha , we reject the null hypothesis and conclude that agent X X is better than agent Y Y by achieving statistically significantly higher returns.
+ 14 Atari Results in Individual Games
+ Here we present a complete set of the Atari experiments in individual games. The first set of plots are bar plots of average return across 10 seeds for each algorithm in each game. The next set of plots are learning curves showing average performance as well as 95% bootstrap confidence intervals.
+ Figure 5 : Performance of Endpoint replay and other baselines in individual Atari games in the 100k buffer setting. Bars represent average performance across 10 seeds and dots represent performance of each seed. Endpoint replay (100K) outperforms Small recency (100K) by a significant margin according to the Sign test (better in 82 out of 120 paired seeds across 12 games). 
+ Figure 6 : Performance of Endpoint replay and other baselines in individual Atari games in the 20k buffer setting. Bars represent average performance across 10 seeds and dots represent performance of each seed. Endpoint replay (20K) outperforms Small recency (20K) by a significant margin according to the Sign test (better in 80 out of 120 paired seeds across 12 games). 
+ Figure 7 : Performance of Endpoint replay and its ablations in individual Atari games in the 100k buffer setting. Bars represent average performance across 10 seeds and dots represent performance of each seed. Within 120 paired seeds across 12 games, Endpoint replay (100K) outperforms Without expectile in 79 seeds, Without anchoring actions in 67 seeds, and Without anchoring state and actions in 109 seeds. According to the Sign test ( α = 0.05 \alpha=0.05 ), Endpoint replay (100K) outperforms Without expectile and Without anchoring state and actions by a significant margin. 
+ Figure 8 : Performance of Endpoint replay and its ablations in individual Atari games in the 20k buffer setting. Bars represent average performance across 10 seeds and dots represent performance of each seed. Within 120 paired seeds across 12 games, Endpoint replay (20K) outperforms Without expectile in 93 seeds, Without anchoring actions in 62 seeds, and Without anchoring state and actions in 96 seeds. According to the Sign test ( α = 0.05 \alpha=0.05 ), Endpoint replay (20K) outperforms Without expectile and Without anchoring state and actions by a significant margin. 
+ Figure 9 : Performance of Endpoint replay and other baselines in individual Atari games in the 100k buffer setting. Return of each run is smoothed over the last 100 episodes then aggregated across 10 seeds with shaded regions showing 95% bootstrap CI. 
+ Figure 10 : Performance of Endpoint replay and its ablations in individual Atari games in the 100k buffer setting. Return of each run is smoothed over the last 100 episodes then aggregated across 10 seeds with shaded regions showing 95% bootstrap CI. 
+ Figure 11 : Performance of Endpoint replay and its ablations in individual Atari games in the 100k buffer setting. Return of each run is smoothed over the last 100 episodes then aggregated across 10 seeds with shaded regions showing 95% bootstrap CI. 
+ Figure 12 : Performance of Endpoint replay and its ablations in individual Atari games in the 20k buffer setting. Return of each run is smoothed over the last 100 episodes then aggregated across 10 seeds with shaded regions showing 95% bootstrap CI. 
+ Experimental support, please
+ view the build logs 
+ for errors. Generated by
+ L
+ A 
+ T
+ E 
+ xml 
+ .
+ Instructions for reporting errors
+ We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+ support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+ methods listed below:
+ Click the "Report Issue" ( 
+ ) button, located in the page header.
+ Tip: You can select the relevant text first, to include it in your report.
+ Our team has already identified the following issues . We appreciate your time reviewing and reporting rendering errors we
+ may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+ should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+ all.
+ Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion , and welcome developer contributions .
+ We gratefully acknowledge support from our major funders ,
+ member institutions , ,
+ and all contributors.
+ About &middot; 
+ Help &middot; 
+ Contact &middot; 
+ Subscribe &middot; 
+ Copyright &middot; 
+ Privacy &middot; 
+ Accessibility &middot; 
+ Operational Status (opens in new tab)

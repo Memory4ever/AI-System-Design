@@ -1,0 +1,9431 @@
+Ordered Action Tokens for Visuomotor Policy Learning
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1
+Introduction
+2
+Preliminaries
+3
+Action Tokenization as a Policy Interface
+3.1
+Tokenizer Desiderata
+3.2
+Where Existing Tokenizers Fall Short
+4
+OAT
+: Ordered Action Tokenization
+4.1
+Tokenization
+𝒯
+\mathcalcm{T}
+and Detokenization
+𝒯
+−
+∞
+\mathcalcm{T}^{-1}
+4.2
+Ordered Prefix Training for Progressive Tokens
+4.3
+Progressive Information Allocation
+4.4
+Token-Wise and Power-of-Two Attention Masks
+5
+OAT
+for Visuomotor Policies
+5.1
+Block-wise Autoregressive
+OAT
+Generation
+5.2
+Token Co-Training with
+OAT
+6
+Experiments
+6.1
+Experimental Setup
+6.2
+Rate–Distortion of Action Tokens
+6.3
+Policy Evaluation
+6.3.1
+Lightweight Policies
+6.3.2
+Autoregressive VLM Policies
+6.3.3
+Token Co-Training VLM Policies
+6.4
+Ablation and Analysis
+6.4.1
+Does Token Ordering Improve Policy Performance?
+6.4.2
+How Do Action and Token Horizons Trade Off?
+6.4.3
+How Does Codebook Capacity Affect Policy Success?
+6.4.4
+Does Grouped Generation Require Matched
+OAT
+Ordering?
+7
+Related Work
+7.1
+Visuomotor Policy Interfaces
+7.2
+Action Tokenization and Ordered Representations
+7.3
+Block Autoregressive Generation
+8
+Conclusion and Limitations
+References
+A
+Block-Wise Autoregressive Training and Inference
+A.1
+Block Patterns
+A.2
+Block-Shifted Teacher Forcing
+A.3
+Block-Wise Inference
+A.4
+Reconstruction Budgets and Generation Endpoints
+B
+Token Co-Training for Vision-Language-Action Control
+Teacher-forced token supervision.
+Detached context and flow matching.
+Inference.
+C
+Experimental Protocol and Implementation
+C.1
+Evaluation Protocol
+C.2
+Tokenizer Configurations
+C.3
+Policy Implementations
+C.4
+Optimization Recipes
+D
+Action Tokenizer Baselines and Their Tradeoffs
+D.1
+Per-Dimension Binning Is Total but Long
+D.2
+Frequency-Domain Tokens Are Ordered but Not Total
+D.3
+Learned Latents Are Compact but Not Necessarily Predictable
+E
+Rate–Distortion Across Action Token Budgets
+F
+Autoregressive Action Generation with Vision-Language Models
+License: CC BY 4.0
+arXiv:2607.21670v1 [cs.RO] 23 Jul 2026
+Ordered Action Tokens for Visuomotor Policy Learning
+Chaoqi Liu
+Affiliation:
+Harvard University
+Affiliation:
+Stanford University
+Yue Zhao
+Affiliation:
+Stanford University
+Haonan Chen
+Affiliation:
+Harvard University
+Affiliation:
+Stanford University
+Xiaoshen Han
+Affiliation:
+Harvard University
+Jiawei Gao
+Affiliation:
+Harvard University
+Ehsan Adeli
+Affiliation:
+Stanford University
+Yilun Du
+Affiliation:
+Harvard University
+Abstract
+Action tokenization maps continuous robot action chunks to discrete tokens and
+has become an important interface for modern visuomotor policies. Existing
+approaches either rely on analytical discretization methods that produce
+prohibitively long token sequences or learned latent tokenizers that lack
+structure, limiting their compatibility with downstream policies. In this work,
+we identify three desiderata for action tokenization – high compression, total
+decodability, and an ordered token space – and introduce Ordered Action Tokenization (
+OAT
+), a learned action tokenizer that satisfies all three.
+OAT
+discretizes action chunks into an ordered sequence of tokens using a transformer
+with registers, finite scalar quantization, and ordering-inducing training
+mechanisms.
+By training each token prefix to decode into a valid action chunk,
+OAT
+places coarse control information in early tokens and uses later tokens to refine
+residual detail, yielding an anytime tradeoff between inference cost and action
+fidelity.
+We validate
+OAT
+in two prevailing uses of action tokens: autoregressive
+policies that generate tokens for control, and token co-training policies that
+use token losses to shape the vision-language model context consumed by a
+flow-based action expert.
+Across three policy backbones and more than 60 tasks spanning five simulation
+benchmarks and real-world settings,
+OAT
+consistently delivers strong
+policy performance while offering significantly greater flexibility at
+inference time.
+Figure 1:
+OAT
+tokens for visuomotor policy learning.
+Left:
+OAT
+encodes each action chunk as an ordered token
+sequence whose prefixes decode to plausible action chunks, with later tokens
+refining control.
+Middle:
+In autoregressive policies,
+OAT
+tokens can be generated
+under token-wise autoregression (
+top
+), parallel decoding
+(
+middle
+), or power-of-two grouping (
+bottom
+).
+Right:
+We validate
+OAT
+in two prevailing uses of tokens:
+autoregressive policies that generate tokens decoded into control
+(
+top
+), and token co-training policies, where token losses train the
+vision-language model while a flow-matching expert generates actions from its
+prefill context (
+bottom
+).
+Website:
+ordered-action-tokenization.github.io
+Code:
+Chaoqi-LIU/oat
+;
+Chaoqi-LIU/praxis-vla
+1
+Introduction
+Action tokens are the interface between continuous robot control
+and sequence modeling, yet the design of this interface remains under-examined.
+Experience from language and vision shows that tokenization shapes learning dynamics,
+model capacity, scalability, and downstream
+performance
+(
+Sennrich et al., 2016
+;
+van den Oord et al., 2017
+;
+Mentzer et al., 2024
+;
+Bachmann et al., 2025
+)
+.
+Likewise, in robot control, action tokenization is not merely offline compression:
+tokens determine the output length, the
+validity of arbitrary policy samples, and how control-relevant information is organized for prediction or supervision.
+Therefore, tokens must be designed with the policy interface in mind, so that they are easy for
+policies to predict or learn from.
+This raises a basic question: what properties should an action tokenizer satisfy
+to serve as a policy interface?
+In this paper, we study
+what constitutes good action tokens
+and argue that an effective action tokenizer must simultaneously satisfy three key desiderata: high compression, total decodability, and ordered token structure.
+(1) High compression
+keeps token sequences compact.
+(2) Total decodability
+ensures that arbitrary policy outputs map to executable actions when tokens
+are decoded.
+(3) Ordered structure
+places control-relevant information early, implicitly forming a coarse-to-fine representation.
+Prior action tokenization methods satisfy subsets of these desiderata, but not all simultaneously.
+Per-dimension binning (
+Bin
+) is simple and reliably decodable, but it serializes every action dimension at every step, producing long token sequences as action dimension and prediction horizon grow
+(
+Brohan et al., 2023
+;
+Zitkovich et al., 2023
+;
+Kim et al., 2024
+)
+.
+Frequency-domain tokenizers such as
+FAST
+introduce a useful low-to-high-frequency order, but byte-pair encoding compression makes detokenization only partially defined: an unconstrained policy sample is not
+guaranteed to expand into the fixed-shape coefficient array required for control
+(
+Gage, 1994
+;
+Sennrich et al., 2016
+;
+Pertsch et al., 2025
+)
+.
+Learned latent tokenizers such as
+QueST
+and
+ACodec
+compress action chunks through discrete bottlenecks
+(
+Mete et al., 2024
+;
+Lee et al., 2024
+;
+Dong et al., 2026
+)
+,
+but the reconstruction quality they optimize for does not necessarily improve closed-loop policy rollout success at inference.
+To bridge this gap, we propose Ordered Action Tokenization (
+OAT
+), a learned tokenizer that
+discretizes continuous action chunks into compact, totally decodable, and
+ordered token sequences.
+OAT
+employs transformer-based register tokens to
+aggregate temporal information, finite scalar quantization to construct a
+discrete bottleneck, and nested dropout to train prefixes at multiple budgets to
+decode into plausible action chunks. This prefix training implicitly induces a coarse-to-fine
+structure: early tokens capture high-impact control information, while later
+tokens refine residual detail.
+We validate the effectiveness of
+OAT
+in two prevailing uses of action tokens.
+In autoregressive policies,
+OAT
+tokens are generated and detokenized into actions; their
+ordering provides an inductive bias aligned with next-token prediction and
+supports variable inference budgets through prefix-based decoding. In
+token co-training policies, action token losses supervise the vision-language
+model (VLM), whose context conditions a flow-matching action expert at inference.
+Because
+OAT
+trains its one-token prefix to reconstruct the complete
+action chunk, predicting the first target directly from the VLM prefill context
+imposes a plan-like, action-chunk-level objective on the representation consumed
+by the expert.
+Sec.
+2
+gives the background for both policy roles.
+For scalable autoregressive inference with
+OAT
+, we further introduce a
+scheduling framework for block autoregressive decoding that unifies token-wise
+autoregression, one-shot parallel
+decoding, fixed-size block prediction
+(
+Liu et al., 2026d
+;
+Dong et al., 2026
+)
+,
+and intermediate schemes. We focus on two variants in this paper:
+OAT
+sing
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{sing}}
+for
+token-wise autoregression and
+OAT
+pow2
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{pow2}}
+for power-of-two block decoding; the
+latter reduces policy-call complexity from linear to logarithmic in the token
+horizon.
+OAT
+1
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}_{1}
+OAT
+2
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}_{2}
+OAT
+4
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}_{4}
+OAT
+8
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}_{8}
+Ground truth
+Figure 2:
+Prefix reconstruction on an iiwa arm.
+Columns show
+action chunk reconstructions decoded from the first 1, 2, 4, and 8
+OAT
+tokens, followed by the ground-truth action chunk. Increasing the prefix
+budget progressively refines the reconstructed trajectory while every
+mask-padded prefix detokenizes to an executable action chunk. See the
+interactive
+prefix lab
+on the project website.
+Contributions.
+In summary, this paper makes three contributions, as illustrated in
+Fig.
+1
+:
+1.
+We analyze representative action tokenizers as policy interfaces and
+formalize three desiderata for visuomotor policy learning: high compression,
+total decodability, and ordered structure.
+2.
+We propose
+OAT
+, a learned action tokenizer that satisfies these
+desiderata with compact, totally decodable, ordered tokens whose prefixes decode
+to executable action chunks, and further introduce a framework for scalable
+block autoregressive decoding.
+3.
+We conduct extensive experiments and ablations showing that
+OAT
+is
+effective across lightweight policies and vision-language-action (VLA)-scale
+systems, covering both autoregressive (AR) policies that generate action tokens and
+token co-training (TC) policies that use action tokens as supervision.
+2
+Preliminaries
+We first define notation and background used throughout the paper.
+Action chunks and tokens.
+Robot policies commonly execute control through short chunks of continuous
+actions. We write one action chunk as
+A
+=
+a
+1
+:
+H
+a
+∈
+R
+H
+a
+×
+D
+a
+,
+A=a_{1:H_{a}}\in\mdmathbb{R}^{H_{a}\times D_{a}},
+where
+H
+a
+H_{a}
+is the action horizon and
+D
+a
+D_{a}
+is the action dimension.
+Tokenized autoregressive policies represent this continuous chunk as a discrete sequence of policy
+symbols
+(
+Brohan et al., 2023
+;
+Zitkovich et al., 2023
+;
+Kim et al., 2024
+;
+Bonatti et al., 2022
+;
+Fu et al., 2025
+)
+.
+For a tokenizer with token horizon
+H
+l
+H_{l}
+, the action tokenizer is
+𝒯
+:
+⊣
+∞
+:
+ℋ
+⊣
+↦
+𝒯
+∞
+:
+ℋ
+↕
+,
+𝒯
+⟩
+∈
+𝒱
+.
+\mathcalcm{T}:a_{1:H_{a}}\mapsto T_{1:H_{l}},\qquad T_{i}\in\mathcalcm{V}.
+Here
+𝒱
+\mathcalcm{V}
+is the action token vocabulary. A corresponding detokenizer,
+denoted by
+𝒯
+−
+∞
+\mathcalcm{T}^{-1}
+, maps a token sequence back to a
+continuous action chunk,
+𝒯
+−
+∞
+:
+𝒯
+∞
+:
+ℋ
+↕
+↦
+⊣
+^
+∞
+:
+ℋ
+⊣
+.
+\mathcalcm{T}^{-1}:T_{1:H_{l}}\mapsto\hat{a}_{1:H_{a}}.
+Token-wise autoregressive policies.
+Let
+o
+1
+:
+H
+o
+o_{1:H_{o}}
+denote the observation history available to the policy, with
+observation horizon
+H
+o
+H_{o}
+. The standard token-wise autoregressive policy models the action
+token sequence left to right:
+p
+�
+(
+T
+1
+:
+H
+l
+∣
+o
+1
+:
+H
+o
+)
+=
+∏
+i
+=
+1
+H
+l
+p
+�
+(
+T
+i
+∣
+T
+<
+i
+,
+o
+1
+:
+H
+o
+)
+.
+p_{\pi}(T_{1:H_{l}}\mid o_{1:H_{o}})=\prod_{i=1}^{H_{l}}p_{\pi}(T_{i}\mid T_{<i},o_{1:H_{o}}).
+After sampling
+T
+1
+:
+H
+l
+T_{1:H_{l}}
+, the policy detokenizes it with
+𝒯
+−
+∞
+\mathcalcm{T}^{-1}
+and executes the resulting chunk, typically using receding-horizon
+control
+(
+Zhao et al., 2023
+;
+Chi et al., 2025
+;
+Zhang et al., 2025
+)
+.
+Sec.
+5.1
+introduces block autoregressive decoding, which keeps this
+tokenizer–detokenizer interface but groups token positions during generation
+instead of generating one position at a time.
+Token co-training policies.
+We use
+token co-training
+to denote a VLA training setup that separates
+token-based VLM supervision from continuous action
+prediction
+(
+Driess et al., 2025
+;
+Black et al., 2025a
+;
+Fang et al., 2026
+;
+Dong et al., 2026
+)
+.
+During training, an action token loss supervises the VLM, while a flow-matching
+loss trains a separate action expert conditioned on detached VLM
+context
+(
+Driess et al., 2025
+;
+Fang et al., 2026
+;
+Dong et al., 2026
+)
+. Its
+objective has the schematic form
+ℒ
+𝒯𝒞
+=
+ℒ
+⊔
+≀
+∥
++
+�
+ℒ
+{
+↕
+≀
+⊒
+.
+\mathcalcm{L}_{\mathrm{TC}}=\mathcalcm{L}_{\mathrm{tok}}+\lambda\mathcalcm{L}_{\mathrm{flow}}.
+Here
+�
+\lambda
+weights the flow-matching objective relative to the token
+prediction objective.
+At inference, the VLM is prefilled once, its action token logits are discarded,
+and the expert generates continuous action chunks from the cached context.
+Action tokens therefore serve as supervision targets rather than being decoded
+into actions for execution.
+Sec.
+5.2
+and
+Appendix
+B
+provide details about this paradigm.
+3
+Action Tokenization as a Policy Interface
+Following the notation in
+Sec.
+2
+, this section analyzes what makes
+an action tokenizer a useful policy interface. The tokenizer determines the
+discrete targets presented to the policy, how many targets it must model,
+whether arbitrary generated sequences can be detokenized into valid actions,
+and how token structure interacts with the policy objective.
+3.1
+Tokenizer Desiderata
+Rate and distortion provide a general lens for lossy
+compression
+(
+Shannon, 1948
+;
+Blau and Michaeli, 2019
+)
+and are widely used to analyze learned discrete
+representations
+(
+Tschannen et al., 2018
+;
+van den Oord et al., 2017
+;
+Mentzer et al., 2024
+;
+Bachmann et al., 2025
+;
+Zhao et al., 2025
+)
+.
+For action tokenization, compression remains a policy requirement because long
+token sequences increase the number of prediction targets and, for autoregressive policies,
+generation depth. Policy learning also adds requirements that compression alone
+does not capture: sampled tokens must decode reliably, and token order should
+expose control structure that helps policies generate tokens or learn from token
+supervision.
+P.1
+High compression.
+The token horizon
+H
+l
+H_{l}
+should be small relative to the raw action size
+H
+a
+​
+D
+a
+H_{a}D_{a}
+. Long token sequences increase training difficulty and, for autoregressive
+policies, inference latency because the policy must model more token targets and
+generate more tokens. A suitable tokenizer keeps the rate low while preserving
+motion relevant to control.
+P.2
+Total decodability.
+The detokenizer should be a total function over the policy’s discrete output
+space. When tokens are decoded into control, a policy can emit any token
+sequence supported by its output distribution. The detokenizer must therefore
+map arbitrary policy samples, not only training codes produced by the encoder,
+to valid continuous actions.
+P.3
+Ordered token structure.
+Reconstruction error alone does not guarantee useful policy targets. An ordered
+token structure places control-relevant information early and leaves residual
+detail to later tokens. For autoregressive policies, this creates learnable generation
+targets that align with the inductive bias of next-token prediction. For token co-training policies, an ordered representation can make the
+first supervised target describe global action-chunk structure rather than a
+single coordinate or a latent without an explicit global role. Many such orders
+are possible; for example, a
+coarse-to-fine order places high-impact motion early and leaves later tokens to
+refine residual detail.
+Scheme
+Compact
+Total
+Ordered
+Block
+Policy implication
+decodable
+structure
+compat.
+Bin
+[
+12
+,
+80
+]
+×
+\times
+×
+\times
+Long coordinate sequences raise inference cost and give
+weak conditioning structure.
+FAST
+[
+58
+]
+×
+\times
+×
+\times
+Unconstrained samples may not produce the fixed-shape
+coefficient array required for decoding.
+QueST
+[
+52
+]
+×
+\times
+×
+\times
+A reconstruction loss need not place control-relevant
+information early.
+ACodec
+[
+20
+]
+–
+Parallel decoding does not require serial ordering,
+but the full latent block is a hard joint target.
+OAT
+sing
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{sing}}
+[
+47
+]
+×
+\times
+Causal register ordering supports token-wise prediction,
+but is not aligned with grouped block prediction.
+OAT
+pow2
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{pow2}}
+Block-causal register ordering makes each token group
+jointly predictable.
+Table 1:
+Action tokenizer comparison.
+Rows compare representative
+action tokenizers as policy interfaces. The first three property columns
+indicate compactness, total decodability, and ordered structure. Block compat.
+records a side property for scalable grouped autoregressive inference, while
+Policy implication summarizes the downstream consequence. A dash marks
+one-shot parallel decoding, for which serial ordered structure is not
+applicable.
+Block compatibility.
+Block-wise generation is not a core tokenizer desideratum, but it is useful for
+scalable autoregressive inference. As formalized in
+Sec.
+5.1
+, a block
+autoregressive schedule can ask the policy to emit several new tokens at the
+same prefix budget in a single call
+(
+Stern et al., 2018
+)
+. Those tokens must be
+jointly predictable from the observation, the realized prefix, and prediction
+masks, without relying on realized within-block tokens as serial inputs. A
+compact, total, ordered tokenizer can still fail this property if its
+token structure was trained only as a strict token-wise chain.
+Table
+1
+summarizes how the tokenizers discussed in the
+paper satisfy these interface properties; the final rows show the token-wise and
+power-of-two
+OAT
+variants defined in
+Sec.
+4.4
+.
+3.2
+Where Existing Tokenizers Fall Short
+Existing action tokenizers satisfy different parts of this interface, but no
+standard baseline satisfies the three core desiderata while also providing
+block compatibility as shown in
+Table
+1
+.
+Per-dimension
+Bin
+is reliable because every generated bin index maps back to a
+scalar action value, and coordinate groups can be decoded into valid actions.
+Its limitations are high rate and weak ordering: the token horizon grows with
+H
+a
+​
+D
+a
+H_{a}D_{a}
+, and the
+manual coordinate serialization does not place coarse trajectory information
+early in the sequence.
+FAST
+addresses rate and ordering by representing action trajectories through
+frequency-domain coefficients and compressing the coefficient stream with
+byte-pair encoding (BPE). Low-frequency components appear before high-frequency
+components, so early tokens tend to describe coarse motion. During
+detokenization, each BPE token expands into a variable-length coefficient
+subsequence, whereas the inverse frequency transform expects a fixed
+coefficient topology. Detokenizing unconstrained policy samples may therefore
+fail or require padding, truncation, rejection, or constrained decoding, each
+of which changes the policy interface.
+Learned latent tokenizers such as
+QueST
+and
+ACodec
+decode through bottlenecks
+based on vector quantization or finite scalar quantization
+(
+Mentzer et al., 2024
+;
+Mete et al., 2024
+;
+Dong et al., 2026
+)
+.
+QueST
+-style sequential latents are attractive from a rate–distortion
+viewpoint, but full-sequence reconstruction alone does not explicitly assign the
+first latent a global role over the action chunk.
+ACodec
+instead
+predicts fixed latent blocks jointly, reducing serial depth but making each
+block a harder joint prediction problem.
+Thus reconstruction quality alone does not determine whether an action
+tokenizer is a good policy interface: the representation must also be compact,
+total over policy samples, and ordered for generation and supervision. For
+scalable autoregressive inference, compatibility with the intended block
+generation pattern is an additional side property. A detailed discussion of these baseline tokenizers is
+provided in
+Appendix
+D
+.
+4
+OAT
+: Ordered Action Tokenization
+Figure 3:
+OAT
+tokenizer pipeline.
+OAT
+encodes a continuous action chunk into register states,
+discretizes these states with finite scalar quantization, and trains a decoder to
+reconstruct the full action chunk from retained token prefixes. Nested
+dropout samples budgets and replaces suffixes with learned
+masks, forcing early tokens to carry coarse executable control while later
+tokens refine residual detail.
+The tokenizer analysis above motivates
+OAT
+as a tokenizer for compact,
+totally decodable, ordered representations. This section defines the
+encoder–quantizer–decoder backbone, the ordered prefix training objective,
+and the token-wise and power-of-two variants studied in this paper.
+4.1
+Tokenization
+𝒯
+\mathcalcm{T}
+and Detokenization
+𝒯
+−
+∞
+\mathcalcm{T}^{-1}
+OAT
+maps a continuous action chunk to a sequence of discrete action
+tokens and decodes token sequences back to continuous control. The tokenizer
+𝒯
+\mathcalcm{T}
+is instantiated by an encoder
+E
+�
+E_{\phi}
+and a quantization
+bottleneck, while the detokenizer
+𝒯
+−
+∞
+\mathcalcm{T}^{-1}
+is instantiated by a
+decoder
+D
+�
+D_{\theta}
+, as summarized in
+Fig.
+3
+. This autoencoder
+architecture ensures total decodability for the policy interface: every
+vocabulary index sequence maps to a continuous action chunk.
+We next describe the bottleneck design that gives
+OAT
+its compact and
+ordered token structure.
+Register bottleneck.
+The encoder uses learnable registers
+r
+1
+:
+H
+l
+r_{1:H_{l}}
+, inspired by ViT
+registers
+(
+Darcet et al., 2024
+)
+, to compress a continuous action
+chunk
+a
+1
+:
+H
+a
+a_{1:H_{a}}
+into a fixed sequence of register states. Each register
+cross-attends
+(
+Vaswani et al., 2017
+)
+to all action positions, and
+the ordered prefix objective in the next subsection specifies the register
+self-attention mask. The encoder returns the register states
+z
+1
+:
+H
+l
+=
+E
+�
+(
+a
+1
+:
+H
+a
+,
+r
+1
+:
+H
+l
+)
+z_{1:H_{l}}=E_{\phi}(a_{1:H_{a}},r_{1:H_{l}})
+.
+Each latent
+z
+i
+∈
+R
+D
+l
+z_{i}\in\mdmathbb{R}^{D_{l}}
+, where
+D
+l
+D_{l}
+is the latent register dimension, is
+discretized into token
+T
+i
+T_{i}
+using
+finite scalar quantization (FSQ)
+(
+Mentzer et al., 2024
+)
+. The resulting token sequence
+T
+1
+:
+H
+l
+T_{1:H_{l}}
+serves as
+the token target for policy learning. The FSQ levels determine the vocabulary
+size, and
+H
+l
+H_{l}
+determines how many action tokens the policy must predict.
+The decoder is a cross-attention Transformer: action position embeddings query
+the quantized register states, and the resulting query states are projected to
+H
+a
+H_{a}
+output action vectors, with no self-attention among the action position
+queries.
+Next, we discuss training
+OAT
+with an ordered prefix objective.
+4.2
+Ordered Prefix Training for Progressive Tokens
+Effective action tokenization requires more than compact reconstruction: the
+token sequence should have an order that policies can exploit. Our goal is to
+make early tokens capture coarse, globally salient
+aspects of an action chunk, while later tokens refine residual details. We use
+two complementary mechanisms to induce this ordering and support variable token
+budgets.
+Nested Prefix Reconstruction.
+OAT
+induces order through an increasing set of reconstruction budgets.
+Let
+𝒦
+=
+{
+∥
+∞
+,
+…
+,
+∥
+ℳ
+}
+\mathcalcm{K}=\{k_{1},\ldots,k_{M}\}
+denote the trained budget set, with
+0
+=
+k
+0
+<
+k
+1
+<
+⋯
+<
+k
+M
+=
+H
+l
+0=k_{0}<k_{1}<\cdots<k_{M}=H_{l}
+. During tokenizer training, we sample
+K
+∼
+Uniform
+⁡
+(
+𝒦
+)
+K\sim\mathrm{Uniform}(\mathcalcm{K})
+, retain only the prefix
+T
+1
+:
+K
+T_{1:K}
+, and replace the
+suffix with learned mask tokens
+𝙼𝙰𝚂𝙺
+\mathtt{MASK}
+before decoding.
+This produces the masked decoder input
+T
+~
+1
+:
+H
+l
+(
+K
+)
+=
+T
+1
+:
+K
+⊕
+⟨
+𝙼𝙰𝚂𝙺
+⟩
+K
++
+1
+:
+H
+l
+.
+\widetilde{T}^{(K)}_{1:H_{l}}=T_{1:K}\oplus\langle\mathtt{MASK}\rangle_{K+1:H_{l}}.
+Here
+⊕
+\oplus
+denotes sequence concatenation.
+The decoder must reconstruct the full action chunk from this partial code:
+ℒ
+√
+∇
+⌉
+{
+⟩
+§
+=
+ℰ
+⊣
+,
+𝒦
+[
+‖
+𝒟
+�
+(
+𝒯
+~
+∞
+:
+ℋ
+↕
+(
+𝒦
+)
+)
+−
+⊣
+∞
+:
+ℋ
+⊣
+‖
+∈
+∈
+]
+.
+\mathcalcm{L}_{\mathrm{prefix}}=\mdmathbb{E}_{a,K}\left[\left\|D_{\theta}(\widetilde{T}^{(K)}_{1:H_{l}})-a_{1:H_{a}}\right\|_{2}^{2}\right].
+This is nested dropout over action tokens
+(
+Rippel et al., 2014
+;
+Kusupati et al., 2022
+;
+Cai et al., 2025
+;
+Bachmann et al., 2025
+)
+.
+Unlike an autoencoder objective trained only on full token sequences, it trains
+the decoder to map every sampled prefix to an executable action chunk. These budgets
+specify the prefixes that receive direct reconstruction supervision; generated
+prefixes at intermediate budgets can also be decoded.
+Algo.
+1
+summarizes this tokenizer training loop.
+Register Flow Constraints.
+The register self-attention mask supplies an architectural ordering constraint
+independently of the reconstruction budget set. It determines whether registers
+introduced within the same reconstruction interval form a causal chain or have
+no direct cross-register dependencies. In
+both cases, each register can attend to earlier budget groups and itself. This
+separates two aspects of ordering: nested prefix reconstruction determines which
+budgets receive direct supervision, while the register mask determines the
+dependency structure among token positions.
+Fig.
+4
+visualizes the two variants studied in the paper, which are detailed in
+Sec.
+4.4
+.
+Figure 4:
+OAT
+encoder attention masks.
+Each matrix entry at row
+i
+i
+and column
+j
+j
+indicates whether register
+i
+i
+can attend to register
+j
+j
+. The token-wise mask gives causal
+register attention. The power-of-two mask preserves attention to
+earlier budget groups and self-attention, while blocking other registers in
+the same new group. The action inputs, registers, quantizer, nested
+dropout, and decoder remain unchanged.
+4.3
+Progressive Information Allocation
+The two mechanisms above give token ordering a source-coding-inspired
+information allocation interpretation. In classical source coding, common source
+patterns can be represented with shorter expected
+descriptions
+(
+Shannon, 1948
+)
+. Here, the analogue of
+code length is the number of retained action tokens. Let
+"
+​
+(
+K
+)
+\varepsilon(K)
+denote
+the expected reconstruction error when only the first
+K
+K
+tokens are retained,
+with
+"
+​
+(
+0
+)
+\varepsilon(0)
+denoting the all-mask error, and let
+�
+i
+=
+"
+​
+(
+i
+−
+1
+)
+−
+"
+​
+(
+i
+)
+\Delta_{i}=\varepsilon(i-1)-\varepsilon(i)
+be the marginal gain from retaining
+token
+i
+i
+. The expected nested dropout objective expands as
+E
+K
+​
+[
+"
+​
+(
+K
+)
+]
+=
+"
+​
+(
+0
+)
+−
+∑
+i
+=
+1
+H
+l
+P
+⁡
+(
+K
+≥
+i
+)
+​
+�
+i
+.
+\mdmathbb{E}_{K}[\varepsilon(K)]=\varepsilon(0)-\sum_{i=1}^{H_{l}}\Pr(K\geq i)\,\Delta_{i}.
+Thus token
+i
+i
+is weighted by its survival probability
+w
+i
+=
+P
+⁡
+(
+K
+≥
+i
+)
+w_{i}=\Pr(K\geq i)
+. The weights are nonincreasing and are equal for positions
+introduced between the same pair of successive budgets. Nested prefix
+reconstruction therefore prioritizes earlier budget intervals without imposing
+an additional order among positions introduced at the same budget. This
+pressure favors placing coarse trajectory structure in earlier budgets and
+residual refinements in later budgets. The resulting information allocation is
+learned rather than assigned to coordinates, timesteps, or frequencies.
+The resulting survival weights specify how reconstruction pressure is
+distributed over token positions, but do not uniquely determine the register
+dependency graph within each budget interval.
+4.4
+Token-Wise and Power-of-Two Attention Masks
+We study two representative register attention masks for token-wise and
+power-of-two ordering. Both variants use
+𝒦
+=
+{
+∞
+,
+∈
+,
+△
+,
+…
+,
+ℋ
+↕
+}
+\mathcalcm{K}=\{1,2,4,\ldots,H_{l}\}
+, sample
+K
+K
+uniformly from this set, and
+otherwise share the same tokenizer architecture and training objective. Other
+budget sets and register groupings are possible;
+Sec.
+5.1
+develops the
+broader generation schedule space and motivates the power-of-two choice.
+Token-wise ordering.
+OAT
+sing
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{sing}}
+uses ordinary causal register attention, imposing a dependency order at
+every token position, including positions introduced within the same budget
+interval. Intermediate positions can therefore participate in token-wise
+generation, although only budgets in
+𝒦
+\mathcalcm{K}
+receive direct reconstruction
+supervision.
+Power-of-two ordering.
+OAT
+pow2
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{pow2}}
+groups positions introduced between successive reconstruction
+budgets and uses the block-causal register mask in
+Fig.
+4
+. For
+H
+l
+=
+16
+H_{l}=16
+in our VLM experiments, the
+reconstruction budgets are
+1
+,
+2
+,
+4
+,
+8
+,
+16
+1,2,4,8,16
+with
+k
+0
+=
+0
+k_{0}=0
+.
+Positions introduced at the same budget
+k
+m
+k_{m}
+share the survival weight
+P
+⁡
+(
+K
+≥
+k
+m
+)
+\Pr(K\geq k_{m})
+, and direct cross-register attention within the group is
+blocked. They can therefore be encoded from the action input and earlier groups
+without within-group register dependencies, and subsequently treated as one
+generation block.
+OAT
+pow2
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{pow2}}
+imposes ordering across budget groups without
+introducing an additional order within each group.
+The variants therefore differ in the granularity of register dependencies.
+Because both variants share the same trained budgets, the information-allocation
+view also defines a common diagnostic. For a fixed retained prefix length
+K
+K
+,
+the token budget is a proxy for
+rate
+1
+1
+1
+The corresponding code length is proportional to
+K
+​
+log
+2
+​
+(
+|
+𝒱
+|
+)
+K\log_{2}(|\mathcalcm{V}|)
+, where
+𝒱
+\mathcalcm{V}
+is the token vocabulary.
+, and
+distortion is the reconstruction error
+"
+​
+(
+K
+)
+\varepsilon(K)
+defined above.
+Autoencoders trained only on full token sequences optimize only the endpoint
+"
+​
+(
+H
+l
+)
+\varepsilon(H_{l})
+.
+OAT
+instead trains and evaluates this curve at
+multiple budgets
+K
+∈
+𝒦
+K\in\mathcalcm{K}
+.
+Fig.
+2
+gives a
+qualitative example of prefix refinement, and
+Fig.
+7
+later quantifies whether the learned prefixes
+reduce distortion smoothly as the token budget increases. The ordering
+ablation in
+Fig.
+10
+further tests whether this
+learned ordering is important for downstream policy performance. We next describe how visuomotor policies use these token structures for
+generation and supervision.
+Algorithm 1
+OAT
+tokenizer training.
+Encode an action
+chunk, mask the suffix at a sampled budget, and reconstruct from the prefix.
+Input:
+dataset
+𝒟
+\mathcalcm{D}
+; encoder
+E
+�
+E_{\phi}
+; registers
+r
+1
+:
+H
+l
+r_{1:H_{l}}
+;
+FSQ quantizer; decoder
+D
+�
+D_{\theta}
+; mask token
+𝙼𝙰𝚂𝙺
+\mathtt{MASK}
+; reconstruction budget set
+𝒦
+\mathcalcm{K}
+.
+1.
+while
+not converged
+do
+2.
+Sample
+a
+1
+:
+H
+a
+∼
+𝒟
+a_{1:H_{a}}\sim\mathcalcm{D}
+and
+K
+∼
+Uniform
+⁡
+(
+𝒦
+)
+K\sim\mathrm{Uniform}(\mathcalcm{K})
+.
+3.
+z
+1
+:
+H
+l
+←
+E
+�
+(
+a
+1
+:
+H
+a
+,
+r
+1
+:
+H
+l
+)
+z_{1:H_{l}}\leftarrow E_{\phi}(a_{1:H_{a}},r_{1:H_{l}})
+.
+4.
+T
+1
+:
+H
+l
+←
+FSQ
+(
+z
+1
+:
+H
+l
+)
+T_{1:H_{l}}\leftarrow\mathrm{FSQ}(z_{1:H_{l}})
+.
+5.
+T
+~
+←
+T
+1
+:
+K
+⊕
+⟨
+𝙼𝙰𝚂𝙺
+⟩
+K
++
+1
+:
+H
+l
+\widetilde{T}\leftarrow T_{1:K}\oplus\langle\mathtt{MASK}\rangle_{K+1:H_{l}}
+.
+6.
+a
+^
+1
+:
+H
+a
+←
+D
+�
+(
+T
+~
+)
+\hat{a}_{1:H_{a}}\leftarrow D_{\theta}(\widetilde{T})
+.
+7.
+Update
+{
+�
+,
+�
+,
+r
+,
+𝙼𝙰𝚂𝙺
+}
+\{\phi,\theta,r,\mathtt{MASK}\}
+on
+∥
+a
+^
+1
+:
+H
+a
+−
+a
+1
+:
+H
+a
+∥
+2
+2
+\lVert\hat{a}_{1:H_{a}}-a_{1:H_{a}}\rVert_{2}^{2}
+.
+8.
+end while
+9.
+return
+𝒯
+\mathcalcm{T}
+and
+𝒯
+−
+∞
+\mathcalcm{T}^{-1}
+.
+Algorithm 2
+Autoregressive
+OAT
+generation.
+Generate tokens
+up to a target budget, mask the suffix, and return the decoded action chunk.
+Input:
+observation history
+o
+1
+:
+H
+o
+o_{1:H_{o}}
+; action token policy
+�
+\pi
+;
+𝒯
+−
+∞
+=
+{
+𝒟
+�
+,
+ℳ𝒜𝒮𝒦
+}
+\mathcalcm{T}^{-1}=\{D_{\theta},\mathtt{MASK}\}
+; generation endpoint list
+𝐛
+=
+(
+b
+0
+=
+0
+,
+…
+,
+b
+m
+=
+K
+)
+\mathbf{b}=(b_{0}=0,\ldots,b_{m}=K)
+with
+g
+s
+=
+b
+s
+−
+b
+s
+−
+1
+g_{s}=b_{s}-b_{s-1}
+.
+1.
+Initialize
+T
+^
+1
+:
+0
+←
+?
+\widehat{T}_{1:0}\leftarrow\varnothing
+and
+g
+0
+←
+0
+g_{0}\leftarrow 0
+.
+2.
+for
+s
+=
+1
+,
+…
+,
+m
+s=1,\ldots,m
+do
+3.
+X
+^
+(
+s
+)
+←
+T
+^
+1
+:
+b
+s
+−
+1
+⊕
+⟨
+𝙼𝙰𝚂𝙺
+⟩
+g
+s
+−
+g
+s
+−
+1
+\widehat{X}^{(s)}\leftarrow\widehat{T}_{1:b_{s-1}}\oplus\langle\mathtt{MASK}\rangle^{g_{s}-g_{s-1}}
+.
+4.
+p
+s
+(
+⋅
+)
+←
+�
+(
+⋅
+∣
+X
+^
+(
+s
+)
+,
+o
+1
+:
+H
+o
+)
+p_{s}(\cdot)\leftarrow\pi(\cdot\mid\widehat{X}^{(s)},o_{1:H_{o}})
+.
+5.
+Sample
+G
+^
+s
+\widehat{G}_{s}
+from the final
+g
+s
+g_{s}
+logit-read slots.
+6.
+T
+^
+1
+:
+b
+s
+←
+T
+^
+1
+:
+b
+s
+−
+1
+⊕
+G
+^
+s
+\widehat{T}_{1:b_{s}}\leftarrow\widehat{T}_{1:b_{s-1}}\oplus\widehat{G}_{s}
+.
+7.
+end for
+8.
+T
+~
+←
+T
+^
+1
+:
+K
+⊕
+⟨
+𝙼𝙰𝚂𝙺
+⟩
+K
++
+1
+:
+H
+l
+\widetilde{T}\leftarrow\widehat{T}_{1:K}\oplus\langle\mathtt{MASK}\rangle_{K+1:H_{l}}
+.
+9.
+return
+action chunk
+a
+^
+1
+:
+H
+a
+=
+𝒯
+−
+∞
+(
+𝒯
+~
+)
+\hat{a}_{1:H_{a}}=\mathcalcm{T}^{-1}(\widetilde{T})
+.
+5
+OAT
+for Visuomotor Policies
+We instantiate
+OAT
+in the two policy interfaces introduced in
+Sec.
+2
+. In autoregressive control, block-wise autoregression (
+BAR
+)
+specifies how ordered token positions are grouped into policy calls, while
+OAT
+provides the progressive, prefix-decodable action representation. In
+token co-training, the full
+OAT
+sequence supervises the VLM during
+training, while a flow-matching expert generates continuous action chunks from
+detached VLM context. The following subsections develop these interfaces in
+turn.
+5.1
+Block-wise Autoregressive
+OAT
+Generation
+In the autoregressive role, a policy must choose how many action tokens to
+predict per policy call. We formulate
+BAR
+as a generation schedule over a
+target budget
+K
+≤
+H
+l
+K\leq H_{l}
+within the fixed-length token sequence
+T
+1
+:
+H
+l
+T_{1:H_{l}}
+. An endpoint list
+𝐛
+=
+(
+b
+0
+,
+b
+1
+,
+…
+,
+b
+S
+)
+\mathbf{b}=(b_{0},b_{1},\ldots,b_{S})
+, with
+0
+=
+b
+0
+<
+b
+1
+<
+⋯
+<
+b
+S
+=
+K
+0=b_{0}<b_{1}<\cdots<b_{S}=K
+, partitions the generated prefix into blocks
+G
+s
+=
+T
+b
+s
+−
+1
++
+1
+:
+b
+s
+G_{s}=T_{b_{s-1}+1:b_{s}}
+of size
+g
+s
+=
+b
+s
+−
+b
+s
+−
+1
+g_{s}=b_{s}-b_{s-1}
+. Stage
+s
+s
+predicts
+G
+s
+G_{s}
+in
+one policy call conditioned on the realized prefix
+T
+1
+:
+b
+s
+−
+1
+T_{1:b_{s-1}}
+. Thus
+S
+S
+sets the sequential policy depth, while
+g
+s
+g_{s}
+sets the number of tokens
+predicted in parallel. Token-wise autoregression, fixed-size block
+prediction
+(
+Liu et al., 2026d
+;
+Dong et al., 2026
+)
+,
+one-shot parallel decoding
+(
+Dong et al., 2026
+)
+, and
+intermediate variable-size patterns are all special cases, as illustrated in
+Fig.
+5
+. Full generation sets
+K
+=
+H
+l
+K=H_{l}
+.
+For the power-of-two horizons considered here,
+H
+l
+=
+2
+S
+−
+1
+H_{l}=2^{S-1}
+, we use endpoints
+(
+1
+,
+2
+,
+4
+,
+…
+,
+H
+l
+)
+(1,2,4,\ldots,H_{l})
+, so early stages use smaller blocks and preserve
+fine-grained sequential dependencies, while later stages increase parallelism.
+Full generation then requires
+S
+=
+1
++
+log
+2
+⁡
+H
+l
+S=1+\log_{2}H_{l}
+policy calls, reducing the depth from
+O
+⁡
+(
+H
+l
+)
+O(H_{l})
+to
+O
+⁡
+(
+log
+⁡
+H
+l
+)
+O(\log H_{l})
+.
+Appendix
+A
+shows that this depth is minimal when each
+new block is no larger than the realized prefix.
+Figure 5:
+BAR
+block patterns.
+BAR
+generates action tokens block by block according to an endpoint list.
+For action token horizon
+H
+l
+=
+8
+H_{l}=8
+, token-wise autoregression uses endpoints
+(
+1
+,
+2
+,
+3
+,
+4
+,
+5
+,
+6
+,
+7
+,
+8
+)
+(1,2,3,4,5,6,7,8)
+, parallel decoding uses endpoint
+(
+8
+)
+(8)
+, and the
+power-of-two pattern uses endpoints
+(
+1
+,
+2
+,
+4
+,
+8
+)
+(1,2,4,8)
+. Gray tokens marked “M”
+are masks, and blue tokens are newly predicted action tokens.
+To train a nondecreasing schedule
+g
+1
+≤
+⋯
+≤
+g
+S
+g_{1}\leq\cdots\leq g_{S}
+, we set
+T
+1
+:
+b
+0
+=
+?
+T_{1:b_{0}}=\varnothing
+and
+g
+0
+=
+0
+g_{0}=0
+, and use the block-shifted input
+X
+(
+s
+)
+=
+T
+1
+:
+b
+s
+−
+1
+⊕
+⟨
+𝙼𝙰𝚂𝙺
+⟩
+g
+s
+−
+g
+s
+−
+1
+.
+X^{(s)}=T_{1:b_{s-1}}\oplus\langle\mathtt{MASK}\rangle^{g_{s}-g_{s-1}}.
+The final
+g
+s
+g_{s}
+positions provide the logit-read slots for predicting the
+current block
+G
+s
+G_{s}
+. For
+s
+>
+1
+s>1
+, these slots comprise the previous block
+G
+s
+−
+1
+G_{s-1}
+followed by
+g
+s
+−
+g
+s
+−
+1
+g_{s}-g_{s-1}
+new masks; at
+s
+=
+1
+s=1
+, they contain
+g
+1
+g_{1}
+masks. Let
+p
+�
+,
+j
+(
+s
+)
+(
+⋅
+∣
+X
+(
+s
+)
+,
+o
+)
+p_{\pi,j}^{(s)}(\cdot\mid X^{(s)},o)
+denote the categorical distribution read
+from the
+j
+j
+-th such slot under policy
+�
+\pi
+and observation context
+o
+o
+. The
+training objective is
+ℒ
+ℬ𝒜ℛ
+=
+−
+∞
+𝒮
+∑
+∫
+=
+∞
+𝒮
+∞
+}
+∫
+∑
+|
+=
+∞
+}
+∫
+log
+√
+�
+,
+|
+(
+∫
+)
+(
+𝒯
+⌊
+∫
+−
+∞
++
+|
+∣
+𝒳
+(
+∫
+)
+,
+≀
+)
+.
+\mathcalcm{L}_{\mathrm{BAR}}=-\frac{1}{S}\sum_{s=1}^{S}\frac{1}{g_{s}}\sum_{j=1}^{g_{s}}\log p_{\pi,j}^{(s)}\!\left(T_{b_{s-1}+j}\mid X^{(s)},o\right).
+Thus, we average within each block and weight all generation stages equally.
+This objective produces all
+g
+s
+g_{s}
+logits in one policy forward pass without
+exposing ground-truth tokens from
+G
+s
+G_{s}
+. At inference, the same construction
+uses the generated prefix and appends the predicted block
+G
+^
+s
+\widehat{G}_{s}
+after
+each call.
+Both evaluated variants train the tokenizer decoder at
+𝒦
+=
+{
+∞
+,
+∈
+,
+△
+,
+…
+,
+ℋ
+↕
+}
+\mathcalcm{K}=\{1,2,4,\ldots,H_{l}\}
+. The
+BAR
+endpoint list instead specifies how
+the policy reaches a target budget
+K
+K
+and may include intermediate generation
+endpoints.
+OAT
+sing
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{sing}}
+uses singleton blocks with
+b
+s
+=
+s
+b_{s}=s
+, requiring
+K
+K
+policy calls
+to reach a length-
+K
+K
+prefix.
+OAT
+pow2
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{pow2}}
+uses endpoints
+(
+1
+,
+2
+,
+4
+,
+8
+,
+16
+)
+(1,2,4,8,16)
+for
+H
+l
+=
+16
+H_{l}=16
+, requiring five calls for complete generation. At
+any generation endpoint, the generated prefix can be suffix-padded with learned
+mask tokens and decoded immediately. Budgets in
+𝒦
+\mathcalcm{K}
+receive direct
+reconstruction supervision and typically yield higher reconstruction quality;
+generation can also continue to a larger budget.
+Algos.
+2
+and
+A
+provide the full inference procedure
+and
+BAR
+specification.
+5.2
+Token Co-Training with
+OAT
+In the token co-training role,
+OAT
+tokens supervise the VLM rather than
+being decoded into actions. Let
+c
+c
+denote the image, language, and robot state
+context. Given a frozen tokenizer
+𝒯
+\mathcalcm{T}
+, each training action chunk
+a
+1
+:
+H
+a
+a_{1:H_{a}}
+defines a target sequence
+T
+1
+:
+H
+l
+=
+𝒯
+(
+⊣
+∞
+:
+ℋ
+⊣
+)
+T_{1:H_{l}}=\mathcalcm{T}(a_{1:H_{a}})
+. The VLM predicts this sequence under
+teacher forcing, while the action expert learns from the same action chunk and
+a detached VLM key/value (K/V) cache. Their joint objective
+is
+(
+Driess et al., 2025
+;
+Fang et al., 2026
+)
+ℒ
+𝒯𝒞
+=
+ℒ
+⊔
+≀
+∥
+(
+𝒯
+∞
+:
+ℋ
+↕
+∣
+⌋
+)
++
+�
+ℒ
+{
+↕
+≀
+⊒
+(
+⊣
+∞
+:
+ℋ
+⊣
+,
+⊣
+~
+∞
+:
+ℋ
+⊣
+�
+,
+�
+;
+∫
+}
+(
+𝒦𝒱
+𝒱ℒℳ
+(
+⌋
+)
+)
+)
+,
+\mathcalcm{L}_{\mathrm{TC}}=\mathcalcm{L}_{\mathrm{tok}}(T_{1:H_{l}}\mid c)+\lambda\,\mathcalcm{L}_{\mathrm{flow}}\!\left(a_{1:H_{a}},\widetilde{a}_{1:H_{a}}^{\,\tau},\tau;\operatorname{sg}(\mathrm{KV}_{\mathrm{VLM}}(c))\right),
+(5.1)
+where
+ℒ
+⊔
+≀
+∥
+\mathcalcm{L}_{\mathrm{tok}}
+is the cross-entropy for predicting each
+T
+i
+T_{i}
+from
+c
+c
+and the shifted ground-truth prefix
+⟨
+𝙼𝙰𝚂𝙺
+⟩
+,
+T
+1
+:
+i
+−
+1
+\langle\mathtt{MASK}\rangle,T_{1:i-1}
+. The leading mask supplies the prediction
+slot for
+T
+1
+T_{1}
+, and
+�
+\lambda
+weights the flow objective relative to the token
+objective. The term
+a
+~
+1
+:
+H
+a
+�
+\widetilde{a}_{1:H_{a}}^{\,\tau}
+denotes the noised
+action chunk at flow time
+�
+\tau
+, and
+sg
+⁡
+(
+⋅
+)
+\operatorname{sg}(\cdot)
+denotes
+stop-gradient. The layer-wise cache
+KV
+VLM
+​
+(
+c
+)
+\mathrm{KV}_{\mathrm{VLM}}(c)
+is computed
+from the image, language, and robot state prefill only, excluding the
+teacher-forced action token positions.
+The two losses follow separate gradient paths. The token loss provides action
+supervision to the VLM, whereas the flow loss trains the action expert without
+propagating through the detached cache. At inference, the VLM is prefilled once
+on
+c
+c
+, but its action token logits are not sampled. The flow-matching expert
+instead generates a continuous action chunk from the cached context for
+execution; no action tokens are generated or detokenized.
+Because token co-training uses the full
+OAT
+sequence in a teacher-forced
+token objective rather than for action decoding, the relevant benefit of
+OAT
+is the objective it imposes on the VLM prefill representation.
+The one-token prefix
+objective trains the first
+OAT
+token to support reconstruction of the
+complete action chunk. Under token co-training, this is the first target in the
+teacher-forced sequence and is therefore predicted directly from
+c
+c
+, without
+preceding action tokens. Its cross-entropy loss therefore imposes a
+chunk-summary objective on the prefill representation later consumed by the
+action expert. We view this as plan-like supervision: the VLM must infer a
+summary of the complete action chunk from the
+image, language, and robot state context alone. By comparison, coordinate
+binning assigns the first target to a single action scalar, while learned latent
+baselines whose decoders are trained only on complete code sequences do not
+explicitly train their first target to support full-chunk reconstruction. These
+alternatives therefore do not provide analogous chunk-summary supervision for
+the VLM’s first prediction.
+Fig.
+9
+evaluates this supervision against alternative
+action tokenizers;
+Appendix
+B
+provides further flow-matching and inference
+details.
+6
+Experiments
+Experiments assess
+OAT
+at three levels of the action token interface.
+We begin at the tokenizer level in
+Sec.
+6.2
+, testing
+whether
+OAT
+forms a compact, progressive action representation whose
+prefixes remain executable rather than only optimizing full-sequence
+reconstruction. We then move to closed-loop policy learning in
+Sec.
+6.3
+, spanning lightweight policies and VLM-scale policies
+under autoregressive (AR) generation and token co-training (TC). Finally,
+Sec.
+6.4
+analyzes token
+ordering, action and token horizons, codebook capacity, and grouped generation
+to clarify the design choices behind
+OAT
+.
+LIBERO
+[
+45
+]
+RoboMimic
+[
+50
+]
+MetaWorld
+[
+75
+]
+RoboCasa
+[
+53
+,
+54
+]
+SimplerEnv
+[
+42
+]
+Pick-and-Place Ball
+Stack Cups
+Figure 6:
+Evaluation environments.
+Top row:
+simulated
+manipulation benchmarks used for lightweight policies, VLM AR policies,
+and VLM TC policies.
+Bottom row:
+real-world tabletop tasks evaluated with a fixed-base
+ARX-5 arm and a single Logitech webcam; each filmstrip shows one
+representative rollout.
+6.1
+Experimental Setup
+We evaluate
+OAT
+at two policy scales. The lightweight regime fixes the
+Transformer
+backbone and compares action representations across
+LIBERO
+-Long
+(
+Liu et al., 2023
+)
+,
+RoboMimic
+(
+Mandlekar et al., 2022
+)
+,
+MetaWorld
+(
+Yu et al., 2020
+)
+,
+RoboCasa
+(
+Nasiriany et al., 2024
+)
+, and two real-world tasks. The VLM-scale regime
+uses
+PaliGemma2
+and
+Qwen3VL
+backbones under AR generation and TC supervision.
+The evaluation covers
+LIBERO
+,
+RoboMimic
+, and
+SimplerEnv
+(
+Li et al., 2025
+)
+. We additionally use
+RoboCasa365
+(
+Nasiriany et al., 2026
+)
+.
+Within each comparison block, methods share the observation interface, data
+split, rollout protocol, and policy backbone. The varied factors are the action
+representation and, for AR policies, the generation pattern; TC comparisons
+instead vary token supervision while holding the flow-matching expert
+architecture, objective, and training recipe fixed.
+Fig.
+6
+shows the environments,
+Table
+2
+summarizes benchmark coverage, and
+Tables
+3
+and
+4
+specify the policy interfaces and
+generation costs. Full rollout, tokenizer, policy, and optimization details are
+provided in
+Appendix
+C
+.
+Setting
+Benchmark
+Tasks / suites
+# Tasks
+H
+a
+H_{a}
+×
+D
+a
+\times D_{a}
+Freq.
+(Hz)
+Med.
+len.
+Lightweight
+LIBERO
+Long suite
+10
+32
+×
+\times
+7
+10
+259
+RoboMimic
+Lift; Square; Can
+0
+3
+32
+×
+\times
+7
+20
+114
+MetaWorld
+Box Close; Coffee Pull; Disassemble; Stick Pull
+0
+4
+32
+×
+\times
+4
+80
+0
+72
+RoboCasa
+Close Drawer; Coffee Press Button; Turn Off Microwave; Turn Off Sink Faucet
+0
+4
+32
+×
+\times
+12
+20
+184
+Real-world
+Pick-and-Place Ball; Stack Cups
+0
+2
+32
+×
+\times
+7
+10
+0
+98
+VLM
+LIBERO
+Long, Goal, Object, and Spatial suites
+40
+32
+×
+\times
+7
+10
+140
+RoboMimic
+Lift; Square; Can; Tool Hang
+0
+4
+32
+×
+\times
+7
+20
+130
+SimplerEnv
+WidowX+Bridge series
+0
+4
+8
+×
+\times
+7
+0
+5
+0
+37
+RoboCasa365
+Close Toaster Oven Door; Open Drawer; Pick Place Drawer to Counter; Turn On Electric Kettle; Slide Dishwasher Rack
+0
+5
+32
+×
+\times
+12
+20
+194
+Table 2:
+Benchmark setup.
+Rows summarize the simulated and real-world
+settings used for policy evaluation.
+H
+a
+×
+D
+a
+H_{a}\times D_{a}
+gives the predicted action
+horizon and action dimension; Med. len. is the median episode length in
+environment steps. Task subsets differ by evaluation regime as listed. The
+lightweight regime fixes a
+Transformer
+policy, while the VLM regime uses
+the backbones in
+Table
+3
+; within each regime, tokenizer
+comparisons keep the policy backbone fixed.
+Backbone
+Scale
+Interface
+Ctx. attn.
+Act. attn.
+Transformer
+5M
+Cross-attn.
+Cross
+Causal
+PaliGemma2
+[
+64
+]
+3B
+Prefix VLM
+Full
+Block-causal
+Qwen3VL
+[
+4
+]
+2B
+Causal VLM
+Causal
+Block-causal
+Table 3:
+Policy backbone interfaces.
+Rows define the backbone
+attention interfaces used in later comparisons. Ctx. attn. covers
+observation, language, and state tokens; Act. attn. covers action token
+positions.
+Scheme
+Token structure
+Generation
+# Calls
+Max block
+Bin
+Raw coordinate bins
+stepwise
+D
+a
+D_{a}
+blocks
+H
+a
+H_{a}
+D
+a
+D_{a}
+FAST
+Frequency coefficients with BPE
+token-wise BPE sequence
+|
+T
+|
+|T|
+1
+1
+QueST
+Learned temporal latents
+token-wise latent sequence
+H
+l
+H_{l}
+1
+1
+ACodec
+Joint latent block
+one-shot latent block
+1
+1
+H
+l
+H_{l}
+OAT
+k
+sing
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{sing}}_{k}
+token-wise ordering
+token-wise AR
+k
+k
+1
+1
+OAT
+k
+pow2
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{pow2}}_{k}
+power-of-two ordering
+power-of-two
+BAR
+1
++
+⌈
+log
+2
+⁡
+k
+⌉
+1+\lceil\log_{2}k\rceil
+⌈
+k
+/
+2
+⌉
+\lceil k/2\rceil
+Table 4:
+Action token budget and generation settings.
+Rows compare each
+tokenizer setting, generation pattern, and call cost. # Calls is the
+number of sequential policy calls for one action chunk, and Max block is
+the largest action token block generated in one policy call. For the
+OAT
+rows, both variants train at power-of-two reconstruction budgets,
+and
+k
+k
+denotes one such budget.
+OAT
+pow2
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{pow2}}
+additionally uses power-of-two
+register groups and
+BAR
+endpoints. For
+FAST
+,
+|
+T
+|
+|T|
+denotes generated BPE
+length.
+6.2
+Rate–Distortion of Action Tokens
+5
+5
+5
+5
+5
+5
+LIBERO
+2
+0
+2^{0}
+2
+2
+2^{2}
+2
+4
+2^{4}
+2
+6
+2^{6}
+2
+8
+2^{8}
+10
+​
+4
+10^{\text{-}4}
+10
+​
+3
+10^{\text{-}3}
+10
+​
+2
+10^{\text{-}2}
+5
+5
+5
+5
+5
+5
+RoboMimic
+2
+0
+2^{0}
+2
+2
+2^{2}
+2
+4
+2^{4}
+2
+6
+2^{6}
+2
+8
+2^{8}
+10
+​
+4
+10^{\text{-}4}
+10
+​
+3
+10^{\text{-}3}
+10
+​
+2
+10^{\text{-}2}
+5
+5
+5
+5
+5
+5
+MetaWorld
+2
+0
+2^{0}
+2
+2
+2^{2}
+2
+4
+2^{4}
+2
+6
+2^{6}
+2
+8
+2^{8}
+10
+​
+3
+10^{\text{-}3}
+10
+​
+2
+10^{\text{-}2}
+10
+​
+1
+10^{\text{-}1}
+10
+0
+10^{0}
+5
+5
+5
+5
+5
+5
+RoboCasa365
+2
+0
+2^{0}
+2
+2
+2^{2}
+2
+4
+2^{4}
+2
+6
+2^{6}
+2
+8
+2^{8}
+10
+​
+4
+10^{\text{-}4}
+10
+​
+3
+10^{\text{-}3}
+10
+​
+2
+10^{\text{-}2}
+5
+5
+5
+5
+SimplerEnv
+2
+0
+2^{0}
+2
+2
+2^{2}
+2
+4
+2^{4}
+2
+6
+2^{6}
+2
+8
+2^{8}
+10
+​
+5
+10^{\text{-}5}
+10
+​
+4
+10^{\text{-}4}
+10
+​
+3
+10^{\text{-}3}
+H
+l
+H_{l}
+OAT
+sing
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{sing}}
+OAT
+pow2
+\mbox{{\color[rgb]{0.2188,0.4219,0.6914}{OAT}}}^{\mathrm{pow2}}
+Bin
+FAST
+QueST
+ACodec
+Figure 7:
+Rate–distortion curves for action tokenizers.
+Each panel
+plots raw reconstruction MSE against token budget on log–log axes; lower and
+leftward positions indicate better rate–distortion tradeoffs. The
+OAT
+traces show mask-padded partial
+decodings under token-wise and power-of-two variants for
+k
+∈
+{
+1
+,
+2
+,
+4
+,
+8
+,
+16
+}
+k\in\{1,2,4,8,16\}
+, while
+Bin
+,
+FAST
+,
+QueST
+, and
+ACodec
+appear as
+fixed-budget operating points at their respective full token lengths, with
+FAST
+using its
+average BPE length. Near-zero
+Bin
+errors are drawn on the x-axis for visual
+consistency. Detailed token counts and MSE values are listed in
+Table
+9
+.
+Fig.
+7
+measures reconstruction error from truncated
+token prefixes. For token budget
+k
+k
+, we retain
+T
+1
+:
+k
+T_{1:k}
+, fill the ungenerated
+suffix with mask tokens, decode the partial sequence, and report its mean
+squared error against the original action chunk. This diagnostic quantifies how
+much action information each prefix budget preserves before the tokens are used
+as policy targets.
+The baselines expose distinct rate–distortion operating points.
+Bin
+is nearly
+lossless but requires
+H
+a
+​
+D
+a
+H_{a}D_{a}
+tokens.
+FAST
+shortens the sequence through
+frequency-domain coding and BPE, while
+QueST
+and
+ACodec
+provide compact
+learned-latent operating points at their full token horizons. In contrast,
+OAT
+traces a family of operating points from one-token sketches to
+full-length reconstructions, allowing the same tokenizer to trade token budget
+for action fidelity.
+Both
+OAT
+variants reduce reconstruction error smoothly as the token
+budget increases, and the power-of-two mask closely tracks the token-wise mask
+across budgets. Thus grouped register dependencies preserve progressive
+rate–distortion behavior without materially degrading reconstruction.
+Exact token counts and MSEs, reported in units of
+10
+−
+3
+10^{-3}
+, are listed in
+Appendix
+E
+.
+Rate–distortion measures information retention, but it does not establish
+whether the resulting tokens support effective policy learning.
+6.3
+Policy Evaluation
+We next ask whether tokenizer design translates into closed-loop policy
+performance. We evaluate this question across policy scales and action-token
+roles.
+6.3.1
+Lightweight Policies
+Scheme
+Simulation
+Real-world
+Avg. Rank
+LIBERO
+-Long
+RoboMimic
+MetaWorld
+RoboCasa
+P&P Ball
+Stack Cups
+Bin
+14.4
+39.5
+14.5
+27.7
+0
+4/20
+0
+8/20
+5.8
+FAST
+23.0
+24.0
+0
+7.1
+13.2
+0
+8/20
+0
+6/20
+6.2
+QueST
+48.2
+66.9
+17.9
+52.3
+11/20
+0
+8/20
+2.8
+OAT
+1
+sing
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{sing}}_{1}
+11.7
+50.8
+11.3
+47.7
+0
+7/20
+0
+3/20
+6.0
+OAT
+2
+sing
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{sing}}_{2}
+39.8
+52.5
+16.4
+50.3
+11/20
+0
+9/20
+3.8
+OAT
+4
+sing
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{sing}}_{4}
+46.4
+65.3
+19.5
+51.7
+13/20
+12/20
+2.5
+OAT
+8
+sing
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{sing}}_{8}
+56.3
+73.1
+24.4
+54.6
+16/20
+16/20
+1.0
+Table 5:
+Lightweight policy simulation and real-world results.
+Simulation entries are mean success rates in percent with a fixed
+Transformer
+policy; real-world entries are successful trials out of 20
+independent rollouts. For this lightweight comparison,
+FAST
+uses strict decoding, so invalid
+FAST
+token sequences are rejected as described in
+Sec.
+3
+. Avg. Rank is balanced over the four
+simulation benchmarks and two real-world tasks; lower is better.
+Table
+5
+compares tokenizers in closed-loop control
+using the same small
+Transformer
+policy, isolating the action
+representation and generation pattern. We evaluate on
+LIBERO
+-Long,
+RoboMimic
+,
+MetaWorld
+, and
+RoboCasa
+, followed by the Pick-and-Place Ball and
+Stack Cups real-robot tasks in
+Fig.
+6
+.
+OAT
+performance improves with token budget: the shortest budgets are
+executable but coarse, whereas
+OAT
+8
+sing
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{sing}}_{8}
+gives the highest point estimate on every
+simulation benchmark and real-world task and the best average rank.
+Both
+QueST
+and
+OAT
+use compact learned latents, but only
+OAT
+trains ordered prefixes to place control-relevant action information early; the
+matched ordering ablation in
+Fig.
+10
+tests this
+factor directly. These results provide closed-loop evidence that
+OAT
+prefixes improve policy learning and motivate evaluation at VLM scale.
+At VLM scale, AR policies generate and detokenize action tokens, whereas TC
+policies use token losses to supervise the VLM while a flow-matching expert
+executes actions.
+6.3.2
+Autoregressive VLM Policies
+PaliGemma2
+10
+10
+20
+20
+30
+30
+40
+40
+50
+50
+60
+60
+70
+70
+80
+80
+90
+90
+LIBERO
+2
+0
+2^{0}
+2
+2
+2^{2}
+2
+4
+2^{4}
+2
+6
+2^{6}
+2
+8
+2^{8}
+0
+0
+10
+10
+20
+20
+30
+30
+40
+40
+50
+50
+60
+60
+70
+70
+RoboMimic
+2
+0
+2^{0}
+2
+2
+2^{2}
+2
+4
+2^{4}
+2
+6
+2^{6}
+2
+8
+2^{8}
+0
+0
+10
+10
+20
+20
+30
+30
+40
+40
+50
+50
+60
+60
+70
+70
+RoboCasa365
+2
+0
+2^{0}
+2
+2
+2^{2}
+2
+4
+2^{4}
+2
+6
+2^{6}
+2
+8
+2^{8}
+0
+0
+10
+10
+20
+20
+30
+30
+40
+40
+50
+50
+60
+60
+SimplerEnv
+2
+0
+2^{0}
+2
+2
+2^{2}
+2
+4
+2^{4}
+2
+6
+2^{6}
+2
+8
+2^{8}
+0
+0
+10
+10
+20
+20
+30
+30
+40
+40
+50
+50
+60
+60
+70
+70
+2
+0
+2^{0}
+2
+2
+2^{2}
+2
+4
+2^{4}
+2
+6
+2^{6}
+2
+8
+2^{8}
+Qwen3VL
+0
+0
+10
+10
+20
+20
+30
+30
+40
+40
+50
+50
+60
+60
+70
+70
+80
+80
+90
+90
+2
+0
+2^{0}
+2
+2
+2^{2}
+2
+4
+2^{4}
+2
+6
+2^{6}
+2
+8
+2^{8}
+0
+0
+10
+10
+20
+20
+30
+30
+40
+40
+50
+50
+60
+60
+70
+70
+2
+0
+2^{0}
+2
+2
+2^{2}
+2
+4
+2^{4}
+2
+6
+2^{6}
+2
+8
+2^{8}
+0
+0
+10
+10
+20
+20
+30
+30
+40
+40
+50
+50
+60
+60
+70
+70
+2
+0
+2^{0}
+2
+2
+2^{2}
+2
+4
+2^{4}
+2
+6
+2^{6}
+2
+8
+2^{8}
+0
+0
+10
+10
+20
+20
+30
+30
+2
+0
+2^{0}
+2
+2
+2^{2}
+2
+4
+2^{4}
+2
+6
+2^{6}
+2
+8
+2^{8}
+0
+0
+10
+10
+20
+20
+30
+30
+40
+40
+50
+50
+60
+60
+2
+0
+2^{0}
+2
+2
+2^{2}
+2
+4
+2^{4}
+2
+6
+2^{6}
+2
+8
+2^{8}
+OAT
+sing
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{sing}}
+OAT
+pow2
+\mbox{{\color[rgb]{0.2188,0.4219,0.6914}{OAT}}}^{\mathrm{pow2}}
+Bin
+FAST
+QueST
+ACodec
+Figure 8:
+Closed-loop autoregressive VLM policy success rates.
+Each panel reports
+mean task success over 50 rollouts per task for one VLM backbone and benchmark
+group. The x-axis is token budget on a
+2
+t
+2^{t}
+scale. Dotted curves trace
+OAT
+token budgets; fixed-budget baselines are plotted at their
+tokenizer lengths. Call counts are listed in
+Table
+4
+.
+Rightmost panels report
+benchmark-balanced average success for each backbone. Numeric values are
+provided in
+Table
+10
+.
+Fig.
+8
+shows that
+OAT
+remains effective for VLM
+AR policies. Across both backbones, success generally improves with token
+budget; the best token-wise results occur at
+OAT
+16
+sing
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{sing}}_{16}
+, reaching
+63.7
+63.7
+with
+PaliGemma2
+and
+56.8
+56.8
+with
+Qwen3VL
+.
+BAR
+exposes the depth–accuracy tradeoff for the same ordered token family. At
+k
+=
+16
+k=16
+, the power-of-two variant matches token-wise generation with
+PaliGemma2
+(
+63.8
+63.8
+vs.
+63.7
+63.7
+) using 5 rather than 16 policy calls; with
+Qwen3VL
+,
+token-wise generation performs better (
+56.8
+56.8
+vs.
+50.6
+50.6
+). Full values appear in
+Appendix
+F
+.
+Baseline comparisons confirm that tokenizer design remains consequential at
+VLM scale.
+Bin
+reconstructs almost exactly in
+Table
+9
+,
+yet its long action suffix gives poor average success with both backbones.
+ACodec
+instead predicts all action tokens in one policy call, but varies across
+benchmarks and backbones. Useful action tokens must therefore be compact and
+decodable while remaining learnable by the policy interface.
+6.3.3
+Token Co-Training VLM Policies
+PaliGemma2
+85
+85
+90
+90
+LIBERO
+OAT
+Bin
+FAST
+QueST
+ACodec
+55
+55
+60
+60
+65
+65
+70
+70
+RoboMimic
+OAT
+Bin
+FAST
+QueST
+ACodec
+30
+30
+35
+35
+40
+40
+45
+45
+50
+50
+55
+55
+RoboCasa365
+OAT
+Bin
+FAST
+QueST
+ACodec
+25
+25
+30
+30
+35
+35
+SimplerEnv
+OAT
+Bin
+FAST
+QueST
+ACodec
+50
+50
+55
+55
+60
+60
+OAT
+Bin
+FAST
+QueST
+ACodec
+Qwen3VL
+80
+80
+85
+85
+90
+90
+95
+95
+OAT
+Bin
+FAST
+QueST
+ACodec
+50
+50
+60
+60
+70
+70
+80
+80
+OAT
+Bin
+FAST
+QueST
+ACodec
+20
+20
+30
+30
+40
+40
+50
+50
+60
+60
+OAT
+Bin
+FAST
+QueST
+ACodec
+15
+15
+20
+20
+25
+25
+30
+30
+35
+35
+OAT
+Bin
+FAST
+QueST
+ACodec
+40
+40
+45
+45
+50
+50
+55
+55
+60
+60
+65
+65
+OAT
+Bin
+FAST
+QueST
+ACodec
+Figure 9:
+Closed-loop token co-training VLM policy success rates.
+Rows are VLM
+backbones trained with action token supervision and a stop-gradient boundary
+that blocks flow-matching expert losses from updating the VLM. Columns report
+mean task success over 50 evaluation episodes per task on
+LIBERO
+,
+RoboMimic
+,
+RoboCasa365
+, and
+SimplerEnv
+, plus the
+average with equal weight across the four benchmark panels. Within each row, bars
+compare the action token supervision used during training:
+OAT
+,
+Bin
+,
+FAST
+,
+QueST
+, and
+ACodec
+. At inference, these tokens are not decoded; the
+flow-matching expert produces actions from cached, detached VLM K/V context.
+Numeric labels give success in percent. Each panel uses its own vertical axis
+scale, shown by tick labels, so compare bar heights within each panel.
+Fig.
+9
+shows that tokenizer choice remains consequential
+under TC supervision. With
+PaliGemma2
+,
+OAT
+reaches an average success
+rate of
+59.0
+59.0
+, comparable to
+QueST
+(
+59.4
+59.4
+) and
+ACodec
+(
+58.3
+58.3
+), while
+outperforming
+Bin
+and
+FAST
+. It leads on
+LIBERO
+and
+SimplerEnv
+, whereas
+QueST
+is
+stronger on
+RoboMimic
+(
+68.5
+68.5
+vs.
+61.0
+61.0
+). With
+Qwen3VL
+,
+OAT
+gives the highest average success at
+62.5
+62.5
+and leads on
+RoboMimic
+and
+RoboCasa365
+;
+QueST
+remains stronger on
+SimplerEnv
+(
+33.0
+33.0
+vs.
+27.5
+27.5
+). Thus tokenizer design matters even when tokens
+supervise the VLM rather than define the executed action, although the best
+tokenizer can depend on the backbone and benchmark. This supports
+Sec.
+5.2
+: the plan-like first-token target directly supervises the VLM
+prefill representation consumed by the expert.
+6.4
+Ablation and Analysis
+Ablations examine the main design choices behind
+OAT
+: token ordering,
+action and token horizons, codebook capacity, and grouped generation. Unless
+otherwise specified, these studies use the lightweight
+Transformer
+setting, so each comparison keeps the policy backbone fixed
+and changes only the action representation.
+6.4.1
+Does Token Ordering Improve Policy Performance?
+Fig.
+10
+evaluates the effect of token ordering.
+OAT
+×
+sing
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{sing}}_{\times}
+removes nested dropout, so short prefixes are no longer trained to
+reconstruct the action chunk. This separates the ordering objective from
+learnable registers and compact latent capacity.
+LIBERO
+1
+1
+2
+2
+4
+4
+8
+8
+10
+10
+20
+20
+30
+30
+40
+40
+50
+50
+60
+60
+OAT
+×
+sing
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{sing}}_{\times}
+k
+k
+RoboMimic
+1
+1
+2
+2
+4
+4
+8
+8
+50
+50
+60
+60
+70
+70
+80
+80
+OAT
+×
+sing
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{sing}}_{\times}
+MetaWorld
+1
+1
+2
+2
+4
+4
+8
+8
+10
+10
+20
+20
+30
+30
+OAT
+×
+sing
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{sing}}_{\times}
+RoboCasa
+1
+1
+2
+2
+4
+4
+8
+8
+40
+40
+50
+50
+60
+60
+OAT
+×
+sing
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{sing}}_{\times}
+Figure 10:
+Token ordering ablation.
+Each panel reports one benchmark in
+the lightweight setting, with mean success over 50 rollouts per task when
+decoding the first
+k
+k
+OAT
+sing
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{sing}}
+tokens. Solid curves show ordered
+OAT
+sing
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{sing}}
+budgets;
+dashed lines show
+OAT
+×
+sing
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{sing}}_{\times}
+, which removes nested dropout during tokenizer
+training while keeping the tokenizer architecture and policy interface fixed.
+Removing ordering consistently degrades lightweight policy success.
+OAT
+×
+sing
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{sing}}_{\times}
+still uses the full latent horizon, so it is often stronger than
+the shortest
+OAT
+sing
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{sing}}
+budgets, but it remains well below
+OAT
+8
+sing
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{sing}}_{8}
+and is often closer
+to
+OAT
+2
+sing
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{sing}}_{2}
+or
+OAT
+4
+sing
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{sing}}_{4}
+. This supports the claim that compact latent tokens alone
+are insufficient for strong policies. Ordering is an important factor:
+next-token prediction benefits when high-impact action structure appears early
+and residual detail later.
+6.4.2
+How Do Action and Token Horizons Trade Off?
+Fig.
+11
+studies two central factors in chunk-level action
+tokenization: the predicted action horizon
+H
+a
+H_{a}
+and the latent token horizon
+H
+l
+H_{l}
+. Larger
+H
+a
+H_{a}
+provides more future context to the policy, but also
+requires the tokenizer to compress a longer continuous trajectory. Larger
+H
+l
+H_{l}
+provides more register slots, but increases the action token suffix that the
+policy must model. We train models for
+H
+a
+∈
+{
+8
+,
+16
+,
+32
+,
+64
+}
+H_{a}\in\{8,16,32,64\}
+and
+H
+l
+∈
+{
+1
+,
+2
+,
+4
+,
+8
+}
+H_{l}\in\{1,2,4,8\}
+on
+LIBERO
+-Long and evaluate two execution protocols:
+execution after half the action horizon, which matches the protocol used
+elsewhere, and fixed 8-action execution, which holds execution frequency
+constant.
+H
+a
+H_{a}
+H
+l
+H_{l}
+(a)
+Half-horizon execution.
+H
+a
+H_{a}
+H
+l
+H_{l}
+(b)
+Fixed 8-action execution.
+FSQ levels
+|
+𝒱
+|
+|\mathcalcm{V}|
+LIBERO
+[
+8
+,
+6
+,
+5
+]
+[8,6,5]
+0
+240
+29.2
+[
+8
+,
+8
+,
+8
+]
+[8,8,8]
+0
+512
+53.5
+[
+8
+,
+5
+,
+5
+,
+5
+]
+[8,5,5,5]
+1000
+56.3
+[
+8
+,
+8
+,
+6
+,
+5
+]
+[8,8,6,5]
+1920
+54.6
+[
+7
+,
+5
+,
+5
+,
+5
+,
+5
+]
+[7,5,5,5,5]
+4375
+46.9
+Figure 11:
+Action and token horizons.
+OAT
+H
+l
+sing
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{sing}}_{H_{l}}
+success on
+LIBERO
+-Long with a fixed
+Transformer
+policy as action horizon
+H
+a
+H_{a}
+and latent token horizon
+H
+l
+H_{l}
+vary.
+(a)
+queries again after executing
+1
+2
+​
+H
+a
+\tfrac{1}{2}H_{a}
+actions;
+(b)
+always executes 8 actions, isolating
+execution frequency. The panels expose compression and replanning
+tradeoffs. Values are mean success rates over 50 rollouts per task; darker
+cells are better.
+Table 6:
+Codebook capacity scaling.
+OAT
+sing
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{sing}}
+success on
+LIBERO
+-Long
+with fixed
+Transformer
+(
+H
+a
+=
+32
+H_{a}=32
+,
+H
+l
+=
+8
+H_{l}=8
+) as FSQ levels
+vary [
+51
+]. Moderate vocabularies work best: too few
+codes can restrict the representation, while too many can make token targets
+harder to learn.
+Executing half the action horizon exposes the compression side of the tradeoff.
+For a fixed
+H
+l
+H_{l}
+, success generally drops as
+H
+a
+H_{a}
+grows because the same
+number of tokens must represent a longer future chunk. Increasing
+H
+l
+H_{l}
+mitigates this drop, indicating that additional register slots are needed to
+preserve fine temporal structure. This supports using a larger latent horizon
+such as
+H
+l
+=
+8
+H_{l}=8
+, while the action horizon must also account for execution
+frequency.
+The fixed 8-action protocol separates prediction horizon from execution
+frequency. For a fixed
+H
+l
+H_{l}
+, a longer
+H
+a
+H_{a}
+can initially help because the
+policy predicts further into the future while executing the same number of
+actions per query. However, very long horizons again become difficult to
+compress, especially for
+H
+l
+∈
+{
+1
+,
+2
+}
+H_{l}\in\{1,2\}
+. In this setting,
+H
+a
+=
+32
+H_{a}=32
+with
+H
+l
+=
+8
+H_{l}=8
+is a strong compromise between lookahead and compression. The two
+heatmaps therefore point to the same design rule: action chunking and token
+capacity should be chosen jointly.
+6.4.3
+How Does Codebook Capacity Affect Policy Success?
+Table
+6
+varies the FSQ levels while keeping the rest
+of the tokenizer fixed, isolating discrete vocabulary capacity from the number
+of latent tokens. The trend is non-monotonic. Success improves as the vocabulary
+increases from 240 to roughly 1000–2000 codes, consistent with the intuition
+that a small codebook is restrictive. Beyond that range, performance drops even
+though the tokenizer has more discrete capacity. One plausible explanation is
+that larger vocabularies spread supervision over more discrete targets, so the
+policy observes fewer examples per code. This reinforces the broader point from
+Sec.
+3
+: effective action tokens must reconstruct
+actions and remain learnable policy targets.
+6.4.4
+Does Grouped Generation Require Matched
+OAT
+Ordering?
+The final ablation tests whether
+OAT
+can be regrouped at inference
+without matching its register dependency structure to the generation blocks.
+Both tokenizers use the same reconstruction budgets. We apply power-of-two
+grouped generation post hoc to
+OAT
+16
+sing
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{sing}}_{16}
+by overriding only its generation
+endpoint list while retaining its causal register attention. We compare this
+condition with
+OAT
+16
+pow2
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{pow2}}_{16}
+, whose block-causal register groups match the
+generation blocks.
+Scheme
+Ordering
+Generation
+Calls
+LIBERO
+OAT
+16
+sing
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{sing}}_{16}
+token-wise
+token-wise AR
+16
+79.7
+OAT
+16
+sing
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{sing}}_{16}
++ post-hoc
+BAR
+token-wise
+power-of-two
+BAR
+0
+5
+66.3
+OAT
+16
+pow2
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{pow2}}_{16}
+power-of-two
+power-of-two
+BAR
+0
+5
+80.8
+Table 7:
+Grouped
+OAT
+generation on
+LIBERO
+.
+Mean
+PaliGemma2
+success (%). Post-hoc
+BAR
+changes only endpoints;
+OAT
+16
+pow2
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{pow2}}_{16}
+matches register ordering to blocks.
+Table
+7
+separates faster generation from tokenizer
+compatibility. For
+OAT
+16
+sing
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{sing}}_{16}
+, switching only the generation pattern reduces the
+number of calls from 16 to 5, but success drops from
+79.7
+79.7
+to
+66.3
+66.3
+.
+OAT
+16
+pow2
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{pow2}}_{16}
+reaches
+80.8
+80.8
+with the same call count. Grouped generation
+therefore works best when the tokenizer’s register dependency structure matches
+the generation blocks.
+7
+Related Work
+We organize the most relevant work around visuomotor policy interfaces, action
+token representations, and block autoregressive generation.
+7.1
+Visuomotor Policy Interfaces
+Action chunking predicts temporally coherent control segments and amortizes
+inference across multiple environment
+steps
+(
+Zhao et al., 2023
+;
+Zhang et al., 2025
+)
+.
+Diffusion and flow-matching policies provide strong continuous action decoders
+for high-frequency control
+(
+Chi et al., 2025
+;
+Black et al., 2025b
+;
+Black et al., 2025c
+)
+,
+while multitask systems extend this interface across task families, sensing
+modalities, and symbolic-continuous planning
+settings
+(
+Liu et al., 2026a
+;
+Chen et al., 2025
+;
+Høeg et al., 2026
+;
+Liu et al., 2026c
+)
+.
+These methods establish the action chunk as an effective control unit, but
+usually leave it in continuous space. We study the complementary discrete
+interface, where the chunk is represented as a token sequence.
+Large robot policies increasingly condition on language and often reuse VLM
+backbones for embodied
+control
+(
+Zitkovich et al., 2023
+;
+Driess et al., 2023
+;
+Ghosh et al., 2024
+;
+Kim et al., 2024
+;
+Li et al., 2024b
+;
+Li et al., 2024a
+;
+Qu et al., 2025
+;
+Wen et al., 2025a
+;
+Black et al., 2025a
+;
+NVIDIA et al., 2025
+)
+,
+supported by large-scale datasets and generalist policy
+efforts
+(
+O’Neill et al., 2024
+;
+Walke et al., 2023
+;
+Khazatsky et al., 2024
+;
+Bousmalis et al., 2024
+)
+.
+For policies that generate action tokens, tokenization determines output
+length, action validity, and next-token prediction difficulty, making it a
+central design axis
+(
+Zhong et al., 2025
+;
+Vuong et al., 2025
+;
+Wang et al., 2025
+)
+.
+Discrete diffusion decoders retain a token interface while replacing fixed
+left-to-right generation with iterative parallel
+refinement
+(
+Liang et al., 2025
+)
+.
+Token co-training systems, sometimes referred to as knowledge insulation in
+other literature, instead use discrete action losses to update the VLM while a
+diffusion or flow-matching expert consumes detached VLM context and executes
+continuous actions
+(
+Black et al., 2025a
+;
+Driess et al., 2025
+;
+Intelligence et al., 2026
+;
+Fang et al., 2026
+)
+.
+Data-mixture studies likewise examine how vision-language and cross-embodiment
+data preserve VLM knowledge during robot
+training
+(
+Lin et al., 2026
+)
+. Together, direct token
+generation and token co-training motivate action representations that are both
+predictable and useful as supervision.
+7.2
+Action Tokenization and Ordered Representations
+Existing action tokenizers trade off compression, guaranteed decodability, and
+ease of policy prediction. Per-dimension
+Bin
+is simple and totally
+decodable but produces sequences whose length grows with action dimension and
+chunk horizon
+(
+Brohan et al., 2023
+;
+Zitkovich et al., 2023
+;
+Kim et al., 2024
+)
+.
+FAST
+compresses
+chunks with frequency-domain structure and BPE, introducing a
+low-to-high-frequency order together with variable-length decoding
+issues
+(
+Pertsch et al., 2025
+)
+. Learned tokenizers use neural encoders and
+discrete bottlenecks for skill or latent action
+abstractions
+(
+Mete et al., 2024
+;
+Lee et al., 2024
+;
+Ye et al., 2025
+)
+.
+These systems commonly use discrete quantization methods, including vector
+quantization and finite scalar
+quantization
+(
+van den Oord et al., 2017
+;
+Mentzer et al., 2024
+)
+; recent VLA implementations
+include VQ-VLA and
+ACodec
+(
+Wang et al., 2025
+;
+Dong et al., 2026
+)
+.
+Token surrogates also appear in in-context imitation learning and robotic
+sequence modeling
+(
+Palo and Johns, 2024
+;
+Fu et al., 2025
+;
+Bonatti et al., 2022
+)
+.
+These methods establish action tokens as policy targets, but do not resolve
+which token properties make policy learning reliable.
+Ordered representations provide an inductive bias for consuming or generating
+partial codes. Nested dropout and Matryoshka-style objectives retain information
+at multiple budgets
+(
+Rippel et al., 2014
+;
+Kusupati et al., 2022
+;
+Cai et al., 2025
+;
+Bachmann et al., 2025
+)
+.
+Image and sequence models further show that representation design and
+autoregressive factorization change the modeling problem faced by a downstream
+generator
+(
+Kolesnikov et al., 2022
+;
+Wen et al., 2025b
+)
+.
+This supports a broader view of latent-space generation in which
+representations should be selected for downstream predictability as well as
+reconstruction
+(
+Tschannen et al., 2018
+;
+Dieleman, 2025
+;
+Zhao et al., 2025
+;
+Kim et al., 2025
+)
+.
+Action tokens add a control-specific requirement: retained prefixes should
+decode to executable action chunks rather than only embeddings.
+7.3
+Block Autoregressive Generation
+Partially parallel generation reduces autoregressive latency by predicting,
+verifying, or refining multiple tokens per stage. Block-wise parallel decoding,
+speculative decoding, masked prediction, and non-autoregressive refinement
+instantiate this idea in language and sequence
+models
+(
+Stern et al., 2018
+;
+Leviathan et al., 2023
+;
+Ghazvininejad et al., 2019
+;
+Lee et al., 2018
+)
+.
+Recent VLA tokenizers likewise target latency and prediction difficulty through
+fixed-size block prediction in action
+generation
+(
+Liu et al., 2026d
+;
+Dong et al., 2026
+)
+,
+while block diffusion interpolates between autoregressive and parallel
+generation through block-level
+denoising
+(
+Arriola et al., 2025
+)
+.
+BAR
+provides a unified view of these action token generation schedules,
+with fixed-size block prediction as one point in the broader family.
+8
+Conclusion and Limitations
+This paper studied action tokenization as an interface for visuomotor policy
+learning. We formalized three desiderata: high compression, total decodability,
+and ordered token structure. We then introduced
+OAT
+, a learned tokenizer
+whose mask-padded prefixes decode to executable action chunks. Early tokens
+capture coarse control, while later tokens refine residual detail, enabling
+flexible prefix-based generation in autoregressive policies.
+Tokenizer diagnostics, lightweight control experiments, VLM-scale evaluations,
+and targeted ablations consistently show that
+OAT
+provides a strong
+action token interface. For autoregressive policies,
+OAT
+improves
+closed-loop control.
+BAR
+further formalizes token-wise, block-wise, one-shot,
+and power-of-two schedules, making the tradeoff between policy call depth and
+block prediction difficulty explicit. Under token co-training, tokenizer choice
+remains consequential even when action tokens are not decoded at inference. In
+this setting, the cross-entropy loss on the first
+OAT
+target provides a
+plan-like, action-chunk-level objective for the VLM prefill representation
+consumed by the action expert.
+The study is intentionally scoped to isolate tokenizer effects. We evaluate a
+fixed set of manipulation benchmarks, policy backbones, action horizons, and
+token budgets; broader embodiments, longer-horizon tasks, and larger real-world
+mixtures remain important tests of the same design principles. We also keep the
+flow-matching expert fixed across token co-training comparisons, leaving the
+joint design of expert architecture and token supervision for future work.
+Adaptive computation is a natural next
+step
+(
+Graves, 2016
+;
+Banino et al., 2021
+;
+Dehghani et al., 2019
+;
+Elbayad et al., 2020
+)
+.
+Current policies choose token or
+block budgets before inference, but
+OAT
+prefixes can be decoded at any
+budget and
+BAR
+makes the cost of additional generated blocks explicit.
+Future policies could decide online whether another token or block warrants an
+additional policy call, using token entropy, reconstruction uncertainty, or
+downstream value estimates. This would reserve deeper autoregressive refinement
+for precise or high-risk moments while limiting computation for simple control
+decisions.
+Acknowledgments
+The computations in this paper were carried out in part on the FASRC cluster supported by the FAS Division of Science Research Computing Group at Harvard University, in part on cloud computing resources provided through the Lambda Research Grant Program, and in part on the Delta system at the National Center for Supercomputing Applications, the Anvil supercomputer at Purdue University, and the Bridges-2 system at the Pittsburgh Supercomputing Center through allocation CIS260779 from the Advanced Cyberinfrastructure Coordination Ecosystem: Services & Support (ACCESS) program, which is supported by U.S. National Science Foundation grants #2138259, #2138286, #2138307, #2137603, and #2138296.
+References
+Ahmed
+et al.
+(1974)
+N. Ahmed, T. Natarajan, and K.R. Rao
+Discrete cosine transform
+.
+IEEE Transactions on Computers
+C-23
+(
+1
+),
+pp. 90–93
+.
+External Links:
+Document
+Cited by:
+§D.2
+.
+Arriola
+et al.
+(2025)
+M. Arriola, A. Gokaslan, J. T. Chiu, Z. Yang, Z. Qi, J. Han, S. S. Sahoo, and V. Kuleshov
+Block diffusion: interpolating between autoregressive and diffusion language models
+.
+In
+The Thirteenth International Conference on Learning Representations
+,
+External Links:
+Link
+Cited by:
+§7.3
+.
+Bachmann
+et al.
+(2025)
+R. Bachmann, J. Allardice, D. Mizrahi, E. Fini, O. F. Kar, E. Amirloo, A. El-Nouby, A. Zamir, and A. Dehghan
+FlexTok: resampling images into 1D token sequences of flexible length
+.
+In
+Proceedings of the 42nd International Conference on Machine Learning
+,
+A. Singh, M. Fazel, D. Hsu, S. Lacoste-Julien, F. Berkenkamp, T. Maharaj, K. Wagstaff, and J. Zhu (Eds.)
+,
+Proceedings of Machine Learning Research
+, Vol.
+267
+,
+pp. 2241–2292
+.
+External Links:
+Link
+Cited by:
+§1
+,
+§3.1
+,
+§4.2
+,
+§7.2
+.
+Bai
+et al.
+(2025)
+S. Bai, Y. Cai, R. Chen, K. Chen, X. Chen, Z. Cheng, L. Deng, W. Ding, C. Gao, C. Ge, W. Ge, Z. Guo, Q. Huang, J. Huang, F. Huang, B. Hui, S. Jiang, Z. Li, M. Li, M. Li, K. Li, Z. Lin, J. Lin, X. Liu, J. Liu, C. Liu, Y. Liu, D. Liu, S. Liu, D. Lu, R. Luo, C. Lv, R. Men, L. Meng, X. Ren, X. Ren, S. Song, Y. Sun, J. Tang, J. Tu, J. Wan, P. Wang, P. Wang, Q. Wang, Y. Wang, T. Xie, Y. Xu, H. Xu, J. Xu, Z. Yang, M. Yang, J. Yang, A. Yang, B. Yu, F. Zhang, H. Zhang, X. Zhang, B. Zheng, H. Zhong, J. Zhou, F. Zhou, J. Zhou, Y. Zhu, and K. Zhu
+Qwen3-vl technical report
+.
+External Links:
+2511.21631
+,
+Link
+Cited by:
+Table 3
+.
+Banino
+et al.
+(2021)
+A. Banino, J. Balaguer, and C. Blundell
+PonderNet: learning to ponder
+.
+In
+8th ICML Workshop on Automated Machine Learning (AutoML)
+,
+External Links:
+Link
+Cited by:
+§8
+.
+Black
+et al.
+(2025a)
+K. Black, N. Brown, J. Darpinian, K. Dhabalia, D. Driess, A. Esmail, M. R. Equi, C. Finn, N. Fusai, M. Y. Galliker, D. Ghosh, L. Groom, K. Hausman, B. Ichter, S. Jakubczak, T. Jones, L. Ke, D. LeBlanc, S. Levine, A. Li-Bell, M. Mothukuri, S. Nair, K. Pertsch, A. Z. Ren, L. X. Shi, L. Smith, J. T. Springenberg, K. Stachowicz, J. Tanner, Q. Vuong, H. Walke, A. Walling, H. Wang, L. Yu, and U. Zhilinsky
+�
+0.5
+\pi_{0.5}
+: A vision-language-action model with open-world generalization
+.
+In
+Proceedings of The 9th Conference on Robot Learning
+,
+J. Lim, S. Song, and H. Park (Eds.)
+,
+Proceedings of Machine Learning Research
+, Vol.
+305
+,
+pp. 17–40
+.
+External Links:
+Link
+Cited by:
+Appendix B
+,
+§2
+,
+§7.1
+,
+§7.1
+.
+Black
+et al.
+(2025b)
+K. Black, N. Brown, D. Driess, A. Esmail, M. Equi, C. Finn, N. Fusai, L. Groom, K. Hausman, B. Ichter, S. Jakubczak, T. Jones, L. Ke, S. Levine, A. Li-Bell, M. Mothukuri, S. Nair, K. Pertsch, L. Shi, L. Smith, J. Tanner, Q. Vuong, A. Walling, H. Wang, and U. Zhilinsky
+�
+0
+\pi_{0}
+: A Vision-Language-Action Flow Model for General Robot Control
+.
+In
+Proceedings of Robotics: Science and Systems
+,
+LosAngeles, CA, USA
+.
+External Links:
+Document
+Cited by:
+Appendix B
+,
+§7.1
+.
+Black
+et al.
+(2025c)
+K. Black, M. Y. Galliker, and S. Levine
+Real-time execution of action chunking flow policies
+.
+In
+The Thirty-ninth Annual Conference on Neural Information Processing Systems
+,
+External Links:
+Link
+Cited by:
+§7.1
+.
+Blau and Michaeli (2019)
+Y. Blau and T. Michaeli
+Rethinking lossy compression: the rate-distortion-perception tradeoff
+.
+In
+Proceedings of the 36th International Conference on Machine Learning
+,
+K. Chaudhuri and R. Salakhutdinov (Eds.)
+,
+Proceedings of Machine Learning Research
+, Vol.
+97
+,
+pp. 675–685
+.
+External Links:
+Link
+Cited by:
+§3.1
+.
+Bonatti
+et al.
+(2022)
+R. Bonatti, S. Vemprala, S. Ma, F. Frujeri, S. Chen, and A. Kapoor
+PACT: perception-action causal transformer for autoregressive robotics pre-training
+.
+External Links:
+2209.11133
+,
+Link
+Cited by:
+§2
+,
+§7.2
+.
+Bousmalis
+et al.
+(2024)
+K. Bousmalis, G. Vezzani, D. Rao, C. M. Devin, A. X. Lee, M. B. Villalonga, T. Davchev, Y. Zhou, A. Gupta, A. Raju, A. Laurens, C. Fantacci, V. Dalibard, M. Zambelli, M. F. Martins, R. Pevceviciute, M. Blokzijl, M. Denil, N. Batchelor, T. Lampe, E. Parisotto, K. Zolna, S. Reed, S. G. Colmenarejo, J. Scholz, A. Abdolmaleki, O. Groth, J. Regli, O. Sushkov, T. Rothörl, J. E. Chen, Y. Aytar, D. Barker, J. Ortiz, M. Riedmiller, J. T. Springenberg, R. Hadsell, F. Nori, and N. Heess
+RoboCat: a self-improving generalist agent for robotic manipulation
+.
+Transactions on Machine Learning Research
+.
+External Links:
+ISSN 2835-8856
+,
+Link
+Cited by:
+§7.1
+.
+Brohan
+et al.
+(2023)
+A. Brohan, N. Brown, J. Carbajal, Y. Chebotar, J. Dabis, C. Finn, K. Gopalakrishnan, K. Hausman, A. Herzog, J. Hsu, J. Ibarz, B. Ichter, A. Irpan, T. Jackson, S. Jesmonth, N. Joshi, R. Julian, D. Kalashnikov, Y. Kuang, I. Leal, K. Lee, S. Levine, Y. Lu, U. Malla, D. Manjunath, I. Mordatch, O. Nachum, C. Parada, J. Peralta, E. Perez, K. Pertsch, J. Quiambao, K. Rao, M. S. Ryoo, G. Salazar, P. R. Sanketi, K. Sayed, J. Singh, S. Sontakke, A. Stone, C. Tan, H. Tran, V. Vanhoucke, S. Vega, Q. H. Vuong, F. Xia, T. Xiao, P. Xu, S. Xu, T. Yu, and B. Zitkovich
+RT-1: Robotics Transformer for Real-World Control at Scale
+.
+In
+Proceedings of Robotics: Science and Systems
+,
+Daegu, Republic of Korea
+.
+External Links:
+Document
+Cited by:
+§C.2
+,
+§D.1
+,
+§1
+,
+§2
+,
+Table 1
+,
+§7.2
+.
+Cai
+et al.
+(2025)
+M. Cai, J. Yang, J. Gao, and Y. J. Lee
+Matryoshka multimodal models
+.
+In
+International Conference on Learning Representations
+,
+Y. Yue, A. Garg, N. Peng, F. Sha, and R. Yu (Eds.)
+,
+Vol.
+2025
+,
+pp. 46254–46272
+.
+External Links:
+Link
+Cited by:
+§4.2
+,
+§7.2
+.
+Chen
+et al.
+(2025)
+H. Chen, J. Xu, H. Chen, K. Hong, B. Huang, C. Liu, J. Mao, Y. Li, Y. Du, and K. Driggs-Campbell
+Multi-modal manipulation via multi-modal policy consensus
+.
+External Links:
+2509.23468
+,
+Link
+Cited by:
+§7.1
+.
+Chi
+et al.
+(2025)
+C. Chi, Z. Xu, S. Feng, E. Cousineau, Y. Du, B. Burchfiel, R. Tedrake, and S. Song
+Diffusion policy: visuomotor policy learning via action diffusion
+.
+The International Journal of Robotics Research
+44
+(
+10-11
+),
+pp. 1684–1704
+.
+External Links:
+Document
+,
+Link
+Cited by:
+Appendix B
+,
+§2
+,
+§7.1
+.
+Cooley and Tukey (1965)
+J. W. Cooley and J. W. Tukey
+An algorithm for the machine calculation of complex fourier series
+.
+Mathematics of Computation
+19
+(
+90
+),
+pp. 297–301
+.
+External Links:
+ISSN 00255718, 10886842
+,
+Link
+Cited by:
+§D.2
+.
+Darcet
+et al.
+(2024)
+T. Darcet, M. Oquab, J. Mairal, and P. Bojanowski
+Vision transformers need registers
+.
+In
+International Conference on Learning Representations
+,
+Vol.
+2024
+,
+pp. 2632–2652
+.
+External Links:
+Link
+Cited by:
+§4.1
+.
+Dehghani
+et al.
+(2019)
+M. Dehghani, S. Gouws, O. Vinyals, J. Uszkoreit, and Ł. Kaiser
+Universal transformers
+.
+In
+International Conference on Learning Representations
+,
+External Links:
+Link
+Cited by:
+§8
+.
+Dieleman (2025)
+S. Dieleman
+Generative modelling in latent space
+.
+External Links:
+Link
+Cited by:
+§7.2
+.
+Dong
+et al.
+(2026)
+Z. Dong, Y. Liu, S. Zhang, B. Ye, Y. Yuan, F. Ni, J. Gong, X. Qiu, H. Zhao, Y. Li, and J. Hao
+ActionCodec: what makes for good action tokenizers
+.
+External Links:
+2602.15397
+,
+Link
+Cited by:
+Appendix A
+,
+§C.2
+,
+§D.3
+,
+§D.3
+,
+§1
+,
+§1
+,
+§2
+,
+§3.2
+,
+Table 1
+,
+§5.1
+,
+§7.2
+,
+§7.3
+.
+Driess
+et al.
+(2025)
+D. Driess, J. T. Springenberg, B. Ichter, L. Yu, A. Li-Bell, K. Pertsch, A. Z. Ren, H. Walke, Q. Vuong, L. X. Shi, and S. Levine
+Knowledge insulating vision-language-action models: train fast, run fast, generalize better
+.
+In
+The Thirty-ninth Annual Conference on Neural Information Processing Systems
+,
+External Links:
+Link
+Cited by:
+Appendix B
+,
+Appendix B
+,
+§2
+,
+§5.2
+,
+§7.1
+.
+Driess
+et al.
+(2023)
+D. Driess, F. Xia, M. S. M. Sajjadi, C. Lynch, A. Chowdhery, B. Ichter, A. Wahid, J. Tompson, Q. Vuong, T. Yu, W. Huang, Y. Chebotar, P. Sermanet, D. Duckworth, S. Levine, V. Vanhoucke, K. Hausman, M. Toussaint, K. Greff, A. Zeng, I. Mordatch, and P. Florence
+PaLM-e: an embodied multimodal language model
+.
+In
+Proceedings of the 40th International Conference on Machine Learning
+,
+A. Krause, E. Brunskill, K. Cho, B. Engelhardt, S. Sabato, and J. Scarlett (Eds.)
+,
+Proceedings of Machine Learning Research
+, Vol.
+202
+,
+pp. 8469–8488
+.
+External Links:
+Link
+Cited by:
+§7.1
+.
+Elbayad
+et al.
+(2020)
+M. Elbayad, J. Gu, E. Grave, and M. Auli
+Depth-adaptive transformer
+.
+In
+International Conference on Learning Representations
+,
+External Links:
+Link
+Cited by:
+§8
+.
+Fang
+et al.
+(2026)
+H. Fang, J. Duan, D. Clay, S. Wang, S. Liu, W. Huang, X. Fan, W. Tsai, S. Chen, Y. R. Wang, S. Xing, J. Cho, J. S. Park, A. Eftekhar, P. Sushko, K. Farley, A. Wadhwa, C. Harrison, W. Han, Y. Lee, E. VanderBilt, R. Hendrix, S. Ellawela, L. Ngoo, J. Chai, Z. Ren, A. Farhadi, D. Fox, and R. Krishna
+MolmoAct2: action reasoning models for real-world deployment
+.
+External Links:
+2605.02881
+,
+Link
+Cited by:
+§2
+,
+§5.2
+,
+§7.1
+.
+Fu
+et al.
+(2025)
+M. Fu, H. Huang, G. Datta, L. Y. Chen, W. Panitch, F. Liu, H. Li, and K. Goldberg
+ICRT: in-context imitation learning via next-token prediction
+.
+In
+2025 IEEE International Conference on Robotics and Automation (ICRA)
+,
+pp. 5937–5944
+.
+External Links:
+Document
+,
+Link
+Cited by:
+§2
+,
+§7.2
+.
+Gage (1994)
+P. Gage
+A new algorithm for data compression
+.
+The C Users Journal
+12
+(
+2
+),
+pp. 23–38
+.
+External Links:
+Link
+Cited by:
+§D.2
+,
+§1
+.
+Ghazvininejad
+et al.
+(2019)
+M. Ghazvininejad, O. Levy, Y. Liu, and L. Zettlemoyer
+Mask-predict: parallel decoding of conditional masked language models
+.
+In
+Proceedings of the 2019 Conference on Empirical Methods in Natural Language Processing and the 9th International Joint Conference on Natural Language Processing (EMNLP-IJCNLP)
+,
+K. Inui, J. Jiang, V. Ng, and X. Wan (Eds.)
+,
+Hong Kong, China
+,
+pp. 6112–6121
+.
+External Links:
+Link
+,
+Document
+Cited by:
+Appendix A
+,
+§7.3
+.
+Ghosh
+et al.
+(2024)
+D. Ghosh, H. Walke, K. Pertsch, K. Black, O. Mees, S. Dasari, J. Hejna, T. Kreiman, C. Xu, J. Luo, Y. Tan, L. Chen, Q. Vuong, T. Xiao, P. Sanketi, D. Sadigh, C. Finn, and S. Levine
+Octo: An Open-Source Generalist Robot Policy
+.
+In
+Proceedings of Robotics: Science and Systems
+,
+Delft, Netherlands
+.
+External Links:
+Document
+Cited by:
+§7.1
+.
+Graves (2016)
+A. Graves
+Adaptive computation time for recurrent neural networks
+.
+External Links:
+1603.08983
+,
+Link
+Cited by:
+§8
+.
+Høeg
+et al.
+(2026)
+S. H. Høeg, A. Vaaler, C. Liu, O. Egeland, and Y. Du
+Hybrid diffusion for simultaneous symbolic and continuous planning
+.
+IEEE Robotics and Automation Letters
+11
+(
+4
+),
+pp. 4489–4496
+.
+External Links:
+Document
+Cited by:
+§7.1
+.
+Intelligence
+et al.
+(2026)
+P. Intelligence, B. Ai, A. Amin, R. Aniceto, A. Balakrishna, G. Balke, K. Black, G. Bokinsky, S. Cao, T. Charbonnier, V. Choudhary, F. Collins, K. Conley, G. Connors, J. Darpinian, K. Dhabalia, M. Dhaka, J. DiCarlo, D. Driess, M. Equi, A. Esmail, Y. Fang, C. Finn, C. Glossop, T. Godden, I. Goryachev, L. Groom, H. Habeeb, H. Hancock, K. Hausman, G. Hussein, V. Hwang, B. Ichter, C. Jacobsen, S. Jakubczak, R. Jen, T. Jones, G. Kammerer, B. Katz, L. Ke, M. Khadikov, C. Kuchi, M. Lamb, D. LeBlanc, B. LeCount, S. Levine, X. Li, A. Li-Bell, V. Lialin, Z. Liang, W. Lim, Y. Lu, E. Luo, V. Mano, N. Marwaha, A. Mongush, L. Murphy, S. Nair, T. Patterson, K. Pertsch, A. Z. Ren, G. Schelske, C. Sharma, B. Shi, L. X. Shi, L. Smith, J. T. Springenberg, K. Stachowicz, W. Stoeckle, J. Tang, J. Tanner, S. Tekeste, M. Torne, K. Vedder, Q. Vuong, A. Walling, H. Wang, J. Wang, X. Wang, C. Whalen, S. Whitmore, B. Williams, C. Xu, S. Yoo, L. Yu, W. Zhang, Z. Zhang, and U. Zhilinsky
+�
+0.7
+{\pi}_{0.7}
+: A steerable generalist robotic foundation model with emergent capabilities
+.
+External Links:
+2604.15483
+,
+Link
+Cited by:
+Appendix B
+,
+§7.1
+.
+Khazatsky
+et al.
+(2024)
+A. Khazatsky, K. Pertsch, S. Nair, A. Balakrishna, S. Dasari, S. Karamcheti, S. Nasiriany, M. Srirama, L. Chen, K. Ellis, P. Fagan, J. Hejna, M. Itkina, M. Lepert, Y. Ma, P. Miller, J. Wu, S. Belkhale, S. Dass, H. Ha, A. Jain, A. Lee, Y. Lee, M. Memmel, S. Park, I. Radosavovic, K. Wang, A. Zhan, K. Black, C. Chi, K. Hatch, S. Lin, J. Lu, J. Mercat, A. Rehman, P. Sanketi, A. Sharma, C. Simpson, Q. Vuong, H. Walke, B. Wulfe, T. Xiao, J. Yang, A. Yavary, T. Zhao, C. Agia, R. Baijal, M. Castro, D. Chen, Q. Chen, T. Chung, J. Drake, E. Foster, J. Gao, D. Herrera, M. Heo, K. Hsu, J. Hu, D. Jackson, C. Le, Y. Li, R. Lin, Z. Ma, A. Maddukuri, S. Mirchandani, D. Morton, T. Nguyen, A. O’Neill, R. Scalise, D. Seale, V. Son, S. Tian, E. Tran, A. Wang, Y. Wu, A. Xie, J. Yang, P. Yin, Y. Zhang, O. Bastani, G. Berseth, J. Bohg, K. Goldberg, A. Gupta, A. Gupta, D. Jayaraman, J. Lim, J. Malik, R. Martín-Martín, S. Ramamoorthy, D. Sadigh, S. Song, J. Wu, M. Yip, Y. Zhu, T. Kollar, S. Levine, and C. Finn
+DROID: A Large-Scale In-The-Wild Robot Manipulation Dataset
+.
+In
+Proceedings of Robotics: Science and Systems
+,
+Delft, Netherlands
+.
+External Links:
+Document
+Cited by:
+§7.1
+.
+Kim
+et al.
+(2025)
+J. Kim, K. Shah, V. Kontonis, S. M. Kakade, and S. Chen
+Train for the worst, plan for the best: understanding token ordering in masked diffusions
+.
+In
+Proceedings of the 42nd International Conference on Machine Learning
+,
+A. Singh, M. Fazel, D. Hsu, S. Lacoste-Julien, F. Berkenkamp, T. Maharaj, K. Wagstaff, and J. Zhu (Eds.)
+,
+Proceedings of Machine Learning Research
+, Vol.
+267
+,
+pp. 30749–30768
+.
+External Links:
+Link
+Cited by:
+§A.1
+,
+§7.2
+.
+Kim
+et al.
+(2024)
+M. J. Kim, K. Pertsch, S. Karamcheti, T. Xiao, A. Balakrishna, S. Nair, R. Rafailov, E. Foster, G. Lam, P. Sanketi, Q. Vuong, T. Kollar, B. Burchfiel, R. Tedrake, D. Sadigh, S. Levine, P. Liang, and C. Finn
+OpenVLA: an open-source vision-language-action model
+.
+arXiv preprint arXiv:2406.09246
+.
+Cited by:
+§C.2
+,
+§D.1
+,
+§1
+,
+§2
+,
+§7.1
+,
+§7.2
+.
+Kolesnikov
+et al.
+(2022)
+A. Kolesnikov, A. Susano Pinto, L. Beyer, X. Zhai, J. Harmsen, and N. Houlsby
+UViM: a unified modeling approach for vision with learned guiding codes
+.
+In
+Advances in Neural Information Processing Systems
+,
+S. Koyejo, S. Mohamed, A. Agarwal, D. Belgrave, K. Cho, and A. Oh (Eds.)
+,
+Vol.
+35
+,
+pp. 26295–26308
+.
+External Links:
+Link
+Cited by:
+§7.2
+.
+Kusupati
+et al.
+(2022)
+A. Kusupati, G. Bhatt, A. Rege, M. Wallingford, A. Sinha, V. Ramanujan, W. Howard-Snyder, K. Chen, S. Kakade, P. Jain, and A. Farhadi
+Matryoshka representation learning
+.
+In
+Advances in Neural Information Processing Systems
+,
+S. Koyejo, S. Mohamed, A. Agarwal, D. Belgrave, K. Cho, and A. Oh (Eds.)
+,
+Vol.
+35
+,
+pp. 30233–30249
+.
+External Links:
+Link
+Cited by:
+§4.2
+,
+§7.2
+.
+Lee
+et al.
+(2018)
+J. Lee, E. Mansimov, and K. Cho
+Deterministic non-autoregressive neural sequence modeling by iterative refinement
+.
+In
+Proceedings of the 2018 Conference on Empirical Methods in Natural Language Processing
+,
+E. Riloff, D. Chiang, J. Hockenmaier, and J. Tsujii (Eds.)
+,
+Brussels, Belgium
+,
+pp. 1173–1182
+.
+External Links:
+Link
+,
+Document
+Cited by:
+Appendix A
+,
+§7.3
+.
+Lee
+et al.
+(2024)
+S. Lee, Y. Wang, H. Etukuru, H. J. Kim, N. M. M. Shafiullah, and L. Pinto
+Behavior generation with latent actions
+.
+In
+Proceedings of the 41st International Conference on Machine Learning
+,
+Proceedings of Machine Learning Research
+, Vol.
+235
+,
+pp. 26991–27008
+.
+External Links:
+Link
+Cited by:
+§D.3
+,
+§1
+,
+§7.2
+.
+Leviathan
+et al.
+(2023)
+Y. Leviathan, M. Kalman, and Y. Matias
+Fast inference from transformers via speculative decoding
+.
+In
+Proceedings of the 40th International Conference on Machine Learning
+,
+A. Krause, E. Brunskill, K. Cho, B. Engelhardt, S. Sabato, and J. Scarlett (Eds.)
+,
+Proceedings of Machine Learning Research
+, Vol.
+202
+,
+pp. 19274–19286
+.
+External Links:
+Link
+Cited by:
+§7.3
+.
+Li
+et al.
+(2024a)
+Q. Li, Y. Liang, Z. Wang, L. Luo, X. Chen, M. Liao, F. Wei, Y. Deng, S. Xu, Y. Zhang, X. Wang, B. Liu, J. Fu, J. Bao, D. Chen, Y. Shi, J. Yang, and B. Guo
+CogACT: a foundational vision-language-action model for synergizing cognition and action in robotic manipulation
+.
+External Links:
+2411.19650
+,
+Link
+Cited by:
+§7.1
+.
+Li
+et al.
+(2024b)
+X. Li, M. Liu, H. Zhang, C. Yu, J. Xu, H. Wu, C. Cheang, Y. Jing, W. Zhang, H. Liu, H. Li, and T. Kong
+Vision-language foundation models as effective robot imitators
+.
+In
+The Twelfth International Conference on Learning Representations
+,
+External Links:
+Link
+Cited by:
+§7.1
+.
+Li
+et al.
+(2025)
+X. Li, K. Hsu, J. Gu, O. Mees, K. Pertsch, H. R. Walke, C. Fu, I. Lunawat, I. Sieh, S. Kirmani, S. Levine, J. Wu, C. Finn, H. Su, Q. Vuong, and T. Xiao
+Evaluating real-world robot manipulation policies in simulation
+.
+In
+Proceedings of The 8th Conference on Robot Learning
+,
+P. Agrawal, O. Kroemer, and W. Burgard (Eds.)
+,
+Proceedings of Machine Learning Research
+, Vol.
+270
+,
+pp. 3705–3728
+.
+External Links:
+Link
+Cited by:
+Figure 6
+,
+§6.1
+.
+Liang
+et al.
+(2025)
+Z. Liang, Y. Li, T. Yang, C. Wu, S. Mao, L. Pei, T. Nian, S. Zhou, X. Yang, J. Pang, Y. Mu, and P. Luo
+Discrete diffusion VLA: bringing discrete diffusion to action decoding in vision-language-action policies
+.
+External Links:
+2508.20072
+,
+Link
+Cited by:
+§7.1
+.
+Lin
+et al.
+(2026)
+F. Lin, K. Arora, J. Mercat, H. Nishimura, P. Shah, C. Xu, M. Zhang, M. Zolotas, M. Angeles, O. Pfannenstiehl, A. Beaulieu, and J. Barreiros
+A systematic study of data modalities and strategies for co-training large behavior models for robot manipulation
+.
+External Links:
+2602.01067
+,
+Link
+Cited by:
+§7.1
+.
+Liu
+et al.
+(2023)
+B. Liu, Y. Zhu, C. Gao, Y. Feng, Q. Liu, Y. Zhu, and P. Stone
+LIBERO: benchmarking knowledge transfer for lifelong robot learning
+.
+In
+Advances in Neural Information Processing Systems
+,
+A. Oh, T. Naumann, A. Globerson, K. Saenko, M. Hardt, and S. Levine (Eds.)
+,
+Vol.
+36
+,
+pp. 44776–44791
+.
+External Links:
+Link
+Cited by:
+Figure 6
+,
+§6.1
+.
+Liu
+et al.
+(2026a)
+C. Liu, H. Chen, S. H. Høeg, S. Yao, Y. Li, K. Hauser, and Y. Du
+Flexible multitask learning with factorized diffusion policy
+.
+IEEE Robotics and Automation Letters
+11
+(
+4
+),
+pp. 4697–4704
+.
+External Links:
+Document
+Cited by:
+§7.1
+.
+Liu
+et al.
+(2026b)
+C. Liu, X. Han, J. Gao, Y. Zhao, H. Chen, and Y. Du
+OAT: ordered action tokenization
+.
+External Links:
+2602.04215
+,
+Link
+Cited by:
+Table 1
+.
+Liu
+et al.
+(2026c)
+J. Liu, H. Chen, Z. Liu, P. An, R. Zhang, C. Gu, X. Li, Z. Guo, S. Chen, M. Liu, C. Hou, M. Zhao, K. alex Zhou, P. Heng, and S. Zhang
+HybridVLA: collaborative diffusion and autoregression in a unified vision-language-action model
+.
+In
+The Fourteenth International Conference on Learning Representations
+,
+External Links:
+Link
+Cited by:
+§7.1
+.
+Liu
+et al.
+(2026d)
+Y. Liu, S. Zhang, Z. Dong, B. Ye, T. Yuan, X. Yu, L. Yin, C. Lu, J. Shi, L. J. Yu, L. Zheng, J. Gong, T. Jiang, X. Qiu, and H. Zhao
+FASTer: toward powerful and efficient autoregressive vision-language-action models with learnable action tokenizer and block-wise decoding
+.
+In
+The Fourteenth International Conference on Learning Representations
+,
+External Links:
+Link
+Cited by:
+Appendix A
+,
+§1
+,
+§5.1
+,
+§7.3
+.
+Mandlekar
+et al.
+(2022)
+A. Mandlekar, D. Xu, J. Wong, S. Nasiriany, C. Wang, R. Kulkarni, L. Fei-Fei, S. Savarese, Y. Zhu, and R. Martín-Martín
+What matters in learning from offline human demonstrations for robot manipulation
+.
+In
+Proceedings of the 5th Conference on Robot Learning
+,
+A. Faust, D. Hsu, and G. Neumann (Eds.)
+,
+Proceedings of Machine Learning Research
+, Vol.
+164
+,
+pp. 1678–1690
+.
+External Links:
+Link
+Cited by:
+Figure 6
+,
+§6.1
+.
+Mentzer
+et al.
+(2024)
+F. Mentzer, D. Minnen, E. Agustsson, and M. Tschannen
+Finite scalar quantization: VQ-VAE made simple
+.
+In
+The Twelfth International Conference on Learning Representations
+,
+External Links:
+Link
+Cited by:
+§C.2
+,
+§D.3
+,
+§1
+,
+§3.1
+,
+§3.2
+,
+§4.1
+,
+Table 6
+,
+§7.2
+.
+Mete
+et al.
+(2024)
+A. Mete, H. Xue, A. Wilcox, Y. Chen, and A. Garg
+QueST: self-supervised skill abstractions for learning continuous control
+.
+In
+Advances in Neural Information Processing Systems
+,
+A. Globerson, L. Mackey, D. Belgrave, A. Fan, U. Paquet, J. Tomczak, and C. Zhang (Eds.)
+,
+Vol.
+37
+,
+pp. 4062–4089
+.
+External Links:
+Document
+,
+Link
+Cited by:
+§C.2
+,
+§D.3
+,
+§1
+,
+§3.2
+,
+Table 1
+,
+§7.2
+.
+Nasiriany
+et al.
+(2024)
+S. Nasiriany, A. Maddukuri, L. Zhang, A. Parikh, A. Lo, A. Joshi, A. Mandlekar, and Y. Zhu
+RoboCasa: Large-Scale Simulation of Household Tasks for Generalist Robots
+.
+In
+Proceedings of Robotics: Science and Systems
+,
+Delft, Netherlands
+.
+External Links:
+Document
+Cited by:
+Figure 6
+,
+§6.1
+.
+Nasiriany
+et al.
+(2026)
+S. Nasiriany, S. Nasiriany, A. Maddukuri, and Y. Zhu
+RoboCasa365: a large-scale simulation framework for training and benchmarking generalist robots
+.
+In
+The Fourteenth International Conference on Learning Representations
+,
+External Links:
+Link
+Cited by:
+Figure 6
+,
+§6.1
+.
+NVIDIA
+et al.
+(2025)
+NVIDIA, J. Bjorck, F. Castañeda, N. Cherniadev, X. Da, R. Ding, L. J. Fan, Y. Fang, D. Fox, F. Hu, S. Huang, J. Jang, Z. Jiang, J. Kautz, K. Kundalia, L. Lao, Z. Li, Z. Lin, K. Lin, G. Liu, E. Llontop, L. Magne, A. Mandlekar, A. Narayan, S. Nasiriany, S. Reed, Y. L. Tan, G. Wang, Z. Wang, J. Wang, Q. Wang, J. Xiang, Y. Xie, Y. Xu, Z. Xu, S. Ye, Z. Yu, A. Zhang, H. Zhang, Y. Zhao, R. Zheng, and Y. Zhu
+GR00T n1: an open foundation model for generalist humanoid robots
+.
+External Links:
+2503.14734
+,
+Link
+Cited by:
+§7.1
+.
+O’Neill
+et al.
+(2024)
+A. O’Neill, A. Rehman, A. Maddukuri, A. Gupta, A. Padalkar, A. Lee, A. Pooley, A. Gupta, A. Mandlekar, A. Jain, A. Tung, A. Bewley, A. Herzog, A. Irpan, A. Khazatsky, A. Rai, A. Gupta, A. Wang, A. Singh, A. Garg, A. Kembhavi, A. Xie, A. Brohan, A. Raffin, A. Sharma, A. Yavary, A. Jain, A. Balakrishna, A. Wahid, B. Burgess-Limerick, B. Kim, B. Schölkopf, B. Wulfe, B. Ichter, C. Lu, C. Xu, C. Le, C. Finn, C. Wang, C. Xu, C. Chi, C. Huang, C. Chan, C. Agia, C. Pan, C. Fu, C. Devin, D. Xu, D. Morton, D. Driess, D. Chen, D. Pathak, D. Shah, D. Büchler, D. Jayaraman, D. Kalashnikov, D. Sadigh, E. Johns, E. Foster, F. Liu, F. Ceola, F. Xia, F. Zhao, F. Stulp, G. Zhou, G. S. Sukhatme, G. Salhotra, G. Yan, G. Feng, G. Schiavi, G. Berseth, G. Kahn, G. Wang, H. Su, H. Fang, H. Shi, H. Bao, H. B. Amor, H. I. Christensen, H. Furuta, H. Walke, H. Fang, H. Ha, I. Mordatch, I. Radosavovic, I. Leal, J. Liang, J. Abou-Chakra, J. Kim, J. Drake, J. Peters, J. Schneider, J. Hsu, J. Bohg, J. Bingham, J. Wu, J. Gao, J. Hu, J. Wu, J. Wu, J. Sun, J. Luo, J. Gu, J. Tan, J. Oh, J. Wu, J. Lu, J. Yang, J. Malik, J. Silvério, J. Hejna, J. Booher, J. Tompson, J. Yang, J. Salvador, J. J. Lim, J. Han, K. Wang, K. Rao, K. Pertsch, K. Hausman, K. Go, K. Gopalakrishnan, K. Goldberg, K. Byrne, K. Oslund, K. Kawaharazuka, K. Black, K. Lin, K. Zhang, K. Ehsani, K. Lekkala, K. Ellis, K. Rana, K. Srinivasan, K. Fang, K. P. Singh, K. Zeng, K. Hatch, K. Hsu, L. Itti, L. Y. Chen, L. Pinto, L. Fei-Fei, L. Tan, L. J. Fan, L. Ott, L. Lee, L. Weihs, M. Chen, M. Lepert, M. Memmel, M. Tomizuka, M. Itkina, M. G. Castro, M. Spero, M. Du, M. Ahn, M. C. Yip, M. Zhang, M. Ding, M. Heo, M. K. Srirama, M. Sharma, M. J. Kim, N. Kanazawa, N. Hansen, N. Heess, N. J. Joshi, N. Suenderhauf, N. Liu, N. D. Palo, N. M. M. Shafiullah, O. Mees, O. Kroemer, O. Bastani, P. R. Sanketi, P. T. Miller, P. Yin, P. Wohlhart, P. Xu, P. D. Fagan, P. Mitrano, P. Sermanet, P. Abbeel, P. Sundaresan, Q. Chen, Q. Vuong, R. Rafailov, R. Tian, R. Doshi, R. Martín-Martín, R. Baijal, R. Scalise, R. Hendrix, R. Lin, R. Qian, R. Zhang, R. Mendonca, R. Shah, R. Hoque, R. Julian, S. Bustamante, S. Kirmani, S. Levine, S. Lin, S. Moore, S. Bahl, S. Dass, S. Sonawani, S. Song, S. Xu, S. Haldar, S. Karamcheti, S. Adebola, S. Guist, S. Nasiriany, S. Schaal, S. Welker, S. Tian, S. Ramamoorthy, S. Dasari, S. Belkhale, S. Park, S. Nair, S. Mirchandani, T. Osa, T. Gupta, T. Harada, T. Matsushima, T. Xiao, T. Kollar, T. Yu, T. Ding, T. Davchev, T. Z. Zhao, T. Armstrong, T. Darrell, T. Chung, V. Jain, V. Vanhoucke, W. Zhan, W. Zhou, W. Burgard, X. Chen, X. Wang, X. Zhu, X. Geng, X. Liu, X. Liangwei, X. Li, Y. Lu, Y. J. Ma, Y. Kim, Y. Chebotar, Y. Zhou, Y. Zhu, Y. Wu, Y. Xu, Y. Wang, Y. Bisk, Y. Cho, Y. Lee, Y. Cui, Y. Cao, Y. Wu, Y. Tang, Y. Zhu, Y. Zhang, Y. Jiang, Y. Li, Y. Li, Y. Iwasawa, Y. Matsuo, Z. Ma, Z. Xu, Z. J. Cui, Z. Zhang, and Z. Lin
+Open X-Embodiment: robotic learning datasets and RT-X models
+.
+In
+2024 IEEE International Conference on Robotics and Automation (ICRA)
+,
+pp. 6892–6903
+.
+External Links:
+Document
+,
+Link
+Cited by:
+§7.1
+.
+Palo and Johns (2024)
+N. D. Palo and E. Johns
+Keypoint Action Tokens Enable In-Context Imitation Learning in Robotics
+.
+In
+Proceedings of Robotics: Science and Systems
+,
+Delft, Netherlands
+.
+External Links:
+Document
+Cited by:
+§7.2
+.
+Pertsch
+et al.
+(2025)
+K. Pertsch, K. Stachowicz, B. Ichter, D. Driess, S. Nair, Q. Vuong, O. Mees, C. Finn, and S. Levine
+FAST: efficient action tokenization for vision-language-action models
+.
+arXiv preprint arXiv:2501.09747
+.
+Cited by:
+Appendix B
+,
+§C.2
+,
+§D.2
+,
+§1
+,
+Table 1
+,
+§7.2
+.
+Qu
+et al.
+(2025)
+D. Qu, H. Song, Q. Chen, Y. Yao, X. Ye, J. Gu, Z. Wang, Y. Ding, B. Zhao, D. Wang, and X. Li
+SpatialVLA: exploring spatial representations for visual-language-action models
+.
+In
+Proceedings of Robotics: Science and Systems
+,
+LosAngeles, CA, USA
+.
+External Links:
+Document
+Cited by:
+§7.1
+.
+Ramanujan
+et al.
+(2025)
+V. Ramanujan, K. Tirumala, A. Aghajanyan, L. Zettlemoyer, and A. Farhadi
+When worse is better: navigating the compression generation trade-off in visual tokenization
+.
+In
+The Thirty-ninth Annual Conference on Neural Information Processing Systems
+,
+External Links:
+Link
+Cited by:
+§D.3
+.
+Rippel
+et al.
+(2014)
+O. Rippel, M. Gelbart, and R. Adams
+Learning ordered representations with nested dropout
+.
+In
+Proceedings of the 31st International Conference on Machine Learning
+,
+E. P. Xing and T. Jebara (Eds.)
+,
+Proceedings of Machine Learning Research
+, Vol.
+32
+,
+Bejing, China
+,
+pp. 1746–1754
+.
+External Links:
+Link
+Cited by:
+§4.2
+,
+§7.2
+.
+Sennrich
+et al.
+(2016)
+R. Sennrich, B. Haddow, and A. Birch
+Neural machine translation of rare words with subword units
+.
+In
+Proceedings of the 54th Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers)
+,
+K. Erk and N. A. Smith (Eds.)
+,
+Berlin, Germany
+,
+pp. 1715–1725
+.
+External Links:
+Link
+,
+Document
+Cited by:
+§D.2
+,
+§1
+,
+§1
+.
+Shannon (1948)
+C. E. Shannon
+A mathematical theory of communication
+.
+The Bell System Technical Journal
+27
+(
+3
+),
+pp. 379–423
+.
+External Links:
+Document
+Cited by:
+§3.1
+,
+§4.3
+.
+Steiner
+et al.
+(2024)
+A. Steiner, A. S. Pinto, M. Tschannen, D. Keysers, X. Wang, Y. Bitton, A. Gritsenko, M. Minderer, A. Sherbondy, S. Long, S. Qin, R. Ingle, E. Bugliarello, S. Kazemzadeh, T. Mesnard, I. Alabdulmohsin, L. Beyer, and X. Zhai
+PaliGemma 2: a family of versatile vlms for transfer
+.
+External Links:
+2412.03555
+,
+Link
+Cited by:
+Table 3
+.
+Stern
+et al.
+(2018)
+M. Stern, N. Shazeer, and J. Uszkoreit
+Blockwise parallel decoding for deep autoregressive models
+.
+In
+Advances in Neural Information Processing Systems
+,
+S. Bengio, H. Wallach, H. Larochelle, K. Grauman, N. Cesa-Bianchi, and R. Garnett (Eds.)
+,
+Vol.
+31
+.
+External Links:
+Link
+Cited by:
+Appendix A
+,
+§3.1
+,
+§7.3
+.
+Tschannen
+et al.
+(2018)
+M. Tschannen, O. Bachem, and M. Lucic
+Recent advances in autoencoder-based representation learning
+.
+External Links:
+1812.05069
+,
+Link
+Cited by:
+§3.1
+,
+§7.2
+.
+van den Oord
+et al.
+(2017)
+A. van den Oord, O. Vinyals, and K. Kavukcuoglu
+Neural discrete representation learning
+.
+In
+Advances in Neural Information Processing Systems
+,
+I. Guyon, U. V. Luxburg, S. Bengio, H. Wallach, R. Fergus, S. Vishwanathan, and R. Garnett (Eds.)
+,
+Vol.
+30
+.
+External Links:
+Link
+Cited by:
+§D.3
+,
+§1
+,
+§3.1
+,
+§7.2
+.
+Vaswani
+et al.
+(2017)
+A. Vaswani, N. Shazeer, N. Parmar, J. Uszkoreit, L. Jones, A. N. Gomez, Ł. Kaiser, and I. Polosukhin
+Attention is all you need
+.
+In
+Advances in Neural Information Processing Systems
+,
+I. Guyon, U. von Luxburg, S. Bengio, H. Wallach, R. Fergus, S. Vishwanathan, and R. Garnett (Eds.)
+,
+Vol.
+30
+.
+External Links:
+Link
+Cited by:
+§4.1
+.
+Vuong
+et al.
+(2025)
+A. D. Vuong, M. N. Vu, D. An, and I. Reid
+Action tokenizer matters in in-context imitation learning
+.
+In
+2025 IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS)
+,
+pp. 13490–13496
+.
+External Links:
+Link
+,
+Document
+Cited by:
+§7.1
+.
+Walke
+et al.
+(2023)
+H. R. Walke, K. Black, T. Z. Zhao, Q. Vuong, C. Zheng, P. Hansen-Estruch, A. W. He, V. Myers, M. J. Kim, M. Du, A. Lee, K. Fang, C. Finn, and S. Levine
+BridgeData v2: a dataset for robot learning at scale
+.
+In
+Proceedings of The 7th Conference on Robot Learning
+,
+J. Tan, M. Toussaint, and K. Darvish (Eds.)
+,
+Proceedings of Machine Learning Research
+, Vol.
+229
+,
+pp. 1723–1736
+.
+External Links:
+Link
+Cited by:
+§7.1
+.
+Wang
+et al.
+(2025)
+Y. Wang, H. Zhu, M. Liu, J. Yang, H. Fang, and T. He
+VQ-VLA: improving vision-language-action models via scaling vector-quantized action tokenizers
+.
+In
+Proceedings of the IEEE/CVF International Conference on Computer Vision (ICCV)
+,
+pp. 11089–11099
+.
+External Links:
+Link
+Cited by:
+§D.3
+,
+§7.1
+,
+§7.2
+.
+Wen
+et al.
+(2025a)
+J. Wen, Y. Zhu, J. Li, M. Zhu, Z. Tang, K. Wu, Z. Xu, N. Liu, R. Cheng, C. Shen, Y. Peng, F. Feng, and J. Tang
+TinyVLA: toward fast, data-efficient vision-language-action models for robotic manipulation
+.
+IEEE Robotics and Automation Letters
+10
+(
+4
+),
+pp. 3988–3995
+.
+External Links:
+Document
+,
+Link
+Cited by:
+§7.1
+.
+Wen
+et al.
+(2025b)
+X. Wen, B. Zhao, I. Elezi, J. Deng, and X. Qi
+“Principal components” enable a new language of images
+.
+In
+Proceedings of the IEEE/CVF International Conference on Computer Vision (ICCV)
+,
+pp. 16641–16651
+.
+External Links:
+Link
+Cited by:
+§7.2
+.
+Ye
+et al.
+(2025)
+S. Ye, J. Jang, B. Jeon, S. J. Joo, J. Yang, B. Peng, A. Mandlekar, R. Tan, Y. Chao, B. Y. Lin, L. Liden, K. Lee, J. Gao, L. Zettlemoyer, D. Fox, and M. Seo
+Latent action pretraining from videos
+.
+In
+The Thirteenth International Conference on Learning Representations
+,
+External Links:
+Link
+Cited by:
+§7.2
+.
+Yu
+et al.
+(2020)
+T. Yu, D. Quillen, Z. He, R. Julian, K. Hausman, C. Finn, and S. Levine
+Meta-world: a benchmark and evaluation for multi-task and meta reinforcement learning
+.
+In
+Proceedings of the Conference on Robot Learning
+,
+Proceedings of Machine Learning Research
+, Vol.
+100
+,
+pp. 1094–1100
+.
+External Links:
+Link
+Cited by:
+Figure 6
+,
+§6.1
+.
+Zhang
+et al.
+(2025)
+T. T. Zhang, D. Pfrommer, C. Pan, N. Matni, and M. Simchowitz
+Action chunking and exploratory data collection yield exponential improvements in behavior cloning for continuous control
+.
+External Links:
+2507.09061
+,
+Link
+Cited by:
+§2
+,
+§7.1
+.
+Zhao
+et al.
+(2023)
+T. Z. Zhao, V. Kumar, S. Levine, and C. Finn
+Learning fine-grained bimanual manipulation with low-cost hardware
+.
+In
+Proceedings of Robotics: Science and Systems
+,
+Daegu, Republic of Korea
+.
+External Links:
+Document
+Cited by:
+§2
+,
+§7.1
+.
+Zhao
+et al.
+(2025)
+Y. Zhao, H. Jiang, Z. Xu, C. Yang, E. Adeli, and P. Krähenbühl
+Spherical leech quantization for visual tokenization and generation
+.
+arXiv preprint arXiv:2512.14697
+.
+Cited by:
+§3.1
+,
+§7.2
+.
+Zhong
+et al.
+(2025)
+Y. Zhong, F. Bai, S. Cai, X. Huang, Z. Chen, X. Zhang, Y. Wang, S. Guo, T. Guan, K. N. Lui, Z. Qi, Y. Liang, Y. Chen, and Y. Yang
+A survey on vision-language-action models: an action tokenization perspective
+.
+External Links:
+2507.01925
+,
+Link
+Cited by:
+§7.1
+.
+Zitkovich
+et al.
+(2023)
+B. Zitkovich, T. Yu, S. Xu, P. Xu, T. Xiao, F. Xia, J. Wu, P. Wohlhart, S. Welker, A. Wahid, Q. Vuong, V. Vanhoucke, H. Tran, R. Soricut, A. Singh, J. Singh, P. Sermanet, P. R. Sanketi, G. Salazar, M. S. Ryoo, K. Reymann, K. Rao, K. Pertsch, I. Mordatch, H. Michalewski, Y. Lu, S. Levine, L. Lee, T. E. Lee, I. Leal, Y. Kuang, D. Kalashnikov, R. Julian, N. J. Joshi, A. Irpan, B. Ichter, J. Hsu, A. Herzog, K. Hausman, K. Gopalakrishnan, C. Fu, P. Florence, C. Finn, K. A. Dubey, D. Driess, T. Ding, K. M. Choromanski, X. Chen, Y. Chebotar, J. Carbajal, N. Brown, A. Brohan, M. G. Arenas, and K. Han
+RT-2: vision-language-action models transfer web knowledge to robotic control
+.
+In
+Proceedings of The 7th Conference on Robot Learning
+,
+J. Tan, M. Toussaint, and K. Darvish (Eds.)
+,
+Proceedings of Machine Learning Research
+, Vol.
+229
+,
+pp. 2165–2183
+.
+External Links:
+Link
+Cited by:
+§C.2
+,
+§D.1
+,
+§1
+,
+§2
+,
+Table 1
+,
+§7.1
+,
+§7.2
+.
+Contents
+1
+Introduction
+2
+Preliminaries
+3
+Action Tokenization as a Policy Interface
+3.1
+Tokenizer Desiderata
+3.2
+Where Existing Tokenizers Fall Short
+4
+OAT
+: Ordered Action Tokenization
+4.1
+Tokenization
+𝒯
+\mathcalcm{T}
+and Detokenization
+𝒯
+−
+∞
+\mathcalcm{T}^{-1}
+4.2
+Ordered Prefix Training for Progressive Tokens
+4.3
+Progressive Information Allocation
+4.4
+Token-Wise and Power-of-Two Attention Masks
+5
+OAT
+for Visuomotor Policies
+5.1
+Block-wise Autoregressive
+OAT
+Generation
+5.2
+Token Co-Training with
+OAT
+6
+Experiments
+6.1
+Experimental Setup
+6.2
+Rate–Distortion of Action Tokens
+6.3
+Policy Evaluation
+6.3.1
+Lightweight Policies
+6.3.2
+Autoregressive VLM Policies
+6.3.3
+Token Co-Training VLM Policies
+6.4
+Ablation and Analysis
+6.4.1
+Does Token Ordering Improve Policy Performance?
+6.4.2
+How Do Action and Token Horizons Trade Off?
+6.4.3
+How Does Codebook Capacity Affect Policy Success?
+6.4.4
+Does Grouped Generation Require Matched
+OAT
+Ordering?
+7
+Related Work
+7.1
+Visuomotor Policy Interfaces
+7.2
+Action Tokenization and Ordered Representations
+7.3
+Block Autoregressive Generation
+8
+Conclusion and Limitations
+References
+A
+Block-Wise Autoregressive Training and Inference
+A.1
+Block Patterns
+A.2
+Block-Shifted Teacher Forcing
+A.3
+Block-Wise Inference
+A.4
+Reconstruction Budgets and Generation Endpoints
+B
+Token Co-Training for Vision-Language-Action Control
+C
+Experimental Protocol and Implementation
+C.1
+Evaluation Protocol
+C.2
+Tokenizer Configurations
+C.3
+Policy Implementations
+C.4
+Optimization Recipes
+D
+Action Tokenizer Baselines and Their Tradeoffs
+D.1
+Per-Dimension Binning Is Total but Long
+D.2
+Frequency-Domain Tokens Are Ordered but Not Total
+D.3
+Learned Latents Are Compact but Not Necessarily Predictable
+E
+Rate–Distortion Across Action Token Budgets
+F
+Autoregressive Action Generation with Vision-Language Models
+Appendix A
+Block-Wise Autoregressive Training and Inference
+This appendix completes the specification of block-wise autoregression (
+BAR
+)
+introduced in
+Sec.
+5.1
+and its integration with
+OAT
+. It details
+block patterns, block-shifted teacher forcing, inference, and tokenizer
+compatibility. Within autoregressive (AR) generation,
+BAR
+covers token-wise AR,
+one-shot parallel
+decoding
+(
+Dong et al., 2026
+)
+, prior fixed-size block
+prediction
+(
+Liu et al., 2026d
+;
+Dong et al., 2026
+)
+,
+and intermediate schedules, thereby exposing the tradeoff between sequential
+policy depth and within-block prediction difficulty. Related depth-reduction
+methods include block-wise parallel decoding, masked prediction, and
+non-autoregressive
+generation
+(
+Stern et al., 2018
+;
+Ghazvininejad et al., 2019
+;
+Lee et al., 2018
+)
+.
+A.1
+Block Patterns
+For a target budget
+K
+≤
+H
+l
+K\leq H_{l}
+within a fixed-length action token sequence
+T
+1
+:
+H
+l
+T_{1:H_{l}}
+, let
+𝐛
+=
+(
+b
+0
+,
+b
+1
+,
+…
+,
+b
+S
+)
+\mathbf{b}=(b_{0},b_{1},\ldots,b_{S})
+denote the endpoint list,
+with
+0
+=
+b
+0
+<
+b
+1
+<
+⋯
+<
+b
+S
+=
+K
+0=b_{0}<b_{1}<\cdots<b_{S}=K
+. At stage
+s
+s
+,
+BAR
+generates the block
+G
+s
+=
+T
+b
+s
+−
+1
++
+1
+:
+b
+s
+G_{s}=T_{b_{s-1}+1:b_{s}}
+, whose size is
+g
+s
+=
+|
+G
+s
+|
+=
+b
+s
+−
+b
+s
+−
+1
+.
+g_{s}=|G_{s}|=b_{s}-b_{s-1}.
+After this stage, the realized prefix is
+T
+1
+:
+b
+s
+T_{1:b_{s}}
+. For indexing, we use the
+empty-prefix convention
+G
+0
+=
+T
+1
+:
+0
+=
+?
+G_{0}=T_{1:0}=\varnothing
+and set
+g
+0
+=
+0
+g_{0}=0
+.
+The endpoint list therefore determines both the number of sequential policy
+calls
+S
+S
+and the number of action tokens predicted in parallel at each stage;
+full generation sets
+K
+=
+H
+l
+K=H_{l}
+.
+As illustrated in
+Fig.
+5
+, the
+BAR
+family ranges from
+token-wise autoregression to one-shot parallel decoding, with fixed-size and
+variable-size blocks between those endpoints. This formulation is consistent with
+recent evidence that token ordering and decoding order can strongly affect
+partially parallel generative models
+(
+Kim et al., 2025
+)
+.
+For the shifted-slot implementation below, we restrict
+BAR
+schedules to
+nondecreasing generated block sizes,
+g
+1
+≤
+g
+2
+≤
+⋯
+≤
+g
+S
+.
+g_{1}\leq g_{2}\leq\cdots\leq g_{S}.
+Early stages use smaller blocks, preserving finer-grained serial conditioning;
+later stages reduce policy calls by predicting larger blocks.
+In particular, we use the positive endpoints
+(
+b
+1
+,
+b
+2
+,
+…
+,
+b
+S
+)
+=
+(
+1
+,
+2
+,
+4
+,
+8
+,
+16
+,
+…
+,
+2
+S
+−
+1
+)
+.
+(b_{1},b_{2},\ldots,b_{S})=(1,2,4,8,16,\ldots,2^{S-1}).
+These endpoints induce the block sizes
+(
+g
+1
+,
+g
+2
+,
+…
+,
+g
+S
+)
+=
+(
+1
+,
+1
+,
+2
+,
+4
+,
+8
+,
+…
+,
+2
+S
+−
+2
+)
+.
+(g_{1},g_{2},\ldots,g_{S})=(1,1,2,4,8,\ldots,2^{S-2}).
+For full generation with
+K
+=
+H
+l
+=
+2
+S
+−
+1
+K=H_{l}=2^{S-1}
+, this schedule reduces the sequential
+policy depth from
+O
+⁡
+(
+H
+l
+)
+O(H_{l})
+to
+O
+⁡
+(
+log
+⁡
+H
+l
+)
+O(\log H_{l})
+.
+The power-of-two schedule uses the fewest stages under a balanced growth
+constraint.
+Starting from
+b
+1
+=
+1
+b_{1}=1
+, require each later generated block to be no larger than
+the realized prefix. For
+s
+≥
+2
+s\geq 2
+,
+g
+s
+=
+b
+s
+−
+b
+s
+−
+1
+\displaystyle g_{s}=b_{s}-b_{s-1}
+≤
+b
+s
+−
+1
+,
+\displaystyle\leq b_{s-1},
+b
+s
+=
+b
+s
+−
+1
++
+g
+s
+\displaystyle b_{s}=b_{s-1}+g_{s}
+≤
+2
+​
+b
+s
+−
+1
+.
+\displaystyle\leq 2b_{s-1}.
+It follows that
+S
+S
+stages reach at most
+b
+S
+≤
+2
+S
+−
+1
+b_{S}\leq 2^{S-1}
+tokens. Reaching a
+length-
+K
+K
+prefix therefore requires at least
+1
++
+⌈
+log
+2
+⁡
+K
+⌉
+1+\lceil\log_{2}K\rceil
+stages. When
+K
+K
+is a power of two, doubling the
+prefix length at each stage meets this bound exactly.
+A.2
+Block-Shifted Teacher Forcing
+BAR
+trains each generation stage with the same shifted context structure used
+at inference. For stage
+s
+s
+, define the block-shifted input sequence
+X
+(
+s
+)
+=
+T
+1
+:
+b
+s
+−
+1
+⊕
+⟨
+𝙼𝙰𝚂𝙺
+⟩
+g
+s
+−
+g
+s
+−
+1
+.
+X^{(s)}=T_{1:b_{s-1}}\oplus\langle\mathtt{MASK}\rangle^{g_{s}-g_{s-1}}.
+The final
+g
+s
+g_{s}
+slots of
+X
+(
+s
+)
+X^{(s)}
+are the logit-read slots. When
+s
+>
+1
+s>1
+, these
+slots contain the previous block context followed by padding masks:
+G
+s
+−
+1
+⊕
+⟨
+𝙼𝙰𝚂𝙺
+⟩
+g
+s
+−
+g
+s
+−
+1
+.
+G_{s-1}\oplus\langle\mathtt{MASK}\rangle^{g_{s}-g_{s-1}}.
+Nondecreasing block sizes ensure that this shifted window can carry the previous
+block while adding only new mask slots as the block width grows. The policy
+reads logits from these slots and computes cross-entropy against the current
+block
+G
+s
+G_{s}
+. Let
+�
+\pi
+denote the policy,
+o
+o
+its
+observation context, and
+p
+�
+,
+j
+(
+s
+)
+(
+⋅
+∣
+X
+(
+s
+)
+,
+o
+)
+p_{\pi,j}^{(s)}(\cdot\mid X^{(s)},o)
+denote the categorical distribution read
+from the
+j
+j
+-th final logit-read slot. The loss is
+ℒ
+ℬ𝒜ℛ
+=
+−
+∞
+𝒮
+∑
+∫
+=
+∞
+𝒮
+∞
+}
+∫
+∑
+|
+=
+∞
+}
+∫
+log
+√
+�
+,
+|
+(
+∫
+)
+(
+𝒯
+⌊
+∫
+−
+∞
++
+|
+∣
+𝒳
+(
+∫
+)
+,
+≀
+)
+.
+\mathcalcm{L}_{\mathrm{BAR}}=-\frac{1}{S}\sum_{s=1}^{S}\frac{1}{g_{s}}\sum_{j=1}^{g_{s}}\log p_{\pi,j}^{(s)}\!\left(T_{b_{s-1}+j}\mid X^{(s)},o\right).
+We therefore average within each block and weight all generation stages
+equally. This block-shifted objective produces all
+g
+s
+g_{s}
+logits in one policy
+forward pass while blocking access to ground-truth tokens from the current
+block. Each logit-read slot sees only realized prefix tokens or masks and is
+supervised against its target token in
+G
+s
+G_{s}
+; a block-causal attention mask still
+allows mask-slot states to interact.
+A.3
+Block-Wise Inference
+Inference mirrors the same block structure and shifted slots. Stage
+1
+1
+feeds
+g
+1
+g_{1}
+masks and predicts
+G
+^
+1
+\widehat{G}_{1}
+. For
+s
+>
+1
+s>1
+, the policy uses
+X
+^
+(
+s
+)
+=
+T
+^
+1
+:
+b
+s
+−
+1
+⊕
+⟨
+𝙼𝙰𝚂𝙺
+⟩
+g
+s
+−
+g
+s
+−
+1
+,
+\widehat{X}^{(s)}=\widehat{T}_{1:b_{s-1}}\oplus\langle\mathtt{MASK}\rangle^{g_{s}-g_{s-1}},
+whose final
+g
+s
+g_{s}
+logit-read slots are
+G
+^
+s
+−
+1
+⊕
+⟨
+𝙼𝙰𝚂𝙺
+⟩
+g
+s
+−
+g
+s
+−
+1
+.
+\widehat{G}_{s-1}\oplus\langle\mathtt{MASK}\rangle^{g_{s}-g_{s-1}}.
+The
+previous block symbols in these slots are shifted context, not newly appended
+tokens. The policy reads the
+g
+s
+g_{s}
+predictions from the final slots and appends
+only the predicted block
+G
+^
+s
+\widehat{G}_{s}
+to the prefix. After the final stage,
+the generated action token prefix is
+T
+^
+1
+:
+K
+=
+G
+^
+1
+⊕
+G
+^
+2
+⊕
+⋯
+⊕
+G
+^
+S
+.
+\widehat{T}_{1:K}=\widehat{G}_{1}\oplus\widehat{G}_{2}\oplus\cdots\oplus\widehat{G}_{S}.
+When
+K
+=
+H
+l
+K=H_{l}
+, this is the complete sequence and can be detokenized by any
+tokenizer that supports full-sequence decoding. A tokenizer that supports
+partial decoding can instead decode
+T
+^
+1
+:
+K
+\widehat{T}_{1:K}
+at any target budget;
+similarly, after stage
+s
+s
+, the prefix
+T
+^
+1
+:
+b
+s
+\widehat{T}_{1:b_{s}}
+can be decoded as a
+lower-budget action chunk. Prefixes at trained reconstruction budgets receive
+direct decoder supervision and typically reconstruct more accurately than
+intermediate prefixes.
+A.4
+Reconstruction Budgets and Generation Endpoints
+Tokenizer reconstruction budgets and
+BAR
+generation endpoints serve distinct
+roles. Both evaluated variants train the decoder at reconstruction budgets
+𝒦
+=
+{
+∞
+,
+∈
+,
+△
+,
+∀
+,
+…
+,
+ℋ
+↕
+}
+\mathcalcm{K}=\{1,2,4,8,\ldots,H_{l}\}
+. The
+BAR
+endpoint list
+𝐛
+\mathbf{b}
+specifies the blocks used to reach a target budget
+K
+K
+and may contain
+intermediate endpoints that are not decoder reconstruction points.
+For
+OAT
+sing
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{sing}}
+, ordinary causal register attention orders individual token positions,
+and
+BAR
+uses singleton blocks with endpoints
+(
+1
+,
+2
+,
+…
+,
+K
+)
+(1,2,\ldots,K)
+. Reaching a
+length-
+K
+K
+prefix therefore requires
+K
+K
+sequential policy calls. For
+OAT
+pow2
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{pow2}}
+, the block-causal register groups and
+BAR
+endpoints follow the
+power-of-two reconstruction budgets. With
+H
+l
+=
+16
+H_{l}=16
+, endpoints
+(
+1
+,
+2
+,
+4
+,
+8
+,
+16
+)
+(1,2,4,8,16)
+induce block sizes
+(
+1
+,
+1
+,
+2
+,
+4
+,
+8
+)
+(1,1,2,4,8)
+and require five calls to
+generate the complete sequence. For either variant, a generated prefix
+T
+^
+1
+:
+K
+\widehat{T}_{1:K}
+can be suffix-padded to length
+H
+l
+H_{l}
+with learned mask tokens
+and passed to the decoder. Inference can then stop and execute the decoded action
+chunk or continue toward a larger budget. Reconstruction budgets in
+𝒦
+\mathcalcm{K}
+are directly optimized and generally provide stronger
+reconstruction quality, as summarized in
+Algo.
+2
+.
+Appendix B
+Token Co-Training for Vision-Language-Action Control
+This appendix expands the token co-training (TC) interface in
+Sec.
+5.2
+for
+vision-language-action (VLA) control. TC combines token supervision for the
+vision-language model (VLM) with a continuous flow-matching expert. Continuous
+action generative models are effective for
+control
+(
+Chi et al., 2025
+;
+Black et al., 2025b
+)
+, but allowing the
+corresponding continuous action loss to update a pretrained VLM can degrade its
+knowledge
+(
+Driess et al., 2025
+)
+. The stop-gradient boundary in
+Eq.
+5.1
+isolates the VLM from the flow loss while preserving its
+context as input to the expert
+(
+Driess et al., 2025
+)
+.
+Fig.
+12
+summarizes the resulting computation
+graph.
+Teacher-forced token supervision.
+Let
+c
+c
+denote the image, language, and robot state context. For a continuous
+action chunk
+a
+1
+:
+H
+a
+a_{1:H_{a}}
+, the frozen tokenizer supplies targets
+T
+1
+:
+H
+l
+=
+𝒯
+(
+⊣
+∞
+:
+ℋ
+⊣
+)
+T_{1:H_{l}}=\mathcalcm{T}(a_{1:H_{a}})
+. The token loss in
+Eq.
+5.1
+is the cross-entropy for predicting each
+T
+i
+T_{i}
+from
+c
+c
+and the shifted action token prefix
+⟨
+𝙼𝙰𝚂𝙺
+⟩
+,
+T
+1
+:
+i
+−
+1
+\langle\mathtt{MASK}\rangle,T_{1:i-1}
+. The leading mask supplies the
+prediction slot for
+T
+1
+T_{1}
+, and this branch updates the VLM through action token
+prediction.
+Detached context and flow matching.
+The expert receives the layer-wise key/value (K/V) cache
+KV
+VLM
+​
+(
+c
+)
+\mathrm{KV}_{\mathrm{VLM}}(c)
+from the image, language, and state prefill. This
+cache excludes K/V entries from the teacher-forced action token positions.
+Image, language, and state therefore condition the expert through this detached
+cache rather than through separate raw inputs. We min–max normalize each action
+dimension to
+[
+−
+1
+,
+1
+]
+[-1,1]
+.
+Given a normalized action chunk
+a
+a
+, standard Gaussian noise
+�
+∼
+𝒩
+(
+′
+,
+ℐ
+)
+\epsilon\sim\mathcalcm{N}(0,I)
+, and flow time
+�
+=
+0.001
++
+0.999
+​
+u
+\tau=0.001+0.999u
+with
+u
+∼
+Beta
+⁡
+(
+1.5
+,
+1.0
+)
+u\sim\operatorname{Beta}(1.5,1.0)
+, we use
+a
+�
+\displaystyle a_{\tau}
+=
+�
+​
+�
++
+(
+1
+−
+�
+)
+​
+a
+,
+\displaystyle=\tau\epsilon+(1-\tau)a,
+v
+\displaystyle v
+=
+�
+−
+a
+.
+\displaystyle=\epsilon-a.
+Thus the noised action
+a
+~
+1
+:
+H
+a
+�
+\widetilde{a}_{1:H_{a}}^{\,\tau}
+in
+Eq.
+5.1
+is
+a
+�
+a_{\tau}
+. The expert takes the detached K/V cache,
+a
+�
+a_{\tau}
+, and a flow-time embedding as inputs. Its flow loss is the mean squared
+error (MSE)
+between the predicted velocity and
+v
+v
+. We use all VLM layers by default, set
+both loss weights to
+1.0
+1.0
+(i.e.,
+�
+=
+1
+\lambda=1
+in
+Eq.
+5.1
+), and
+apply stop-gradient only to the VLM context passed to the expert.
+Figure 12:
+TC computation graph.
+The VLM predicts
+targets produced by a frozen
+OAT
+tokenizer under teacher forcing, and
+the resulting token loss trains the VLM. Gray “M” denotes the leading mask
+used to predict the first target. In parallel, the flow-matching expert
+receives noisy actions and a detached K/V cache from the image, language, and
+state prefill; the cache excludes the teacher-forced action token positions.
+At inference, action token logits are not sampled, and the expert generates a
+continuous action chunk from the cached context.
+Inference.
+For each action chunk, the VLM is prefilled once on
+c
+c
+and its logits are
+discarded. Starting from Gaussian noise at
+�
+=
+1
+\tau=1
+, the flow-matching expert
+uses the cached VLM context to integrate the learned velocity backward to
+�
+=
+0
+\tau=0
+with 10 uniform Euler steps. Executed actions therefore come from the
+expert rather than detokenization.
+In principle, any tokenizer that maps continuous action chunks to discrete
+symbols can provide TC targets. Prior systems often use Frequency-space Action
+Sequence Tokenization
+(
+FAST
+)
+(
+Driess et al., 2025
+;
+Black et al., 2025a
+;
+Intelligence et al., 2026
+;
+Pertsch et al., 2025
+)
+.
+Within each backbone, our comparison holds the VLM, action expert, cache
+interface, flow objective, loss weights, and inference solver fixed; only the
+tokenizer and resulting supervision targets change.
+Appendix C
+Experimental Protocol and Implementation
+This appendix reports the rollout protocol, tokenizer configurations, policy
+interfaces, and optimization recipes used in
+Sec.
+6
+. Full
+launch-level configuration is provided in the released code.
+C.1
+Evaluation Protocol
+Unless otherwise specified, simulated tasks use 50 evaluation episodes per
+task and report mean success rate; real-world tasks use 20 independent rollouts
+and report completed trials. Within each environment, all methods use the same
+benchmark split, rollout horizon, and success criterion. Policies predict
+contiguous action chunks with benchmark-specific action dimension
+D
+a
+D_{a}
+. All
+benchmarks use action horizon
+H
+a
+=
+32
+H_{a}=32
+, except
+SimplerEnv
+, which uses
+H
+a
+=
+8
+H_{a}=8
+.
+At test time, we execute only the first half of each predicted chunk before
+querying the policy again.
+Because success rates are finite rollout estimates, we interpret very small
+gaps as practical ties and emphasize consistent trends and benchmark-level
+differences rather than rank changes from small margins.
+C.2
+Tokenizer Configurations
+The comparison covers the tokenizer families analyzed in
+Sec.
+3
+.
+Bin
+discretizes each action dimension into
+N
+=
+256
+N=256
+uniform bins, producing
+H
+a
+​
+D
+a
+H_{a}D_{a}
+scalar tokens following the action
+discretization used by
+Brohan et al. (2023)
+,
+Zitkovich et al. (2023)
+, and
+Kim et al. (2024)
+.
+FAST
+(
+Pertsch et al., 2025
+)
+uses its universal
+tokenizer with vocabulary size 2048.
+QueST
+(
+Mete et al., 2024
+)
+compresses
+action chunks with a temporal convolution with a downsampling factor of 2 before learned
+tokenization.
+ACodec
+(
+Dong et al., 2026
+)
+uses learnable
+registers that cross-attend to the action chunk without attending to one
+another, forming a one-shot parallel decoding endpoint.
+OAT
+summarizes
+action chunks with learnable registers and ordered partial codes; we evaluate
+the token-wise and power-of-two attention masks in
+Sec.
+4.4
+.
+For
+FAST
+, an arbitrary byte-pair encoding (BPE) token sequence sampled by an
+autoregressive (AR) policy may decode to a coefficient stream whose length
+differs from the fixed topology required by the inverse transform. In simulated
+rollouts, we use nonstrict decoding unless otherwise specified: the coefficient
+stream is padded or truncated to the expected length before the inverse discrete
+cosine transform (DCT). This keeps every sampled sequence executable but may
+shift frequency-coefficient positions. For physical rollouts, we instead use
+strict decoding: an invalid sequence is rejected and the policy is queried
+again.
+For fair comparison among learned chunk tokenizers,
+QueST
+,
+ACodec
+, and the
+OAT
+variants use the same encoder and decoder capacity: 6 Transformer
+layers, 8 attention heads, and model dimension 256.
+QueST
+and
+OAT
+use
+finite scalar quantization (FSQ) with levels
+[
+8
+,
+8
+,
+6
+,
+5
+]
+[8,8,6,5]
+, corresponding to
+8
+×
+8
+×
+6
+×
+5
+=
+1920
+≈
+2048
+8\times 8\times 6\times 5=1920\approx 2048
+discrete
+codes
+(
+Mentzer et al., 2024
+)
+. For
+ACodec
+, we
+follow the official implementation and use vector quantization with latent
+dimension 512 and codebook size 2048.
+C.3
+Policy Implementations
+The lightweight AR policy uses the
+Transformer
+backbone: image and robot
+state observations enter through cross-attention, and the model predicts action
+token logits directly. Vision-language model (VLM) policies instead place
+observation, language, and state tokens in the language model context and
+attach an action token suffix. To make action codes valid VLM outputs, we
+extend each VLM tokenizer with the special token set
+𝒮
+⊣
+⌋
+⊔
+\displaystyle\mathcalcm{S}_{\mathrm{act}}
+=
+{
+<|action_
+​
+i
+​
+|>
+:
+i
+∈
+{
+0
+,
+…
+,
+|
+𝒱
+|
+−
+∞
+}
+}
+\displaystyle=\{\texttt{<|action\_}i\texttt{|>}:i\in\{0,\ldots,|\mathcalcm{V}|-1\}\}
+∪
+{
+<|action_mask|>
+}
+.
+\displaystyle\cup\{\texttt{<|action\_mask|>}\}.
+Each
+<|action_
+i
+|>
+maps to one discrete action code, and
+<|action_mask|>
+supplies the mask symbol for block-wise
+autoregression (
+BAR
+). The VLM retains its backbone-specific context attention:
+PaliGemma2
+uses full attention over context tokens, whereas
+Qwen3VL
+uses causal
+attention. The action suffix follows the selected block-causal schedule, which
+reduces to standard causal attention for singleton blocks.
+AR and token co-training (TC) policies differ in how this suffix is used. In
+VLM AR policies, the action suffix uses the block-shifted masks from
+Sec.
+5.1
+and is detokenized into continuous actions. In VLM TC policies,
+action token cross-entropy updates the VLM, but token logits are not sampled at
+inference. A flow-matching expert generates actions from noisy action inputs
+conditioned on detached layer-wise VLM key/value (K/V) context; the flow loss
+updates only the expert. We use velocity flow matching with 10 Euler steps.
+C.4
+Optimization Recipes
+Table
+8
+lists the optimization recipe used by each
+model family. Learned latent tokenizers use one recipe; all discrete
+AR policies, including
+BAR
+patterns, use a single policy optimization recipe
+independent of generation pattern; and TC policies use a separate recipe for
+their joint token and flow objective. This presentation keeps the appendix
+focused on comparability:
+within a family, differences in closed-loop success should be read against a
+fixed optimizer, learning rate schedule, weight decay, gradient clipping, and
+batch size. In
+Table
+8
+, Opt., LR, LR sched., Min LR
+ratio, WD, and Clip denote the optimizer, learning rate, learning rate schedule,
+minimum learning rate ratio, weight decay, and gradient clipping norm,
+respectively.
+Component
+Opt.
+LR
+Batch
+LR sched.
+Min LR ratio
+WD
+Clip
+Latent tokenizers
+AdamW
+5e-5
+512
+constant
+–
+0
+1.0
+AR policies
+AdamW
+1e-4
+16
+cosine
+0.1
+1e-6
+1.0
+TC policies
+AdamW
+5e-5
+32
+constant
+–
+1e-6
+1.0
+Table 8:
+Training recipes.
+Optimization settings for learned latent
+tokenizers, AR policies, and TC policies. The AR row covers token-wise,
+fixed-size, one-shot, and variable block patterns. Opt. denotes the optimizer;
+LR and LR sched. denote the learning rate and its schedule; Min LR ratio is the
+minimum learning rate divided by the initial rate; WD denotes weight decay;
+and Clip denotes the gradient clipping norm.
+Appendix D
+Action Tokenizer Baselines and Their Tradeoffs
+D.1
+Per-Dimension Binning Is Total but Long
+Per-dimension
+Bin
+is a standard baseline for autoregressive (AR) robot
+policies and provides total decoding over its discrete output
+space
+(
+Brohan et al., 2023
+;
+Zitkovich et al., 2023
+;
+Kim et al., 2024
+)
+. Each scalar action
+coordinate is normalized to a fixed range, commonly
+[
+−
+1
+,
+1
+]
+[-1,1]
+. The range is then
+divided into
+N
+N
+uniform bins, and each coordinate is mapped to the
+corresponding bin index. For an action
+chunk of shape
+H
+a
+×
+D
+a
+H_{a}\times D_{a}
+,
+Bin
+produces the serialization
+𝒯
+(
+⊣
+∞
+:
+ℋ
+⊣
+)
+=
+[
+𝒯
+∞
+,
+∞
+,
+…
+,
+𝒯
+∞
+,
+𝒟
+⊣
+,
+𝒯
+∈
+,
+∞
+,
+…
+,
+𝒯
+ℋ
+⊣
+,
+𝒟
+⊣
+]
+.
+\mathcalcm{T}(a_{1:H_{a}})=[T_{1,1},\ldots,T_{1,D_{a}},T_{2,1},\ldots,T_{H_{a},D_{a}}].
+Each coordinate token satisfies
+T
+i
+,
+j
+∈
+[
+N
+]
+T_{i,j}\in[N]
+. If every scalar is emitted as
+its own token, the resulting token horizon is
+H
+l
+=
+H
+a
+​
+D
+a
+H_{l}=H_{a}D_{a}
+.
+Bin
+is reliable because its detokenizer is simple and total. Every bin index
+maps back to a scalar action value, so every sampled token sequence of the
+expected length maps to an action chunk. It also has near-perfect reconstruction
+as the number of bins grows, up to quantization error. Because the
+D
+a
+D_{a}
+coordinates at one time step can be predicted jointly,
+Bin
+is compatible with
+simple block-wise generation.
+The drawbacks are its high token rate and manually imposed ordering. Common
+action chunks can require hundreds of tokens, increasing training cost and
+leaving at least
+H
+a
+H_{a}
+sequential
+prediction steps under the natural block pattern. The token order is
+also a manual serialization over dimensions and time: a prefix may
+contain a few coordinates of the first action step while saying nothing about
+the rest of the trajectory. Thus
+Bin
+is reliable as a decoder and supports
+coordinate blocks, but remains poor as a compact, predictable action
+representation: it satisfies
+P.2
+and simple block-wise generation, but
+fails to satisfy
+P.1
+and
+P.3
+. The next natural attempt is to compress action
+chunks while preserving a structured order.
+D.2
+Frequency-Domain Tokens Are Ordered but Not Total
+Frequency-domain tokenizers address the rate and ordering weaknesses of
+per-dimension binning by representing action trajectories through spectral
+coefficients
+(
+Cooley and Tukey, 1965
+)
+. Frequency-space Action Sequence
+Tokenization (
+FAST
+) is one representative example: it applies the discrete
+cosine transform (DCT), quantizes the resulting spectral coefficients, and then
+applies byte-pair encoding
+(BPE)
+(
+Ahmed et al., 1974
+;
+Gage, 1994
+;
+Sennrich et al., 2016
+;
+Pertsch et al., 2025
+)
+.
+The resulting order is compatible with AR policies because
+low-frequency components appear before high-frequency components. Early tokens tend to
+describe coarse motion structure, while later tokens encode higher-frequency
+detail. This gives
+FAST
+a form of AR-friendly ordering and high information
+density.
+The limitation is structural decodability. A robot action chunk requires a fixed
+coefficient topology before it can be reshaped and transformed back into
+H
+a
+×
+D
+a
+H_{a}\times D_{a}
+control. After deterministic pruning, quantization, or
+flattening, the detokenizer expects a coefficient stream of fixed length
+N
+coef
+N_{\mathrm{coef}}
+,
+and the positions in this stream are not interchangeable: each index
+corresponds to a particular frequency basis, temporal component, and action
+dimension.
+BPE breaks this fixed-topology assumption because tokens expand to
+variable-length coefficient sequences. Let
+e
+⁡
+(
+T
+i
+)
+e(T_{i})
+be the coefficient
+subsequence obtained by expanding token
+T
+i
+T_{i}
+. For a generated sequence
+T
+1
+:
+L
+T_{1:L}
+, the recovered coefficient stream has length
+|
+e
+⁡
+(
+T
+1
+)
+⊕
+e
+⁡
+(
+T
+2
+)
+⊕
+⋯
+⊕
+e
+⁡
+(
+T
+L
+)
+|
+=
+∑
+i
+=
+1
+L
+|
+e
+⁡
+(
+T
+i
+)
+|
+.
+\displaystyle\left|e(T_{1})\oplus e(T_{2})\oplus\cdots\oplus e(T_{L})\right|=\sum_{i=1}^{L}|e(T_{i})|.
+Valid decoding requires this length to equal
+N
+coef
+N_{\mathrm{coef}}
+. Equivalently, the natural
+domain of the
+FAST
+detokenizer is
+𝒟
+ℱ𝒜𝒮𝒯
+=
+{
+𝒯
+∞
+:
+ℒ
+:
+∑
+⟩
+=
+∞
+ℒ
+|
+⌉
+(
+𝒯
+⟩
+)
+|
+=
+𝒩
+⌋
+≀
+⌉
+{
+}
+,
+\displaystyle\mathcalcm{D}_{\mathrm{FAST}}=\{T_{1:L}:\sum_{i=1}^{L}|e(T_{i})|=N_{\mathrm{coef}}\},
+which is a strict subset of the token sequences an AR policy can
+emit. A next-token policy is not inherently constrained to stay inside
+𝒟
+ℱ𝒜𝒮𝒯
+\mathcalcm{D}_{\mathrm{FAST}}
+, so a generated sequence can expand to too few or
+too many coefficients. In that case, the inverse reshape and inverse frequency
+transform are mathematically undefined.
+This creates a mismatch with fixed-position policy interfaces. Padding or
+truncation can keep the length valid, but later symbols occupy shifted
+coefficient slots. Rejection or constrained decoding instead changes what the
+policy may sample. Thus
+FAST
+is compact and ordered, but not total over
+unconstrained policy outputs. Its variable-length expansion also destabilizes
+fixed token budgets and block-wise autoregression (
+BAR
+) schedules, motivating
+learned latents with a fixed token horizon and a decoder defined over the full
+latent space.
+D.3
+Learned Latents Are Compact but Not Necessarily Predictable
+Learned latent tokenizers address compression by learning a neural bottleneck
+for action chunks. Methods such as Quantized Skill Transformer (
+QueST
+) and
+ACodec
+map an action chunk into a latent sequence of shape
+H
+l
+×
+D
+l
+H_{l}\times D_{l}
+, quantize the latents with vector quantization or finite scalar
+quantization (FSQ), and decode them back into
+continuous actions
+(
+Lee et al., 2024
+;
+van den Oord et al., 2017
+;
+Mentzer et al., 2024
+;
+Mete et al., 2024
+;
+Wang et al., 2025
+;
+Dong et al., 2026
+)
+.
+The latent horizon
+H
+l
+H_{l}
+and latent dimension
+D
+l
+D_{l}
+are hyperparameters, often
+chosen to be much smaller than the raw action dimension
+H
+a
+​
+D
+a
+H_{a}D_{a}
+. For example,
+an action chunk with horizon
+H
+a
+=
+32
+H_{a}=32
+can be represented by a latent sequence
+with
+H
+l
+=
+8
+H_{l}=8
+tokens.
+These tokenizers are attractive from a rate–distortion viewpoint. They can be
+much more compact than
+Bin
+, and their learned decoders are total over the
+discrete latent space: any valid code index at each latent position can be
+embedded and decoded into a continuous action chunk. This satisfies
+P.1
+and
+P.2
+under the policy’s supported token vocabulary.
+However, compactness and total decodability do not by themselves make the tokens
+learnable policy targets
+(
+Ramanujan et al., 2025
+)
+. For sequential latent tokenizers such as
+QueST
+, a latent
+sequence optimized mainly for endpoint reconstruction need not put important
+motion information early. The policy may then have to predict latent indices in
+an order that was not designed for next-token learning.
+ACodec
+provides the prior fixed-size block prediction baseline in our
+comparison. Its latent groups are designed for joint prediction and joint
+decoding, so the policy emits a fixed block of action tokens per generation
+step
+(
+Dong et al., 2026
+)
+.
+This reduces serial policy depth without exposing an AR-friendly prefix order.
+In our taxonomy, the tradeoff is block modeling difficulty: the policy must
+infer the tokens in each fixed block together. The remaining gap is an ordered
+latent code that stays compact and total while giving next-token prediction a
+more learnable conditional structure.
+Appendix E
+Rate–Distortion Across Action Token Budgets
+Table
+9
+gives the numeric values behind the
+rate–distortion curves in
+Fig.
+7
+. Full-budget
+baselines appear as one operating point per benchmark and include per-dimension
+Bin
+, Frequency-space Action Sequence Tokenization (
+FAST
+), Quantized Skill
+Transformer (
+QueST
+), and ActionCodec (
+ACodec
+).
+OAT
+reports
+partial decodings at
+k
+∈
+{
+1
+,
+2
+,
+4
+,
+8
+,
+16
+}
+k\in\{1,2,4,8,16\}
+under token-wise and power-of-two
+variants. For
+FAST
+, the token count is the average byte-pair encoding (BPE)
+length. The table reports the number of tokens (#Tok) and mean squared error
+(MSE), reported in units of
+10
+−
+3
+10^{-3}
+,
+to keep the table compact; the main-paper figure plots the corresponding raw
+MSE values on logarithmic axes. The table highlights the diagnostic role of
+rate–distortion: the power-of-two variant closely tracks the token-wise variant
+across token budgets, so the closed-loop differences should be read as
+differences in policy prediction difficulty and generation pattern, not as
+reconstruction failures.
+Scheme
+LIBERO
+RoboMimic
+MetaWorld
+RoboCasa365
+SimplerEnv
+#Tok
+MSE
+(
+×
+10
+−
+3
+\times 10^{-3}
+)
+#Tok
+MSE
+(
+×
+10
+−
+3
+\times 10^{-3}
+)
+#Tok
+MSE
+(
+×
+10
+−
+3
+\times 10^{-3}
+)
+#Tok
+MSE
+(
+×
+10
+−
+3
+\times 10^{-3}
+)
+#Tok
+MSE
+(
+×
+10
+−
+3
+\times 10^{-3}
+)
+Bin
+224
+224
+0.0
+0.0
+224
+224
+0.0
+0.0
+128
+128
+1.2
+1.2
+384
+384
+0.0
+0.0
+56
+56
+0.00
+0.00
+FAST
+47.5
+47.5
+0.3
+0.3
+50.9
+50.9
+0.4
+0.4
+20.5
+20.5
+67.9
+67.9
+42.2
+42.2
+0.2
+0.2
+11.0
+11.0
+0.19
+0.19
+QueST
+16
+16
+2.8
+2.8
+16
+16
+3.1
+3.1
+16
+16
+24.9
+24.9
+16
+16
+1.5
+1.5
+4
+4
+0.94
+0.94
+ACodec
+16
+16
+0.7
+0.7
+16
+16
+2.3
+2.3
+16
+16
+8.2
+8.2
+16
+16
+1.4
+1.4
+16
+16
+0.04
+0.04
+OAT
+1
+sing
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{sing}}_{1}
+1
+1
+14.7
+14.7
+1
+1
+12.4
+12.4
+1
+1
+731.4
+731.4
+1
+1
+16.0
+16.0
+1
+1
+0.81
+0.81
+OAT
+2
+sing
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{sing}}_{2}
+2
+2
+7.3
+7.3
+2
+2
+7.8
+7.8
+2
+2
+110.0
+110.0
+2
+2
+8.9
+8.9
+2
+2
+0.35
+0.35
+OAT
+4
+sing
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{sing}}_{4}
+4
+4
+3.8
+3.8
+4
+4
+5.3
+5.3
+4
+4
+38.1
+38.1
+4
+4
+5.2
+5.2
+4
+4
+0.21
+0.21
+OAT
+8
+sing
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{sing}}_{8}
+8
+8
+2.1
+2.1
+8
+8
+3.1
+3.1
+8
+8
+32.7
+32.7
+8
+8
+2.5
+2.5
+8
+8
+0.11
+0.11
+OAT
+16
+sing
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{sing}}_{16}
+16
+16
+1.0
+1.0
+16
+16
+1.9
+1.9
+16
+16
+32.1
+32.1
+16
+16
+1.3
+1.3
+16
+16
+0.05
+0.05
+OAT
+1
+pow2
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{pow2}}_{1}
+1
+1
+16.2
+16.2
+1
+1
+12.9
+12.9
+1
+1
+734.6
+734.6
+1
+1
+16.2
+16.2
+1
+1
+0.82
+0.82
+OAT
+2
+pow2
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{pow2}}_{2}
+2
+2
+7.4
+7.4
+2
+2
+7.8
+7.8
+2
+2
+107.1
+107.1
+2
+2
+8.9
+8.9
+2
+2
+0.35
+0.35
+OAT
+4
+pow2
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{pow2}}_{4}
+4
+4
+3.6
+3.6
+4
+4
+5.3
+5.3
+4
+4
+44.4
+44.4
+4
+4
+4.9
+4.9
+4
+4
+0.20
+0.20
+OAT
+8
+pow2
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{pow2}}_{8}
+8
+8
+1.9
+1.9
+8
+8
+3.0
+3.0
+8
+8
+27.7
+27.7
+8
+8
+2.4
+2.4
+8
+8
+0.11
+0.11
+OAT
+16
+pow2
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{pow2}}_{16}
+16
+16
+0.9
+0.9
+16
+16
+1.8
+1.8
+16
+16
+26.4
+26.4
+16
+16
+1.2
+1.2
+16
+16
+0.06
+0.06
+Table 9:
+Rate–distortion of action tokenizers.
+#Tok is the number
+of discrete action tokens used for one action chunk; for
+FAST
+, it is the
+average BPE length. MSE is measured after detokenization in raw action space
+and reported in units of
+10
+−
+3
+10^{-3}
+; lower is better. Baseline tokenizers are evaluated at
+their full generated length, while
+OAT
+k
+sing
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{sing}}_{k}
+and
+OAT
+k
+pow2
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{pow2}}_{k}
+decode only the
+first
+k
+k
+ordered tokens to show token-wise and power-of-two partial
+reconstruction.
+Appendix F
+Autoregressive Action Generation with Vision-Language Models
+Table
+10
+gives the tabular values behind the
+vision-language model (VLM) policy success plots with autoregressive (AR) action
+token generation in
+Fig.
+8
+. The table compares
+OAT
+with per-dimension
+Bin
+, Frequency-space Action Sequence
+Tokenization (
+FAST
+), Quantized Skill Transformer (
+QueST
+), and ActionCodec
+(
+ACodec
+). For
+FAST
+, symbolic token and policy call counts depend on the
+generated byte-pair encoding (BPE) length. In the table, # Tokens and # Calls
+denote the token count and sequential policy call count, while Avg. denotes
+average. The table separates the two VLM backbones so that tokenizer effects are
+compared within a fixed policy model, then reports success across the four
+benchmark groups and two benchmark-balanced summaries. The
+LIBERO
+column
+averages the Long, Goal, Object, and Spatial suites, matching the aggregation
+used in the main-paper figure.
+PaliGemma2
+Scheme
+# Tokens
+# Calls
+LIBERO
+RoboMimic
+RoboCasa365
+SimplerEnv
+Avg. Success
+Avg. Rank
+Bin
+H
+a
+​
+D
+a
+H_{a}D_{a}
+H
+a
+H_{a}
+14.2
+14.2
+7.0
+7.0
+3.2
+3.2
+20.5
+20.5
+11.2
+11.2
+13.3
+13.3
+FAST
+|
+T
+|
+|T|
+|
+T
+|
+|T|
+70.2
+70.2
+62.0
+62.0
+44.4
+44.4
+17.0
+17.0
+48.4
+48.4
+9.5
+9.5
+QueST
+H
+l
+H_{l}
+H
+l
+H_{l}
+65.9
+65.9
+64.5
+64.5
+49.6
+49.6
+54.0
+54.0
+58.5
+58.5
+5.9
+5.9
+ACodec
+H
+l
+H_{l}
+1
+78.7
+78.7
+54.0
+54.0
+51.2
+51.2
+26.5
+26.5
+52.6
+52.6
+6.3
+6.3
+OAT
+1
+sing
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{sing}}_{1}
+1
+1
+28.2
+28.2
+10.0
+10.0
+24.8
+24.8
+16.0
+16.0
+19.8
+19.8
+13.0
+13.0
+OAT
+2
+sing
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{sing}}_{2}
+2
+2
+72.5
+72.5
+29.0
+29.0
+44.8
+44.8
+35.5
+35.5
+45.5
+45.5
+9.4
+9.4
+OAT
+4
+sing
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{sing}}_{4}
+4
+4
+73.4
+73.4
+42.0
+42.0
+48.0
+48.0
+35.5
+35.5
+49.7
+49.7
+8.6
+8.6
+OAT
+8
+sing
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{sing}}_{8}
+8
+8
+78.0
+78.0
+65.0
+65.0
+58.8
+58.8
+39.0
+39.0
+60.2
+60.2
+4.8
+4.8
+OAT
+16
+sing
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{sing}}_{16}
+16
+16
+79.7
+79.7
+66.0
+66.0
+60.4
+60.4
+48.5
+48.5
+63.7
+63.7
+2.9
+2.9
+OAT
+1
+pow2
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{pow2}}_{1}
+1
+1
+31.4
+31.4
+8.5
+8.5
+28.4
+28.4
+18.0
+18.0
+21.6
+21.6
+12.3
+12.3
+OAT
+2
+pow2
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{pow2}}_{2}
+2
+2
+73.7
+73.7
+24.5
+24.5
+49.2
+49.2
+44.5
+44.5
+48.0
+48.0
+8.0
+8.0
+OAT
+4
+pow2
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{pow2}}_{4}
+4
+3
+76.3
+76.3
+48.0
+48.0
+62.4
+62.4
+49.0
+49.0
+58.9
+58.9
+5.0
+5.0
+OAT
+8
+pow2
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{pow2}}_{8}
+8
+4
+78.2
+78.2
+53.5
+53.5
+62.8
+62.8
+56.5
+56.5
+62.8
+62.8
+3.3
+3.3
+OAT
+16
+pow2
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{pow2}}_{16}
+16
+5
+80.8
+80.8
+60.0
+60.0
+60.4
+60.4
+54.0
+54.0
+63.8
+63.8
+3.0
+3.0
+Qwen3VL
+Scheme
+# Tokens
+# Calls
+LIBERO
+RoboMimic
+RoboCasa365
+SimplerEnv
+Avg. Success
+Avg. Rank
+Bin
+H
+a
+​
+D
+a
+H_{a}D_{a}
+H
+a
+H_{a}
+0.0
+0.0
+0.5
+0.5
+1.6
+1.6
+1.0
+1.0
+0.8
+0.8
+14.0
+14.0
+FAST
+|
+T
+|
+|T|
+|
+T
+|
+|T|
+62.8
+62.8
+27.5
+27.5
+32.8
+32.8
+5.0
+5.0
+32.0
+32.0
+10.6
+10.6
+QueST
+H
+l
+H_{l}
+H
+l
+H_{l}
+58.4
+58.4
+49.0
+49.0
+14.8
+14.8
+6.0
+6.0
+32.1
+32.1
+9.5
+9.5
+ACodec
+H
+l
+H_{l}
+1
+76.5
+76.5
+63.5
+63.5
+45.2
+45.2
+23.5
+23.5
+52.2
+52.2
+4.5
+4.5
+OAT
+1
+sing
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{sing}}_{1}
+1
+1
+33.0
+33.0
+12.0
+12.0
+27.2
+27.2
+5.5
+5.5
+19.4
+19.4
+11.8
+11.8
+OAT
+2
+sing
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{sing}}_{2}
+2
+2
+70.9
+70.9
+29.5
+29.5
+48.4
+48.4
+11.0
+11.0
+40.0
+40.0
+8.8
+8.8
+OAT
+4
+sing
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{sing}}_{4}
+4
+4
+76.4
+76.4
+34.5
+34.5
+55.2
+55.2
+12.0
+12.0
+44.5
+44.5
+6.8
+6.8
+OAT
+8
+sing
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{sing}}_{8}
+8
+8
+78.5
+78.5
+52.5
+52.5
+57.6
+57.6
+13.5
+13.5
+50.5
+50.5
+4.1
+4.1
+OAT
+16
+sing
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{sing}}_{16}
+16
+16
+82.0
+82.0
+67.0
+67.0
+62.0
+62.0
+16.0
+16.0
+56.8
+56.8
+1.5
+1.5
+OAT
+1
+pow2
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{pow2}}_{1}
+1
+1
+31.1
+31.1
+8.5
+8.5
+32.8
+32.8
+3.5
+3.5
+19.0
+19.0
+12.4
+12.4
+OAT
+2
+pow2
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{pow2}}_{2}
+2
+2
+72.7
+72.7
+20.0
+20.0
+52.4
+52.4
+13.0
+13.0
+39.5
+39.5
+8.3
+8.3
+OAT
+4
+pow2
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{pow2}}_{4}
+4
+3
+78.8
+78.8
+31.0
+31.0
+53.2
+53.2
+15.0
+15.0
+44.5
+44.5
+5.6
+5.6
+OAT
+8
+pow2
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{pow2}}_{8}
+8
+4
+79.3
+79.3
+47.0
+47.0
+55.6
+55.6
+19.0
+19.0
+50.2
+50.2
+3.8
+3.8
+OAT
+16
+pow2
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{pow2}}_{16}
+16
+5
+81.8
+81.8
+48.0
+48.0
+57.6
+57.6
+15.0
+15.0
+50.6
+50.6
+3.5
+3.5
+Table 10:
+Closed-loop VLM AR policy success rates.
+Separate table
+blocks report the two VLM backbones. Within each block, rows compare action
+token schemes and, for
+OAT
+, token budgets; # Tokens and # Calls give
+the token count and sequential policy call count. Entries are mean task
+success rates over 50 rollouts per task.
+Avg. Success
+gives equal weight to
+LIBERO
+,
+RoboMimic
+,
+RoboCasa365
+, and
+SimplerEnv
+;
+Avg. Rank
+applies the same
+aggregation across benchmarks to per-benchmark ranks, where lower is better.
+For baseline tokenizers, # Tokens and # Calls are symbolic because token
+counts can depend on benchmark action dimensions or generated BPE length; for
+OAT
+sing
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{sing}}
+and
+OAT
+pow2
+\mbox{{\color[rgb]{0.543,0.082,0.2188}{OAT}}}^{\mathrm{pow2}}
+, they report the evaluated token budget and the number of
+policy calls required by the generation pattern.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+      methods listed below:
+Click the "Report Issue"
+(
+)
+button, located in the page header.
+Tip:
+You can select the relevant text first, to include it in your report.
+Our team has already identified
+the following issues
+. We appreciate your time reviewing and reporting rendering errors we
+      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+      should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+      all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a
+list of packages that need conversion
+, and welcome
+developer contributions
+.
+We gratefully acknowledge support from our
+major funders
+,
+member institutions
+,
+,
+        and all contributors.
+About
+·
+Help
+·
+Contact
+·
+Subscribe
+·
+Copyright
+·
+Privacy
+·
+Accessibility
+·
+Operational Status
+(opens in new tab)

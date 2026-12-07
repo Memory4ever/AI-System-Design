@@ -1,0 +1,762 @@
+[
+  {
+    "tag": "h5",
+    "id": "modal-title",
+    "text": "Report GitHub Issue"
+  },
+  {
+    "tag": "p",
+    "id": "selectedTextModalDescription",
+    "text": "Content selection saved. Describe the issue below:"
+  },
+  {
+    "tag": "h1",
+    "id": null,
+    "text": "Offline RL with Hierarchical Action Chunking"
+  },
+  {
+    "tag": "p",
+    "id": "abstract1.1",
+    "text": "Offline goal-conditioned reinforcement learning (RL) holds the promise of learning general-purpose policies from static datasets. However, scaling these methods to long-horizon tasks remains a challenge due to the “curse of horizon”, where value estimation errors can compound through long chains of bootstrapped Bellman backups. Existing hierarchical approaches mitigate this by decomposing tasks into subgoals, yet they often rely on low-level controllers that suffer from myopic execution and biased value estimates. In this work, we propose Hierarchical Implicit Q-Chunking (HiQC) , an offline goal-conditioned RL algorithm that combines high-level latent planning with low-level action chunking. By conditioning the low-level critic on temporally extended action sequences, HiQC enables unbiased k -step value backups, compressing the horizon at both the planning and execution levels. We theoretically demonstrate that this dual decomposition results in a tighter bound on value error under a bounded per-backup error model compared to standard hierarchy or flat chunking alone. Empirically, HiQC achieves the highest aggregate performance among the compared methods on the OGBench suite, with its largest gains on long-horizon navigation tasks such as humanoid-giant ."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "1 Introduction"
+  },
+  {
+    "tag": "p",
+    "id": "S1.p1.1",
+    "text": "Offline reinforcement learning (RL) provides a framework for deriving optimal policies from static datasets, circumventing the need for expensive online interaction ( Levine et al., 2020 ) . An obstacle to the success of offline RL in complex environments is the curse of horizon ( Liu et al., 2018 ; Park et al., 2025b ) . Popular offline RL algorithms rely on temporal difference (TD) learning ( Kostrikov et al., 2022a ) , which minimizes the error between a value estimate and a bootstrapped Bellman target ( Sutton, 1988 ; Sutton and Barto, 2018 ) . In the offline setting, extrapolation errors on out-of-distribution actions introduce bias into this target ( Kumar et al., 2020 ) . As the task horizon increases, these biases can compound through long chains of recursive Bellman backups, rendering value estimates unreliable for distant goals ( Park et al., 2025b ) ."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p2.1",
+    "text": "The bias accumulation can be mitigated by employing n -step returns, which skips n steps of rewards before bootstrapping. However, as n grows, this approach suffers from high variance, particularly in stochastic environments or when the data distribution deviates from the policy ( Brandfonbrener et al., 2021 ) . Hierarchical reinforcement learning (HRL) offers an alternative mechanism for horizon reduction by decomposing tasks into sequences of high-level subgoals ( Nachum et al., 2018 ; Park et al., 2023 ) . Yet, standard hierarchies often rely on low-level policies that execute single actions to reach these subgoals. Consequently, the low-level policy remains susceptible to the curse of horizon over the duration of the subgoal, while the high-level policy depends on a potentially unstable low-level controller ( Park et al., 2025b ) ."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p3.1",
+    "text": "Independently, action chunking has emerged as a technique in imitation learning to assist in generating temporally coherent actions where policies predict sequences of future actions rather than single steps ( Zhao et al., 2023 ) . Recent work has shown that within TD learning, action chunking allows the critic to perform unbiased n -step backups over the length of the chunk, effectively compressing the execution horizon ( Li et al., 2025b ) . While action chunking is useful for low-level policies, it only reduces the horizon by a constant factor, which may be insufficient for long-horizon tasks."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p4.1",
+    "text": "In this work, we introduce Hierarchical Implicit Q-Chunking (HiQC) , an offline goal-conditioned RL algorithm designed to mitigate error accumulation through a dual horizon reduction on both the planning horizon and the execution horizon. In HiQC, the low-level policy operates directly on action chunks as the action space. This allows the low-level critic to utilize unbiased k -step returns. Simultaneously, the high-level policy decomposes the long-horizon task into a sequence of subgoals with a shorter horizon. By enforcing this chunk-based low-level policy, HiQC compresses the effective horizon at both the planning and execution levels, reducing the recursion depth required for value estimation."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p5.1",
+    "text": "Our main contributions operate at three distinct levels:"
+  },
+  {
+    "tag": "p",
+    "id": "S1.I1.i1.p1.1",
+    "text": "Core structural idea. We introduce Hierarchical Implicit Q-Chunking (HiQC) , an offline goal-conditioned RL algorithm whose central structure combines a latent hierarchical planner with a low-level controller that operates on action chunks. This design enables stable long-horizon learning by ensuring unbiased value propagation at the low level and compressed planning at the high level."
+  },
+  {
+    "tag": "p",
+    "id": "S1.I1.i2.p1.1",
+    "text": "Theoretical analysis. We analyze this structure under a bounded per-backup error model, showing that decomposing the task horizon T into subgoals and action chunks of size k yields a value estimation error bound scaling with 𝒪 ⁡ ( T / k ) rather than the 𝒪 ⁡ ( T ) of flat TD learning or the 𝒪 ⁡ ( T ) of standard hierarchies. This analysis is intended to build intuition for the benefit of the dual decomposition within a simplified bootstrap-chain model, rather than to provide end-to-end guarantees for the full algorithm."
+  },
+  {
+    "tag": "p",
+    "id": "S1.I1.i3.p1.1",
+    "text": "Practical instantiation and empirical validation. We instantiate the structure with expectile-based value learning, advantage-weighted regression, and a Conditional Flow Matching chunk policy, and evaluate it on OGBench ( Park et al., 2025a ) . HiQC achieves the best aggregate score, with its largest gains on long-horizon navigation (e.g., humanoid-giant , pointmaze-giant )."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "2 Related Work"
+  },
+  {
+    "tag": "p",
+    "id": "S2.p1.1",
+    "text": "Offline Reinforcement Learning. Offline RL algorithms aim to learn optimal policies from static datasets without online interaction ( Levine et al., 2020 ) . A challenge in this setting is the distributional shift between the learned policy and the behavioral policy, which leads to value overestimation for out-of-distribution actions ( Kumar et al., 2020 ) . To address this, prior methods have employed constraints on the policy ( Fujimoto et al., 2019 ) , conservative value estimation ( Kumar et al., 2020 ) , or in-sample advantage weighted regression such as Implicit Q-Learning (IQL) ( Kostrikov et al., 2022b ) . While these methods have shown success, they often struggle in long-horizon tasks due to the accumulation of temporal difference (TD) errors over many time steps, a phenomenon characterized as the curse of horizon ( Park et al., 2025b ) . Our work builds upon the value learning stability of IQL but addresses the horizon bottleneck through hierarchical and low-level action abstractions."
+  },
+  {
+    "tag": "p",
+    "id": "S2.p2.1",
+    "text": "Hierarchical Reinforcement Learning. Hierarchical RL (HRL) decomposes long-horizon problems into tractable sub-problems, typically formalized under the options framework ( Sutton et al., 1999 ) . In the context of goal-conditioned RL, this often manifests as a high-level policy generating subgoals for a low-level controller ( Nachum et al., 2018 ) . While early methods operated in the raw observation space, recent approaches have demonstrated the efficacy of planning over latent representations. Notably, Hierarchical Implicit Q-Learning (HIQL) ( Park et al., 2023 ) learns a two-level hierarchy from a single value function, where the high-level policy predicts latent subgoals and the low-level policy reaches them. Although HIQL effectively reduces the decision horizon for the high-level policy, its low-level controller operates at a single-step granularity, leaving it susceptible to local horizon effects and high-frequency actuation noise. HiQC extends this paradigm by integrating action chunking into the low-level controller, further compressing the effective horizon."
+  },
+  {
+    "tag": "p",
+    "id": "S2.p3.1",
+    "text": "Action Chunking in Learning. Action chunking, the prediction of action sequences rather than single atomic actions, has gained prominence in imitation learning to model temporal correlations and mitigate compounding errors ( Zhao et al., 2023 ; Intelligence et al., 2025 ; Park et al., 2024 ) . In the realm of reinforcement learning, Q-Chunking ( Li et al., 2025b ) adapted this concept to TD learning, demonstrating that using action chunks on the critic allows for unbiased n -step backups. This effectively accelerates value propagation and encourages temporally coherent exploration. Variations such as Decoupled Q-Chunking ( Li et al., 2025a ) have further refined this by separating the critic’s chunk length from the policy’s execution horizon. HiQC unifies these streams of research: we employ the latent goal-reaching structure of HIQL to handle global task decomposition into subgoals, while leveraging the temporal abstraction of Q-Chunking at the local level to ensure robust low-level execution and efficient value learning."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "3 Preliminaries"
+  },
+  {
+    "tag": "p",
+    "id": "S3.p1.1",
+    "text": "Problem Setting. We consider the offline goal-conditioned reinforcement learning setting modeled as a Markov decision process (MDP) ℳ = ( 𝒮 , 𝒜 , p , r , γ ) , where 𝒮 is the state space, 𝒜 is the action space, p ⁡ ( s ′ | s , a ) is the transition dynamics, and γ ∈ [ 0 , 1 ) is the discount factor. We assume the goal space 𝒢 coincides with the state space 𝒮 . The reward function r ⁡ ( s , g ) typically indicates binary success (e.g., 𝕀 [ s = g ] ) or sparse distance. We are provided with a static dataset 𝒟 = { τ ( i ) } i = 1 N consisting of trajectories τ = ( s 0 , a 0 , s 1 , … , s T ) . The objective is to learn a goal-conditioned policy π ⁡ ( a | s , g ) that maximizes the expected cumulative discounted reward from 𝒟 without further environment interaction."
+  },
+  {
+    "tag": "p",
+    "id": "S3.p2.1",
+    "text": "Implicit Q-Learning (IQL). IQL ( Kostrikov et al., 2022b ) is an offline RL algorithm that avoids querying values for out-of-distribution actions—a common source of value overestimation—by treating the Bellman maximization as an expectile regression problem. IQL learns a value function V ψ ​ ( s , g ) and a Q-function Q θ ​ ( s , a , g ) by minimizing the following objectives:"
+  },
+  {
+    "tag": "table",
+    "id": "S3.EGx1",
+    "text": "| | L V ​ ( ψ ) | = 𝔼 s , a , g ∼ 𝒟 ​ [ L 2 τ ​ ( Q θ ^ ​ ( s , a , g ) − V ψ ​ ( s , g ) ) ] , | | (1) | | L Q ​ ( θ ) | = 𝔼 s , a , s ′ , g ∼ 𝒟 ​ [ ( r ⁡ ( s , g ) + γ ​ V ψ ​ ( s ′ , g ) − Q θ ​ ( s , a , g ) ) 2 ] , | | (2)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.p2.2",
+    "text": "where L 2 τ ​ ( u ) = | τ − 𝕀 ⁡ ( u < 0 ) | ​ u 2 is the expectile loss with parameter τ ∈ ( 0.5 , 1 ) . The value function V ψ approximates the expectile of the Q-values, which implicitly estimates the value of the best actions supported by the data. The policy is then extracted via advantage-weighted regression (AWR) ( Peng et al., 2019 ) ."
+  },
+  {
+    "tag": "p",
+    "id": "S3.p3.1",
+    "text": "Q-Learning with Action Chunking. Action chunking extends the standard MDP formulation by treating sequences of actions as atomic units. Let 𝐚 t : t + k = ( a t , a t + 1 , … , a t + k − 1 ) ∈ 𝒜 k denote an action chunk of length k . In this setting, the policy π ( 𝐚 t : t + k | s t ) predicts a sequence of k actions, which are executed open-loop."
+  },
+  {
+    "tag": "p",
+    "id": "S3.p4.1",
+    "text": "Standard approaches using n -step returns in offline RL often introduce bias because the intermediate actions in the dataset may not match the learned policy ( Li et al., 2025b ) . Q-Chunking addresses this by training a critic Q ( s t , 𝐚 t : t + k ) conditioned on the entire action sequence. Because the critic evaluates the specific sequence present in the buffer, the k -step Bellman backup becomes unbiased with respect to that sequence (see Figure 2 ):"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E3",
+    "text": "| | Q ( s t , 𝐚 t : t + k ) ← r ( s t ) + γ k V ( s t + k ) . | | (3)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.p4.2",
+    "text": "This formulation allows for efficient value propagation over the horizon k while avoiding the off-policy bias inherent in standard multi-step returns ( Li et al., 2025b ) ."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "4 Hierarchical Implicit Q-Chunking"
+  },
+  {
+    "tag": "p",
+    "id": "S4.p1.1",
+    "text": "We propose Hierarchical Implicit Q-Chunking (HiQC) , a hierarchical offline goal-conditioned RL algorithm designed to mitigate the curse of horizon by combining latent high-level planning with temporally extended low-level execution. HiQC decomposes the learning problem into two levels: a high-level (H) policy that plans a sequence of subgoals in a learned latent space over a horizon c , and a low-level (L) policy that executes action chunks of length k to reach these subgoals."
+  },
+  {
+    "tag": "p",
+    "id": "S4.p2.1",
+    "text": "This dual temporal decomposition is the core structure of HiQC, and it is the object of the theoretical analysis in Section 5 . To instantiate the structure as a practical algorithm, we make several implementation choices—expectile-based value learning ( Kostrikov et al., 2022b ) , advantage-weighted policy extraction ( Peng et al., 2019 ) , and a flow-matching low-level policy ( Lipman et al., 2023 ) —which we describe below and assess separately in our ablation studies (Section 6 )."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "4.1 High-Level Learning: Latent Planning"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.p1.1",
+    "text": "Following the architecture of HIQL ( Park et al., 2023 ) , we train a high-level value function V H ​ ( s , g ) parametrized as V H ​ ( s , g ) ≈ w ⁡ ( s , ϕ ⁡ ( g ) ) , where ϕ : 𝒮 → 𝒵 maps states to a latent subgoal space 𝒵 . This parameterization simultaneously learns the value function and the representation ϕ required for planning."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.p2.1",
+    "text": "The high-level value function estimates the discounted return of reaching the global goal g from state s with a temporal abstraction of c steps (the subgoal horizon). We define the goal-conditioned reward function as r ⁡ ( s , g ) = 𝕀 ⁡ ( s = g ) − 1 , where the agent receives 0 upon reaching the goal and − 1 otherwise. We train V H using Implicit V-Learning (IVL) ( Kostrikov et al., 2022b ) , minimizing the expectile loss over c -step returns:"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E4",
+    "text": "| | ℒ V H ​ ( ψ ) = 𝔼 τ ∼ 𝒟 , t ​ [ L 2 τ ​ ( r ⁡ ( s t , g ) + γ c ​ V H ​ ( s t + c , g ) − V H ​ ( s t , g ) ) ] . | | (4)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.p2.2",
+    "text": "The high-level policy π H ​ ( z | s , g ) is trained to predict the latent subgoal z = ϕ ⁡ ( s t + c ) that leads to high-value states. We employ advantage-weighted regression (AWR) ( Peng et al., 2019 ) to maximize the likelihood of subgoals z that have high advantage:"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E5",
+    "text": "| | ℒ π H ​ ( ϑ ) = 𝔼 τ ∼ 𝒟 , t ​ [ exp ⁡ ( V H ​ ( s t + c , g ) − V H ​ ( s t , g ) α ) ​ log ​ π H ​ ( ϕ ⁡ ( s t + c ) | s t , g ) ] . | | (5)"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "4.2 Low-Level Learning: Q-Chunking"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.p1.1",
+    "text": "The low-level controller operates on action chunks 𝐚 ∈ 𝒜 k , where 𝐚 = ( a t , … , a t + k − 1 ) represents a sequence of k atomic actions. The goal of the low-level policy is to execute a chunk that reaches the latent subgoal z specified by the high level. Note that the chunk size k is an execution hyperparameter distinct from the planning horizon c . We define the low level subgoal-conditioned reward function as r ⁡ ( s , z ) = 𝕀 ⁡ ( s = z ) − 1 , where the agent receives 0 upon reaching the goal and − 1 otherwise."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.p2.1",
+    "text": "Chunked Critic and Value. To enable unbiased multi-step backups, we apply Q-Chunking ( Li et al., 2025b ) to the low-level critic. We define a chunk-conditioned Q-function Q L ​ ( s , 𝐚 , z ) and a state-value function V L ​ ( s , z ) . We train V L and Q L using IQL adapted for action chunks. The value function V L approximates the expectile of the chunk Q-values, while Q L regresses to a k -step target derived from the dataset transitions:"
+  },
+  {
+    "tag": "table",
+    "id": "S4.EGx2",
+    "text": "| | ℒ V L ​ ( η ) | = 𝔼 s , 𝐚 , z ∼ 𝒟 ​ [ L 2 τ ​ ( Q L ​ ( s , 𝐚 , z ) − V L ​ ( s , z ) ) ] , | | (6) | | ℒ Q L ​ ( θ ) | = 𝔼 s , 𝐚 , s t + k , z ∼ 𝒟 ​ [ ( r ⁡ ( s , z ) + γ k ​ V L ​ ( s t + k , z ) − Q L ​ ( s , 𝐚 , z ) ) 2 ] . | | (7)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.p2.2",
+    "text": "Conditioning Q L on the full action chunk 𝐚 removes the off-policy bias typically associated with n -step returns, allowing the low level to propagate values efficiently over the chunk horizon k without divergence."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.p3.1",
+    "text": "Flow-Based Action Chunking Policy. To model the complex, high-dimensional distribution of action sequences, we parameterize the low-level policy π L ​ ( 𝐚 | s , z ) using Conditional Flow Matching (CFM) ( Lipman et al., 2023 ; Zhang et al., 2025 ) . The policy is defined by a vector field v ω ​ ( t , x , s , z ) that transforms noise x 0 ∼ 𝒩 ⁡ ( 0 , I ) into an action chunk 𝐚 . We extract the optimal policy via advantage-weighted flow matching:"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E8",
+    "text": "| | ℒ π L ​ ( ω ) = 𝔼 t , x t , s , 𝐚 , z ∼ 𝒟 ​ [ exp ⁡ ( Q L ​ ( s , 𝐚 , z ) − V L ​ ( s , z ) β ) ​ ‖ v ω ​ ( t , x t , s , z ) − u t ​ ( x | 𝐚 ) ‖ 2 ] , | | (8)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.p3.2",
+    "text": "where u t ​ ( x | 𝐚 ) is the target vector field and β is a temperature parameter."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "5 Theoretical Analysis"
+  },
+  {
+    "tag": "p",
+    "id": "S5.p1.1",
+    "text": "We analyze HiQC using a bootstrap-chain error model: value learning propagates information backward by repeatedly applying bootstrapped targets, and each bootstrap step can introduce bounded error. The key quantity is therefore the number of bootstraps required to propagate information over the horizon."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "5.1 Bootstrap-Chain Error Model"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS1.p1.1",
+    "text": "Let T be the task horizon in atomic environment steps. Consider any value-learning scheme that propagates values backward through a sequence of bootstrapped updates. We define:"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS1.p2.1",
+    "text": "Bootstrap depth. Let D denote the number of bootstraps (Bellman-style backups) that must be chained to propagate terminal signal back to the start state under a given temporal abstraction."
+  },
+  {
+    "tag": "p",
+    "id": "Thmassumption1.p1.1",
+    "text": "For a given value recursion, each bootstrap step introduces at most ϵ value error in magnitude. For hierarchical methods we use ϵ H for the high-level recursion and ϵ L for the low-level recursion."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS1.p3.1",
+    "text": "Under Assumption 1 , the value error grows at most linearly with the number of chained bootstraps."
+  },
+  {
+    "tag": "p",
+    "id": "Thmlemma1.p1.1",
+    "text": "If a value estimate is obtained by chaining D bootstraps and each bootstrap contributes at most ϵ error (Assumption 1 ), then the resulting value error is bounded by"
+  },
+  {
+    "tag": "table",
+    "id": "S5.E9",
+    "text": "| | ℰ ≤ D ​ ϵ . | | (9)"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS1.p4.1",
+    "text": "Lemma 1 is proved by a one-line unrolling argument in Appendix A . We now compute D for TD learning, flat chunking, standard hierarchy, and HiQC."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "5.2 Baselines"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS2.p1.1",
+    "text": "For readability we assume T is divisible by k and c , and c is divisible by k . 1 1 1 If not divisible, the same bounds hold up to rounding by replacing ratios with ⌈ ⋅ ⌉ . This does not change the scaling and is omitted for clarity."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Standard TD learning (IQL)."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS2.SSS0.Px1.p1.1",
+    "text": "TD bootstraps every atomic step, so the chain length is D = T . By Lemma 1 ,"
+  },
+  {
+    "tag": "table",
+    "id": "S5.E10",
+    "text": "| | ℰ TD ​ ( T ) ≤ T ​ ϵ . | | (10)"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Flat action chunking (QC)."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS2.SSS0.Px2.p1.1",
+    "text": "With chunk size k , the critic bootstraps every k steps, reducing the number of bootstraps to D = T / k . By Lemma 1 ,"
+  },
+  {
+    "tag": "table",
+    "id": "S5.E11",
+    "text": "| | ℰ QC ​ ( T , k ) ≤ T k ​ ϵ . | | (11)"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Standard hierarchy (HIQL-style)."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS2.SSS0.Px3.p1.1",
+    "text": "With subgoal spacing c , the high level bootstraps every c steps, so its chain length is D H = T / c and contributes ( T / c ) ​ ϵ H . The low level must bridge c atomic steps using one-step bootstraps, so D L = c and contributes c ​ ϵ L . Summing the two gives"
+  },
+  {
+    "tag": "table",
+    "id": "S5.E12",
+    "text": "| | ℰ HIQL ​ ( T , c ) ≤ T c ​ ϵ H + c ​ ϵ L . | | (12)"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "5.3 HiQC"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS3.p1.1",
+    "text": "HiQC uses the same high-level recursion as HIQL (bootstrapping every c steps), but its low-level critic bootstraps over chunks of length k . To bridge a subgoal interval of length c , the low level therefore chains D L = c / k chunk-bootstraps (rather than c one-step bootstraps). Applying Lemma 1 at each level yields:"
+  },
+  {
+    "tag": "p",
+    "id": "Thmtheorem1.p1.1",
+    "text": "Under Assumption 1 , HiQC satisfies"
+  },
+  {
+    "tag": "table",
+    "id": "S5.E13",
+    "text": "| | ℰ HiQC ​ ( T , c , k ) ≤ T c ​ ϵ H + c k ​ ϵ L . | | (13)"
+  },
+  {
+    "tag": "p",
+    "id": "Thmtheorem1.p1.2",
+    "text": "Moreover, the right-hand side is minimized at"
+  },
+  {
+    "tag": "table",
+    "id": "S5.E14",
+    "text": "| | c ⋆ = T ​ k ​ ϵ H ϵ L , | | (14)"
+  },
+  {
+    "tag": "p",
+    "id": "Thmtheorem1.p1.3",
+    "text": "with minimum value"
+  },
+  {
+    "tag": "table",
+    "id": "S5.E15",
+    "text": "| | min c ⁡ ℰ HiQC ≤ 2 ​ ϵ H ​ ϵ L ​ T k = 𝒪 ⁡ ( T k ) . | | (15)"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS3.p2.1",
+    "text": "The proof is given in Appendix A . Intuitively, chunking reduces the number of low-level bootstraps needed per subgoal interval from c to c / k , which improves the optimized scaling from 𝒪 ⁡ ( T ) to 𝒪 ⁡ ( T / k ) in this bootstrap-depth model."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS3.p3.1",
+    "text": "Scope of the analysis. The bootstrap-chain model abstracts away function approximation, sampling error, and the interaction between the two levels during learning, and Assumption 1 may not hold uniformly when values are represented by deep neural networks. Moreover, the analysis concerns the structure of the value recursion and is agnostic to the implementation choices of Section 4 (e.g., expectile regression or the flow-based policy). We therefore view Theorem 1 as building intuition for why HiQC’s dual decomposition reduces error accumulation, rather than as an end-to-end guarantee for the trained system evaluated in Section 6 ."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "6 Experiments"
+  },
+  {
+    "tag": "p",
+    "id": "S6.p1.1",
+    "text": "In this section, we empirically evaluate Hierarchical Implicit Q-Chunking (HiQC) to determine if the combination of high-level latent planning and low-level action chunking mitigates the curse of horizon. We focus our analysis on three questions: (1) Does HiQC outperform standard hierarchical and flat baselines on long-horizon navigation tasks? (2) How does it compare to recent offline GCRL methods on high-dimensional manipulation tasks? (3) What is the impact of key design choices, such as the flow-based policy parameterization and chunk size?"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "6.1 Experimental Setup"
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS1.p1.1",
+    "text": "Environments. We evaluate our method on the OGBench suite ( Park et al., 2025a ) , a benchmark designed to stress-test offline GCRL algorithms. We select 9 tasks covering two distinct domains: locomotion ( antmaze , humanoidmaze , pointmaze ) and manipulation ( cube , scene , puzzle ). We do not use the oracle state representation in any of our evaluations. The reward is sparse as defined in our preliminaries. Furthermore, for the low-level policy, the reward function retains the same sparse structure but evaluates reaching the generated subgoal rather than the overarching task goal. To test horizon capabilities, we include the “giant” variants of navigation tasks (e.g., humanoidmaze-giant ), which require reasoning over thousands of time steps and have been shown to break prior methods ( Park et al., 2025b ) ."
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS1.p2.1",
+    "text": "Baselines. We compare HiQC against a diverse set of baselines representing three paradigms:"
+  },
+  {
+    "tag": "p",
+    "id": "S6.I1.i1.p1.1",
+    "text": "Flat Baselines: Goal-Conditioned Behavioral Cloning (GCBC), Contrastive RL (CRL) ( Eysenbach et al., 2022 ) , and Goal-Conditioned Implicit Q-Learning (GCIQL) ( Kostrikov et al., 2022b ) ."
+  },
+  {
+    "tag": "p",
+    "id": "S6.I1.i2.p1.1",
+    "text": "Action Chunking Baselines: Q-Chunking (QC) ( Li et al., 2025b ) and Decoupled Q-Chunking (DQC) ( Li et al., 2025a ) . These methods utilize temporal abstraction but lack explicit high-level planning."
+  },
+  {
+    "tag": "p",
+    "id": "S6.I1.i3.p1.1",
+    "text": "Hierarchical Baselines: Hierarchical GCBC (HGCBC) ( Park et al., 2025b ) , HGCBC with Action Chunking (HGCBCAC), and Hierarchical Implicit Q-Learning (HIQL) ( Park et al., 2023 ) . We implement HGCBCAC by extending HGCBC to predict action chunks at the low level."
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS1.p3.1",
+    "text": "Implementation Details. We trained all methods for 1 million gradient steps with a batch size of 1024. Experiments were conducted on NVIDIA RTX 4090 GPUs, with each run taking approximately 1.5 hours. We report results averaged over 4 random seeds. HiQC inherits the default hyperparameters from HIQL ( Park et al., 2023 ) for the high-level components and from QC ( Li et al., 2025b ) for the low-level chunking components, with limited sensitivity checks on the scene environments (Figure 5 ). All policies and value functions were parameterized as Multi-Layer Perceptrons (MLPs). Full architectural details, the domain-specific ( c , k , τ ) values, the scene-* stabilization settings, and a discussion of the seed count and tuning budget are provided in Supplementary Material B ."
+  },
+  {
+    "tag": "table",
+    "id": "S6.T1.7",
+    "text": "| Task | BC | QC | HBC | HBCAC | DQC | CRL | GCIQL | HiQL | HiQC | antmaze-large | 27 [24,30] | 0 [0,0] | 49 [48,51] | 54 [52,56] | 35 [33,38] | 81 [78,84] | 32 [25,37] | 88 [86,89] | 93 [92,94] | antmaze-giant | 0 [0,0] | 0 [0,0] | 25 [22,27] | 30 [27,33] | 1 [0,1] | 14 [11,18] | 0 [0,1] | 68 [67,69] | 68 [67,69] | humanoid-large | 1 [1,2] | 0 [0,0] | 4 [3,5] | 6 [5,7] | 1 [1,1] | 17 [12,23] | 1 [1,2] | 34 [23,44] | 42 [39,44] | humanoid-giant | 0 [0,0] | 0 [0,0] | 1 [0,1] | 0 [0,0] | 0 [0,0] | 4 [2,5] | 0 [0,0] | 10 [7,15] | 33 [29,39] | pointmaze-large | 29 [25,34] | 15 [13,17] | 0 [0,0] | 0 [0,1] | 62 [60,65] | 36 [32,41] | 29 [24,33] | 47 [39,55] | 87 [81,92] | pointmaze-giant | 1 [0,1] | 0 [0,0] | 0 [0,0] | 0 [0,0] | 35 [29,40] | 33 [27,39] | 1 [0,3] | 44 [35,53] | 80 [76,85] | cube-triple | 1 [1,2] | 0 [0,0] | 0 [0,0] | 0 [0,0] | 8 [7,10] | 4 [3,4] | 1 [1,2] | 3 [2,4] | 9 [4,15] | puzzle-4x6 | 0 [0,0] | 0 [0,0] | 0 [0,0] | 0 [0,0] | 16 [14,17] | 5 [4,6] | 5 [4,6] | 4 [4,5] | 1 [1,2] | scene-play | 5 [4,5] | 3 [2,3] | 4 [4,5] | 5 [5,6] | 76 [75,77] | 22 [21,23] | 47 [44,49] | 41 [38,44] | 65 [61,68] | Overall | 7 [6,8] | 2 [2,2] | 9 [8,10] | 11 [10,11] | 26 [23,28] | 23 [21,26] | 13 [11,15] | 42 [37,47] | 53 [50,56]"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "6.2 Comparative Analysis on OGBench"
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS2.p1.1",
+    "text": "We present the main comparative results in Table 1 and summarize the aggregate performance in Figure 3 ."
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS2.p2.1",
+    "text": "Long-Horizon Navigation. HiQC shows its largest gains in long-horizon locomotion tasks. In pointmaze-giant and humanoid-giant , which require traversing paths spanning thousands of time steps, flat methods (GCBC, QC, GCIQL) fail almost completely, illustrating the curse of horizon for flat value functions ( Park et al., 2025b ) . While standard HIQL achieves non-trivial performance on humanoid-giant ( 10 % ), HiQC outperforms it ( 33 % ). This result is consistent with our theoretical analysis (Theorem 1 ): by utilizing unbiased k -step backups in the low-level critic, HiQC compresses the effective horizon, reducing the number of recursive Bellman backups required for value propagation, which typically destabilizes hierarchical execution in giant mazes. On antmaze-large , HiQC ( 93 % ) surpasses both HIQL ( 88 % ) and CRL ( 81 % ). On antmaze-giant , however, HiQC matches HIQL ( 68 % ) rather than improving upon it; we note that antmaze uses the smallest chunk size among our domains ( k = 2 , Supplementary Material B ), which limits the amount of horizon compression available at the low level."
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS2.p3.1",
+    "text": "High-Dimensional Manipulation. On manipulation tasks, which require precise sequential object interactions, the results are mixed. HiQC attains the best success rate on cube-triple ( 9 % , comparable to DQC’s 8 % ), outperforming QC ( 0 % ) and HIQL ( 3 % ), and it is the second-best method on scene-play ( 65 % ), ahead of HIQL ( 41 % ) and GCIQL ( 47 % ). However, Decoupled Q-Chunking (DQC) outperforms HiQC on scene-play ( 76 % ) and puzzle-4x6 ( 16 % vs. 1 % ). A structural difference between the two methods is that DQC decouples its critic horizon from its execution horizon: on these tasks, its critic performs 25 -step backups while its policy executes 5 -step chunks, whereas HiQC’s low-level critic horizon equals its executed chunk size ( k = 5 ) and relies on the hierarchy—through a learned latent subgoal space—for longer-range value propagation. We hypothesize that this decoupling underlies DQC’s advantage on these tasks; we examine this performance gap in more detail in Supplementary Material C . Overall, these results indicate that HiQC’s advantage is concentrated in long-horizon navigation, and its leading aggregate score should not be read as uniform superiority across domains."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "6.3 Ablation Studies"
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS3.p1.1",
+    "text": "Impact of Flow Matching Policies. To assess the impact of our policy parameterization, we compare HiQC using a standard Gaussian policy against our default Conditional Flow Matching (CFM) policy. As shown in Figure 4 , the flow-based policy consistently achieves higher success on 9 environments from OGBench. This aligns with prior findings in imitation learning ( Zhao et al., 2023 ) and Q-learning ( Li et al., 2025b ) , suggesting that flow matching better captures the multimodal distributions inherent in trajectory data, preventing the “averaging” artifacts of Gaussian policies that can disrupt temporally extended actions."
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS3.p2.1",
+    "text": "Sensitivity to Hierarchy and Chunk Size. We analyze the sensitivity of HiQC to the action chunk size k and the high-level planning horizon c in Figure 5 ."
+  },
+  {
+    "tag": "p",
+    "id": "S6.I2.i1.p1.1",
+    "text": "Chunk Size ( k ): Performance improves as k increases from 1 to 5, consistent with the benefit of horizon compression. However, excessively large chunks ( k > 10 ) degrade performance, likely because open-loop execution becomes susceptible to compounding errors in the dynamics, a limitation noted in prior chunking work ( Li et al., 2025b ) ."
+  },
+  {
+    "tag": "p",
+    "id": "S6.I2.i2.p1.1",
+    "text": "Subgoal Horizon ( c ): We observe a “sweet spot” for the high-level planning horizon. If c is too small, the high-level problem retains the complexity of the original task; if c is too large, the low-level policy struggles to reach the distant subgoal. HiQC generally benefits from a larger c than standard HIQL, as the chunked low-level policy can cover more ground per decision step."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "7 Discussion"
+  },
+  {
+    "tag": "p",
+    "id": "S7.p1.1",
+    "text": "We presented Hierarchical Implicit Q-Chunking (HiQC), a hierarchical offline goal-conditioned RL algorithm that addresses the curse of horizon ( Park et al., 2025b ) through a dual temporal decomposition: a high-level latent planner that decomposes long-horizon tasks into subgoals spaced by c steps, and a low-level controller that executes action chunks of size k to reach each subgoal. By conditioning the low-level critic on full action chunks, HiQC enables unbiased k -step value backups ( Li et al., 2025b ) , compressing the effective horizon at both the planning and execution levels. Our theoretical analysis (Theorem 1 ) shows that, under a bounded per-backup error model, this decomposition yields an error bound scaling of 𝒪 ⁡ ( T / k ) , improving over standard two-level hierarchies ( Park et al., 2023 ) by a factor of 1 / k within this model. Empirically, HiQC outperforms baselines on long-horizon navigation tasks in OGBench ( Park et al., 2025a ) , with its largest gains on humanoid-giant and pointmaze-giant . On high-dimensional manipulation tasks, its results are mixed: HiQC attains the best success rate on cube-triple but underperforms DQC on puzzle-4x6 and scene-play (Supplementary Material C )."
+  },
+  {
+    "tag": "p",
+    "id": "S7.p2.1",
+    "text": "Several limitations remain. HiQC uses a fixed chunk size k across all states, and as shown in our ablation studies (Figure 5 ), excessively large chunks degrade performance due to compounding open-loop errors ( Li et al., 2025b ) ; developing adaptive, state-conditioned chunk boundaries is an open problem shared with prior chunking methods ( Li et al., 2025a ) . Furthermore, our theoretical analysis relies on the assumption of bounded per-backup errors, which may not hold strictly when combined with deep neural network function approximation; as discussed in Section 5 , we regard the analysis as intuition-building rather than an end-to-end guarantee for the trained system. On the empirical side, our results are averaged over 4 seeds per configuration (see Supplementary Material B for the underlying compute tradeoff), so results on tasks with wide confidence intervals should be interpreted with corresponding caution. Additionally, the high-level value function is unbiased only under deterministic dynamics ( Park et al., 2023 ) , and as noted by Park et al. (2025b) , two-level hierarchies only mitigate rather than fundamentally solve error accumulation in TD learning. Extending HiQC to stochastic settings and deeper hierarchies remains an important direction for future work."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Appendix"
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Appendix A Theoretical Proofs and Derivations"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p1.1",
+    "text": "This appendix proves Lemma 1 and Theorem 1 using only unrolling and the AM–GM inequality."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "A.1 Proof of Lemma 1"
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS1.p1.1",
+    "text": "Consider a sequence of D bootstraps indexed by j = 0 , 1 , … , D − 1 (these indices can represent atomic steps, chunk steps, or high-level steps depending on the method). Let V j be the exact value along this recursion and V ^ j the learned value. Assume each bootstrap step satisfies"
+  },
+  {
+    "tag": "table",
+    "id": "A1.E16",
+    "text": "| | V ^ j = (exact bootstrap target using V ^ j + 1 ) + δ j , | δ j | ≤ ϵ . | | (16)"
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS1.p1.2",
+    "text": "Define the error e j ≜ V ^ j − V j . Subtracting the exact recursion from the approximate recursion gives"
+  },
+  {
+    "tag": "table",
+    "id": "A1.E17",
+    "text": "| | e j = e j + 1 + δ j , | | (17)"
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS1.p1.3",
+    "text": "where e D = 0 at the terminal end of the chain (no further bootstrap). Unrolling from j = 0 yields"
+  },
+  {
+    "tag": "table",
+    "id": "A1.E18",
+    "text": "| | e 0 = ∑ j = 0 D − 1 δ j ⟹ | e 0 | ≤ ∑ j = 0 D − 1 | δ j | ≤ D ​ ϵ . | | (18)"
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS1.p1.4",
+    "text": "This proves equation 9 . ∎"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "A.2 Proof of Theorem 1"
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS2.p1.1",
+    "text": "We compute bootstrap depths at each level."
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS2.p2.1",
+    "text": "High level. The high-level recursion advances c atomic steps per bootstrap across total horizon T , so the bootstrap depth is D H = T / c . By Lemma 1 , the high-level contribution is at most ( T / c ) ​ ϵ H ."
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS2.p3.1",
+    "text": "Low level. Within a single high-level interval of length c , the low-level chunk recursion advances k atomic steps per bootstrap, so the bootstrap depth is D L = c / k . By Lemma 1 , the low-level contribution is at most ( c / k ) ​ ϵ L ."
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS2.p4.1",
+    "text": "Summing gives equation 13 . To optimize over c , consider"
+  },
+  {
+    "tag": "table",
+    "id": "A1.E19",
+    "text": "| | f ⁡ ( c ) ≜ T c ​ ϵ H + c k ​ ϵ L , c > 0 . | | (19)"
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS2.p4.2",
+    "text": "By AM–GM inequality, for any c > 0 ,"
+  },
+  {
+    "tag": "table",
+    "id": "A1.E20",
+    "text": "| | T c ​ ϵ H + c k ​ ϵ L ≥ 2 ​ ( T c ​ ϵ H ) ​ ( c k ​ ϵ L ) = 2 ​ ϵ H ​ ϵ L ​ T k . | | (20)"
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS2.p4.3",
+    "text": "Equality holds when the two terms are equal:"
+  },
+  {
+    "tag": "table",
+    "id": "A1.E21",
+    "text": "| | T c ​ ϵ H = c k ​ ϵ L ⟹ c ⋆ = T ​ k ​ ϵ H ϵ L . | | (21)"
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS2.p4.4",
+    "text": "This proves equation 14 and equation 15 . ∎"
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "References"
+  },
+  {
+    "tag": "p",
+    "id": "p1.1",
+    "text": "Supplementary Materials"
+  },
+  {
+    "tag": "p",
+    "id": "p1.2",
+    "text": "The following content was not necessarily subject to peer review."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Appendix B Implementation Details and Hyperparameters"
+  },
+  {
+    "tag": "p",
+    "id": "A2.p1.1",
+    "text": "We provide the full implementation details and hyperparameters for HiQC and all baselines. All algorithms were implemented in JAX. We build on top of the codebases released by Park et al. (2023) and Park et al. (2025a) ."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "B.1 Compute Budget, Seeds, and Tuning"
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS1.p1.1",
+    "text": "All results in the paper are averaged over 4 random seeds. While 4 seeds is on the lower end, evaluating 9 methods across 9 environments required training over 300 models from scratch; given this computational expense, we prioritized broad environmental coverage over a larger number of seeds per task, and we note this statistical tradeoff as a limitation of our empirical study. Due to the same compute constraints, we did not tune HiQC’s hyperparameters per domain; the inherited configurations are described in the following subsections."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "B.2 Shared Hyperparameters"
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS2.p1.1",
+    "text": "Table 2 describes the common hyperparameters shared across all methods. We follow the network architecture and optimization settings used in HIQL Park et al. (2023) and OGBench Park et al. (2025a) ."
+  },
+  {
+    "tag": "table",
+    "id": "A2.T2.6",
+    "text": "| Parameter | Value | Optimizer | Adam | Learning rate | 3 × 10 − 4 | Batch size | 1024 | Discount factor ( γ ) | 0.99 (HIQL, GCIQL, CRL, HiQC), 0.999 (QC, DQC) | Target network update rate ( τ ) | 0.005 | Number of training steps | 10 6 | Network hidden dimensions | ( 512,512,512 ) | Nonlinearity | GELU | Layer normalization | True (first two layers) | Value goal sampling ( w cur v , w traj v , w rand v ) | ( 0.2 , 0.5 , 0.3 ) | Value geometric sampling | True | Actor goal sampling ( w cur p , w traj p , w rand p ) | ( 0.0 , 1.0 , 0.0 )"
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS2.p2.1",
+    "text": "For baseline methods utilizing flow matching policies (DQC, QC), the policy is parameterized by a conditional vector field v ω ​ ( t , x , s , z ) and integrated using the Euler method with 10 flow steps during inference. For HiQC and methods using Gaussian policies (GCBC, HGCBC, HGCBCAC, HIQL, GCIQL, CRL), we use a constant standard deviation parameterization for the actors, following Park et al. (2023) ."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "B.3 HiQC Hyperparameters"
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS3.p1.1",
+    "text": "HiQC combines a high-level latent planner from HIQL Park et al. (2023) with a low-level chunked critic from Q-Chunking Li et al. (2025b) . As noted in Section B.1 , we directly inherited the default hyperparameters from HIQL for the high-level components and from QC for the low-level chunking components, performing only limited sensitivity checks on the scene environments (Figure 5 ). The domain-specific values reported below therefore reflect these inherited configurations rather than settings tuned for HiQC. Table 3 reports the HiQC-specific shared hyperparameters, and Table 4 reports the task-specific hyperparameters."
+  },
+  {
+    "tag": "table",
+    "id": "A2.T3.6",
+    "text": "| Parameter | Value | Latent goal dimension ( | 𝒵 | ) | 10 | High-level AWR temperature ( α H ) | 3.0 | Low-level AWR temperature ( α L ) | 3.0"
+  },
+  {
+    "tag": "table",
+    "id": "A2.T4.13",
+    "text": "| Domain | Subgoal Steps ( c ) | Chunk Size ( k ) | Expectile ( τ ) | pointmaze-* | 25 | 5 | 0.5 | antmaze-* | 25 | 2 | 0.5 | humanoidmaze-* | 100 | 5 | 0.5 | cube-* | 10 | 5 | 0.93 | scene-* | 10 | 5 | 0.9 | puzzle-* | 10 | 5 | 0.9"
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS3.p2.1",
+    "text": "The high-level value function is trained via Implicit V-Learning Kostrikov et al. (2022b) using c -step returns (Eq. 4 ), while the low-level critic uses an explicit Q-function with k -step Bellman backups (Eq. 7 ). We found that the explicit Q-function was important for the low-level critic to enable standard TD error minimization over action chunks. For scene-* , we used a reduced learning rate of 10 − 6 , target update rate of 10 − 5 , and low-level AWR temperature α L = 1.0 for training stability; these settings arose from the limited sensitivity checks noted above and are the only HiQC-specific deviations from the inherited configurations."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "B.4 Baseline Hyperparameters"
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS4.p1.1",
+    "text": "Baseline hyperparameters were selected to match the configurations reported in their respective original papers or the OGBench benchmark Park et al. (2025a) . For HIQL and GCIQL, we follow the hyperparameters from Park et al. (2023) and Park et al. (2025a) , respectively. For DQC and QC, we follow Li et al. (2025a) and Li et al. (2025b) . Table 5 reports the task-specific hyperparameters for all baselines."
+  },
+  {
+    "tag": "table",
+    "id": "A2.T5.8.1",
+    "text": "| | HIQL | GCIQL | CRL | Domain | c | α | τ | α | α | pointmaze-* | 25 | 3.0 | 0.9 | 0.003 | 0.03 | antmaze-* | 25 | 3.0 | 0.9 | 0.3 | 0.1 | humanoidmaze-* | 100 | 3.0 | 0.9 | 0.1 | 0.1"
+  },
+  {
+    "tag": "table",
+    "id": "A2.T6.8.1",
+    "text": "| | DQC | QC | HGCBCAC | Domain | h | h a | κ b | κ d | h = h a | κ b | c | k | pointmaze-* | 25 | 5 | 0.9 | 0.5 | 5 | 0.9 | 25 | 5 | antmaze-* | 25 | 5 | 0.9 | 0.5 | 5 | 0.9 | 25 | 2 | humanoidmaze-* | 25 | 1 | 0.5 | 0.8 | 5 | 0.5 | 100 | 5 | cube-triple | 25 | 5 | 0.93 | 0.8 | 5 | 0.93 | 10 | 5 | scene-* | 25 | 5 | 0.9 | 0.5 | 5 | 0.9 | 10 | 5 | puzzle-4x6 | 25 | 5 | 0.7 | 0.5 | 5 | 0.7 | 10 | 5"
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS4.p2.1",
+    "text": "HGCBC / HGCBCAC. These hierarchical behavioral cloning baselines use the same high-level architecture as HiQC (latent subgoal prediction with AWR) but lack the value-based planning component. HGCBC predicts single actions at the low level, while HGCBCAC extends HGCBC to predict action chunks. Both use Gaussian policy parameterizations with the same subgoal horizons as HiQC (Table 4 ). For HGCBCAC, the chunk size is k = 2 for antmaze-* and k = 5 for all other domains."
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS4.p3.1",
+    "text": "GCBC. Goal-Conditioned Behavioral Cloning uses a Gaussian policy with the same network architecture as the other methods. No value function is trained."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Appendix C Comparison with DQC on Manipulation Tasks"
+  },
+  {
+    "tag": "p",
+    "id": "A3.p1.1",
+    "text": "In Table 1 , Decoupled Q-Chunking (DQC) ( Li et al., 2025a ) outperforms HiQC on puzzle-4x6 ( 16 % vs. 1 % ) and scene-play ( 76 % vs. 65 % ), while the two are comparable on cube-triple ( 8 % vs. 9 % ). Here we analyze which structural differences between the two methods are consistent with the gap."
+  },
+  {
+    "tag": "p",
+    "id": "A3.p2.1",
+    "text": "Structural differences. The configurations in Tables 4 and 6 isolate two differences on these tasks:"
+  },
+  {
+    "tag": "p",
+    "id": "A3.I1.i1.p1.1",
+    "text": "Critic horizon. DQC’s critic performs unbiased backups over h = 25 atomic steps while its policy executes h a = 5 actions. HiQC’s low-level critic backs up only over its executed chunk ( k = 5 ) and covers longer ranges through the hierarchy ( c = 10 ). DQC thus propagates value over a longer span per backup than either level of HiQC’s decomposition."
+  },
+  {
+    "tag": "p",
+    "id": "A3.I1.i2.p1.1",
+    "text": "Latent subgoal bottleneck. HiQC routes long-range information through a 10 -dimensional latent subgoal ϕ ⁡ ( s ) (Table 3 ), and its low-level policy targets the latent subgoal rather than the task goal. DQC conditions directly on the task goal."
+  },
+  {
+    "tag": "p",
+    "id": "A3.p2.2",
+    "text": "Both methods execute 5 -action chunks open-loop on these tasks, so executed chunk length alone is unlikely to explain the gap."
+  },
+  {
+    "tag": "p",
+    "id": "A3.p3.1",
+    "text": "Hypothesized mechanisms. We hypothesize that DQC’s advantage stems from (i) its longer decoupled critic horizon and (ii) the absence of a latent bottleneck, which may under-specify the discrete object configurations (e.g., button states in puzzle ) that define progress; if latent subgoals fail to encode object state, the low-level policy receives an uninformative target regardless of execution quality. HiQC also required reduced learning rates for stable training on scene-* (Section B ), indicating the chunked low-level critic is harder to optimize in these domains. These explanations remain hypotheses; attributing the gap definitively would require a controlled decomposition (e.g., varying DQC’s critic horizon or replacing HiQC’s latent subgoals with raw goal states), which we leave to future work."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Instructions for reporting errors"
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the methods listed below:"
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "Tip: You can select the relevant text first, to include it in your report."
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "Our team has already identified the following issues . We appreciate your time reviewing and reporting rendering errors we may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability should not be a barrier to accessing research. Thank you for your continued support in championing open access for all."
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion , and welcome developer contributions ."
+  }
+]

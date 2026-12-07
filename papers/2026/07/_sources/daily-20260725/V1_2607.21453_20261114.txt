@@ -1,0 +1,7073 @@
+Test-Time Scaling via Error Localization
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1
+Introduction
+Our Contributions.
+2
+Related Work
+Test-Time Scaling and Tree Search.
+On-Policy Distillation and Preference Optimization.
+Repurposing the Signal for Inference-Time Search.
+3
+Preliminaries and Problem Formulation
+4
+Methodology
+4.1
+Spike Detection and Filtering
+4.2
+Search and Branching Strategy
+5
+The TTEL Algorithm
+6
+Theoretical Analysis
+Notation.
+1. Restart:
+2. Branch:
+7
+Experiments
+Evaluation Benchmarks
+Implementation Details
+Baselines
+8
+Experimental Results
+8.1
+Compute-Optimal Scaling and Generalization (RQ1)
+Scaling on LiveCodeBench.
+Generalization to Math.
+8.2
+The Role of Context in Error Localization (RQ2)
+8.3
+Isolating Semantic Signals via Baseline Filtering (RQ3)
+Impact of Null-Baseline Spike Filtering.
+Conclusion:
+References
+A
+Extended Related Work
+Inference-time scaling via sampling, reranking, and verifier selection.
+Chain-of-thought prompting and structured reasoning elicitation.
+Sequential refinement and interactive feedback at inference time.
+Tree search and structured exploration over reasoning traces.
+Verifier-guided reasoning, execution feedback, and program repair.
+Process reward models and step-level credit assignment.
+On-policy distillation and learning from self-generated trajectories.
+Self-distillation and RL from rich textual feedback.
+Training for extended reasoning via reinforcement learning.
+Context distillation and internalizing auxiliary information into weights.
+Self-distillation beyond post-training: demonstrations and continual learning.
+Overthinking, reasoning efficiency, and adaptive compute allocation.
+Summary of Positioning.
+B
+Experimental Configuration and Prompt Templates
+Generation Settings
+Test-Time Scaling via Error Localization
+Independent Sampling
+Multi-Turn Refinement
+Recursive Self-Aggregation (RSA)
+C
+Detailed Results for Scaling Experiments
+D
+Qualitative Example
+E
+Sensitivity Analysis of Spike Threshold
+F
+Branching Analysis
+License: CC BY-NC-ND 4.0
+arXiv:2607.21453v1 [cs.LG] 23 Jul 2026
+Test-Time Scaling via Error Localization
+Rajiv Shailesh Chitale
+Affiliation:
+Deepanway Ghosal, Aravindan Raghuveer
+Rahul Madhavan
+Affiliation:
+Google DeepMind
+Taneesh Gupta
+Affiliation:
+Abstract
+Scaling inference-time computation has emerged as a reliable method to improve the performance of large language models on complex reasoning and programming tasks. However, standard approaches such as independent sampling and sequential multi-turn refinement operate without token-level credit assignment, resulting in computational inefficiency, since valid reasoning prefixes are frequently discarded. In this work, we introduce Test-Time Scaling via Error Localization (
+TTEL
+), an inference-time algorithm that utilizes fixed or environment feedback to perform token-level error localization. By comparing conditional probabilities under informed feedback against a null-context baseline,
+TTEL
+isolates the step at which an error occurred. The algorithm then truncates the trajectory and branches a new generation, maximally reusing the valid prefix. Extensive evaluations demonstrate that
+TTEL
+establishes strictly dominating Pareto frontiers across sequential reasoning domains, measured by pass-at-k vs. generated-token cost. With Qwen3-8B on LiveCodeBench,
+TTEL
+attains a pass@64 of 71.0% while generating approximately half as many tokens as independent sampling (360.4k vs. 735.0k). Generalizing to math benchmarks AIME-2025 and HMMT-2025,
+TTEL
+cleanly outperforms competing test-time baselines across both Qwen3-8B and Qwen3-4B-Thinking-2507.
+0
+0
+footnotetext:
+{rchitale,rahulmadhavan,tanishg,deepanway,araghuveer}@google.com
+1
+Introduction
+Scaling inference-time computation improves the performance of LLMs on complex reasoning and programming tasks
+(
+Snell et al., 2024
+;
+DeepSeek-AI, 2025
+)
+. The main approach for this is to generate multiple independent samples and select the best candidate via majority voting
+(
+Wang et al., 2023
+)
+or verification against test cases
+(
+Jain et al., 2024
+)
+. While such best-of-
+K
+K
+strategies reliably improve accuracy as
+K
+K
+increases, they scale inefficiently: each sample is generated without knowledge of prior attempts, leading to redundant exploration of similar trajectories. For problems that require long reasoning chains, where a single early error invalidates the entire generation, this redundancy is wasteful.
+Sequential multi-turn generation attempts to address this by incorporating environmental feedback into the context window
+(
+Madaan et al., 2023
+)
+. The model generates a subsequent attempt conditioned on the failure of its previous output. However, sequential refinement often stagnates: when faced with genuinely difficult reasoning challenges, models frequently repeat similar logical errors across turns or fail to identify the precise point where the logic diverged
+(
+Kumar et al., 2024
+)
+. The context window fills with unsuccessful attempts without yielding a correct solution.
+(A) Independent Sampling
+(BoN)
+Redundant compute
+(B) Sequential
+Refinement
+Feedback / Reprompt
+Feedback / Reprompt
+Evaluates only at end
+(C)
+TTEL
+Prefix Tree
+(Ours)
+×
+Error
+prune
+×
+Error
+Shared Prefix
+Localized error branching
+Figure 1:
+Search Tree Typology Comparison.
+(A) Independent Sampling generates entirely separate full-length trajectories, leading to high computational waste from parallel exploration of similar paths. (B) Sequential Refinement methods link full trajectories end-to-end, evaluating only at terminal steps. (C)
+TTEL
+structures search as a prefix-sharing tree, explicitly capitalizing on token-level error localization to branch exactly where reasoning diverges, avoiding redundant computation of shared prefixes and averting terminal failure.
+A deeper issue is that post-hoc feedback is inherently
+trajectory-conditional
+. When a candidate solution fails, the resulting feedback, such as an environment generated error, or self-generated critique, is informative about the specific reasoning path that produced that failure. If a model is restarted from scratch, it may never revisit the same intermediate states at which the feedback is most relevant.
+This creates a fundamental mismatch: the supervision is path-specific, but existing inference-time strategies such as sequential refinement largely apply it as though it were a global revision signal.
+Tree-structured search methods, such as Tree of Thoughts
+(
+Yao et al., 2023
+)
+, offer an alternative by exploring multiple reasoning paths and backtracking. These methods typically operate at the level of coarse reasoning steps, relying on self-evaluation heuristics to prune branches. Population-based approaches like Recursive Self-Aggregation
+(
+Venkatraman et al., 2025
+)
+refine solutions by aggregating information across a pool of candidates. Both families of methods improve over flat sampling, but neither leverages fine-grained, token-level signals about where reasoning went wrong. Essentially, these existing approaches either lose the state on which feedback is informative, or preserve the state without extracting a precise corrective signal from it.
+This suggests a more targeted view of inference-time improvement: rather than treating feedback as a generic instruction for a fresh retry, can a model use feedback to localize error
+on the specific trajectory that produced it
+, retain the useful prefix of that trajectory, and selectively regenerate only the suffix where the reasoning becomes suspect? Motivated by this question, we investigate the following core problem:
+Can an LLM perform token-level credit assignment on its own failed trajectories,
+and leverage this localized signal to guide test-time scaling optimally?
+We propose
+TTEL
+, an inference-time search algorithm that performs token-level error localization without gradient updates. When a generated solution fails, we prompt the model with the environmental feedback to re-evaluate the original trajectory via prompt log-probabilities. By comparing token probabilities before and after observing this feedback, we identify positions of maximal disagreement. A sharp drop in probability indicates that the model strongly rejects its prior decision at that specific step.
+To ensure these probability shifts are genuinely driven by the feedback rather than generic context changes, we filter the signal against a baseline with non-diagnostic feedback.
+TTEL
+then uses this localized signal to truncate the reasoning trace at the highest-confidence error and branch a new generation from that point. By directing computation toward correcting specific mistakes rather than regenerating entire solutions, this feedback-guided tree search achieves substantially higher token efficiency than standard sampling baselines across diverse reasoning tasks, including competitive programming
+(
+Jain et al., 2024
+)
+and complex mathematical reasoning
+(
+Balunovic et al., 2025
+)
+.
+Our Contributions.
+Primarily, this paper shows that LLMs can error correct failing trajectories at inference time based on feedback, and use it to guide test-time search. Specifically:
+1. Token-Level Error Localization:
+We introduce
+TTEL
+, an inference-time algorithm that uses probability contrasts by comparing informed environmental feedback against non-diagnostic feedback to localize errors during generation.
+2. Efficient Test-Time Search:
+By coupling local credit assignment with trajectory retention,
+TTEL
+truncates and branches only the faulty suffix of a trajectory. This maximizes the reuse of valid reasoning prefixes and eliminates the redundant exploration.
+3. Empirical Efficiency:
+We establish strictly dominating Pareto frontiers across math benchmarks like AIME-2025, and coding benchmarks like LiveCodeBench where
+TTEL
+attains pass@64 of 71.0% at roughly half the token cost of independent sampling.
+2
+Related Work
+We provide an abbreviated overview of related work below; an extended discussion mapping
+TTEL
+to the broader literature is available in Appendix
+A
+.
+Test-Time Scaling and Tree Search.
+Reasoning performance scales reliably with inference-time compute
+(
+Snell et al., 2024
+;
+DeepSeek-AI, 2025
+)
+, typically through robust independent sampling arrays
+(
+Wang et al., 2023
+)
+. To iterate beyond flat sampling, sequential refinement methods prepend execution feedback to prompt self-correction
+(
+Madaan et al., 2023
+;
+Klissarov et al., 2026
+)
+. However, because they treat trajectory-specific feedback as a global instruction, these models often regenerate reasoning from scratch, triggering context bloat or hallucinated logic
+(
+Kumar et al., 2024
+)
+. Structured backtracking algorithms like Tree of Thoughts
+(
+Yao et al., 2023
+)
+and population-based search
+(
+Venkatraman et al., 2025
+)
+remedy this by exploring partial branches, but they rely on programmatic chunking and external heuristics rather than internal, token-level signals.
+On-Policy Distillation and Preference Optimization.
+Recent work has increasingly utilized natural language assessment for dense credit assignment. By evaluating the ratio between a base policy and a feedback-conditioned teacher, methods like Generalized Knowledge Distillation
+(
+Agarwal et al., 2024
+)
+and On-Policy Self-Distillation
+(
+Zhao et al., 2026
+)
+optimize student models directly on their own generated rollouts. This core mathematical insight, minimizing the Kullback-Leibler divergence driven by
+π
+θ
+(
+⋅
+∣
+x
+)
+/
+π
+θ
+(
+⋅
+∣
+x
+,
+f
+)
+\pi_{\theta}(\cdot\mid x)/\pi_{\theta}(\cdot\mid x,f)
+, has established the foundation for new reinforcement learning algorithms, most notably Self-Distillation Policy Optimization (SDPO;
+Hübotter et al. 2026
+) and RLTF
+(
+Song et al., 2026
+)
+. Similar mechanisms have also been applied successfully in experiential context distillation (OPCD;
+Ye et al. 2026
+) and continual learning (SDFT;
+Shenfeld et al. 2026
+).
+Repurposing the Signal for Inference-Time Search.
+Crucially, this existing body of work restricts the application of the
+π
+θ
+(
+⋅
+∣
+x
+)
+/
+π
+θ
+(
+⋅
+∣
+x
+,
+f
+)
+\pi_{\theta}(\cdot\mid x)/\pi_{\theta}(\cdot\mid x,f)
+divergence to offline gradient updates, yielding static policy networks. The direct capability of this ratio to localize errors purely as an online, inference-time heuristic has remained fundamentally unaddressed.
+TTEL
+bridges this gap by repurposing the token-level signal used in the SDPO framework. Specifically,
+TTEL
+extracts an organic, native pruning criterion that structures and bounds test-time search without requiring parameter updates.
+3
+Preliminaries and Problem Formulation
+Let
+π
+θ
+\pi_{\theta}
+denote a pre-trained autoregressive language model over vocabulary
+𝒱
+\mathcal{V}
+. Given a problem prompt
+x
+x
+, the model generates a trajectory
+y
+=
+(
+y
+1
+,
+…
+,
+y
+N
+)
+y=(y_{1},\dots,y_{N})
+with token probabilities
+p
+t
+(
+S
+)
+:=
+π
+θ
+​
+(
+y
+t
+∣
+x
+,
+y
+<
+t
+)
+,
+y
+<
+t
+:=
+(
+y
+1
+,
+…
+,
+y
+t
+−
+1
+)
+.
+p_{t}^{(S)}:=\pi_{\theta}(y_{t}\mid x,y_{<t}),\qquad y_{<t}:=(y_{1},\dots,y_{t-1}).
+(1)
+For a realized trajectory
+y
+y
+, we refer to
+p
+t
+(
+S
+)
+p_{t}^{(S)}
+as the
+student token probability
+, i.e., the probability assigned to the generated token
+y
+t
+y_{t}
+during the original rollout.
+We assume access to an execution environment
+ℰ
+\mathcal{E}
+, which evaluates a candidate trajectory
+y
+y
+on problem
+x
+x
+and returns a textual feedback string
+f
+f
+.
+The central challenge in test-time scaling is a
+credit assignment bottleneck
+: when a generated trajectory fails, the environment evaluates the trajectory globally, but does not identify the specific token position at which the reasoning first became inconsistent with a successful solution. Standard best-of-
+K
+K
+sampling discards failed trajectories entirely, while sequential refinement conditions on feedback but does not explicitly localize where to revise the trajectory. Our goal is to use the model itself to perform token-level post-hoc error localization on a failed trajectory, and then use that localized signal to guide branching during inference-time search.
+4
+Methodology
+TTEL
+operates on a single pre-trained language model
+π
+θ
+\pi_{\theta}
+that serves as both the generator and the evaluator of its own outputs. The core mechanism computes the same token-level divergence signal that train-time self-distillation algorithms use to update model weights
+(
+Hübotter et al., 2026
+)
+, but instead of aggregating this signal into a gradient step,
+TTEL
+uses it to prune and branch an inference-time search tree. We formalize the algorithm in two core components: detecting and filtering token-level error signals (spikes), and utilizing those signals to guide a search and branching strategy over candidate solutions.
+4.1
+Spike Detection and Filtering
+τ
+\tau
+Step 1:
+Compute Teacher Divergence
+Raw Spike
+Δ
+t
+\Delta_{t}
+τ
+B
+\tau_{B}
+Step 2:
+Compute Baseline Divergence
+Context-level artifact (Noise)
+Noise
+Δ
+t
+(
+B
+)
+\Delta_{t}^{(B)}
+t
+1
+∗
+t_{1}^{*}
+t
+B
+t_{B}
+t
+C
+t_{C}
+Step 3:
+Filter & Identify Branch Point
+t
+1
+∗
+t_{1}^{*}
+Token Position (Time Step
+t
+t
+)
+Filtered
+E
+filtered
+E_{\text{filtered}}
+Figure 2:
+Token-Level Error Localization.
+TTEL
+filters raw feedback-induced probability drops (blue) against a non-diagnostic context baseline (orange) to distinguish genuine errors from context artifacts. The maximal filtered spike (green) is selected as the precise branch point
+t
+1
+∗
+t_{1}^{*}
+.
+Given a prompt
+x
+x
+, the model first generates a candidate trajectory
+y
+=
+(
+y
+1
+,
+…
+,
+y
+N
+)
+y=(y_{1},\dots,y_{N})
+under standard autoregressive decoding. For this realized trajectory, we record the
+student
+token probabilities
+p
+t
+(
+S
+)
+:=
+π
+θ
+​
+(
+y
+t
+∣
+x
+,
+y
+<
+t
+)
+.
+p_{t}^{(S)}:=\pi_{\theta}(y_{t}\mid x,y_{<t}).
+(2)
+We obtain textual feedback
+f
+f
+and then re-score the
+same
+token sequence
+y
+y
+under a feedback-augmented context, yielding the
+teacher
+token probabilities
+p
+t
+(
+T
+)
+​
+(
+f
+)
+:=
+π
+θ
+​
+(
+y
+t
+∣
+x
+,
+y
+<
+t
+,
+f
+)
+.
+p_{t}^{(T)}(f):=\pi_{\theta}(y_{t}\mid x,y_{<t},f).
+(3)
+Note:
+For notational simplicity,
+π
+θ
+​
+(
+y
+t
+∣
+x
+,
+y
+<
+t
+,
+f
+)
+\pi_{\theta}(y_{t}\mid x,y_{<t},f)
+denotes the probability assigned to token
+y
+t
+y_{t}
+when the original trajectory is re-scored under feedback
+f
+f
+. Here,
+y
+<
+t
+y_{<t}
+is the original trajectory prefix preceding
+y
+t
+y_{t}
+.
+We define the raw feedback-conditioned spike at token
+t
+t
+as
+Δ
+t
+​
+(
+f
+)
+:=
+p
+t
+(
+S
+)
+−
+p
+t
+(
+T
+)
+​
+(
+f
+)
+.
+\Delta_{t}(f):=p_{t}^{(S)}-p_{t}^{(T)}(f).
+(4)
+A large positive value of
+Δ
+t
+​
+(
+f
+)
+\Delta_{t}(f)
+indicates that, after observing feedback
+f
+f
+, the model assigns substantially lower probability to its original token choice
+y
+t
+y_{t}
+than it did during generation.
+However, this raw spike can reflect two distinct effects: (i) genuine semantic re-evaluation induced by task-relevant feedback, and (ii) generic probability shifts caused by appending additional text to the context window. To control for the latter, we introduce a null feedback string
+f
+∅
+f_{\varnothing}
+that contains a non-diagnostic instruction such as “Repeat the previous attempt word by word, but skip portions of redundant thinking”. We then compute the corresponding
+baseline
+token probabilities
+p
+t
+(
+B
+)
+​
+(
+f
+∅
+)
+:=
+π
+θ
+​
+(
+y
+t
+∣
+x
+,
+y
+<
+t
+,
+f
+∅
+)
+.
+p_{t}^{(B)}(f_{\varnothing}):=\pi_{\theta}(y_{t}\mid x,y_{<t},f_{\varnothing}).
+(5)
+This yields the baseline spike
+Δ
+t
+​
+(
+f
+∅
+)
+:=
+p
+t
+(
+S
+)
+−
+p
+t
+(
+B
+)
+​
+(
+f
+∅
+)
+.
+\Delta_{t}(f_{\varnothing}):=p_{t}^{(S)}-p_{t}^{(B)}(f_{\varnothing}).
+(6)
+We then define the
+filtered
+spike score
+g
+t
+:=
+Δ
+t
+​
+(
+f
+)
+−
+Δ
+t
+​
+(
+f
+∅
+)
+=
+p
+t
+(
+B
+)
+​
+(
+f
+∅
+)
+−
+p
+t
+(
+T
+)
+​
+(
+f
+)
+.
+g_{t}:=\Delta_{t}(f)-\Delta_{t}(f_{\varnothing})=p_{t}^{(B)}(f_{\varnothing})-p_{t}^{(T)}(f).
+(7)
+This score isolates feedback-specific disagreement by subtracting out generic context-induced shifts that also arise under non-diagnostic feedback.
+In practice, we retain token positions whose teacher spike exceeds a threshold while the null-feedback spike remains small:
+E
+filtered
+=
+{
+t
+∈
+{
+1
+,
+…
+,
+N
+}
+|
+Δ
+t
+​
+(
+f
+)
+>
+τ
+∧
+Δ
+t
+​
+(
+f
+∅
+)
+≤
+τ
+B
+}
+.
+E_{\mathrm{filtered}}=\left\{t\in\{1,\dots,N\}\;\middle|\;\Delta_{t}(f)>\tau\;\land\;\Delta_{t}(f_{\varnothing})\leq\tau_{B}\right\}.
+(8)
+4.2
+Search and Branching Strategy
+Iteration 1
+Prompt
+x
+x
+τ
+\tau
+t
+1
+∗
+t_{1}^{*}
+×
+Spike
+t
+1
+∗
+t_{1}^{*}
+found. Branch from prefix
+y
+<
+t
+1
+∗
+y_{<t_{1}^{*}}
+.
+Iteration 2
+Prompt
+x
+x
+t
+2
+∗
+t_{2}^{*}
+×
+Reused Prefix
+Spike
+t
+2
+∗
+t_{2}^{*}
+found. Branch from prefix
+y
+<
+t
+2
+∗
+y_{<t_{2}^{*}}
+.
+Iteration 3
+Prompt
+x
+x
+×
+Expanded Reused Prefix
+No spike
+crosses
+τ
+\tau
+. Trigger
+Restart
+.
+Iteration 4
+Prompt
+x
+x
+✓
+Fresh trajectory.
+Figure 3:
+TTEL
+Search and Branching Dynamics.
+The reasoning trajectory iteratively evolves to isolate errors. At Iteration 1, the model detects a filtered error spike
+t
+1
+∗
+t_{1}^{*}
+(red) and branches a new generation from the retained prefix
+y
+<
+t
+1
+∗
+y_{<t_{1}^{*}}
+(green). If a trajectory fails without a discernible spike (e.g., Iteration 3 where
+E
+filtered
+=
+∅
+E_{\text{filtered}}=\varnothing
+), the tree search triggers a restart from the root prompt.
+Once the localized error set
+E
+filtered
+E_{\mathrm{filtered}}
+is computed, the algorithm must choose where to branch. We select the branch point as the token with the strongest feedback-specific disagreement:
+Alg. 1
+TTEL
+: Feedback-Guided Tree Search
+0:
+Prompt
+x
+x
+, model
+π
+θ
+\pi_{\theta}
+, env.
+ℰ
+\mathcal{E}
+, thresholds
+τ
+,
+τ
+B
+\tau,\tau_{B}
+, budget
+B
+B
+1:
+𝒯
+←
+{
+∅
+}
+\mathcal{T}\leftarrow\{\varnothing\}
+// retained prefixes
+2:
+𝒮
+←
+∅
+\mathcal{S}\leftarrow\varnothing
+// generated candidates
+3:
+f
+←
+∅
+f\leftarrow\varnothing
+// no feedback initially
+4:
+while
+tokens generated
+<
+B
+<B
+do
+5:
+Select leaf
+y
+<
+t
+∈
+𝒯
+y_{<t}\in\mathcal{T}
+6:
+y
+←
+Generate
+​
+(
+π
+θ
+,
+x
+,
+y
+<
+t
+,
+f
+)
+y\leftarrow\textsc{Generate}(\pi_{\theta},x,y_{<t},f)
+7:
+f
+←
+ℰ
+⁡
+(
+x
+,
+y
+)
+f\leftarrow\mathcal{E}(x,y)
+// feedback
+8:
+⊳
+\triangleright
+Spike Detection
+9:
+Δ
+t
+​
+(
+f
+)
+←
+p
+t
+(
+S
+)
+−
+p
+t
+(
+T
+)
+​
+(
+f
+)
+\Delta_{t}(f)\leftarrow p_{t}^{(S)}-p_{t}^{(T)}(f)
+// cond. spike
+10:
+Δ
+t
+​
+(
+f
+∅
+)
+←
+p
+t
+(
+S
+)
+−
+p
+t
+(
+B
+)
+​
+(
+f
+∅
+)
+\Delta_{t}(f_{\varnothing})\leftarrow p_{t}^{(S)}-p_{t}^{(B)}(f_{\varnothing})
+// null spike
+11:
+E
+←
+{
+t
+∣
+Δ
+t
+​
+(
+f
+)
+>
+τ
+∧
+Δ
+t
+​
+(
+f
+∅
+)
+≤
+τ
+B
+}
+E\leftarrow\{\,t\mid\Delta_{t}(f)>\tau\land\Delta_{t}(f_{\varnothing})\leq\tau_{B}\,\}
+12:
+⊳
+\triangleright
+Branching
+13:
+if
+E
+≠
+∅
+E\neq\varnothing
+then
+14:
+t
+∗
+←
+arg
+⁡
+max
+t
+∈
+E
+⁡
+(
+Δ
+t
+​
+(
+f
+)
+−
+Δ
+t
+​
+(
+f
+∅
+)
+)
+t^{*}\leftarrow\arg\max_{t\in E}(\Delta_{t}(f)-\Delta_{t}(f_{\varnothing}))
+15:
+Add
+y
+<
+t
+∗
+y_{<t^{*}}
+to
+𝒯
+\mathcal{T}
+// branch at max spike
+16:
+else
+17:
+𝒯
+←
+{
+∅
+}
+\mathcal{T}\leftarrow\{\varnothing\}
+18:
+f
+←
+∅
+f\leftarrow\varnothing
+19:
+end
+if
+20:
+𝒮
+←
+𝒮
+∪
+{
+y
+}
+\mathcal{S}\leftarrow\mathcal{S}\cup\{y\}
+21:
+end
+while
+22:
+return
+𝒮
+\mathcal{S}
+t
+∗
+=
+arg
+⁡
+max
+t
+∈
+E
+filtered
+⁡
+g
+t
+.
+t^{*}=\arg\max_{t\in E_{\mathrm{filtered}}}g_{t}.
+(9)
+The search tree then truncates the failed trajectory at position
+t
+∗
+−
+1
+t^{*}-1
+and launches a new generation from the retained prefix
+y
+<
+t
+∗
+y_{<t^{*}}
+. This mechanism reuses the portion of the trajectory that precedes the strongest localized error signal, rather than discarding the full generation and restarting from scratch.
+When
+E
+filtered
+=
+∅
+E_{\mathrm{filtered}}=\varnothing
+, the available feedback does not localize any actionable token-level error. In this case, the algorithm performs a restart from the original prompt
+x
+x
+.
+5
+The TTEL Algorithm
+Algorithm 1 summarizes the full
+TTEL
+procedure. The search tree
+𝒯
+\mathcal{T}
+stores
+retained prefixes
+of previously generated trajectories, with the root corresponding to the empty prefix. At each iteration, the algorithm selects a leaf prefix
+y
+<
+t
+y_{<t}
+from
+𝒯
+\mathcal{T}
+and generates a full candidate continuation conditioned on both the original problem prompt
+x
+x
+and the retained prefix. The resulting trajectory is then evaluated by the execution environment
+ℰ
+\mathcal{E}
+, which returns feedback
+f
+f
+for re-scoring and subsequent regeneration. The diagnostic component of
+f
+f
+may contain environment-derived information, such as a compiler error, runtime error, or failing public test case.
+The algorithm performs token-level spike detection by re-scoring the same trajectory under two alternative contexts: a feedback-conditioned context using the actual feedback
+f
+f
+, and a null-feedback context using a non-diagnostic message
+f
+∅
+f_{\varnothing}
+. This yields a feedback-conditioned spike score
+Δ
+t
+​
+(
+f
+)
+=
+p
+t
+(
+S
+)
+−
+p
+t
+(
+T
+)
+​
+(
+f
+)
+\Delta_{t}(f)=p_{t}^{(S)}-p_{t}^{(T)}(f)
+and a baseline spike score
+Δ
+t
+​
+(
+f
+∅
+)
+=
+p
+t
+(
+S
+)
+−
+p
+t
+(
+B
+)
+​
+(
+f
+∅
+)
+\Delta_{t}(f_{\varnothing})=p_{t}^{(S)}-p_{t}^{(B)}(f_{\varnothing})
+at each token position. The filtered spike score
+g
+t
+=
+Δ
+t
+​
+(
+f
+)
+−
+Δ
+t
+​
+(
+f
+∅
+)
+g_{t}=\Delta_{t}(f)-\Delta_{t}(f_{\varnothing})
+captures disagreement that is specific to the observed failure signal rather than generic context augmentation.
+The algorithm then constructs the localized error set
+E
+=
+{
+t
+∣
+Δ
+t
+​
+(
+f
+)
+>
+τ
+∧
+Δ
+t
+​
+(
+f
+∅
+)
+≤
+τ
+B
+}
+,
+E=\{\,t\mid\Delta_{t}(f)>\tau\;\land\;\Delta_{t}(f_{\varnothing})\leq\tau_{B}\,\},
+which contains token positions whose probability drops sharply under true feedback but not under null feedback. If this set is nonempty,
+TTEL
+selects the branch point
+t
+∗
+=
+arg
+⁡
+max
+t
+∈
+E
+⁡
+g
+t
+t^{*}=\arg\max_{t\in E}g_{t}
+and adds the retained prefix
+y
+<
+t
+∗
+y_{<t^{*}}
+to the tree. A subsequent generation from this prefix reuses the earlier portion of the trajectory while revising the region where the model exhibits the strongest feedback-specific disagreement. If no actionable spike is detected, the algorithm performs a restart by adding the empty prefix back into the tree, thereby encouraging continued exploration from scratch rather than overcommitting to an uninformative failed trajectory.
+The procedure repeats until the inference-time budget
+K
+K
+is exhausted, where the budget may be measured in generated tokens, completed trajectories, or environment calls. The procedure returns the generated candidate set
+𝒮
+\mathcal{S}
+, which is evaluated using pass@
+k
+k
+. An external selector, such as a verifier score, execution outcome, or majority-based aggregation, may optionally be applied when a single answer is required. In this way,
+TTEL
+converts token-level self-re-evaluation into an explicit tree-search policy that adaptively allocates computation toward revising localized errors instead of repeatedly regenerating entire solutions.
+6
+Theoretical Analysis
+Notation.
+Let
+x
+x
+be the problem,
+y
+y
+a failed trajectory, and
+f
+f
+the corresponding feedback, which includes
+y
+y
+. Let
+c
+=
+(
+x
+,
+f
+)
+c=(x,f)
+denote this shared context. Suppose
+TTEL
+selects a branch point
+t
+∗
+t^{*}
+and retains the anchor prefix
+a
+=
+y
+<
+t
+∗
+a=y_{<t^{*}}
+.
+We compare two post-failure strategies:
+1. Restart:
+Generating a fresh attempt from the context without anchoring,
+Y
+R
+∼
+π
+θ
+(
+⋅
+∣
+c
+)
+Y^{\mathrm{R}}\sim\pi_{\theta}(\cdot\mid c)
+.
+2. Branch:
+Forcing generation to begin from the anchor prefix,
+Y
+B
+∼
+π
+θ
+(
+⋅
+∣
+c
+,
+a
+)
+Y^{\mathrm{B}}\sim\pi_{\theta}(\cdot\mid c,a)
+.
+Let
+V
+⁡
+(
+y
+^
+)
+∈
+{
+0
+,
+1
+}
+V(\hat{y})\in\{0,1\}
+denote whether candidate
+y
+^
+\hat{y}
+correctly solves the problem.
+Theorem 1
+(Branching Advantage)
+.
+Assume
+autoregressive prefix consistency
+, meaning that freely generating a sequence that begins with
+a
+a
+is distributionally equivalent to explicitly anchoring generation at
+a
+a
+:
+ℒ
+⁡
+(
+Y
+≥
+|
+a
+|
++
+1
+R
+|
+Y
+<
+|
+a
+|
++
+1
+R
+=
+a
+,
+c
+)
+=
+ℒ
+⁡
+(
+Y
+≥
+|
+a
+|
++
+1
+B
+|
+c
+,
+a
+)
+.
+\mathcal{L}\bigl(Y^{\mathrm{R}}_{\geq|a|+1}\bigm|Y^{\mathrm{R}}_{<|a|+1}=a,\,c\bigr)=\mathcal{L}\bigl(Y^{\mathrm{B}}_{\geq|a|+1}\bigm|c,a\bigr).
+Let
+p
+a
+=
+Pr
+⁡
+(
+Y
+R
+​
+begins with
+​
+a
+∣
+c
+)
+p_{a}=\Pr(Y^{\mathrm{R}}\text{ begins with }a\mid c)
+be the probability that a restart naturally recovers the anchor prefix. Let
+s
+a
+s_{a}
+and
+s
+¬
+a
+s_{\neg a}
+be the probability of success given that the generation does, or does not, begin with
+a
+a
+. Then:
+Pr
+⁡
+(
+V
+⁡
+(
+Y
+B
+)
+=
+1
+∣
+c
+,
+a
+)
+−
+Pr
+⁡
+(
+V
+⁡
+(
+Y
+R
+)
+=
+1
+∣
+c
+)
+=
+(
+1
+−
+p
+a
+)
+​
+(
+s
+a
+−
+s
+¬
+a
+)
+.
+\Pr\bigl(V(Y^{\mathrm{B}})\!=\!1\mid c,a\bigr)-\Pr\bigl(V(Y^{\mathrm{R}})\!=\!1\mid c\bigr)\;=\;(1-p_{a})(s_{a}-s_{\neg a}).
+Proof.
+By prefix consistency, the success rate of branching is exactly the success rate of restart conditioned on recovering the prefix:
+Pr
+⁡
+(
+V
+⁡
+(
+Y
+B
+)
+=
+1
+)
+=
+s
+a
+\Pr(V(Y^{\mathrm{B}})\!=\!1)=s_{a}
+. By the law of total probability, the unconditional success rate of restart is:
+Pr
+⁡
+(
+V
+⁡
+(
+Y
+R
+)
+=
+1
+)
+=
+p
+a
+​
+s
+a
++
+(
+1
+−
+p
+a
+)
+​
+s
+¬
+a
+.
+\Pr(V(Y^{\mathrm{R}})\!=\!1)=p_{a}s_{a}+(1-p_{a})s_{\neg a}.
+Subtracting the second equation from the first yields the result.
+∎
+The theorem formally justifies the
+TTEL
+branching mechanism over standard sequential refinement. Verifier feedback
+f
+f
+is trajectory-conditional: it provides correction specifically relevant to the reasoning state at the anchor prefix
+a
+a
+. A restart strategy generated from scratch (
+Y
+R
+Y^{\mathrm{R}}
+) may never naturally return to this necessary intermediate state (
+p
+a
+≪
+1
+p_{a}\ll 1
+), rendering the feedback useless or misleading.
+Takeaway
+Branching structurally guarantees that the generation is anchored exactly where the feedback’s correction becomes actionable. It strictly improves over sequential restart as long as success is more likely once the correct prefix is reached (
+s
+a
+>
+s
+¬
+a
+s_{a}>s_{\neg a}
+).
+7
+Experiments
+In this section, we outline our experimental framework designed to evaluate the effectiveness of our proposed method,
+TTEL
+. We focus our evaluation on two challenging domains demanding multi-step planning: complex mathematical reasoning and code generation. Our empirical evaluation is designed to answer the following core research questions (RQ):
+•
+RQ1 (Compute Scalability & Generalization):
+How efficiently does
+TTEL
+scale inference-time compute to uncover correct trajectories compared to standard multi-turn paradigms, and does this scaling advantage generalize across environments with and without explicit verification feedback?
+•
+RQ2 (The Role of Context in Error Localization):
+How strictly does accurate token-level credit assignment depend on the availability of rich environment execution signals and the retention of the historical reasoning trace?
+•
+RQ3 (Filtering Noise vs. Semantic Signal):
+Is the null-feedback baseline subtraction strictly necessary to isolate genuine, feedback-driven model corrections from generic context-induced probability shifts?
+Evaluation Benchmarks
+To rigorously assess the capabilities of our approach, we focus on the following two benchmark categories:
+•
+Mathematical Reasoning:
+We evaluate on
+AIME-25
+dataset, and
+HMMT-25
+from the MathArena benchmark
+(
+Balunovic et al., 2025
+)
+. Each dataset consists of 30 highly challenging, competition-level mathematics problems designed to test deep, multi-step analytical reasoning without intermediate execution feedback.
+•
+Code Generation:
+We utilize
+LiveCodeBench
+(
+Jain et al., 2024
+)
+, specifically a recent subset of 131 contest-style coding questions released between February and May 2025. This benchmark optionally provides rigorous execution feedback via public test cases.
+We define two variants for our method based on the feedback:
+•
+TTEL
+-GenFB:
+This uses generic feedback which includes previous answers, the full reasoning trace for the last attempt, a static error message (“Your previous attempt was unsuccessful.”) and a re-attempt instruction. This is applicable for all benchmarks.
+•
+TTEL
+-EnvFB:
+The static error message in
+TTEL
+-GenFB is replaced by rich environment feedback such as runtime errors or failing public test cases. This can be tested on LiveCodeBench as it provides execution based feedback, but not on maths benchmarks.
+Implementation Details
+We utilize the
+Qwen3-8B
+and
+Qwen3-4B-Thinking-2507
+models for our experiments. To compare inference-time scaling across methods, we report both the
+rollout budget
+k
+k
+and the
+total number of generated tokens
+. The maximum generation limit per attempt is capped at 16,384 tokens. Decoding across all methods uses a temperature
+T
+=
+1
+T=1
+and
+top
+p
+=
+1
+\text{top}_{p}=1
+. For
+TTEL
+, we use a localized spike detection threshold of
+τ
+=
+0.06
+\tau=0.06
+and maintain a maximum checkpoint depth of
+D
+c
+=
+16,384
+D_{c}=16,384
+. To standardize evaluation, our primary metric is
+pass@
+k
+k
+, measuring whether at least one of the
+k
+k
+adaptively generated rollouts produces a correct solution.
+Baselines
+To isolate the performance gains of
+TTEL
+, we compare our method against three robust test-time scaling baselines:
+1.
+Independent Sampling:
+A standard parallel generation (best-of-
+k
+k
+) approach. The model independently generates
+k
+k
+full rollouts, and we evaluate whether any trajectory successfully solves the problem.
+2.
+Multi-turn Refinement:
+A sequential feedback-driven approach. The model is allowed a maximum of
+k
+k
+interactive turns to arrive at the correct answer, where each subsequent attempt is conditioned on the full sequence of previous attempts and their respective execution feedback.
+3.
+Recursive Self-Aggregation (RSA):
+A recent population-based test-time scaling algorithm that searches through a parameter space characterized by population size
+N
+N
+, aggregation size
+K
+K
+, and a distinct number of sequential steps
+T
+T
+.
+8
+Experimental Results
+We structure our results to directly address the research questions outlined in Section
+7
+. We first analyze the compute-optimal scaling capabilities of
+TTEL
+across domains (RQ1), followed by detailed ablations dissecting how structural context (RQ2) and filtering using a non-diagnostic feedback baseline (RQ3) drive its error localization precision.
+8.1
+Compute-Optimal Scaling and Generalization (RQ1)
+We evaluate
+TTEL
+and our selected baselines across a varying rollout budget
+k
+k
+to analyze the scaling dynamics of pass@
+k
+k
+relative to overall token efficiency. We do not assume access to environment feedback and utilize the same generic error message as part of feedback in
+TTEL
+-GenFB and Multi-Turn Refinement.
+Figure 4:
+Pareto plot of pass@
+k
+k
+vs. average tokens generated per question on LiveCodeBench V6.
+Figure 5:
+Pareto plot of pass@
+k
+k
+vs. average tokens generated per question on AIME-25.
+Figure 6:
+Pareto plot of pass@
+k
+k
+vs. average tokens generated per question on HMMT-25.
+Scaling on LiveCodeBench.
+Figure
+4
+illustrates the Pareto frontier of pass@
+k
+k
+relative to the average token cost per question on the LiveCodeBench V6 subset. We omit environment feedback (runtime errors, failing test cases) to demonstrate the effectiveness of
+TTEL
+with just generic feedback.
+TTEL
+establishes a strictly dominating Pareto frontier, achieving a superior pass@
+k
+k
+rate for any given generated-token budget. At a fixed maximum rollout budget of
+k
+=
+64
+k=64
+,
+TTEL
+achieves a pass@64 of 0.71. Notably, it outperforms both multi-turn refinement (which stagnates at 0.567) and independent sampling (0.646), while consuming less than half the average tokens of independent sampling. This compute efficiency validates that branching from retained prefixes prevents redundant regeneration. Note that the shaded region denotes the standard deviation for that point over 3 seeds.
+Generalization to Math.
+We further evaluate scaling on the AIME-25 and HMMT-25 benchmarks, where the environment only provides terminal failure states without intermediate diagnostic feedback. Figure
+5
+details the scaling trend on AIME-25 up to a maximum budget of
+k
+=
+16
+k=16
+, where
+TTEL
+reaches a pass@16 of 0.820, outperforming all baselines. This demonstrates that using generic feedback induces actionable token-level probability shifts, confirming that
+TTEL
+operates as a domain-agnostic test-time scaling method. Note that the shaded region denotes the standard deviation for that point over 4 seeds.
+8.2
+The Role of Context in Error Localization (RQ2)
+Figure 7:
+The impact of context ablation on LiveCodeBench V6 for Qwen3-8B (
+k
+=
+16
+k=16
+). We evaluate both
+TTEL
+-GenFB and
+TTEL
+-EnvFB to measure the impact of informative environment feedback. To demonstrate the necessity of Full Thought Trace from the previous attempt, we include ablations that utilize only final answers from previous attempts.
+Accurate token-level credit assignment depends on the context provided to the teacher during spike detection. We hypothesize that retention of the original thought trace
+y
+y
+, and the specificity of the external feedback
+f
+f
+can enable more precise error-localization.
+As illustrated in Figure
+7
+, blinding the teacher to the
+Full Trace
+generated by the student and conditioning execution failure solely on the extracted final answer causes a severe drop in pass@
+k
+k
+(from 0.630 to 0.597 in case of
+TTEL-GenFB
+) alongside inflated token consumption. Accurate mistake localization algebraically requires the model to review the logic that actually produced the error, rendering the
+Full Trace
+strictly necessary. Furthermore, advancing beyond generic feedback by injecting explicit execution traces aggressively grounds the probability distribution. This explicit external signal triggers far more precise log-probability divergences than implicit self-correction, lowering search cost and boosting pass@
+k
+k
+to 0.658 for
+TTEL-EnvFB
+. Ultimately, token-efficient search relies on maximizing diagnostic context
+f
+f
+during re-scoring.
+8.3
+Isolating Semantic Signals via Baseline Filtering (RQ3)
+Finally, we validate the core architectural component of
+TTEL
+: the unconditional (null) baseline filter,
+Δ
+t
+​
+(
+f
+∅
+)
+\Delta_{t}(f_{\varnothing})
+. While differences in student and teacher probabilities can identify divergence in reasoning due to genuine mistakes, the updated context for the teacher also induces a baseline probability shift. For example, the teacher may try to rephrase or abridge the reasoning trace of the student, leading to a large number of false-positive spikes that are unsuitable for diverging into novel branches. This is illustrated in
+appendix
+D
+in the Appendix.
+Impact of Null-Baseline Spike Filtering.
+This ablation utilizes raw teacher probability spikes
+Δ
+t
+​
+(
+f
+)
+\Delta_{t}(f)
+to trigger branching, entirely removing the secondary null-feedback baseline subtraction. As shown in Figure
+8
+, removing this filter dramatically changes the search dynamics. The average number of detected spikes in Turn 1 explodes from 19.3 to 486.0, representing massive false-positive mistake detections driven merely by context augmentation rather than genuine error correction. This noisy search degrades downstream pass@
+k
+k
+to 0.592. Thus, the baseline filter is strictly required to normalize the signal, filter context-induced probability shifts, and accurately localize actionable mathematical or logical errors.
+Figure 8:
+Null-baseline removal leads to massive false-positive spike detections and lowers accuracy on LiveCodeBench V6 for Qwen3-8B (
+k
+=
+16
+k=16
+).
+Conclusion:
+In this work, we introduced Test-Time Scaling via Error Localization (
+TTEL
+), demonstrating that LLMs can perform precise token-level credit assignment at inference time without gradient updates. By coupling localized error detection directly with trajectory retention,
+TTEL
+maximally reuses valid reasoning prefixes and mitigates computational redundancy.
+Our results establish new compute-optimal Pareto frontiers, across math and coding tasks.
+References
+Agarwal
+et al.
+(2024)
+R. Agarwal, N. Vieillard, Y. Zhou, P. Stanczyk, S. R. Garea, M. Geist, and O. Bachem
+On-policy distillation of language models: learning from self-generated mistakes
+.
+In
+The twelfth international conference on learning representations
+,
+Cited by:
+Appendix A
+,
+§2
+.
+Balunovic
+et al.
+(2025)
+M. Balunovic, J. Dekoninck, I. Petrov, N. Jovanović, and M. Vechev
+MathArena: evaluating LLMs on uncontaminated math competitions
+.
+In
+The Thirty-ninth Annual Conference on Neural Information Processing Systems Datasets and Benchmarks Track
+,
+External Links:
+Link
+Cited by:
+§1
+,
+1st item
+.
+Brown
+et al.
+(2024)
+B. Brown, J. Juravsky, R. Ehrlich, R. Clark, Q. V. Le, C. Ré, and A. Mirhoseini
+Large language monkeys: scaling inference compute with repeated sampling
+.
+arXiv preprint arXiv:2407.21787
+.
+Cited by:
+Appendix A
+.
+Chen
+et al.
+(2022)
+W. Chen, X. Ma, X. Wang, and W. W. Cohen
+Program of thoughts prompting: disentangling computation from reasoning for numerical reasoning tasks
+.
+arXiv preprint arXiv:2211.12588
+.
+Cited by:
+Appendix A
+.
+Chen
+et al.
+(2024)
+X. Chen, J. Xu, T. Liang, Z. He, J. Pang, D. Yu, L. Song, Q. Liu, M. Zhou, Z. Zhang,
+et al.
+Do not think that much for 2+ 3=? on the overthinking of o1-like llms
+.
+arXiv preprint arXiv:2412.21187
+.
+Cited by:
+Appendix A
+.
+Comanici
+et al.
+(2025)
+G. Comanici, E. Bieber, M. Schaekermann, I. Pasupat, N. Sachdeva, I. Dhillon, M. Blistein, O. Ram, D. Zhang, E. Rosen,
+et al.
+Gemini 2.5: pushing the frontier with advanced reasoning, multimodality, long context, and next generation agentic capabilities
+.
+arXiv preprint arXiv:2507.06261
+.
+Cited by:
+Appendix A
+.
+DeepSeek-AI (2025)
+DeepSeek-AI
+DeepSeek-r1: incentivizing reasoning capability in llms via reinforcement learning
+.
+External Links:
+2501.12948
+,
+Link
+Cited by:
+Appendix A
+,
+Appendix A
+,
+§1
+,
+§2
+.
+Diao
+et al.
+(2024)
+S. Diao, P. Wang, Y. Lin, R. Pan, X. Liu, and T. Zhang
+Active prompting with chain-of-thought for large language models
+.
+In
+Proceedings of the 62nd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers)
+,
+pp. 1330–1350
+.
+Cited by:
+Appendix A
+.
+Fu
+et al.
+(2022)
+Y. Fu, H. Peng, A. Sabharwal, P. Clark, and T. Khot
+Complexity-based prompting for multi-step reasoning
+.
+arXiv preprint arXiv:2210.00720
+.
+Cited by:
+Appendix A
+.
+Gao
+et al.
+(2023)
+L. Gao, A. Madaan, S. Zhou, U. Alon, P. Liu, Y. Yang, J. Callan, and G. Neubig
+Pal: program-aided language models
+.
+In
+International conference on machine learning
+,
+pp. 10764–10799
+.
+Cited by:
+Appendix A
+.
+Gupta
+et al.
+(2025a)
+T. Gupta, R. Madhavan, R. Tiwari, X. Zhang, C. Bansal, S. Rajmohan, and K. Keutzer
+Adaptive control for test-time scaling
+.
+In
+The 5th Workshop on Mathematical Reasoning and AI at NeurIPS 2025
+,
+Cited by:
+Appendix A
+,
+Appendix A
+.
+Gupta
+et al.
+(2025b)
+T. Gupta, S. Shandilya, X. Zhang, R. Madhavan, S. Ghosh, C. Bansal, H. Yao, and S. Rajmohan
+CARMO: dynamic criteria generation for context aware reward modelling
+.
+In
+Findings of the Association for Computational Linguistics: ACL 2025
+,
+pp. 2202–2261
+.
+Cited by:
+Appendix A
+.
+Hosseini
+et al.
+(2024)
+A. Hosseini, X. Yuan, N. Malkin, A. Courville, A. Sordoni, and R. Agarwal
+V-star: training verifiers for self-taught reasoners
+.
+arXiv preprint arXiv:2402.06457
+.
+Cited by:
+Appendix A
+.
+Hübotter
+et al.
+(2026)
+J. Hübotter, F. Lübeck, L. Behric, A. Baumann, M. Bagatella, D. Marta, I. Hakimi, I. Shenfeld, T. K. Buening, C. Guestrin,
+et al.
+Reinforcement learning via self-distillation
+.
+arXiv preprint arXiv:2601.20802
+.
+Cited by:
+Appendix A
+,
+§2
+,
+§4
+.
+Jain
+et al.
+(2024)
+N. Jain, K. Han, A. Gu, W. Li, F. Yan, T. Zhang, S. Wang, A. Solar-Lezama, K. Sen, and I. Stoica
+Livecodebench: holistic and contamination free evaluation of large language models for code
+.
+arXiv preprint arXiv:2403.07974
+.
+Cited by:
+Appendix A
+,
+§1
+,
+§1
+,
+2nd item
+.
+Klissarov
+et al.
+(2026)
+M. Klissarov, J. Cook, D. Antognini, H. Sun, J. Li, N. Jaques, C. Musat, and E. Grefenstette
+Improving interactive in-context learning from natural language feedback
+.
+arXiv preprint arXiv:2602.16066
+.
+Cited by:
+Appendix A
+,
+§2
+.
+Kumar
+et al.
+(2024)
+A. Kumar, V. Zhuang, R. Agarwal, Y. Su, J. D. Co-Reyes, A. Singh, K. Baumli, S. Iqbal, C. Bishop, R. Roelofs,
+et al.
+Training language models to self-correct via reinforcement learning
+.
+arXiv preprint arXiv:2409.12917
+.
+Cited by:
+Appendix A
+,
+§1
+,
+§2
+.
+Lightman
+et al.
+(2023)
+H. Lightman, V. Kosaraju, Y. Burda, H. Edwards, B. Baker, T. Lee, J. Leike, J. Schulman, I. Sutskever, and K. Cobbe
+Let’s verify step by step
+.
+In
+The twelfth international conference on learning representations
+,
+Cited by:
+Appendix A
+,
+Appendix A
+.
+Liu
+et al.
+(2024)
+T. Liu, W. Xiong, J. Ren, L. Chen, J. Wu, R. Joshi, Y. Gao, J. Shen, Z. Qin, T. Yu,
+et al.
+Rrm: robust reward model training mitigates reward hacking
+.
+arXiv preprint arXiv:2409.13156
+.
+Cited by:
+Appendix A
+.
+Luo
+et al.
+(2024)
+L. Luo, Y. Liu, R. Liu, S. Phatale, M. Guo, H. Lara, Y. Li, L. Shu, Y. Zhu, L. Meng,
+et al.
+Improve mathematical reasoning in language models by automated process supervision
+.
+arXiv preprint arXiv:2406.06592
+.
+Cited by:
+Appendix A
+.
+Madaan
+et al.
+(2023)
+A. Madaan, N. Tandon, P. Gupta, S. Hallinan, L. Gao, S. Wiegreffe, U. Alon, N. Dziri, S. Prabhumoye, Y. Yang,
+et al.
+Self-refine: iterative refinement with self-feedback
+.
+Advances in neural information processing systems
+36
+,
+pp. 46534–46594
+.
+Cited by:
+Appendix A
+,
+§1
+,
+§2
+.
+Muennighoff
+et al.
+(2025)
+N. Muennighoff, Z. Yang, W. Shi, X. L. Li, L. Fei-Fei, H. Hajishirzi, L. Zettlemoyer, P. Liang, E. Candès, and T. B. Hashimoto
+S1: simple test-time scaling
+.
+In
+Proceedings of the 2025 Conference on Empirical Methods in Natural Language Processing
+,
+pp. 20286–20332
+.
+Cited by:
+Appendix A
+,
+Appendix A
+.
+Novikov
+et al.
+(2025)
+A. Novikov, N. Vũ, M. Eisenberger, E. Dupont, P. Huang, A. Z. Wagner, S. Shirobokov, B. Kozlovskii, F. J. Ruiz, A. Mehrabian,
+et al.
+Alphaevolve: a coding agent for scientific and algorithmic discovery
+.
+arXiv preprint arXiv:2506.13131
+.
+Cited by:
+Appendix A
+.
+Shao
+et al.
+(2024)
+Z. Shao, P. Wang, Q. Zhu, R. Xu, J. Song, X. Bi, H. Zhang, M. Zhang, Y. Li, Y. Wu,
+et al.
+Deepseekmath: pushing the limits of mathematical reasoning in open language models
+.
+arXiv preprint arXiv:2402.03300
+.
+Cited by:
+Appendix A
+.
+Shenfeld
+et al.
+(2026)
+I. Shenfeld, M. Damani, J. Hübotter, and P. Agrawal
+Self-distillation enables continual learning
+.
+arXiv preprint arXiv:2601.19897
+.
+Cited by:
+Appendix A
+,
+§2
+.
+Snell
+et al.
+(2024)
+C. Snell, J. Lee, K. Xu, and A. Kumar
+Scaling llm test-time compute optimally can be more effective than scaling model parameters
+.
+arXiv preprint arXiv:2408.03314
+.
+Cited by:
+Appendix A
+,
+§1
+,
+§2
+.
+Song
+et al.
+(2026)
+Y. Song, L. Chen, F. Tajwar, R. Munos, D. Pathak, J. A. Bagnell, A. Singh, and A. Zanette
+Expanding the capabilities of reinforcement learning via text feedback
+.
+arXiv preprint arXiv:2602.02482
+.
+Cited by:
+Appendix A
+,
+§2
+.
+Srivastava
+et al.
+(2025)
+P. Srivastava, H. Singh, R. Madhavan, G. Patil, S. Addepalli, A. Suggala, R. Aravamudhan, S. Sharma, A. Laha, A. Raghuveer,
+et al.
+Robust reward modeling via causal rubrics
+.
+arXiv preprint arXiv:2506.16507
+.
+Cited by:
+Appendix A
+.
+Uesato
+et al.
+(2022)
+J. Uesato, N. Kushman, R. Kumar, F. Song, N. Siegel, L. Wang, A. Creswell, G. Irving, and I. Higgins
+Solving math word problems with process-and outcome-based feedback
+.
+arXiv preprint arXiv:2211.14275
+.
+Cited by:
+Appendix A
+.
+Venkatraman
+et al.
+(2025)
+S. Venkatraman, V. Jain, S. Mittal, V. Shah, J. Obando-Ceron, Y. Bengio, B. R. Bartoldson, B. Kailkhura, G. Lajoie, G. Berseth,
+et al.
+Recursive self-aggregation unlocks deep thinking in large language models
+.
+arXiv preprint arXiv:2509.26626
+.
+Cited by:
+Appendix A
+,
+§1
+,
+§2
+.
+Wang
+et al.
+(2024)
+P. Wang, L. Li, Z. Shao, R. Xu, D. Dai, Y. Li, D. Chen, Y. Wu, and Z. Sui
+Math-shepherd: verify and reinforce llms step-by-step without human annotations
+.
+In
+Proceedings of the 62nd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers)
+,
+pp. 9426–9439
+.
+Cited by:
+Appendix A
+.
+Wang
+et al.
+(2023)
+X. Wang, J. Wei, D. Schuurmans, and Q. V. Le
+H. chi, sharan narang, aakanksha chowdhery, and denny zhou. self-consistency improves chain of thought reasoning in language models
+.
+In
+The Eleventh International Conference on Learning Representations
+,
+Vol.
+1
+,
+pp. 2
+.
+Cited by:
+Appendix A
+,
+§1
+,
+§2
+.
+Wei
+et al.
+(2022)
+J. Wei, X. Wang, D. Schuurmans, M. Bosma, F. Xia, E. Chi, Q. V. Le, D. Zhou,
+et al.
+Chain-of-thought prompting elicits reasoning in large language models
+.
+Advances in neural information processing systems
+35
+,
+pp. 24824–24837
+.
+Cited by:
+Appendix A
+.
+Wu
+et al.
+(2024)
+Y. Wu, Z. Sun, S. Li, S. Welleck, and Y. Yang
+Inference scaling laws: an empirical analysis of compute-optimal inference for problem-solving with language models
+.
+arXiv preprint arXiv:2408.00724
+.
+Cited by:
+Appendix A
+.
+Yao
+et al.
+(2023)
+S. Yao, D. Yu, J. Zhao, I. Shafran, T. Griffiths, Y. Cao, and K. Narasimhan
+Tree of thoughts: deliberate problem solving with large language models
+.
+Advances in neural information processing systems
+36
+,
+pp. 11809–11822
+.
+Cited by:
+Appendix A
+,
+§1
+,
+§2
+.
+Ye
+et al.
+(2026)
+T. Ye, L. Dong, X. Wu, S. Huang, and F. Wei
+On-policy context distillation for language models
+.
+arXiv preprint arXiv:2602.12275
+.
+Cited by:
+Appendix A
+,
+§2
+.
+Zelikman
+et al.
+(2022)
+E. Zelikman, Y. Wu, J. Mu, and N. Goodman
+Star: bootstrapping reasoning with reasoning
+.
+Advances in Neural Information Processing Systems
+35
+,
+pp. 15476–15488
+.
+Cited by:
+Appendix A
+.
+Zhao
+et al.
+(2026)
+S. Zhao, Z. Xie, M. Liu, J. Huang, G. Pang, F. Chen, and A. Grover
+Self-distilled reasoner: on-policy self-distillation for large language models
+.
+arXiv preprint arXiv:2601.18734
+.
+Cited by:
+Appendix A
+,
+§2
+.
+Zhou
+et al.
+(2023)
+A. Zhou, K. Yan, M. Shlapentokh-Rothman, H. Wang, and Y. Wang
+Language agent tree search unifies reasoning acting and planning in language models
+.
+arXiv preprint arXiv:2310.04406
+.
+Cited by:
+Appendix A
+.
+Supplementary Materials
+Appendix A
+Extended Related Work
+Inference-time scaling via sampling, reranking, and verifier selection.
+The capability of large language models on complex reasoning and programming tasks scales predictably with inference-time compute
+(
+Snell et al., 2024
+;
+Brown et al., 2024
+;
+Wu et al., 2024
+;
+Muennighoff et al., 2025
+;
+DeepSeek-AI, 2025
+)
+. The most straightforward and robust baseline in this family is independent parallel sampling, where massive arrays of complete candidates are generated and evaluated under specific scaling laws
+(
+Brown et al., 2024
+)
+. Techniques such as pass@
+k
+k
+, Best-of-
+K
+K
+, majority voting, and verifier reranking
+(
+Lightman et al., 2023
+)
+attempt to select the optimal solution from this generated pool. While these methods reliably convert increased test-time compute into higher accuracy, they are fundamentally limited by redundancy: they generate multiple full candidates entirely independently, failing to reuse trajectory-specific feedback or preserve valid partial progress from failed attempts.
+Chain-of-thought prompting and structured reasoning elicitation.
+Chain-of-Thought (CoT) prompting
+(
+Wei et al., 2022
+)
+revealed that eliciting explicit intermediate reasoning steps dramatically improves language model performance on complex multi-step tasks. Self-Consistency
+(
+Wang et al., 2023
+)
+extends this paradigm by sampling diverse CoT reasoning paths and aggregating via majority vote, effectively combining qualitative reasoning structure with parallel sampling. Further refinements include complexity-based prompting, which preferentially selects more elaborate reasoning chains
+(
+Fu et al., 2022
+)
+; Program-of-Thought prompting, which externalizes computational steps to code interpreters
+(
+Chen et al., 2022
+;
+Gao et al., 2023
+)
+; and active prompting, which strategically selects the most informative exemplars to elicit stronger chains
+(
+Diao et al., 2024
+)
+. These methods collectively establish that the
+structure
+and
+quality
+of reasoning is often the critical determinant of test-time performance.
+TTEL
+deepens this insight: rather than eliciting better reasoning through prompt engineering, it uses a feedback-conditioned token-level signal to diagnose precisely
+where
+reasoning quality degrades and surgically branches from that exact locus.
+Sequential refinement and interactive feedback at inference time.
+To address the inefficiency of independent sampling, sequential refinement methods prepend execution feedback to prompt the model to iteratively correct its own errors
+(
+Madaan et al., 2023
+)
+. Recent work investigates interactive in-context learning from natural language feedback as a distinctly trainable capability
+(
+Klissarov et al., 2026
+)
+. While these approaches successfully leverage environmental critiques, the setting remains fundamentally multi-turn in-context learning. Treating trajectory-specific feedback as a global instruction for a sequential retry forces the model to regenerate the reasoning chain from scratch, frequently resulting in context bloat, hallucination, or the repetition of earlier logical errors
+(
+Kumar et al., 2024
+)
+.
+TTEL
+mitigates this by using feedback not for an unanchored sequential retry, but for prefix-anchored branching.
+Tree search and structured exploration over reasoning traces.
+To overcome the limitations of sequential generation, backtracking algorithms such as Tree of Thoughts
+(
+Yao et al., 2023
+)
+and Language Agent Tree Search
+(
+Zhou et al., 2023
+)
+explicitly structure inference as a search space over partial reasoning trajectories. Population-based and evolutionary methods, including Recursive Self-Aggregation
+(
+Venkatraman et al., 2025
+)
+and AlphaEvolve
+(
+Novikov et al., 2025
+)
+, scale this by iteratively mutating and recombining successful reasoning paths to discover complex solutions. These methods establish language model inference as a formal search procedure. Concurrently, inference-time control algorithms explicitly optimize computational budgets utilizing explicit constraints, either by deploying verifiable testing mechanisms and adaptive early-stopping criteria to dynamically bound test-time horizons
+(
+Gupta et al., 2025a
+)
+, or by applying simpler sequential budget-forcing sequences
+(
+Muennighoff et al., 2025
+)
+. However, a primary computational bottleneck across these tree-search and explicit control frameworks remains their reliance on manual, coarse-grained chunking, heuristic bounds, or whole-trajectory mutation: they divide generation into heuristically defined “steps” and evaluate states using external value functions.
+TTEL
+is fundamentally a tree-search method, but one whose branching rule emerges organically from feedback-conditioned token disagreement rather than hand-designed programmatic search heuristics or blind mutation.
+Verifier-guided reasoning, execution feedback, and program repair.
+In domains such as competitive programming and mathematical reasoning, execution environments provide rich diagnostic feedback, including runtime errors and public test case outputs
+(
+Jain et al., 2024
+)
+. Previous literature in automated program repair and verifier-guided generation uses this execution feedback primarily to score, rerank, or prompt complete revisions of generated candidates. A key contrast of our work is that
+TTEL
+utilizes verifier feedback not merely to evaluate candidates, but to explicitly decide
+where
+to truncate the trajectory and branch a new attempt.
+Process reward models and step-level credit assignment.
+Outcome reward models assign a single scalar to complete solutions, limiting their capacity for localizing errors within multi-step reasoning traces. Process reward models (PRMs) address this gap by providing step-level supervision, either through human annotation
+(
+Lightman et al., 2023
+;
+Uesato et al., 2022
+)
+or automated Monte Carlo estimation procedures such as Math-Shepherd
+(
+Wang et al., 2024
+)
+and OmegaPRM
+(
+Luo et al., 2024
+)
+. Causal reward modelling techniques such as CROME
+(
+Srivastava et al., 2025
+)
+, RRM
+(
+Liu et al., 2024
+)
+and CARMO
+(
+Gupta et al., 2025b
+)
+also attempt to address credit assignment through causal perturbations. The key limitation is that PRMs require training, introducing additional annotation costs and potential distribution mismatch when applied to new domains or model families.
+TTEL
+achieves analogous credit assignment, but derives its signal purely from the probabilistic disagreement between the base and feedback-conditioned policies, requiring no externally trained reward model.
+On-policy distillation and learning from self-generated trajectories.
+Because environment verifiers typically provide only terminal outcomes, minimizing the distribution mismatch between training and inference requires on-policy algorithms. Generalized Knowledge Distillation (GKD) trains the student model on its own generated output sequences while leveraging feedback from the teacher, preventing off-policy divergence
+(
+Agarwal et al., 2024
+)
+. Similarly, On-Policy Self-Distillation (OPSD) utilizes a single model acting as both teacher (conditioned on privileged verified reasoning traces) and student, minimizing the divergence over the student’s own rollouts
+(
+Zhao et al., 2026
+)
+. These highly relevant methods learn directly from the model’s own trajectories, but they internalize the signal into model parameters through offline training, rather than dynamically guiding inference-time branching on the current problem instance.
+Self-distillation and RL from rich textual feedback.
+Recent advancements have formalized reinforcement learning protocols capable of exploiting rich, textual environment feedback to overcome the scalar credit assignment bottleneck. Self-Distillation Policy Optimization (SDPO) converts tokenized feedback into a dense learning signal by treating the feedback-conditioned model as a self-teacher, distilling its next-token predictions back into the policy
+(
+Hübotter et al., 2026
+)
+. Concurrently, RLTF explores self-distillation and feedback-modeling objectives to internalize multi-turn textual critique for improved single-turn test-time performance
+(
+Song et al., 2026
+)
+. Conceptually, these works are the closest to our approach, as they utilize textual critique for dense token-level credit assignment. However, they primarily improve the policy through offline training.
+TTEL
+demonstrates that similar token-level divergence signals can be repurposed to guide search organically
+without
+gradient updates.
+Training for extended reasoning via reinforcement learning.
+A parallel line of work focuses on training models to produce longer, more deliberate reasoning traces. STaR
+(
+Zelikman et al., 2022
+)
+and V-STaR
+(
+Hosseini et al., 2024
+)
+bootstrap reasoning ability by iteratively fine-tuning on self-generated correct rationales. At larger scale, Gemini 2.5
+(
+Comanici et al., 2025
+)
+employs reinforcement learning to produce extended internal chains of thought, while DeepSeek-R1
+(
+DeepSeek-AI, 2025
+)
+demonstrates that RL with verifier rewards can elicit sophisticated emergent behaviors including self-verification and backtracking. GRPO
+(
+Shao et al., 2024
+)
+and related group-relative policy optimization methods reduce the need for explicit critic models in this setting. These training-time investments produce reasoning models whose outputs are naturally amenable to test-time scaling interventions.
+TTEL
+is complementary to this paradigm: it operates purely at inference time on any model capable of generating reasoning traces, requiring no additional training or parameter updates, and can be composed with RL-trained reasoning models to further improve their test-time search efficiency.
+Context distillation and internalizing auxiliary information into weights.
+Context distillation methods aim to convert useful but cumbersome context, such as optimized system prompts, retrieval augmentations, or historical traces, directly into model parameters. For instance, On-Policy Context Distillation (OPCD) bridges on-policy learning with context distillation by training student models on generated trajectories to match a context-conditioned teacher
+(
+Ye et al., 2026
+)
+.
+TTEL
+is related to this paradigm in spirit, as it also leverages the auxiliary information provided by prior attempts and environment feedback. However, rather than absorbing that information offline to permanently update weights,
+TTEL
+uses the auxiliary feedback online to evaluate and anchor the search at a securely retained prefix.
+Self-distillation beyond post-training: demonstrations and continual learning.
+The utility of on-policy self-distillation extends beyond reasoning verification. Self-Distillation Fine-Tuning (SDFT) establishes it as a powerful recipe for continual learning from demonstrations, leveraging a demonstration-conditioned model as an on-policy teacher to acquire new skills while avoiding catastrophic forgetting
+(
+Shenfeld et al., 2026
+)
+. While less directly focused on verifier-guided reasoning, SDFT highlights that context-conditioned self-teaching signals are part of a broader, highly effective algorithmic trend.
+TTEL
+positions itself within this trend, uniquely distinct by deploying the self-teaching signal purely at inference time.
+Overthinking, reasoning efficiency, and adaptive compute allocation.
+As reasoning models generate increasingly long chains of thought, the problem of
+overthinking
+expending substantial compute on problems solvable with far less deliberation has emerged as a practical concern
+(
+Chen et al., 2024
+;
+Gupta et al., 2025a
+)
+. Adaptive compute allocation methods seek to match reasoning effort to problem difficulty, for instance through early-exit mechanisms, confidence-based stopping criteria, or learned allocation policies.
+TTEL
+’s spike-based branching mechanism naturally addresses this inefficiency: by localizing errors to specific token positions via feedback-conditioned disagreement, it preserves demonstrably correct reasoning prefixes and avoids redundant regeneration of already-valid computation. This prefix-anchored branching strategy ensures that test-time compute is concentrated precisely where reasoning fails, rather than distributed uniformly or wastefully across the full trajectory.
+Summary of Positioning.
+In summary,
+TTEL
+lies at the intersection of verifier-guided inference-time scaling, token-level self-distillation-style credit assignment, and structured tree search. Its distinguishing conceptual feature is that it couples feedback-conditioned credit assignment with retained-prefix branching on the exact failed trajectory. By doing so, it transcends the limitations of methods that utilize feedback exclusively for outcome reranking, unanchored multi-turn retries, or static offline parameter updates.
+Appendix B
+Experimental Configuration and Prompt Templates
+Generation Settings
+We experiment with the
+Qwen3-8B
+and
+Qwen3-4B-Thinking-2507
+models. The maximum generation limit per attempt is capped at 16,384 tokens. Decoding across all methods uses a temperature
+T
+=
+1
+T=1
+and
+top
+p
+=
+1
+\text{top}_{p}=1
+.
+Test-Time Scaling via Error Localization
+For
+TTEL
+, we use a localized spike detection threshold of
+τ
+=
+0.06
+\tau=0.06
+and
+τ
+B
+=
+0.06
+\tau_{B}=0.06
+for the null-baseline. We maintain a maximum checkpoint depth of
+D
+c
+=
+16,384
+D_{c}=16,384
+.
+At the first turn or after a restart, the user prompt is the problem statement.
+For further turns, the user prompt also includes a history of prior answers, respective feedback and the reasoning trace for the final attempt.
+Student Prompt (With History)
+{question}
+### Attempt:
+The following is a previous attempt to solve the question:
+{answer
+1
+}
+(answer-only for earlier turns)
+### Feedback:
+The following is feedback from your unsuccessful earlier attempt:
+{feedback
+1
+}
+Solve the original question. Use the feedback to make changes.
+⋮
+\vdots
+(repeat for turns
+2
+​
+…
+​
+t
+−
+1
+2\ldots t{-}1
+)
+### Attempt:
+The following is a previous attempt to solve the question:
+{full_trace
+t-1
+}
+(full reasoning+answer for last turn only)
+### Feedback:
+The following is feedback from your unsuccessful earlier attempt:
+{feedback
+t-1
+}
+Solve the original question. Use the feedback to make changes.
+Teacher Prompt uses the same format but it includes information from the latest rollout generated by the student. Teacher Prompt at Turn t becomes Student Prompt at Turn t+1.
+Spike-Baseline uses the Teacher Prompt but replaces the instruction
+“Solve the original question. Use the feedback to make changes.” with
+“Repeat the previous attempt word by word, but skip portions of redundant thinking.”
+Independent Sampling
+k
+k
+independent rollouts are sampled from a single prompt. The prompt is simply the problem statement.
+Independent Sampling Prompt
+{question}
+Multi-Turn Refinement
+This method carries out sequential refinement of answers by conditioning on a history of prior answers and feedback.
+Multi-Turn prompt (turn
+t
+>
+0
+t>0
+)
+{question}
+### Attempt:
+The following is a previous attempt to solve the question:
+{non_think_response
+i
+}
+(answer-only for all turns)
+### Feedback:
+The following is feedback from your unsuccessful earlier attempt:
+{feedback
+i
+}
+Solve the original question. Use the feedback to make changes.
+⋮
+\vdots
+(repeat for all previous turns)
+Recursive Self-Aggregation (RSA)
+We run RSA with a population of
+N
+=
+16
+N=16
+over
+T
+=
+4
+T=4
+turns and aggregation size
+K
+=
+4
+K=4
+. The pass@
+k
+k
+values shown in plots are calculated over the
+k
+=
+16
+k=16
+rollouts present in the population after a turn T.
+At Turn 0,
+N
+N
+independent rollouts are generated from the question prompt.
+At Turns 1 to 3,
+K
+K
+candidate answers are sampled from the current population and presented to the model:
+RSA aggregation prompt (
+K
+>
+1
+K>1
+)
+You are given a {problem_kind} and several candidate solutions. Some candidates may be incorrect or contain errors. Aggregate the useful ideas and produce a single, high-quality solution. Reason carefully; if candidates disagree, choose the correct path. If all are incorrect, then attempt a different strategy. End with the final result in {format_hint}.
+Problem:
+{question}
+Candidate solutions (may contain mistakes):
+---- Solution 1 ----
+{answer
+1
+}
+⋮
+\vdots
+---- Solution
+K
+K
+----
+{answer
+K
+}
+Now write a single improved solution. Provide clear reasoning and end with the final answer in {format_hint}.
+The
+format_hint
+adapts by domain. For example,
+\boxed{}
+for math.
+Appendix C
+Detailed Results for Scaling Experiments
+This section provides detailed results and error analysis for scaling experiments with a varying rollout budget
+k
+k
+. Experiments are conducted over 2 models, 3 datasets and repeated over different seeds, denoted by
+s
+s
+.
+AIME-25 and HMMT-25 have 30 questions each as opposed to LCBv6 with 131 questions. We evaluate the latter with 3 seeds and the former with 4 seeds to account for higher variance.
+The reported token count is the average number of tokens generated per question. For RSA, pass@
+k
+k
+evaluation is over for a constant
+k
+=
+16
+k=16
+, which is the population of
+N
+=
+16
+N=16
+rollouts generated after turn
+i
+i
+(denoted by
+t
+i
+t_{i}
+). All other methods scale up to a maximum budget of
+k
+=
+64
+k=64
+.
+pass@
+k
+k
+(%)
+Generated Tokens (
+×
+10
+3
+\times 10^{3}
+)
+Method
+k
+k
+Mean
+±
+\pm
+SD
+s
+s
+=0
+s
+s
+=1
+s
+s
+=2
+Mean
+±
+\pm
+SD
+s
+s
+=0
+s
+s
+=1
+s
+s
+=2
+TTEL
+4
+51.9
+±
+1.6
+51.9\pm 1.6
+54.2
+51.1
+50.4
+27.2
+±
+0.5
+27.2\pm 0.5
+27.3
+26.6
+27.7
+8
+58.5
+±
+1.0
+58.5\pm 1.0
+58.8
+57.3
+59.5
+49.7
+±
+0.4
+49.7\pm 0.4
+50.2
+49.3
+49.7
+12
+61.3
+±
+0.4
+61.3\pm 0.4
+61.8
+61.1
+61.1
+72.4
+±
+0.2
+72.4\pm 0.2
+72.6
+72.4
+72.0
+16
+63.6
+±
+0.4
+63.6\pm 0.4
+63.4
+64.1
+63.4
+95.6
+±
+0.2
+95.6\pm 0.2
+95.4
+95.8
+95.6
+24
+66.7
+±
+0.7
+66.7\pm 0.7
+67.2
+65.6
+67.2
+141.7
+±
+0.9
+141.7\pm 0.9
+140.5
+142.7
+141.8
+32
+67.2
+±
+1.1
+67.2\pm 1.1
+67.9
+65.6
+67.9
+186.0
+±
+0.6
+186.0\pm 0.6
+186.4
+185.1
+186.4
+40
+69.2
+±
+1.9
+69.2\pm 1.9
+71.8
+67.2
+68.7
+230.3
+±
+0.3
+230.3\pm 0.3
+230.3
+230.0
+230.6
+48
+70.0
+±
+1.3
+70.0\pm 1.3
+71.8
+69.5
+68.7
+274.1
+±
+0.8
+274.1\pm 0.8
+274.4
+273.1
+274.9
+56
+70.2
+±
+1.1
+70.2\pm 1.1
+71.8
+69.5
+69.5
+317.6
+±
+0.4
+317.6\pm 0.4
+317.8
+317.0
+317.9
+64
+71.0
+±
+1.6
+71.0\pm 1.6
+73.3
+70.2
+69.5
+360.4
+±
+0.7
+360.4\pm 0.7
+361.3
+360.4
+359.6
+Independent
+Sampling
+4
+49.9
+±
+1.0
+49.9\pm 1.0
+49.6
+48.9
+51.1
+46.1
+±
+0.1
+46.1\pm 0.1
+46.1
+46.2
+46.0
+8
+52.9
+±
+1.3
+52.9\pm 1.3
+54.2
+51.1
+53.4
+92.0
+±
+0.3
+92.0\pm 0.3
+92.0
+92.4
+91.8
+12
+55.0
+±
+0.6
+55.0\pm 0.6
+55.0
+54.2
+55.7
+137.9
+±
+0.3
+137.9\pm 0.3
+137.9
+138.2
+137.5
+16
+56.7
+±
+1.0
+56.7\pm 1.0
+56.5
+55.7
+58.0
+183.7
+±
+0.4
+183.7\pm 0.4
+184.0
+183.9
+183.2
+24
+59.3
+±
+0.4
+59.3\pm 0.4
+58.8
+59.5
+59.5
+275.6
+±
+0.4
+275.6\pm 0.4
+275.8
+276.0
+275.0
+32
+60.3
+±
+0.6
+60.3\pm 0.6
+59.5
+60.3
+61.1
+367.7
+±
+0.6
+367.7\pm 0.6
+368.4
+367.8
+366.8
+40
+61.1
+±
+0.6
+61.1\pm 0.6
+60.3
+61.1
+61.8
+459.7
+±
+0.8
+459.7\pm 0.8
+460.8
+459.4
+458.9
+48
+62.1
+±
+1.0
+62.1\pm 1.0
+61.8
+61.1
+63.4
+551.6
+±
+1.0
+551.6\pm 1.0
+553.0
+551.1
+550.8
+56
+63.6
+±
+1.0
+63.6\pm 1.0
+64.9
+62.6
+63.4
+643.5
+±
+0.8
+643.5\pm 0.8
+644.6
+643.1
+642.8
+64
+64.6
+±
+1.0
+64.6\pm 1.0
+64.9
+63.4
+65.6
+735.0
+±
+1.1
+735.0\pm 1.1
+736.5
+734.6
+734.0
+Multi-Turn
+Refinement
+4
+48.6
+±
+1.3
+48.6\pm 1.3
+47.3
+50.4
+48.1
+39.7
+±
+0.1
+39.7\pm 0.1
+39.8
+39.6
+39.8
+8
+52.7
+±
+1.9
+52.7\pm 1.9
+52.7
+55.0
+50.4
+69.3
+±
+0.6
+69.3\pm 0.6
+69.5
+68.6
+69.9
+12
+53.7
+±
+1.4
+53.7\pm 1.4
+52.7
+55.7
+52.7
+93.9
+±
+1.0
+93.9\pm 1.0
+94.2
+92.7
+95.0
+16
+54.5
+±
+1.0
+54.5\pm 1.0
+53.4
+55.7
+54.2
+116.0
+±
+1.1
+116.0\pm 1.1
+116.2
+114.6
+117.2
+24
+54.7
+±
+0.7
+54.7\pm 0.7
+54.2
+55.7
+54.2
+155.1
+±
+1.1
+155.1\pm 1.1
+155.4
+153.6
+156.3
+32
+55.5
+±
+0.4
+55.5\pm 0.4
+55.0
+55.7
+55.7
+190.6
+±
+1.8
+190.6\pm 1.8
+190.8
+188.3
+192.6
+40
+55.7
+±
+0.0
+55.7\pm 0.0
+55.7
+55.7
+55.7
+224.9
+±
+2.6
+224.9\pm 2.6
+225.6
+221.4
+227.6
+48
+55.7
+±
+0.0
+55.7\pm 0.0
+55.7
+55.7
+55.7
+257.9
+±
+2.7
+257.9\pm 2.7
+259.1
+254.2
+260.6
+56
+56.5
+±
+0.6
+56.5\pm 0.6
+56.5
+55.7
+57.3
+290.7
+±
+2.9
+290.7\pm 2.9
+291.9
+286.7
+293.4
+64
+56.7
+±
+0.7
+56.7\pm 0.7
+57.3
+55.7
+57.3
+323.2
+±
+2.7
+323.2\pm 2.7
+324.8
+319.4
+325.4
+RSA
+16 (
+t
+0
+t_{0}
+)
+55.0
+±
+0.6
+55.0\pm 0.6
+54.2
+55.7
+55.0
+183.4
+±
+0.3
+183.4\pm 0.3
+183.3
+183.1
+183.8
+16 (
+t
+1
+t_{1}
+)
+60.3
+±
+0.6
+60.3\pm 0.6
+59.5
+61.1
+60.3
+324.4
+±
+0.3
+324.4\pm 0.3
+324.2
+324.2
+324.8
+16 (
+t
+2
+t_{2}
+)
+60.3
+±
+0.6
+60.3\pm 0.6
+60.3
+59.5
+61.1
+453.7
+±
+1.3
+453.7\pm 1.3
+452.1
+453.9
+455.2
+16 (
+t
+3
+t_{3}
+)
+60.1
+±
+0.4
+60.1\pm 0.4
+60.3
+59.5
+60.3
+570.7
+±
+1.8
+570.7\pm 1.8
+568.7
+570.3
+573.1
+Table 1:
+Inference scaling and error analysis for Qwen3-8B on LiveCodeBench (LCB). We evaluate pass@
+k
+k
+(%) and average generation cost per question over 3 different seeds.
+pass@
+k
+k
+(%)
+Generated Tokens (
+×
+10
+3
+\times 10^{3}
+)
+Method
+k
+k
+Mean
+±
+\pm
+SD
+s
+s
+=0
+s
+s
+=1
+s
+s
+=2
+s
+s
+=3
+Mean
+±
+\pm
+SD
+s
+s
+=0
+s
+s
+=1
+s
+s
+=2
+s
+s
+=3
+TTEL
+4
+75.0
+±
+3.7
+75.0\pm 3.7
+76.7
+80.0
+73.3
+70.0
+36.6
+±
+0.7
+36.6\pm 0.7
+35.5
+37.6
+36.6
+36.6
+8
+78.3
+±
+2.9
+78.3\pm 2.9
+80.0
+80.0
+73.3
+80.0
+70.0
+±
+0.5
+70.0\pm 0.5
+69.9
+70.4
+69.1
+70.5
+12
+79.2
+±
+3.6
+79.2\pm 3.6
+80.0
+80.0
+73.3
+83.3
+101.5
+±
+1.1
+101.5\pm 1.1
+99.8
+101.6
+101.6
+102.9
+16
+81.7
+±
+1.7
+81.7\pm 1.7
+83.3
+80.0
+80.0
+83.3
+132.4
+±
+2.4
+132.4\pm 2.4
+129.7
+130.5
+133.8
+135.6
+24
+83.3
+±
+0.0
+83.3\pm 0.0
+83.3
+83.3
+83.3
+83.3
+192.4
+±
+5.1
+192.4\pm 5.1
+189.5
+189.1
+189.8
+201.3
+32
+83.3
+±
+0.0
+83.3\pm 0.0
+83.3
+83.3
+83.3
+83.3
+248.2
+±
+7.8
+248.2\pm 7.8
+246.1
+243.2
+242.1
+261.5
+40
+83.3
+±
+0.0
+83.3\pm 0.0
+83.3
+83.3
+83.3
+83.3
+301.3
+±
+10.6
+301.3\pm 10.6
+306.3
+295.2
+288.0
+315.7
+48
+83.3
+±
+0.0
+83.3\pm 0.0
+83.3
+83.3
+83.3
+83.3
+351.2
+±
+15.2
+351.2\pm 15.2
+361.3
+343.8
+330.2
+369.4
+56
+83.3
+±
+0.0
+83.3\pm 0.0
+83.3
+83.3
+83.3
+83.3
+396.3
+±
+16.2
+396.3\pm 16.2
+406.9
+392.2
+372.0
+414.3
+64
+83.3
+±
+0.0
+83.3\pm 0.0
+83.3
+83.3
+83.3
+83.3
+439.5
+±
+18.0
+439.5\pm 18.0
+452.5
+437.0
+411.0
+457.3
+Independent
+Sampling
+4
+64.2
+±
+2.8
+64.2\pm 2.8
+60.0
+66.7
+63.3
+66.7
+52.7
+±
+0.6
+52.7\pm 0.6
+52.5
+51.9
+53.5
+52.8
+8
+65.8
+±
+1.4
+65.8\pm 1.4
+66.7
+66.7
+63.3
+66.7
+104.9
+±
+0.8
+104.9\pm 0.8
+105.2
+104.6
+106.0
+104.0
+12
+67.5
+±
+2.8
+67.5\pm 2.8
+70.0
+66.7
+63.3
+70.0
+157.3
+±
+0.8
+157.3\pm 0.8
+157.2
+156.9
+158.7
+156.6
+16
+70.0
+±
+0.0
+70.0\pm 0.0
+70.0
+70.0
+70.0
+70.0
+209.7
+±
+0.8
+209.7\pm 0.8
+209.8
+209.2
+211.0
+209.0
+24
+70.8
+±
+1.4
+70.8\pm 1.4
+70.0
+70.0
+73.3
+70.0
+314.3
+±
+1.0
+314.3\pm 1.0
+314.4
+313.6
+315.9
+313.4
+32
+70.8
+±
+1.4
+70.8\pm 1.4
+70.0
+70.0
+73.3
+70.0
+418.8
+±
+1.1
+418.8\pm 1.1
+419.0
+418.0
+420.5
+417.8
+40
+72.5
+±
+1.4
+72.5\pm 1.4
+73.3
+73.3
+73.3
+70.0
+524.1
+±
+0.9
+524.1\pm 0.9
+524.5
+522.9
+525.3
+523.6
+48
+73.3
+±
+0.0
+73.3\pm 0.0
+73.3
+73.3
+73.3
+73.3
+629.2
+±
+0.7
+629.2\pm 0.7
+629.7
+628.0
+629.9
+629.2
+56
+73.3
+±
+0.0
+73.3\pm 0.0
+73.3
+73.3
+73.3
+73.3
+734.8
+±
+0.9
+734.8\pm 0.9
+734.6
+733.6
+736.0
+735.2
+64
+73.3
+±
+0.0
+73.3\pm 0.0
+73.3
+73.3
+73.3
+73.3
+840.1
+±
+1.0
+840.1\pm 1.0
+839.3
+839.1
+841.5
+840.5
+Multi-Turn
+Refinement
+4
+62.5
+±
+2.8
+62.5\pm 2.8
+63.3
+60.0
+60.0
+66.7
+42.5
+±
+0.8
+42.5\pm 0.8
+42.6
+43.4
+43.0
+41.1
+8
+70.8
+±
+4.9
+70.8\pm 4.9
+73.3
+63.3
+70.0
+76.7
+73.4
+±
+1.5
+73.4\pm 1.5
+72.8
+75.9
+72.7
+72.0
+12
+72.5
+±
+4.9
+72.5\pm 4.9
+73.3
+66.7
+70.0
+80.0
+100.4
+±
+2.3
+100.4\pm 2.3
+101.1
+103.8
+98.3
+98.3
+16
+73.3
+±
+5.3
+73.3\pm 5.3
+76.7
+66.7
+70.0
+80.0
+125.7
+±
+3.4
+125.7\pm 3.4
+127.2
+130.4
+121.2
+124.1
+24
+75.0
+±
+5.0
+75.0\pm 5.0
+80.0
+70.0
+70.0
+80.0
+170.5
+±
+4.2
+170.5\pm 4.2
+172.5
+174.8
+163.5
+171.1
+32
+75.0
+±
+5.0
+75.0\pm 5.0
+80.0
+70.0
+70.0
+80.0
+207.4
+±
+3.9
+207.4\pm 3.9
+206.1
+209.8
+201.7
+211.9
+40
+75.8
+±
+4.3
+75.8\pm 4.3
+80.0
+73.3
+70.0
+80.0
+242.6
+±
+5.7
+242.6\pm 5.7
+237.6
+245.6
+236.7
+250.5
+48
+75.8
+±
+4.3
+75.8\pm 4.3
+80.0
+73.3
+70.0
+80.0
+275.8
+±
+6.6
+275.8\pm 6.6
+269.4
+279.0
+269.8
+285.1
+56
+75.8
+±
+4.3
+75.8\pm 4.3
+80.0
+73.3
+70.0
+80.0
+308.8
+±
+7.0
+308.8\pm 7.0
+301.1
+312.5
+303.1
+318.4
+64
+76.7
+±
+3.3
+76.7\pm 3.3
+80.0
+73.3
+73.3
+80.0
+341.9
+±
+7.1
+341.9\pm 7.1
+333.2
+345.5
+337.3
+351.5
+RSA
+16 (
+t
+0
+t_{0}
+)
+70.0
+±
+2.4
+70.0\pm 2.4
+73.3
+70.0
+70.0
+66.7
+210.3
+±
+1.0
+210.3\pm 1.0
+211.5
+210.9
+208.8
+210.0
+16 (
+t
+1
+t_{1}
+)
+72.5
+±
+2.8
+72.5\pm 2.8
+73.3
+70.0
+70.0
+76.7
+338.2
+±
+2.0
+338.2\pm 2.0
+341.0
+338.6
+335.6
+337.6
+16 (
+t
+2
+t_{2}
+)
+77.5
+±
+2.8
+77.5\pm 2.8
+80.0
+76.7
+73.3
+80.0
+445.6
+±
+4.2
+445.6\pm 4.2
+452.9
+442.6
+442.8
+444.1
+16 (
+t
+3
+t_{3}
+)
+75.0
+±
+3.7
+75.0\pm 3.7
+80.0
+73.3
+70.0
+76.7
+538.4
+±
+8.3
+538.4\pm 8.3
+552.7
+533.4
+534.9
+532.5
+Table 2:
+Inference scaling and error analysis for Qwen3-8B on AIME 2025. We evaluate pass@
+k
+k
+(%) and average generation cost per question over 4 different seeds.
+pass@
+k
+k
+(%)
+Generated Tokens (
+×
+10
+3
+\times 10^{3}
+)
+Method
+k
+k
+Mean
+±
+\pm
+SD
+s
+s
+=0
+s
+s
+=1
+s
+s
+=2
+s
+s
+=3
+Mean
+±
+\pm
+SD
+s
+s
+=0
+s
+s
+=1
+s
+s
+=2
+s
+s
+=3
+TTEL
+4
+41.7
+±
+3.7
+41.7\pm 3.7
+40.0
+46.7
+43.3
+36.7
+40.9
+±
+1.5
+40.9\pm 1.5
+42.4
+38.4
+41.9
+41.0
+8
+47.5
+±
+5.5
+47.5\pm 5.5
+43.3
+56.7
+43.3
+46.7
+75.1
+±
+2.1
+75.1\pm 2.1
+76.5
+71.4
+75.9
+76.6
+12
+51.7
+±
+5.0
+51.7\pm 5.0
+50.0
+60.0
+50.0
+46.7
+110.2
+±
+3.3
+110.2\pm 3.3
+109.5
+105.2
+112.4
+113.8
+16
+54.2
+±
+3.6
+54.2\pm 3.6
+53.3
+60.0
+53.3
+50.0
+146.6
+±
+4.5
+146.6\pm 4.5
+142.8
+141.5
+150.1
+152.0
+24
+55.8
+±
+4.9
+55.8\pm 4.9
+56.7
+63.3
+53.3
+50.0
+216.7
+±
+8.3
+216.7\pm 8.3
+207.9
+212.2
+216.5
+230.0
+32
+57.5
+±
+3.6
+57.5\pm 3.6
+56.7
+63.3
+53.3
+56.7
+280.7
+±
+15.6
+280.7\pm 15.6
+265.1
+269.7
+283.0
+305.2
+40
+60.0
+±
+4.1
+60.0\pm 4.1
+56.7
+66.7
+56.7
+60.0
+344.6
+±
+22.2
+344.6\pm 22.2
+322.1
+328.4
+348.9
+379.0
+48
+60.8
+±
+3.6
+60.8\pm 3.6
+56.7
+66.7
+60.0
+60.0
+408.2
+±
+32.8
+408.2\pm 32.8
+379.5
+377.4
+418.7
+457.4
+56
+60.8
+±
+3.6
+60.8\pm 3.6
+56.7
+66.7
+60.0
+60.0
+469.5
+±
+42.7
+469.5\pm 42.7
+434.3
+428.4
+480.5
+534.8
+64
+60.8
+±
+3.6
+60.8\pm 3.6
+56.7
+66.7
+60.0
+60.0
+527.9
+±
+52.3
+527.9\pm 52.3
+490.0
+474.9
+537.6
+609.3
+Independent
+Sampling
+4
+40.0
+±
+2.4
+40.0\pm 2.4
+40.0
+36.7
+43.3
+40.0
+57.4
+±
+0.6
+57.4\pm 0.6
+57.1
+57.8
+56.5
+58.0
+8
+42.5
+±
+3.6
+42.5\pm 3.6
+46.7
+36.7
+43.3
+43.3
+114.7
+±
+0.8
+114.7\pm 0.8
+114.7
+115.0
+113.4
+115.6
+12
+43.3
+±
+4.7
+43.3\pm 4.7
+50.0
+36.7
+43.3
+43.3
+171.8
+±
+0.8
+171.8\pm 0.8
+171.4
+172.2
+170.8
+172.8
+16
+45.0
+±
+3.7
+45.0\pm 3.7
+50.0
+40.0
+43.3
+46.7
+228.8
+±
+1.0
+228.8\pm 1.0
+227.5
+229.3
+228.2
+230.2
+24
+45.8
+±
+2.8
+45.8\pm 2.8
+50.0
+43.3
+43.3
+46.7
+343.3
+±
+1.8
+343.3\pm 1.8
+341.1
+343.4
+342.7
+346.0
+32
+49.2
+±
+3.6
+49.2\pm 3.6
+53.3
+50.0
+43.3
+50.0
+458.0
+±
+1.7
+458.0\pm 1.7
+456.2
+458.3
+456.8
+460.7
+40
+51.7
+±
+5.5
+51.7\pm 5.5
+56.7
+56.7
+43.3
+50.0
+572.5
+±
+2.3
+572.5\pm 2.3
+570.1
+572.5
+571.1
+576.1
+48
+54.2
+±
+8.6
+54.2\pm 8.6
+66.7
+56.7
+43.3
+50.0
+687.5
+±
+2.8
+687.5\pm 2.8
+684.6
+688.0
+685.7
+691.8
+56
+55.0
+±
+9.0
+55.0\pm 9.0
+66.7
+60.0
+43.3
+50.0
+802.2
+±
+2.9
+802.2\pm 2.9
+799.4
+801.9
+800.6
+806.9
+64
+55.8
+±
+8.6
+55.8\pm 8.6
+66.7
+60.0
+43.3
+53.3
+917.1
+±
+2.7
+917.1\pm 2.7
+914.5
+916.7
+915.8
+921.7
+Multi-Turn
+Refinement
+4
+41.7
+±
+1.7
+41.7\pm 1.7
+43.3
+43.3
+40.0
+40.0
+45.6
+±
+1.1
+45.6\pm 1.1
+46.5
+45.1
+46.7
+44.0
+8
+46.7
+±
+5.3
+46.7\pm 5.3
+43.3
+53.3
+50.0
+40.0
+74.2
+±
+3.2
+74.2\pm 3.2
+77.3
+70.6
+77.3
+71.5
+12
+49.2
+±
+3.6
+49.2\pm 3.6
+50.0
+53.3
+50.0
+43.3
+96.9
+±
+4.5
+96.9\pm 4.5
+101.8
+91.1
+100.7
+94.0
+16
+50.0
+±
+4.1
+50.0\pm 4.1
+50.0
+53.3
+53.3
+43.3
+116.4
+±
+6.1
+116.4\pm 6.1
+122.8
+109.1
+121.9
+111.7
+24
+51.7
+±
+2.9
+51.7\pm 2.9
+53.3
+53.3
+53.3
+46.7
+153.1
+±
+7.4
+153.1\pm 7.4
+160.4
+143.9
+160.4
+147.6
+32
+53.3
+±
+4.1
+53.3\pm 4.1
+56.7
+53.3
+56.7
+46.7
+187.3
+±
+7.5
+187.3\pm 7.5
+193.8
+178.3
+195.6
+181.5
+40
+53.3
+±
+4.1
+53.3\pm 4.1
+56.7
+53.3
+56.7
+46.7
+220.6
+±
+8.0
+220.6\pm 8.0
+226.8
+210.4
+229.8
+215.3
+48
+53.3
+±
+4.1
+53.3\pm 4.1
+56.7
+53.3
+56.7
+46.7
+253.7
+±
+6.6
+253.7\pm 6.6
+259.8
+244.8
+260.1
+250.0
+56
+54.2
+±
+2.8
+54.2\pm 2.8
+56.7
+53.3
+56.7
+50.0
+287.5
+±
+4.8
+287.5\pm 4.8
+292.5
+279.9
+290.2
+287.4
+64
+54.2
+±
+2.8
+54.2\pm 2.8
+56.7
+53.3
+56.7
+50.0
+320.9
+±
+4.6
+320.9\pm 4.6
+326.5
+313.8
+322.5
+320.8
+RSA
+16 (
+t
+0
+t_{0}
+)
+47.5
+±
+6.4
+47.5\pm 6.4
+43.3
+40.0
+50.0
+56.7
+229.0
+±
+0.4
+229.0\pm 0.4
+229.3
+229.2
+228.3
+229.4
+16 (
+t
+1
+t_{1}
+)
+56.7
+±
+2.4
+56.7\pm 2.4
+56.7
+56.7
+53.3
+60.0
+365.0
+±
+3.7
+365.0\pm 3.7
+358.6
+367.2
+366.0
+368.1
+16 (
+t
+2
+t_{2}
+)
+54.2
+±
+2.8
+54.2\pm 2.8
+56.7
+53.3
+50.0
+56.7
+461.8
+±
+4.9
+461.8\pm 4.9
+453.4
+464.2
+465.5
+464.1
+16 (
+t
+3
+t_{3}
+)
+49.2
+±
+3.6
+49.2\pm 3.6
+50.0
+43.3
+50.0
+53.3
+547.5
+±
+4.7
+547.5\pm 4.7
+539.5
+550.9
+551.0
+548.6
+Table 3:
+Inference scaling and error analysis for Qwen3-8B on HMMT. We evaluate pass@
+k
+k
+(%) and average generation cost per question over 4 different seeds.
+pass@
+k
+k
+(%)
+Generated Tokens (
+×
+10
+3
+\times 10^{3}
+)
+Method
+k
+k
+Mean
+±
+\pm
+SD
+s
+s
+=0
+s
+s
+=1
+s
+s
+=2
+Mean
+±
+\pm
+SD
+s
+s
+=0
+s
+s
+=1
+s
+s
+=2
+TTEL
+4
+51.7
+±
+2.5
+51.7\pm 2.5
+53.4
+53.4
+48.1
+25.4
+±
+0.8
+25.4\pm 0.8
+26.5
+25.1
+24.7
+8
+57.0
+±
+1.6
+57.0\pm 1.6
+58.8
+57.3
+55.0
+47.3
+±
+0.6
+47.3\pm 0.6
+46.7
+47.1
+48.1
+12
+59.3
+±
+1.4
+59.3\pm 1.4
+60.3
+60.3
+57.3
+67.9
+±
+1.1
+67.9\pm 1.1
+66.7
+67.6
+69.3
+16
+61.8
+±
+1.1
+61.8\pm 1.1
+63.4
+61.1
+61.1
+87.9
+±
+0.8
+87.9\pm 0.8
+86.8
+88.0
+88.8
+24
+63.9
+±
+1.6
+63.9\pm 1.6
+65.6
+61.8
+64.1
+126.6
+±
+2.5
+126.6\pm 2.5
+123.1
+128.3
+128.4
+32
+65.9
+±
+1.3
+65.9\pm 1.3
+66.4
+64.1
+67.2
+165.2
+±
+4.6
+165.2\pm 4.6
+159.2
+170.3
+166.1
+40
+67.2
+±
+0.6
+67.2\pm 0.6
+67.9
+66.4
+67.2
+203.4
+±
+6.4
+203.4\pm 6.4
+195.2
+210.8
+204.1
+48
+68.4
+±
+0.4
+68.4\pm 0.4
+67.9
+68.7
+68.7
+239.9
+±
+8.2
+239.9\pm 8.2
+229.4
+249.3
+241.0
+56
+69.0
+±
+0.7
+69.0\pm 0.7
+67.9
+69.5
+69.5
+276.6
+±
+9.4
+276.6\pm 9.4
+265.0
+288.0
+276.8
+64
+69.5
+±
+0.6
+69.5\pm 0.6
+68.7
+70.2
+69.5
+312.8
+±
+10.7
+312.8\pm 10.7
+299.5
+325.7
+313.2
+Independent
+Sampling
+4
+52.4
+±
+1.9
+52.4\pm 1.9
+55.0
+50.4
+51.9
+47.0
+±
+0.3
+47.0\pm 0.3
+46.7
+46.9
+47.5
+8
+56.0
+±
+1.0
+56.0\pm 1.0
+57.3
+55.0
+55.7
+93.9
+±
+0.5
+93.9\pm 0.5
+93.6
+93.5
+94.5
+12
+57.8
+±
+1.3
+57.8\pm 1.3
+59.5
+56.5
+57.3
+140.8
+±
+0.3
+140.8\pm 0.3
+140.5
+140.8
+141.2
+16
+60.1
+±
+0.7
+60.1\pm 0.7
+61.1
+59.5
+59.5
+187.7
+±
+0.3
+187.7\pm 0.3
+187.4
+187.8
+188.0
+24
+61.1
+±
+1.2
+61.1\pm 1.2
+62.6
+61.1
+59.5
+281.6
+±
+0.2
+281.6\pm 0.2
+281.3
+281.5
+281.9
+32
+64.4
+±
+2.2
+64.4\pm 2.2
+67.2
+61.8
+64.1
+375.2
+±
+0.5
+375.2\pm 0.5
+374.8
+374.9
+375.8
+40
+65.4
+±
+1.9
+65.4\pm 1.9
+67.9
+63.4
+64.9
+468.7
+±
+0.5
+468.7\pm 0.5
+468.5
+468.3
+469.4
+48
+65.6
+±
+1.6
+65.6\pm 1.6
+67.9
+64.1
+64.9
+562.7
+±
+0.3
+562.7\pm 0.3
+562.3
+562.7
+563.2
+56
+66.7
+±
+1.0
+66.7\pm 1.0
+67.9
+65.6
+66.4
+656.1
+±
+0.4
+656.1\pm 0.4
+655.6
+656.4
+656.4
+64
+67.4
+±
+1.4
+67.4\pm 1.4
+69.5
+66.4
+66.4
+749.9
+±
+0.1
+749.9\pm 0.1
+749.9
+750.1
+749.8
+Multi-Turn
+Refinement
+4
+50.6
+±
+2.5
+50.6\pm 2.5
+53.4
+51.1
+47.3
+29.8
+±
+0.3
+29.8\pm 0.3
+29.3
+29.8
+30.1
+8
+51.1
+±
+2.9
+51.1\pm 2.9
+54.2
+51.9
+47.3
+49.4
+±
+1.1
+49.4\pm 1.1
+47.9
+50.2
+50.2
+12
+52.7
+±
+2.7
+52.7\pm 2.7
+55.0
+54.2
+48.9
+72.0
+±
+1.7
+72.0\pm 1.7
+69.7
+73.5
+72.7
+16
+53.9
+±
+2.2
+53.9\pm 2.2
+56.5
+54.2
+51.1
+94.0
+±
+1.2
+94.0\pm 1.2
+92.3
+94.8
+94.9
+24
+55.0
+±
+1.1
+55.0\pm 1.1
+56.5
+54.2
+54.2
+132.1
+±
+0.7
+132.1\pm 0.7
+131.2
+132.1
+133.0
+32
+55.0
+±
+1.1
+55.0\pm 1.1
+56.5
+54.2
+54.2
+167.1
+±
+0.2
+167.1\pm 0.2
+166.9
+167.0
+167.4
+40
+55.0
+±
+1.1
+55.0\pm 1.1
+56.5
+54.2
+54.2
+200.6
+±
+0.6
+200.6\pm 0.6
+200.4
+200.0
+201.4
+48
+55.2
+±
+1.0
+55.2\pm 1.0
+56.5
+55.0
+54.2
+233.1
+±
+0.2
+233.1\pm 0.2
+232.7
+233.1
+233.3
+56
+55.7
+±
+0.6
+55.7\pm 0.6
+56.5
+55.7
+55.0
+265.6
+±
+0.8
+265.6\pm 0.8
+264.4
+266.3
+266.1
+64
+56.0
+±
+1.0
+56.0\pm 1.0
+57.3
+55.7
+55.0
+298.1
+±
+1.5
+298.1\pm 1.5
+296.0
+299.4
+299.0
+RSA
+16 (
+t
+0
+t_{0}
+)
+58.8
+±
+1.2
+58.8\pm 1.2
+58.8
+60.3
+57.3
+187.2
+±
+0.2
+187.2\pm 0.2
+187.0
+187.2
+187.5
+16 (
+t
+1
+t_{1}
+)
+64.4
+±
+1.0
+64.4\pm 1.0
+63.4
+64.1
+65.6
+269.0
+±
+1.0
+269.0\pm 1.0
+270.2
+267.7
+269.2
+16 (
+t
+2
+t_{2}
+)
+63.6
+±
+0.4
+63.6\pm 0.4
+64.1
+63.4
+63.4
+415.7
+±
+0.8
+415.7\pm 0.8
+415.3
+415.1
+416.8
+16 (
+t
+3
+t_{3}
+)
+60.8
+±
+0.7
+60.8\pm 0.7
+60.3
+61.8
+60.3
+522.9
+±
+2.3
+522.9\pm 2.3
+522.8
+520.2
+525.7
+Table 4:
+Inference scaling and error analysis for Qwen3-4B-Thinking-2507 on LiveCodeBench (LCB). We evaluate pass@
+k
+k
+(%) and average generation cost per question over 3 different seeds.
+pass@
+k
+k
+(%)
+Generated Tokens (
+×
+10
+3
+\times 10^{3}
+)
+Method
+k
+k
+Mean
+±
+\pm
+SD
+s
+s
+=0
+s
+s
+=1
+s
+s
+=2
+s
+s
+=3
+Mean
+±
+\pm
+SD
+s
+s
+=0
+s
+s
+=1
+s
+s
+=2
+s
+s
+=3
+TTEL
+4
+73.3
+±
+2.4
+73.3\pm 2.4
+76.7
+73.3
+70.0
+73.3
+40.3
+±
+0.5
+40.3\pm 0.5
+39.8
+40.4
+40.0
+41.0
+8
+80.8
+±
+2.8
+80.8\pm 2.8
+83.3
+76.7
+83.3
+80.0
+76.7
+±
+1.1
+76.7\pm 1.1
+77.4
+75.6
+75.6
+78.1
+12
+85.0
+±
+1.7
+85.0\pm 1.7
+86.7
+83.3
+86.7
+83.3
+108.2
+±
+2.1
+108.2\pm 2.1
+109.8
+104.7
+109.7
+108.4
+16
+85.0
+±
+1.7
+85.0\pm 1.7
+86.7
+83.3
+86.7
+83.3
+141.9
+±
+4.3
+141.9\pm 4.3
+144.0
+136.5
+147.6
+139.4
+24
+85.0
+±
+1.7
+85.0\pm 1.7
+86.7
+83.3
+86.7
+83.3
+205.4
+±
+8.4
+205.4\pm 8.4
+206.4
+198.9
+218.7
+197.5
+32
+85.0
+±
+1.7
+85.0\pm 1.7
+86.7
+83.3
+86.7
+83.3
+264.7
+±
+11.8
+264.7\pm 11.8
+259.6
+261.7
+284.4
+253.1
+40
+85.0
+±
+1.7
+85.0\pm 1.7
+86.7
+83.3
+86.7
+83.3
+323.6
+±
+15.4
+323.6\pm 15.4
+311.0
+321.7
+349.4
+312.4
+48
+85.0
+±
+1.7
+85.0\pm 1.7
+86.7
+83.3
+86.7
+83.3
+379.4
+±
+22.2
+379.4\pm 22.2
+353.1
+380.9
+413.9
+369.9
+56
+85.0
+±
+1.7
+85.0\pm 1.7
+86.7
+83.3
+86.7
+83.3
+437.0
+±
+28.5
+437.0\pm 28.5
+404.6
+433.2
+482.7
+427.3
+64
+85.0
+±
+1.7
+85.0\pm 1.7
+86.7
+83.3
+86.7
+83.3
+491.0
+±
+33.0
+491.0\pm 33.0
+451.9
+481.6
+543.2
+487.4
+Independent
+Sampling
+4
+43.3
+±
+4.1
+43.3\pm 4.1
+36.7
+43.3
+46.7
+46.7
+58.1
+±
+0.5
+58.1\pm 0.5
+59.0
+57.8
+57.8
+58.0
+8
+50.0
+±
+3.3
+50.0\pm 3.3
+46.7
+53.3
+46.7
+53.3
+116.3
+±
+0.7
+116.3\pm 0.7
+117.1
+115.7
+116.8
+115.7
+12
+50.8
+±
+2.8
+50.8\pm 2.8
+46.7
+53.3
+50.0
+53.3
+174.1
+±
+0.5
+174.1\pm 0.5
+174.9
+173.8
+174.1
+173.7
+16
+51.7
+±
+3.7
+51.7\pm 3.7
+46.7
+53.3
+50.0
+56.7
+232.7
+±
+0.8
+232.7\pm 0.8
+234.0
+232.5
+232.4
+231.7
+24
+56.7
+±
+4.1
+56.7\pm 4.1
+50.0
+60.0
+56.7
+60.0
+349.0
+±
+0.6
+349.0\pm 0.6
+349.8
+348.1
+349.2
+348.7
+32
+58.3
+±
+2.9
+58.3\pm 2.9
+53.3
+60.0
+60.0
+60.0
+464.7
+±
+0.7
+464.7\pm 0.7
+463.6
+464.8
+465.4
+464.8
+40
+60.0
+±
+2.4
+60.0\pm 2.4
+56.7
+60.0
+63.3
+60.0
+581.0
+±
+1.0
+581.0\pm 1.0
+579.8
+582.1
+580.2
+581.7
+48
+60.8
+±
+2.8
+60.8\pm 2.8
+56.7
+63.3
+63.3
+60.0
+696.2
+±
+1.9
+696.2\pm 1.9
+694.4
+698.1
+694.3
+698.0
+56
+60.8
+±
+2.8
+60.8\pm 2.8
+56.7
+63.3
+63.3
+60.0
+812.2
+±
+1.5
+812.2\pm 1.5
+810.8
+813.9
+810.5
+813.5
+64
+61.7
+±
+1.7
+61.7\pm 1.7
+60.0
+63.3
+63.3
+60.0
+928.9
+±
+2.8
+928.9\pm 2.8
+926.9
+931.3
+925.4
+932.0
+Multi-Turn
+Refinement
+4
+71.7
+±
+1.7
+71.7\pm 1.7
+73.3
+73.3
+70.0
+70.0
+31.2
+±
+0.8
+31.2\pm 0.8
+32.0
+30.6
+30.3
+32.0
+8
+71.7
+±
+1.7
+71.7\pm 1.7
+73.3
+73.3
+70.0
+70.0
+45.8
+±
+0.8
+45.8\pm 0.8
+46.5
+44.7
+45.3
+46.7
+12
+75.0
+±
+1.7
+75.0\pm 1.7
+76.7
+76.7
+73.3
+73.3
+64.1
+±
+1.3
+64.1\pm 1.3
+65.7
+63.5
+62.4
+65.0
+16
+75.0
+±
+1.7
+75.0\pm 1.7
+76.7
+76.7
+73.3
+73.3
+84.0
+±
+1.9
+84.0\pm 1.9
+85.1
+83.1
+81.5
+86.4
+24
+75.0
+±
+1.7
+75.0\pm 1.7
+76.7
+76.7
+73.3
+73.3
+119.0
+±
+2.8
+119.0\pm 2.8
+120.3
+116.4
+116.3
+122.9
+32
+76.7
+±
+3.3
+76.7\pm 3.3
+80.0
+80.0
+73.3
+73.3
+153.2
+±
+5.3
+153.2\pm 5.3
+154.2
+147.4
+149.9
+161.4
+40
+76.7
+±
+3.3
+76.7\pm 3.3
+80.0
+80.0
+73.3
+73.3
+188.3
+±
+6.3
+188.3\pm 6.3
+189.6
+181.2
+184.5
+197.8
+48
+78.3
+±
+1.7
+78.3\pm 1.7
+80.0
+80.0
+76.7
+76.7
+224.4
+±
+6.3
+224.4\pm 6.3
+227.3
+216.4
+221.0
+232.9
+56
+79.2
+±
+1.4
+79.2\pm 1.4
+80.0
+80.0
+76.7
+80.0
+261.1
+±
+7.5
+261.1\pm 7.5
+265.4
+251.8
+256.4
+271.0
+64
+80.0
+±
+2.4
+80.0\pm 2.4
+83.3
+80.0
+76.7
+80.0
+297.8
+±
+7.3
+297.8\pm 7.3
+302.9
+288.4
+293.4
+306.7
+RSA
+16 (
+t
+0
+t_{0}
+)
+53.3
+±
+4.7
+53.3\pm 4.7
+53.3
+60.0
+46.7
+53.3
+232.6
+±
+0.6
+232.6\pm 0.6
+232.6
+231.8
+233.5
+232.6
+16 (
+t
+1
+t_{1}
+)
+69.2
+±
+2.8
+69.2\pm 2.8
+66.7
+70.0
+73.3
+66.7
+268.4
+±
+1.8
+268.4\pm 1.8
+270.1
+266.4
+266.9
+270.3
+16 (
+t
+2
+t_{2}
+)
+58.3
+±
+3.7
+58.3\pm 3.7
+63.3
+56.7
+60.0
+53.3
+375.7
+±
+4.3
+375.7\pm 4.3
+378.8
+369.2
+374.6
+380.3
+16 (
+t
+3
+t_{3}
+)
+53.3
+±
+4.1
+53.3\pm 4.1
+56.7
+53.3
+56.7
+46.7
+449.2
+±
+5.5
+449.2\pm 5.5
+446.4
+444.7
+447.1
+458.6
+Table 5:
+Inference scaling and error analysis for Qwen3-4B-Thinking-2507 on AIME 2025. We evaluate pass@
+k
+k
+(%) and average generation cost per question over 4 different seeds.
+pass@
+k
+k
+(%)
+Generated Tokens (
+×
+10
+3
+\times 10^{3}
+)
+Method
+k
+k
+Mean
+±
+\pm
+SD
+s
+s
+=0
+s
+s
+=1
+s
+s
+=2
+s
+s
+=3
+Mean
+±
+\pm
+SD
+s
+s
+=0
+s
+s
+=1
+s
+s
+=2
+s
+s
+=3
+TTEL
+4
+45.8
+±
+8.3
+45.8\pm 8.3
+53.3
+43.3
+53.3
+33.3
+43.3
+±
+0.7
+43.3\pm 0.7
+42.6
+42.6
+43.8
+44.2
+8
+55.8
+±
+4.9
+55.8\pm 4.9
+56.7
+53.3
+63.3
+50.0
+81.5
+±
+0.9
+81.5\pm 0.9
+80.5
+81.3
+82.9
+81.2
+12
+60.0
+±
+5.3
+60.0\pm 5.3
+63.3
+53.3
+66.7
+56.7
+115.4
+±
+1.3
+115.4\pm 1.3
+116.0
+113.2
+116.0
+116.4
+16
+62.5
+±
+4.3
+62.5\pm 4.3
+66.7
+56.7
+66.7
+60.0
+147.9
+±
+3.5
+147.9\pm 3.5
+151.1
+145.4
+151.5
+143.5
+24
+64.2
+±
+2.8
+64.2\pm 2.8
+66.7
+60.0
+66.7
+63.3
+210.7
+±
+7.8
+210.7\pm 7.8
+217.9
+200.9
+218.7
+205.3
+32
+65.0
+±
+1.7
+65.0\pm 1.7
+66.7
+63.3
+66.7
+63.3
+269.6
+±
+10.6
+269.6\pm 10.6
+279.9
+256.2
+280.1
+262.2
+40
+68.3
+±
+2.9
+68.3\pm 2.9
+70.0
+63.3
+70.0
+70.0
+325.1
+±
+14.2
+325.1\pm 14.2
+338.2
+305.8
+339.2
+317.4
+48
+68.3
+±
+2.9
+68.3\pm 2.9
+70.0
+63.3
+70.0
+70.0
+375.6
+±
+15.7
+375.6\pm 15.7
+390.5
+355.9
+391.4
+364.4
+56
+69.2
+±
+3.6
+69.2\pm 3.6
+70.0
+63.3
+73.3
+70.0
+424.4
+±
+18.8
+424.4\pm 18.8
+438.5
+403.4
+447.4
+408.5
+64
+69.2
+±
+3.6
+69.2\pm 3.6
+70.0
+63.3
+73.3
+70.0
+472.5
+±
+23.1
+472.5\pm 23.1
+487.7
+447.5
+502.2
+452.6
+Independent
+Sampling
+4
+28.3
+±
+1.7
+28.3\pm 1.7
+26.7
+30.0
+30.0
+26.7
+61.7
+±
+0.5
+61.7\pm 0.5
+62.1
+60.9
+62.2
+61.6
+8
+32.5
+±
+1.4
+32.5\pm 1.4
+33.3
+33.3
+33.3
+30.0
+123.1
+±
+0.9
+123.1\pm 0.9
+123.6
+121.5
+123.9
+123.5
+12
+34.2
+±
+1.4
+34.2\pm 1.4
+36.7
+33.3
+33.3
+33.3
+184.7
+±
+1.0
+184.7\pm 1.0
+184.8
+183.1
+185.6
+185.3
+16
+35.0
+±
+1.7
+35.0\pm 1.7
+36.7
+36.7
+33.3
+33.3
+246.7
+±
+1.0
+246.7\pm 1.0
+246.6
+245.1
+247.8
+247.1
+24
+40.0
+±
+2.4
+40.0\pm 2.4
+43.3
+40.0
+40.0
+36.7
+369.5
+±
+1.3
+369.5\pm 1.3
+369.4
+367.7
+371.3
+369.5
+32
+42.5
+±
+3.6
+42.5\pm 3.6
+46.7
+43.3
+43.3
+36.7
+492.4
+±
+0.9
+492.4\pm 0.9
+491.2
+492.0
+493.7
+492.7
+40
+45.0
+±
+5.0
+45.0\pm 5.0
+46.7
+50.0
+46.7
+36.7
+615.0
+±
+0.4
+615.0\pm 0.4
+614.4
+615.0
+615.0
+615.6
+48
+45.0
+±
+5.0
+45.0\pm 5.0
+46.7
+50.0
+46.7
+36.7
+737.7
+±
+0.9
+737.7\pm 0.9
+736.6
+737.5
+737.4
+739.2
+56
+46.7
+±
+4.1
+46.7\pm 4.1
+50.0
+50.0
+46.7
+40.0
+860.9
+±
+0.9
+860.9\pm 0.9
+859.7
+860.8
+860.6
+862.3
+64
+47.5
+±
+2.8
+47.5\pm 2.8
+50.0
+50.0
+46.7
+43.3
+984.2
+±
+1.3
+984.2\pm 1.3
+982.8
+985.5
+982.8
+985.5
+Multi-Turn
+Refinement
+4
+43.3
+±
+4.1
+43.3\pm 4.1
+40.0
+43.3
+50.0
+40.0
+33.9
+±
+0.5
+33.9\pm 0.5
+33.3
+33.9
+34.5
+34.1
+8
+45.0
+±
+2.9
+45.0\pm 2.9
+43.3
+43.3
+50.0
+43.3
+49.1
+±
+0.4
+49.1\pm 0.4
+48.7
+49.0
+49.1
+49.7
+12
+45.0
+±
+2.9
+45.0\pm 2.9
+43.3
+43.3
+50.0
+43.3
+67.5
+±
+0.3
+67.5\pm 0.3
+68.0
+67.6
+67.0
+67.5
+16
+45.0
+±
+2.9
+45.0\pm 2.9
+43.3
+43.3
+50.0
+43.3
+89.7
+±
+1.1
+89.7\pm 1.1
+88.9
+91.7
+89.3
+88.9
+24
+45.0
+±
+2.9
+45.0\pm 2.9
+43.3
+43.3
+50.0
+43.3
+127.7
+±
+2.6
+127.7\pm 2.6
+127.8
+131.9
+125.9
+125.3
+32
+45.0
+±
+2.9
+45.0\pm 2.9
+43.3
+43.3
+50.0
+43.3
+163.8
+±
+3.4
+163.8\pm 3.4
+162.9
+169.0
+163.6
+159.6
+40
+45.8
+±
+4.3
+45.8\pm 4.3
+43.3
+43.3
+53.3
+43.3
+202.1
+±
+4.3
+202.1\pm 4.3
+199.0
+208.1
+204.2
+197.2
+48
+45.8
+±
+4.3
+45.8\pm 4.3
+43.3
+43.3
+53.3
+43.3
+239.6
+±
+5.3
+239.6\pm 5.3
+233.7
+246.8
+242.6
+235.5
+56
+45.8
+±
+4.3
+45.8\pm 4.3
+43.3
+43.3
+53.3
+43.3
+277.7
+±
+6.1
+277.7\pm 6.1
+270.2
+286.3
+280.0
+274.5
+64
+45.8
+±
+4.3
+45.8\pm 4.3
+43.3
+43.3
+53.3
+43.3
+316.3
+±
+7.7
+316.3\pm 7.7
+306.0
+326.9
+319.3
+313.1
+RSA
+16 (
+t
+0
+t_{0}
+)
+33.3
+±
+2.4
+33.3\pm 2.4
+33.3
+30.0
+36.7
+33.3
+246.4
+±
+0.5
+246.4\pm 0.5
+246.6
+245.6
+246.8
+246.5
+16 (
+t
+1
+t_{1}
+)
+35.0
+±
+3.7
+35.0\pm 3.7
+40.0
+33.3
+30.0
+36.7
+278.5
+±
+2.0
+278.5\pm 2.0
+280.2
+276.1
+276.9
+280.8
+16 (
+t
+2
+t_{2}
+)
+33.3
+±
+5.3
+33.3\pm 5.3
+30.0
+40.0
+26.7
+36.7
+394.9
+±
+2.6
+394.9\pm 2.6
+396.7
+390.5
+397.0
+395.5
+16 (
+t
+3
+t_{3}
+)
+21.7
+±
+1.7
+21.7\pm 1.7
+23.3
+20.0
+20.0
+23.3
+473.7
+±
+1.5
+473.7\pm 1.5
+475.6
+474.0
+473.8
+471.4
+Table 6:
+Inference scaling and error analysis for Qwen3-4B-Thinking-2507 on HMMT. We evaluate pass@
+k
+k
+(%) and average generation cost per question over 4 different seeds.
+Appendix D
+Qualitative Example
+Δ
+(
+T
+)
+<
+0.2
+\Delta^{(T)}<0.2
+0.2
+≤
+Δ
+(
+T
+)
+<
+0.5
+0.2\leq\Delta^{(T)}<0.5
+Δ
+(
+T
+)
+≥
+0.5
+\Delta^{(T)}\geq 0.5
+bold
+= branch point
+But how to model this
+?
+Let’s think of the problem as: for each query, the minimal stairs is the minimal
+sum
+of vertical steps between the start and end positions, given that we can move via walkways between adjacent buildings (as long as the destination building’s floor count is sufficient for the current floor).
+But how
+can
+we model this?
+Another
+way
+to think: the minimal number of stairs required is the sum of the vertical steps
+between
+the starting floor and the ending floor,
+minus
+any possible reductions.
+Wait
+, no. Because you can choose different paths to change floors
+.
+For example, moving to a higher floor first, then down, etc.
+Wait
+,
+perhaps
+the minimal stairs is (Y_i - Z_i) if Y_i > Z_i, but that’s not always the case. For example, if there’s a way to go up from Y_i to a higher floor, then down to Z_i, but that’s adding stairs. So maybe that’s not helpful.
+(a)
+Spike Detection: all candidate teacher spikes (
+Δ
+(
+T
+)
+>
+0.06
+\Delta^{(T)}>0.06
+).
+Δ
+(
+B
+)
+<
+0.2
+\Delta^{(B)}<0.2
+0.2
+≤
+Δ
+(
+B
+)
+<
+0.5
+0.2\leq\Delta^{(B)}<0.5
+Δ
+(
+B
+)
+≥
+0.5
+\Delta^{(B)}\geq 0.5
+But how to model this
+?
+Let’s think of the problem as: for each query, the minimal stairs is the minimal
+sum
+of vertical steps between the start and end positions, given that we can move via walkways between adjacent buildings (as long as the destination building’s floor count is sufficient for the current floor).
+But how
+can
+we model this?
+Another
+way
+to think: the minimal number of stairs required is the sum of the vertical steps
+between
+the starting floor and the ending floor,
+minus
+any possible reductions.
+Wait
+, no. Because you can choose different paths to change floors
+.
+For example, moving to a higher floor first, then down, etc.
+Wait
+,
+perhaps
+the minimal stairs is (Y_i - Z_i) if Y_i > Z_i, but that’s not always the case. For example, if there’s a way to go up from Y_i to a higher floor, then down to Z_i, but that’s adding stairs. So maybe that’s not helpful.
+(b)
+Spike Filtering via Spike Baseline. Blue = surviving spikes, Orange = baseline spikes.
+But how to model this? Let’s think of the problem as: for each query, the minimal stairs is the minimal
+number
+of stairs required to adjust floors when moving between buildings.
+Here’s an insight: The minimal number of stairs is the sum of the vertical steps needed to adjust from the starting floor to a certain floor (say, X) in the starting building, then move via walkways to the ending building, and then adjust from X to the ending floor. The total stairs is |Y - X| + |Z - X|. To minimize this, we need to choose X such that there exists a path from the starting building to the ending building with all buildings along the path having at least X floors.
+The minimal value of |Y - X| + |Z - X| is |Y - Z|, which is achieved when X is between Y and Z. So, if there exists such an X, the answer is |Y - Z|. Otherwise, we need to choose the best possible X.
+Thus, the approach is:
+(c)
+Correction: branching from the selected spike leads to a successful answer (reward = 1.0).
+Figure 9:
+Qualitative analysis of spike detection and correction for Question 21 in LCBv6.
+The steps of spike detection, spike filtering and branching are illustrated in
+fig.
+9
+a)
+The teacher student probability difference spikes at many points, colored in blue according to magnitude (
+Δ
+(
+T
+)
+\Delta^{(T)}
+).
+b)
+Spike filtering removes tokens where the student-baseline gap (
+Δ
+(
+B
+)
+\Delta^{(B)}
+) is also large (colored in orange according to magnitude), isolating only spikes with genuine divergence in reasoning between student and teacher.
+c)
+When the model re-generates from the chosen surviving spike (
+sum
+), it branches into a correct reasoning path which eventually leads to the correct answer.
+Appendix E
+Sensitivity Analysis of Spike Threshold
+τ
+\tau
+pass@
+k
+k
+(%)
+Generated Tokens (
+×
+10
+3
+\times 10^{3}
+)
+Turn 1 Spikes
+0.04
+64.4
+±
+\pm
+0.5
+93.9
+±
+\pm
+1.1
+20.0
+±
+\pm
+0.6
+0.06
+65.9
+±
+\pm
+1.6
+94.3
+±
+\pm
+1.1
+17.9
+±
+\pm
+0.4
+0.08
+64.4
+±
+\pm
+1.6
+96.6
+±
+\pm
+0.7
+16.7
+±
+\pm
+0.8
+0.1
+65.4
+±
+\pm
+2.3
+95.6
+±
+\pm
+0.9
+15.5
+±
+\pm
+0.3
+0.12
+65.7
+±
+\pm
+1.3
+96.7
+±
+\pm
+0.3
+14.2
+±
+\pm
+0.4
+0.14
+64.4
+±
+\pm
+1.9
+97.3
+±
+\pm
+1.0
+12.9
+±
+\pm
+0.5
+Table 7:
+Hyperparameter sweep for Spike Threshold (Qwen3-8B, LCBv6,
+k
+=
+16
+k=16
+rollouts). Mean and standard deviation over 3 seeds.
+pass@
+k
+k
+(%)
+Generated Tokens (
+×
+10
+3
+\times 10^{3}
+)
+Turn 1 Spikes
+τ
+\tau
+s=0
+s=1
+s=2
+s=0
+s=1
+s=2
+s=0
+s=1
+s=2
+0.04
+64.9
+64.1
+64.1
+93.0
+93.7
+95.1
+20.3
+20.6
+19.3
+0.06
+67.2
+64.1
+66.4
+94.6
+93.1
+95.2
+18.3
+17.8
+17.6
+0.08
+64.9
+65.6
+62.6
+95.8
+97.0
+96.9
+17.4
+15.8
+16.9
+0.1
+67.9
+63.4
+64.9
+94.7
+95.5
+96.5
+15.8
+15.1
+15.5
+0.12
+66.4
+66.4
+64.1
+96.4
+96.9
+96.9
+14.7
+14.0
+13.9
+0.14
+64.1
+66.4
+62.6
+96.9
+96.6
+98.5
+13.4
+12.9
+12.4
+Table 8:
+Hyperparameter sweep for Spike Threshold (Qwen3-8B, LCBv6,
+k
+=
+16
+k=16
+rollouts). Results per seed (denoted by s)).
+Appendix F
+Branching Analysis
+Figure 10:
+Total spike count and average checkpoint depth for successive turn numbers (relative to restarts), evaluated on LiveCodeBench V6 with Qwen3-8B (
+k
+=
+16
+k=16
+) using
+TTEL
+-GenFB. The number of spikes decreases exponentially between successive turns.
+Figure 11:
+Spike count, validity of spikes and success rates based on Checkpoint Depth collected for
+TTEL
+-GenFB on LiveCodeBench V6 with Qwen3-8B (
+k
+=
+16
+k=16
+). A spike is invalid (or a False Positive) if the answer from that turn is correct. We define the success rate of the branched rollout as the correction rate for valid spikes and the retention rate for invalid spikes. We observe that retention rate is greater than correction rate. Correction rate decreases and retention rate increases after a checkpoint depth of 8k tokens.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+      methods listed below:
+Click the "Report Issue"
+(
+)
+button, located in the page header.
+Tip:
+You can select the relevant text first, to include it in your report.
+Our team has already identified
+the following issues
+. We appreciate your time reviewing and reporting rendering errors we
+      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+      should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+      all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a
+list of packages that need conversion
+, and welcome
+developer contributions
+.
+We gratefully acknowledge support from our
+major funders
+,
+member institutions
+,
+,
+        and all contributors.
+About
+·
+Help
+·
+Contact
+·
+Subscribe
+·
+Copyright
+·
+Privacy
+·
+Accessibility
+·
+Operational Status
+(opens in new tab)

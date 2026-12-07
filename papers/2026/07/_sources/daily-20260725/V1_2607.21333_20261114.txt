@@ -1,0 +1,2991 @@
+SHIFT: Self-reconstruction Harnesses Implicit Fine-grained Thinking for Retrieval
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1
+Introduction
+2
+Related Works
+2.1
+LLM-based Retrieval with Explicit Rewriting and Reasoning
+2.2
+Implicit Reasoning in Retrieval
+3
+Methodology
+3.1
+Task Formulation
+3.2
+Overview
+3.3
+Soft Thinking in Latent Continuous Space
+3.4
+Residual Projected Latent Retrieval Space
+3.5
+Bi-Attention Pooling
+3.6
+Fine-grained Self-Reconstruction
+4
+Experiments
+4.1
+Datasets and Evaluation
+4.2
+Baselines
+4.3
+Implementation Details
+5
+Overall Performance
+6
+Further Anaysis
+6.1
+Ablation Study
+6.2
+Latent Space Are Promising for Retrieval
+6.3
+Less Alignment, Less Redundancy
+6.4
+Bi-Attention Aggregates Dynamically
+6.5
+Self-Reconstruction Supervises Better
+6.6
+Document-side Reasoning Is Redundant
+7
+Conclusion
+References
+A
+Prompt
+B
+Out-of-Domain Results
+C
+Analysis
+License: arXiv.org perpetual non-exclusive license
+arXiv:2607.21333v1 [cs.IR] 23 Jul 2026
+SHIFT: Self-reconstruction Harnesses Implicit Fine-grained Thinking for Retrieval
+Yuxiao Luo  Da Li
+1
+1
+footnotemark:
+1
+Mingjie Zhang
+1
+1
+footnotemark:
+1
+Zhentao He
+†
+†
+thanks:
+Equal contribution.
+Affiliation:
+{luoyuxiao@stu.pku.edu.cn, mjzhang0621@stu.pku.edu.cn, wye@pku.edu.cn}
+Affiliation:
+Peking University,
+Affiliation:
+Institute of Computing Technology, Chinese Academy of Sciences
+Affiliation:
+Beihang University
+Shikun Zhang
+Wei Ye
+†
+†
+thanks:
+Corresponding author.
+Affiliation:
+{lida21s}@ict.ac.cn
+Affiliation:
+Peking University,
+Abstract
+LLM-based retrievers have become a fundamental component of modern information retrieval systems. The paradigm of “rewrite-then-retrieve” introduces explicit reasoning before retrieval. In addition, implicit-reasoning retrievers such as GIRCSE and LaSER improve efficiency by replacing explicit reasoning with soft tokens. Although these methods demonstrated competitive performance on reasoning-intensive retrieval benchmarks, they struggle to address the mismatch between the objectives of retrieval and generation. In this work, we propose
+SHIFT
+(
+S
+elf-reconstruction
+H
+arnesses
+I
+mplicit
+F
+ine-grained
+T
+hinking for Retrieval), a retrieval training framework based on LLMs. Firstly, we transfer LLMs into reasoning-efficient retrievers with residual projection and task-oriented bidirectional attention aggregation in the latent space.
+Secondly, we alleviate the mismatch between contrastive learning and implicit reasoning using fine-grained next-token-prediction-based reconstruction. Extensive experiments on reasoning-intensive retrieval benchmarks show that SHIFT consistently outperforms other widely used retrievers. We also carried out a detailed analysis to illustrate how our method works.
+1
+Introduction
+Text retrieval has become a core component of modern information retrieval systems, serving a range of applications including web search, open-domain question answering, and retrieval-augmented generation
+(
+Karpukhin et al., 2020
+;
+Lewis et al., 2020
+;
+Guu et al., 2020
+)
+. Recently, LLMs demonstrated competitive performance on this task. but existing studies universally treat LLMs as encoders, training them with contrastive objectives to optimize the discriminability of output embeddings
+(
+Karpukhin et al., 2020
+;
+Gao et al., 2021
+)
+. By contrast, the reasoning ability inherited from LLMs remains underexploited in this paradigm.
+To leverage the potential of LLMs in retrieval, some work has started to explore how to leverage LLM reasoning to boost retrieval performance, especially for complex retrieval tasks that involve implicit intent and semantic ambiguity to identify relevant content
+(
+SU et al., 2025
+)
+. Building on the “rewrite-then-retrieve” paradigm, they first employed LLMs to rewrite or expand queries. Subsequently, the expanded content, together with the original input, was fed into the retriever
+(
+Wang et al., 2023
+;
+Wei et al., 2022
+;
+Qin et al., 2025
+)
+. Although these methods enhance the performance of retrieval tasks, the cascaded retrieval pipeline introduces additional computational overhead and makes it difficult to optimise the retrieval end-to-end. Whether it is possible to leverage the inherent capabilities of LLMs to incorporate rewriting into the process of converting input into embeddings is a question under exploration
+(
+Tang et al., 2026
+;
+Jin et al., 2026
+)
+.
+Treating the process of expansion or interpretation as a process of reasoning is the primary approach in existing explorations. Based on the form of reasoning, the current work is categorised into explicit and implicit reasoning processes. Each presents its own problems to be resolved.
+Explicit reasoning is not an efficient interface. Expressing abstract reasoning with tokens may be verbose and lossy. The reasoning aligns with human cognition, which does not help LLMs to think.
+Implicit reasoning uses a continuous representation in a latent space to perform reasoning, replacing specific tokens
+(
+Hao et al., 2025
+;
+Deng et al., 2023
+;
+Shen et al., 2025
+)
+, which can reduce reasoning cost, but the reasoning process is difficult to trace. There are also some studies that attempt to use latent space
+(
+Li et al., 2026
+;
+Chen et al., 2026a
+)
+.
+However, simply introducing reasoning during encoding does not make it beneficial for retrieval. We identify two mismatches that limit existing methods.
+Firstly, there is a
+representation mismatch
+: hidden states produced by causal LLMs are primarily optimized to summarize preceding context for next-token generation, whereas dense retrieval requires representations that support query-document matching and discriminate relevant documents from hard negatives. Directly using or aligning these states may preserve generation-oriented redundancy
+(
+Ethayarajh, 2019
+;
+Gao et al., 2019
+;
+Wang et al., 2020
+)
+rather than retrieval-relevant reasoning, causing different latent steps to collapse into similar static embeddings. Secondly, there is a
+supervision mismatch
+: standard contrastive learning supervises only the final query-document similarity, providing little guidance on what each intermediate reasoning state should encode
+(
+Liu et al., 2026
+)
+. As a result, reasoning tokens may be introduced architecturally but remain weakly shaped semantically.
+To resolve the mismatch mentioned above, we introduce
+SHIFT
+(
+S
+elf-reconstruction
+H
+arnesses
+I
+mplicit
+F
+ine-grained
+T
+hinking for Retrieval) in this work. On the representation, SHIFT transforms latent reasoning states into retrieval-oriented representations through residual projection, which filters generation-oriented contextual noise, and bidirectional attention aggregation, which dynamically combines multiple latent reasoning steps without assuming that later steps are always more useful. As for training, SHIFT introduces fine-grained self-reconstruction based on next-token prediction. Instead of directly aligning implicit reasoning with explicit reasoning, which may inherit their redundancy, we expand step-level latent states into token-level representations and train them to reconstruct explicit reasoning trajectories.
+We conducted experiments on several representative reasoning-intensive retrieval benchmarks to demonstrate the effectiveness of SHIFT. The experimental results demonstrate that SHIFT  is effective, achieving optimal performance when using the same LLM as the backbone. At the same time, it requires only a three-step reasoning process, significantly reducing the computational overhead introduced during the encoding.
+Further analysis of latent representations in the reasoning process reveals that each latent representation can improve retrieval performance monotonically, since different reasoning steps may capture different retrieval intents. These representations require dynamic integration to achieve further performance improvements.
+In summary, our contributions are as follows:
+•
+We propose SHIFT, a framework that transfers LLMs into efficient reasoning-intensive retrievers. Extensive experiments demonstrate that SHIFT outperforms baselines.
+•
+We systematically study how implicit representations can be used for retrieval, comparing multiple transformations with both empirical results and theoretical analysis.
+•
+We analyze the effectiveness of supervision and discuss why our supervision better shapes meaningful latent reasoning space.
+2
+Related Works
+2.1
+LLM-based Retrieval with Explicit Rewriting and Reasoning
+Dense retrieval has evolved from discriminative encoders such as BERT
+(
+Devlin et al., 2019
+)
+to retrievers built on top of generative LLM backbones
+(
+Wang et al., 2024b
+;
+Zhang et al., 2025b
+)
+. While these models improve general semantic matching, they are still typically trained with contrastive objectives over final representations, which can be insufficient for reasoning-intensive or ambiguity-heavy queries. A common strategy is to introduce
+explicit
+intermediate text before retrieval, either by rewriting or expanding the query
+(
+Gao et al., 2023
+;
+Wang et al., 2023
+)
+or by generating reasoning-oriented rationales and auxiliary textual signals
+(
+Xiao et al., 2024
+;
+Qin et al., 2025
+;
+Cui et al., 2026
+;
+Peng et al., 2024
+;
+Sun et al., 2025
+;
+Yao et al., 2025
+)
+. Although effective, these methods increase huge latency and depend on a strong reasoner optimized towards the retrieval task.
+2.2
+Implicit Reasoning in Retrieval
+Recent work on
+latent reasoning
+moves intermediate computation from token space to continuous hidden states
+(
+Hao et al., 2025
+;
+Liu et al., 2024
+;
+Shen et al., 2025
+;
+Tan et al., 2025
+;
+Zeng et al., 2026
+)
+. Unlike explicit text spaces, introducing effective supervision into implicit spaces is a challenging problem.
+Implicit reasoning in retrieval remains much less explored than its counterpart in general LLM reasoning. GIRCSE
+(
+Tsai et al., 2026
+)
+shows that a retriever can iteratively refine its representation through autoregressive generation of soft embedding tokens. LaSER
+(
+Jin et al., 2026
+)
+uses explicit reasoning paths as privileged signals and distills them into the latent space of dense retrievers through a dual-view framework, which aligns not only final outputs but also intermediate reasoning steps.
+3
+Methodology
+Figure 1:
+Main architecture of SHIFT. During training, we supervise the latent representations by both
+Contrastive Learning (CL)
+Loss (shown on the left) and
+Next-Token-Prediction (NTP)
+Loss (shown on the right).
+CL
+loss shapes the retrieval space by pushing and pulling retrieval targets, while
+NTP
+loss shapes the latent reasoning space by autoregressive self-reconstruction.
+3.1
+Task Formulation
+Given a user query
+q
+q
+and a candidate document
+𝒟
+=
+{
+d
+1
+,
+d
+2
+,
+…
+,
+d
+N
+}
+\mathcal{D}=\{d_{1},d_{2},\ldots,d_{N}\}
+, retrieval aims to learn an encoder
+f
+⁡
+(
+⋅
+)
+f(\cdot)
+that projects textual inputs into an
+m
+m
+-dimensional embedding space
+ℝ
+m
+\mathbb{R}^{m}
+. The relevance between a query
+q
+q
+and a document
+d
+d
+is commonly measured by the cosine similarity between their corresponding embeddings
+𝐯
+q
+\mathbf{v}_{q}
+and
+𝐯
+d
+\mathbf{v}_{d}
+. In conventional LLM-based retrievers, the input embedding is obtained as the hidden state of the last layer of the
+<EOS>
+token, which is appended to the input sequence:
+𝐯
+input
+=
+f
+⁡
+(
+Input
+,
+<EOS>
+)
+\mathbf{v}_{\mathrm{input}}=f(\mathrm{Input};\texttt{<EOS>})
+. To solve reasoning-intensive queries, existing “rewrite-then-retrieve” methods
+Chen et al. (2026b)
+introduce an external LLM reasoner
+ℛ
+\mathcal{R}
+to first produce an explicit reasoning trace
+r
+q
+r_{q}
+, which is subsequently concatenated with the original query and fed into the retriever:
+𝐯
+q
+∗
+=
+f
+⁡
+(
+[
+q
+;
+R
+q
+;
+<EOS>
+]
+)
+,
+where
+​
+R
+q
+∼
+ℳ
+ℛ
+​
+(
+q
+)
+.
+\mathbf{v}_{q}^{*}=f([q;R_{q};\texttt{<EOS>}]),\ \text{where }R_{q}\sim\mathcal{M_{R}}(q).
+3.2
+Overview
+As Figure
+1
+shows, we build SHIFT upon an LLM with causal attention. First, SHIFT autoregressively produces a sequence of
+K
+K
+continuous latent thinking tokens. Then these latent states will be transformed to a new latent space for retrieval via a retrieval head. The final query representation
+v
+q
+v_{q}
+is then computed from these transformed latent states using gated attention pooling.
+3.3
+Soft Thinking in Latent Continuous Space
+Motivated by recent progress in continuous reasoning, we introduce a mechanism where the encoder
+f
+θ
+​
+(
+⋅
+)
+f_{\theta}(\cdot)
+, initialized from a causal LLM, encodes the sequence inputs into a single embedding via the last hidden states of the last token. As illustrated in Figure
+1
+, given an input query
+q
+q
+, we directly get the input embeddings
+X
+=
+𝐄
+⁡
+(
+q
+)
+X=\mathbf{E}(q)
+where
+𝐄
+∈
+ℝ
+|
+V
+|
+×
+m
+\mathbf{E}\in\mathbb{R}^{|V|\times m}
+denotes the embedding matrix and
+|
+V
+|
+|V|
+is the vocabulary size.
+Unlike standard decoding, which selects discrete vocabulary indices, latent tokens are represented as continuous embeddings to preserve semantic richness while maintaining differentiability. The generation process is autoregressive: at the
+j
+j
+-th reasoning step (
+1
+≤
+j
+≤
+K
+1\leq j\leq K
+), let
+𝐡
+j
+−
+1
+∈
+ℝ
+m
+\mathbf{h}_{j-1}\in\mathbb{R}^{m}
+denote the last hidden state produced by the backbone where
+𝐡
+0
+=
+f
+θ
+​
+(
+𝐄
+⁡
+(
+q
+)
+)
+\mathbf{h}_{0}=f_{\theta}(\mathbf{E}(q))
+, we project
+𝐡
+j
+−
+1
+\mathbf{h}_{j-1}
+to the vocabulary space using the language modeling head
+𝐖
+lm
+∈
+ℝ
+m
+×
+|
+V
+|
+\mathbf{W}_{\mathrm{lm}}\in\mathbb{R}^{m\times|V|}
+, yielding
+𝐥𝐨𝐠𝐢𝐭
+j
+=
+𝐖
+lm
+​
+𝐡
+j
+−
+1
+.
+\displaystyle\mathbf{logit}_{j}=\mathbf{W}_{\mathrm{lm}}\mathbf{h}_{j-1}.
+(1)
+Rather than applying a hard decoding operation such as
+arg
+⁡
+max
+\arg\max
+, we compute a vocabulary distribution:
+𝐩
+j
+=
+softmax
+⁡
+(
+𝐥𝐨𝐠𝐢𝐭
+j
+)
+.
+\displaystyle\mathbf{p}_{j}=\mathrm{softmax}(\mathbf{logit}_{j}).
+(2)
+The soft latent token
+t
+j
+t_{j}
+is defined as the expectation of the embedding vectors under this distribution:
+𝐭
+j
+=
+𝐩
+j
+T
+​
+𝐄
+=
+(
+softmax
+⁡
+(
+𝐖
+lm
+​
+𝐡
+j
+−
+1
+)
+)
+T
+​
+𝐄
+.
+\displaystyle\mathbf{t}_{j}=\mathbf{p}_{j}^{T}\mathbf{E}=\bigl(\mathrm{softmax}(\mathbf{W_{\mathrm{lm}}h}_{j-1})\bigr)^{T}\mathbf{E}.
+(3)
+The resulting soft token
+t
+j
+t_{j}
+is appended to the input sequence for the subsequent reasoning step. Accordingly, at step
+j
+j
+, the model takes as input the original query embeddings together with all previously generated latent tokens:
+𝐡
+j
+=
+f
+θ
+​
+(
+[
+𝐄
+⁡
+(
+q
+)
+;
+𝐭
+1
+,
+…
+,
+𝐭
+j
+]
+)
+.
+\displaystyle\mathbf{h}_{j}=f_{\theta}([\mathbf{E}(q);\mathbf{t}_{1},\ldots,\mathbf{t}_{j}]).
+(4)
+Through causal attention, each latent token
+t
+j
+t_{j}
+is able to attend to both the query context and earlier reasoning steps, thereby resembling the sequential dependency pattern of explicit Chain-of-Thought reasoning.
+3.4
+Residual Projected Latent Retrieval Space
+After
+K
+K
+steps, we obtain a sequence of latent reasoning states
+𝐇
+l
+​
+a
+​
+t
+​
+e
+​
+n
+​
+t
+=
+[
+𝐡
+1
+,
+…
+,
+𝐡
+K
+]
+,
+𝐡
+t
+∈
+ℝ
+m
+.
+\mathbf{H}_{latent}=[\mathbf{h}_{1},\ldots,\mathbf{h}_{K}],\quad\mathbf{h}_{t}\in\mathbb{R}^{m}.
+We first apply a lightweight two-layer residual projection
+ϕ
+\phi
+to obtain retrieval-oriented step latent representations while filtering the common contextual information prepared for generation, which will be discussed in section
+6.3
+.
+𝐡
+~
+i
+=
+𝐡
+i
++
+ϕ
+ret
+​
+(
+𝐡
+i
+)
+,
+\displaystyle\mathbf{\tilde{h}}_{i}=\mathbf{h}_{i}+\phi_{\mathrm{ret}}(\mathbf{h}_{i}),
+(5)
+where
+ϕ
+ret
+​
+(
+⋅
+)
+\phi_{\mathrm{ret}}(\cdot)
+is a learnable projection module.
+3.5
+Bi-Attention Pooling
+The required reasoning depth varies across queries. Although we fix the number of latent reasoning steps to
+K
+K
+for simpler supervision, different tasks may still rely on different subsets of these latent representations.
+Therefore, we introduce an attention-based pooling module to adaptively aggregate the implicit reasoning states (The choice of aggregating strategies is discussed in
+6.4
+). Obtained the latent reasoning representations
+𝐇
+~
+=
+[
+𝐡
+~
+1
+,
+…
+,
+𝐡
+~
+K
+]
+∈
+ℝ
+K
+×
+m
+\tilde{\mathbf{H}}=[\tilde{\mathbf{h}}_{1},\ldots,\tilde{\mathbf{h}}_{K}]\in\mathbb{R}^{K\times m}
+. We use a self-attention mechanism to assign different weights for different reasoning steps:
+𝐐
+i
+=
+𝐇
+~
+\displaystyle\mathbf{Q}_{i}=\tilde{\mathbf{H}}
+𝐖
+i
+Q
+,
+𝐊
+i
+=
+𝐇
+~
+​
+𝐖
+i
+K
+,
+𝐕
+i
+=
+𝐇
+~
+​
+𝐖
+i
+V
+,
+\displaystyle\mathbf{W}^{Q}_{i},\mathbf{K}_{i}=\tilde{\mathbf{H}}\mathbf{W}^{K}_{i},\mathbf{V}_{i}=\tilde{\mathbf{H}}\mathbf{W}^{V}_{i},
+(6)
+𝐨
+i
+\displaystyle\mathbf{o}_{i}
+=
+softmax
+⁡
+(
+𝐐
+i
+​
+𝐊
+i
+⊤
+m
+/
+n
+h
+)
+​
+𝐕
+i
+,
+\displaystyle=\mathrm{softmax}\left(\frac{\mathbf{Q}_{i}\mathbf{K}_{i}^{\top}}{\sqrt{m/n_{\mathrm{h}}}}\right)\mathbf{V}_{i},
+𝐳
+\displaystyle\mathbf{z}
+=
+concat
+⁡
+(
+𝐨
+1
+,
+…
+,
+𝐨
+n
+h
+)
+​
+𝐖
+O
+,
+\displaystyle=\mathrm{concat}(\mathbf{o}_{1},\ldots,\mathbf{o}_{n_{\mathrm{h}}})\mathbf{W}^{O},
+where
+n
+h
+n_{\mathrm{h}}
+is the number of attention heads, and
+𝐳
+∈
+ℝ
+K
+×
+m
+\mathbf{z}\in\mathbb{R}^{K\times m}
+is the attention-interacted reasoning representations used for retrieval. We finally obtain the pooled query embedding by mean pooling:
+𝐯
+q
+=
+1
+K
+​
+∑
+i
+=
+1
+K
+𝐳
+𝐢
+.
+\displaystyle\mathbf{v}_{q}=\frac{1}{K}\sum_{i=1}^{K}\mathbf{z_{i}}.
+(7)
+For documents, we extract their embeddings just from the last hidden layer of
+<EOS>
+without reasoning, as there is no complex instruction for encoding a static document. We will show in Section
+6.6
+that there are no benefits to doing this and actually increases computational overhead. So the document embedding is
+𝐯
+d
+=
+f
+θ
+​
+(
+[
+𝐄
+⁡
+(
+d
+)
+;
+<EOS>
+]
+)
+.
+\displaystyle\mathbf{v}_{d}=f_{\theta}([\mathbf{E}(d);\texttt{<EOS>}]).
+(8)
+And we will calculate the InfoNCE loss to conduct contrastive learning:
+ℒ
+c
+​
+l
+=
+−
+log
+⁡
+exp
+⁡
+(
+sim
+​
+(
+𝐯
+q
+,
+𝐯
+d
++
+)
+/
+τ
+)
+∑
+d
+∈
+ℬ
+exp
+⁡
+(
+sim
+​
+(
+𝐯
+q
+,
+𝐯
+d
+)
+/
+τ
+)
+,
+\displaystyle\mathcal{L}_{cl}=-\log\frac{\exp\big({\text{sim}(\mathbf{v}_{q},\mathbf{v}_{d^{+}})/\tau\big)}}{\sum_{d\in\mathcal{B}}\exp\big({\text{sim}(\mathbf{v}_{q},\mathbf{v}_{d})/\tau\big)}},
+(9)
+where
+τ
+\tau
+is the temperature hyperparameter and
+ℬ
+\mathcal{B}
+is a training batch.
+3.6
+Fine-grained Self-Reconstruction
+Specifically, as shown in Figure
+1
+, we expand the step-level latent representations to align the token-level explicit reasoning steps. Formally, we denote the explicit reasoning tokens with
+K
+K
+steps as
+R
+q
+=
+{
+{
+r
+1
+,
+⋯
+,
+r
+l
+1
+}
+,
+⋯
+,
+{
+r
+L
+−
+l
+K
++
+1
+,
+⋯
+,
+r
+L
+}
+}
+R_{q}=\{\{r_{1},\cdots,r_{l_{1}}\},\cdots,\{r_{L-l_{K}+1},\cdots,r_{L}\}\}
+, then we can obtain the expanded latent representations via
+𝐓
+exp
+=
+{
+𝐭
+1
+,
+⋯
+,
+𝐭
+1
+⏟
+l
+1
+times
+,
+⋯
+,
+𝐭
+K
+,
+⋯
+,
+𝐭
+K
+⏟
+l
+K
+​
+times
+}
+.
+\displaystyle\mathbf{T}_{\mathrm{exp}}=\{\underbrace{\mathbf{t}_{1},\cdots,\mathbf{t}_{1}}_{\text{$l_{1}$ times}},\cdots,\underbrace{\mathbf{t}_{K},\cdots,\mathbf{t}_{K}}_{l_{K}\text{ times}}\}.
+(10)
+To introduce more meaningful positional information, we combine step-level and token-level information into a 2D reason-wise position embedding. Formally, given the
+k
+k
+-th step representation
+t
+k
+,
+k
+=
+1
+,
+2
+,
+⋯
+,
+K
+t_{k},k=1,2,\cdots,K
+, we define the normalized step position
+α
+k
+\alpha_{k}
+and the normalized intra-step token position for the
+i
+i
+-th repetition as
+β
+i
+\beta_{i}
+to compose a 2D positional feature for the expanded token, which is denoted as
+α
+k
+=
+k
+−
+1
+K
+,
+β
+i
+=
+i
+−
+1
+l
+i
+,
+𝐩
+k
+,
+i
+=
+[
+α
+k
+β
+i
+]
+.
+\displaystyle\alpha_{k}=\dfrac{k-1}{K},\ \beta_{i}=\dfrac{i-1}{l_{i}},\ \mathbf{p}_{k,i}=\begin{bmatrix}\alpha_{k}\\
+\beta_{i}\end{bmatrix}.
+(11)
+We concatenate the repeated step representation with the positional feature:
+𝐳
+k
+,
+i
+=
+[
+𝐭
+k
+;
+𝐩
+k
+,
+i
+]
+∈
+ℝ
+d
++
+2
+\mathbf{z}_{k,i}=\left[\mathbf{t}_{k};\mathbf{p}_{k,i}\right]\in\mathbb{R}^{d+2}
+. Then we apply a small MLP
+ϕ
+pos
+\phi_{\text{pos}}
+, which produces a position-dependent residual. We denote the expanded inputs as
+𝐓
+exp
+≔
+{
+𝐭
+~
+1
+,
+⋯
+,
+𝐭
+~
+L
+}
+\mathbf{T}_{\mathrm{exp}}\coloneqq\{\tilde{\mathbf{t}}_{1},\cdots,\tilde{\mathbf{t}}_{L}\}
+. Finally, the expanded token embedding is given by
+𝐭
+~
+∑
+j
+=
+1
+k
+−
+1
+l
+j
++
+i
+=
+𝐭
+k
++
+ϕ
+pos
+​
+(
+[
+𝐭
+k
+;
+𝐩
+k
+,
+i
+]
+)
+∈
+ℝ
+d
+.
+\displaystyle\mathbf{\tilde{t}}_{\sum_{j=1}^{k-1}l_{j}+i}=\mathbf{t}_{k}+\phi_{\text{pos}}\big(\left[\mathbf{t}_{k};\mathbf{p}_{k,i}\right]\big)\in\mathbb{R}^{d}.
+(12)
+In practice, as we fix the number of latent reasoning steps to
+K
+K
+for simplicity, we accordingly uniformly split the explicit reasoning tokens into
+K
+K
+segments.
+Then we ask the model to predict the next explicit token given the latent representations. Such a prediction task pushes the model to expand the step-level latent reasoning state to a fine-grained token-level semantics space, shaping the latent space of reasoning states under the supervision of a specific explicit reasoning trajectory using the intrinsic capability of autoregressive generation. We calculate the next-token-prediction loss to the model to map the step-level latent representations to fine-grained token-level reasoning tokens.
+ℒ
+n
+​
+t
+​
+p
+=
+−
+∑
+i
+=
+1
+L
+log
+P
+(
+r
+i
+|
+I
+,
+q
+,
+t
+~
+<
+i
+;
+θ
+)
+\displaystyle\mathcal{L}_{ntp}=-\sum_{i=1}^{L}\log\mathrm{P}(r_{i}\ |\ I,q,\tilde{t}_{<i};\ \theta)
+(13)
+Finally, the model parameters
+θ
+\theta
+are updated end-to-end to minimize the combined objective
+ℒ
+=
+ℒ
+c
+​
+l
++
+ℒ
+n
+​
+t
+​
+p
+\displaystyle\mathcal{L}=\mathcal{L}_{cl}+\mathcal{L}_{ntp}
+(14)
+4
+Experiments
+4.1
+Datasets and Evaluation
+We train SHIFT on ReasonEmbed
+(
+Chen et al., 2026b
+)
+, which is a reasoning-intensive dataset that contains 81K training examples from 12 domains. Each query is paired with a reasoning path generated by GPT-4o-mini
+(
+OpenAI et al., 2024
+)
+. For evaluation, we keep the same settings as LaSER. We use three reasoning-intensive benchmarks: Bright
+(
+SU et al., 2025
+)
+for in-domain evaluation, and two out-of-domain benchmarks: FollowIR
+(
+Weller et al., 2025
+)
+and BrowseComp-Plus
+(
+Chen et al., 2025b
+)
+. The statistics of datasets are shown in Table
+1
+.
+Table 1:
+Statistics of the datasets used in our experiments. “Q” and “C” denote query and corpus, respectively. “Len.” denotes average token count. “R. Len.” denotes average reasoning length.
+Dataset
+# Q
+# C
+Q Len.
+Reas. Len.
+Train
+ReasonEmb
+81,659
+–
+222.1
+984.8
+Test
+Bright (ID)
+1,384
+1,145,164
+240.8
+2,412.8
+FollowIR (OOD)
+104
+98,312
+76.6
+–
+BC-Plus (OOD)
+830
+100,195
+123.2
+–
+Following the evaluation in LaSER, we report nDCG@10 for Bright, and Recall@5, Recall@100, and Recall@1000 for BrowseComp-Plus. For FollowIR, each subset is evaluated with both a standard retrieval metric and p-MRR, a pairwise metric designed to measure instruction-following ability. Specifically, in addition to p-MRR, we report MAP@5 for the Robust’04 and Core’17 subsets, and nDCG@5 for the News’21 subset.
+4.2
+Baselines
+We compare SHIFT with four groups of retrievers reported by LaSER. Unless otherwise specified, trainable baselines use the same backbone and training data as our model.
+Dense retrievers.
+We evaluate both BERT-based and LLM-based retrievers, including BGE-M3
+(
+Chen et al., 2025a
+)
+, E5-Large-Instruct
+(
+Wang et al., 2024a
+)
+and Qwen3-Embedding
+(
+Zhang et al., 2025a
+)
+. We also train a fair contrastive baseline on our composite training set, which isolates the gain from our architecture.
+Rewrite-then-retrieve pipelines.
+This group explicitly rewrites the input query before retrieval. We use BGE-Reasoner-Rewriter-7B from ReasonEmbed
+(
+Chen et al., 2026b
+)
+to generate rewritten queries, which are then encoded by the fair baseline retriever at inference time.
+Explicit-reasoning retrievers.
+These methods integrate generation and retrieval in a single model by first producing explicit reasoning traces or auxiliary textual outputs before forming the final representation. We compare with Search-R3
+(
+Gui and Cheng, 2026
+)
+and GRACE
+(
+Sun et al., 2025
+)
+.
+Implicit-reasoning retrievers.
+Finally, we compare with GIRCSE
+(
+Tsai et al., 2026
+)
+and LaSER
+(
+Jin et al., 2026
+)
+, which use latent tokens to perform intermediate reasoning before producing retrieval embeddings.
+Table 2:
+Main retrieval performance on the Bright benchmark. We report nDCG@10 for all subsets. The best results among models with the same backbone are formatted in bold.
+†
+\dagger
+indicates the pipeline method that uses an external LLM to rewrite queries during inference.
+Models
+Size
+StackExchange
+Coding
+Theorem-based
+Avg.
+Bio.
+Earth.
+Econ.
+Psy.
+Rob.
+Stack.
+Sus.
+Leet.
+Pony
+AoPS
+TheoQ.
+TheoT.
+Standard Dense Retrievers
+BGE-M3
+0.6B
+7.2
+13.3
+12.5
+12.8
+12.6
+10.0
+10.1
+15.6
+30.7
+1.5
+5.6
+5.0
+11.4
+Multilingual-E5-Large-Instruct
+0.6B
+15.0
+24.6
+14.0
+14.6
+16.1
+10.3
+13.8
+15.1
+2.1
+3.0
+11.6
+6.9
+12.3
+Qwen3-Embedding-0.6B
+0.6B
+12.7
+26.3
+17.9
+16.5
+12.5
+12.4
+12.2
+14.3
+0.7
+3.1
+17.2
+26.5
+14.4
+Qwen3-Embedding-8B
+8B
+14.7
+17.9
+15.5
+19.9
+9.1
+12.9
+16.5
+17.4
+0.8
+2.5
+16.8
+24.5
+14.0
+Basic Contrastive Learning
+Fair Baseline (Qwen3-0.6B)
+0.6B
+28.8
+31.6
+25.2
+28.1
+15.1
+22.3
+24.2
+8.8
+3.5
+2.1
+14.1
+15.4
+18.3
+Fair Baseline (Qwen3-8B)
+8B
+49.7
+51.2
+26.9
+37.4
+23.4
+28.0
+34.1
+3.7
+3.2
+2.8
+16.8
+31.8
+25.7
+Fair Baseline (LLaMA3.1-8B)
+8B
+57.7
+40.9
+24.6
+29.8
+20.1
+29.2
+25.8
+4.3
+5.7
+1.6
+12.0
+17.7
+22.5
+Explicit Reasoning
+Rewrite-then-Retrieve (Qwen3-0.6B)
+†
+\dagger
+0.6B
+57.8
+51.6
+14.1
+39.4
+15.0
+19.8
+23.7
+0.6
+14.6
+1.2
+14.9
+15.5
+22.4
+Rewrite-then-Retrieve (Qwen3-8B)
+†
+\dagger
+8B
+53.1
+54.3
+32.1
+34.8
+20.5
+31.1
+32.2
+3.2
+15.2
+4.1
+17.4
+38.8
+28.1
+Rewrite-then-Retrieve (LLaMA3.1-8B)
+†
+\dagger
+8B
+63.1
+54.5
+27.7
+40.6
+17.1
+28.1
+28.2
+1.6
+11.4
+3.8
+16.1
+30.3
+26.9
+Search-R3 (Qwen2.5-1.5B)
+1.5B
+13.8
+8.3
+4.2
+3.5
+4.5
+12.4
+4.6
+16.7
+3.0
+0.6
+8.5
+11.7
+7.7
+Latent Reasoning
+GIRCSE (Qwen3-0.6B)
+0.6B
+29.0
+32.8
+24.7
+30.6
+13.6
+24.0
+26.6
+11.1
+1.1
+1.3
+13.5
+20.6
+19.1
+GIRCSE (Qwen3-8B)
+8B
+59.0
+56.5
+27.2
+40.3
+19.0
+28.5
+31.4
+3.2
+3.6
+1.7
+14.0
+27.2
+26.0
+GIRCSE (LLaMA3.1-8B)
+8B
+50.6
+43.4
+28.3
+35.7
+14.3
+26.9
+26.4
+6.0
+5.2
+0.5
+11.6
+15.1
+22.0
+LaSER (Qwen3-0.6B)
+0.6B
+50.0
+45.9
+25.7
+32.4
+18.4
+27.1
+26.5
+9.1
+2.7
+1.2
+16.0
+22.4
+23.1
+LaSER (Qwen3-8B)
+8B
+58.0
+51.8
+29.0
+44.1
+26.0
+32.9
+34.5
+9.2
+11.7
+1.6
+18.7
+34.0
+29.3
+LaSER (LLaMA3.1-8B)
+8B
+58.4
+48.1
+28.0
+40.9
+17.0
+29.9
+28.3
+1.7
+5.9
+1.5
+14.6
+19.2
+24.4
+Ours
+SHIFT
+(Qwen3-0.6B)
+0.6B
+49.8
+48.7
+29.0
+29.0
+20.5
+28.5
+27.1
+12.3
+5.3
+4.4
+21.8
+23.6
+25.0
+SHIFT
+(Qwen3-8B)
+8B
+54.8
+49.4
+32.0
+42.4
+26.7
+35.2
+34.3
+14.2
+14.1
+7.1
+26.6
+35.6
+31.0
+SHIFT
+(LLaMA3.1-8B)
+8B
+54.4
+46.4
+31.7
+40.3
+24.0
+33.0
+30.6
+5.6
+7.1
+4.5
+16.8
+21.2
+26.3
+4.3
+Implementation Details
+All models are trained for one epoch with LoRA (
+r
+=
+64
+r=64
+,
+α
+=
+32
+\alpha=32
+) on 4 A100 GPUs, using a global batch size of 64. We optimize models with AdamW, using a learning rate of
+1
+×
+10
+−
+4
+1\times 10^{-4}
+and a warmup ratio of 0.1.
+For contrastive training, each query is paired with one hard negative and uses in-batch negatives. The maximum sequence length for both queries and documents is set to 1024 during training and increased to 8192 during inference to support longer contexts.
+The temperature parameter of the contrastive loss,
+τ
+\tau
+, is set to 0.02. The number of latent thinking steps is fixed to
+K
+=
+3
+K=3
+for both training and inference. We adopted the same training setup as LaSER for fair comparison.
+We also conducted experiments on a range of LLMs such as Qwen3 series (0.6B, 4B, and 8B) and LLaMA-3.1-8B to demonstrate the generalisability of our method.
+5
+Overall Performance
+In this section, we provided a comprehensive comparison between SHIFT and existing retrievers. We show the in-domain evaluation results in Table
+2
+and the out-of-domain evaluation in Table
+4
+, which is displayed in Appendix
+B
+due to space constraints. And our key observations are summarized as follows.
+First, SHIFT achieves substantial improvements over the fair baseline trained with standard contrastive learning. As shown in Table
+2
+, SHIFT based on Qwen3-8B not only surpasses the original Qwen3-Embedding-8B model, but also outperforms the fine-tuned fair baseline. This clear performance gap indicates that standard contrastive training with a conventional retrieval architecture is insufficient for complex reasoning tasks.
+Second, SHIFT outperforms existing implicit reasoning methods. We further compare SHIFT with state-of-the-art implicit reasoning retrievers, particularly LaSER and GIRCSE. The result highlights the effectiveness of our approach.
+6
+Further Anaysis
+In this section, we dive into a deep analysis of latent representations. We first conduct a comprehensive ablation study with Qwen3-0.6B to examine the contribution of our components separately. We further provide empirical and analytical justification for the design of SHIFT, demonstrating how our approaches address the above mismatches.
+6.1
+Ablation Study
+As shown in Table
+3
+,
+w/o Reconstruction
+removes the self-prediction reconstruction loss, which leads to a performance degradation, demonstrating the effectiveness of the supervision introduced by reconstruction.
+w/o Residual Projection
+removes
+ϕ
+ret
+\phi_{\mathrm{ret}}
+, illustrating the importance of distinguishing between retrieval space and reasoning space.
+w/o 2D Position
+removes 2D position embeddings, leading to a suboptimal performance.
+Table 3:
+Ablation study of
+SHIFT
+(Qwen3-0.6B) on Bright, FollowIR, and BrowseComp-Plus.
+Method
+Bright
+FollowIR
+BrowseComp-Plus
+nDCG@10
+Score
+p-MRR
+R@5
+R@1000
+SHIFT
+(Qwen3-0.6B)
+25.0
+11.3
+1.6
+6.9
+56.1
+w/o Reconstruction
+22.1
+9.8
+-6.7
+5.5
+48.6
+w/o Residual Projection
+22.8
+10.1
+-5.4
+6.0
+52.8
+w/o 2D Position
+24.4
+11.3
+1.6
+6.8
+56.1
+Retrieval with <EOS>
+20.3
+10.6
+0.0
+4.1
+47.2
+Mean Pooling
+24.3
+11.1
+4.5
+6.8
+52.9
+Last Pooling
+20.9
+9.7
+0.8
+4.7
+51.0
+Casual MHA Pooling
+21.8
+9.6
+0.8
+5.1
+48.9
+GRU Pooling
+15.6
+5.8
+-5.5
+3.3
+46.6
+BERT Reconstruction
+21.7
+9.8
+-5.1
+4.2
+47.1
+Prefix Reconstruction
+23.4
+11.6
+0.2
+6.4
+52.8
+w Document Reasoning
+24.9
+11.7
+2.0
+6.8
+56.2
+Basic Contrastive Learning.
+18.3
+7.4
+-0.2
+3.5
+46.9
+6.2
+Latent Space Are Promising for Retrieval
+To study whether latent representations are effective for retrieval, we design a baseline to follow the conventional “rewrite-then-retrieve” paradigm where the model generates an explicit reasoning trace or rewritten query followed by the final
+<EOS>
+instead of directly transferring latent representations for retrieval. Our experiments, shown in Table
+3
+, illustrate that supervising only the final terminal token wastes the rich information contained in the latent representations. Aggregating latent representations into a single representation
+<EOS>
+factually works as a relatively static pooling method.
+6.3
+Less Alignment, Less Redundancy
+Previous latent reasoning retrievers suffer from a fundamental supervision bottleneck. Although multiple latent reasoning representations are introduced, they are usually supervised only through the final retrieval objective, often after mean pooling. Such supervision does not guide the pushing of different latent states to encode distinct reasoning steps. As a result, the model often minimizes the retrieval loss by making all latent representations converge to a similar vector.
+We observe this degeneration clearly in LaSER. When evaluating retrieval performance using each of its three latent representations independently, the results are nearly identical, as shown in Figure
+2
+.
+Figure 2:
+Relevant nDCG@10 ratio of SHIFT between LaSER. The numbers
+1, 2, 3
+above the bars are the token index, and
+p
+means pooled.
+We then discovered that the performance similarity is caused by the indistinguishability of latent states: their pairwise cosine similarities are close to
+1
+1
+, as shown in Figure
+3
+.
+Figure 3:
+Similarity between latent representations.
+Our analysis suggests that this high similarity is introduced by LaSER’s explicit-view alignment. Although the alignment objective is designed to match different latent representations with different steps of the explicit chain-of-thought trajectory, we find that the teacher model’s hidden states at different explicit reasoning steps are already highly similar, as shown in Figure
+4
+. Such a phenomenon, where hidden states tend to occupy a narrow cone and therefore exhibit unusually high cosine similarity, has been shown in prior work, called
+anisotropic
+(
+Ethayarajh, 2019
+;
+Gao et al., 2019
+;
+Wang et al., 2020
+)
+. This is especially plausible for autoregressive language models, where each hidden state is optimized for next-token prediction and must summarize the preceding context for generation. Moreover, optimizing retrieval and generation simultaneously under the same representations may be contradictory
+(
+Liu et al., 2026
+)
+. Consequently, directly aligning to these hidden states copies the teacher’s representational redundancy and the generation noise into the latent reasoning space.
+Figure 4:
+The average similarity of the last hidden states of each explicit reasoning step
+So we first introduce a residual-based retrieval head to extract retrieval-relevant information from the autoregressive hidden states while avoiding the anisotropies. We further adopt bidirectional attention pooling to aggregate the latent states, allowing the model to dynamically assign importance to reasoning representations facing different tasks rather than collapsing them through uniform mean pooling. Finally, we remove all alignment supervision in LaSER. Instead, we design fine-grained self-reconstruction supervision to internalize the alignment via the autoregressive characteristic.
+6.4
+Bi-Attention Aggregates Dynamically
+We investigate several aggregation strategies to transfer the reasoning space to the retrieval space, including mean pooling, weighted pooling (fixed for 2:5:10), last pooling, GRU
+(
+Cho et al., 2014
+)
+, causal multi-head attention
+(
+Vaswani et al., 2017
+)
+, and bidirectional multi-head attention. Empirical results are shown in Table
+3
+: mean pooling introduces redundancy, which leads to sub-optimal performance. Last pooling, weighted pooling, GRU, and causal attention all carry a monotonic prior like GIRCSE that later steps should be more important, which is not always true. Their performance depends on the level of interaction between latent representations. Bidirectional attention is more flexible because it can dynamically assign different weights according to the input distribution. This is consistent with our step-wise retrieval analysis, as Figure
+2
+shows, where the best-performing reasoning step varies across datasets. And the attention relationship in figure
+5
+intuitively illustrates how our approach delivers this capability.
+Figure 5:
+The similarity between the final pooled representation and each latent representation of different tasks in Bright (Full version in the Appendix
+C
+).
+6.5
+Self-Reconstruction Supervises Better
+A common way to impose reconstruction supervision is to attach a lightweight decoder on top of the main encoder representation and require it to reconstruct the original text
+(
+Xiao et al., 2022
+)
+. Following this line, we also compare with a reconstruction baseline that uses a one-layer BERT-style decoder to reconstruct the explicit CoT from the implicit CoT representations. As shown in Table
+3
+, our prediction-based reconstruction performs better. The key distinction is that our method does not treat reconstruction merely as an auxiliary objective imposed by an external decoder. Instead, it builds an internal bridge between abstract implicit reasoning states and concrete explicit reasoning trajectories.
+We further investigate different expansion strategies. One natural alternative is inspired by prefix-tuning
+(
+Li and Liang, 2021
+;
+Li et al., 2026
+)
+. Specifically, we use the
+K
+K
+implicit reasoning representations as a prefix, concatenate them with position-initialized slots, and train the slots to fit the explicit CoT. As shown in Table
+3
+, our fine-grained reconstruction provides a more efficient and retrieval-aligned form of supervision.
+6.6
+Document-side Reasoning Is Redundant
+In our framework, reasoning is only applied to the query side. This asymmetry is intentional. Queries are goal-directed and often require reasoning to clarify the underlying information need, whereas documents are static semantic objects without an explicit intent. Our ablation in Table
+3
+shows that applying implicit reasoning to documents, as in LaSER, is a waste when proper supervision is absent. It only increases document encoding cost, which is undesirable because documents are usually encoded at a large scale for indexing.
+7
+Conclusion
+In this work, we study how to internalize the reasoning ability of LLM-based retrievers using latent representations. We show that existing implicit-reasoning retrievers still suffer from two mismatches: indirect supervision. To address these issues, we propose SHIFT, a framework that transfers LLMs into efficient reasoning-intensive retrievers. First, we introduce residual projection and bidirectional attention aggregation to adapt the reasoning states for retrieval. Second, we supervise implicit reasoning with fine-grained next-token-prediction-based reconstruction, shaping latent states with token-level reasoning supervision while contributing to retrieval capability. Experiments on both in-domain and out-of-domain benchmarks show that SHIFT consistently outperforms standard dense retrievers, “rewrite-then-retrieve” pipelines, and comparable latent-reasoning retrievers. Further analyses confirm the importance of properly projecting, aggregating, and supervising latent reasoning states, suggesting a practical direction for efficient reasoning-intensive retrieval.
+Limitations
+SHIFT has several limitations. First, our training still relies on explicit reasoning trajectories generated during data construction. Their quality, style, and domain coverage can affect the learned latent reasoning space and remain to be researched. Second, SHIFT uses a fixed number of latent reasoning steps and uniformly maps explicit reasoning tokens to these steps for reconstruction. This design keeps training simple and stable, but real queries may require different reasoning depths. A more adaptive mechanism, such as dynamic latent-step allocation or query-dependent early stopping, may further improve both effectiveness and efficiency.
+Finally, latent states are less directly interpretable than textual rationales, so future work should explore better diagnostics for understanding when and how implicit reasoning benefits retrieval.
+References
+Chen
+et al.
+(2026a)
+J. Chen, D. Li, H. Zhang, Y. Cai, L. Su, J. Guo, D. Shi, D. Yin, and K. Bi
+Reconstructing content via collaborative attention to improve multimodal embedding quality
+.
+External Links:
+2603.01471
+,
+Link
+Cited by:
+§1
+.
+Chen
+et al.
+(2025a)
+J. Chen, S. Xiao, P. Zhang, K. Luo, D. Lian, and Z. Liu
+M3-embedding: multi-linguality, multi-functionality, multi-granularity text embeddings through self-knowledge distillation
+.
+External Links:
+2402.03216
+,
+Link
+Cited by:
+§4.2
+.
+Chen
+et al.
+(2026b)
+J. Chen, J. Lan, C. Li, D. Lian, and Z. Liu
+ReasonEmbed: enhanced text embeddings for reasoning-intensive document retrieval
+.
+External Links:
+2510.08252
+,
+Link
+Cited by:
+§3.1
+,
+§4.1
+,
+§4.2
+.
+Chen
+et al.
+(2025b)
+Z. Chen, X. Ma, S. Zhuang, P. Nie, K. Zou, A. Liu, J. Green, K. Patel, R. Meng, M. Su, S. Sharifymoghaddam, Y. Li, H. Hong, X. Shi, X. Liu, N. Thakur, C. Zhang, L. Gao, W. Chen, and J. Lin
+BrowseComp-plus: a more fair and transparent evaluation benchmark of deep-research agent
+.
+External Links:
+2508.06600
+,
+Link
+Cited by:
+§4.1
+.
+Cho
+et al.
+(2014)
+K. Cho, B. van Merriënboer, C. Gulcehre, D. Bahdanau, F. Bougares, H. Schwenk, and Y. Bengio
+Learning phrase representations using RNN encoder–decoder for statistical machine translation
+.
+In
+Proceedings of the 2014 Conference on Empirical Methods in Natural Language Processing (EMNLP)
+,
+A. Moschitti, B. Pang, and W. Daelemans (Eds.)
+,
+Doha, Qatar
+,
+pp. 1724–1734
+.
+External Links:
+Link
+,
+Document
+Cited by:
+§6.4
+.
+Cui
+et al.
+(2026)
+X. Cui, J. Cheng, H. Chen, S. N. Shukla, A. Awasthi, X. Pan, C. Ahuja, S. K. Mishra, Y. Yang, J. Xiao, Q. Guo, S. Lim, A. Singh, and X. Fan
+Think then embed: generative context improves multimodal embedding
+.
+External Links:
+2510.05014
+,
+Link
+Cited by:
+§2.1
+.
+Deng
+et al.
+(2023)
+Y. Deng, K. Prasad, R. Fernandez, P. Smolensky, V. Chaudhary, and S. Shieber
+Implicit chain of thought reasoning via knowledge distillation
+.
+External Links:
+2311.01460
+,
+Link
+Cited by:
+§1
+.
+Devlin
+et al.
+(2019)
+J. Devlin, M. Chang, K. Lee, and K. Toutanova
+BERT: pre-training of deep bidirectional transformers for language understanding
+.
+In
+Proceedings of the 2019 Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Technologies, Volume 1 (Long and Short Papers)
+,
+J. Burstein, C. Doran, and T. Solorio (Eds.)
+,
+Minneapolis, Minnesota
+,
+pp. 4171–4186
+.
+External Links:
+Link
+,
+Document
+Cited by:
+§2.1
+.
+Ethayarajh (2019)
+K. Ethayarajh
+How contextual are contextualized word representations? Comparing the geometry of BERT, ELMo, and GPT-2 embeddings
+.
+In
+Proceedings of the 2019 Conference on Empirical Methods in Natural Language Processing and the 9th International Joint Conference on Natural Language Processing (EMNLP-IJCNLP)
+,
+K. Inui, J. Jiang, V. Ng, and X. Wan (Eds.)
+,
+Hong Kong, China
+,
+pp. 55–65
+.
+External Links:
+Link
+,
+Document
+Cited by:
+§1
+,
+§6.3
+.
+Gao
+et al.
+(2019)
+J. Gao, D. He, X. Tan, T. Qin, L. Wang, and T. Liu
+Representation degeneration problem in training natural language generation models
+.
+In
+International Conference on Learning Representations
+,
+External Links:
+Link
+Cited by:
+§1
+,
+§6.3
+.
+Gao
+et al.
+(2023)
+L. Gao, X. Ma, J. Lin, and J. Callan
+Precise zero-shot dense retrieval without relevance labels
+.
+In
+Proceedings of the 61st Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers)
+,
+A. Rogers, J. Boyd-Graber, and N. Okazaki (Eds.)
+,
+Toronto, Canada
+,
+pp. 1762–1777
+.
+External Links:
+Link
+,
+Document
+Cited by:
+§2.1
+.
+Gao
+et al.
+(2021)
+T. Gao, X. Yao, and D. Chen
+SimCSE: simple contrastive learning of sentence embeddings
+.
+In
+Proceedings of the 2021 Conference on Empirical Methods in Natural Language Processing
+,
+M. Moens, X. Huang, L. Specia, and S. W. Yih (Eds.)
+,
+Online and Punta Cana, Dominican Republic
+,
+pp. 6894–6910
+.
+External Links:
+Link
+,
+Document
+Cited by:
+§1
+.
+Gui and Cheng (2026)
+Y. Gui and J. Cheng
+Search-r3: unifying reasoning and embedding in large language models
+.
+External Links:
+2510.07048
+,
+Link
+Cited by:
+§4.2
+.
+Guu
+et al.
+(2020)
+K. Guu, K. Lee, Z. Tung, P. Pasupat, and M. Chang
+Retrieval augmented language model pre-training
+.
+In
+Proceedings of the 37th International Conference on Machine Learning
+,
+H. D. III and A. Singh (Eds.)
+,
+Proceedings of Machine Learning Research
+, Vol.
+119
+,
+pp. 3929–3938
+.
+External Links:
+Link
+Cited by:
+§1
+.
+Hao
+et al.
+(2025)
+S. Hao, S. Sukhbaatar, D. Su, X. Li, Z. Hu, J. Weston, and Y. Tian
+Training large language models to reason in a continuous latent space
+.
+External Links:
+2412.06769
+,
+Link
+Cited by:
+§1
+,
+§2.2
+.
+Jin
+et al.
+(2026)
+J. Jin, Y. Zhang, M. Li, D. Long, P. Xie, Y. Zhu, and Z. Dou
+LaSER: internalizing explicit reasoning into latent space for dense retrieval
+.
+External Links:
+2603.01425
+,
+Link
+Cited by:
+§1
+,
+§2.2
+,
+§4.2
+.
+Karpukhin
+et al.
+(2020)
+V. Karpukhin, B. Oguz, S. Min, P. Lewis, L. Wu, S. Edunov, D. Chen, and W. Yih
+Dense passage retrieval for open-domain question answering
+.
+In
+Proceedings of the 2020 Conference on Empirical Methods in Natural Language Processing (EMNLP)
+,
+B. Webber, T. Cohn, Y. He, and Y. Liu (Eds.)
+,
+Online
+,
+pp. 6769–6781
+.
+External Links:
+Link
+,
+Document
+Cited by:
+§1
+.
+Lewis
+et al.
+(2020)
+P. Lewis, E. Perez, A. Piktus, F. Petroni, V. Karpukhin, N. Goyal, H. Küttler, M. Lewis, W. Yih, T. Rocktäschel, S. Riedel, and D. Kiela
+Retrieval-augmented generation for knowledge-intensive nlp tasks
+.
+In
+Advances in Neural Information Processing Systems
+,
+H. Larochelle, M. Ranzato, R. Hadsell, M.F. Balcan, and H. Lin (Eds.)
+,
+Vol.
+33
+,
+pp. 9459–9474
+.
+External Links:
+Link
+Cited by:
+§1
+.
+Li
+et al.
+(2026)
+D. Li, Y. Luo, K. Bi, J. Guo, W. Yuan, B. Yang, Y. Wang, F. Yang, T. Gao, and G. Zhou
+Compressing then matching: an efficient pre-training paradigm for multimodal embedding
+.
+External Links:
+2511.08480
+,
+Link
+Cited by:
+§1
+,
+§6.5
+.
+Li and Liang (2021)
+X. L. Li and P. Liang
+Prefix-tuning: optimizing continuous prompts for generation
+.
+In
+Proceedings of the 59th Annual Meeting of the Association for Computational Linguistics and the 11th International Joint Conference on Natural Language Processing (Volume 1: Long Papers)
+,
+C. Zong, F. Xia, W. Li, and R. Navigli (Eds.)
+,
+Online
+,
+pp. 4582–4597
+.
+External Links:
+Link
+,
+Document
+Cited by:
+§6.5
+.
+Liu
+et al.
+(2026)
+L. Liu, Y. Wang, B. Yang, D. Li, J. Cao, Y. Luo, X. Chen, X. Wu, W. Yuan, F. Yang, G. Ding, T. Gao, and G. Zhou
+CREM: compression-driven representation enhancement for multimodal retrieval and comprehension
+.
+External Links:
+2602.19091
+,
+Link
+Cited by:
+§1
+,
+§6.3
+.
+Liu
+et al.
+(2024)
+T. Liu, Z. Chen, Z. Liu, M. Tian, and W. Luo
+Expediting and elevating large language model reasoning via hidden chain-of-thought decoding
+.
+arXiv preprint arXiv:2409.08561
+.
+External Links:
+Document
+,
+Link
+Cited by:
+§2.2
+.
+OpenAI
+et al.
+(2024)
+OpenAI, :, A. Hurst, A. Lerer, A. P. Goucher, A. Perelman, A. Ramesh, A. Clark, A. Ostrow, A. Welihinda, A. Hayes, A. Radford, A. Mądry, A. Baker-Whitcomb, A. Beutel, A. Borzunov, A. Carney, A. Chow, A. Kirillov, A. Nichol, A. Paino, A. Renzin, A. T. Passos, A. Kirillov, A. Christakis, A. Conneau, A. Kamali, A. Jabri, A. Moyer, A. Tam, A. Crookes, A. Tootoochian, A. Tootoonchian, A. Kumar, A. Vallone, A. Karpathy, A. Braunstein, A. Cann, A. Codispoti, A. Galu, A. Kondrich, A. Tulloch, A. Mishchenko, A. Baek, A. Jiang, A. Pelisse, A. Woodford, A. Gosalia, A. Dhar, A. Pantuliano, A. Nayak, A. Oliver, B. Zoph, B. Ghorbani, B. Leimberger, B. Rossen, B. Sokolowsky, B. Wang, B. Zweig, B. Hoover, B. Samic, B. McGrew, B. Spero, B. Giertler, B. Cheng, B. Lightcap, B. Walkin, B. Quinn, B. Guarraci, B. Hsu, B. Kellogg, B. Eastman, C. Lugaresi, C. Wainwright, C. Bassin, C. Hudson, C. Chu, C. Nelson, C. Li, C. J. Shern, C. Conger, C. Barette, C. Voss, C. Ding, C. Lu, C. Zhang, C. Beaumont, C. Hallacy, C. Koch, C. Gibson, C. Kim, C. Choi, C. McLeavey, C. Hesse, C. Fischer, C. Winter, C. Czarnecki, C. Jarvis, C. Wei, C. Koumouzelis, D. Sherburn, D. Kappler, D. Levin, D. Levy, D. Carr, D. Farhi, D. Mely, D. Robinson, D. Sasaki, D. Jin, D. Valladares, D. Tsipras, D. Li, D. P. Nguyen, D. Findlay, E. Oiwoh, E. Wong, E. Asdar, E. Proehl, E. Yang, E. Antonow, E. Kramer, E. Peterson, E. Sigler, E. Wallace, E. Brevdo, E. Mays, F. Khorasani, F. P. Such, F. Raso, F. Zhang, F. von Lohmann, F. Sulit, G. Goh, G. Oden, G. Salmon, G. Starace, G. Brockman, H. Salman, H. Bao, H. Hu, H. Wong, H. Wang, H. Schmidt, H. Whitney, H. Jun, H. Kirchner, H. P. de Oliveira Pinto, H. Ren, H. Chang, H. W. Chung, I. Kivlichan, I. O’Connell, I. O’Connell, I. Osband, I. Silber, I. Sohl, I. Okuyucu, I. Lan, I. Kostrikov, I. Sutskever, I. Kanitscheider, I. Gulrajani, J. Coxon, J. Menick, J. Pachocki, J. Aung, J. Betker, J. Crooks, J. Lennon, J. Kiros, J. Leike, J. Park, J. Kwon, J. Phang, J. Teplitz, J. Wei, J. Wolfe, J. Chen, J. Harris, J. Varavva, J. G. Lee, J. Shieh, J. Lin, J. Yu, J. Weng, J. Tang, J. Yu, J. Jang, J. Q. Candela, J. Beutler, J. Landers, J. Parish, J. Heidecke, J. Schulman, J. Lachman, J. McKay, J. Uesato, J. Ward, J. W. Kim, J. Huizinga, J. Sitkin, J. Kraaijeveld, J. Gross, J. Kaplan, J. Snyder, J. Achiam, J. Jiao, J. Lee, J. Zhuang, J. Harriman, K. Fricke, K. Hayashi, K. Singhal, K. Shi, K. Karthik, K. Wood, K. Rimbach, K. Hsu, K. Nguyen, K. Gu-Lemberg, K. Button, K. Liu, K. Howe, K. Muthukumar, K. Luther, L. Ahmad, L. Kai, L. Itow, L. Workman, L. Pathak, L. Chen, L. Jing, L. Guy, L. Fedus, L. Zhou, L. Mamitsuka, L. Weng, L. McCallum, L. Held, L. Ouyang, L. Feuvrier, L. Zhang, L. Kondraciuk, L. Kaiser, L. Hewitt, L. Metz, L. Doshi, M. Aflak, M. Simens, M. Boyd, M. Thompson, M. Dukhan, M. Chen, M. Gray, M. Hudnall, M. Zhang, M. Aljubeh, M. Litwin, M. Zeng, M. Johnson, M. Shetty, M. Gupta, M. Shah, M. Yatbaz, M. J. Yang, M. Zhong, M. Glaese, M. Chen, M. Janner, M. Lampe, M. Petrov, M. Wu, M. Wang, M. Fradin, M. Pokrass, M. Castro, M. O. T. de Castro, M. Pavlov, M. Brundage, M. Wang, M. Khan, M. Murati, M. Bavarian, M. Lin, M. Yesildal, N. Soto, N. Gimelshein, N. Cone, N. Staudacher, N. Summers, N. LaFontaine, N. Chowdhury, N. Ryder, N. Stathas, N. Turley, N. Tezak, N. Felix, N. Kudige, N. Keskar, N. Deutsch, N. Bundick, N. Puckett, O. Nachum, O. Okelola, O. Boiko, O. Murk, O. Jaffe, O. Watkins, O. Godement, O. Campbell-Moore, P. Chao, P. McMillan, P. Belov, P. Su, P. Bak, P. Bakkum, P. Deng, P. Dolan, P. Hoeschele, P. Welinder, P. Tillet, P. Pronin, P. Tillet, P. Dhariwal, Q. Yuan, R. Dias, R. Lim, R. Arora, R. Troll, R. Lin, R. G. Lopes, R. Puri, R. Miyara, R. Leike, R. Gaubert, R. Zamani, R. Wang, R. Donnelly, R. Honsby, R. Smith, R. Sahai, R. Ramchandani, R. Huet, R. Carmichael, R. Zellers, R. Chen, R. Chen, R. Nigmatullin, R. Cheu, S. Jain, S. Altman, S. Schoenholz, S. Toizer, S. Miserendino, S. Agarwal, S. Culver, S. Ethersmith, S. Gray, S. Grove, S. Metzger, S. Hermani, S. Jain, S. Zhao, S. Wu, S. Jomoto, S. Wu, Shuaiqi, Xia, S. Phene, S. Papay, S. Narayanan, S. Coffey, S. Lee, S. Hall, S. Balaji, T. Broda, T. Stramer, T. Xu, T. Gogineni, T. Christianson, T. Sanders, T. Patwardhan, T. Cunninghman, T. Degry, T. Dimson, T. Raoux, T. Shadwell, T. Zheng, T. Underwood, T. Markov, T. Sherbakov, T. Rubin, T. Stasi, T. Kaftan, T. Heywood, T. Peterson, T. Walters, T. Eloundou, V. Qi, V. Moeller, V. Monaco, V. Kuo, V. Fomenko, W. Chang, W. Zheng, W. Zhou, W. Manassra, W. Sheu, W. Zaremba, Y. Patil, Y. Qian, Y. Kim, Y. Cheng, Y. Zhang, Y. He, Y. Zhang, Y. Jin, Y. Dai, and Y. Malkov
+GPT-4o system card
+.
+arXiv preprint arXiv:2410.21276
+.
+External Links:
+Document
+,
+Link
+Cited by:
+§4.1
+.
+Peng
+et al.
+(2024)
+L. Peng, Y. Zhang, Z. Wang, J. Srinivasa, G. Liu, Z. Wang, and J. Shang
+Answer is all you need: instruction-following text embedding via answering the question
+.
+In
+Proceedings of the 62nd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers)
+,
+L. Ku, A. Martins, and V. Srikumar (Eds.)
+,
+Bangkok, Thailand
+,
+pp. 459–477
+.
+External Links:
+Link
+,
+Document
+Cited by:
+§2.1
+.
+Qin
+et al.
+(2025)
+X. Qin, J. Bai, J. Li, Z. Jia, and Z. Zheng
+TongSearch-qr: reinforced query reasoning for retrieval
+.
+External Links:
+2506.11603
+,
+Link
+Cited by:
+§1
+,
+§2.1
+.
+Shen
+et al.
+(2025)
+Z. Shen, H. Yan, L. Zhang, Z. Hu, Y. Du, and Y. He
+CODI: compressing chain-of-thought into continuous space via self-distillation
+.
+In
+Proceedings of the 2025 Conference on Empirical Methods in Natural Language Processing
+,
+C. Christodoulopoulos, T. Chakraborty, C. Rose, and V. Peng (Eds.)
+,
+Suzhou, China
+,
+pp. 677–693
+.
+External Links:
+Link
+,
+Document
+,
+ISBN 979-8-89176-332-6
+Cited by:
+§1
+,
+§2.2
+.
+SU
+et al.
+(2025)
+H. SU, H. Yen, M. Xia, W. Shi, N. Muennighoff, H. Wang, L. Haisu, Q. Shi, Z. Siegel, M. Tang, R. Sun, J. Yoon, S. Arik, D. Chen, and T. Yu
+BRIGHT: a realistic and challenging benchmark for reasoning-intensive retrieval
+.
+In
+International Conference on Learning Representations
+,
+Y. Yue, A. Garg, N. Peng, F. Sha, and R. Yu (Eds.)
+,
+Vol.
+2025
+,
+pp. 48941–48991
+.
+External Links:
+Link
+Cited by:
+§1
+,
+§4.1
+.
+Sun
+et al.
+(2025)
+J. Sun, S. Liu, Z. Su, X. Zhong, P. Jiang, B. Jin, P. Li, W. Shi, and J. Han
+GRACE: generative representation learning via contrastive policy optimization
+.
+External Links:
+2510.04506
+,
+Link
+Cited by:
+§2.1
+,
+§4.2
+.
+Tan
+et al.
+(2025)
+W. Tan, J. Li, J. Ju, Z. Luo, R. Song, and J. Luan
+Think silently, think fast: dynamic latent compression of llm reasoning chains
+.
+In
+Advances in Neural Information Processing Systems
+,
+D. Belgrave, C. Zhang, H. Lin, R. Pascanu, P. Koniusz, M. Ghassemi, and N. Chen (Eds.)
+,
+Vol.
+38
+,
+pp. 4646–4668
+.
+External Links:
+Link
+Cited by:
+§2.2
+.
+Tang
+et al.
+(2026)
+J. Tang, S. Dai, T. Shi, J. Xu, X. Chen, W. Chen, J. Wu, and Y. Jiang
+Think before recommend: unleashing the latent reasoning power for sequential recommendation
+.
+IEEE Transactions on Knowledge and Data Engineering
+(
+),
+pp. 1–15
+.
+External Links:
+Document
+Cited by:
+§1
+.
+Tsai
+et al.
+(2026)
+Y. Tsai, K. Chen, Y. Li, Y. Chen, C. Tsai, and S. Lin
+Let llms speak embedding languages: generative text embeddings via iterative contrastive refinement
+.
+External Links:
+2509.24291
+,
+Link
+Cited by:
+§2.2
+,
+§4.2
+.
+Vaswani
+et al.
+(2017)
+A. Vaswani, N. Shazeer, N. Parmar, J. Uszkoreit, L. Jones, A. N. Gomez, Ł. Kaiser, and I. Polosukhin
+Attention is all you need
+.
+In
+Advances in Neural Information Processing Systems
+,
+I. Guyon, U. V. Luxburg, S. Bengio, H. Wallach, R. Fergus, S. Vishwanathan, and R. Garnett (Eds.)
+,
+Vol.
+30
+,
+pp.
+.
+External Links:
+Link
+Cited by:
+§6.4
+.
+Wang
+et al.
+(2024a)
+L. Wang, N. Yang, X. Huang, B. Jiao, L. Yang, D. Jiang, R. Majumder, and F. Wei
+Text embeddings by weakly-supervised contrastive pre-training
+.
+External Links:
+2212.03533
+,
+Link
+Cited by:
+§4.2
+.
+Wang
+et al.
+(2024b)
+L. Wang, N. Yang, X. Huang, L. Yang, R. Majumder, and F. Wei
+Improving text embeddings with large language models
+.
+In
+Proceedings of the 62nd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers)
+,
+L. Ku, A. Martins, and V. Srikumar (Eds.)
+,
+Bangkok, Thailand
+,
+pp. 11897–11916
+.
+External Links:
+Link
+,
+Document
+Cited by:
+§2.1
+.
+Wang
+et al.
+(2023)
+L. Wang, N. Yang, and F. Wei
+Query2doc: query expansion with large language models
+.
+In
+Proceedings of the 2023 Conference on Empirical Methods in Natural Language Processing
+,
+H. Bouamor, J. Pino, and K. Bali (Eds.)
+,
+Singapore
+,
+pp. 9414–9423
+.
+External Links:
+Link
+,
+Document
+Cited by:
+§1
+,
+§2.1
+.
+Wang
+et al.
+(2020)
+L. Wang, J. Huang, K. Huang, Z. Hu, G. Wang, and Q. Gu
+Improving neural language generation with spectrum control
+.
+In
+International Conference on Learning Representations
+,
+External Links:
+Link
+Cited by:
+§1
+,
+§6.3
+.
+Wei
+et al.
+(2022)
+J. Wei, X. Wang, D. Schuurmans, M. Bosma, b. ichter, F. Xia, E. Chi, Q. V. Le, and D. Zhou
+Chain-of-thought prompting elicits reasoning in large language models
+.
+In
+Advances in Neural Information Processing Systems
+,
+S. Koyejo, S. Mohamed, A. Agarwal, D. Belgrave, K. Cho, and A. Oh (Eds.)
+,
+Vol.
+35
+,
+pp. 24824–24837
+.
+External Links:
+Link
+Cited by:
+§1
+.
+Weller
+et al.
+(2025)
+O. Weller, B. Chang, S. MacAvaney, K. Lo, A. Cohan, B. Van Durme, D. Lawrie, and L. Soldaini
+FollowIR: evaluating and teaching information retrieval models to follow instructions
+.
+In
+Proceedings of the 2025 Conference of the Nations of the Americas Chapter of the Association for Computational Linguistics: Human Language Technologies (Volume 1: Long Papers)
+,
+L. Chiruzzo, A. Ritter, and L. Wang (Eds.)
+,
+Albuquerque, New Mexico
+,
+pp. 11926–11942
+.
+External Links:
+Link
+,
+Document
+,
+ISBN 979-8-89176-189-6
+Cited by:
+§4.1
+.
+Xiao
+et al.
+(2022)
+S. Xiao, Z. Liu, Y. Shao, and Z. Cao
+RetroMAE: pre-training retrieval-oriented language models via masked auto-encoder
+.
+In
+Proceedings of the 2022 Conference on Empirical Methods in Natural Language Processing
+,
+Y. Goldberg, Z. Kozareva, and Y. Zhang (Eds.)
+,
+Abu Dhabi, United Arab Emirates
+,
+pp. 538–548
+.
+External Links:
+Link
+,
+Document
+Cited by:
+§6.5
+.
+Xiao
+et al.
+(2024)
+S. Xiao, Z. Liu, P. Zhang, N. Muennighoff, D. Lian, and J. Nie
+C-pack: packed resources for general chinese embeddings
+.
+In
+Proceedings of the 47th International ACM SIGIR Conference on Research and Development in Information Retrieval
+,
+SIGIR ’24
+,
+New York, NY, USA
+,
+pp. 641–649
+.
+External Links:
+ISBN 9798400704314
+,
+Link
+,
+Document
+Cited by:
+§2.1
+.
+Yao
+et al.
+(2025)
+S. Yao, P. Huang, Z. Liu, Y. Gu, Y. Yan, S. Yu, and G. Yu
+ExpandR: teaching dense retrievers beyond queries with LLM guidance
+.
+In
+Proceedings of the 2025 Conference on Empirical Methods in Natural Language Processing
+,
+C. Christodoulopoulos, T. Chakraborty, C. Rose, and V. Peng (Eds.)
+,
+Suzhou, China
+,
+pp. 19036–19054
+.
+External Links:
+Link
+,
+Document
+,
+ISBN 979-8-89176-332-6
+Cited by:
+§2.1
+.
+Zeng
+et al.
+(2026)
+B. Zeng, Y. Hao, H. Li, S. Song, F. Song, Z. Wang, S. Huang, Y. Xu, Z. He, X. Wang, and Z. Lin
+Pretraining with token-level adaptive latent chain-of-thought
+.
+arXiv preprint arXiv:2602.08220
+.
+External Links:
+Document
+,
+Link
+Cited by:
+§2.2
+.
+Zhang
+et al.
+(2025a)
+Y. Zhang, M. Li, D. Long, X. Zhang, H. Lin, B. Yang, P. Xie, A. Yang, D. Liu, J. Lin, F. Huang, and J. Zhou
+Qwen3 embedding: advancing text embedding and reranking through foundation models
+.
+External Links:
+2506.05176
+,
+Link
+Cited by:
+§4.2
+.
+Zhang
+et al.
+(2025b)
+Y. Zhang, J. Bai, Z. Cai, S. Qin, Z. Chen, J. Guan, and W. Rong
+Your dense retriever is secretly an expeditious reasoner
+.
+External Links:
+2510.21727
+,
+Link
+Cited by:
+§2.1
+.
+Appendix A
+Prompt
+The instruction used to expand queries is shown in the following box.
+Instruction:
+Given a question, your mission is to follow the instructions below:
+1. Identify the essential problem.
+2. Think step by step to reason and describe what information could be relevant and helpful to address the questions in detail.
+3. Draft an answer with as many thoughts as you have.
+The given question:
+[Begin of Question]
+{Query}
+[End of Question]
+Appendix B
+Out-of-Domain Results
+The results of FollowIR and BrowseComp-Plus are reported in Table
+4
+Table 4:
+Main retrieval performance on follow-up out-of-distribution benchmarks. The best results among models with the same backbone are formatted in bold.
+Models
+Size
+Core17
+News21
+Robust04
+FollowIR-Avg
+BrowseComp-Plus
+MAP@5
+p-MRR
+nDCG@5
+p-MRR
+MAP@5
+p-MRR
+Score
+p-MRR
+R@5
+R@100
+R@1000
+Standard Dense Retrievers
+BGE-M3
+0.6B
+1.5
+-1.6
+21.4
+-1.3
+7.5
+-8.8
+10.1
+-3.9
+4.1
+21.7
+47.2
+Multilingual-E5-Large-Instruct
+0.6B
+2.4
+2.7
+25.0
+1.2
+8.5
+-6.0
+12.0
+-0.7
+10.1
+36.8
+68.6
+E5-Mistral-7B-Instruct
+7B
+2.7
+2.5
+28.8
+0.8
+13.7
+-7.8
+15.1
+-1.5
+9.3
+37.1
+70.2
+Qwen3-Embedding-0.6B
+0.6B
+2.8
+8.9
+27.3
+3.6
+11.4
+2.7
+13.8
+5.1
+8.0
+29.1
+64.8
+Qwen3-Embedding-8B
+8B
+3.1
+6.2
+25.5
+8.8
+10.1
+6.6
+12.9
+7.2
+7.7
+31.6
+61.3
+Basic Contrastive Learning
+Fair Baseline (Qwen3-0.6B)
+0.6B
+2.1
+3.5
+13.4
+-0.6
+6.7
+-3.4
+7.4
+-0.2
+3.5
+21.3
+46.9
+Fair Baseline (Qwen3-8B)
+8B
+2.8
+4.4
+18.9
+2.0
+11.2
+-1.3
+11.0
+1.7
+11.3
+37.4
+63.2
+Fair Baseline (LLaMA3.1-8B)
+8B
+2.5
+2.8
+18.9
+0.1
+8.1
+-2.6
+9.8
+0.1
+6.1
+25.4
+50.8
+Explicit Reasoning
+Search-R3 (Qwen2.5-1.5B)
+1.5B
+3.2
+7.1
+26.2
+-0.1
+10.1
+2.7
+13.2
+3.2
+0.0
+0.3
+1.1
+Latent Reasoning
+GIRCSE (Qwen3-0.6B)
+0.6B
+3.0
+3.9
+12.8
+-0.9
+5.7
+-7.7
+7.2
+-1.6
+6.9
+25.2
+52.8
+GIRCSE (Qwen3-8B)
+8B
+3.0
+4.2
+22.6
+0.7
+8.5
+1.0
+11.4
+2.0
+13.0
+40.8
+68.1
+GIRCSE (LLaMA3.1-8B)
+8B
+2.9
+1.0
+19.3
+-1.3
+12.2
+-1.2
+11.5
+-0.5
+6.7
+23.5
+51.0
+LaSER(Qwen3-0.6B)
+0.6B
+2.0
+3.4
+25.0
+1.0
+7.4
+-4.5
+11.5
+0.0
+6.8
+26.8
+54.9
+LaSER(Qwen3-8B)
+8B
+4.1
+5.8
+21.8
+0.2
+11.4
+1.3
+12.5
+2.4
+11.7
+38.4
+66.9
+LaSER(LLaMA3.1-8B)
+8B
+3.6
+2.7
+22.0
+1.6
+11.1
+-1.9
+12.2
+0.8
+6.8
+25.7
+52.9
+SHIFT
+(Qwen3-0.6B)
+0.6B
+2.0
+6.7
+23.1
+0.2
+8.9
+-2.2
+11.3
+1.6
+6.9
+27.4
+56.1
+SHIFT
+(Qwen3-8B)
+8B
+4.3
+6.4
+24.6
+0.4
+12.7
+0.8
+13.9
+2.5
+13.2
+40.6
+66.8
+SHIFT
+(LLaMA3.1-8B)
+8B
+4.1
+2.5
+23.0
+0.6
+10.8
+-1.7
+12.6
+0.5
+6.8
+26.9
+52.7
+Appendix C
+Analysis
+The full version of Figure
+5
+in Section
+6.4
+in shown in Figure
+6
+Figure 6:
+The similarity between the final pooled representation and each latent representation of different tasks in Bright
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+      methods listed below:
+Click the "Report Issue"
+(
+)
+button, located in the page header.
+Tip:
+You can select the relevant text first, to include it in your report.
+Our team has already identified
+the following issues
+. We appreciate your time reviewing and reporting rendering errors we
+      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+      should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+      all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a
+list of packages that need conversion
+, and welcome
+developer contributions
+.
+We gratefully acknowledge support from our
+major funders
+,
+member institutions
+,
+,
+        and all contributors.
+About
+·
+Help
+·
+Contact
+·
+Subscribe
+·
+Copyright
+·
+Privacy
+·
+Accessibility
+·
+Operational Status
+(opens in new tab)

@@ -1,6 +1,8 @@
-# Oct27 官方日目录主题导航（未完成初筛）
+# Oct27 官方日目录主题导航（原始宽导航，不是逐项筛选队列）
 
-读取路径为每个注册分类 `/pastweek?show=2000`，只提取Tue,27Oct2026标题段；当前`/new`已经滚动至Oct28，因此不使用其作为本日材料。以下输出是宽目录中的相关术语导航，不是候选清单；未列者也不据此授语义排除。cs.LG单次超时待恢复，所列其余分类Oct27段均显示全部条目。类别间先去重。需要全文题摘语义判断才能决定准入，不能从关键词直接评分。
+读取路径为每个注册分类 `/pastweek?show=2000`，只提取Tue,27Oct2026标题段；当前`/new`已经滚动至Oct28，因此不使用其作为本日材料。以下输出是宽目录中的相关术语导航，不是候选清单；未列者也不据此授语义排除。下方cs.LG单次超时是原快照，后到MODEL_REVIEW已记录Oct27段426条恢复；所列其余分类Oct27段均显示全部条目。恢复列表与27个具名Agent日证独核不是12类全量主题初筛，类别间先去重，完整题摘决定具体贡献，不从关键词直接评分。
+
+本日实际主题为foundation/language/Transformer/MoE/训练优化；LLM runtime、KV、scheduling、accelerator/kernel；multimodal生成、worldmodel与VLA；Agent、RAG、memory与tool协作。原查询串/regex没有完整保存，不补造它们；可复查入口为上述pastweek目标日段和各切片保存的具名标题/完整题摘。Model32、MULTI78与Agent27各自执行具体贡献准入/排除，跨片去重移交不重计；本轮只恢复有效层并对原误冻结12完整AB/决定facts校准为6N/6潜，后者仍按日期/必要/owner缺层继续。988仅初始跨类宽导航，未读者不称已语义排除、不是新增988关闭或全文配额；实际处置与未完位置按各文件末端/唯一REVIEW，主题发现收口与全日验收仍须按真实范围复核。
 
 ```text
 COVERAGE cs.CL 232 ['Wed, 28 Oct 2026 (showing 108 of 108 entries )', 'Tue, 27 Oct 2026 (showing 232 of 232 entries )', 'Mon, 26 Oct 2026 (showing 106 of 106 entries )', 'Fri, 23 Oct 2026 (showing 117 of 117 entries )', 'Thu, 22 Oct 2026 (showing 137 of 137 entries )']

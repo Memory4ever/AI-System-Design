@@ -1,0 +1,13 @@
+# 2611.17576v1 — standard necessary
+
+Beyond a Single Sign: BiTE for Branch-Preserving Binary Threshold Expansion，exact https://arxiv.org/html/2611.17576v1 / RAW_html_17576.gz，Mon16公开已核。2+1+2=5标准：相同preactivation多threshold的response是否保分支→下一affine crossingeffect从scalarcollapse rank≤1变可独立列，matched控制而非一般增加模块提分。
+
+实际完整BiTE方法/Ordered/Why/两architecture/Train及Experiments全部主文和Conclusion/T1–4；未全supp/实现/图像素或训练复现。K个orderedthreshold只K+1monotonepatterns非2^K独立bitstates；每branch是featurecoordinate而非独立subnetwork。threshold训练每forward sort/rawgradient用STE，ties/真实导数不补，推断存sorted常量免sort不免Kcomparisons/expandedreads。Rank论断只immediateaffine crossingcolumns，不证明整网expressivity严格优任意learnedscalar或rank致accuracy因果。
+
+CNN固定C输入interface以G=C/K方向×Kthreshold，省producerweights但减少独立方向；ViT不同：hardtanhrealZbase与Kbinarygroups concat到D(K+1)再quantizedweightreduction回D，输入activationprecision32bits，不能说全1bitkernel或parameter省等于activationmemory省。阈值GK浮点params/reduction计入实例总数，未测op/storage/energy/latency。更大K在同width下参数减/accuracy也退，非无损压缩。
+
+matchedcollapse为Kresponse均值后repeat，同width/topology/learnthreshold；binaryViT CIFAR75.83vs75.33差.5/三seedSD是有限control。Baseline74.60→collapse75.33同时加topology，无duplicatedsingle-sign控制，不能独归新增state；fixedthreshold75.63→learn75.83的.2不稳定，不采learningthreshold必需。CIFAR10 seed0参与5placement/K3选择且纳入3run统计，CIFAR100未选配置、finalepoch+1.27pp保；selectedlayer0–6不是全model原则。
+
+IE matched3run besttest +.17、DeSign独立backbone不能归BiTE，VGG finalepochprimary/3seed并报besttest但选后无independenttest。Parameter-accuracy nondominance基于均值/所测网格非统计Pareto或硬件净费；4.6M/21.8%参数对比非同activations/latency。Rank图仅seed0matchedpair、collapse重复坐标结构性降rank，不能当独立机制因果。ImageNet每config单run/最高valTop1checkpoint，0–6 Top159.392/59.488劣baseline59.952、0–2 60.016仅+.064，Top5另checkpoint同取，保placement反侧不泛大模型改善。
+
+拟Only（待Source/处分）：有限binaryvision配置下保存分支相对uniformcollapse与方向/threshold容量交换有价值，未覆盖learnedscalar全部编码、没有跨backbone稳定选择或LLM低bit运行可行性/同质资源取舍；不把局部rank列的代数性质直接升级通用activation替代/一比特加速配方。不冒现书已载BiTE/以小模型无价值拒收，也不为孤立公式造Books gap。全部架构训练、sweep/quantreduction/比较和独立accuracy回归付费，无Books写入。

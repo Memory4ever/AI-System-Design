@@ -1,0 +1,3733 @@
+KroQuant: Kronecker-Structured Block Transforms for Efficient Post-Training Quantization of Diffusion Transformers
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1
+Introduction
+2
+Related Work
+PTQ for diffusion transformers.
+The design space of activation transforms.
+Low-rank weight splitting and the role of the activation transform.
+3
+Method
+3.1
+Quantization setup
+Goal.
+3.2
+Kronecker-structured invertible block transforms
+Kronecker product construction.
+Unit-determinant LU parametrization.
+Hadamard initialization.
+3.3
+Layer-wise transform optimization
+Objective.
+Regularization.
+Automatic scaling of
+λ
+\lambda
+.
+Optimization.
+3.4
+Final correction: offline LoRaQ weight calibration
+3.5
+Hardware-efficient transform application
+3.5.1
+Kernel variants
+K1 (precomputed dense).
+K2 (on-the-fly Kronecker construction).
+4
+Experiments
+4.1
+Experimental setup
+Models.
+Calibration dataset.
+Evaluation datasets.
+Metrics.
+Data format.
+4.2
+Main quantitative results
+Visual Results.
+4.3
+Ablation study
+4.4
+Inference latency
+Setup.
+5
+Conclusion and Limitations
+Limitations.
+Broader impacts.
+References
+A
+Kernel performance on production layer shapes
+B
+K2 streaming-product kernel
+C
+Normalization–rotation commutativity
+D
+Implementation Details
+Quantization.
+D.1
+KroQuant
+Calibration.
+D.2
+Smoothing
+Smoothing Calibration
+D.3
+LoRaQ
+Optimization.
+D.4
+SVDQuant
+Calibration.
+Compute.
+Asset licenses.
+E
+Broader Impacts
+Positive consequences.
+Negative consequences.
+Boundary of incremental impact.
+F
+Additional Visual Results
+License: arXiv.org perpetual non-exclusive license
+arXiv:2607.21446v1 [cs.LG] 23 Jul 2026
+KroQuant: Kronecker-Structured Block Transforms for Efficient Post-Training Quantization of Diffusion Transformers
+Yann Bouquet
+2
+2
+footnotemark:
+2
+†
+†
+thanks:
+EPFL, Lausanne, Switzerland.
+firstname.lastname@epfl.ch
+Alireza Khodamoradi
+†
+†
+thanks:
+Advanced Micro Devices, Inc., Longmont, CO, USA.
+firstname.lastname@amd.com
+Kristof Denolf
+2
+2
+footnotemark:
+2
+Mathieu Salzmann
+1
+1
+footnotemark:
+1
+Abstract
+Post-training quantization (PTQ) of diffusion transformers (DiTs) to W4A4 severely degrades output quality, because activations entering each linear layer contain outliers that 4-bit formats cannot represent. The standard fix applies an invertible linear transform to the activations and its inverse to the weights before quantizing both. Normalization layers between blocks force this transform to run online at every denoising step, making its inference computation cost the binding design constraint. Existing options trade quantization quality for inference cost: per-channel scaling (SmoothQuant) is computationally cheap but impacts the magnitude of the channels, which can harm quantization accuracy; fixed Hadamard transforms yield better quantization accuracy but require large block sizes that incur a high online cost; learned full-
+d
+d
+invertible transforms calibrate best but entail a prohibitive dense
+d
+×
+d
+d\times d
+matrix multiplication (GEMM) per layer per step.
+We propose KroQuant, a PTQ method that applies a learned Kronecker-structured invertible transform to each 32-element block of the activation, storing less than half the parameters of per-channel scaling. The block-local structure runs as small tensor-core GEMMs, and on an MI350 GPU the KroQuant quantizer kernel is up to
+14
+%
+14\%
+faster than the SmoothQuant kernel. Offline LoRaQ weight calibration then absorbs the residual per-weight quantization error. On PixArt-
+Σ
+\Sigma
+, SANA, and FLUX.1-schnell at W4A4 (MXFP4e2), KroQuant produces outputs closer to the FP reference than SVDQuant and LoRaQ on MJHQ-30K and SDCI, while preserving or improving image quality.
+1
+Introduction
+Figure 1
+:
+Pipeline comparison for W4A4 quantization of a linear layer in a DiT block. (
+2(a)
+) SVDQuant splits the weight into a quantized residual and an SVD-truncated FP16 low-rank branch. (
+2(b)
+) LoRaQ replaces the SVD truncation by a data-free low-rank branch that can itself be quantized below 16 bits. (
+2(c)
+) KroQuant additionally inserts a learned block-diagonal activation transform
+T
+T
+before quantization, complementing LoRaQ’s weight-side correction.
+P
+P
+and
+P
+S
+​
+V
+​
+D
+P_{SVD}
+are the 4-bit residual matrix defined as a function of the low rank components.
+(a)
+SVDQuant.
+(b)
+LoRaQ.
+(c)
+KroQuant.
+Post-training quantization (PTQ) to 4-bit precision is the natural way to deploy billion-parameter diffusion transformers (DiTs), and is supported natively in current accelerators via the OCP Microscaling standard
+(
+Microsoft et al., 2023
+)
+. The bottleneck is activation outliers
+(
+Xiao et al., 2023
+)
+: a small subset of channels carries magnitudes orders of magnitude larger than the rest, so a
+4
+4
+-bit blockwise quantizer wastes most of its dynamic range on those channels and clips everything else. Consider a linear layer
+O
+=
+A
+​
+W
+⊤
+O=AW^{\top}
+with
+A
+∈
+ℝ
+m
+×
+d
+A\in\mathbb{R}^{m\times d}
+,
+W
+∈
+ℝ
+o
+×
+d
+W\in\mathbb{R}^{o\times d}
+, and a
+b
+b
+-bit quantizer
+Q
+b
+Q_{b}
+. The main solution in both LLM and DiT quantizers is to insert an invertible activation transform
+T
+∈
+GL
+⁡
+(
+d
+)
+T\in\mathrm{GL}(d)
+that redistributes channel magnitudes before quantization, acting as
+A
+↦
+A
+​
+T
+,
+W
+↦
+W
+​
+T
+−
+T
+,
+A
+​
+T
+⋅
+(
+W
+​
+T
+−
+⁣
+⊤
+)
+⊤
+=
+A
+​
+T
+⋅
+T
+−
+1
+​
+W
+⊤
+=
+A
+​
+W
+⊤
+,
+A\mapsto AT,\qquad W\mapsto WT^{-T},\qquad AT\cdot(WT^{-\top})^{\top}=AT\cdot T^{-1}W^{\top}=AW^{\top},
+(1)
+which leaves the linear map invariant while reducing the per-layer quantization error
+ℰ
+⁡
+(
+T
+)
+=
+Q
+b
+​
+(
+A
+​
+T
+)
+​
+Q
+b
+​
+(
+W
+​
+T
+−
+⁣
+⊤
+)
+⊤
+−
+A
+​
+W
+⊤
+.
+\mathcal{E}(T)=Q_{b}(AT)\,Q_{b}(WT^{-\top})^{\top}-AW^{\top}.
+(2)
+The compensating
+T
+−
+1
+T^{-1}
+is always folded into the layer’s stored weights; the
+absorption trick
+further folds
+T
+T
+into the previous layer’s output, so that the activation arriving at the current layer is already
+T
+T
+-transformed and the runtime transform is free. As such, existing methods differ only in the structure of
+T
+T
+: diagonal per-channel scaling
+(
+Xiao et al., 2023
+;
+Zhao et al., 2025
+;
+Wu et al., 2024
+)
+, dense rotations
+(
+Ashkboos et al., 2025
+;
+Tseng et al., 2024
+;
+Liu et al., 2025
+)
+, or general invertible matrices
+(
+Sun et al., 2024
+)
+.
+While generally applicable to LLMs, the absorption trick fails in DiTs, especially between transformer blocks. This is because folding
+T
+T
+into the previous layer’s output requires the normalization between blocks to commute with
+T
+T
+:
+Norm
+⁡
+(
+x
+​
+T
+)
+​
+T
+−
+1
+=
+Norm
+⁡
+(
+x
+)
+.
+\mathrm{Norm}(xT)\,T^{-1}=\mathrm{Norm}(x).
+(3)
+This is not satisfied by the AdaLN variant sitting between every DiT block (Appendix
+C
+). Every transform a DiT quantizer applies therefore runs
+online
+, at every linear layer of every denoising step, and per-step cost becomes the binding design constraint. While the per-step cost is affordable with per-channel scaling transforms that entail diagonal matrices, this strategy offers only limited expressivity and thus quantization accuracy. This trade-off is taken by recent weight-splitting PTQ pipelines such as SVDQuant
+(
+Li et al., 2025
+)
+and LoRaQ
+(
+Bouquet et al., 2026
+)
+, which decompose each weight into a low-bit residual and a low-rank correction branch.
+By contrast, existing non-diagonal transforms yield better quantization but fall short under the online constraint. A Hadamard transform is a fixed orthogonal and symmetric matrix with normalized
+±
+1
+\pm 1
+entries that mixes channels via add/subtract butterflies, spreading outlier magnitudes uniformly across the block
+(
+Ashkboos et al., 2025
+)
+. At block size 32, it is cheap (a single MXFP4-aligned kernel pass) but suppresses outliers only within each 32-channel sub-vector, and eventually ends up underperforming per-channel scaling
+(
+Xiao et al., 2023
+)
+. Learned
+d
+×
+d
+d\times d
+invertible matrices
+(
+Liu et al., 2025
+;
+Sun et al., 2024
+)
+are expressive but store
+O
+⁡
+(
+d
+2
+)
+O(d^{2})
+parameters per layer and require a dense
+m
+×
+d
+×
+d
+m\times d\times d
+matrix multiplication every step, infeasible at inference. Altogether, there is therefore a need for a transform that is
+learned
+and
+32
+×
+32
+32\times 32
+block-diagonal
+; that is, more expressive than a fixed Hadamard at the same block size, yet online-cheap and compatible with an MX quantizer.
+To address this need, we propose
+KroQuant
+, a learned
+T
+T
+that is block-diagonal with
+32
+×
+32
+32\times 32
+blocks and a compact parametrization that uses fewer scalars per layer than per-channel scaling, contains the Hadamard as a special case used as initialization, and applies as a single
+32
+×
+32
+32\times 32
+tensor-core GEMM per block at inference; the construction is detailed in Section
+3.2
+. We show that KroQuant acts as a drop-in replacement for SmoothQuant
+(
+Xiao et al., 2023
+)
+in the activation-transform stage of weight-splitting PTQ pipelines such as LoRaQ (Figure
+1
+). On PixArt-
+Σ
+\Sigma
+(
+Chen et al., 2024a
+)
+, SANA
+(
+Xie et al., 2025
+)
+, and FLUX.1-schnell
+(
+Black-Forest-Labs, 2024
+)
+, LoRaQ-with-KroQuant matches or beats LoRaQ-with-SmoothQuant
+(
+Bouquet et al., 2026
+;
+Xiao et al., 2023
+)
+and the SVDQuant reference
+(
+Li et al., 2025
+)
+at W4A4, while the KroQuant quantizer kernel runs up to
+14
+%
+14\%
+faster than the SmoothQuant kernel on an MI350 GPU.
+Concretely, we contribute:
+•
+A learned block-diagonal activation transform compatible with online constraints.
+The first non-diagonal online transform for DiT PTQ that is more expressive than a fixed block-Hadamard and cheaper at inference than full-
+d
+d
+rotations
+(
+Liu et al., 2025
+)
+or invertibles
+(
+Sun et al., 2024
+)
+.
+•
+A Kronecker-LU parametrization of
+GL
+⁡
+(
+32
+)
+\mathrm{GL}(32)
+blocks.
+Five
+2
+×
+2
+2\times 2
+unit-determinant LU factors yield a stable,
+68
+×
+68\times
+smaller parameter footprint than dense
+GL
+⁡
+(
+32
+)
+\mathrm{GL}(32)
+blocks, with the Hadamard as a natural initialization.
+•
+A fused W4A4 kernel.
+Each block applies as a single tensor-core GEMM; on MI350 the KroQuant quantizer kernel is up to
+14
+%
+14\%
+faster than the SmoothQuant baseline kernel.
+2
+Related Work
+PTQ for diffusion transformers.
+DiT quantization has progressed from 8-bit schemes
+(
+Shang et al., 2023
+)
+to sub-8-bit methods that adapt SmoothQuant
+(
+Xiao et al., 2023
+)
+to the timestep-conditioned activation distributions induced by AdaLN. PTQ4DiT
+(
+Wu et al., 2024
+)
+and ViDiT-Q
+(
+Zhao et al., 2025
+)
+apply per-channel diagonal scales with timestep-dependent calibration; Q-DiT
+(
+Chen et al., 2024b
+)
+and MixDQ
+(
+Zhao et al., 2024
+)
+push further with mixed-precision and sensitivity-driven allocations. All keep the activation transform
+T
+T
+diagonal, and all degrade at W4A4, where the residual error is dominated by inter-channel correlations that no per-channel rescaling can remove.
+The design space of activation transforms.
+PTQ methods that go beyond per-channel scaling differ in the sparsity pattern of the invertible transform
+T
+∈
+GL
+⁡
+(
+d
+)
+T\in\mathrm{GL}(d)
+. SmoothQuant’s diagonal
+T
+T
+rescales channels independently; QuaRot
+(
+Ashkboos et al., 2025
+)
+and QuIP#
+(
+Tseng et al., 2024
+)
+use fixed dense Hadamard rotations, whose outlier-suppression strength grows with block size but whose full-
+d
+d
+butterfly does not map onto tensor cores; SpinQuant
+(
+Liu et al., 2025
+)
+and FlatQuant
+(
+Sun et al., 2024
+)
+learn a dense
+T
+T
+on the Stiefel manifold or in
+GL
+⁡
+(
+d
+)
+\mathrm{GL}(d)
+respectively, at the cost of a
+d
+×
+d
+d\times d
+parameter matrix and a dense GEMM per layer. In LLMs all of these absorb offline into adjacent weights through RMSNorm; in DiTs they cannot, as discussed in Section
+1
+, so per-step cost becomes load-bearing. KroQuant sits between SmoothQuant and FlatQuant:
+T
+T
+is block-diagonal with
+32
+×
+32
+32\times 32
+blocks, each more expressive than a fixed Hadamard at the same block size, and applied online as parallel tensor-core GEMMs with fewer parameters per layer than SmoothQuant’s diagonal scales.
+Low-rank weight splitting and the role of the activation transform.
+A complementary line of work splits the linear-layer weight
+W
+W
+into a low-rank branch and a 4-bit residual. SVDQuant
+(
+Li et al., 2025
+)
+smooths outliers and SVD-decomposes the smoothed weight with data-dependent low-rank calibration; LoRaQ
+(
+Bouquet et al., 2026
+)
+instead fits the low-rank branch data-free to the residual quantization error, allowing the low-rank branch itself to be quantized below 16 bits. Both methods split the weight but quantize the activation as-is, so they require an online activation transform with no normalization to fuse against, and both default to a SmoothQuant-style diagonal
+T
+T
+. KroQuant is a drop-in replacement for that transform: we adopt LoRaQ’s weight correction unchanged and substitute its SmoothQuant front-end with our learned block-diagonal
+T
+T
+, yielding the headline LoRaQ-with-KroQuant comparison against LoRaQ-with-SmoothQuant, with SVDQuant as an additional reference.
+3
+Method
+We work within the formal setup of Section
+1
+and instantiate the blockwise quantizer
+Q
+b
+Q_{b}
+left abstract there as follows.
+3.1
+Quantization setup
+We denote by
+Q
+b
+Q_{b}
+(Section
+1
+) the blockwise quantize-then-dequantize operator at bit width
+b
+b
+, taking a real matrix and returning a matrix of the same shape: each row of the input is partitioned into non-overlapping blocks of size
+n
+n
+; each block is encoded as a shared scale
+s
+s
+(the set of representable scales, e.g., FP8) and a
+n
+n
+vector
+𝐪
+\mathbf{q}
+in the chosen
+b
+b
+-bit format (FP4 when
+b
+=
+4
+b=4
+); the dequantized blocks are reassembled into the output.
+Goal.
+We want to construct a transform
+T
+∈
+GL
+⁡
+(
+d
+)
+T\in\mathrm{GL}(d)
+that is block-diagonal,
+T
+=
+diag
+⁡
+(
+K
+(
+1
+)
+,
+K
+(
+2
+)
+,
+…
+,
+K
+(
+⌈
+d
+/
+n
+⌉
+)
+)
+,
+T=\mathrm{diag}(K^{(1)},K^{(2)},\ldots,K^{(\lceil d/n\rceil)}),
+(4)
+where each diagonal block
+K
+(
+j
+)
+∈
+GL
+⁡
+(
+32
+)
+K^{(j)}\in\mathrm{GL}(32)
+, learnable (unlike a fixed Hadamard), and whose parametrization is less than half the size of per-channel scaling and more than
+68
+×
+68\times
+smaller than a dense
+GL
+⁡
+(
+32
+)
+\mathrm{GL}(32)
+block. We aim to leave the linear map invariant (
+A
+​
+T
+⋅
+(
+W
+​
+T
+−
+1
+)
+⊤
+=
+A
+​
+W
+⊤
+AT\cdot(WT^{-1})^{\top}=AW^{\top}
+) while reducing
+‖
+ℰ
+‖
+F
+\|\mathcal{E}\|_{F}
+.
+3.2
+Kronecker-structured invertible block transforms
+This structure of
+T
+T
+couples features within each group of
+n
+n
+channels while leaving groups independent, matching the block structure of the MXFP4e2 quantizer
+Q
+4
+Q_{4}
+.
+Kronecker product construction.
+We parametrize each
+n
+×
+n
+n\times n
+block as a Kronecker product of
+log
+2
+⁡
+n
+\log_{2}n
+small matrices:
+K
+n
+=
+G
+1
+⊗
+G
+2
+⊗
+⋯
+⊗
+G
+log
+2
+⁡
+n
+,
+G
+k
+∈
+ℝ
+2
+×
+2
+,
+k
+=
+1
+,
+…
+,
+log
+2
+n
+.
+K_{n}=G_{1}\otimes G_{2}\otimes\cdots\otimes G_{\log_{2}n},\qquad G_{k}\in\mathbb{R}^{2\times 2},\;k=1,\ldots,\log_{2}n.
+(5)
+For
+n
+=
+32
+n=32
+this gives
+log
+2
+⁡
+32
+=
+5
+\log_{2}32=5
+factors. Since the Kronecker product of invertible matrices is invertible, and since
+(
+G
+1
+⊗
+⋯
+⊗
+G
+5
+)
+−
+1
+=
+G
+1
+−
+1
+⊗
+⋯
+⊗
+G
+5
+−
+1
+(G_{1}\otimes\cdots\otimes G_{5})^{-1}=G_{1}^{-1}\otimes\cdots\otimes G_{5}^{-1}
+, inversion reduces to five independent
+2
+×
+2
+2\times 2
+inversions.
+Unit-determinant LU parametrization.
+To prevent degenerate scaling solutions, where the transform collapses one operand toward zero while inflating the other, we enforce
+|
+det
+G
+k
+|
+=
+1
+|\det G_{k}|=1
+for every factor. We parametrize each
+2
+×
+2
+2\times 2
+matrix via an LU decomposition with fixed unit determinant:
+G
+k
+=
+(
+1
+0
+c
+k
+1
+)
+⏟
+L
+k
+​
+(
+a
+k
+b
+k
+0
+−
+1
+/
+a
+k
+)
+⏟
+U
+k
+,
+a
+k
+≠
+0
+.
+G_{k}=\underbrace{\begin{pmatrix}1&0\\
+c_{k}&1\end{pmatrix}}_{L_{k}}\underbrace{\begin{pmatrix}a_{k}&b_{k}\\
+0&-1/a_{k}\end{pmatrix}}_{U_{k}},\qquad a_{k}\neq 0.
+(6)
+One can verify that
+det
+G
+k
+=
+a
+k
+⋅
+(
+−
+1
+/
+a
+k
+)
+=
+−
+1
+\det G_{k}=a_{k}\cdot(-1/a_{k})=-1
+, so
+|
+det
+G
+k
+|
+=
+1
+|\det G_{k}|=1
+is satisfied for any
+a
+k
+≠
+0
+a_{k}\neq 0
+. The upper-triangular factor
+U
+k
+U_{k}
+uses a negative reciprocal on the
+(
+2
+,
+2
+)
+(2,2)
+entry so that the parametrization includes orthogonal reflections and rotations as special cases. Each
+G
+k
+G_{k}
+is governed by three real parameters
+(
+a
+k
+,
+b
+k
+,
+c
+k
+)
+(a_{k},b_{k},c_{k})
+; with five factors per block this gives
+15 parameters per
+32
+×
+32
+32\times 32
+block
+, compared to
+32
+2
+=
+1024
+32^{2}=1024
+for an unconstrained invertible matrix and 1 for a scalar channel-wise scale.
+Hadamard initialization.
+The normalized Hadamard matrix
+H
+n
+H_{n}
+(
+n
+=
+2
+k
+n=2^{k}
+) is a Kronecker product of
+k
+k
+copies of the
+2
+×
+2
+2\times 2
+factor
+1
+2
+​
+(
+1
+1
+1
+−
+1
+)
+\frac{1}{\sqrt{2}}\begin{pmatrix}1&1\\
+1&-1\end{pmatrix}
+. It has determinant
+−
+1
+-1
+and therefore satisfies
+|
+det
+H
+n
+|
+=
+1
+|\det H_{n}|=1
+. We initialize every
+G
+k
+G_{k}
+as
+G
+k
+(
+0
+)
+=
+(
+cos
+⁡
+(
+π
+4
+)
+sin
+⁡
+(
+π
+4
+)
+sin
+⁡
+(
+π
+4
+)
+−
+cos
+⁡
+(
+π
+4
+)
+)
+G_{k}^{(0)}=\begin{pmatrix}\cos\!\left(\tfrac{\pi}{4}\right)&\sin\!\left(\tfrac{\pi}{4}\right)\\
+\sin\!\left(\tfrac{\pi}{4}\right)&-\cos\!\left(\tfrac{\pi}{4}\right)\end{pmatrix}
+which is equivalent to initializing
+T
+T
+to a block-diagonal Hadamard rotation. This is known empirically as a good initialization strategy to reduce activation outliers and lower quantization error before any gradient-based optimization
+(
+Ashkboos et al., 2025
+;
+Liu et al., 2025
+)
+.
+3.3
+Layer-wise transform optimization
+Objective.
+Given a small calibration dataset providing
+N
+N
+activation samples
+{
+A
+(
+s
+)
+}
+s
+=
+1
+N
+\{A^{(s)}\}_{s=1}^{N}
+, we optimize
+T
+T
+independently for each linear layer by minimizing the output mean squared error:
+ℒ
+out
+​
+(
+T
+)
+=
+1
+N
+​
+m
+​
+o
+​
+‖
+Q
+b
+​
+(
+A
+​
+T
+)
+​
+Q
+b
+​
+(
+W
+​
+T
+−
+T
+)
+⊤
+−
+A
+​
+W
+⊤
+‖
+F
+2
+.
+\mathcal{L}_{\text{out}}(T)=\frac{1}{Nmo}\left\|Q_{b}(AT)\,Q_{b}(WT^{-T})^{\top}-AW^{\top}\right\|_{F}^{2}.
+(7)
+Regularization.
+Minimizing
+ℒ
+out
+\mathcal{L}_{\text{out}}
+alone can converge to solutions where one operand is well-quantized at the expense of the other — for example, a transform that whitens the activations perfectly while leaving the weights in a highly non-uniform representation. To encourage both operands to be individually well-quantized, we add two auxiliary terms:
+ℒ
+A
+​
+(
+T
+)
+=
+1
+N
+​
+m
+​
+d
+​
+‖
+Q
+b
+​
+(
+A
+​
+T
+)
+−
+A
+​
+T
+‖
+F
+2
+,
+ℒ
+W
+​
+(
+T
+)
+=
+1
+o
+​
+d
+​
+‖
+Q
+b
+​
+(
+W
+​
+T
+−
+⁣
+⊤
+)
+−
+W
+​
+T
+−
+⁣
+⊤
+‖
+F
+2
+.
+\mathcal{L}_{A}(T)=\frac{1}{Nmd}\left\|Q_{b}(AT)-AT\right\|_{F}^{2},\qquad\mathcal{L}_{W}(T)=\frac{1}{od}\left\|Q_{b}(WT^{-\top})-WT^{-\top}\right\|_{F}^{2}.
+(8)
+The total loss is
+ℒ
+⁡
+(
+T
+)
+=
+ℒ
+out
+​
+(
+T
+)
++
+λ
+A
+​
+ℒ
+A
+​
+(
+T
+)
++
+λ
+W
+​
+ℒ
+W
+​
+(
+T
+)
+.
+\mathcal{L}(T)=\mathcal{L}_{\text{out}}(T)+\lambda_{A}\,\mathcal{L}_{A}(T)+\lambda_{W}\,\mathcal{L}_{W}(T).
+(9)
+Automatic scaling of
+λ
+\lambda
+.
+The regularization weights
+λ
+A
+\lambda_{A}
+and
+λ
+W
+\lambda_{W}
+are set so that each auxiliary term matches the magnitude of
+ℒ
+out
+\mathcal{L}_{\text{out}}
+at initialization:
+λ
+A
+=
+ℒ
+out
+​
+(
+T
+0
+)
+ℒ
+A
+​
+(
+T
+0
+)
+,
+λ
+W
+=
+ℒ
+out
+​
+(
+T
+0
+)
+ℒ
+W
+​
+(
+T
+0
+)
+,
+\lambda_{A}=\frac{\mathcal{L}_{\text{out}}(T_{0})}{\mathcal{L}_{A}(T_{0})},\qquad\lambda_{W}=\frac{\mathcal{L}_{\text{out}}(T_{0})}{\mathcal{L}_{W}(T_{0})},
+(10)
+where
+T
+0
+T_{0}
+is the Hadamard initialization. This normalization ensures that none of the three terms dominates early in training, preventing the regularizers from overriding the primary output-error signal during the initial phase of optimization, while still providing sufficient gradient signal to avoid degenerate solutions.
+Optimization.
+We optimize
+ℒ
+⁡
+(
+T
+)
+\mathcal{L}(T)
+with respect to the
+15
+⋅
+⌈
+d
+/
+n
+⌉
+15\cdot\lceil d/n\rceil
+free parameters of
+T
+T
+using Adam. The quantizer
+Q
+b
+Q_{b}
+is non-differentiable; we use a straight-through estimator (STE) to propagate gradients through the quantization operations. Since the transforms of the different layers are independent, they can be optimized in parallel or sequentially with negligible overhead relative to the calibration forward passes. The use of an STE and the Kronecker composition of the optimizable parameters makes the optimization unstable at a block or model level which is the reason why we keep the optimization at a layer level.
+3.4
+Final correction: offline LoRaQ weight calibration
+After optimizing the per-layer Kronecker transforms
+{
+T
+(
+ℓ
+)
+}
+\{T^{(\ell)}\}
+to minimize our objective, we apply the offline weight calibration procedure from LoRaQ
+(
+Bouquet et al., 2026
+)
+to the transformed weights
+W
+~
+(
+ℓ
+)
+=
+W
+(
+ℓ
+)
+​
+(
+T
+(
+ℓ
+)
+)
+−
+⁣
+⊤
+\widetilde{W}^{(\ell)}=W^{(\ell)}(T^{(\ell)})^{-\top}
+.
+Bouquet et al. (2026)
+decomposes each transformed weight
+W
+~
+(
+ℓ
+)
+\widetilde{W}^{(\ell)}
+into a
+b
+b
+-bit quantized residual branch and an additive low-rank correction branch
+L
+(
+ℓ
+)
+​
+R
+(
+ℓ
+)
+L^{(\ell)}R^{(\ell)}
+, with
+L
+(
+ℓ
+)
+∈
+ℝ
+o
+×
+r
+L^{(\ell)}\in\mathbb{R}^{o\times r}
+and
+R
+(
+ℓ
+)
+∈
+ℝ
+r
+×
+d
+R^{(\ell)}\in\mathbb{R}^{r\times d}
+, and optimizes both branches data-free to carry most information of the 16-bit activation to the low-rank branch, reducing the linear layer’s overall quantization error further. The low-rank branch can itself be quantized below 16 bits without breaking the decomposition. At inference, the layer evaluates the quantized residual matrix multiplication and the mixed-precision low-rank correction in parallel and sums their outputs.
+At inference time the computation for layer
+ℓ
+\ell
+is
+O
+^
+(
+ℓ
+)
+=
+Q
+b
+​
+(
+A
+(
+ℓ
+)
+​
+T
+(
+ℓ
+)
+)
+×
+Q
+b
+​
+(
+W
+~
+(
+ℓ
+)
+−
+L
+(
+ℓ
+)
+​
+R
+(
+ℓ
+)
+)
++
+A
+(
+ℓ
+)
+​
+T
+(
+ℓ
+)
+​
+L
+(
+ℓ
+)
+​
+R
+(
+ℓ
+)
+,
+\hat{O}^{(\ell)}=Q_{b}\!\left(A^{(\ell)}T^{(\ell)}\right)\times Q_{b}\!\left(\widetilde{W}^{(\ell)}-L^{(\ell)}R^{(\ell)}\right)+A^{(\ell)}T^{(\ell)}L^{(\ell)}R^{(\ell)},
+(11)
+with
+W
+^
+(
+ℓ
+)
+\hat{W}^{(\ell)}
+precomputed offline.
+3.5
+Hardware-efficient transform application
+We implement the block-diagonal transform
+T
+T
+as two custom Triton kernels that apply each
+32
+×
+32
+32\times 32
+block
+K
+(
+j
+)
+K^{(j)}
+to the corresponding 32-element slice of every token. Both kernels tile the activation matrix
+A
+∈
+ℝ
+m
+×
+d
+A\in\mathbb{R}^{m\times d}
+on a 2D grid of shape
+(
+⌈
+m
+/
+B
+R
+⌉
+,
+d
+/
+32
+)
+(\lceil m/B_{R}\rceil,\;d/32)
+, where
+B
+R
+∈
+{
+16
+,
+32
+,
+64
+,
+128
+}
+B_{R}\in\{16,32,64,128\}
+is autotuned. Each thread block processes a tile of shape
+(
+B
+R
+,
+32
+)
+(B_{R},32)
+.
+3.5.1
+Kernel variants
+K1 (precomputed dense).
+Each
+32
+×
+32
+32\times 32
+block
+K
+(
+j
+)
+K^{(j)}
+is materialized and stored in HBM. The kernel loads the activation tile
+A
+tile
+∈
+ℝ
+B
+R
+×
+32
+A_{\text{tile}}\in\mathbb{R}^{B_{R}\times 32}
+and the corresponding
+K
+(
+j
+)
+∈
+ℝ
+32
+×
+32
+K^{(j)}\in\mathbb{R}^{32\times 32}
+, computes a single
+tl.dot(
+A
+tile
+A_{\text{tile}}
+,
+K
+block
+K_{\text{block}}
+)
+accumulating in fp32, and stores the result after casting to the input dtype. Storage cost: 1024 values (2 KB) per column block; 256 KB total for
+d
+=
+4096
+d=4096
+.
+K2 (on-the-fly Kronecker construction).
+Instead of loading a dense matrix, K2 reconstructs
+K
+(
+j
+)
+K^{(j)}
+from the 15 scalar parameters of the five
+2
+×
+2
+2\times 2
+factors
+G
+1
+,
+…
+,
+G
+5
+G_{1},\ldots,G_{5}
+(Section
+3.2
+). Since
+32
+=
+2
+5
+32=2^{5}
+, every row and column index of
+K
+(
+j
+)
+K^{(j)}
+is a
+5
+5
+-bit integer, and the Kronecker product entry-wise formula reads
+K
+⁡
+[
+r
+,
+c
+]
+=
+∏
+k
+=
+1
+5
+G
+k
+​
+[
+r
+5
+−
+k
+,
+c
+5
+−
+k
+]
+,
+K[r,c]=\prod_{k=1}^{5}G_{k}\!\bigl[r_{5-k},\,c_{5-k}\bigr],
+(12)
+where
+r
+p
+r_{p}
+and
+c
+p
+c_{p}
+denote the
+p
+p
+-th bit of
+r
+r
+and
+c
+c
+respectively. The kernel applies this formula as a streaming product over the five factors, materializing
+K
+K
+factor-by-factor in registers via bit-indexed scalar lookups, leaving the register budget to fuse the downstream MXFP4e2 quantizer in the same kernel. Pseudocode is in Appendix
+B
+. Storage cost: 15 scalar parameters per column block, a
+≈
+68
+×
+\approx 68\times
+compression over K1.
+Both kernels satisfy the Triton
+tl.dot
+constraint
+M
+,
+N
+,
+K
+≥
+16
+M,N,K\geq 16
+for all
+B
+R
+≥
+16
+B_{R}\geq 16
+, since the GEMM shape is
+(
+B
+R
+,
+32
+)
+×
+(
+32
+,
+32
+)
+→
+(
+B
+R
+,
+32
+)
+(B_{R},32)\times(32,32)\to(B_{R},32)
+.
+K2 stores 15 scalar parameters per block (
+68
+×
+68\times
+compression over K1’s 1024 values) at a throughput cost of only 5–15% relative to K1 (see Appendix
+A
+). For models with large hidden dimensions where many column blocks share the same Kronecker factors, K2’s parameter compression reduces HBM pressure on the transform-matrix read path. For inference regimes where transform storage is not a bottleneck, K1 offers higher absolute throughput.
+4
+Experiments
+Table 1
+:
+(MXFP4 E2M1, W4A4) on MJHQ-30K and SDCI (5k samples each). LR decomposition rank is 128, MXFP4e2 dataformat for the LoRaQ backbone. Rank 32, 16-bit dataformat for the LR decomposition in SVDQuant. Best quantized result per model and dataset in
+bold
+.
+MJHQ-30K
+SDCI
+Model
+Quantizer
+LR Decomposition
+FID
+↓
+\downarrow
+IR
+↑
+\uparrow
+LPIPS
+↓
+\downarrow
+PSNR
+↑
+\uparrow
+FID
+↓
+\downarrow
+IR
+↑
+\uparrow
+LPIPS
+↓
+\downarrow
+PSNR
+↑
+\uparrow
+PixArt-
+Σ
+\Sigma
+FP16 (reference)
+16.6
+0.948
+—
+—
+24.8
+0.966
+—
+—
+Smoothing
+SVDQuant
+19.3
+0.876
+0.433
+15.2
+23.3
+0.904
+0.476
+13.9
+Smoothing
+LoRaQ
+17.5
+0.952
+0.381
+16.4
+23.7
+0.970
+0.399
+15.0
+KroQuant (Ours)
+LoRaQ
+16.9
+0.989
+0.347
+16.5
+21.9
+1.01
+0.378
+15.2
+SANA
+BF16 (reference)
+16.2
+1.09
+—
+—
+22.4
+1.07
+—
+—
+Smoothing
+SVDQuant
+16.6
+1.07
+0.256
+17.1
+23.8
+1.02
+0.285
+15.4
+Smoothing
+LoRaQ
+17.4
+1.09
+0.229
+17.7
+24.1
+1.03
+0.259
+15.9
+KroQuant (Ours)
+LoRaQ
+16.6
+1.09
+0.206
+18.4
+23.6
+1.04
+0.241
+16.4
+FLUX.1-schnell
+BF16 (reference)
+19.2
+0.938
+—
+—
+20.8
+0.932
+—
+—
+Smoothing
+SVDQuant
+20.1
+0.952
+0.378
+15.7
+22.4
+0.869
+0.589
+13.3
+Smoothing
+LoRaQ
+19.9
+0.921
+0.331
+16.7
+22.0
+0.961
+0.343
+15.8
+KroQuant (Ours)
+LoRaQ
+19.8
+0.880
+0.336
+16.9
+21.2
+0.982
+0.283
+16.6
+4.1
+Experimental setup
+Models.
+We evaluate on three diffusion transformers of increasing scale and architectural diversity:
+•
+PixArt-
+Σ
+\Sigma
+(
+Chen et al., 2024a
+)
+with 0.6 billion parameters, a single-stream architecture for text-to-image generation.
+•
+SANA
+(
+Xie et al., 2025
+)
+with 1.6 billion parameters, a single-stream architecture for text-to-image generation with 1x1 convolution layers in the FFN module.
+•
+FLUX.1-schnell
+(
+Black-Forest-Labs, 2024
+)
+with 12 billion parameters, a double-stream architecture for text-to-image generation.
+Calibration dataset.
+Following the protocol of SVDQuant
+(
+Li et al., 2025
+)
+and LoRaQ
+(
+Bouquet et al., 2026
+)
+, we use 128 text prompts drawn from the COCO 2017 validation captions
+(
+Chen et al., 2015
+)
+as calibration inputs. For each prompt a single forward pass is executed per linear layer to collect activation statistics used in transform optimization and LoRaQ weight calibration.
+Evaluation datasets.
+We report image quality on two different datasets, MJHQ-30K
+(
+Li et al., 2024
+)
+and SDCI
+(
+Urbanek et al., 2024
+)
+, each with 5,000 images randomly sampled with the same fixed-seed protocol following the evaluation split used in prior work.
+Metrics.
+Following existing benchmarks, we evaluate performance on two criteria. To measure similarity to the 16-bit baseline, we use Learned Perceptual Image Patch Similarity (LPIPS)
+(
+Zhang et al., 2018
+)
+and Peak Signal-to-Noise Ratio (PSNR). To assess overall visual quality, we use Frechet Inception Distance (FID)
+(
+Heusel et al., 2018
+)
+, Image Reward (IR)
+(
+Xu et al., 2023
+)
+.
+Data format.
+We use MXFP4 E2M1 format following the OCP Microscaling (MX) standard
+(
+Microsoft et al., 2023
+)
+, which is motivated by the fact that current hardware and software stacks, including
+Advanced Micro Devices (2025)
+and emerging ML frameworks, natively support MX formats at this granularity, as also adopted by
+Bouquet et al. (2026)
+. We refer to Appendix
+D
+for a description of the blockwise quantizer.
+We provide a full description of the experiments for reproducibility in Appendix
+D
+.
+4.2
+Main quantitative results
+Table
+1
+compares KroQuant against prior PTQ methods on PixArt-
+Σ
+\Sigma
+, SANA, and FLUX.1-schnell across two benchmarks. The smoothing method used by SVDQuant and LoRaQ are the same as described in
+Li et al. (2025)
+;
+Bouquet et al. (2026)
+. KroQuant matches or improves upon all baselines on PixArt-
+Σ
+\Sigma
+and SANA across both benchmarks. On MJHQ-30K, KroQuant reduces LPIPS by
+0.034
+0.034
+(relative
+8.9
+%
+8.9\%
+) over LoRaQ on PixArt-
+Σ
+\Sigma
+and by
+0.023
+0.023
+(
+10.0
+%
+10.0\%
+) on SANA, while closing the FID gap to the full-precision reference (16.9 vs. 16.6 on PixArt-
+Σ
+\Sigma
+; matching 16.6 on SANA). The SDCI benchmark confirms these trends: KroQuant achieves the best FID, LPIPS, and PSNR on all three models, with particularly large LPIPS gains on FLUX.1-schnell (
+0.283
+0.283
+vs.
+0.343
+0.343
+for LoRaQ, a
+17.5
+%
+17.5\%
+relative reduction).
+On FLUX.1-schnell / MJHQ-30K, the picture is mixed: KroQuant achieves the best FID and PSNR but fails to improve over SVDQuant on IR and LoRaQ on LPIPS. We attribute this to the double-stream architecture of FLUX.1, where joint-attention blocks interleave text and image tokens with different activation distributions; a single per-layer Kronecker transform may underfit this heterogeneity. The consistent SDCI gains on FLUX.1 suggest the deficit is benchmark-dependent rather than systematic.
+Visual Results.
+Figure
+3
+shows a qualitative comparison of KroQuant against LoRaQ and SVDQuant on PixArt-
+Σ
+\Sigma
+/ MJHQ-30K. This figure shows that KroQuant produces sharper images with fewer artifacts than the baselines, consistent with the improved quantitative metrics. We provide additional visual comparisons in Appendix
+F
+.
+Figure 3
+:
+Visual comparison on PixArt-
+Σ
+\Sigma
+at MXFP4e2 W4A4.
+Left three columns
+: FP16 (reference), SVDQuant, KroQuant; KroQuant uses the LoRaQ backbone for offline weight calibration while SVDQuant uses its own SVD-based low-rank decomposition.
+Right three columns
+: FP16 (reference), LoRaQ leveraging the SmoothQuant quantizer, and KroQuant relying on the LoRaQ backbone.
+FP16
+SVDQuant
+KroQuant (Ours)
+FP16
+LoRaQ
+KroQuant (Ours)
+4.3
+Ablation study
+Table 2
+:
+Ablation: transform design choices on PixArt-
+Σ
+\Sigma
+/ MJHQ-30K (5k samples). All quantized rows use MXFP4 E2M1,
+b
+=
+32
+b=32
+, W4A4. “–” in the LR Decomposition column indicates no offline weight-correction stage.
+Quantizer
+LR Decomposition
+FID
+↓
+\downarrow
+LPIPS
+↓
+\downarrow
+PSNR
+↑
+\uparrow
+Smoothing
+–
+130.60
+0.712
+13.0
+KroQuant (Ours)
+–
+41.8
+0.516
+14.8
+Smoothing
+LoRaQ
+17.5
+0.381
+16.4
+Hadamard (
+32
+×
+32
+32{\times}32
+)
+LoRaQ
+17.5
+0.382
+15.7
+KroQuant (Ours)
+LoRaQ
+16.9
+0.347
+16.5
+Table
+2
+ablates the transform family on PixArt-
+Σ
+\Sigma
+/ MJHQ-30K. The upper group shows standalone transforms without LoRaQ; the lower group holds LoRaQ calibration fixed across all rows.
+The standalone rows (without LoRaQ) isolate the transform contribution against the scaling method Smoothing: KroQuant alone reduces FID from 130.6 to 41.8, a large improvement but still far from full-precision quality. This confirms that LoRaQ weight calibration is essential for closing the remaining gap, while the transform provides a better starting point for weight calibration to operate on.
+With LoRaQ, the block Hadamard-32 baseline matches per-channel smoothing on FID (both 17.5) but slightly degrades PSNR (15.7 vs. 16.4), indicating that a fixed Hadamard rotation does not uniformly reduce quantization error and can be mildly harmful for PSNR-sensitive layers. The gap between Block Hadamard-32 and Kronecker (Hadamard init),
+Δ
+\Delta
+LPIPS
+=
+0.035
+=0.035
+,
+Δ
+\Delta
+PSNR
+=
+0.8
+=0.8
+dB, demonstrates that the 15 learnable parameters per block genuinely improve upon the fixed rotation, capturing per-layer numerical structure that a fixed orthogonal transform cannot adapt to.
+4.4
+Inference latency
+Figure 4
+:
+Median kernel latency and effective HBM bandwidth vs. token count
+m
+m
+.
+d
+=
+4096
+d=4096
+dimensions, evaluated on MI350 with FP16 and MXFP4e2 quantizer. K1 and K2 track Scale closely and is
+∼
+1.4
+×
+{\sim}1.4\times
+faster than FWHT across all
+m
+m
+.
+We measure the wall-clock cost of the KroQuant block-diagonal transform (Section
+3.5
+) against per-channel scaling (
+Scale
+, a lower bound on per-layer arithmetic intensity) and the Fast Walsh–Hadamard Transform (
+FWHT
+(
+Ashkboos et al., 2025
+;
+Liu et al., 2025
+;
+Tseng et al., 2024
+)
+).
+Setup.
+All kernels run on an AMD Instinct MI350 in FP16, fuse a block-wise MXFP4e2 quantizer at their output, and are timed as medians over 500 repetitions after 100 warmup calls; reported latencies therefore reflect the full per-layer quantizer rather than the bare transform.
+We benchmark two KroQuant variants:
+K1
+loads precomputed dense
+32
+×
+32
+32\times 32
+Kronecker blocks from memory, while
+K2
+reconstructs each block on the fly from
+15
+15
+learned parameters (
+68
+×
+68\times
+memory compression vs. K1). FWHT requires power-of-two
+d
+d
+, which forces zero-padding (extra memory traffic) or truncation (information loss) on production shapes; K1 and K2 require only
+d
+d
+divisible by
+32
+32
+.
+Figure
+4
+reports kernel latency and effective HBM bandwidth as a function of token count
+m
+m
+. K2 is
+∼
+1.4
+×
+{\sim}1.4\times
+faster than FWHT throughout and reaches
+85
+85
+–
+88
+%
+88\%
+of Scale’s bandwidth while applying a full-rank
+32
+×
+32
+32\times 32
+tensor-core GEMM per block: the block-diagonal structure confines each tile to one coalesced read and one coalesced write with no inter-block communication, whereas FWHT’s global coupling forces multiple passes per output tile.
+Table 3
+:
+Kernel latency (
+μ
+\mu
+s) at power-of-two
+d
+d
+dimensions, MI350, FP16. All methods fuse the MXFP4e2 output quantizer;
+Q4
+reports the bare quantizer kernel as a lower bound. K2 uses the
+best
+of the on-the-fly variants (rematerialization vs. data-movement) per shape. Speedup ratios are reported as "Method A / Method B" meaning "Method B is
+X
+×
+X\times
+faster than Method A"
+m
+m
+d
+d
+Q4
+(
+μ
+\mu
+s)
+Scale
+(
+μ
+\mu
+s)
+K1
+(
+μ
+\mu
+s)
+K2
+(
+μ
+\mu
+s)
+FWHT
+(
+μ
+\mu
+s)
+Scale/K1
+Speedup
+Scale/K2
+Speedup
+FWHT/K2
+Speedup
+4096
+1024
+9.40
+10.56
+9.96
+14.00
+18.16
+1.06
+×
+1.06\times
+0.75
+×
+0.75\times
+1.30
+×
+1.30\times
+4096
+4096
+22.64
+25.52
+23.88
+27.80
+68.04
+1.07
+×
+1.07\times
+0.92
+×
+0.92\times
+2.45
+×
+2.45\times
+4096
+16384
+74.44
+75.44
+75.32
+78.52
+186.04
+1.00
+×
+1.00\times
+0.96
+×
+0.96\times
+2.37
+×
+2.37\times
+512
+4096
+7.20
+9.24
+8.12
+10.28
+14.40
+1.14
+×
+1.14\times
+0.90
+×
+0.90\times
+1.40
+×
+1.40\times
+512
+16384
+13.68
+16.36
+15.36
+19.32
+33.96
+1.06
+×
+1.06\times
+0.85
+×
+0.85\times
+1.76
+×
+1.76\times
+K1 is at least as fast as per-channel scaling on every tested shape (
+1.00
+1.00
+–
+1.14
+×
+1.14\times
+): a single
+×
+32
+32\!\times\!32
+tensor-core GEMM per block extracts more useful throughput than scaling’s scalar elementwise multiplies, even though the diagonal operation is cheaper on paper. K2 loses to Scale by at most
+25
+%
+25\%
+(
+0.75
+0.75
+–
+0.96
+×
+0.96\times
+): rematerializing the
+×
+32
+32\!\times\!32
+Kronecker block from its
+15
+15
+parameters adds register pressure inside each workgroup, and that materialization is redundant across the workgroups that operate on the same column tile, so the savings in HBM traffic are partially offset by per-thread arithmetic. Both variants nonetheless deliver consistent acceleration over FWHT, with K2 reaching up to
+2.45
+×
+2.45\times
+on larger matrices. The Q4 column shows that at larger
+d
+d
+the fused quantizer already dominates kernel time, leaving little headroom between any transform variant and the bare quantizer. Unlike FWHT, K1 and K2 handle arbitrary dimensions natively, avoiding the padding or truncation that non-power-of-two layers would require in production.
+Table
+3
+reports latency on power-of-two
+d
+d
+representative of FLUX.1 and PixArt-
+Σ
+\Sigma
+shapes. K1 matches or exceeds Scale on every shape (
+1.00
+1.00
+–
+1.14
+×
+1.14\times
+): a single tensor-core
+×
+32
+32\!\times\!32
+GEMM per block extracts more throughput than Scale’s scalar multiplies. K2 stays within
+25
+%
+25\%
+of Scale (
+0.75
+0.75
+–
+0.96
+×
+0.96\times
+). K1 is
+∼
+6
+{\sim}6
+–
+10
+%
+10\%
+faster than K2, reflecting the cost of on-the-fly Kronecker construction. Register pressure from the on-the-fly Kronecker reconstruction offsets part of the HBM-traffic savings. K2 compensates with
+68
+×
+68\times
+parameter compression (15 scalars vs. 1024 values per block), making it the preferred variant for deployment. Both K1 and K2 deliver
+1.30
+1.30
+–
+2.45
+×
+2.45\times
+speedups over FWHT and operate on arbitrary
+d
+d
+. At larger
+d
+d
+the fused Q4 quantizer dominates kernel time, leaving little headroom between any transform variant and the bare quantizer.
+5
+Conclusion and Limitations
+We presented KroQuant, a post-training quantization method for diffusion transformers that introduces learned Kronecker-structured block transforms as an online activation preprocessing step. The key observation is that AdaLN prevents the offline weight-absorption used by LLM rotation methods, and that a full-dimensional online transform is too costly. A block-diagonal learned transform parameterized via Kronecker products of
+2
+×
+2
+2\times 2
+factors fills this gap at
+O
+⁡
+(
+d
+)
+O(d)
+parameter cost and tensor-core-native compute cost.
+The ablation confirms that the learned Kronecker transform provides strictly more expressive power than a fixed Hadamard initialization: starting from Hadamard (which matches per-channel smoothing on FID), gradient-based optimization of 15 parameters per block reduces LPIPS by 0.035 and improves PSNR by 0.8 dB on PixArt-
+Σ
+\Sigma
+. The hardware analysis shows that the transform’s block-diagonal structure keeps it single-pass and memory-bound, achieving near-bandwidth-optimal execution at
+1.4
+1.4
+–
+1.9
+×
+1.9\times
+the throughput of FWHT.
+KroQuant is complementary to weight-side corrections: the pipeline applies LoRaQ offline after the activation transforms are fixed, and the combination outperforms either component alone. On all three evaluated DiT architectures (PixArt-
+Σ
+\Sigma
+, SANA, FLUX.1-schnell), KroQuant achieves the best or competitive LPIPS and PSNR at MXFP4 E2M1 W4A4.
+Limitations.
+The Kronecker construction has only
+3
+​
+log
+2
+​
+n
+3\log_{2}n
+parameters per
+n
+×
+n
+n\times n
+block, growing too slowly with block size to capture the full expressivity of
+GL
+⁡
+(
+n
+)
+\mathrm{GL}(n)
+at larger blocks; KroQuant therefore remains tied to
+n
+=
+32
+n=32
+in practice. Joint multi-layer optimization is unstable in our experiments, partly due to the unit-determinant LU parametrization, leaving other parametrizations as future work. Finally, KroQuant outputs tend to have higher contrast than the FP16 reference, an empirical effect whose theoretical interpretation lies beyond the scope of this paper.
+Broader impacts.
+A broader-impacts discussion is provided in Appendix
+E
+.
+References
+Advanced Micro Devices (2025)
+Advanced Micro Devices
+AMD instinct cdna 4 instruction set architecture
+.
+Technical report
+Advanced Micro Devices
+.
+Note:
+https://www.amd.com/content/dam/amd/en/documents/instinct-tech-docs/instruction-set-architectures/amd-instinct-cdna4-instruction-set-architecture.pdf
+Cited by:
+§4.1
+.
+Ashkboos
+et al.
+(2025)
+S. Ashkboos, A. Mohtashami, M. L. Croci, B. Li, P. Cameron, M. Jaggi, D. Alistarh, T. Hoefler, and J. Hensman
+QuaRot: outlier-free 4-bit inference in rotated llms
+.
+In
+Proceedings of the 38th International Conference on Neural Information Processing Systems
+,
+NIPS ’24
+,
+Red Hook, NY, USA
+.
+External Links:
+ISBN 9798331314385
+Cited by:
+§1
+,
+§1
+,
+§2
+,
+§3.2
+,
+§4.4
+.
+Black-Forest-Labs (2024)
+Black-Forest-Labs
+FLUX.1
+.
+External Links:
+Link
+Cited by:
+§D.4
+,
+§1
+,
+3rd item
+.
+Bouquet
+et al.
+(2026)
+Y. Bouquet, A. Khodamoradi, S. Y. Shen, K. Denolf, and M. Salzmann
+LoRaQ: optimized low rank approximation for 4-bit quantization
+.
+External Links:
+2604.18117
+,
+Link
+Cited by:
+§D.1
+,
+§D.2
+,
+§D.3
+,
+§1
+,
+§1
+,
+§2
+,
+§3.4
+,
+§3.4
+,
+§4.1
+,
+§4.1
+,
+§4.2
+.
+Chen
+et al.
+(2024a)
+J. Chen, C. Ge, E. Xie, Y. Wu, L. Yao, X. Ren, Z. Wang, P. Luo, H. Lu, and Z. Li
+PIXART-sigma: weak-to-strong training of diffusion transformer for 4k text-to-image generation
+.
+In
+Computer Vision – ECCV 2024: 18th European Conference, Milan, Italy, September 29–October 4, 2024, Proceedings, Part XXXII
+,
+Berlin, Heidelberg
+,
+pp. 74–91
+.
+External Links:
+ISBN 978-3-031-73410-6
+,
+Link
+,
+Document
+Cited by:
+§D.4
+,
+§1
+,
+1st item
+.
+Chen
+et al.
+(2024b)
+L. Chen, Y. Meng, C. Tang, X. Ma, J. Jiang, X. Wang, Z. Wang, and W. Zhu
+Q-dit: accurate post-training quantization for diffusion transformers
+.
+External Links:
+2406.17343
+,
+Link
+Cited by:
+§2
+.
+Chen
+et al.
+(2015)
+X. Chen, H. Fang, T. Lin, R. Vedantam, S. Gupta, P. Dollar, and C. L. Zitnick
+Microsoft coco captions: data collection and evaluation server
+.
+External Links:
+1504.00325
+,
+Link
+Cited by:
+§D.4
+,
+§4.1
+.
+Dellinger and Khodamoradi (2025)
+E. Dellinger and A. Khodamoradi
+TensorCast: a casting/quantization library for pytorch
+.
+Note:
+https://github.com/ROCm/tensorcast
+Cited by:
+Appendix D
+,
+§D.4
+.
+Heusel
+et al.
+(2018)
+M. Heusel, H. Ramsauer, T. Unterthiner, B. Nessler, and S. Hochreiter
+GANs trained by a two time-scale update rule converge to a local nash equilibrium
+.
+External Links:
+1706.08500
+,
+Link
+Cited by:
+§4.1
+.
+Kingma and Ba (2014)
+D. P. Kingma and J. Ba
+Adam: a method for stochastic optimization
+.
+arXiv preprint arXiv:1412.6980
+.
+Cited by:
+§D.3
+.
+Li
+et al.
+(2024)
+D. Li, A. Kamko, E. Akhgari, A. Sabet, L. Xu, and S. Doshi
+Playground v2.5: three insights towards enhancing aesthetic quality in text-to-image generation
+.
+External Links:
+2402.17245
+Cited by:
+§D.4
+,
+§4.1
+.
+Li
+et al.
+(2025)
+M. Li, Y. Lin, Z. Zhang, T. Cai, J. Guo, X. Li, E. Xie, C. Meng, J. Zhu, and S. Han
+SVDQuant: absorbing outliers by low-rank component for 4-bit diffusion models
+.
+In
+The Thirteenth International Conference on Learning Representations
+,
+External Links:
+Link
+Cited by:
+§D.1
+,
+§D.2
+,
+§D.4
+,
+§1
+,
+§1
+,
+§2
+,
+§4.1
+,
+§4.2
+.
+Liu
+et al.
+(2025)
+Z. Liu, C. Zhao, I. Fedorov, B. Soran, D. Choudhary, R. Krishnamoorthi, V. Chandra, Y. Tian, and T. Blankevoort
+SpinQuant: LLM quantization with learned rotations
+.
+In
+The Thirteenth International Conference on Learning Representations
+,
+External Links:
+Link
+Cited by:
+1st item
+,
+§1
+,
+§1
+,
+§2
+,
+§3.2
+,
+§4.4
+.
+Microsoft
+et al.
+(2023)
+Microsoft, AMD, Arm, Intel, Meta, NVIDIA, and Qualcomm
+Open compute project • ocp microscaling formats (mx) specification
+.
+External Links:
+Link
+Cited by:
+§1
+,
+§4.1
+.
+Shang
+et al.
+(2023)
+Y. Shang, Z. Yuan, B. Xie, B. Wu, and Y. Yan
+Post-training quantization on diffusion models
+.
+In
+CVPR
+,
+Cited by:
+§2
+.
+Sun
+et al.
+(2024)
+Y. Sun, R. Liu, H. Bai, H. Bao, K. Zhao, Y. Li, J. Hu, X. Yu, L. Hou, C. Yuan,
+et al.
+FlatQuant: flatness matters for llm quantization
+.
+Cited by:
+1st item
+,
+§1
+,
+§1
+,
+§2
+.
+Tseng
+et al.
+(2024)
+A. Tseng, J. Chee, Q. Sun, V. Kuleshov, and C. De Sa
+QuIP#: even better llm quantization with hadamard incoherence and lattice codebooks
+.
+In
+Proceedings of the 41st International Conference on Machine Learning
+,
+ICML’24
+.
+Cited by:
+§1
+,
+§2
+,
+§4.4
+.
+Urbanek
+et al.
+(2024)
+J. Urbanek, F. Bordes, P. Astolfi, M. Williamson, V. Sharma, and A. Romero-Soriano
+A picture is worth more than 77 text tokens: evaluating clip-style models on dense captions
+.
+In
+Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition
+,
+pp. 26700–26709
+.
+Cited by:
+§D.4
+,
+§4.1
+.
+Wu
+et al.
+(2024)
+J. Wu, H. Wang, Y. Shang, M. Shah, and Y. Yan
+PTQ4DiT: post-training quantization for diffusion transformers
+.
+In
+NeurIPS
+,
+Cited by:
+§1
+,
+§2
+.
+Xiao
+et al.
+(2023)
+G. Xiao, J. Lin, M. Seznec, H. Wu, J. Demouth, and S. Han
+SmoothQuant: accurate and efficient post-training quantization for large language models
+.
+In
+Proceedings of the 40th International Conference on Machine Learning
+,
+Cited by:
+§D.2
+,
+§1
+,
+§1
+,
+§1
+,
+§1
+,
+§2
+.
+Xie
+et al.
+(2025)
+E. Xie, J. Chen, J. Chen, H. Cai, H. Tang, Y. Lin, Z. Zhang, M. Li, L. Zhu, Y. Lu, and S. Han
+SANA: efficient high-resolution text-to-image synthesis with linear diffusion transformers
+.
+In
+The Thirteenth International Conference on Learning Representations
+,
+External Links:
+Link
+Cited by:
+§D.4
+,
+§1
+,
+2nd item
+.
+Xu
+et al.
+(2023)
+J. Xu, X. Liu, Y. Wu, Y. Tong, Q. Li, M. Ding, J. Tang, and Y. Dong
+ImageReward: learning and evaluating human preferences for text-to-image generation
+.
+In
+Proceedings of the 37th International Conference on Neural Information Processing Systems
+,
+pp. 15903–15935
+.
+Cited by:
+§4.1
+.
+Zhang
+et al.
+(2018)
+R. Zhang, P. Isola, A. A. Efros, E. Shechtman, and O. Wang
+The unreasonable effectiveness of deep features as a perceptual metric
+.
+In
+CVPR
+,
+Cited by:
+§4.1
+.
+Zhao
+et al.
+(2025)
+T. Zhao, T. Fang, H. Huang, R. Wan, W. Soedarmadji, E. Liu, S. Li, Z. Lin, G. Dai, S. Yan, H. Yang, X. Ning, and Y. Wang
+ViDiT-q: efficient and accurate quantization of diffusion transformers for image and video generation
+.
+In
+The Thirteenth International Conference on Learning Representations
+,
+External Links:
+Link
+Cited by:
+§1
+,
+§2
+.
+Zhao
+et al.
+(2024)
+T. Zhao, X. Ning, T. Fang, E. Liu, G. Huang, Z. Lin, S. Yan, G. Dai, and Y. Wang
+MixDQ: memory-efficient few-step text-to-image diffusion models with metric-decoupled mixed precision quantization
+.
+External Links:
+2405.17873
+,
+Link
+Cited by:
+§2
+.
+Appendix
+Appendix A
+Kernel performance on production layer shapes
+Table
+4
+reports kernel latency on production linear-layer shapes drawn from FLUX.1 and PixArt-
+Σ
+\Sigma
+. As in Table
+3
+, every variant fuses the MXFP4e2 output quantizer;
+Q4
+is the bare fused-quantizer kernel and serves as a lower bound, and
+K2
+reports the best of the on-the-fly variants (rematerialization vs. data-movement) per shape. FWHT is omitted because most of these shapes are not power-of-two; the fair comparison including FWHT at padded power-of-two dimensions is Table
+3
+.
+Table 4
+:
+Kernel latency (
+μ
+\mu
+s) on production layer shapes from FLUX.1 and PixArt-
+Σ
+\Sigma
+, MI350, FP16. All methods fuse the MXFP4e2 output quantizer. Speedup ratios are reported as Method A / Method B, meaning "Method B is
+X
+×
+X\times
+faster than Method A".
+m
+m
+d
+d
+Q4
+(
+μ
+\mu
+s)
+Scale
+(
+μ
+\mu
+s)
+K1
+(
+μ
+\mu
+s)
+K2
+(
+μ
+\mu
+s)
+Scale/K1
+Speedup
+Scale/K2
+Speedup
+512
+3072
+6.72
+9.04
+7.64
+8.84
+1.18
+×
+1.18\times
+1.02
+×
+1.02\times
+512
+12288
+11.80
+14.68
+13.08
+17.00
+1.12
+×
+1.12\times
+0.86
+×
+0.86\times
+4096
+1152
+10.64
+14.00
+10.68
+14.64
+1.31
+×
+1.31\times
+0.96
+×
+0.96\times
+4096
+3072
+18.56
+21.12
+19.28
+23.32
+1.10
+×
+1.10\times
+0.91
+×
+0.91\times
+4096
+3456
+20.60
+24.20
+21.32
+25.36
+1.14
+×
+1.14\times
+0.95
+×
+0.95\times
+4096
+4096
+22.08
+25.80
+23.36
+27.28
+1.10
+×
+1.10\times
+0.95
+×
+0.95\times
+4096
+4608
+25.72
+28.40
+26.40
+30.36
+1.08
+×
+1.08\times
+0.94
+×
+0.94\times
+4096
+12288
+59.64
+59.12
+59.92
+62.80
+0.99
+×
+0.99\times
+0.94
+×
+0.94\times
+K1 matches or improves on per-channel scaling on every shape except the largest (Scale/K1 ranges from
+0.99
+×
+0.99\times
+at
+d
+=
+12288
+d{=}12288
+to
+1.31
+×
+1.31\times
+at
+d
+=
+1152
+d{=}1152
+), confirming on production dimensions the same pattern as Table
+3
+: a fused
+32
+×
+32
+32{\times}32
+tensor-core GEMM per block beats Scale’s scalar elementwise multiplies on bandwidth-limited shapes. K2 stays within roughly
+7
+%
+7\%
+of Scale on most shapes (Scale/K2 between
+0.91
+×
+0.91\times
+and
+1.02
+×
+1.02\times
+); the worst case is
+(
+m
+=
+512
+,
+d
+=
+12288
+)
+(m{=}512,d{=}12288)
+at
+0.86
+×
+0.86\times
+, where the small-batch regime exposes the rematerialization cost of K2’s on-the-fly Kronecker reconstruction against a Scale kernel whose tile is fully utilized. At
+(
+m
+=
+4096
+,
+d
+=
+12288
+)
+(m{=}4096,d{=}12288)
+the bare Q4 quantizer alone takes
+59.64
+​
+μ
+59.64\,\mu
+s, leaving negligible headroom above this lower bound for any transform variant. K1 and K2 handle these arbitrary
+d
+d
+values natively, avoiding the padding or truncation that FWHT would require on non-power-of-two layers.
+Appendix B
+K2 streaming-product kernel
+K2 evaluates the Kronecker formula of Section
+3.5
+as a running product over the five factors
+G
+1
+,
+…
+,
+G
+5
+G_{1},\dots,G_{5}
+. Each step extracts one bit of the row index and one bit of the column index, looks up the corresponding entry of the current
+G
+k
+G_{k}
+via a vectorized scalar broadcast, and multiplies the running tile by the result element-wise.
+i = tl.arange(0, 32)[:, None]   # row indices, shape (32, 1)
+j = tl.arange(0, 32)[None, :]   # col indices, shape (1, 32)
+
+# Step 1: K = G1[bit_4(r), bit_4(c)]
+ir = (i >> 4) & 1; jc = (j >> 4) & 1
+K = tl.where(ir == 0,
+             tl.where(jc == 0, g1_00, g1_01),
+             tl.where(jc == 0, g1_10, g1_11))
+
+# Steps 2-5: K *= G_k[bit_{5-k}(r), bit_{5-k}(c)], k = 2, 3, 4, 5
+for shift, (g00, g01, g10, g11) in zip(
+        (3, 2, 1, 0),
+        ((g2_00, g2_01, g2_10, g2_11),
+         (g3_00, g3_01, g3_10, g3_11),
+         (g4_00, g4_01, g4_10, g4_11),
+         (g5_00, g5_01, g5_10, g5_11))):
+    ir = (i >> shift) & 1; jc = (j >> shift) & 1
+    K = K * tl.where(ir == 0,
+                     tl.where(jc == 0, g00, g01),
+                     tl.where(jc == 0, g10, g11))
+Each
+tl.where(ir==0, tl.where(jc==0, g_00, g_01), tl.where(jc==0, g_10, g_11))
+broadcasts the four scalar entries of
+G
+k
+G_{k}
+across the
+(
+32
+,
+32
+)
+(32,32)
+tile, selecting the correct one at every position from a single bit of the row and a single bit of the column. The element-wise multiplication accumulates the product
+∏
+k
+G
+k
+​
+[
+r
+5
+−
+k
+,
+c
+5
+−
+k
+]
+\prod_{k}G_{k}[r_{5-k},c_{5-k}]
+that defines
+K
+⁡
+[
+r
+,
+c
+]
+K[r,c]
+.
+At each step only two
+(
+32
+×
+32
+)
+(32{\times}32)
+register tiles are live: the running product
+K
+K
+and the temporary factor tile produced by
+tl.where
+. The temporary is consumed immediately and freed before the next step. With
+BLOCK_ROWS=128
+and 8 warps (256 threads), each
+(
+32
+,
+32
+)
+(32,32)
+tile occupies 4 registers per thread, so the kernel pays at most 8 registers for the Kronecker construction itself. That budget is what leaves headroom to fuse the downstream MXFP4e2 quantizer (which requires its own bit-manipulation intermediates) into the same kernel.
+Appendix C
+Normalization–rotation commutativity
+For any invertible linear transform
+T
+∈
+GL
+⁡
+(
+d
+)
+T\in\mathrm{GL}(d)
+applied to a normalization’s input to be absorbed offline into adjacent weight matrices, the normalization must satisfy
+Norm
+⁡
+(
+x
+​
+T
+)
+​
+T
+−
+1
+=
+Norm
+⁡
+(
+x
+)
+\mathrm{Norm}(xT)\,T^{-1}=\mathrm{Norm}(x)
+. We test the orthogonal case
+T
+=
+R
+∈
+O
+⁡
+(
+d
+)
+T=R\in O(d)
+as the easiest instance: any failure here generalizes to non-orthogonal but invertible
+T
+T
+.  Table
+5
+reports the maximum absolute deviation
+‖
+Norm
+⁡
+(
+X
+​
+R
+)
+​
+R
+⊤
+−
+Norm
+⁡
+(
+X
+)
+‖
+∞
+\big\|\mathrm{Norm}(XR)R^{\top}-\mathrm{Norm}(X)\big\|_{\infty}
+for a random orthogonal
+R
+∈
+ℝ
+64
+×
+64
+R\in\mathbb{R}^{64\times 64}
+on a random batch
+X
+∈
+ℝ
+32
+×
+64
+X\in\mathbb{R}^{32\times 64}
+(seed 42). RMSNorm matches floating-point precision because its denominator depends only on
+‖
+x
+‖
+2
+\|x\|_{2}
+, which orthogonal rotations preserve; it would not commute with a non-orthogonal
+T
+T
+. LayerNorm, BatchNorm, GroupNorm, AdaLN, and AdaRMSNorm all incur
+O
+⁡
+(
+1
+)
+O(1)
+deviation: the normalization either subtracts an axis-aligned mean, or applies a learned per-channel scale/shift, or both (AdaLN). Because both failure modes are axis-aligned, they cannot invert any cross-channel transform applied to the normalization’s input; only per-channel input scaling can fold into the affine.
+Table 5
+:
+Maximum absolute deviation between
+Norm
+⁡
+(
+X
+​
+R
+)
+​
+R
+⊤
+\mathrm{Norm}(XR)R^{\top}
+and
+Norm
+⁡
+(
+X
+)
+\mathrm{Norm}(X)
+for common normalizations under a random orthogonal rotation
+R
+R
+. Smaller is better; only RMSNorm commutes, and only with orthogonal
+R
+R
+.
+Normalization
+Max abs. error
+Commutes with
+R
+∈
+O
+⁡
+(
+d
+)
+R\in O(d)
+?
+RMSNorm
+1.7
+×
+10
+−
+6
+1.7\times 10^{-6}
+✓
+LayerNorm
+9.2
+×
+10
+−
+1
+9.2\times 10^{-1}
+✗
+BatchNorm
+1.3
+1.3
+✗
+GroupNorm
+2.1
+2.1
+✗
+AdaLN
+4.2
+4.2
+✗
+AdaRMSNorm
+4.4
+4.4
+✗
+Appendix D
+Implementation Details
+Quantization.
+The activations forwarded to the low-rank branch are kept at 16-bit (full-precision). FP16 is used for Pixart-
+Σ
+\Sigma
+while SANA and Flux.1 leverage BF16 by default. The activations forwarded to the residual branch and the residual weights are quantized to MXFP4e2 and a W4A4 matrix multiplication is applied. SVDQuant keeps the low-rank branch at full-precision for a rank of 32. LoRaQ and Kroquant by extension quantizes the low-rank branch in MXFP4e2 with a rank of 128 for an equivalent memory overhead than SVDQuant. All quantization operators (MXFP4e2, the FP8 E8M0 block scale, and the underlying MX block formatting) are implemented via the TensorCast library
+[
+Dellinger and Khodamoradi, 2025
+]
+.
+D.1
+KroQuant
+Calibration.
+For each linear layer we optimize the Kronecker-factored block transform
+T
+T
+by minimizing the objective Equation
+9
+using Adam for 100 steps on the 128 calibration activations with a learning rate of
+10
+−
+2
+10^{-2}
+. The calibration samples are the same prompts than
+Li et al. [2025]
+,
+Bouquet et al. [2026]
+. 128 activations are randomly selected for each layer following the same seed configuration as
+Li et al. [2025]
+. Those activations are kept and used across all experiments for fair comparison.
+D.2
+Smoothing
+Smoothing Calibration
+Considering that our method aims to replace this calibration used by our baselines. As a first processing calibration,
+Li et al. [2025]
+,
+Bouquet et al. [2026]
+apply per-channel smoothing
+[
+Xiao et al., 2023
+]
+with the layer-wise tuning of
+Li et al. [2025]
+: for each linear layer, a vector
+γ
+∈
+ℝ
+d
+\gamma\in{\mathbb{R}}^{d}
+is built component-wise as
+γ
+i
+=
+(
+max
+j
+⁡
+|
+𝑿
+j
+,
+i
+|
+)
+α
+(
+max
+j
+⁡
+|
+𝑾
+i
+,
+j
+|
+)
+β
+,
+i
+∈
+{
+0
+,
+…
+,
+d
+−
+1
+}
+,
+\gamma_{i}=\frac{(\max_{j}|{\bm{X}}_{j,i}|)^{\alpha}}{(\max_{j}|{\bm{W}}_{i,j}|)^{\beta}},\qquad i\in\{0,\ldots,d-1\},
+with the migration strengths
+α
+,
+β
+\alpha,\beta
+selected layer by layer to minimize the output mean-squared error of a downstream module that consumes the quantized layer’s output. During this search, the weights are quantized through a rank-
+32
+32
+FP16 SVD truncation, and the search uses the same calibration dataset as KroQuant (Section
+4.1
+).
+D.3
+LoRaQ
+After Kroquant or Smoothing is fixed, offline LoRaQ weight calibration (Section
+3.4
+) is applied with rank
+r
+=
+128
+r=128
+in MXFP4e2 low rank branches for every layer.
+Optimization.
+We optimize LoRaQ’s objective for any experiment implying it with Adam
+[
+Kingma and Ba, 2014
+]
+using a learning rate of
+10
+−
+3
+10^{-3}
+and 500 steps per weight. The quantization-aware fine tuning of the low-rank components using a rotation transformation is done with a Cayley SGD algorithm at a learning rate of
+5
+⋅
+10
+−
+1
+5\cdot 10^{-1}
+and 500 steps per weight, following
+Bouquet et al. [2026]
+.
+D.4
+SVDQuant
+Calibration.
+After the smoothing calibration,
+Li et al. [2025]
+calibrate their low-rank components using an iterative algorithm which we follow as well to reproduce the method in MXFP4e2: 100 candidates are recursively computed. An MSE loss is computed at the output level of the linear layer or transformer block, depending on the linear layer to calibrate. Each candidate is evaluated in the recursive order. A stopping algorithm returns the first encountered minimum local in the objective space with the associated low rank candidate which is then used as the low rank components for the auxiliary branch.
+Compute.
+Calibration of all linear layers of one DiT (PixArt-
+Σ
+\Sigma
+, SANA) runs on a single NVIDIA H100 within a few hours of wall-clock per model. Due to its size Flux.1 required a NVIDIA H200 for calibration. In practice we used 4 GPUs at a time for Smoothing, Kroquant and generating images. Kernel-latency benchmarks (Section
+4.4
+) run on an AMD Instinct MI350 in FP16 mode, with kernels implemented in Triton 3.6.0 against ROCm 7.2.2.
+Asset licenses.
+We use the following external assets under their respective licenses:
+PixArt-
+Σ
+\Sigma
+[
+Chen et al., 2024a
+]
+(CreativeML Open RAIL++-M);
+SANA
+[
+Xie et al., 2025
+]
+(Apache 2.0);
+FLUX.1-schnell
+[
+Black-Forest-Labs, 2024
+]
+(Apache 2.0);
+MJHQ-30K
+[
+Li et al., 2024
+]
+;
+sDCI
+[
+Urbanek et al., 2024
+]
+;
+COCO 2017
+[
+Chen et al., 2015
+]
+(CC BY 4.0 for annotations, with underlying images subject to their original Flickr licenses); and
+TensorCast
+[
+Dellinger and Khodamoradi, 2025
+]
+(MIT). All assets are used in accordance with their applicable license terms and restrictions.
+Appendix E
+Broader Impacts
+KroQuant accelerates inference of three publicly released diffusion transformers (PixArt-
+Σ
+\Sigma
+, SANA, FLUX.1-schnell) without altering their generative capabilities, training data, or safety tuning. We discuss both directions of its societal impact and the boundary of what changes relative to a baseline FP16 deployment of the same upstream checkpoints.
+Positive consequences.
+A method that delivers near-FP16 image quality at W4A4 with tensor-core-native online transforms reduces the per-inference energy and memory cost of large text-to-image models. The resulting deployment cost reduction broadens access to current state-of-the-art image generation: lower hardware tiers become viable for academic research, classroom use, and applied work in resource-constrained settings, and large-scale services see a smaller carbon footprint per generated sample. By keeping the rotation parameter count at
+O
+⁡
+(
+d
+)
+O(d)
+and avoiding any retraining, KroQuant also lowers the engineering and compute barrier to deploying public DiTs on commodity accelerators.
+Negative consequences.
+The same efficiency improvement makes the dual-use risks of upstream diffusion transformers cheaper to operate at scale. Non-consensual deepfakes, targeted disinformation, and copyright-infringing synthesis become accessible to actors that previously could not afford the inference cost, and a sub-16-bit pipeline that runs on a single commodity accelerator widens the population of potential misuse operators relative to an FP16 deployment.
+Boundary of incremental impact.
+KroQuant introduces no new generative capability, no new modality, no relaxation of safety tuning, and no new dataset or pretrained-model release at submission. The qualitative threat model of the upstream checkpoints (PixArt-
+Σ
+\Sigma
+under OpenRAIL-M, SANA and FLUX.1-schnell under Apache 2.0) is therefore unchanged; only the cost curve of operating those models shifts. Responsibility for misuse mitigation remains with the original upstream license terms, which already bind the released weights and are not relaxed by quantization. We treat KroQuant’s incremental societal impact as bounded by that of the upstream models it accelerates, while acknowledging that any inference-cost reduction is amplified at deployment scale.
+Appendix F
+Additional Visual Results
+Figure 5
+:
+Comparison of images generated by PixArt-
+Σ
+\Sigma
+across different quantization configurations following Table
+1
+settings.
+FP16
+SVDQuant
+LoRaQ
+KroQuant
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+      methods listed below:
+Click the "Report Issue"
+(
+)
+button, located in the page header.
+Tip:
+You can select the relevant text first, to include it in your report.
+Our team has already identified
+the following issues
+. We appreciate your time reviewing and reporting rendering errors we
+      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+      should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+      all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a
+list of packages that need conversion
+, and welcome
+developer contributions
+.
+We gratefully acknowledge support from our
+major funders
+,
+member institutions
+,
+,
+        and all contributors.
+About
+·
+Help
+·
+Contact
+·
+Subscribe
+·
+Copyright
+·
+Privacy
+·
+Accessibility
+·
+Operational Status
+(opens in new tab)

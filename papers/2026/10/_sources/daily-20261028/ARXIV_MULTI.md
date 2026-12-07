@@ -1,5 +1,7 @@
 # Oct27 多模态 / World Model / VLA 有界初筛
 
+
+
 作者：live1028_org。只接本日 `ARXIV_NAVIGATION.md` 中本主线标题与可能相关者完整题摘，不全扫988独立条目，不把导航变成全Methods队列。训练/推理的纯语言主线归root，通用Agent/RAG/Memory归China；本文件拥有视觉生成/embodied memory及其效率交叉。Ch81机构A1已实际POST通过，见ORG；切本文件不重开有效机构层。未写State/Report/index，不stage/commit/push。
 
 ## 来源与日期规则
@@ -998,7 +1000,7 @@ actualCh23已读概念/part局部监督→class-weightrecycling SF2605.22484整�
 
 actualowner：已实读Ch23共享mask/前景背景与SEG选层→GR3D整段→GO-Tokenizer完整段/marker和后语言block迁移。GR3D解释预测box回灌与trainGTgap，GO解释外部box作连续辅助token；未承载**连续head先提粗box、同coordinateconsumer核其边界，且greedy一致不等真实定位**的语义接口。仅`MULTIMODAL-REPRESENTATION`，拟在GR3D后/GO前单段，不重推Ch48通用speculative算法：
 
-> 定位输出还可以让连续几何 head 与坐标 token 合作，而不只在一次回归和逐 token 解码之间二选一：先把 head 的框舍入成原坐标格式，再由同一已适配模型检查、修正这份短草稿。[受限共享读出分支](https://arxiv.org/html/2610.35053v1#S3)复用图像 prefix，为各问题保留互不读取的分支；在相同 argmax 的假设下，因果前缀验证可回到该模型的 greedy 坐标，未收敛者仍需继续解码。这认证的是与既定消费者的一致，不是框为真；bf16 的 batch／engine 舍入会破坏逐位一致，放宽接受更主动放弃 greedy 等价。更紧的框也不保证低 IoU、未见小目标或原问答能力不退，纯回归 head 在同等工程下仍更快；保持 base 问答的双模式还可能另付权重副本和 prefill。联合训练、共享状态、验证尾部与全部定位回归均计费，坐标、精度或预算失配时保留原 head／坐标解码、完整图像和独立定位验收，不由草稿通过批准真实 grounding 或下游点击执行。
+> 定位输出还可以让连续几何 head 与坐标 token 合作，而不只在一次回归和逐 token 解码之间二选一：先把 head 的框舍入成原坐标格式，再由同一已适配模型检查、修正这份短草稿。[受限共享读出分支](https://arxiv.org/html/2610.35053v1#S3)复用图像 prefix，为各问题保留互不读取的分支；在相同 argmax 的假设下，因果前缀验证可回到该模型的 greedy 坐标，未收敛者仍需继续解码。这认证的是与既定消费者的一致，不是框为真；bf16 的 batch／engine 舍入会破坏逐位一致，放宽接受更主动放弃 greedy 等价。更紧的框也不保证较宽松 IoU 阈值下的准确率、未见小目标或原问答能力不退，纯回归 head 在同等工程下仍更快；保持 base 问答的双模式还可能另付权重副本和 prefill。联合训练、共享状态、验证尾部与全部定位回归均计费，坐标、精度或预算失配时保留原 head／坐标解码、完整图像和独立定位验收，不由草稿通过批准真实 grounding 或下游点击执行。
 
 拟note `SF-2026-ARXIV-2610-35053`：exactv1 §3–6/A2采用域，2+2+2=6，只共享prefix下head→nativecoordinateconsumer及条件greedy一致；保8cap/greedyfallback、bf16非bitexact/typical放弃、dualbasecopy/prefill、同step非同data/resolution、singleGPU/batch1/有限sample、purehead更快与小目标/Acc0.5反退、全费。不授GTbox/任意engine exact、原能力自动保留/开放操作安全或复现。待sole，无SAVE。
 
@@ -1042,3 +1044,637 @@ root转达用户要求先把10-27收尾，sole已切独立10-27。**本角色立
 原冻结12（35051/35010/34650/34370/34356/34186/33807/33718/33705/33584/33446/35491）仍未新读/扩池。root尚需并全部后到Report片段、处理模型与跨owner普通工作；本文件只供合并，不代全日报/来源Coverage/Evidence/Books Gate。共享Ch25不新增，10-27的31762归新作者/独核处理，本角色未碰。
 
 只读检查见ARXIV_MULTI为AM、Ch23/26为MM；其cached/working差额在并发流程中变化，本角色从未stage/unstage/commit/push或回退index。原有及后到2025段/注全部保留；本次仅限定working Markdown/diffcheck通过，不声称整个cached或仓库干净。
+
+## 2026-11-04 本日独立续跑：只接缺层
+
+续跑作者`/root/oct28_resume_author`、唯一非writer`/root/oct28_resume_reader`。本日合同/窗口与Books上下文重读，保旧原始证据及全部已成POST，不扩冻结12。R2实际核35053/35229完整保存正文、全部直接两侧与本人note并通过：Ch23保存时254/1876，GR3D/2606-19915/COCO-Tree/GO及34149/AdaFocus两侧保留，限定diffcheck通过；两精确窄位已root释放。故本片由22升为**24实际I**；原78当前24本片I+2交Agent已处理+32普通后层+20排除，旧34后层只是前停点。日报已同步63=59I/4NC的中间态，不签全日。
+
+### 34689 / 34609：复用必要与日期，只补owner/完整稿（未SAVE）
+
+两项原必要与精确日期联合已在本日REVIEW实际通过，身份/版本/采用命题未变，不重做Methods。root已授以下两个精确位置及本人notes，仍待本轮reader实际owner/完整稿PRE，不预I。
+
+**34689 RSKD，2+1+2=5，唯一TRAIN-PRETRAINING。** fresh Ch28 Distillation节完整读取：原prefix provenance/KL方向、视觉中间接口、跨tokenizer事件对齐，以及后邻teacher/student/CE三路恢复测量各有具体论点；但未承担**GT标定关键phrase的一致性分别路由teacher JSD与GT CE**，不能用主题相似授NC。拟在SF2610-28895整段后、SF2601-15394恢复测量段前：
+
+> 对齐同一prefix和文本事件，只解决“比较的是否为同一个输出”，不决定teacher在哪些位置值得跟随。一个[受限监督路由分支](https://arxiv.org/html/2610.34689v1#S3)先从参考答案抽取关键短语，再在参考前缀下逐位取得teacher的最高概率token，将组成的短语与参考比较；一致时提高关键位置的分布蒸馏权重，不一致时更多依赖原标签，非关键位置继续普通混合。短语抽取、句向量相似与预定义冲突规则都可能错，不是新真值门；JSD与标签CE各自按权重归一，局部降低teacher权重也不等于全局禁用teacher。单teacher/student对照只支持这一替代监督接口，随机短语和局部消融的均值不足证明所有差额来自关键语义，仍有任务略低于普通SFT。Teacher前向、短语制备/匹配、阈值重标与全部适配和回归都付费；参考、词表或域规则失配时，保留普通输出蒸馏、可信CE与独立任务验收，不由高一致性批准驾驶安全或跨模型保持。
+
+拟note SF-2026-ARXIV-2610-34689：exact-v1 §3–5/T1–2，2+1+2=5，只GT phrase/GT-prefix teacher逐token输出、一致性与两独立归一loss支路。保extractor/MiniLM/.6-.8及domain rules可错、single pair/冻结视觉/LoRA r8、96×NVIDIA H20、平均每run52h20m/2epoch/3seed means、MapLMv2略低SFT及50% LingoQA消融无独立显著性；唯一reader另定点核§4.1原句确认96为GPU数，不代表完整成本已配平；全部制备/teacher/训练费。不授truthgate/驾驶安全或复现。
+
+**34609 Audio-R1，1+2+2=5，唯一TRAIN-RLHF。** fresh Ch31改变输出分布节：当前已区别拟合人类行为与偏好目标，并接有界噪声tilt/实际weighted-SFT投影误差；这些不承担**构造pretext的SFT/RL排序与独立transfer可以反转**。拥有的是奖励/学习目标与验收人口，不把音频表示或具体GRPO算法复制进Ch31。拟在SF2609-23640完整两段后、噪声tilt首段前：
+
+> 可验证答案也可以由原始材料的变换构造，而不先让teacher替每份输入标注：复制身份、缺口填补或片段排序都能产生确定的目标，再供监督或强化学习消费。但答案可核不证明模型必须读取目标模态，也不使构造任务的分数成为下游能力代理。[同一批音频构造实例的有限比较](https://arxiv.org/html/2610.34609v1#S5)中，SFT与RL的构造任务总体准确率接近，排序任务甚至SFT更高，而独立下游均分的次序相反；因此选择学习目标还须保留跨任务验收，不能只按pretext胜负决定。任务本就要求基模已有可用能力，奖励还混合格式，结果不识别凭空产生新能力，也未证明完整rollout/token预算相等。构造标签、全部自采轨迹、参考约束、更新与独立下游判分都付费；构造捷径、域外质量或总预算失配时，保留普通SFT、可信标签与未更新checkpoint，不让短推理文本或高构造准确率自证泛化。
+
+拟note SF-2026-ARXIV-2610-34609：exact-v1 §3–6/C/E/G与T2/4、A所采用judge输入，1+2+2=5，仅同pretext SFT/RL与独立transfer的不同排序。保identity exactcopy、silence/distractor与3clip有限排列、usable-base选择、format混奖、RL3seed而SFT/tracejudge未披露同等重复与全预算配平；judge可见GT/metadata不是内部推理真值、总体表人口不直接逐行均算、8H200一epoch及全费。不授RL普遍优/新能力/音频因果或复现。
+
+两稿均无SAVE；待本轮reader PRE后按root窄授权保存并实际POST。33203/34685等普通后层继续，不由本节改成外部终态。
+
+后到R5：34689/34609两段已真实保存Ch28 322/Ch31 537与各末note，完整self-read/限定diffcheck通过，唯一reader实际正文/全部直接两侧/note POST通过。两I生效、两个窄位root已释放；当前本片26I、日报65=61I/4NC，普通剩53（模型23+multi30），不是最终分母。前‘无SAVE’仅为提案时点，无已知SAVE待POST。
+
+### 33203 / 34685：采用域复用后的实际owner与完整稿（未SAVE）
+
+root已分别授Ch31 DeScore后/RewardDance前与Ch66 LLMSelector后/Upgrade Certification前两个精确单段及本人notes；本轮只补实际owner/完整稿与真正未闭日期，不重原必要。
+
+**33203，2+2+2=6，唯一TRAIN-RLHF。** 已fresh读Ch31 DeCert→DeScore→RewardDance→AdaJudge完整段：DeScore拥有解释监督/scalar排序分责，但没有**固定chain换scorer与同image换chain的干预接口**。源只给13页主文，不带所指Appendix，原必要对缺recipe/有限干预的限定继续生效。拟紧接DeScore原完整段：
+
+> 奖励训练后评分更准，也不自动说明模型更依赖它写出的推理。可在同一图像与问题下替换、打乱或填充可见chain，再固定chain改用不同训练状态的scorer，分别检查理由对读出的影响与读出器本身的变化。[受限图像质量评分对照](https://arxiv.org/pdf/2610.33203v1)中，两条路径都可贡献，较大模型仍会随移入的chain改变，不能从平均相关性近似不变推断每例无影响，或宣布显式CoT完全无用。链移植也可能造成分布变化，线性probe可读与沿该方向干预不充分，又不能认证所有内部推理已被删除。另以同图像的相关/独立cue对照检出可学习的非语义捷径，只说明该人工信号可被奖励利用，不证明原benchmark已有相同污染。全部候选生成、chain重评分、probe/干预与专门cue训练都计费；理由支持、接口或下游质量失配时，保留原scorer、独立感知标签与匹配预算的行为验收，不由更流畅思考或单一相关系数签发真实推理的因果解释。
+
+拟note SF-2026-ARXIV-2610-33203：exact-v1 PDF13页p3–10/§3–7/T1–2，2+2+2=6，仅same-image chain干预/fixed-chain scorer与人工cue相关反证。保MOS非物理真值、移植分布变化、32B仍依赖chain、PSR非零不能由meanSRCC抹掉、probe未删除所有表示/推理；512draw的maxg@k是整test-vector MOS-oracle分析非部署单图selector，cue16draw另人口。PDF所引Appendix不随稿，完整reward/probe/split/重复seed/全训练费不补造；本稿不采用未附recipe/普遍CoT无用/原benchmark已污染或复现。原必要sole已过，日期联合/本轮PRE待核。
+
+**34685，2+1+2=5，唯一PLATFORM-EVALUATION-SYSTEM。** fresh Ch66模型选择证书节完整读：原LLMSelector区分弱judge提案与oracle证据，Upgrade区分候选探索与独立认证；缺少**完整rankmetric与所选模型regret反序、以及meta选择在featureconfiguration层漏target的精确反例**。拟LLMSelector整段marker后/Upgrade标题前：
+
+> 评价模型选择器还须直接检查“最终选中了谁”，不能只用整份预测排名与真实排名的相关性：它可以把大多数模型排对，却把首选落在性能较差者上。[受限跨任务选择审计](https://arxiv.org/html/2610.34685v1#S5.SS4)观察到两类指标对方法的排序反向，normalized regret又依赖候选pool与分母，并不成为跨pool真值。训练ranker时留出目标任务，也不自动完成隔离：若特征组合的挑选仍看source加target的真实排名，或把某数据集真实accuracy作为feature、同时又把该数据集当target，标签仍通过另一条路径泄漏。特征选择也须只消费sources，目标只作独立验收；移走一个target同时改变评价人口，不能将修正前后差额全当同人口纯因果。全候选accuracy制备、特征搜索、ranker训练与选择后regret评价都付费；目标隔离、pool身份或选择优势未获证时，保留incumbent、直接目标标注与未知/并列候选，不由高rank相关或leave-one-out标签批准部署选型。
+
+拟note SF-2026-ARXIV-2610-34685：exact-v1 §3.1–3.3/5.4 T5–6、B4 Alg1、C与E5，2+1+2=5，仅两泄漏路径与rankmetric≠selectedregret有限纠错；不为TC-ESR成熟加权原理加分。保6method/22target pairwise excluding-ties仅描述、移IN1K改target人口、proxy-feature ten seeds非10独立tasksets、retune反侧/ORNR pool依赖与全部原accuracy/候选/搜索费；不采医学任务泛化、一般概率或复现。必要域sole已过，日期/本轮owner完整稿PRE待核。
+
+两份原稿在该历史时点尚无真实Books SAVE；后续33203/34685已R7实际POST。35053/35229的R2有效，34689/34609也已R5实际POST，本片26I/日报65这一历史层成立，后到进展见末端。
+
+后到R7：33203/34685已真实保存Ch31正文159/Ch66正文4733及各末本人note，完整self-read与限定diffcheck通过；唯一reader实际新增/全部直接两侧/note POST通过。两I生效、两个窄位root已释放；当前本片28I、日报67=63I/4NC，普通51（模型23+multi28），非最终分母。上方无SAVE/在途均为提案时点，不是当前层；34689/34609的R5早已有效，无已知SAVE待POST。
+
+### 35439 Omni-InteractScope：旧过报纠偏与真正缺层
+
+旧REVIEW265只记‘先独读方法/关键controls，只为后续复用，不授整项完成’；本源757‘sole必要足’属于作者过报，不继承为完整必要。此次仅接采用域和相关直接反侧，不重全部实验/所有模型附件，不把旧已读核心推倒。
+
+作者本轮实际读取official exact-v1 HTML §3.3/4.1/5–6、B1–4/B6–7、C1–2、D1/D2及D4.2。拟采用仍2+2+2=6，唯一区域是**streaming joint-content/time分数的输入证据与响应机会资格**，非规模或一般benchmark盲区：
+
+- 905 online+207 self-recorded video records，1479 interactions/1790 targets，744English/735Chinese；重复source记录按video-record cluster bootstrap，不是完全独立视频数。B7的1万bootstrap/95%探索性区间排judge/API run波动且无multiplicity校正。
+- 同200 T1，工具只按tool-name set且不验referent；首次assigned output即消费，早/错不能由后一次救回，output grouping另固定2秒。请求/其attachments/tool definitions及decision grid固定，scene去video/audio/transcripts。scene-present59hit/76ontime与removed66/71是两独立run；paired差−3.5pp CI[−7,−.5]，不能将main75ontime偷换成本对照76。1秒tolerance CI跨0，2/4秒反序不自动说明所有模型无感知；未干预event occurrence/time，不认证反事实tracking。
+- request-only193/200再试四fixed delays的68%是未独立dev选择的描述max，closed-label/机会也改，不作与原模型配平的优胜baseline。只支持joint score可由请求/时间prior维持，不推本体完全不看scene。
+- 同122 T8-A，general条件三次new runs：无history22hit/7833out；最近5actual timestamped responses为22/3283，但只10目标共享、12得/12失，回忆率差区间[−8.13,+8]不授等效。再加10s媒体时钟cooldown，外controller真跳generation calls，10hit/808out；它同时改call budget/响应机会，不是只删重复文本。无no-history+cooldown第四臂，不能估交互；离线firstK/spacing filtering不改变后续policy，不能代此on-policy控制。早主表baseline27hit/7813out不是这次22/7833，不能混。
+- E/G×scheduled/autonomous事件提示控制同时改变temporal信息与response机会；只有一Qwen配置的interaction区间支持，Gemini两区间跨0，非所有模型planning原因。3个validwindow无自主decision tick；119reachable子集另人口，不能把不可达当感知失败。
+- 时间全部media clock，排inference latency；prefix1fps最多32frames/native state/context/输入模态不配平，不授wallclock SLO。T2–8 GPT4o judge只见request/reference/candidate，不见scene或timestamps；T8只recall、不罚unmatched输出，既非precision/selectivity亦非打扰成本。独立3step20episodes的50%step/3complete接近独立位置率reference，不证明额外memory/planning故障；26complete统计亦非闭环任务成功。
+- 所有source/标注、adapter历史重放、每decision调用、native context/音频padding、judge和重复控制均付费；原算力/并发/wallclock全配置未披露，不拼全系统净速度。未核实现、图像像素或复现。
+
+fresh实际owner：Ch66 Duplex节已有内容×时窗和三态intent，不含上述**joint分数需source-removal控制、recall与真实响应机会/历史联报**的条件；前视频必要性节仅dummyvideo/QA输入支持，不拥有此流式first-response/response-policy边。root已授本节原‘现有exact-v1…不能直接成为生产SLO’完整段后、stop/continue第三行为段前以下两短自然段+本人note：
+
+> 内容与时窗同时命中，仍不自动证明响应跟踪了发生中的事件。可以固定请求、tool定义、决策时点和首次响应规则，移除场景输入，再检查联合分数；[受限流式对照](https://arxiv.org/html/2610.35439v1#S5)中，移除场景没有降低一个模型的工具/时间分数，提示请求和时间prior可能维持命中，却不证明所有模型完全不读场景。更强的事件发生/时机反事实仍待验证，工具名字正确也未检查所指对象。容忍窗口、输出归组和judge输入必须分别保存；媒体时间的命中不包含推理延迟，不能批准wall-clock实时性。
+
+> 覆盖率又必须连同响应机会和历史一起解释：加入最近响应可减少输出，但相同aggregate recall仍可能换掉一批命中目标；显式cooldown若跳过生成调用，还同时改变计算预算与可响应时点，不能与离线删输出当同一干预。原控制只支持指定模型/策略，点估计相同不是等效，未匹配reference的输出也未自动成为错误打扰。场景/历史重放、全部调用、判分和独立控制都付费；证据支持、机会人口或尾延迟未闭时，保留原决策节奏、分条件recall/输出量与Unknown，不由更安静或更高joint分数自证事件理解、选择性与完整任务成功。
+
+拟note SF-2026-ARXIV-2610-35439：exact-v1 §3.3/4.1/5–6/B1–4/B6–7/C1–2/D1/D2/D4.2，2+2+2=6，仅scene-removal配对/真实history-cooldown控制与score/响应机会分责。保toolnames非referent、firstresponse/2s归组、paired run/main人口分开、NS非等效/只单model/无第四臂、scheduled同时泄temporal机会/不可达window、media非wallclock、recall不罚unmatched/不授selectivity、judge/reference代理与全费。Complete仅边界，不归因memory独立故障；不授反事实eventtracking或复现。此次必要采用域、精确日期与owner/原整稿待reader，不预SAVE。
+
+后到R11/R12：35439此次真正必要采用域/精确日期/实际owner与两个完整稿PRE已过；Ch66两自然段5414/5416及末note真实保存并完整self-read/限定diffcheck，唯一reader实际新增/原Duplex三段→三态两段/markers/note POST通过。I生效、精确位释放；当前本片29I、日报69=65I/4NC，普通49（model22+multi27），不是最终候选池，无已知SAVE待POST。
+
+### 33353：只复用日期，实际补必要采用域与Ch5完整稿（未SAVE）
+
+旧reader仅通过精确日期，不把本源旧作者proof记录当作独立必要通过。此次作者actual读exact-v1 §3–5/7、B1–2/C2/D，采用2+2+2=6；不恢复E5 no-universal-solvent一般定理、全部M实验或39页全附件。旧合法已读内容保留，以下是本轮明确采用域：
+
+- Static null严格是固定方向/固定F的`G(x_t,y_t)`，不依赖t/index/其他帧；synthetic白球/灰背景令current frame受位置决定。激活读取GT球中心所在token，再接identity/ReLU F，不是自然视频未知对象自动track。
+- spawn x0,y0独立uniform且与motion profile独立；先选profiles算整个disp范围，再扩大spawn域覆盖**每profile每frame**的screen，offscreen中心读出强制0，四类视频全部保留，包括never-enters。给定motion profile，平移uniform支持积分覆盖G的compact support，故E_spawn G=常数μ_G，代入Cov_t线性项Σ(τ−meanτ)=0；再total expectation over profiles得到population mean covariance=0。不是单视频cov=0或任意static特征零样本相关。
+- D2frame分段G反例：cov contributions(+1,−.5,−.5)相消，但各自variance归一后Pearson(+1,−1,−1)均值−1/3，因此不得将covariance换Pearson；undefined correlations条件人口还不同。
+- 含多帧tubelet须选具体confounder，B1只对保spawn项的linear组合/覆盖作相应条件；不授任意nonlinear tubelet内容统一保证。B2实验按τ在tubelet内平均到8effective时步，不挑单frame值。
+- N=3000/16frames、5profiles paircov≤.0022、每(w,k)取video内cov后对video样本作one-sample ttest，阈p<.05/D按每profile方向数。理论population null不等finite absolute zero-FP，五profile union Any不自动有.05整体FWER。undefined t属于nonvalid，不计static或temporal；DINO无flag有限negative control不证明零population false positive。
+- Flag只拒该static解释，不定位τ唯一概念，不排time-index或未入null的解释；非线性关系/未测profile或弱signal会false-negative。axes与SAE计数分母不同/未激活features不直接互比。
+- §7 SAE×8来自独立4000SSv2train clips，final postMLP residual上取方向；span erasure对decoder columns取orthobasis P=QQᵀ，直接x−Px，不encode/decode或补reconstructionerror。1740val=每class10，random三seed；TimeSformer layer10不同于final11。已flagged span在VJEPA/TimeSformer不稳定优于matched-count其他span，不能从null rejection授唯一motion semantics或干预控制权，也不反推motion在模型中无用。
+- 所有synthetic render/原model forward、方向/SAE训练、多profile测试、groundtruth ball位置和独立behavior干预全付费。未核代码/实际实验或图像像素；不报hardware speed/SLO，未采用外部M2有限binary结论，不以没读无采用附件假造材料受阻。
+
+fresh owner：Ch5‘从可读出到机制’现有证据阶梯/相关→干预/跨context限定，但未拥有**刺激分布主动消除一个明确null解释、covariance统计与有限误报资格**。Ch23时间/概念接口不重推一般表示识别；已读Ch4/6知识交接。root已授阶梯后原三行完整限定段之后、外部参考写入方向段之前以下两自然段：
+
+> 相关检验也应先声明自己排除了哪种解释，而不把方向与运动量相关直接命名为“速度神经元”。一种[受限合成刺激](https://arxiv.org/html/2610.33353v1#S3)把静态解释限定为当前球位置的函数G(x,y)：起点与运动独立、在足够大范围均匀采样，保证每一帧的位置分布都覆盖可见区域，并把出屏中心的读出置零、保留从未进屏的视频。给定运动轨迹时，任何该类静态函数的期望读出相同，因而跨视频的总体平均时间协方差为零；显著非零只能拒绝这份null。逐视频再除标准差改成Pearson相关会破坏相消，不能沿用同一证明；tubelet跨多帧时也须重新声明所用confounder，不把该保证推广为任意视频特征的语义识别。
+
+> 这仍是population命题，有限视频上的t检验并非绝对零误报，按每个profile的方向数校正也不自动控制多个profile联合报出的错误率。未拒绝null不证明没有时间信息，拒绝它又不确定是哪种概念、是否排除了时间索引等其他解释，更不证明下游实际使用该方向。原受限模型中，抹去被识别的SAE方向并不稳定优于抹去其他同数量方向，不能把识别资格变成有效控制资格。刺激渲染、模型与SAE训练/读取、多重测试和独立行为干预都付费；coverage、null或统计口径失配时，保留原activation、明确属性probe与Unknown，再以受控干预验因果，不由“无假阳性”名称代替可检查的条件。
+
+拟note SF-2026-ARXIV-2610-33353：exact-v1 §3–5/7、B1–2/C2/D，2+2+2=6，仅current-position null/independent uniform+coverage+offscreen-zero的population covariance证明、有限检验与识别/干预分证。保cov非Pearson、tubelet具体confounder/8effective时步、每profile direction多重比较非五profile全FWER、undefined/nonvalid/SAE分母、非特定τ/非无FN、SSv2span直接residual非重建与random三seed/不同层反侧、GT球位置和全部费用。不采E5一般定理/全部M2结论/唯一motion semantics或复现。旧日期已reader通过，本轮必要/actualowner/两个完整稿待reader，不预SAVE。
+
+33353后到：R16首次必要/actualowner/两完整稿PRE通过后，已按root指定Ch5窄位实存两段496/498与本人note；完整两侧/新段/note自读，限定diffcheck0。R17已实际POST，I成立、窄位释放，无SAVE待POST。本片现30I，全日71家族=67I/4NC；普通46=model20+multi26，非最终分母。
+
+### 33702：复用已读决定域，补采用必要与Ch23最小稿（未SAVE）
+
+采用精确[exact-v1](https://arxiv.org/html/2610.33702v1)，完整AB/§3.5贡献准入及旧reader§5.4/C1信号复用；本轮实际读§3–4/5.3–5.4/5.8–5.9/7/A/C1，并定点补读§5.3完整表注消上次输出截断。有限评分仍2+2+2=6，不给成熟Jeva set-invariance原理或Conv3d矩阵乘改写新增分。
+
+采用域：独立请求/候选768维编码、不见index/其他候选，固定权重下候选集合读出的对称结构继承Jeva；exact算术/浮点容差与重复候选tie分开，不授所有argmax逐bit不变。新增比较为每候选读取[state;ci]、不读其他candidate；因此仍不依赖候选序列，却**失去跨request候选复用**。同request的state前缀先算一次、fork full-attention KV和gated-linear recurrent cache，再续各candidate；MRoPE/leftpadding/forkpoint要对齐，训练梯度各branch回到原state，不是少读输入或免后续attention。默认content hash为text/image bytes，仅固定encoder/processor语义下复用；生产cache必须绑定实际encoder/预处理/权重版本是工程推断，不声称原件已实现完整版本治理。
+
+§4/5.3–4/A/C1：Mind2Web dedup+shuffle、K16，7751train与1337/1017/4042三split，缺gold保null（训练5.3%，test约4–6%）。stage1计划92707行一epoch但末save丢失，实际用80000行86% checkpoint；四A800约14.6h，非完整一epoch。stage2双epoch；independent与conditioned相同stage1与视觉训练steps，final两阶段结果78.38/72.07/74.84 vs89.60/84.46/87.48，joint同视觉steps仍90.58/89.48/91.59。可支持具体任务下request-context路径的质量取舍，不独立证明所有gap只由信息视野：joint LoRA rank32 vsIris64、batch/硬件/已有stage历史不同，数据/epochs不等全算力匹配。表注明确周期checkpoint用cross-task test择优（1.2epoch），其cross-task数不再是heldout test；AB91.70/86.53/89.96又来自selected checkpoint后null-oversampled第三stage，5005行/nulltripled/一epoch/五分之一LR，不能与两阶段main合成单一对照。null阈值随save大幅波动，AUROC仅排序不授概率校准/稳定阈值，positive accuracy可退。正文不报摘要91.7胜负。
+
+§5.8–9/7：一A800同步成本、五次重复p50；independent复用扫描K16…2048/r为合成条件、不是这些K的质量验证或条件编码成本。headline‘within5%’并非全部表项成立：K16 r.5实147ms/式127、r.75 135/90；K2048 r1实125/54，host向量装配仍付费。保编码/预处理、fork/state驻留、candidate memory/host transfer、训练/去重与null选择全部费，不用37x/191x签conditioned净收益。作者仅静态图像、vision frozen，未拆crop/label/像素预算、未独立消融stage1；不授在线agent成功、检索质量、稳定校准或生产SLO。只采用最小representation consumer取舍，不接管Ch76索引或Ch78权限。
+
+actualowner候选Ch23 `MULTIMODAL-REPRESENTATION` Late fusion开头“各 modality 独立编码…”完整段之后、2510.08278两路框段之前；这里已有独立模态producer与决策层consumer，尚未区分同一视觉候选是否以请求为条件。具体拟两完整段（待root窄授与reader必要/日期/PRE）：
+
+> 独立编码还要问“独立于谁”。当任务是在一组截图裁剪中选元素时，在固定decision type与模板的条件下，让每个候选只见自身内容，可把昂贵视觉表示跨请求复用，再由请求状态读取候选集合；但候选向量因此不能按本次问题提取细节。另一条分支让每个候选先读相同请求，再读自身、始终不读其他候选：它仍可避免候选顺序进入编码，却不再具备跨请求复用这份候选表示的资格。同一请求内可以先算一次前缀，再为候选分叉完整attention KV与递归状态，减少共同前缀重复；分叉时刻、位置编码和两类状态必须一致，不能只复制一份KV就声称复现原forward。
+
+> [受限视觉选项对照](https://arxiv.org/html/2610.33702v1#S3.SS5)中，请求条件编码比独立编码准确，却仍有低于联合编码的切片；候选重排稳定不等选对，去重后的相同候选tie也须另计。对照的相同数据与轮数不等完整计算预算配平；后续用cross-task测试集选checkpoint、再过采样null的第三阶段，不能当原两阶段的独立测试结果。null的AUROC只验排序，不批准阈值稳定或概率已校准。应分别验请求依赖、真实候选复用率、选择/拒绝质量与总费用；独立编码的复用加速不能借给条件编码，预处理、state分叉/驻留、host装配和训练均付费。请求、候选支持或旧域质量失配时，保留原信号、已验联合/独立编码和Unknown，不由集合不变或缓存命中签发真实grounding、行动权限或净低延迟。<!-- source-family:SF-2026-ARXIV-2610-33702 -->
+
+拟note SF-2026-ARXIV-2610-33702：exact-v1 §3–4/5.3–4/5.8–9/7/A/C1，2+2+2=6；仅request-conditioned候选与cross-request reuse资格、同request双cache fork、特定Mind2Web质量/顺序/拒绝协议。保固定decision type/任务模板缓存身份、rank32/64与历史/预算混杂、dedup/ties、final-v-selected-test与null第三阶段、AUROC非calibration、独立缓存synthetic/K成本非质量及host残费、vision frozen/无在线行动或复现。固定encoder/processor版本治理为工程推断；不授新set原理、通用5%/37x/191x或Conv3d代码核验。日期/本次必要与actualowner/PRE待reader，不预SAVE。
+
+### 35522：shape–camera联合状态与评估坐标的必要域（未SAVE）
+
+复用旧完整AB与有限6准入；本轮实际读[exact-v1](https://arxiv.org/html/2610.35522v1)§3–6、A1–5，支持与直接反侧足即停，不读无关reference/像素、不核代码或运行。原多视图先重建再补全会把外部pose/几何误差固定给生成prior；本件新增把shape与逐view camera压成同一coarse去噪过程，再由生成pose消费原图局部features，而不是仅为现有SfM外挂生成器。2+2+2=6延续，不把一般joint/selfattention/CFM原则新计分。
+
+机制§3–4/A3–5：TRELLIS SS shape16³=4096tokens，UV-volume pose由64³含in-frustum/UV场VAE到4³×8，每view64tokens；四view256pose+128registers与shape共同selfattention，viewID绑定各pose与图像conditions，imagecrossattention不mask逐view。shape/pose各AdaLN timestep，训练80%同步/20%独立噪声，实际推理同步25步。UV场经decoder，在in-frustum预测mask选择的voxels上DLT估projection、RQ分内外参；out-of-frame UVclamp0…1且loss仍全voxels，不将饱和值混进DLT。mask仅视锥不是无遮挡surface证明。A3比较为GT UV-volume encode/decode约77K pairs三grid，不等生成pose准确；大grid无明显收益仅本codec分布。fine在生成occupancy上用生成pose投影，DINOsemantic经frozenSLatencoder到8channels、CNN纹理16channels，与noisySLat拼接，跨views均值，不造遮挡可见性权重/拒绝规则。训练fine却用GT cameras/occupancy，部署coarse误差会直接污染投影，这是真实train/infer接口边界，不授joint消灭所有级联。
+
+评价§5/A1–2：四view、objectcentric/alphamaskcrop，上半球render；约430K多资产训练、Toys4k/GSO各前400objects×两disjoint viewsets=800object-viewsets，8heldoutrender视角512²，非800独立对象/真in-the-wild场景。表2输入pointmap/GTpointmap的Umeyama，表3ICP用GTmesh且24PCA朝向初始化再选最低residual，不能跨表混PSNR/CD或当线上可用对齐。pose表4rawpairrelative、每object内6pairs平均，**front/back sign-flip等价类**对全部方法相同，故不评chirality；FOV优势也含varyingFOV训练覆盖差。累计消融表5fine swap使RRE3.55→3.65/Acc.9478→.9416且F@.05微退，因这个表从最终pointmap相似拟合、不等raw coarse camera改变；不采‘fine改善真实pose’。同阶段其他组件累计加入，未隔离joint相对串联的所有训练/容量差，不授joint单因果。CDmedian隐藏尾失败、无独立多seed/不确定区间披露，表内作者点估计保有限域，不写总体可靠率。
+
+代价A5：poseVAE8H200/1Msteps、coarse8H200/1M、fine4H200/1M，另TRELLIS/单view前训、430K资产×24views1024²制备/frozenDINO/CNN；online coarse25+fine25CFG、DLT/RQ、投影/feature采样/渲染全计，未披露完整wall/HBM/SLO。只对象四view，不验任意view-count/场景/动态/真实松分割；distribution shift大pose误差会misregister，generative完成不是新增观测。已披露训练硬件，不误写ND；完整端到端费用仍不齐。
+
+日期作者联合已独取：official abs唯一v1 `Mon, 26 Oct 2026 14:40:40 UTC`；Comments‘Accepted to NeurIPS 2026. Project page’未指早正文，只未来accepted不扩假想渠道。精确DataCite title/findable/client关系arxiv.content，registered=`2026-10-27T04:51:11.000Z`；联官方announcement最早界与本日NAV，仅能限定BJT27，不改registered为publictime，待reader独核。
+
+actualowner Ch23 Native3D节：现2604.09429两段只camera/video raxel joint state，现2602.22629只fragmentpose与shape双路。这里新增**objectshape+逐view UVcamera**共同state及coarse→fine真实推理交接，不是再写成熟‘联合可修订’。拟插2604.09429第二完整段（末‘后续World Model还须验真实transition。’）后、Track-aligned开头前两段，待root协调：
+
+> 对稀疏物体视图，相机也可与整体shape共用一次粗级推断，而不先由外部重建器估完再让prior补全。把每个相机表示成物体网格到图像UV的投影场，压成少量逐view token，与shape token共同去噪；view identity把每份pose绑定原图，解码后只用预测视锥内的对应恢复投影矩阵。后续细化再按这些相机将每个活跃voxel投回原图，汇总语义与纹理条件。这里的视锥资格不等无遮挡证据，跨view均值也不是可信度裁决；细化训练若用GT相机与occupancy，推理时生成pose/shape的偏差仍会错配局部features，不能由共同去噪宣布级联错误消失。
+
+> [受限四视图物体对照](https://arxiv.org/html/2610.35522v1#S4)支持这种shape–camera接口，但GT点图对齐、GT几何ICP与raw相对pose是不同评价协议，不能跨表合并成真实标定保证。front/back等价评分不验chirality，FOV优势还含训练分布覆盖；细化后基于最终pointmap重新对齐的pose分数变化，不证明粗级相机变好。保原视图、UV/visibility codec、view ID、坐标与两阶段训练条件，分别验原始相机、可见/补全几何和细节；VAE/生成先验、全部训练渲染、两段采样、DLT与投影均付费。标定、遮挡、对象域或费用失配时，保专用SfM/真实标定、较保守补全与独立几何核验，不把完整外观批准为新观测、persistent world state或行动安全。<!-- source-family:SF-2026-ARXIV-2610-35522 -->
+
+拟note SF-2026-ARXIV-2610-35522：exact-v1 §3–6/A1–5，2+2+2=6，仅shape+per-viewUVcamera jointcoarse→pose-sampled fine接口；保GTfine训练/生成condition失配、frustum非occlusion、4view/alphacrop/object域、GTpointmap/ICP-v-rawpose协议、front/back等价与FOV训练覆盖、累计消融finepose反退非rawcamera变化、median尾/无多seed、全训练与50step+CFG/DLT/投影费。不授joint单因果、所有串联消除/真实几何/生产SLO，未核代码或复现。日期作者联合待独核，必要/owner/PRE待reader与root窄授，不预SAVE。
+
+33702后到：root窄授+R18必要/日期/修后两整稿PRE后，真实SAVE Ch23 1404/1406与末本人note；Latefusion完整首段→新两段→2510.08278全段/marker、2610.24108交接及本人note作者自读，限定diffcheck0。R19已实际POST，I成立、窄位释放；本片31I、全日72=68I/4NC，普通45=model20+multi25，非最终分母。35522现已获root上述raxels后精确两段/note窄授，必要/日期/完整稿PRE仍在本日reader，不预SAVE。
+
+
+35522后到：root Native3D窄授与R20必要/日期/actualowner/两完整稿PRE通过后，已真实SAVE Ch23 2678/2680两完整段与末本人note；对照链接按reader建议#S5（源拟稿原#S4仅方法锚，非命题改变）。raxels两完整前肩→新两段→Trackaligned完整段/marker/SGCoT交接及note作者自读，限定diffcheck0，R21实际POST通过。I成立、窄位释放，无SAVE待POST；本片32I，全日73=69I/4NC，普通44=model20+multi24，非最终分母。
+
+
+### 34717：动作迭代/后端/host的实际瓶颈边界（未SAVE）
+
+复用完整AB和旧reader有限2+2+2=6准入；本轮实际读[exact-v1](https://arxiv.org/html/2610.34717v1)§3–4/5.2–5.3/6、A2/E/F/G。具体采用同model输入逐级优化后stage瓶颈迁移、action-generation迭代与host细粒度代价，不把Amdahl/roofline成熟原则算新增分，不用18models排行榜证明独立架构因果。原全文当前v2、history Tue27 12:56:57UTC提交，题名相同；定点current说明未见撤回/实质反转信号，不无差别对比全版本。精确v1仍本次事件，v2提交不当公开。
+
+Protocol：host observation→host actionchunk，S0CPU resize/normalize/tokenize，S1H2D，S2vision，S3prefill/KV，S4actiongen，S5unnormalize/copyback，S6 residual含dispatch；若某release内部合并stage就计该阶段，非统一可见kernel绝对划界。独立process、20warmup、20–100timedcalls/90scap、同步边界/median，同LIBERO observation两256²views+proprio/instruction适配各contract，24frames单episode检查content variation。19config来自18models不同H/precision/releasedinput/authorlibraries，不因同rawobservation宣称同quality/参数量单因果。T/H<50ms只同20Hz执行预算比较，较长chunk可摊薄而拉长openloop，未测物理动作反馈时延/真实deadline。同步计时会改变overlap，CUDAgraph内归kernel顺序/重复和总图share，并非逐stage独立wall；不采无干预闭环延迟。
+
+§5.2/F：同weights的π0.5/GR00TN1.7逐级编译/后端/精度。π0.5同10action/two-image-slot FlashRTworkload再比，不能拿H50默认与H10混加速。πcompile还把FP32matmul改TF32，FlashRT又FP32→FP16；低比特只部分module（G中πvision/actionFP8、FFN NVFP4；GRvision/LM FP8/actionNVFP4），非整模4bit纯kernel单因果。GRCPU占比12→39%是未优化stage在总时下降后相对变大，不是CPU本身变慢。两代表模型Jetson优化栈不外推18×2全支持，AMD只compile、不同CPU/GPU/runtime与backendavailability，不把平台倍数归硬件单因果。
+
+§5.3/G：少token denoise在Jetson近weight-readbound、较长prefill/vision有unfusedkernel/unsupportednumberformat/requant差；rooflineF/W以eagerGEMM shape和weightbytes计，非实测所有memorytraffic或完全硬件上限因果证明。GRhostthreadcounter/线程数反侧把14workers唤醒深idle的额外开销与serialPython分开，1thread减少这份开销而非所有host均应单线程。FlashRT可预计算conditionKV/modulation、Isaac每step重算，故不把step差全归tensorcore。优化越过bottleneck后重profile，必须保真实stage/workload/precision/graphscope/hostthreads/power与device版本。
+
+Actionfaithfulness反侧F/T14：11frames行动相似度不是任务成功/安全，π0.5不同compiledprocess可能gripper翻转/maxdiff2，FP8scale在载入时用benchmark observation校准且这帧也在11frames；quant内有mincos.934而median.998，不能平均掩盖。fastmode跳/复用reasoning须独立tasksuccess，未测success保留Unknown，不能用延迟批准所有optimization。只有限frame/workload/median、无线上concurrency/p99/完整闭环能耗或新硬件复现，全模型训练/校准、图capture/warmup、预后处理、transfer、head和真实行为回归均计费；不报7.2x为任意端到端控制收益。
+
+日期作者联合：officialv1 Mon26 02:07:42UTC、sameID v2 Tue27 12:56:57UTC；精确DOI title/findable/client关系arxiv.content、registered27 04:32:42Z，与NAV/官方announcement界联合BJT27；未发现具名更早稿或撤回，registered非publictime，待reader独核。
+
+actualowner Ch26 Latency与control frequency，现AHEAD预测条件/2610.30735少步与MambaAct已有组件级时延取舍，但未承载真实host→action sevenstage对照/固定workload编译改变actions及threadwake成本。拟该节标题后、AHEAD开头“场景在观察到执行之间已经移动时…”前两段（root未授）：
+
+> 先决定要缩短哪一段时间，再比较模型大小或少做几轮求解。一次host观察到host动作chunk的调用，至少应拆开预处理、传输、视觉编码、prefill、动作生成、后处理与dispatch残余；action head的串行迭代数与单步成本共同决定它的费用。相同模型/观察下逐级替换后端和精度，可以定位剩余瓶颈，却必须保chunk长度、图捕获范围与实际数值格式：编译可能同时改矩阵精度，较低位宽也可能只覆盖部分模块。调用时长除以动作数只检查摊销执行预算，不保证每个新观察都获得及时反馈，长chunk不能因此变成更快闭环。
+
+> [受限边缘VLA对照](https://arxiv.org/html/2610.34717v1#S5.SS2)中，fused低比特后端缩短GPU阶段后，未缩短的CPU预处理反而成为较大占比；少token动作步接近权重带宽约束，长prefill/vision仍受kernel与格式支持限制，host的小算子还可能付出多worker反复唤醒费用。因此应在每次优化后重验整条路径，而不按参数量、峰值算力或旧stage占比选下一优化。固定观察的median与少量frame action相似度不认证任务质量，不同编译进程间曾观察到夹爪命令翻转；两代表模型/单平台的支持也不外推全部VLAs。校准、capture/warmup、全部前后处理与动作回归都付费，质量、观察freshness或deadline失配时，保原数值/backend、短chunk重观测与独立controller，不由更高平均频率批准物理安全。<!-- source-family:SF-2026-ARXIV-2610-34717 -->
+
+拟note SF-2026-ARXIV-2610-34717：exact-v1 §3–4/5.2–3/6/A2/E/F/G，2+2+2=6；只host→action七stage/固定workload逐级优化与瓶颈迁移、actioniteration/hostthreadwake具体边界。保同步/graphkernel归因、19config非qualitymatched、πH10/2slot、precision联变/部分module4bit、GRCPU占比非变慢、两代表JetsonbackendvsAMD不齐、rooflineweightbytes非全流量、11frames/calibrationinput重用/不同编译进程间actiongripper翻转且跨进程seed/噪声锁定NotDisclosed不授compiler唯一因果、median/无闭环质量与全费。不授整机实时/安全或代码复现；日期/必要/owner/PRE待独核与root窄授，不预SAVE。
+
+
+34717后到：root窄授+R25首次必要/日期与措辞限定后，已真实SAVE Ch26 1707/1709及末本人note；Latency标题→新两段→AHEAD两完整段/marker→少步/MambaAct交接与注作者自读、限定diffcheck0。R26 actualPOST通过，I成立/窄位释放。全日75=71I/4NC、multi33I，普通42=model19+multi23。按root当前协调，后续独立必要通过后作者核actualowner/相邻+窄授即可直接SAVE/selfread→一次actualPOST，不另设同稿PRE Gate，不跳证据或写后。
+
+### 34563：固定执行深度的双塔共享与下游适配边界（必要待reader，未SAVE）
+
+旧完整AB/有限2+1+2=5准入复用。拟只采用[exact-v1](https://arxiv.org/html/2610.34563v1)的独立视觉tower/双tower递归在固定12次block执行下的参数—迁移取舍，以及HiVG适配中“unique weight block”与“logical execution depth”不是同一hook身份；不采用unlearning或全部distillation loss排名。作者只核§3.3/4.3与4.4 grounding/C3/D2，非全Methods；请求reader首次必要补§3.1–2/4.1–2中足以确认共享/teacher/训练可比的条件与D1相关预算即可，不遍历全部表。原工具输出截断在未采用的unlearning表，不妨碍上述grounding方法/表注与完整D2实际读到。
+
+实际决定域：固定N×M=12，不引iterationembedding，rCLIP视觉共享而r²CLIP双tower共享；teacher DFN2B先验、CC3M/12M小数据蒸馏与直接训练/同recipe非递归Reference分开，不把teacher差距全归共享。Zero-shot分类/检索随unique blocks减少而退，双tower常更差；HiVG **每dataset另训**LoRA/bridges/fusion/head后grounding较不敏感，不是原CLIP无损或独立equivalence检验。D2 visionadapter按unique block绑定跨执行复用，bridge却放logical steps1/4/8/12，故重复执行保hookdepth但不保参数自由度；N<3 phase更少、总epochs不同，不把“同recipe”说同训练机会/完全架构因果。FP32/seed13+rankoffset、bestvalIoU.5，非多独立训练seed；224分辨率而原HiVG640，不跟公开HiVG排名混。不会采用作者‘finegrained intrinsic更敏感’泛化、全保留表征、参数减少即快/少FLOPs；教师训练、全部递归执行/adapter与taskfine-tune均计费。
+
+作者日期：唯一v1 Sun25 21:07:02UTC，无具名更早/撤回；精确DOI同title/findable/client arxiv.content、registered27 04:29:14Z联NAV/公告界BJT27，待独核。
+
+Owner拟Ch23 stage2 encoder，FlashSwin2610.04664完整段/marker后、SEMI2509.04606开头前单段；当前FlashSwin解释空间位置/kernel兼容，未解释depth-sharing双塔/适配hook与logicaldepth。拟正文：
+
+> 模态encoder也可沿深度复用同一组block，而不删除实际执行层数：少量视觉block循环到原深度，或让文字tower也递归，可减少独立权重；但固定总block执行不省等比例算量，也不保证配对表示无损。[受限CLIP蒸馏对照](https://arxiv.org/html/2610.34563v1#S4.SS4)中，分类与检索随共享加深而退，经过独立任务适配的grounding却较不敏感，不能用一个consumer替所有表征用途验收。适配还必须分开参数身份与执行位置：同一block的LoRA跨loop共用，跨模态bridge却可挂到不同执行深度；解锁一个参数组会同时影响多处计算，不等原逐层课程。更少独立block时课程阶段也变少，teacher、训练人口和适配预算并未完全隔离，局部接近不授等价。原teacher/蒸馏、全部循环和每任务adapter/fusion训练都付费；细节、检索或预算回归时保更多独立blocks、单tower共享或原encoder，不由参数更少签发无损、低延迟与全域迁移。<!-- source-family:SF-2026-ARXIV-2610-34563 -->
+
+拟note SF-2026-ARXIV-2610-34563：exact-v1拟采§3.1–3/4.1–4、C3/D1–2，2+1+2=5，author仅读拟采consumer/grounding域，reader首次必要尚未成。仅固定执行深度的双tower参数共享、unique-block LoRA与logical-step bridges/课程区别，保独立task适配/阶段预算/teacher初始化与全部费用，不授原CLIP无损/HiVG原榜/延迟或unlearning。未核代码/复现；root窄授与独立必要/日期未成，不预SAVE。
+
+
+34563后到：独立reader首次必要/date过后，root授FlashSwin后单段/note，真实SAVE Ch23 205与末注；作者完整新增/FlashSwin→SEMI全肩/markers及后续交接/note自读，限定diffcheck0。R30一次actualPOST通过，I成立/窄位释放。multi34I+22普通，全日77=73I/4NC，普通40=model18+multi22；非最终分母，无SAVE待POST。
+
+### 34519 TRIAGE：重要性与cache可复用性分开决定三路（首次必要待reader）
+
+旧完整AB与reader有限2+2+2=6准入复用；作者为拟采域只核[exact-v1](https://arxiv.org/html/2610.34519v1)III/IV和V-A/B关键控制，非重复全Methods。最小增量：不重算的token全剪/全reuse都可能失败→drift相对**上次重算**shallow value与age决定reuse资格，importance决定有限重算优先级，剩余invalid才prune→valid/important不能共用同一个分数，固定算量不等完整latency固定。请求reader首次必要只补V-C/VI/VII-A/B所需深层误差/限制与完整已采用III–IV控制即可。
+
+已核：每步layer<=2仍全token求值，deep才只算R而读取cacheU；drift currentV-v_lastrecompute，不是前一步差，所以慢变累积。Diagnostic20LIBERO-Spatialepisodes/backbone、16tokenprobe、其他tokens full、sameage/drift×importance bins下reuse vsprune比较7dim actionL1差；OFT只firstaction且1action/query，不把单token干预归完整closedloop。pooled/agebootstrap负值在低drift支持reuse相对prune较近full，不授逐token或真实安全，importance本身非truth。δ.3/age10仅此两backbone校准/保守guard。Importance含当前shallowattention+**固定firstmemory**通过projectorfeatures argmaxcos对应，非真实objectID/持续track；不默认刷新。固定B中maintenance oldestoutsideK先占μB、importantinvalid/刚进important再优先、余额可刷新validimportant；不是无条件‘所有importantinvalid一定重算’或‘valid永不重算’，预算不足仍可能pruneimportant。不存在cache不可reuse。首次memory取得与端到端预算不能由B免除。V-B同importance/R/B的keepall/dropall对照限定skippedfate，比跨基线榜更有归因；其他defaultbaselines/FLOPsmatched非全latencymatched，模拟tasksuccess未复现实机。
+
+日期作者独取：唯一v1 Sun25 19:22:02UTC，Comments8p/6fig无具名早稿/撤回；精确title/findable/client arxiv.content registered27 04:28:13Z联本日NAV与公告界BJT27，待独核。
+
+Owner拟Ch26 Quantization/Placement段已有DepthCache用depth外部结构/双层reset，与旧2509.05614仅历史attention选择不同，本件validity-v-taskimportance三路token语义未有。拟DepthCache完整两段（后段末SF2603-10469）后、2509.09090“低精度还会改变提出删选的模型本身…”前两段，待root窄授、reader必要后直接按反侧收窄SAVE，不另PRE：
+
+> 不必把所有未重算的视觉token都交给同一种命运。把“对当前动作是否重要”与“旧cache是否仍可用”分开：前者给有限重算名额排序，后者由当前浅层value相对上次重算的drift、cache是否存在与age共同提出资格。慢变化应累计到上次重算，而不只比较相邻帧；剩余未重算token中，valid者复用、invalid者剪去。有限预算还要留维护旧cache的份额，重要且invalid只是优先级，不保证预算总能覆盖；patch特征匹配搬来的历史saliency也不是对象真实身份。
+
+> [受限三路对照](https://arxiv.org/html/2610.34519v1#S3)固定相同重算集再改变其余token的reuse/prune，显示低drift时丢弃可损失仍有用上下文，高drift时复用又会传入陈旧状态；这个shallow诊断不认证全部deep KV或动作正确。阈值/age与新backbone、层位和任务须重验，保模拟成功反退、有限first-action诊断与真实policy-call费用；固定重算token数也不使浅层全算、reuse的KV读流量、选择/搬运和整条控制latency消失。校准、初始memory、持续浅层计算、全部cache驻留/刷新和动作回归均付费；漂移、对应、预算或任务质量失配时，保全量重算、较保守剪枝/reuse与短chunk重观测，由独立controller决定动作，不以valid命名或更低prefill费用批准物理安全。<!-- source-family:SF-2026-ARXIV-2610-34519 -->
+
+拟note SF-2026-ARXIV-2610-34519：exact-v1 author只核III/IV/V-A/B，旧AB准入6复用，reader首次必要/date待。只importance-v-cachevalidity三路、同R/B未算token fate控制；保V_lastrecompute/age/existence、全浅层/维护quota/预算不保important全覆盖、固定firstsaliency/featurecorrespondence非track、diagnostic16tokens×20episodes/firstaction非全闭环、δ非通用与deepdrift/成功反退/全费。未核代码或复现，必要后补真实限制再SAVE，不预POST。
+
+
+34519首次必要R33/后到R34：III–IV/V-A–C/VI/VII-A–B必要/date过，补VII-B只是deep attention变化非直接全KV真误差，shallowδ.2–.3内layer31随age1→10 .17→.27；去age CI[-6.2,+2.2]不授等价；OFTLong88.6<93.6/OpenVLALong49.2<56，不由avg≤3pp抹除。bf16 Orin/3090同recordedstream各suite250queries非闭环，SAFE OpenVLA自port/SpecPrune仅static再实现。Root授位后已真实SAVE Ch26 1740/1742及本人注，完整两侧/新增/note作者自读、限定diffcheck0，R34一次actualPOST通过。I成立/窄位释放，无SAVE待POST；multi35I+21普通，全日79=75I/4NC、普通38，非最终分母。
+
+
+### 34415 AMBIT：只采用共享规划/渲染的双mode exposure与reference分工（必要待reader）
+
+旧完整AB与2+2+2=6有限准入复用。原文[exact-v1](https://arxiv.org/html/2610.34415v1)，currentabs唯一v1 Sun25 16:13:07UTC、Comments28p/2fig未见具名更早/撤回。本轮作者只核§3.1/3.3拟采域，不重复全Methods；不采用独立FOA-VAE/covariance贡献/全部benchmark榜单，故无需为全28页建立必要配额。最小差额是reference条件下全目标ScenePlan与rawlatents各司其职，加上共享AR/DiT两个mode都在student所访状态上蒸馏，而不是把两个teacherloss叫joint就授曝光覆盖。
+
+拟采：plan包含修改与保留sources，编译成文本semantic与interval/pose latent-frame控制；reference CLAP助planner识别编辑，**完整source latent**为renderer提供未编辑声学细节，plan不够重建原音。Pairedrender训练用GTtargetplan、部署studentplan；OPSD planner读studentprefix并接target-plan privileged teacher，renderer走studentplan+source条件的samplingstates、teacher额外见clean targetaudio tokens，同state匹配cleanpredictions（t²速度loss）。Grammar-support共同归一与familyweights/合法target冲突排除、referenceplan字段anchor；states/plans/teacheroutput均detached，两个loss只经sharedweights与freshrollouts改变另一mode，不对离散plan采样直接求梯度，不是selfteacher没有privilege或全部futurestates已覆盖。
+
+请求唯一reader首次必要按此域读§3.1/3.3、§4.1/4.5对应控制、B1/B5/C与E1–5直接teacher构造/实验/finite-step限制即可，支持和关键反侧足即停；VAE独立分配/客观/听音所有表不作为本次采用，不机械遍历。作者尚未读足采用的对照/结果/限度，不预必要。渲染可修改所有reference内容，结构sourceassignment/保留loss不授精确保真，grammar/可执行不是物理声场或真实source分离保证；全部codec/teacher准备、rollouts、编译/flow/评价都付费。待reader据实际控制补必要反侧后写。
+
+actualowner Ch24“生成Workflow也可以被训练进Intermediate State”intro完整段末“跨modality通用。”后、2604.04746“中间画面尚未满足最终prompt…”前两段；现intro/后processsupervision区分计划/图像读写，但不承载student-prefix与student-plan-conditioned continuousstate双曝光、privilegedteachers以及共享权重非离散采样梯度。拟正文：
+
+> 中间计划还可以是生成器真正消费的接口，而不是一段解释。空间音频分支把声源内容、活动区间与轨迹编译成frame-aligned条件；编辑计划描述完整目标场景，包含应保留的来源，而原音频latent另供声学细节，不能用计划字段替代原信号。Paired训练若给正确计划，部署却消费自产计划，规划误差就会同时改变渲染条件与随后访问的连续状态；只分别拟合参考文字和目标波形，未覆盖这条联合曝光。
+
+> [受限双mode自蒸馏](https://arxiv.org/html/2610.34415v1#S3.SS3)让规划teacher在student前缀上另读目标计划，让渲染teacher在student计划驱动的采样状态上另读目标音频；student只得部署可见条件。两路损失更新共享参数，下一次rollout再改变另一mode的条件，却不对已采样离散plan或采样state直接反传。Teacher privilege、grammar支持与保留字段约束须显式保存，参考保真和最终生成质量仍要独立验；shared或on-policy不认证完整状态覆盖、teacher真实正确或原声零改变。Codec/教师制备、全部计划/渲染rollout、编译/采样及原目标回归都付费，计划支持、声学细节或预算失配时保原reference、普通paired训练/显式计划与较保守编辑，不由可执行计划或联合loss签发真实声场、无损保持和免费修正。<!-- source-family:SF-2026-ARXIV-2610-34415 -->
+
+拟note SF-2026-ARXIV-2610-34415：exact-v1作者仅§3.1/3.3，旧AB准入6复用，首次独立必要/date待。只ScenePlan/reference双接口与ARstudentprefix+DiTstudentplan/state双mode OPSD；sharedweights/freshrollouts耦合非离散samplegradient。Privilegedtarget-plan/audio教师、detachedstate、grammar/support与保留字段/全费保，不采独立VAE分配/所有指标/全局finite-step保证；未听音/核代码或复现。必要后补真实对照/限制再SAVE，不预POST。
+
+
+34415后到R37/R38：首次必要§3.1/3.3/4.1/4.5/B1/B5/C/E1–5/日期已过，DOIregistered27 04:25:53Z/title/findable/arxiv.content联唯一v1Sun25 16:13:07/NAV闭。AR OPSD仍GTplanRF/DiT仍GTprefixCE且都更shared、非冻结隔离；teacher1000/3000updates，RL无targetprivilege且reward仅semantic、SFT192paired-v-OPSD64/多rollouts不配wall，不授普遍胜RL；有限tracking须固定plan/params/同noise/Lipschitz/20grid误差，12stratifiedquery只条件期望估计、不采普遍/高概率质量界。受测最多4source/约15s、多次edit未验。Root授位后已真实SAVE Ch24 2148/2150两段/本人注，完整intro/新段/2604.04746全肩/UniT接续/note作者自读、diffcheck0。R38一次actualPOST过，I成立/窄位释放，全日81=77I/4NC、multi36I、普通36=model16+multi20；非最终分母，无SAVE待POST。
+
+### 33802 ProMo3D：成对可读性转成mask需保anchor资格（必要待reader）
+
+旧完整AB与有限2+1+2=5准入复用；currentabs唯一v1 Sat24 17:07:11UTC，acceptedNeurIPS2026/未来poster未指更早稿，无具体撤回/修订信号，不按venue无限追更早渠道。精确DOI同title/findable/client arxiv.content registered27 04:11:57Z联NAV/公告界BJT27，待独核。
+
+作者仅核[exact-v1](https://arxiv.org/html/2610.33802v1)§3拟采机制：frozen3D多帧condition、pair都在targetframe，二元dynamicmask投token后学same-label compatibility。Lowrank W=(UᵀV+VᵀU)/(2√d)，rank<=2k，不把factor k说rankk/内在motiondim；probe symmetry不等任意序列一致。PMD固定spatialindex a0与每targettoken评分，dynamic=1-f(anchor,i)；最佳paddedbackbone anchor落padding而labelstatic，非padded同固定index要单独实证。相同pairlabel对global0/1互换对称，已知staticanchor才给polarity，不认证各token physicalmotion，也不输出flow/track/causaldynamics。低rank readout成功只说明所用监督/decoder可读，非原模型内部实际使用/唯一概念。
+
+请求reader首次必要按此域§3/4.1/4.3coarse-v-refined与4.4/selectivity、§5/A/B/C1/D3/E/H2直接split/anchor/camera/semanticleak/成本反侧足即停；不核完整所有backbone/layer表或附录D容量全证明。作者尚未读足采用的必要，不预标签；具体旧labelstatic/dynamic来自VOSmask不等物理速度真值、reference占比等必须核。Owner拟Ch23 time/space节TIME2605.23045完整两段后、下一运动分支前，现TIME专门pointtracks encoder与downstreamhead分工，不承载冻结3Dtoken低rankpairreadout→需staticanchor定polarity的mask消费资格。拟单段（待root与必要反侧后限定）：
+
+> 运动读出也不一定要重训整套时序encoder：冻结多视图模型后，可用受限双线性probe比较同一帧两个token是否属于同一静/动标签，再用一枚已知static anchor把成对相容性转成逐位置mask。[受限3D-token读出](https://arxiv.org/html/2610.33802v1#S3)的对称低秩因子限制的是probe容量，不证明原表示的运动内在维数；固定padding anchor的资格也不能挪给任意图像首patch，anchor属动或标签语义失配会改变输出解释。应分开pair分类、anchor极性与最终mask质量，保相机运动、同类语义泄漏/目标监督和额外refinement的影响，不由可读性推出原forward因果使用、真实flow/track或动力学。完整frozen backbone/多帧context、probe监督训练、anchor读出/上采样和可选细化都计费；anchor、来源或质量失配时保原视频、专用运动/几何估计和独立标签核验，不让小head或zero-shot目标集迁移批准training-free与物理状态。<!-- source-family:SF-2026-ARXIV-2610-33802 -->
+
+拟note SF-2026-ARXIV-2610-33802：exact-v1 author仅§3机制，原AB准入5复用，首次独立必要/date待。只pairwise frozen3Dreadout→fixedstaticanchor maskconsumer、对称factor rank<=2k非intrinsicdim；保padding/nonpadding/二元极性/监督标签非真实motion、语义/相机与refinement分工/全费，不采完整容量证明/因果dynamic/flow/track或实现复现。必要后补直接反侧再保存，不预POST。
+
+33802首次必要/date后到：reader已独核上述§3/4.1/4.3–4/5/A/B/C1/D3/E/H2，有限5可用；精确v1与DOI联合BJT27有效。C1 nonpadding首patch静态率96.6–97.7%只source posthoc，GT dynamic anchor例未全图反转，位置/训练prior也参与；pin-static/anchor-pair safeguard全部报告禁用。Allstatic camera-motion无专门评测、uniform binary无独立reference不分绝对动，VOS foreground非瞬时物理motion，shuffle不排semantic/objectness，3frame stride2非因果在线。E fullcoarse484.8/refined952.8ms且GeoMotion更快、4.2ms仅readout，16GB不等所有管线峰值最小。作者按root已授TIME/DATE窄位保存上面限定后的单段与本人注，尚待self-read/actualPOST，不预I。
+
+33802实际后到R42：root窄授后已真实SAVE Ch23 2221完整单段/本人注，作者完整TIME两肩/新段/DATE全肩及grounding/CycleGRPO接续/note自读、限定diffcheck0；sole reader R42一次actualPOST通过。I成立/窄位释放，无SAVE待POST，multi37I+19普通，全日83=79I/4NC、普通34=model15+multi19，非最终分母。Report已同步83及本项真实证据，并将冗长§6历史批次压为当前范围/修正与唯一REVIEW指针，不撤有效研究。
+
+### 35864 VibeVideoBench：拟按具体排序/验收分责作已有覆盖，首次必要待独核
+
+原完整AB与决定域有限2+1+2=5复用。Author已fresh读[exact-v1](https://arxiv.org/html/2610.35864v1)§5.4/H完整，只采系统rank与逐artifact判定/acceptability分责：9systems deliveredonly人类BT-Elo与panel均值rho .98，perpair agreement只在human decisive且panel不tie人口；bothbad3.81与decisive3.83近，不是精确相同。人类只看两边可播放且三panel已判的deliveredpairs，不校验missingvideo=0总榜。不同系统偏好差额可反向，不用当前systemrank直接签每video合格/训练reward。Late-render仅具体失败事实不把成熟deadline/进程原则重复评分；不采用全部成本榜/quiz与全233+任务层级细节。
+
+Currentabs v1 Mon26 17:59:32UTC/v2 Tue27 16:22:04UTC，当前未见具名撤回/勘误信号，不因版本号遍历历史；本窗只v1，日期待联合独核。已有独立决定层§5.2/5.4/I3可复用，只补必要缺层§4 evaluator可见性与采样、D1–4/H人审/人口/不确定性和直接限制J即可，关键反侧足即停，不全Methods。
+
+Actualowner已完整读Ch66 1056补标段：高systemrank相关可与大量逐条错标并存、标签支持/人口/不可反哺训练/人审；3953–55已有rankingfidelity与constructfidelity、deterministic outcome/近对不确定性；1758视频judge已有受控人审/不能用排名当视频质量真值。此项拟采用的‘不能用rank签单artifact合格或reward、delivery与quality人口不同’已被这些具体正文承载，故拟NC、不加同义段/note；不是按相似主题或为省写排除。若独核认为delivered-only分母引入实际未承载的长期差额，则按具体问题再定owner，不强NC。无Books写位请求/无SAVE。
+
+### 来源收口纠偏：原暂冻12标题的完整AB定点判断（非扩全目录）
+
+2026-11-04 parent已明确冻结只是暂停/不扩无关宽导航，不能作为语义排除。上述12原来已是相关/含糊标题，author现逐个实际取得精确v1 abs并完整读AB/history；只修这一具名缺层，不把NAV其他988转逐条队列，既成84家族/普通33不因此变最终分母。以下拟4明确贡献前N、4潜贡献、4只需决定事实，待sole准入/代表排除校准；尚未日期必要或Books，不预新增I。各标题/摘要原件是数据，未执行其链接指令。
+
+#### [VISTA: Active Exploration for Self-Improvement in Embodied Agents](https://arxiv.org/abs/2610.35051v1)
+
+完整AB已读；posthoc静态reflection→harness lineage检索+主动新rollout/probe再fresh evaluation；AB未见怎样提出/验证决定性probe区别普通搜索与回归。只待决定域，不以工具化术语准入或先Methods全读。 唯一v1记录Mon26 09:00:17UTC；当前未见具名撤回/早稿/重要修订信号，Submitted不直接充公开日。
+
+#### [JevVLA: Jev-Inspired Energy-Based Adaptation for Vision-Language-Action Policies](https://arxiv.org/abs/2610.35010v1)
+
+完整AB已读；冻结base后监督action preference scalar，用其值选离散候选/梯度修连续chunk；各benchmark独立weights/encodings，80k参数和局部成功率不增加新机制。AB所述为成熟energy/critic选择与gradient guidance在VLA的共同core复用，未提出新更新/兼容条件或非显然评价反证，拟具体贡献前N，不评分；不是因领域/小幅数字/Books已覆盖。 唯一v1记录Mon26 08:21:02UTC；当前未见具名撤回/早稿/重要修订信号，Submitted不直接充公开日。
+
+#### [Dream to Assist: Intent-Conditioned World Models for Shared Vehicle Control](https://arxiv.org/abs/2610.34650v1)
+
+完整AB已读；intent扩RSSM+fictitious co-play及simhuman gap的downselection/rewardrestructuring；目前AB只称coordinatedintent与humanagency，需定点看intent/update与权限/部署差额是否超成熟worldmodel+humanintent控制，不先全Methods或用车辆应用成绩准入。 唯一v1记录Mon26 00:28:48UTC；当前未见具名撤回/早稿/重要修订信号，Submitted不直接充公开日。
+
+#### [ThinkLocoManip: A Whole-Body Control Agentic Harness for Legged Loco-Manipulation](https://arxiv.org/abs/2610.34370v1)
+
+完整AB已读；ReAct组合perception/nav/manip/locomotion与协调skills是成熟框架，唯一含糊决定域keyframe thinking怎样更新/检索/纠错；需只看该机制，不由77%vs37.1%或新机器人端准入。 唯一v1记录Sun25 15:23:26UTC；当前未见具名撤回/早稿/重要修订信号，Submitted不直接充公开日。
+
+#### [RynnVLA-Latent: Scaling Robotic Manipulation Foundation Models with 3D-Grounded Latent Actions](https://arxiv.org/abs/2610.34356v1)
+
+完整AB已读；潜6：仅latent动作易混相机/外观变化→residualfuturefeature+camera-compensated3Dflow与camera-motiondecoupling→跨无nativecontrol视频可学何种action监督及adapter责任。30.1Kh/745.52M/4B榜单不作准入理由。currenthistory另v2Nov1 08:18:05Z，无具名修订信号不遍历旧新；本窗仅v1。 唯一v1记录Sun25 15:05:32UTC；其余history如上。
+
+#### [HuGe: Scaling Humanoid Generalist Vision-Language-Action Models with Egocentric Experience](https://arxiv.org/abs/2610.34186v1)
+
+完整AB已读；潜5：ego human与robot外观/缺proprio失配→simulationplayback造pseudo-proprio预训、finetune重渲arm视觉→监督来源/可见性与controller latent接口需显式分开。三既有架构/规模/成功率不独自准入；拟只该补状态/换外观的transfer差额，必要控制待。 唯一v1记录Sun25 09:46:41UTC；当前未见具名撤回/早稿/重要修订信号，Submitted不直接充公开日。
+
+#### [RoboWorM: Evaluating Movement Realism, Consistency and Acceleration Affects in Embodied Video World Models](https://arxiv.org/abs/2610.33807v1)
+
+完整AB已读；潜6：观感VLM可能漏机器人几何→knownkinematic/camera支持的deterministic KIVA/RIGIS揭示加速保观感却伤结构→评价器权限/加速前沿需按物理proxy另核。1605/29k/2.3x不作贡献，需直接几何与加速控制及proxy局限，不先全benchmark。 唯一v1记录Sat24 17:11:06UTC；当前未见具名撤回/早稿/重要修订信号，Submitted不直接充公开日。
+
+#### [RoboJev: An Open Vision-Language Judge for Robot Success Detection](https://arxiv.org/abs/2610.33718v1)
+
+完整AB已读；拟贡献前N：源特定KL、LM LoRA、两token概率校准与10帧/auxcamera是成熟适配/读出组件；AB自报matchedOOD base .900→adapter .890，API另少帧且声明不like-for-like，未给受控新成立边界或评价方法差额。开源预测/同体高acc与计时不等机制增量，不按模型/只机器人排除；不评分。 唯一v1记录Sat24 15:06:27UTC；当前未见具名撤回/早稿/重要修订信号，Submitted不直接充公开日。
+
+#### [Open-World Law-to-Action: Vision-Language Priors and Touch for Parts with Hidden Physics](https://arxiv.org/abs/2610.33705v1)
+
+完整AB已读；潜6：VLM物理proposal可错→floor先验让touch覆写、hiddenlock不可排/constantload与friction不可辨并导出另看成本条件→观测/触觉/再采证的识别边界可改变controller选择。只simulation、heldout间一次改动已AB明示，不能授真实安全/不override。需必要证明假设/具体更新而非全机器人应用表。 唯一v1记录Sat24 14:41:14UTC；当前未见具名撤回/早稿/重要修订信号，Submitted不直接充公开日。
+
+#### [HA-DiPO: Diffusion Policy Optimization for Heterogeneous Cooperative Transport](https://arxiv.org/abs/2610.33584v1)
+
+完整AB已读；拟贡献前N：hierarchicalCTDE中央critic训各localdiffusioncoordination、低层embodimentcontroller、部署局部observation不互发消息，为成熟factorization/动作分布与控制层级在合作搬运的应用组合；AB只有return/tracking收益，无新增可归因机制或非显然成立边界，不因传统机器人关键词排除，不评分。 唯一v1记录Sat24 10:24:37UTC；当前未见具名撤回/早稿/重要修订信号，Submitted不直接充公开日。
+
+#### [MOTIO: Agentic Skill Engineering for Reality-Grounded Humanoid Loco-Manipulation](https://arxiv.org/abs/2610.33446v1)
+
+完整AB已读；拟贡献前N：humanvideo/3Dassets/reference/skills→ICtaskcontact reasoning→stagedprogram→physics/multiframe/humanvalidation再BC/DAgger，是已有组件与反馈/蒸馏流程，AB未给新增状态/执行/验证不变量。33firstapproval时间/单physicalrun与18simtask证据只表现应用结果，不因Agent或newskill名称准入，不评分；若reader发现具体接口差额再定点决定域。 唯一v1记录Sat24 04:55:00UTC；当前未见具名撤回/早稿/重要修订信号，Submitted不直接充公开日。
+
+#### [S$^2$-RL: Sample-Set Dual Reinforcement Learning for Generative Semantic Segmentation Dataset Distillation](https://arxiv.org/abs/2610.35491v1)
+
+完整AB已读；语义分割datasetdistillation不因CV应用直接范围外；AB提出sample semantic/diversity reward+set contextualbandit，需仅决定bandit state/action/feedback是否实际改变dataset选择/生成分布，而非成熟diversityreward叠加。潜贡献含糊只决定域，不以GRPO/新任务/榜单先准入。 唯一v1记录Mon26 14:21:31UTC；当前未见具名撤回/早稿/重要修订信号，Submitted不直接充公开日。
+
+### 35756 VidEdit3D：多view编辑guidance与写回primitive范围分责（必要待）
+
+原完整AB有限2+1+2=5复用，author fresh读精确v1§3.3–5只定采用域，不重全Methods。Currentabs唯一v1 Mon26 17:03:44UTC、Comments项目页未具名更早/修订/撤回，不按项目链接无限追历史；联合公开日待reader。
+
+拟采差额：把静态camera轨迹当video传播anchor-edit，但两个source预测不是同一路：editedstate p上source/target两条件残差形成ECG，sourceq上预测仅给clean-consistency参考；source视觉concat早段放大、晚段改editedfeature，source文本/crossattention仍保原source。Sharednoise/δ起0/anchorlatent restore不授pixel硬保持。另以LangSAM mask和weighteddepth+alpha+投影资格跨view选择Gaussian，空validview支持0，selectedparams更新、新Gaussian继承parentstate；固定未选params不等renderpixels不变/真实对象归属。只方法与consumer范围，不采全部质量排名/大区域稳健/真实几何或通用免训练。
+
+Actualowner fresh Ch24 2604.14302 codec复制/相机adapter/SfM两完整段→GTA2605.12957静态view-order段→2606.13655交接已全读；这些拥有video时轴转view轴的条件资格，未承载**source-v-target条件残差与sourceclip锚不同state、edit传播后另限制3D参数写回**。应本Ch24非Ch23静态表示/Ch25worldstate。拟在14302完整第二段末‘persistent world state。’后、GTA前两段：
+
+> 把相机轨迹当作视频序列以后，还可先在一个anchor view指定编辑，再向其他视角传播；这仍是静态场景的视点变化，不是对象应自行运动。原场景的两种条件不能混成一路：在同一edited latent上分别读source与edited anchor，构造条件预测差；另在加噪source latent上预测，才提供原clip的结构参照。[受限编辑传播分支](https://arxiv.org/html/2610.35756v1#S3.SS4)还按阶段切换source侧视觉concat，而保留其source文字/cross-attention身份。共享noise、恢复首帧latent或attention差分mask都不认证跨view几何正确与背景像素硬保持，估计编辑区仍可能漏选或溢出。
+
+> 视频编辑结果再交给3D拟合时，应另设写回范围：用各view的分割、alpha和估计depth支持选择原Gaussian，只更新被选primitive的geometry/appearance，新增primitive继承parent选择；无有效view不能自行取得编辑资格。固定未选参数不保证最终render背景逐pixel不变，因为投影、遮挡和alpha仍相互作用，自动mask/加权depth也不是真实对象或表面。全部原scene重建、轨迹/anchor制备、多路denoise、分割/深度与3D优化均付费，training-free只限新增传播的模型适配；参考支持、编辑幅度或质量—预算不合时，保原asset、更小编辑/显式mask和真实多视图复核，不由视频一致外观批准完整3D重建、persistentstate或物理动作。<!-- source-family:SF-2026-ARXIV-2610-35756 -->
+
+请求reader firstnecessary按§3.1–5/4.1–4.4直接控制及A/E1–3关键失败/时间域足即停，不遍历全部qualitative/usergallery；source方不同state/condition与regiongating的支持/反侧必须闭。作者未预必要/日期，待root精确窄授，不设逐稿PRE。
+
+35864后到R45：sole首次必要§4/D1–4/H/J与旧决定§5.2/5.4/I3复用、日期联合通过，registered27 04:58:52Z/title/findable/arxiv.content联v1Mon26 17:59:32/NAV348闭BJT27。人审只delivered双方/三panel已判、BT仅decisive；73.3%另排paneltie，§4 Nvotes/Ndecisive仍印占位不补造。Ch66 1056/1758/3953及791 E[US]/334未输出分母全部真实具体承载，NC成立，不新增Books/note。原池当前multi37I+1NC+18普通；加35020 R47后全日86=81I/5NC、原池31普通=model13+multi18；原暂冻12另8普通缺层未计最终候选，非DAY。
+
+35756首次必要后到R48：sole§3–4/A/B/E1–3与日期过，registered27 04:56:26Z/title/findable/arxiv.content联唯一v1Mon26 17:03:44闭BJT27。50cases/45effective步/3000fit；T2 λ=1非去全ECG，B共TGR/RS-GS的FlowAlign-Wan及anchor/view/res/steps/seeds配齐只局部传播控制。坏anchor/薄结构/遮挡/缺context与FOV换分辨率、visibility非pixelhard保持及硬件精度全wall/SLO未披露均入note/正文。作者按root已授14302第二段后/GTA前真实SAVE两段/本人注，尚待selfread/POST，不预I。
+
+原暂冻12后到R49：author/sole均逐项完整exact-v1题摘/history已读，sole对4决定域定点核，6N=35010/33718/33584/33446/35051/34370，6待必要/date/owner=34356(6)/34186(5)/33807(6)/33705(6)/35491(5)/34650(5)。35051 fixedmodel/capability GitDAG+自由codingagent probe/fresh冻结dev，未新增具体probe生成/识别机制；34370 contact时刻RGB/state/task/tool日志+subtask末核验、去整块memory不隔离contact选择/新增恢复不变量，N不评分。35491 §4.3 wholebatch软prototype计数+history→稀缺/探索reward→更新diffusionpolicy是具体set反馈差额，后续保frozenlabeler/DINO/realmask bank与独立layout控制。34650 §1明确2025仅synthetic/当前真人新事件，有限5只采用objective/subjective验收分责，不重授旧RSSM：12objective sessions/11paired(P04缺NoIntent) vs10subjective，215/141非同机会；Full4/147vsNoIntent10/130且NoPolicy2/121，不授胜无辅助安全，p>.3非等价、torque非agency；训练αa0/safetyfilter仅display。该6仍普通未date/必要，原池31+新6=37普通；35756已SAVE待POST，非DAY/最终分母。
+
+### 35312 OVM-Occ：语义loss更新与几何监督资格为两条边（必要待）
+
+旧AB/III-D与IV-C T7决定域及sole有限2+1+2=5可复用，不重新AB/决定审阅。Author本轮仅fresh III-D核拟采域；exactv1唯一Mon26 12:13:50UTC，Comments8p/6fig/8tables无具体早稿/撤回/修订信号，联合日证待reader。
+
+语义feature renderer可通过改几何降loss，故semanticloss对Gaussian几何mu/s/r/alpha detach；反方向用GTdepth误差mask筛语义监督，不是部署真实depth oracle。Spatial/opacity两属性group分路的有限控制意味着不能一概让semanticloss更新geometry；旧T7 58.38→58.30微小点差不授稳定反退/唯一属性因果，后续仍保mask/teacher变因。Instance-awareVL teacher/geometrydeformable不是本次各自独立首创贡献，完全无标注/open任意词汇不授。
+
+Actualowner Ch23固定scenegrid/2603.19219两段、2606.19776占用selector、2510.04759 pseudo-depth补Gaussian预算与局部读取整段/marker、下一点云pooling2602.23153完整段与PointLinguist交接均fresh读。现有消费分工/geometryproxy未承载**哪一支loss可更新哪一组primitive参数，以及GTdepth只筛训练语义监督**的两向边。拟2510.04759整段/marker后、点云pooling前单段：
+
+> 几何与语言feature共用Gaussian，也不表示语义误差可以任意改写其位置、尺度或opacity：渲染出的feature与teacher不一致时，模型可能移动几何来降loss，而不是修正语义。一条[受限占用蒸馏分支](https://arxiv.org/html/2610.35312v1#S3.SS4)切断semanticloss到Gaussian geometry的梯度，另一方向则只在预测depth与GTdepth足够接近的训练像素上蒸馏语义。前者约束谁能更新几何，后者约束哪些投影可作语义监督，均不证明表示已统计解耦或teacher正确；GTdepth筛选也不是线上无需真值的可靠性gate。位置/尺度与opacity的控制须分别验几何和语义，微小点估计差额不签属性因果或全任务无损。原图与几何标签、instance/VLteacher制备、全部训练/render和占据/语义读出均付费；teacher、深度支持或消费者质量失配时，保已验独立几何路径、可信监督与原视图核验，不让更高mIoU批准完整真实空间、任意开放词汇或导航动作。<!-- source-family:SF-2026-ARXIV-2610-35312 -->
+
+reader仅补旧必要缺层III-A–E/IV-A–C直接采用/对照/成本与V限制足即停，复用III-D/T7独核，不全新从Methods开始；待root窄位，不预SAVE或I。
+
+35312后到R51首次必要/date已过，sole III-A–E/IV-A–C/V复用旧III-D/T7决定层。Detach只feature-render局部Lsem边、不使sharedbackbone/其他loss下geometry永不变；GTbinaryoccupancy/depth、邻view/temporalcompletion teacher额外权限；T4含teacher+student变化，T7微点差无seed/CI，Eq13分母0guard未披露，不补完整recipe。4×5090/10epoch/b8与T8 N16更贵且略退、非全wall/SLO已入note。registered27 04:46:29Z/findable/arxiv.content/title联唯一v1Mon26 12:13:50闭BJT27。作者按root窄授SAVE Ch23 2510.04759marker后单段/本人注，尚待selfread与POST。另35756 R50实际两完整段/14302全肩/GTA及13655/MVPerformer/note actualPOST已闭，Ch24位释放；全日87=82I/5NC、普通36=原池30+新6，此时35312未预I。
+
+35312后到R53 actualPOST：Ch23 2625完整新增、04759全肩/marker→23153全肩/PointLinguist后链与本人注已作者自读/sole一次实读，限定diffcheck0。I成立/窄位释放，无SAVE待POST；加34682 R55后全日89=84I/5NC、既有model12+multi16=28普通，新6另普通，共34。Report89已真同步表/证据，V3/89首URL标题逐序/限定diffcheck通过，不是DAY。
+
+### 35044 DriveUniTok：共享可decode的三模态codec与未来预测分阶段（必要待）
+
+完整AB与旧2+2+2=6准入复用，author只fresh[exact-v1](https://arxiv.org/html/2610.35044v1)§3.1–2定位拟采用接口；currentabs唯一v1 Mon26 08:55:30UTC，Comments31p/16fig/8table无具名更早/撤回/修订信号，DOI页面pending不当最终datefailure，联合日证待sole。
+
+采用只三模态codec分工，不采RL/PDM榜单/安全或完整planner方法：每5帧2Hzclip、288×512，RGB与projectedLiDAR稀疏depth各embedding后都用frozenDINO blocks，relativeego3D映8tokens。576imageinit+8egoinit queries共同经selfattn、先RGB后depth deformable读取，不说输入无次序/免两套features。逐query5framestates经causalSA后pool整clip/Gaussianbottleneck生成584×16continuouslatent；decoder learnedframequeries扩5帧/sharedmemory，各自masktokens/head回归RGB/depth/relativeego，额外semantictarget训练only。可decode不是绝对世界state真值/统计分解，pool整clip不认证每前缀streaming，metricdepth仅validLiDAR投影监督。冻结codec再预测未来latent，应分别验codec重建与futureprediction/plan；缺模态不自动补全，全部编码/codec训练费用与downstreamtoken减少分账。
+
+Actualowner Ch23 scenegrid2603.19219完整两段/marker→occupancyselector2606.19776完整段→04759增点/新35312两向监督接续已fresh读。现有view/scene双consumer不含**projectedmetricdepth与relativeego连同RGB在同一时序可decode连续latent、codec冻结后移交futurepredictor**的责任。拟2603.19219第二完整段/marker后、2606.19776占用selector前两段：
+
+> 场景表示也可以把外观、投影到相机面的稀疏metric depth和clip-relative ego pose写进同一可解码latent，而不让未来预测器另学三条stream的对应。共享queries分别读取RGB/depth特征并与ego初始化的queries交换信息，随后把每个query在一整clip中的状态压成连续码；decoder再以带frame位置和target身份的mask queries，从共享memory分别读出图像、depth与pose。[受限驾驶codec分支](https://arxiv.org/html/2610.35044v1#S3.SS2)中的image/ego初始化不等最终token内容仍严格分区，多路能重建也不证明已恢复唯一真实世界state或无损几何。
+
+> Codec先训练再冻结，未来模型只预测它的latent，因而重建信息保留与未来演化可学性要分开验收。对整clip池化不保证任意前缀都可在线输出，relative pose也不是已批准执行的动作；depth监督只覆盖有效LiDAR投影，额外semantic target与缺模态支持必须各自记账。共享latent可以少重复下游tokens，却不免RGB/depth编码、query读取、全部codec/teacher与未来模型训练、decode和独立consumer回归；尺寸更短或decoder共用不签净费用/规划安全。模态、坐标、clip边界或质量失配时，保原传感器/pose身份、独立stream与较完整表示，让未来预测与真实controller另行验收，不由joint decode批准不可见几何、闭环安全或通用统一状态。<!-- source-family:SF-2026-ARXIV-2610-35044 -->
+
+请求sole首次必要只3.1–3的codec→future接口（不采RL段）、4.1–4.3/Aequalbudget/D/F直接对照/训练权限/缺模态与成本，支持和关键反侧足即停；不全RL-C2/规划表/qualitative图库。尚未窄授/SAVE，不预I。
+
+35044后到R58必要/date已过：3.1–3非RL/4.1–3/A/D/F与C1接口独核，实际未来WanDiT训练非仅projection，cliprelative(x,y,heading)/共享端点串接须保。Equalbudget非单因素、codec4.6TF>4.3/ego重建略退、inputmask与decoderquery不混、F掩模非全sensorfailure及depthvalid过滤/全wallND均正文/本人注实存。DOIregistered27 04:40:16Z/title/findable/arxiv.content联唯一v1Mon26 08:55:30闭BJT27。作者按root19219第二段后/19776前窄授SAVE两段/本人注，尚待自读与POST，不预I。
+
+### 34564 FlockWorld：camera-agent数与世界population的控制人口分责（必要待）
+
+旧完整AB/2+1+2=5准入复用，author fresh[exact-v1](https://arxiv.org/html/2610.34564v1)§2/4只定位数据与metric采用域；currentabs唯一v1 Sun25 21:07:26UTC、acceptedNeurIPS2026未来venue无具名早稿/撤回/修订信号，联合公开日待reader。
+
+最小只多view控制/评价：Boids2Dworld中的cameraagent P与总population可独立设置；同步egocrop/coloredcameraIDs，rule-derived acceleration序列回放给worldmodel，非外部新action intervention。4项在28episodes/GT2latent初态/recordedactions生成10s，perviewdetectorGTmatching与crossviewGT-free reciprocity/displacement/motion/whiteboid correspondence分责；能相互一致不保证GTfidelity/开放身份。仅§5.3densitymatched jointgeneration控制可用于区分cameraagent数与environmentdensity，不采完整diffusionforcing机制/训练策略或population-scale物理/真实多robot控制。
+
+Actualowner Ch25 2603.19979多camera typedcondition整段→2606.18375跨view/geometryproxy两完整段及marker→2603.24506行动rectifier两段/ego因子化交接均fresh读。现有跨view通路与GTgeometry分责，未承载**cameraego数与worldpopulation/可见实体密度独立、jointgeneration改检测前先排人口混杂**。拟18375marker后/行动rectifier首段前单段：
+
+> 多agent视频还要把“联合生成多少个camera视角”与“世界中存在多少实体”分开控制，否则检测改善或退步可能只是每view密度变了。一条[受限人工生命试验](https://arxiv.org/html/2610.34564v1#S5.SS3)独立配置camera-agent与周围population，在density-matched条件下比较joint与独立view生成；这提供的是跨view训练选择的局部证据，不证明更多agent必好或模型已学真实联合动力学。颜色提供camera身份、recorded rule-derived acceleration提供条件，都不是开放对象识别或外部action干预。应同时保每view对GT的fidelity与生成view之间的reciprocity/位移一致，独立生成与GTlatent解码只作同协议参照，不由彼此一致签物理真值。完整模拟/codec与生成训练、多viewattention、检测/匹配与全部rollout均付费；密度、身份/可见支持或质量失配时，保独立view、固定population和显式simulator/真实观测，不由联合画面、camera数量或局部检测率批准population-scale控制、安全和净加速。<!-- source-family:SF-2026-ARXIV-2610-34564 -->
+
+请求sole首必要仅2–4/5.3与J/K/O直接密度/身份/可见分母/统计/费用反侧，3.2 jointconditioning所需定义补足，H/N采用的成本配置；不全trainingstrategy/所有模型排名/长gallery。待root窄授/日期，未SAVE或I。
+
+35044 R59 actualPOST已过：Ch23 2621/2623两完整新增、19219两全肩/19776与04759/35312接续、末注作者及sole全读，限定diffcheck0，I成立/窄位释放，无SAVE待POST。本片41已处置=40I/1NC，原78=40I+1NC+2交Agent+15普通+20N；另补原暂冻12=6N/6普通潜贡献。全日91=86I/5NC、普通32=原26+新6，Report91真实同步并V3/91title首URL逐序/限定diffcheck通过；非DAY/最终分母。34564当前只ready采用域待sole必要/date/root窄位，不重读已成。
+
+### 34303 EditDistill：source-conditioned editdescriptor与video结构监督分责（必要待）
+
+旧完整AB/有限2+1+2=5准入复用，author fresh[exact-v1](https://arxiv.org/html/2610.34303v1)4.1–2只定位拟采用机制。currentabs唯一v1 Sun25 14:12:55UTC，Comments空/project匿名网页非具名早稿、未见撤回修订信号，日期联合待sole；abs自动把句点渲为frames.in等伪链接，不访问/执行这些数据链接。
+
+拟只stageI source/edited VAE pair与delta→1024D posterior descriptor，conditional residualdecoder source+D(source,d)训练，train抽样/infermean，encoderfreeze后stageII fusion三branch(CA/FiLM/add)+zero gate注入frozenWan2.1I2V14B。Source残差路径只鼓励共享content/edit分工，不保证d不携内容/唯一可迁移操作；attentionmap非语义分解证明，缓存descriptor跨video不签对象/运动兼容。只学得描述接口及alignment/DINO直接反侧，不采用完整Bayesianguidance/score等价、实际操作代码或全任务指标；4.3具体训练/推理关系仍必要缺层，若理论不支持只采用可支持learned条件边界，不补造等价证明。
+
+Actualowner Ch24首帧/source双路流式编辑2605.21466全段→2606.19676像素warp条件全段→GIVE2606.24225全段/marker交接已fresh读；现有reference/KV条件不承载**source-conditioned残差瓶颈把单帧editpair压为可复用d，再由video consumer定位/保结构**。拟2605.21466整段后、几何warp2606.19676前单段：
+
+> 图像编辑结果也可以先被压成一份变化条件，而不是把编辑首帧直接当整段视频的目标：用原图、编辑图及其latent差预测小descriptor，再让读到原source的残差decoder重建编辑latent，训练后冻结extractor供视频生成器消费。[受限edit-descriptor分支](https://arxiv.org/html/2610.34303v1#S4.SS1)只鼓励source保共享内容、descriptor表变化，不保证瓶颈语义纯净或attentionmap证明操作已独立于对象；跨video复用仍要核参考身份与运动支持。视频侧的注入、edit对齐和DINO结构目标各有责任，结构相似不认证真实运动或非目标像素无损，也不能把训练辅助loss直接当原flow的等价推理轨迹。原image-editor/配对制备、codec与descriptor训练、fusion适配、全部视频采样/可选guidance和独立保真回归均付费；坏首帧、遮挡/新出现区域或质量失配时，保原视频/参考、更保守edit与逐段人工/结构核验，不由compact或冻结backbone批准免训练、任意操作迁移和净加速。<!-- source-family:SF-2026-ARXIV-2610-34303 -->
+
+请求sole首次必要4.1–3/5.1–3/A/B/E与4.3所用C5–8/C12/D直接关系澄清足即停；不采全Bayes/flow等价故不遍历所有推导附件，只需不把宣称等价偷带入learned接口。待root窄位/日期，未SAVE或I。
+
+34564 R62首次必要/date已过并实际修窄：原‘density-matched条件’误暗示主动配平已撤，最终仅固定world100/变P与P10/30输出detected/frame事后接近floor；跨run密度/ckpt/GPU/time预算、palette/coview/不同分母及recordedactions失配/全费反侧入正文与本人注。拟5保的是实际评价人口/混杂边界，非原正面joint因果。DOIregistered27 04:29:15Z/title/findable/arxiv.content联唯一v1Sun25 21:07:26闭BJT27。作者按root18375marker后/rectifier前窄授SAVE单段/本人注，尚待selfread与POST，不预I。
+
+34564后到R63 actualPOST通过，作者完整新增/18375与24506全肩/ego因子化及本人注自读、sole一次实读，diffcheck0，I成立/位释放。全日93=88I/5NC，原池24普通（model10+multi14）+新6=30普通，非最终分母。34303 R64首次必要/date已过；正文/注隔离C7 score–velocity、Eq4 descriptor方向、E27单KV与gate未闭，只取learned条件候选，按root21466后/19676前窄授SAVE单段/本人注，尚待selfread及POST，不预I。
+
+34303 R65实际POST通过，条件score/边缘后验期望注已定点精确，正文/完整两侧/GIVE/本人注sole真读；有限I仅learneddescriptor consumer，完整guidance/recipe不采，位释放。全日94=89I/5NC、原池23+新6=29普通，无已知SAVE待POST；Report94真实保存/V3/94行head逐序/diffcheck通过，非DAY。
+
+### 34233 BoundedGS：先局部释放raster，再限制projection/gradient峰值（必要待）
+
+旧完整AB、sole§3.1–3.3/4.3–4.5决定域与有限2+1+2=5准入复用；不第三读这些Methods。具体差额是完整view一次更新但local raster前后向及时释放、projectedgrad先累计再projectionbackward、保守candidateindexed projection与globalID compactgrad一起消掉转移后的峰，不是把一般chunk原则当新发明。Current[exact-v1](https://arxiv.org/html/2610.34233v1)与已核Comments空/uniquev1保持，日期联合与fulltraining直接反侧仍待sole。
+
+Actualowner Ch54 Fixed/Requestdynamic/Steppeak表及2510.21048 tensor/allocator→LightCache完整段/marker→maskedLM两完整段/VMM→MOLT已fresh读；Ch53/55交接已读。现有stage峰值转移未承载**render局部backward结束就释放但一view只更新一次、candidate投影与globalID梯度累加且SSIM leaf改变loss边界**。执行memory owner选Ch54，不在Ch25重复Gaussian场景表示。拟LightCache完整段/marker后、‘瞬时峰也可能随同一请求…masked diffusion LM’前两段：
+
+> 同一训练view中的局部状态也不必全部等到整图backward才释放。对共享global Gaussian参数的rasterizer，可让每个leaf依次完成forward、loss与rasterbackward，汇总projected属性的gradient后释放该leaf中间物，再执行projectionbackward并只作一次完整view更新；参数、Adam与跨view统计仍常驻。[受限bounded-render分支](https://arxiv.org/html/2610.34233v1#S3.SS2)不只缩小像素块，还用保守candidate筛选/分组projection与global-ID compact gradient处理新暴露的view级峰值，不把丢掉未参与当前view的gradient rows当全模型参数裁剪。
+
+> 释放顺序、candidate覆盖、原相机/排序和梯度累加身份必须共同成立；局部SSIM窗口会改变整图loss边界，不能仅由全部像素都读过就批准与fullview逐字相同的loss或更新。固定Gaussian数的resolution sweep只限制render工作集，不包括持久模型与optimizer，更不保证整个训练峰值恒定；主峰可继续移到structure rebuild或image supply。筛选、排序/索引、局部launch、累计grad、CPU重建/图像供给和完整质量回归均付费，leaf更小还可能更慢。数值、覆盖或全预算不合时，保完整view/更大leaf、原dense projection与保守峰值测量，不由低render峰批准零CPU成本、无损loss或全pipeline SLO。<!-- source-family:SF-2026-ARXIV-2610-34233 -->
+
+请求sole只补真正必要缺层3.4/4.1–2/A1–2/B4–6/C2与直接fulltraining质量/CPU/峰值成本反侧；已读3.1–3.3/4.3–4.5复用，不重相同Methods。待root Ch54精确窄授，未SAVE/I。
+
+### 34233 R67范围复核：撤回原准入，不执行拟稿
+
+Sole完整AB+§1定点核明确原文只per-scene 3DGS逆渲染的训练临时峰值，没有直接基础生成/学习表示或模型基础设施的新机制/适用条件。原‘neuralrenderer→scene构建资源→Ch49/54’准入把系统类比与可映射owner误当实际项目贡献；据此撤回有限5准入，改范围前N，不评分/不进入候选/不写Books。上方两段只是未采用拟稿，未获root窄授、从未SAVE；原§3.1–3.3/4.3–4.5技术读层/SSIM与fulltraining反侧保留，不因费时或缺owner缩池、不全推其他3D/既成I。无需再为不影响处置的date/fulltraining建请求。全日94已成仍89I/5NC，普通28=原22(model10+multi12)+新6，非最终分母，33368已SAVE待一次POST不预I。
+
+### 34191 PhaseOPD：teacher-task不变，只调监督state与未用rollout后缀（必要待）
+
+旧完整AB/有限2+2+2=6准入复用；author fresh[exact-v1](https://arxiv.org/html/2610.34191v1)3.2–3.3只定位拟采接口。当前cleanlatent由xt−t v构造，adjacentrevision经blockmean residual energy ratio F与二阶差分趋势提阶段，**F是revision空间组成，不是图像质量/语义真值或revision总幅度**。Teacher-task外部分配/阶段偏好不由F验证，单queryvelocitydistill保持本件目标而非原参数轨迹等价；earlystop只是训练rollout剩余未用suffix，不是部署视频/图片提前停止正确。
+
+Actualowner Ch24 TMD/head/Salt→TriTD完整两段→MutualForcing2604.25819完整两段/marker→SparseForcing21221完整两段→Frechet25666已fresh读。现有reference历史适配未承载**taskteacher固定后按student cleanrevision选择query状态，并只在所有本轮query不再需要suffix时终止训练rollout**。拟2604.25819marker后、SparseForcing21221首段前两段：
+
+> 蒸馏还可分别决定“向谁学习”和“在自产轨迹的哪里查询”，而不让每个task teacher都按相同预设时间取state。用已有velocity预测得到当前cleanlatent，比较相邻预测的revision，再观察其block-mean之外的空间能量及变化趋势，可提出结构变化、局部变化与后期细化的阶段代理。[受限phase-query分支](https://arxiv.org/html/2610.34191v1#S3.SS2)保留task-assigned teacher，只把查询放到相应阶段偏好，代理不认证这些state已具有真实语义、正确文字或审美质量。
+
+> 训练rollout也只需保留后续目标还会消费的部分：当本轮所需query已最终确定，且loss/反传不再需要余下state时，可停止未用suffix，而不等完整采样结束。边界回看、候选state保存、随机query与near-zero阈值及未探到阶段时的退路须同teacher/solver绑定，不能把回看定义偷当无需未来信息的完整在线实现；单query目标不保证与原时间采样的更新分布相同。Teacher训练/准备、全部已执行studentrollout、阶段统计/状态存储、teacherquery与最终采样/独立质量回归均付费；少rollout位置不等同幅总墙钟或推理加速。阶段、质量或净预算失配时，保固定时间query、完整训练rollout与原teacher配置，不由较早结束自签教师正确、多目标无冲突或部署提前停止。<!-- source-family:SF-2026-ARXIV-2610-34191 -->
+
+请求sole首次必要3.1–3/B1/B4具体onlinequery与teacherassignment/无边界/回看state、4.1/4.5–6/B2–3/B6直接对照/费用反侧足停，不遍历全部gallery/user样本或把三阶段比喻当科学分解。日期联合仍缺；未root窄授/SAVE/I。
+
+### 34092 Leta：直接残差field与摊销的一步future-credit不等完整BPTT（必要待）
+
+旧完整AB/2+2+2=6准入复用；author fresh[exact-v1](https://arxiv.org/html/2610.34092v1)§4只核拟采用两个field与训练梯度资格。ScoreDelta拟合Dteacher(xt)−z，fixedstudent/optimalteacher、α/σ正与二阶可积下population条件期望才对应score差；finitecapacity优势只sharedfixed-whitenedfeature/linear rank尾谱条件，不授所有neural网络更易。FutureCredit只用保存的nextchunk最后denoise一步，对当前historychunk算VJP teacher residual，经projection/scalematching后训练auxiliaryfield，是有偏局部surrogate非fullKL梯度；generator仍detachhistory/只末denoisestep回传，teacher/VJP移至estimator训练不是消失。
+
+Actualowner Ch24 Salt2604.03118完整段→TriTD2610.26165完整两段/marker→MutualForcing25819完整两段→已授PhaseOPD拟位/稀疏读取接续已fresh读。现有自产history/reference适配未解释**纠正field可直接学差、未来作用可用replay VJP训练的syntheticcredit另行摊销**。拟Salt完整段后、TriTD‘历史KV还应绑定…exitstep’前两段：
+
+> 在已有few-step初始化上继续蒸馏，也可直接学习teacher对自产样本的修正，而不先估完整student score再相减。让估计器回归teacher去噪预测减原student clean rollout，只在固定student分布、合格teacher与矩条件下，其population最优值才按时间尺度对应score差；有限容量更易只在共享fixed-feature线性模型的残差谱条件成立，不由“差额较小”保证任意网络更准。[受限直接field分支](https://arxiv.org/html/2610.34092v1#S4)改变的是训练信号表示，不让teacher自动取得真实视频正确性。
+
+> 历史被detach后，未来chunk见过当前chunk也不会恢复被断开的参数梯度。可固定已保存的下一chunk末次去噪输入/时间与generator参数，把其teacher residual经history Jacobian的VJP送回当前chunk，再训练辅助credit预测器；generator更新时只读冻结联合估计器的一次forward。它仍是局部replay、有偏auxiliary surrogate，不等完整rollout BPTT或真实KL梯度，projection/归一与mixing还会改变方向。Teacher、全部rollout、replay/VJP与estimator更新、cache/状态保存和生成质量回归都付费，一次估计器forward不是全部训练或部署只一次求值；field漂移、credit过强或总预算失配时，保local-only DMD、较小辅助权重与原reference/完整质量验收，不用单步修正签发无偏、净加速或无限视频稳定。<!-- source-family:SF-2026-ARXIV-2610-34092 -->
+
+请求sole首次必要§3–4/A1–2只采用population与approxteacher假设/B3直接rank条件/C replayprojection与scalematch，以及§5/λ消融/完整费用反侧，支持足停；不遍历B4spiral全图/所有 releasedcheckpoint名次或把示意当神经定理。Date仍缺；待root窄授，未SAVE/I。
+
+34191首次必要/date独核通过后按root MutalForcing25819marker后/SparseForcing21221前窄授SAVE两段与本人注，明确只query-state/unusedsuffix接口、具体onlinequery/earlyskip recipe未完整披露，保OCRStageII回看/缺buffer/reservoir/W阈值/无boundaryfallback/B4mixture差异与质量/全费反侧，不补完整实现。未预POST/I，待author全肩自读和sole一次actualPOST；全日96/24普通为上有效checkpoint。
+
+### 34028 Stage-aware attribution：跨时间证据按指令阶段重聚合，不把热图当进度真值（必要待）
+
+旧完整AB、III-C/IV-B/E决定事实与有限2+1+2=5准入复用，不第三读旧决定域。Current[exact-v1](https://arxiv.org/abs/2610.34028v1)唯一v1Sun25 03:33:48UTC、NoComments早稿/撤回修订信号；日期联合仍缺。采用仅VLM actioncondition temporalinstruction–visual attribution→instructionspace预期token位置估阶段association→stageweighted历史精炼当前map，加instructionguidedspatialfilter；具体增量是解释器跨stage不敏感的测量/修正，不把navigationdomain/高F1本身授贡献，stage由自己attribution推断不是真实完成状态，三失败case不证原因。
+
+Actualowner Ch66 GemmaScope2两完整段→globalrules08120完整段→RFEM06070完整段/marker→code-role24118完整段/ActivationOracle与来源冲突接续已fresh读；Ch65/67边界已读。原RFEM是跨head/layer聚合与空间rare过滤，不承载**actioncondition历史证据按同instructionstage重聚合、跨阶段热图不变的诊断盲区**。拟2510.06070完整段/marker后、‘可恢复概念还应通过改变…source edits’2610.24118前单段：
+
+> 连续行动的解释还须保存它针对哪段指令、哪次action和哪些历史观测，而不只比较当前frame的热图。可把action-conditioned的时序instruction–visual attribution映回指令位置，估计当前与历史的stage关联，再按该关联重聚合历史证据、保留与指令相符的局部响应。[受限VLN诊断分支](https://arxiv.org/html/2610.34028v1#S3)据此处理跨stage热图相似的盲区，但stage来自解释器自己的归因，不是独立完成进度，地图更锐/更合标注也不证明真实必要证据或失败根因。Temporal refinement与spatialfilter须分开做去项/扰动、与原始观测和独立行为检查共同验收；遮蔽输入会改变模型支持，不能用解释评分取代动作成功或安全。全部历史驻留、归因求值/反向、stage推断、空间过滤及人审/扰动回归均付费，条件、faithfulness或预算不合时保原map、明确历史与独立导航验收，不从解释更像阶段批准真值、可恢复机制或自动干预。<!-- source-family:SF-2026-ARXIV-2610-34028 -->
+
+请求sole只补必要III-B/D/E与IV-A/B/C/D/E perturbation/GTstage/mapmetric/actualsuccess/realrobot人口与费用反侧，旧III-C/IV-B/E决定层复用，支持足停；不遍历全部failuregallery/路线轨迹，不把selfstage当真实进度。未root窄授/SAVE/I。
+
+34092首次必要/date独核后按root Salt03118后/TriTD26165前窄授SAVE两段及本人注；同teacher-skip使loss/grad可相同、A2 population/RMSmatching前边界、有偏局部futurecredit与λ0非全分支移除/质量反退/全费ND均实存。未预POST/I，待作者完整肩自读和sole一次actualPOST。34191R76 actualPOST真实I位释放，全日97=92I/5NC、原17+新6=23普通，无其他SAVE待POST；34907R74隔离有效不写。
+
+### 33857 TrackTok：wholeclip语义cluster query进入continuous video codec（必要缺层）
+
+旧完整AB/有限2+2+2=6准入及作者3.2–4.4/A3/D3 partial证据复用；该旧层不是sole完整必要。Author此次只fresh[exact-v1](https://arxiv.org/html/2610.33857v1)3.1–2核拟采用接口：frozenV-JEPA2.1 wholeclip patchfeatures作kmeans，cluster centroid+逐frame平均cluster位置拼接投影+intracluster learnedindex初始化N/K queries；queries与全部patch fullSA，丢patch只保连续queryset作codec，fullSA ViTRGBdecoder读取3Dpospatchqueries。不是每frame在线递归tracking/newobject生命周期；同cluster可含多对象/一物多cluster，VFM不复原丢掉高频。Currentabs唯一v1Sat24 18:57:47UTC/NoComments，DOIpending不替API，日期联合待sole。
+
+Actualowner Ch23 objectbottleneck16689完整段→video分解15527完整段/marker→graphslot11745两完整段→residualevidence02323两段已fresh读；codec16373/Ming/HYDRA与Ch22/24交接已读。原pseudoidentity合标签/关系图不承载**wholeclip inputdependentsemantic查询保成可decode连续集合码，并与下游generativeprior分验**。拟15527完整段/marker后、‘视觉slots若要承载带标签的关系图…’前两段：
+
+> 对象slots还可成为整段视频的连续codec，而不只给理解reader附加少量区域。先从wholeclip语义features聚类，用centroid、各frame的cluster位置与组内索引提出input-dependent queries，让queries与全部patch共同编码，最后只保queryset；RGBdecoder再以带时空位置的patchqueries读这份码。[受限object-centric tokenizer](https://arxiv.org/html/2610.33857v1#S3.SS1)用语义近似而非固定网格初始化读取，却不证明一cluster恰一对象、每token唯一身份或对象语义已因果解耦。
+
+> Codec可以用更少的集合tokens支撑后续flow生成，但wholeclip特征/聚类与fullattention不构成因果在线tracker，跨clip新物体/遮挡身份也未由索引保证。需分别验RGB重构、对象影响/时间匹配与独立生成consumer，较低reconstructionFVD不自动签生成充分，语义先验还可能损高频细节。VFM、聚类/queries、codec/decoder与判别器训练、下游prior和全部decode/质量回归均付费；只generator计时不含前后管线，更少token也不等同bitrate或同容量模型。对象支持、细节或净质量—预算失配时，保较多码、网格codec/普通queries与原片段回读，不以持续对象名称批准真实轨迹、无损压缩和长时世界state。<!-- source-family:SF-2026-ARXIV-2610-33857 -->
+
+请求sole首次必要3.1–3.3/B1/A1/D1/D5/D6及4.2–4.4直接对照与A3完整成本，旧作者partial可作定位不当独立完成；B1 zero/onetoken影响mask/GT匹配是否可跨frame、wholeclip权限/训练与计时人口支持足停，不重所有qualitative/表格榜单。未root窄授/SAVE/I。
+
+34092 R78 actualPOST两完整段/全肩/note已sole一次真读，位释放；33501R80实际POST亦通过。全日99=94I/5NC、原15(model5+multi10)+新6=21普通，无SAVE待POST。Report98真实保存/V3/98行head逐序/diffcheck通过，下一同步33501不预DAY。
+
+34028首次必要/date由本轮sole真正闭合（旧III-C/IV-B/E仅作者决定层非旧独立必要，reader已补III-C/T3小域），按root RFEM06070marker后/role24118前SAVE单段及本人注。正文含mu非单调/无独立stageGT、proxy semanticmask与harmonic非分类F1、mask协议/模板未披露不采完整recipe/faithfulness；未预POST/I，待author完整肩/note自读与sole一次actualPOST。33501 R80真实I位释放；全日99=94I/5NC、普通21=原15(model5+multi10)+新6，Report98待正常并此后到层，不授DAY。
+
+33857首次必要/date通过后按root Ch23 15527marker后/11745前SAVE两段及本人注，wholeclip/set与denoiserfixedposition、decoder敏感mask非真因果/跨clipglobalmerge、population/码长维度与全费/配置冲突均保。待author完整两肩/note自读和sole一次actualPOST，未预I。34028 R82真实POST修正文场景标注×模型相关权重/注后I位释放；全日100=95I/5NC、普通20=原14(model5+multi9)+新6。Report100已真实保存/V3/100行head逐序/diffcheck通过，非DAY。
+
+### 33688 RescuingPruning：压缩适配与data-only对照、剪枝位置计费（必要待）
+
+旧完整AB/2+2+2=6准入可复用，author fresh[exact-v1](https://arxiv.org/html/2610.33688v1)4.2/5只定位拟采四state对照与stagecost。比较Free、denseposttrain后evalprune(Data-only)、pruneawaretrain/eval、DensePT，分别核数据收益与压缩适配操作性差额；剩余gap不是已识别不可恢复信息量（checkpoint/优化路径不同，未证明全恢复最优）。Qwen/LLaVA多预算matchedtraining有具体诊断，不以复杂pruningscore/36configs本身授分。最优stage组合在约定GRR/ATR约束下选，不是所有任务lossless；LLM局部倍率不等TTFT。
+
+Actualowner Ch23 stagepruning01881完整两段→video selection/merge03414两完整段→attention20937两完整段/后续PriorTR已fresh读，Ch22/24交接及codec全费可复用。原信息保留时间/选择score未承载**恢复收益先与same-data denseposttrain分拆、满足质量约束后用encoder/projector/LLM真实stagecost选位置**。拟01881第二完整段（‘阶段化增加选择…’）后、03414‘视频内部的压缩…’首段前两段：
+
+> 剪枝后的恢复训练也应设对照，不能把追加数据带来的收益全归于模型学会消费压缩状态。可同时比较原模型直接剪、dense训练后只在评价时剪、训练/评价都开剪，以及dense训练后不剪；在同一评价口径下，Data-only减Free提出数据收益，Prune-aware减Data-only提出压缩适配的操作性差额，Dense-PT减Prune-aware保留为剩余gap。[受限压缩后训练审计](https://arxiv.org/html/2610.33688v1#S4.SS2)支持把训练与selector一起验，但这仍是不同优化路径的操作性比较，剩余gap不等已经证明的不可恢复信息量，也不保证强压缩后的OCR/grounding逐例恢复。
+
+> 接着应在encoder、projector和LLM三个删减位置上分别结算质量与时间，而不只比较最终保留token数。剪在前端可省后续视觉计算，却更早丢掉原证据；只在projector压缩可能让LLM更快，encoder却成为主成本，LLM已经接近固定开销地板时再剪还可能增时。质量阈值定义可行配置，不认证每项任务无损或最优budget；恢复数据/全部训练、selector/merge和重排、完整视觉前端与首token交付都付费。位置、细节或净预算失配时，保较宽输入、原dense或已验单级策略与独立旧能力回归，不从恢复比例或LLM单stage倍率批准端到端同幅加速和证据完整。<!-- source-family:SF-2026-ARXIV-2610-33688 -->
+
+请求sole首次必要3/4.1–2/5及A2–3/B/C1–2/F/G的采用控制、train-testoverlap/ratio泛化、GRRATR人口与timing/fullfee反侧，支持足停，不全D六方法/全部E benchmark说明或36表格配额。Currentabs唯一v1Sat24 14:11:58UTC/NoComments，日期联合待sole；未root窄授/SAVE/I。
+
+33688首次必要/date通过后按root Ch23 01881第二段后/03414前窄授SAVE两段与本人注，四arms实际pair精确、ratio/group均值/negativegap非信息量、跨位置trainparams未全配与single-outputTTFT/反退/全费保。未预POST/I，待author完整肩/note自读和sole一次actualPOST。33857R84/33404R86均实际I位释放；全日102=97I/5NC、普通18=原12(model4+multi8)+新6，Report102真实同步/V3/102行head逐序/diffcheck通过，非DAY。
+
+33688 R88一次actualPOST实际通过/Ch23窄位释放；全日103=98I/5NC、普通17=原11(model4+multi7)+新6，非最终分母，无已知SAVE待POST（34731后到SAVE单独见MODEL_REVIEW，未预I）。Report102下一常规同步。
+
+### 33566 DTTD：同一路径加密生成teacher，pose对齐只作训练参照（必要待）
+
+旧完整AB/2+2+2=6准入复用；author fresh[exact-v1](https://arxiv.org/html/2610.33566v1)3.2–3.4只定位dense/sparse监督接口。currentabs唯一v1Sat24 09:35:13UTC/NoComments，无具名更早正文信号，日期联合仍待sole。原小camera步支持→相同路径插pose由冻结原模型产生dense references，在共享pose比较稀疏候选，再由geometry/trajectory proxy挑离线偏好→把采样密度错配变为可监督差额，而非更强外部video teacher/成熟curriculum名字。只采用该具体接口，非视频已成真实worldstate/可执行动作。
+
+Sharedpose的depth每pair作自由scalealign、VAE逐framefeaturecosine后跨frame/Mteacher平均；teacher为生成参照非观测，samecamera pose不保证动态内容同真实时间或teacher几何正确。跨帧reprojection可被静态video骗，另用Sim3对齐estimatedcamera与givenpath的translation/rotation；二者是frozenVGGT代理，不授真实深度/物理辨识。共享pose索引/轨迹长度在任意非整比步长缺guard，不发布完整通用插值recipe；拟稿只具体采用commonposes。3.4每condition12student/4teacher原设、normalize多reward/top-bottom且gap门→LoRAFlowDPO，累计保小步；同trainingsteps不等全部teacher/采样/evaluator预算相同。首次必要尚缺关键对照/消融、population/条件/费用/反证，不授作者已完成必要。
+
+Actualowner Ch25 2604.08719两完整段→CT-1 2604.09201两完整段→2603.19979多camera全文→18375两完整段/34564/rectifier交接已fresh读，Ch24监督目标/Ch26真实controller边界复用。现camera-condition producer与跨view读取未承载**同基础generator在densepath作selfteacher、以sharedcamera pose而非帧序号对齐sparse训练候选**；原CT-1不是此项teacher。拟CT-1完整第二段后/2603.19979前两段，待root窄授与sole首次必要/date：
+
+> 轨迹供值正确，也不表示生成器能消费任意大的相邻camera步长。若原模型更熟悉小步视点变化，可在同一路径插入pose，用冻结的原生成器先生成dense参照，再在共享camera pose处比较稀疏候选，而不是把不同采样率的同序号帧直接配对。[受限自teacher分支](https://arxiv.org/html/2610.33566v1#S3.SS2)用对齐后的深度/feature差与另外的重投影、轨迹跟随代理构造偏好，离线更新视频模型；逐阶段加大步长时仍保留较小步支持，避免只训最难条件挤掉原能力。
+
+> Dense画面仍是生成参照，不是新增真实观测；共享camera pose也不保证动态物体处于同一时刻，更不能消除teacher偏差、单目scale或geometry估计错误。逐frame对齐、内部几何一致与是否跟随给定轨迹应分别验，静态画面可能重投影误差小，画面更动也不等跟对了条件。所有dense/student候选采样、外部geometry/codec求值、偏好筛选与累计训练均付费，同训练step不等同总预算。模型、路径密度、动态场景或代理支持失配时，保给定已校准轨迹、原小步模型与短horizon/显式simulator，不由self-distillation、局部camera指标或生成视频签发真实worldstate、动作许可或净效率保证。<!-- source-family:SF-2026-ARXIV-2610-33566 -->
+
+请求sole首次必要3.1–3.4/4.1–4.3/A1中对dense参照/geometry/curriculum实际增量与关键反侧、test人口/预算/指标权限足停；不全展开成熟FlowDPO推导/全部引用。未root窄授/SAVE/I。
+
+33566首次必要/date独核后按root CT1第二段后/19979前窄授真实SAVE两段/本人注，完整新增/两肩与后续18375/rectifier交接自读，Ch25限定diffcheck0；guard/绝对scale/共同VGGT与真正反退、T4/T1冲突全保，不预POST/I。全日34731 R91已实际POST/位释放，104=99I/5NC、16普通=原10(model3+multi7)+新6；Report104同步V3/diffcheck通过，未DAY。
+
+33566 R93一次actualPOST已通过/Ch25窄位释放；全日105=100I/5NC、普通15=原9(model3+multi6)+新6，无SAVE待POST。Report104有效快照下一并33566；33923只首必要在途，不重已成Methods。
+
+### 33194 SORD：已知support不等整块missing，残差中的测量仍可回读（必要待）
+
+旧完整AB/决定§3/Alg1与2+1+2=5准入可复用；author fresh[exact-v1](https://arxiv.org/html/2610.33194v1)完整AB与§3/Alg1只确认使用同一clean-signal denoiser、不是新噪声先验。给定support且外面可信→inpaint先提出K个cleanhypotheses，masked(y−xhat)残差加噪由同cleanprior refine→y−refinedresidual回测量→cleanestimate再denoise并硬保外面y→用跨样本方差调残差尺度/停止。不是把含corruption的整块当永远missing；方差是hypothesesagreement不是真误差，cleanprior作用unknownresidual也无可辨识保证。停止返回上一轮ensemblemean，不能伪称返回最好truth。必要仍缺mask反侧/同prior同mask对照/费用。current字段旧18校准无Comments，只独核identity无需第三完整AB；本窗联合日期尚待。
+
+Actualowner Ch24 score/denoiser误差链→2602.09639盲去噪两完整段→2602.18428 blind schedule完整段→07220/support→h-guidance完整前后肩fresh读；Ch23表示输入与Ch25worldstate交接复用。原noiselevelunknown与scheduleknown不等**已知localizedcorruption support但分布未知、保masked测量的迭代分解**，不是医学/领域指标类比。拟2602.09639完整第二段后、Blind denoiser也不等schedule-free首段前单段：
+
+> 未知corruption还须区分“只知道发生在哪里”与“整块测量都已丢失”：给定可信的区域外观测与受污染support，可先inpaint提出多个clean假设，再把support内的测量减当前估计所得残差加噪、交给同一clean prior refine，扣回原测量后再次修正clean估计；区域外仍保原观测。[受限support-guided分支](https://arxiv.org/html/2610.33194v1#S3)因此尝试回收普通inpainting丢掉的局部信息，却没有学得真实corruption分布。跨样本方差可调下一轮尺度与停止，但一致的假设也可能共同错，clean prior用于残差不证明信号/干扰可辨识，漏标corruption会被区域外硬保持。Mask制备、原prior训练、多个inpaint初始化、每轮两类refinement与独立恢复验收全计费；prior、support或质量失配时保原inpainting、已知corruption的专用恢复或Unknown，不由无paired数据、局部PSNR或低方差批准真实内容恢复、任意干扰消除和免费推理。<!-- source-family:SF-2026-ARXIV-2610-33194 -->
+
+请求sole首次必要§3及4.1/4.5/5/A1–4采用域关键对照与mask/费用反侧即可；只基本image/additive与一般接口，不采用watermark/audio/shadow各任务胜负，不全展开这些任务附件。未root窄授/必要/date/SAVE/I。
+
+33194首次必要/date通过后按root blind09639第二段后/18428前窄授SAVE单段与本人注，完整新增/双肩/07220与hguidance交接自读，限定diffcheck0；具体mask反退/variance不是真误差/Alg1guard/NFE排init/专用prior反侧保，未预POST/I。Report106真实同步/V3/106行head逐序/diffcheck通过；当前106已成/14普通，34824sole首必要接手。
+
+### 33158 GEMS：revisit版本化几何是LLM可重渲染记忆，不是worlddynamics（必要待）
+
+旧完整AB与III-A决定层/有限2+1+2=5准入可复用，author fresh[exact-v1](https://arxiv.org/html/2610.33158v1)AB/III-A–B只确定实际consumer而非generic3DGS类比：LLM planner直接调用time_view/relook/locate/recall等memorytools，fixedcamera读取跨visit切片供回答，不是仅scene训练内存/借Agent命名映射owner。重访posedRGBD与原map同pose render经SSIM/DINOv3/depthmask判Add/Remove/Refine，Addappend、Remove关death并补disocclusion、Refine旧copy关death+优化后新copyappend，static冻结但仍render。按[born,dead)读旧visit，primitiveversion不是世界对象identity/真实发生时间；观测间变化仅记录到新visit，不能插值发生时刻。
+
+Actual Ch25 Reason/Execute/Render/WorldStream与persistenttypedworldstate已读，不新增其动力学主张。Fresh Ch77开头模型statevsdurablememory→worldreference/episodic两段→HIMM原observation/time/pose延迟投影完整段→CMMR两完整段/ReMindRAG与Memorytypes交接；该处已有static3Dreference和后投影，但未承载**给LLM渲染consumer回读同pose跨时间map切片、局部重估不覆盖旧primitive历史**。唯一owner改选AGENT-MEMORY Ch77，不在Ch25复写。原旧‘Ch25 geometry-state可留’只是待owner提案非已成判断，按actualconsumer调整不是范围规避。拟HIMM完整段后/CMMR‘同一个viewpoint’前两段：
+
+> 如果外部视觉记忆本身要随重访更新，还可给可渲染primitive保存生效visit区间，而不只保当前map。新观测与同pose旧渲染提出变化区域后，新增primitive追加版本，移除者关闭区间，需refine者先关闭旧版本、再保存重新优化的copy；未改部分继续共享并参与渲染。[受限时空记忆分支](https://arxiv.org/html/2610.33158v1#S3.SS1)按所问visit选择活跃集合，使局部重估不静默覆盖过去的视觉假设，不是从原始视频学会了环境动力学。
+
+> 读取时可固定camera pose只换visit，或按问题再选view，由LLM工具消费这些重渲染结果；它扩展的是查询可读的派生表示，不让新view成为额外真实观察。Pose/depth、变化mask、遮挡与重建误差仍会共同污染版本，primitive lifespan也不等真实对象身份或精确变化发生时刻。GEMS只保存Gaussian与keyframe pose，未保原RGB-D；回答能回到源visit与原观测，是采用时须另行保留原引用的验收要求，不能由renderer或同view比较代签事实权威。初次建图、全部重访优化、旧版本累计、view搜索/渲染与分割、LLM推理和独立回答核验均付费；历史支持、对齐或预算失配时保原始关键帧/时间引用、较短记忆与重新观察或Unknown，不由delta存储、逼真画面或少量QA指标批准无限恒定存储、完整召回和真实worldstate。<!-- source-family:SF-2026-ARXIV-2610-33158 -->
+
+请求sole首次必要III-A–B/IV与V-A/C/D/E中版本/查询读取/历史保持与直接控制、人口/费用反侧足停，不重完整3DGS优化/所有grounding leaderboard。当前Comments CodeData为artifact非早稿，唯一v1Fri23 18:00:02UTC旧字段可复用，日期联合仍缺；未root窄授/必要/SAVE/I。
+
+### 35706 Triage：每tile按边际误差/费用选三档，同kernel仍是近似（必要待）
+
+旧完整AB/sole潜6准入可复用，author fresh[exact-v1](https://arxiv.org/html/2610.35706v1)§5.2/6只定位三tier消费者与mask归一；正式拟2+2+2=6，不重授成熟sparse/FP4/online-softmax。单一retainedprecision→每tile skip(blockmeans)/skim(NVFP4)/refine(NVFP4hi-lo crossproducts)按proxyerror/computeprice选择→稀疏预算和精度不宜分两个全局常量。Skip不是全丢，为mean virtualtile加ln(count)，retainedvirtual设−inf避免doublecount；同online归约只对替换后的数据相容，不等原dense。Refine舍掉lo×lo，router将其设零误差只是模型近似。§5Gaussian/randomdirection推proxy、alpha.22固定/cost3局部，price不是全局质量或硬时间预算；全统计/聚类/refresh/fusedschedule费仍必要。
+
+ActualCh49 FlashAttention IOaware→RISC-V/MIVE/SOLE非线性→09229聚类两段→AdaCluster18348完整段→monoid/scan两段→MLA21081两段与后续NoC交接fresh读；Ch24生成品质/Ch50engine调度边界复用。原AdaCluster规定Q/K不同分组与稀疏读取，未承载**同一tile三精度/mean替代、refinement residual只花在proxy边际收益足的块，单kernel融合全部档位**。主ownerCh49，不在Ch24重列实现。拟AdaCluster18348完整段/marker后、‘全序列或窗口内attention…(m,S,W)’前两段：
+
+> 稀疏预算还可与每块的数值精度联合选择，而不让所有保留tile共用一档：对便宜但尚可的块用mean virtualtile，对需要真实细节的块用低位计算，再只为proxy误差较大的块追加量化残差乘积。[受限三档分支](https://arxiv.org/html/2610.35706v1#S5.SS2)按预计误差下降是否值得新增compute决定升级；这个price约束的是近似模型中的取舍，不保证真实输出误差、固定wallclock或全局最佳。
+
+> Skip在这里不是把块完全删掉：mean key/value连同count修正进入同一online归一，已算真实块的对应virtual贡献须屏蔽以免重复；refine则补hi/lo交叉乘积但仍丢lo×lo，不因追加计算变成原BF16精确结果。聚类/刷新、统计与mass估计、量化/全部残差、索引和不均衡tile执行都计费，单fusedkernel也不取消规划成本；近dense视频的像素分与平均生成质量须分别验，不能把fidelity当语义真值。质量、proxy支持、目标GPU或净预算失配时，保较宽读取/原精度、较少或关闭近似及成熟dense Attention，不由三档、近似零误差或少tile批准所有视频无损与生产SLO。<!-- source-family:SF-2026-ARXIV-2610-35706 -->
+
+请求sole首次必要§3–6/7.1–7.6/C1–2直接预算/误差proxy与quality/performance反侧、附B只采用假设足停；不逐项全证明/所有视频像素/代码。current版本/Comments/日期仍待；未root窄授/必要/SAVE/I。
+
+33158首次必要/date通过后root窄授Ch77 HIMM后/CMMR前真实SAVE两段+本人注；原RGBD未保留、原引用回读为项目另行保留要求已显式入正文，不冒GEMS已实现。完整worldref/HIMM前肩→新增→CMMR/ReMindRAG与Memorytypes交接/末注自读，diffcheck0，待sole一次actualPOST不预I。33194 R97已实际POST/位释放，全日107=102I/5NC、普通13=原7(model2+multi5)+新6；Report106有效快照下一并后到项。34824独立必要/date过且SAVE待实际POST，未预新增I。
+
+### 35448 Model-Aware Scenes：复制被测planner head作廉价搜索代理，真实视觉consumer另验（必要待）
+
+旧完整AB/具体潜2+2+2=6准入可复用；author fresh[exact-v1](https://arxiv.org/html/2610.35448v1)III-A–D只定位拟采用producer/consumer。保target planninghead原参数冻结，GTBEV小adapter学其原perceptionfeatures+headtrajectory，DiffusionDrive softenmodeselect；attack通过BEV/bicycle/其head求导，存候选后才render，escape另固定attacker几何求解，真视觉target只finetuneplanninghead/perception仍freeze。具体增量是**针对原head的廉价输入替代代理与生成场景target-specific支持**，不是成熟adversarialsearch/MAP-Elites名字或driving指标本身。Copiedhead并不复制原perception，gradientfinite/magnitude相近不认证truevisiongradient，真实view/renderer/代理误差仍须验。Currenthistory/datejoint与对照必要尚缺，未采95.9%检测→规划唯一因果标签或半碰撞headline。
+
+Actualowner Ch26 unsafeanchor→samecontextpair全code与三完整解释→OfflineFailure/01642恢复数据→31048两完整段与Evalhandoff fresh读，Ch25生成condition/state与Ch27训练数据boundary复用。现samecontext恢复branch不承载**搜索时用同planner head+privileged-stateadapter替代昂贵像素consumer，最终回真visualplanner核transfer**。拟UnsafeTrajectory节完整末段后/OfflineFailure标题前两段，非新节论文堆：
+
+> 若昂贵的是每次候选场景都重新渲染并运行视觉planner，反例搜索还可先使用一个针对该planner的廉价代理：复制并冻结原planning head，只训练小adapter把有特权的场景状态映成它原本读取的feature和轨迹输出，再通过这条路径优化候选交互，筛选后才生成视觉训练数据。[受限model-aware分支](https://arxiv.org/html/2610.35448v1#S3.SS1)由此让搜索围绕具体head，而不让通用驾驶prior替所有planner找同一失败集；共享head不等复制了perception或获得真实视觉输入的梯度。
+
+> 攻击轨迹与修正标签仍有不同权限：固定前者后，独立在声明几何/运动学约束内搜索可行escape，缺支持者不作为正确动作监督；再让原视觉路径消费所渲染场景，分别验针对性、跨planner迁移和正常能力。几何可避不认证真实接触/多车反应，检测到威胁也不单独证明perception全部正确。Adapter蒸馏、所有攻击/escape搜索、落选场景、渲染与target适配和独立闭环回归全计费，省去内循环renderer不等原数据或训练免费。代理、state权限、标签或正常能力失配时，保可信示教/原同状态恢复、较小场景与真实观察和controller，不由50场景、targeted收益或模拟碰撞下降批准跨模型通用安全集与真实道路安全。<!-- source-family:SF-2026-ARXIV-2610-35448 -->
+
+请求sole首次必要III–V，重点IV-D/E/F的escape vsattack/真visual transfer/同50budget与正常反退/选样及费用身份，支持关键反侧足停，不全查全部相关工作/road safety。日期仍待，未root窄授/必要/SAVE/I。
+
+### 33487 ReSight：证据仍在但操作缺失，离线builder与在线query接口共同升级（必要待）
+
+旧完整AB/sole潜2+2+2=6准入可复用；author fresh[exact-v1](https://arxiv.org/html/2610.33487v1)3.1–3.4只定位拟采用gap与升级产物，非把‘coder写tool’成熟通则加分。Memory O/F0/Xr分离原RGBkeyframe与pose/time/深度可用原件和描述/embedding/新增OCR/event/geometry字段；executor只registeredtools/固定B，coder高预算programmaticworkspace用execution/explorationtrace找缺操作，打包builder持久新字段+index、querytool暴露操作、skill进入systemprompt，更新harness而非baseexecutor。具体机制差额为**证据覆盖不等现有操作能完成、离线表示builder和调用接口共同materialize后才获线上可读能力**，不是又一memory容量或RAG名字。
+
+ActualCh76 ingestion/workspace完整三段/25135marker→程序RAG两段/RPL→evidencegap全段，queryphysicalplan与indexlifecycleowner已fresh读；Ch75执行context与Ch77原evidence/派生memory边界也已读。现limitedingestion只提验证热点结构提升，没承载**不变原观察与executor/onlinebudget、由缺操作trace同时生成新derivedfields和registeredquery消费能力**。若sole核后只是已成limitedingestion无长期具体差额，则按真实owner已有覆盖NC，不为源已有稿制造I。拟25135独立marker后/‘多跳RAG可以把推理计划变成可执行程序’标题前两段：
+
+> 证据已经保留，也可能因为缺少操作而无法在在线预算内读取：例如图像中有文字，但既有接口只能逐帧找，增加top-k不一定补上OCR或跨时间合并。一条[受限能力扩展分支](https://arxiv.org/html/2610.33487v1#S3.SS4)让原观察与初始字段保持分层，由预算更宽的离线coding路径读取执行/探索trace，产出可复用builder重处理原观察、生成派生字段与索引，再把配套query tools和使用skill注册给原executor。这里共同升级表示与可调用操作，而不只换retrieval分数或扩大在线推理budget。
+
+> 新字段的source frame/time/pose、builder及tool/skill版本须一起维护；读取原evidence不使提取文字、事件或几何自动正确，下载模型与执行代码也不继承线上访问权限。评估应冻结executor与线上budget，把已见query/探索memory和未参与构建的episode另列，并检查何时需要重新builder或卸载扩展；不用参考答案不等没有见过任务问题。原观测存储/预处理、离线探索/模型准备/调试、每次builder、挂载接口及全部线上调用与独立证据回归全付费，少online calls不代表全生命周期便宜。源权限、派生正确性或净支持失配时保原registeredtools、可信索引/原图回读和Unknown，不由可扩展harness、固定callcap或局部机器人问答批准自动安全部署与所有未来问题可答。<!-- source-family:SF-2026-ARXIV-2610-33487 -->
+
+请求sole首次必要3/A1–4/B1–3/4.3–4.4/C3–4/D采用gap/heldout/冻结复用、费用与机器人仅historyQA非物理成功的关键反侧足停；不审全部prompt/长轨迹E或GOAT全baselines。日期联合/current轻检仍缺；未root窄授/必要/SAVE/I。
+
+### 33215 QViD：query–vision子空间leverage是selector代理，不是语义充分性（必要待）
+
+旧完整AB/§3.3–3.4决定域与有限2+1+2=5准入可复用；author fresh[exact-v1](https://arxiv.org/html/2610.33215v1)3.1–3.4只定位Q/KpreRoPE/rawinteraction与无singularvalueweight的top-r V平方行范数。Multihead平均topK，r_eff=min(r,Nq,Nv)只维数截断不是数值rank判定；不把rank/heatmap授semantic。投影构造时不加RoPE不说明hidden无已有positionhistory、无kernelattentionmap提取不等无额外matmul/SVD。当前abs唯一v1Fri23 19:06:29UTC/Comments10mainpages/8figacceptedNeurIPS2026非具名已证早body；datejoint仍缺。
+
+ActualCh23 01881两段/33688恢复两段→03414两段→20937 sinkproxy两完整段→PriorTR24156完整段/marker→09244两段与09425两段actualfresh读。现attention/sink/priorlift未承载**rawqueryvision交互矩阵的前r右奇异子空间行leverage、弱化单条edge或norm排名的不同选择目标**。拟20937完整第二段后/PriorTR首段前单段：
+
+> 不直接读取softmax概率时，还可由当前文字query与visual token的既有Q/K投影形成交互矩阵，在构造处不加RoPE，再按前r个右奇异方向的平方行范数为视觉位置打分、跨head平均后保top-K。[受限子空间分支](https://arxiv.org/html/2610.33215v1#S3.SS4)选择的是对这些交互方向的参与，不是最大的单条attention或逐列norm；singular方向没有按其奇异值再加权，低rank也不证明每个保留位置是真实答案证据。短query可用维数、数值退化/谱切口与层位都影响selector，去掉本次RoPE不抹除hidden已有的位置信息。完整视觉编码/浅层计算、投影/QR或SVD、排序重排与后续LLM均付费，同保留token不等同总算量；细字、空间关系、谱稳定性或净质量—时间失配时，保较宽预算、原attention/variation selector或dense回读，不由training-free、低rank热图或平均retention批准语义完整、原模型无损与生产SLO。<!-- source-family:SF-2026-ARXIV-2610-33215 -->
+
+请求sole首次必要3–4/A–F及K与J只决定低rank/语义代理小域，核score定义/degenerate/r_eff、selectionprotocol/同预算与主要任务反退/全部效率足停；不全读所有视频/caption榜单。未root窄授/必要/SAVE/I。
+
+### 34356 RynnVLA-Latent：camera补偿flow与residual futurefeature监督潜动作，完整descriptor不相机不变（必要待）
+
+原暂冻12中已R49完整AB/潜6准入，不重新扩导航。Author fresh[exact-v1](https://arxiv.org/html/2610.34356v1)3.2–3.3采用domain：8×64motiontokens是futurefeature进入重构的compactbottleneck，预测target−source normalizedresidual；estimateddepth/pose+optflow camera补偿3Ddynamicflow、sourcepatchmask与warpcontrastive；另camera latent预测6DoF、shareddecoder+GRL限制globala latent的camera读数，但full608 descriptor=[zm;za;zc]仍保camera信息。Offline标签sharedlayout让heterovideos同一flowmatching目标，不是native动作或控制空间已同义；posttrain替末projection/加proprio/用目标本体action，不另latent-to-actiondecoder。具体机制为原两帧appearance重构混camera→分目标塑形可迁移latent并仍按本体对齐→不能从lowrecon授controlgroundtruth。2+2+2=6，不给30Kh/745M榜单授准入。
+
+Currentofficialabs唯一family v1Sun25 15:05:32UTC、v2SunNov1 08:18:05UTC；同AB/Comments项目code，无具名纠错/撤回或具体参数修正说明，不因版本号全比，不借窗外v2新增结论。v1 HTMLdateOct25本身是稿件日期非首次公开，联date仍待sole；有具名datedbody信号才局部恢复，不假想所有渠道。原NOV1只真实归属线索，不创建另日研究。
+
+ActualCh26 latentaction2492节graspcodec→两帧差分诊断两完整段/23478marker→LAPO条件识别完整段/01337marker→2509.18428联合pretrain完整段/marker→D2E/MoLA/21736两消费者交接fresh读。现外部视频inverse与jointpretrain不承载**residualfuturefeature+camera补偿3Dflow+限制actionlatent中camera读数，但完整监督descriptor仍含camera latent**。拟LAPO01337marker后、jointpretrain18428首段前两段：
+
+> 两帧latent action要从无native动作的视频扩展时，还可以把监督从绝对外观重构改为future-feature残差，并用少量motion tokens限制跨帧载荷；另一目标让latent支持由estimated depth、camera pose与optical flow补偿得到的动态3D flow，减少把camera变化全当对象运动的压力。[受限几何潜动作分支](https://arxiv.org/html/2610.34356v1#S3.SS2)再给camera变化单独的latent与pose读出，以反向梯度限制另一份global action latent的camera可读性；这些目标塑形训练表示，不是已经辨识出真实力、接触或原生控制命令。
+
+> Decoupling必须指明作用哪份载荷：完整离线descriptor仍拼接motion、global action和camera三部分，不能把某个probe读不出camera解释成全部接口camera-invariant。伪flow/pose与futurefeature是训练权限；latent预训练policy由当前观察与语言预测descriptor，本体适配后直接预测native action。换成目标本体action projection并加入proprioception时，仍须真实动作监督与controller验收，不从相同608维布局批准跨本体同义。视频清洗/teacher标注、几何与重构目标、全部offline编码/预训练和本体适配/闭环回归都付费；camera估计、latent支持或原动作质量失配时保原重构/明确motion监督、native示教与较短可信控制，不由probe、数据规模或低残差批准因果动作、零标签迁移和物理安全。<!-- source-family:SF-2026-ARXIV-2610-34356 -->
+
+请求sole首次必要3.1–3.3/4.1/4.3/4.6representation/4.7.1–2/E与C中真正采用域/直接controls和费用反侧足停，不核所有实机bench/全部24dataset细项。实际必要/date/owner未通过前不SAVE；root窄授待。
+33487 R109与33215 R111已实际POST，原78后层普通已0，不等原78全I/全Methods；当前114=109I/5NC，原池0+新增6普通，34356首次必要/date R112通过后按root LAPOmarker后/18428前两段真实SAVE与本人注，自读新增/双肩/D2E-MoLA-21736完整交接，diffcheck0；待sole一次POST不预I。33215零rank/tie的线代推断与性能时钟未闭、34356 full608含zc/GRL不授信息独立/全部teacher权限费用反侧已入对应Booknote，未核代码或复现。原历史“必要待/未窄授”均只当时状态，不覆盖后到唯一REVIEW。
+
+### 34186 HuGe：重放人类motion生成robot-state代理，改外观不改监督身份（必要待）
+
+R49完整exact-v1AB/潜5准入可复用；author fresh[exact-v1](https://arxiv.org/html/2610.34186v1)3.1–3.2.3只确定拟采用接口。动作是SONIC已有64latent+两binaryhand非66joint直接命令；humantrajectory重定向后，用同controller在simG1 replay取得29joint+2hand+3gravity伪state，hand有label用actionproxy/缺时simstate，50Hz/50step监督与缺失mask。Robotteleop阶段换真实recordedproprio；下游human用Phantom原pipeline去手臂/inpaint/贴renderedrobot手，平滑keypoint/任务grasp与thumbprior参与，原action/pseudostate/instruction保持不变。不是首创SONIC/retarget/Phantom，而是原human数据缺robotstate→replay补policy条件并把外观变换与标签路由分开；代理state不可误当同图像真实本体测量。当前history/datejoint尚缺，不因稿件Oct25日戳授公开日。
+
+ActualCh26数据演进完整intro/chain→ACE-Ego17200全段→DMDR全段/marker→DexPort/在线模仿/共slot等接续已fresh读；当前已有坐标/身体/时间/伪动作重权，未承载**sim controllerreplay产生供人类图像配对的目标robot-state条件，以及保持动作/状态监督不变的外观consumer对照**。拟ACE-Ego完整段后/DMDR前两段，有限2+1+2=5，首必要未过不SAVE：
+
+> 人类示教即使已有重定向motion，仍缺目标机器人的当前本体状态。一个[受限人形数据分支](https://arxiv.org/html/2610.34186v1#S3.SS2)在目标机器人模拟器中用既有低层controller重放motion，再把模拟关节、hand state与重力方向作为伪proprioception，和原图像、语言及动作监督共同交给policy；缺失的动作槽另行mask，不把零填充当已知控制。这里补的是一个供模型消费的状态代理，不是测到了拍摄人类视频时的真实机器人状态，也不让共享latent action成为跨本体等价命令。
+
+> 外观差异还可单独调整：去除human手臂并补画面，再合成目标robot手的图像，同时保留原动作、伪state与instruction监督；这让“换图像consumer”和“换动作标签”有机会分别验收，却不证明遮挡、接触或动力学已保真。伪state收益仍受具体模型的状态输入格式约束，序列化截断可使补信息反而伤害策略。重定向/仿真重放、缺失标签处理、视觉编辑、全部预训练/真实本体适配与controller闭环回归全付费；状态可达性、图像配对、遮挡或真实反馈不可靠时，保robot-only示教、原始图像与显式native state/action接口，不由外观更像、同action shape或少量成功率批准零真实标签迁移和物理安全。<!-- source-family:SF-2026-ARXIV-2610-34186 -->
+
+请求sole首次必要3.1–3.2/4.1.2/4.2与A对应输入/编辑/人口和cost直接反侧足停，不核全三架构榜单/所有2000h dataset。当前轻检与日期联合待sole、root窄位待，不预I。
+34356 R113已actualPOST，位释放，115=110I/5NC、原0+新增5普通，无SAVE待POST；Report115真实保存/V3/115行head标题首URL逐序/diffcheck通过。34186首次必要/date通过，root ACE-Ego后/DMDR前两段SAVE与本人注、自读完整双侧/DexPort-slotchain，待sole一次实际POST，未预I。
+
+### 33807 RoboWorM：已知机器人结构与fixedcamera支持的video sensor，不是完整物理证书（必要待）
+
+R49完整AB/潜6准入复用；author fresh[exact-v1](https://arxiv.org/html/2610.33807v1)3.4/4.1/5仅采用接口：KIVA由真robotstate的FK keypoints监督DINO-conditioned diffusionreader，生成视频5次DDIM均值读出轨迹，再依已知骨长/三阶jerk对真实reference校准；并非不用学习模型的真物理测量。RIGIS另以VGGT-Ω independentdepth/jointcamera estimates、scalealign/有效可见交集重投影RGB/depth与fixedrig的intrinsic/extrinsic变化，不等已知GT替所有生成几何打分。3.4人标band与4.1>1门限叙述不完全同，必要须闭，不发布统一recipe。关键新差额是robot硬件先验下拟合/校准的结构sensor，与加速同设置dense配对，而不是“好看≠物理”通用警告。
+
+ActualCh66长片judge/shot排序全链→静态background19048两完整段→24829静态scene重建完整段/marker→StereoGenBench两段与motionmetric完整交接fresh读；已有静态区域/几何proxy，缺**jointstate-FK监督reader读生成robot、固定rig另验camera漂移，并与加速densecell同设绑定**。拟19048两完整段/marker后、24829首段前两段，2+2+2=6：
+
+> 生成对象是已知机器人时，还可利用部署先验建立专门sensor：用真实state的forward kinematics监督视频读出器，让它从生成画面估计关节关键点，再把连杆长度与高阶轨迹变化对真实视频reference校准；多相机则另验可见交集中的重投影和固定camera rig的参数漂移。[受限结构审计](https://arxiv.org/html/2610.33807v1#S3.SS4)把“该按什么结构检查”接到具体本体与相机，而不让通用观感或VLM判断单独决定生成轨迹可用。
+
+> 这些仍是学习reader、深度/pose估计与校准人口共同产生的代理，不是从像素恢复真实受力、接触和隐藏state；正常快速动作也不能只凭jerk高就拒收。比较加速方案时，须把同一model/配置的dense生成、观感和结构分项以及全部费用配对，不能把视觉分保留直接换成物理无损，也不能由不同horizon人口差认定唯一漂移原因。Reader训练/多次采样、几何估计/有效mask、逐本体校准、人审与所有生成及解码均付费；估计器、固定rig或任务支持失配时保原视频、人审/真实state参考和较保守dense生成，将本项标为不可判，不由结构高分或局部加速批准真实worldtransition、完整接触物理与controller安全。<!-- source-family:SF-2026-ARXIV-2610-33807 -->
+
+请求sole首次必要3.1–3.4/4.1–4.4/B1–2/C2/D人审与校准仅采用域、E3–4计时停止和matchedcell直接反侧足停；不全读1605任务/9加速/所有29k生成排行榜。当前history/datejoint与root位仍待，不预I。
+### 33705 Law-to-Action：触觉不能区分未动到的解锁器与jam，单向运动不分常载与friction（必要待）
+
+R49完整AB/潜6准入复用；author fresh[exact-v1](https://arxiv.org/html/2610.33705v1)2/3.3/5只拟采具体识别边界，不重授Bayes/VOI。Finitefeaturelibrary unknownlinearcoeff，VLM声明lawstructure/range/locks设flooredpriors；触觉fitposterior/evidence。只移动knownmotions且unseen保持rest时，jammed/unseen likelihood相同，posteriorodds不变；新看可能补part/motion，有限ρs/c/剩余时间模型给一阶look选择。单向constantload与Coulombfriction列共线只识别合量；反向在其余coeff已知/cleansteps等假设才分离并有具体方差，不给所有隐藏物理可辨保证。全部simulation、heldout一次开发与跨两heldout改动见AB不得抹。
+
+ActualCh26低层触觉/目标27224→ExpForce08668完整段→MoDE08122完整段→frame22088/双环09988交接fresh读；已有初始scalarforceproposal与真实slipfeedback，未承载**结构law posterior中的unseen锁假说/触觉不可区分/另看条件，以及force–friction共线导致需可辨实验**。拟ExpForce完整段后/MoDE前两段，2+2+2=6：
+
+> 图像给出的物理提案还可只初始化一组可被测量推翻的law/lock假设，而不直接变成夹持或推动命令：在已声明的线性参数feature库内保留非零先验，再以测得的force与运动响应更新各结构的posterior与evidence。一条[受限识别分支](https://arxiv.org/html/2610.33705v1#S5)额外保留“有未声明part或motion解锁”的假说；若这些未知motion始终没被移动，触觉下它与jammed可具有相同likelihood，更多重复拉动也不能凭空排除未知解锁器。先验floor保的是候选支持，不保证库中已经含真实物理。
+
+> 可辨识性还限制怎样试：只沿一个方向运动时，常载与Coulomb friction可能对应共线列，较好拟合不证明已分别恢复两者；安全可行的反向试验才可能增加独立信息，不能为了辨参数越过controller与接触边界。另看是否值得须绑定发现概率、后续成功支持、调用费与剩余任务时间，论文的一阶模型不等任意场景最优采证；未见到新东西也不证明没有解锁器。VLM、depth/触觉标定、全部实验动作与失败/重置、模型比较及真实闭环验收全付费；library、观察或可安全实验的支持不足时保Unknown、重新观察/人工接管与原可信力控，不由闭式posterior、有限仿真success或no-simulator-state标签批准真实隐藏物理已识别与自主安全执行。<!-- source-family:SF-2026-ARXIV-2610-33705 -->
+
+请求sole首次必要2–6采用模型/证明条件与直接8.3–8.7反侧、10/费用身份足停，不审所有kitchen配置/完整控制bench；日期/current轻检待，root位待，未SAVE/I。
+### 35491 S²-RL：wholebatch与history的prototype状态回馈生成policy，不止成品择样（必要待）
+
+R49完整AB/§4.3决定facts潜5复用；author fresh[exact-v1](https://arxiv.org/html/2610.35491v1)3.2–4.4仅采用producer/consumer。真实trainmask classregion的DINOv3 pool→50prototype nearestobservedmedoidbank；生成图frozensegmentorensemble majoritymask→同DINO classpool→nearestprototype/cossoftcount。先全batch形成ΔN、每项按Nhist+ΔN同状态计算scarcity+exploration，再整batch更新history；reward与samplealignment/diversity合并更新diffusionpolicy，不是仅最终select。State包括本batch故奖励耦合，不能默认普通contextualbandit独立样本/entropyopt或下游risk无偏。无fixedmask generation≠不消费真实mask建bank/伪labeler，模型recipe/反馈成本仍付。
+
+ActualCh27 EDGE15472完整producerconsumer→SRdatasetdistill14777全段marker→RoboGene16444计数commit全段→PrimitiveTransition标题/chain已fresh读。已有prototype条件适配与LFU选任务，未承载**累计及本batch软prototype占用直接改生成policy的reward，线上生成器分布随setstate反馈改变**。唯一owner TRAIN-DATA，不在Ch24复写GRPO。拟SR14777marker后/RoboGene前单段，2+1+2=5：
+
+> 小型合成数据集的覆盖还可反馈给生成器，而不只对成品去重或从稀有桶选prompt：以真实训练区域的冻结表示建立class prototype bank，将生成图的预测区域映到prototype并累计soft count，先让同batch全部样本与历史组成共享状态，再按稀缺度与探索项给reward、更新diffusion policy。[受限集合反馈分支](https://arxiv.org/html/2610.35491v1#S4.SS3)因此改变后续生成分布，不保证proxy覆盖等于真实长尾或独立layout新颖性；本batch共同计数也使样本reward相互依赖，不能直接称任意bandit最优或下游风险无偏梯度。Class mask、labeler/DINO、prototype与计数revision应共同保存，无fixedmask条件不等无真实mask/teacher权限，派生label仍须独立核验。建bank、全部生成/评分与policy更新、成品label和每个下游重训全计费；语义/布局、proxy或实际训练效用失配时，保真实数据、原sample-level生成与简单random/coreset，不能由更均衡计数批准完整数据分布、像素真值和同总预算无损压缩。<!-- source-family:SF-2026-ARXIV-2610-35491 -->
+
+请求sole首次必要3.2–4.4/A只采用假设/B1–7/D4–5/E独立semantics/layout及关键对照预算反侧足停，不全解所有理论/图谱与数据集排行；current/datejoint/root位待，不预I。
+### 34650 Dream2Assist：真人共享actuator的torque对齐不签agency，no-assist反侧必须保留（必要待）
+
+R49完整AB/当前真人new event与§1/6.1/6.4/7.4决定facts复用，旧DeCastro2025 synthetic方法不重新授分。Author fresh[exact-v1](https://arxiv.org/html/2610.34650v1)6.4直接人口/对照与7.4路由，不采完整RSSM/FCP/newworldmodel原创。12objective sessions/11paired(P04缺NoIntent)与10subjective人口不同，215/141events未同机会归一；Full4/147对NoIntent10/130不等胜NoPolicy2/121，participant与trial不能互代。所有subjective p>.3不授等价，偏好5v5；不从torque方向/大小签真意图/agency或风险补偿唯一因果。训练αa0、安全filter只display的旧决定层保，具体metric/后端权限与date仍待必要。
+
+ActualCh66 protocolidentity/TRACE两段/32196prefix恢复完整链→2509.12890交互反事实完整段/marker→DialFork21561两段/marker→输入语境两段已fresh读；Ch26静默限幅/真实command与shield边界已读不重写。现12890有个人归因不等joint效果，但未承载**同一个learnedworldmodel assist的torque合作proxy、真人偏好与无辅助真实outcome三边不同排序**。拟12890独立marker后/DialFork前单段，2+1+2=5；若sole实际owner认为已完整承载则具体NC，不为新例制造I：
+
+> 人与AI共用同一actuator时，少冲突或更同向的力矩，还须与真人主观体验和无辅助outcome三边比较。一项[真人共享控制对照](https://arxiv.org/html/2610.34650v1#S6.SS4)中，intent-conditioned辅助相对无intent辅助记录了更多越过阈值的同向torque timesteps，但偏好分裂、主观量表未检出差异，无辅助条件的碰撞比例又更低；这只提供不一致的有限反例，不证明辅助无效、主观等价或风险补偿是唯一原因。EvalSpec须分开session/参与者配对、实际机会/trial分母、对齐时间步定义、完整任务/碰撞、量表与控制显示/执行路径，不能把总torque counts、受访摘句或算法“知道意图”当作agency已保持。全部人试招募/熟悉、交互/重置、模型与界面准备及真实后端回归全计费；人口、权限或结果支持不足时，保无辅助/可信原controller、真人分项与Unknown，不由objectiveproxy改善批准用户同意、身体安全或无干扰上线。<!-- source-family:SF-2024-ARXIV-2410-10062 -->
+
+请求sole首次必要3.4–3.7仅metric/权限、6.1/6.4/7.4/C2/D3采用人口与反侧，旧R49域复用不重读所有racing/平台/完整训练附件；current/datejoint/root位待，不预I。
+## 本轮后到处置与实际来源停止范围
+
+截至R121，原78中54本片I/1具体NC/2交Agent已处理/21具体N，旧池普通0；原误冻结12实际完整AB和决定facts已6N，新增6潜中的34356/34186/33807/33705/35491分别R113/R115/R117/R119/R121实际POST，现只34650普通。全日119=114I/5NC，无SAVE待POST，不授DAY或全源完成；原模型32的29I/贡献N/dateN/H分层与Agent27的24I3NC按各源和唯一REVIEW复用，不重做有效Methods/Books。
+
+本源发现入口固定ARXIV_NAVIGATION保存的pastweek目标Oct27日段与该主线相关标题浏览；语言模型、架构/训练优化/推理系统由MODEL两份AB承接，multimodal表征/生成/world/VLA及其kernel交叉由本文件承接，AgentRAGmemory由ARXIV_AGENT承接，跨片34662/33966不重计。列表显示全部只是日段可读，不是每项已语义判定；LG原timeout后426标题恢复只作导航，27具名primary日证的独核不能授全LG发现。原查询/regex没有完整留存就不补造，实际可核的是入口日段、具名题摘与逐项决定；不把未读NAV默认为范围外，更不将988宽导航变强制逐项关闭/全文配额。原12的实际相关/含糊标题已校准6N6潜，是本次误冻结影响集修复，不是再扩其他年目录。
+
+本日机构实际停止与具名外部缺口按ORG/CHINA；Qwen公开40向量独核只该目录，混元本日准确URL遭CUA Stop/URL权限限制、未见All，不借别日可读观测。GooglePubs/Meta完整日目录仍精确隔离，34907旧正文401/新增B200日期不明不进本片或Books。其余普通34650仍执行，不能由这些外部项让普通研究归零。
+
+R123后到canonical末态：最后34650已按人与AI/同向timesteps精度真实SAVE并一次actualPOST；采用旧canonical `SF-2024-ARXIV-2410-10062`+current2610.34650 alias，同Dream2Assist家族的重要真人验证修订事件，不重复评分。旧v1first2024-10-14 01:00:46UTC（PMLR2025仅卷年），本次新真人事件联合Oct27；旧日/旧RSSM不重跑。全日120=115I/5NC，原32/78与补筛6的普通研究/Books均0、无SAVE待POST、所有窄位可释放。Report120已实际进行中态同步含全部120行/证据/真实SRC主题停止范围/外部隔离，§5仅独立DAY与完成态FINAL待验；V3在将修订类明确写为‘重要修订’后通过，未改分/研究判断。不再扩大导航或重Methods/有效POST；日级验收由唯一非writer当前最终保存态执行，未预DAY。
+
+日级后到R124：唯一非writer已基于真实Report120/来源范围/排除分层与全部既成处置完成DAY通过；普通研究/Books/SAVE待POST均0、外部保留合法隔离，未增加新Methods/导航任务。作者仅据此保存完成态与完整行政自读，交同一reader一次实际FINAL；实际最终验收以唯一REVIEW后到记录为准，不在source另建批准账本。

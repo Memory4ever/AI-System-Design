@@ -2,9 +2,10 @@
 
 **规范：** V3
 **窗口：** 2026-09-27T09:00:00+08:00 ～ 2026-10-04T09:00:00+08:00
+**窗口说明：** 2026-11-22 用户授权仅补来源遗漏，保留当时七天的小时窗与原候选日期；本轮用 2026-09-27～10-03 自然日定点核差额，不迁移原归属。
 **状态：** 完成
 **Books：** 纳入本次
-**检查时间：** 2026-10-05T16:22:00+08:00
+**检查时间：** 2026-11-22T14:42:27+08:00
 
 ## 1. 结论
 
@@ -12,7 +13,7 @@
 
 复用[09/28](../../09/28/README.md)、[09/29](../../09/29/README.md)、[09/30](../../09/30/README.md)、[10/01](../../10/01/README.md)、[10/02](../../10/02/README.md)、[10/03](../../10/03/README.md)、[10/04](../../10/04/README.md)七份已完成 V3 Daily，实际窗口连续覆盖本周，未重跑日源。按论文 ID 与官方项目归并七日报表170行为169家族（OpenAgentCore跨日两项发布合一，事件仍分别保留），新增每周源7家族及具体 Daily 日期缺口补查1家族，合计177。不同来源的列表返回量不是新材料数，本次未统一统计原始命中，故不报“几百篇发现”。
 
-当前作者已完成176家族的相应审阅及Books判断；CodeJudge中心充分性争议1家族复用安全终态保留，不算正面Evidence。Books处置为155家族整合（其中149沿Daily复用，6为本周真实窄差额）、7已有具体覆盖、14仅报告、1暂缓。新增改动只在Ch27/45/49/72四个既有文件；未另建知识节点。六处新增正文及前后邻接均已由root非作者实际写后复核通过，周级最终报告复核亦通过，普通待办0。不得由这些数量推断所有材料主张已证实或外部覆盖缺口消失；未运行GPU/发布包、复现实验或验证生产保障。
+原 10-05 验收已完成 176 家族的相应审阅及 Books 判断；CodeJudge 中心充分性争议 1 家族继续安全隔离。原 Books 的处置、实际 Ch27／45／49／72 改动和独立写后均保留。11-22 补查恢复 Prime Inference 的周内日期和工程案例，标准审阅后仅报告；表在原 177 行上只增加此一行。后来进入 Daily 的 126 个精确身份复用原处置（11 整合、7 已有覆盖、108 仅报告）。两个 arXiv 家族的实验协议更正保版本、不重计，见[补查回执](./_sources/SUPPLEMENT_20261122.md)。新增部分已独立复核，未运行 GPU、发布包或验证生产保障。
 
 ## 2. 来源覆盖
 
@@ -29,11 +30,11 @@
 | SRC-QWEN | 七Daily新Research/Blog shell、旧blog及官方组织有限替代复用 | 受阻 | 新站本周可归属公开目录仍缺；翻译commit非研究发布 |
 | SRC-DEEPSEEK | 七Daily Updates/News日期序列及Harness具名release复用 | 已检查 | 后段新闻入口未全恢复，10/04 G4仍隔离；Harness正面证据独立 |
 | SRC-MOONSHOT | 七Daily Blog/release有限替代与窗口停点复用 | 受阻 | 10/04 Blog超时G5，组织更新时间不能替首公开 |
-| SRC-TENCENT-HUNYUAN | 七Daily publicList/论文身份核对及后段浏览器失败复用 | 受阻 | 后段动态“全部”目录不可读，10/04 G6；不以早一日页面替全周 |
+| SRC-TENCENT-HUNYUAN | 只复用原七 Daily 记录；本轮全源停止，无访问、重试、换入口或委派 | 受阻 | 原动态“全部”目录缺后段，10/04 G6；旧可见页不替全周 |
 | SRC-ZAI | 七Daily Research/release notes与Law完整排除核心复用 | 受阻 | 部分研究入口未恢复，10/04 G7；Law未披露增量不是按题名排除 |
 | SRC-BYTEDANCE-SEED | 七Daily Research/public_papers有序首批、实际Blog限制复用 | 已检查 | 部分Blog历史窗口日期不明；8/5 SeedRealtime窗外不扩读 |
 | SRC-BAIDU-ERNIE | 七Daily Blog page1/2首批10、README/release日期停点复用 | 已检查 | 只支持已读入口，不宣称全组织开发历史零事件 |
-| SRC-XIAOMI-MIMO | 七Daily主页Paper8/Blog15线索、日期缺口与MiMo-Code PR核心复用 | 受阻 | repetition Sep27无时区触及周起点，其他无日期卡不全排；10/04 G8 |
+| SRC-XIAOMI-MIMO | 七Daily主页Paper8/Blog15线索、日期缺口与MiMo-Code PR核心复用 | 受阻 | repetition 09/27 的日级事件可复用；旧小时窗归属及其他无日期卡仍不推，10/04 G8 |
 | SRC-MINIMAX | 七Daily中英文Blog/techblog/changelog、Code/OAC具名发布与精确安全配置复用 | 已检查 | CLI0.5.8首公开时刻、部分无日期techblog保留；同项目跨日事件不重复评分 |
 | SRC-ARXIV | 七Daily New身份与官方公告日程、题摘筛选、exact-v1证据复用，正常公告Sep28/29/30/Oct1与Oct2有限记录按各日真实边界处理 | 已检查 | Oct2公告/具名v2日期未恢复等原限制仍保留；周末无常规批次不是其他源零进展 |
 | SRC-MISTRAL | [News](https://mistral.ai/news/)当前88卡只作目录；日期prefix Sep28→16→10→8，Munich完整核心后停止 | 已检查 | Munich组织/算力愿景无新机制；未逐88旧卡审阅 |
@@ -45,12 +46,12 @@
 | SRC-REFLECTION-AI | [Blog](https://reflection.ai/blog)2项最新2025Oct9；[News](https://reflection.ai/news)当前7项Jul14→Apr23至页尾 | 已检查 | 仅这些公开入口，不以官方主页口号入选 |
 | SRC-AMI-LABS | [Updates](https://amilabs.xyz/updates)1项Mar10到footer，主页任务宣言 | 已检查 | 无本窗具体研究发布 |
 | SRC-THINKING-MACHINES | [Connectionism](https://thinkingmachines.ai/blog/)7项至页尾，Jul31→Jul10→May11→2025 | 已检查 | 无本窗条目，不遍历无触发旧版 |
-| SRC-PRIME-INTELLECT | [Blog](https://www.primeintellect.ai/blog)52卡仅前日期prefix Oct2Inference/Oct1Extropic→Sep23止；两项具体core | 受阻 | Inference原字段仅2026-10-02无时区；Extropic既有GRPO应用关闭 |
+| SRC-PRIME-INTELLECT | [Blog](https://www.primeintellect.ai/blog) 52 卡首页 Oct2→Oct1→Sep23；11-22 回读 Prime Inference 原件及已公开 Dynamo 机制 | 已检查 | 官方日期能定自然日周窗；社区机制不重列为首发；Extropic 既有 GRPO 应用关闭 |
 | SRC-SAKANA-AI | [Blog](https://sakana.ai/blog/)Sep28SAIL→Sep25/24→18停止；SAIL官方短全文及arXiv2603.08269历史v1Mar9/v2Sep19 | 已检查 | IROS展示/传播没有具名新机制修订，原论文不重新评分 |
 | SRC-RECURSIVE | [Recent Stories](https://www.recursive.com/)唯一Jun11 FirstSteps，当前首页到footer | 已检查 | 无本窗新条目 |
 | SRC-MIND-LAB | 原入口redirect至[mindlab.im](https://www.mindlab.im/)，Publications6项Aug15→May12、Updates23项Sep22→Sep2→旧项，prefix停止 | 已检查 | [清理后的原始日期](../_sources/2026-W40/FINITE_METADATA.json)；未按23旧条目建队列 |
 | SRC-SAND-AI | SandAI-org11repos/noNext仅窗口push作线索；MAGI1 releases0、MagiAttention13最新Sep18、MagiCompiler2最新Jul1，README具体news核到旧日止 | 已检查 | MagiCompilerOct1push不是重要研究事件；不逐普通commit |
-| SRC-EVERMIND | [EverCore](https://evermind.ai/)2论文卡EverMemOS/HyperMem，官方arXiv历史Jan/Apr版本均窗前；landing无日期机制宣言 | 受阻 | 无日期EverMemOS活动不可定周，隔离E1；不是论文候选 |
+| SRC-EVERMIND | [EverCore](https://evermind.ai/)两卡 Jan/Apr 均窗前；补查 [EverOS Releases](https://github.com/EverMind-AI/EverOS/releases) 相邻版本 09/24→10/14 | 受阻 | 正式发布页核毕、此切片无窗内版；无日期 EverMemOS 活动仍隔离 E1，不把完全不同的入口合并 |
 | SRC-METR | [Research](https://metr.org/)recentSep30证词/Sep27monitor→Sep22止；Research/Notes到footer；两具体core | 已检查 | monitor是有限研究note不是全面有效证明；证词旧Aug26调查转述关闭 |
 | SRC-PYTORCH | 发布API page1 70/noNext，Sep30v2.14.1→Sep2；本窗完整core及CUDA13.2.2精确条件 | 已检查 | 未复现MPS/CUDA路径 |
 | SRC-MEGATRON-LM | 官方release46/noNext最新Sep18，README News最新2026May，越起点停 | 已检查 | 不把普通push换成贡献事件 |
@@ -252,8 +253,13 @@
 | [Olmo-core v3.0.0](https://github.com/allenai/Olmo-core/releases/tag/v3.0.0) | 2026-10-01T23:17:49+08:00 | 未EOS边界推定会丢后续文档，同size sidecar更正须失效packing cache；3+1+2=6 | 深入完成 | 整合：TRAIN-DATA [Ch27](../../../../books/part-04-training-system/27-data.md#tokenizer切分与-packing-的边界) |
 | [METR per-action monitor](https://metr.org/notes/2026-09-27-implementing-a-basic-blocking-action-monitor/) | 2026-09-27T15:00:00+08:00 ～ 2026-09-28T15:00:00+08:00 | 动作检测/阻断不能代替真实人审身份，自动approve与漏监反例修正保障范围；3+2+2=7 | 深入完成 | 整合：PLATFORM-SECURITY [Ch72](../../../../books/part-06-ai-infrastructure/72-security.md#approval-summary-必须由待执行-effect-反向渲染) |
 | [GLM-5.3 cyber assessment](https://www.anthropic.com/research/glm-5-3-and-the-spread-of-advanced-cyber-capabilities) | 2026-09-29T23:46:00+08:00 | 可执行能力与可达攻击权限、模拟engagement分臂修正安全比较；3+2+2=7 | 深入完成 | 仅报告：当前模型/有限威胁与测量事实，不把version结果提升为普遍攻击率 |
+| [Prime Inference](https://www.primeintellect.ai/blog/prime-inference) | 2026-10-02 | 用实际服务案例区分逻辑 KV 块与传输描述符，并在最终 API 验收工具调用。2 + 2 + 2 = 6 | 标准完成 | 仅报告：已有机制结合与暴露边界，不用混合配置比较推通用性能 |
 
 ## 4. 证据与知识整合
+
+### [Prime Inference](https://www.primeintellect.ai/blog/prime-inference)
+
+原件于 10-02 公布服务，相比 09-22 已有的单模型部署披露更多实际组合。Weight/KV 配置部分显示：逻辑 KV 页小并不意味着传输描述符必须更多；把同一个块的跨层数据放到连续空间，会减少每层单独搬运，但作者的 TP8 前后对照同时改变块尺寸，不能把时间差全部归因布局。BLHNC 是其明示采用的社区机制，不重新纳入首发。Tool calls 部分区分定义 schema、实际约束解码和最终 API 序列化的验收；[Dynamo v1.3.0](https://github.com/ai-dynamo/dynamo/blob/main/docs/fern/pages/reference/general/releases/dynamo-v1-3-0.mdx) 已公开过部分模型的结构标签，加入 GLM 格式和转义兼容是具体实施，不是新的一般算法或任意工具已通过。Ch55 保 KV 搬运工作量／批量开销，Ch78 已分 schema 与实际结果，既有论证不改；只保留具名工程观察，不引用宣传倍数、SLA 或跨模型泛化。
 
 每项Daily的精确版本、必要原证据位置、对照、反证与实际Books写后结果保持原有效审阅；本周只复用，不用下列短句冒充重新读全文。未变化的复核结论按研究合同§7复用，当前新增差额仍单独核写后。各候选原始链接如下。
 
@@ -1011,18 +1017,26 @@ safeguard行为臂的fake bash不运行code或外部副作用；每cell50样本�
 
 ## 5. 缺口与下一步
 
-本周普通待办0，177家族均有最终处置，成稿及实际写后复核完成，不保留未读release库存。以下是穷尽当前有限入口后的本窗终态保留项，不支持候选正面证据、Books或“无遗漏”；条件恢复只重开受影响项，不重跑七Daily。
+11-22 补查：EverMind 的 [EverOS release 列表](https://github.com/EverMind-AI/EverOS/releases) 在 09-24 v1.4.1 与 10-14 v1.4.2rc1 之间无版，补的是原报告未列的发布入口，不是关闭无日期活动。Prime Inference 的官方 10-02 日级日期足以落入当前周补查窗；具名材料已列 §3／§4，不改旧日期。窗口交接和已知日级重复已独立复核，本轮普通待办为零，见[补查回执](./_sources/SUPPLEMENT_20261122.md)。
+
+原验收普通待办为零，177家族的最终处置和实际写后复核保持。以下是当前有限入口后的本窗终态保留项，不支持候选正面证据、Books或“无遗漏”；条件恢复只重开受影响项，不重跑七Daily。
 
 - **P1 Physical Intelligence**：主页/blog/research 403、两host直取429及一次限定官方域September2026补检未恢复。需本窗原始公开目录和正文/日期；可接受官方RSS、带发布日期的论文/报告原件。恢复时从SRC-PHYSICAL-INTELLIGENCE本窗入口定点重开，不称本周零进展。
 - **A1 Ai2 Papers**：可见首10只有年标2026，不能定周；Latest日期prefix可读，但不能替这个不透明目录。需官方逐项带时区首公开字段或可排序本窗列表；恢复只核其相关周条目。**Olmo blog/report**另需原发布日期时区或同精确artifact首公开证明；现有v3 release只证明本周release事件，不用于将未知报告/博客日期回填。
-- **P2 Prime Inference**：[Re-architecting inference](https://www.primeintellect.ai/blog/prime-inference)已读必要core，但Oct2原字段仅日无原时区；不得假定UTC/BJT。storage量化容量与native kernel、社区已有block-major方案、不同blocksize/TP-DCP workload需分开；原字段恢复后只重开该项，当前不记确定候选或正面Books。
+- **P2 Prime Inference（原小时窗保留的日期问题）**：原手稿不为该材料补造小时或时区。11-22 的自然日补查按官方日级日期收录为案例，不授予正面 Books 或通用性能，见 §4。
 - **E1 EverMind**：无日期活动/landing缺少首公开，已确认Jan/Apr老论文不入本窗。可接受官方精确事件metadata/报告版本记录；定点重开活动身份，不沿旧论文重新评分。
-- **Daily继承限制**：七份Daily §5的原身份、恢复条件与停止范围继续生效，尤其Sonnet5.5、GPT6.1Sol、MiMo Sep27 repetition/CLI0.5.8首公开原时区，CDB/TeDiServe具体v2重要修订与公告归属；Google/Meta/Qwen/Moonshot/Hunyuan/ZAI/MiMo/arXiv Oct2具体目录失败见相应日报，不把某日恢复入口视为全周恢复。10/04 G1–G8仍按其组目录/日级归属隔离。GLM cyber这一个日期请求已恢复，其余没有用修改时间/repo创建时间代替发布。
+- **Daily继承限制**：七份 Daily §5 的原身份、恢复条件与停止范围继续生效，尤其 Sonnet5.5、GPT6.1Sol、MiMo CLI0.5.8 首公开原时区，MiMo 09/27 repetition 的旧小时窗归属，以及 CDB/TeDiServe 具体 v2 的公告归属。Google/Meta/Qwen/Moonshot/ZAI/MiMo/arXiv 的具名目录限制分别保留；10/04 G1–G8 不用某日入口恢复代全周。腾讯混元本轮全源停止，须用户解除并取得合规官方原件才定点重开。
 - **CodeJudge arXiv2609.30328v1**：日报§4保留中心充分性争议，暂缓，不将局部empirical score证明candidate审计充分。需要明确新增假设/独立判错条件及可检查的中心证明或修订；这是证据争议终态，不是网站访问外阻。
 
 明确排除项只保留筛选记录，不为不影响处置的日期另建请求：Mistral Munich组织算力愿景、WorldLabs AMD同事件组织公告、SAIL旧论文传播、Extropic既有GRPO应用、AstaBrief受限citation filtering/旧baseline与有限人评、METR证词旧调查传播。AstaBrief实际题摘与核心均核，不靠机构/时间先验关闭；其增加citation density与单pass配置、14问题人评不证明当前前沿通用进步或faithfulness。无本周之外待办被扩入本报告。
 
 ## 6. 复核
+
+复核者：`/root/w46_rebuild`（非增量作者）
+
+结论：通过
+
+独立逐行核对原 177 个候选及公开字段无改；Prime 为唯一新增。复算七 Daily 298 个事件、296 个精确身份及两项 v1/v2 修订，查 Qwen 跨窗时刻、MiMo 日级边界、EverOS 两相邻正式发布。实际核对 Prime 原文中的社区布局、不同块大小的对照、旧结构标签先例与 Ch55/78 边界；只保留限版本案例，不改 Books 或授予生产性能保证。下文是原报告 10-05 的独立验收范围，仍有效。
 
 复核者：root（独立于周报作者w40_weekly）。
 

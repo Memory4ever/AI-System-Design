@@ -1,0 +1,677 @@
+Staleness–Learning Rate Scaling Laws for Asynchronous RLHF
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Preliminaries
+GRPO surrogate objective.
+Rollout distribution.
+Stochastic gradients under stale rollouts.
+Synchronous vs. asynchronous updates.
+3 Method: The Staleness-Aware Scaling Law
+3.1 Assumptions
+Pipeline convention.
+3.2 Staleness as a Controlled Bias
+3.3 Bounding the Staleness Bias
+3.4 Single-Step Staleness Scaling
+Single-step implication.
+3.5 Collapse-Time Scaling
+Batch-level clipping radius.
+Horizon-level learner drift.
+When SS does not appear in the learner-step horizon.
+Two-tier picture.
+3.6 Practical Stability Rule
+Scope.
+4 Experiments
+4.1 Datasets, Models, and Evaluation Metrics
+Task and reward.
+Models.
+Asynchronous pipeline.
+Evaluation metrics.
+4.2 Staleness Lowers the Maximum Stable Learning Rate
+Theory prediction.
+Observation.
+4.3 An Escape-Time Scaling Law: Mcollapse​S​η≈constM_{\mathrm{collapse}}\,S\,\eta\approx\text{const}
+Theory prediction.
+Observation.
+4.4 Coherent vs. Diffusive Drift: Reading the Gradient Cosine Similarity
+Theory prediction.
+Observation: unstable runs are ballistic.
+Observation: stable runs are diffusive.
+Reconciling the two constraints.
+5 Related Work
+RLHF policy optimization.
+Asynchronous and delayed optimization.
+Decoupled actor-learner architectures in RL.
+Scaling laws and training stability.
+6 Conclusion
+References
+A Relaxing Bounded Updates
+B Separate Rewards
+License: CC BY 4.0
+arXiv:2607.01083v1 [cs.LG] 01 Jul 2026
+Staleness–Learning Rate Scaling Laws for Asynchronous RLHF
+Jingwei Song
+Affiliation: The University of Hong Kong
+Affiliation: Shanghai Jiao Tong University
+Haofeng Xu
+Jie Xiao
+Affiliation: Gradient
+Chengke Bao
+Affiliation: Gradient
+Jingwei Shi
+Affiliation: University of Southern California
+Pengbin Feng
+Affiliation: The Hong Kong Polytechnic University
+Weixun Wang,
+Yuhang Han,
+Chuan Wu,
+Linfeng Zhang,
+Bill Shi
+Email: songjingwei@connect.hku.hk,
+tianyu@gradient.network*Equal contribution, †Corresponding author
+Affiliation: Shanghai Jiao Tong University
+Abstract
+High-throughput RLHF systems often decouple rollout generation from policy optimization, causing the learner to update on stale rollouts. We study this effect in asynchronous GRPO. The analysis makes the behavior policy explicit in the GRPO surrogate and distinguishes the surrogate-gradient mapping used by the learner from the total derivative of a distribution-dependent population objective. Under local boundedness, distributional smoothness, and behavior-policy smoothness assumptions, stale rollouts induce a per-step surrogate-gradient bias of order O⁡(S​η)O(S\eta), where SS is the maximum rollout lag and η\eta is the learning rate. We further formulate a conditional collapse-time scaling: when within-cycle drift remains below a batch-level clipping radius, the observed collapse horizon is governed primarily by cumulative learner drift T​ηT\eta; when the local stale-rollout condition is binding, stability instead depends explicitly on S​ηS\eta. This yields the two-constraint rule η≪min⁡{Rbatch/(S​Gupd),Rcrit/(T​Gupd)}\eta\ll\min\{R_{\mathrm{batch}}/(SG_{\mathrm{upd}}),R_{\mathrm{crit}}/(TG_{\mathrm{upd}})\}, explaining why the maximum stable learning rate can appear weakly dependent on staleness only in the horizon-limited regime.
+1 Introduction
+Reinforcement Learning from Human Feedback (RLHF) has emerged as a pivotal technique for aligning Large Language Models (LLMs) with human intent, enabling improvements in instruction following, reasoning capabilities, and safety (Ouyang et al., 2022; Christiano et al., 2017; Kaufmann et al., 2023).
+The canonical RLHF pipeline, exemplified by InstructGPT (Ouyang et al., 2022), typically comprises three stages: supervised fine-tuning (SFT), reward model training on human preference data, and policy optimization via Proximal Policy Optimization (PPO) (Schulman et al., 2017).
+Despite its empirical success, this paradigm faces substantial computational challenges: PPO requires maintaining a separate value network (critic) alongside the policy and reward models, creating significant memory overhead and synchronization bottlenecks in distributed training environments (Shao et al., 2024; Rafailov et al., 2023).
+To address these limitations, Group Relative Policy Optimization (GRPO) was introduced by Shao et al. (2024) as an efficient alternative to PPO for LLM fine-tuning.
+GRPO eliminates the critic network by estimating baselines from group-wise reward statistics, reducing memory consumption and computational cost.
+This design choice has proven effective for mathematical reasoning tasks and has been adopted in subsequent large-scale systems such as DeepSeek-R1 (Guo et al., 2025).
+By removing the critic and lowering the memory and compute cost of each optimization step, GRPO makes distributed asynchronous training increasingly attractive for RLHF pipelines.
+Asynchronous training architectures have long been recognized as a promising avenue for accelerating large-scale optimization (Recht et al., 2011; Agarwal and Duchi, 2011; Lian et al., 2015).
+In the standard asynchronous parameter-server framework (Li et al., 2014), multiple rollout workers generate experience in parallel using potentially stale policy snapshots, while a central learner continuously applies gradient updates.
+This decoupling of rollout generation from policy optimization maximizes throughput by reducing idle waiting time.
+The same idea underlies a long line of decoupled actor-learner architectures in deep RL, beginning with Gorila (Nair et al., 2015) and A3C (Mnih et al., 2016) and continuing through IMPALA (Espeholt et al., 2018), Ape-X (Horgan et al., 2018), and SEED RL (Espeholt et al., 2020), where dedicated actors stream experience to a centralized learner.
+A recurring lesson from this literature is that decoupling is not free: because the actor policy lags the learner, training becomes off-policy, and stable high-throughput learning required explicit corrections—most notably the V-trace off-policy correction introduced by IMPALA (Espeholt et al., 2018).
+Indeed, some distributed PPO systems deliberately remain synchronous to avoid staleness altogether; DD-PPO (Wijmans et al., 2020), for instance, is designed so that “no computation is ever stale,” and reproducibility studies show that even a single step of staleness in actor-learner pipelines measurably alters the learning dynamics (Huang et al., 2023).
+However, the resulting staleness—the discrepancy between the policy used to generate rollouts and the current learner policy—introduces off-policy bias that can destabilize training (Lian et al., 2015; Zhou et al., 2018).
+Existing convergence analyses of asynchronous SGD typically characterize staleness as a bounded delay (Recht et al., 2011; Lian et al., 2015), yet do not directly quantify how this delay interacts with the distribution shift inherent in policy-gradient methods.
+Crucially, modern RLHF pipelines based on GRPO (Shao et al., 2024) typically rely on clipped importance ratios and KL regularization rather than the dedicated off-policy corrections used in classic distributed RL, which makes the staleness–learning-rate interaction the primary lever for controlling stability.
+The tension between throughput and stability becomes particularly acute in RLHF because policy-induced distribution shift compounds the staleness effect: as the learner policy evolves, rollouts generated by stale policies become progressively less representative of the current optimization landscape.
+Empirical observations in asynchronous GRPO suggest a characteristic two-phase pattern—stable improvement followed by abrupt degradation—indicating that the interaction between staleness and learning rate follows structured regimes rather than arbitrary failure.
+Understanding these regimes is useful for designing asynchronous RLHF systems that exploit parallelism while controlling training instability.
+Scaling laws have provided foundational insights into the training dynamics of neural language models (Kaplan et al., 2020; Hoffmann et al., 2022), characterizing how loss evolves with model size, data volume, and compute budget.
+More recently, scaling-law formulations have been extended to incorporate learning rate schedules and optimization hyperparameters (McCandlish et al., 2018).
+However, the interaction between pipeline staleness and learning rate remains less understood, particularly in policy-gradient-based RLHF.
+Contributions. This paper develops a local theoretical framework for the staleness–learning rate interaction in asynchronous GRPO training. Our main contributions are:
+1.
+Behavior-policy-aware formulation. We make the behavior policy explicit in the GRPO surrogate and define a surrogate-gradient mapping ℋ⁡(θ,ϕ)\mathcal{H}(\theta,\phi), separating the learner parameter θ\theta from the rollout policy ϕ\phi. This avoids identifying the GRPO surrogate gradient with the total derivative of a distribution-dependent objective.
+2.
+Per-step staleness bias. Under local boundedness, distributional smoothness, and behavior-policy smoothness assumptions, we prove that the stale-rollout surrogate-gradient bias scales as O⁡(S​η)O(S\eta), yielding a single-step safe region controlled by S​ηS\eta.
+3.
+Conditional collapse-time scaling. We refine the collapse-time argument by distinguishing batch-level clipping from horizon-level learner drift. When the local stale-rollout condition is not binding, collapse follows a T​ηT\eta-type horizon law; otherwise, stability can depend explicitly on S​ηS\eta.
+4.
+Two-constraint stability rule. Combining the two regimes gives a practical condition of the form
+η≪min⁡{Rbatch/(S​Gupd),Rcrit/(T​Gupd)}\eta\ll\min\{R_{\mathrm{batch}}/(SG_{\mathrm{upd}}),R_{\mathrm{crit}}/(TG_{\mathrm{upd}})\}, explaining why the maximum stable learning rate may appear nearly independent of SS only in the horizon-limited regime.
+2 Preliminaries
+We study Reinforcement Learning from Human Feedback (RLHF) for Large Language Models (LLMs).
+Let πθ(⋅∣x)\pi_{\theta}(\cdot\mid x) denote an autoregressive policy parameterized by θ∈ℝd\theta\in\mathbb{R}^{d} that maps a prompt xx to a distribution over completions yy.
+Throughout, θ\theta denotes the trainable policy parameters, and all norms and constants are understood in this parameter space.
+GRPO surrogate objective.
+Our analysis focuses on Group Relative Policy Optimization (GRPO) (Shao et al., 2024), a critic-free RLHF algorithm suited to high-throughput asynchronous pipelines.
+For each prompt x∼𝒟x\sim\mathcal{D}, GRPO samples a group of GgrpG_{\mathrm{grp}} completions y1:Ggrp∼πϕ(⋅∣x)y_{1:G_{\mathrm{grp}}}\sim\pi_{\phi}(\cdot\mid x) from a behavior policy πϕ\pi_{\phi}, computes per-completion rewards ri=rmodel​(x,yi)r_{i}=r_{\mathrm{model}}(x,y_{i}), and forms group-normalized advantages
+A^i=ri−μ(r1:Ggrp)σ(r1:Ggrp),i=1,…,Ggrp.\hat{A}_{i}\;=\;\frac{r_{i}-\mu(r_{1:G_{\mathrm{grp}}})}{\sigma(r_{1:G_{\mathrm{grp}}})},\qquad i=1,\ldots,G_{\mathrm{grp}}.
+(1)
+For a rollout batch generated by πϕ\pi_{\phi}, define the importance ratio
+ρi​(θ,ϕ)=πθ​(yi∣x)πϕ​(yi∣x).\rho_{i}(\theta,\phi)\;=\;\frac{\pi_{\theta}(y_{i}\mid x)}{\pi_{\phi}(y_{i}\mid x)}.
+(2)
+The behavior-policy-dependent GRPO surrogate, with KL regularization to a reference policy πref\pi_{\mathrm{ref}}, is
+ℓGRPO(z;θ,ϕ)=1Ggrp∑i=1Ggrp[clip(ρi(θ,ϕ),1−ϵ,1+ϵ)A^i−βKL(πθ(⋅∣x)∥πref(⋅∣x))],\ell_{\mathrm{GRPO}}(z;\theta,\phi)\;=\;\frac{1}{G_{\mathrm{grp}}}\sum_{i=1}^{G_{\mathrm{grp}}}\Big[\operatorname{clip}\!\left(\rho_{i}(\theta,\phi),1-\epsilon,1+\epsilon\right)\hat{A}_{i}-\beta\,\KL\!\left(\pi_{\theta}(\cdot\mid x)\,\|\,\pi_{\mathrm{ref}}(\cdot\mid x)\right)\Big],
+(3)
+where z=(x,y1:Ggrp)z=(x,y_{1:G_{\mathrm{grp}}}) is a group instance.
+The explicit behavior-policy argument ϕ\phi captures the denominator of the importance ratio, the clipping boundary induced by the rollout policy, and the group statistics of the sampled batch.
+We reserve GgrpG_{\mathrm{grp}} for the GRPO group size; gradient and update magnitude constants are denoted separately below.
+Rollout distribution.
+Let p⁡(⋅,ϕ)p(\cdot;\phi) denote the distribution over group instances induced by sampling x∼𝒟x\sim\mathcal{D} and y1:Ggrp∼πϕ(⋅∣x)y_{1:G_{\mathrm{grp}}}\sim\pi_{\phi}(\cdot\mid x).
+Because this distribution depends on the policy used to generate rollouts, the theory below works with the GRPO surrogate-gradient mapping rather than the total derivative of an objective of the form 𝔼z∼p⁡(⋅,θ)​[ℓ​(z,θ)]\mathbb{E}_{z\sim p(\cdot;\theta)}[\ell(z;\theta)].
+Stochastic gradients under stale rollouts.
+In practice, stochastic gradients are computed at learner parameters θ\theta using a batch ℬϕ\mathcal{B}_{\phi} collected under a possibly different behavior policy πϕ\pi_{\phi}:
+g⁡(θ,ℬϕ)≜1|ℬϕ|​∑z∈ℬϕ∇θℓGRPO​(z,θ,ϕ),z∼p⁡(⋅,ϕ).g(\theta;\mathcal{B}_{\phi})\;\triangleq\;\frac{1}{|\mathcal{B}_{\phi}|}\sum_{z\in\mathcal{B}_{\phi}}\nabla_{\theta}\ell_{\mathrm{GRPO}}(z;\theta,\phi),\qquad z\sim p(\cdot;\phi).
+(4)
+We use gradient ascent notation throughout, treating ℓGRPO\ell_{\mathrm{GRPO}} as a utility to be maximized.
+While the notation is specialized to GRPO, the bias decomposition in Section 3 applies to RLHF policy-optimization methods whose stochastic gradient has the behavior-policy-dependent form in (4).
+Synchronous vs. asynchronous updates.
+Let η>0\eta>0 denote the learning rate.
+Synchronous (on-policy) update.
+Rollouts are generated by the current policy (ϕ=θt\phi=\theta_{t}), and the learner updates
+θt+1=θt+η​g​(θt,ℬθt).\theta_{t+1}\;=\;\theta_{t}+\eta\,g(\theta_{t};\mathcal{B}_{\theta_{t}}).
+(5)
+Asynchronous (stale-rollout) update.
+To maximize throughput, rollout workers may generate trajectories using a stale snapshot θt−kt\theta_{t-k_{t}}, where kt≥0k_{t}\geq 0 is the staleness lag at step tt.
+The learner updates
+θt+1=θt+η​g​(θt,ℬθt−kt).\theta_{t+1}\;=\;\theta_{t}+\eta\,g(\theta_{t};\mathcal{B}_{\theta_{t-k_{t}}}).
+(6)
+We denote the maximum staleness by S≜suptktS\triangleq\sup_{t}k_{t}.
+Throughout this paper, SS is the central pipeline design knob: a larger SS permits higher rollout throughput at the cost of greater off-policy error.
+Our goal is to quantify the bias introduced by staleness in (6) and derive scaling rules relating (S,η)(S,\eta) for both a single-step safe region and a finite training horizon.
+3 Method: The Staleness-Aware Scaling Law
+Asynchronous SGD analyses typically assume bounded delay, but do not directly characterize how delay interacts with policy-induced distribution shift in RLHF.
+In this section, we study this interaction in asynchronous GRPO.
+We first define a behavior-policy-aware surrogate-gradient mapping and use it to bound the per-step staleness bias induced by stale rollouts.
+This gives a single-step scaling rule controlled by S​ηS\eta (Theorem 1).
+We then state a conditional collapse-time scaling that applies when the local stale-rollout condition is not the binding failure mode (Theorem 2).
+3.1 Assumptions
+Assumption 1 (Local bounded surrogate gradient and update).
+Within the local training region considered by the analysis, there exist constants Ggrad,Gupd>0G_{\mathrm{grad}},G_{\mathrm{upd}}>0 such that for all relevant learner parameters θ\theta, behavior policies ϕ\phi, and group instances zz,
+‖∇θℓGRPO​(z,θ,ϕ)‖≤Ggrad,\bigl\|\nabla_{\theta}\ell_{\mathrm{GRPO}}(z;\theta,\phi)\bigr\|\leq G_{\mathrm{grad}},
+(7)
+and the applied update direction satisfies
+‖g⁡(θ,ℬϕ)‖≤Gupd.\bigl\|g(\theta;\mathcal{B}_{\phi})\bigr\|\leq G_{\mathrm{upd}}.
+(8)
+The first part controls the magnitude of the per-instance surrogate gradient; the second part controls the actual learner displacement and can be enforced by update or gradient clipping.
+For plain minibatch ascent, one may take Gupd≤GgradG_{\mathrm{upd}}\leq G_{\mathrm{grad}} under (7).
+The boundedness assumption is used as a local condition in the stable training region rather than as a global statement about all language-model parameters.
+Assumption 2 (Local distributional smoothness).
+There exists Cπ>0C_{\pi}>0 such that for any behavior policies ϕ,ϕ′\phi,\phi^{\prime} in the local training region,
+KL(p(⋅;ϕ)∥p(⋅;ϕ′))≤Cπ∥ϕ−ϕ′∥2,\KL\!\left(p(\cdot;\phi)\,\|\,p(\cdot;\phi^{\prime})\right)\leq C_{\pi}\|\phi-\phi^{\prime}\|^{2},
+(9)
+where p⁡(⋅,ϕ)p(\cdot;\phi) denotes the distribution over group instances induced by πϕ\pi_{\phi}.
+Assumption 3 (Behavior-policy smoothness of the surrogate).
+There exists Lρ>0L_{\rho}>0 such that, for any learner parameter θ\theta and behavior policies ϕ,ϕ′\phi,\phi^{\prime} in the local training region,
+‖𝔼z∼p⁡(⋅,ϕ)​[∇θℓGRPO​(z,θ,ϕ)−∇θℓGRPO​(z,θ,ϕ′)]‖≤Lρ​‖ϕ−ϕ′‖.\left\|\mathbb{E}_{z\sim p(\cdot;\phi)}\left[\nabla_{\theta}\ell_{\mathrm{GRPO}}(z;\theta,\phi)-\nabla_{\theta}\ell_{\mathrm{GRPO}}(z;\theta,\phi^{\prime})\right]\right\|\leq L_{\rho}\|\phi-\phi^{\prime}\|.
+(10)
+Assumption 3 captures the local sensitivity of the importance-ratio denominator, clipping boundary, and group-normalized advantages to the behavior policy.
+It is not intended as a global smoothness claim; it is the regime in which the stale-rollout analysis is meant to be applied.
+Remark 1 (Relevance to GRPO).
+The KL regularizer in GRPO, either with a fixed coefficient β\beta or through a target-KL controller, keeps successive policies locally close in the stable training regime, supporting the local nature of Assumption 2.
+All norms and constants are understood in the policy’s trainable-parameter space.
+Pipeline convention.
+We follow the asynchronous-GRPO pipeline in which a rollout batch generated by πθτ\pi_{\theta_{\tau}} is consumed by the learner for SS consecutive optimization steps before being refreshed.
+Thus the policy lag ktk_{t} at learner step tt ranges from 00 to S−1S-1 within each rollout cycle, and SS is both the maximum staleness and the rollout reuse factor.
+Consequently, the MM-th rollout batch corresponds approximately to learner steps t∈{(M−1)​S,…,M​S−1}t\in\{(M-1)S,\dots,MS-1\}, so
+t≈M​S.t\approx MS.
+(11)
+3.2 Staleness as a Controlled Bias
+Let θt\theta_{t} be the learner policy at optimization step tt and let
+ϕt≜θt−kt\phi_{t}\triangleq\theta_{t-k_{t}}
+(12)
+be the behavior policy used to generate the batch consumed at step tt.
+Define the population GRPO surrogate-gradient mapping
+ℋ⁡(θ,ϕ)≜𝔼z∼p⁡(⋅,ϕ)​[∇θℓGRPO​(z,θ,ϕ)],\mathcal{H}(\theta,\phi)\triangleq\mathbb{E}_{z\sim p(\cdot;\phi)}\left[\nabla_{\theta}\ell_{\mathrm{GRPO}}(z;\theta,\phi)\right],
+(13)
+and the on-policy surrogate-gradient mapping
+ℋon​(θ)≜ℋ⁡(θ,θ).\mathcal{H}_{\mathrm{on}}(\theta)\triangleq\mathcal{H}(\theta,\theta).
+(14)
+These quantities are the gradients actually used by the GRPO surrogate update; they should not be confused with the total derivative of a distribution-dependent objective.
+Taking expectation over batch sampling,
+𝔼⁡[g⁡(θt,ℬϕt)]=ℋ⁡(θt,ϕt).\mathbb{E}\!\left[g(\theta_{t};\mathcal{B}_{\phi_{t}})\right]=\mathcal{H}(\theta_{t},\phi_{t}).
+(15)
+Adding and subtracting the on-policy surrogate gradient gives
+𝔼⁡[g⁡(θt,ℬϕt)]=ℋon​(θt)+δt,\mathbb{E}\!\left[g(\theta_{t};\mathcal{B}_{\phi_{t}})\right]=\mathcal{H}_{\mathrm{on}}(\theta_{t})+\delta_{t},
+(16)
+where
+δt≜ℋ⁡(θt,ϕt)−ℋ⁡(θt,θt).\delta_{t}\triangleq\mathcal{H}(\theta_{t},\phi_{t})-\mathcal{H}(\theta_{t},\theta_{t}).
+(17)
+The term δt\delta_{t} is the staleness bias: it captures the systematic difference between optimizing on stale rollout data and optimizing on data sampled from the current policy, including both distribution shift and behavior-policy dependence of the surrogate.
+3.3 Bounding the Staleness Bias
+Lemma 1 (Per-step staleness bias).
+Under Assumptions 1–3,
+‖δt‖≤Cstale​‖θt−ϕt‖,\|\delta_{t}\|\leq C_{\mathrm{stale}}\|\theta_{t}-\phi_{t}\|,
+(18)
+where
+Cstale≜Lρ+2​Ggrad​Cπ/2.C_{\mathrm{stale}}\triangleq L_{\rho}+2G_{\mathrm{grad}}\sqrt{C_{\pi}/2}.
+(19)
+Proof.
+Using ϕt=θt−kt\phi_{t}=\theta_{t-k_{t}}, decompose
+δt\displaystyle\delta_{t}
+=𝔼z∼p⁡(⋅,ϕt)​[∇θℓGRPO​(z,θt,ϕt)]−𝔼z∼p⁡(⋅,θt)​[∇θℓGRPO​(z,θt,θt)]\displaystyle=\mathbb{E}_{z\sim p(\cdot;\phi_{t})}\left[\nabla_{\theta}\ell_{\mathrm{GRPO}}(z;\theta_{t},\phi_{t})\right]-\mathbb{E}_{z\sim p(\cdot;\theta_{t})}\left[\nabla_{\theta}\ell_{\mathrm{GRPO}}(z;\theta_{t},\theta_{t})\right]
+(20)
+=𝔼z∼p⁡(⋅,ϕt)​[∇θℓGRPO​(z,θt,ϕt)−∇θℓGRPO​(z,θt,θt)]⏟behavior-policy surrogate shift\displaystyle=\underbrace{\mathbb{E}_{z\sim p(\cdot;\phi_{t})}\left[\nabla_{\theta}\ell_{\mathrm{GRPO}}(z;\theta_{t},\phi_{t})-\nabla_{\theta}\ell_{\mathrm{GRPO}}(z;\theta_{t},\theta_{t})\right]}_{\text{behavior-policy surrogate shift}}
+(21)
++𝔼z∼p⁡(⋅,ϕt)​[∇θℓGRPO​(z,θt,θt)]−𝔼z∼p⁡(⋅,θt)​[∇θℓGRPO​(z,θt,θt)]⏟rollout distribution shift.\displaystyle\quad+\underbrace{\mathbb{E}_{z\sim p(\cdot;\phi_{t})}\left[\nabla_{\theta}\ell_{\mathrm{GRPO}}(z;\theta_{t},\theta_{t})\right]-\mathbb{E}_{z\sim p(\cdot;\theta_{t})}\left[\nabla_{\theta}\ell_{\mathrm{GRPO}}(z;\theta_{t},\theta_{t})\right]}_{\text{rollout distribution shift}}.
+(22)
+The first term is bounded by Lρ​‖θt−ϕt‖L_{\rho}\|\theta_{t}-\phi_{t}\| by Assumption 3.
+For the second term, let h⁡(z)=∇θℓGRPO​(z,θt,θt)h(z)=\nabla_{\theta}\ell_{\mathrm{GRPO}}(z;\theta_{t},\theta_{t}).
+By Assumption 1, ‖h⁡(z)‖≤Ggrad\|h(z)\|\leq G_{\mathrm{grad}}.
+Therefore, for P=p⁡(⋅,ϕt)P=p(\cdot;\phi_{t}) and Q=p⁡(⋅,θt)Q=p(\cdot;\theta_{t}),
+‖𝔼P​[h⁡(z)]−𝔼Q​[h⁡(z)]‖≤2​Ggrad​TV​(P,Q).\|\mathbb{E}_{P}[h(z)]-\mathbb{E}_{Q}[h(z)]\|\leq 2G_{\mathrm{grad}}\,\mathrm{TV}(P,Q).
+(23)
+Pinsker’s inequality and Assumption 2 give
+TV⁡(p⁡(⋅,ϕt),p⁡(⋅,θt))≤12KL(p(⋅;ϕt)∥p(⋅;θt))≤Cπ/2​‖θt−ϕt‖.\mathrm{TV}\!\left(p(\cdot;\phi_{t}),p(\cdot;\theta_{t})\right)\leq\sqrt{\frac{1}{2}\KL\!\left(p(\cdot;\phi_{t})\,\|\,p(\cdot;\theta_{t})\right)}\leq\sqrt{C_{\pi}/2}\,\|\theta_{t}-\phi_{t}\|.
+(24)
+Combining the two bounds yields (18).
+∎
+3.4 Single-Step Staleness Scaling
+We next relate the stale-policy drift ‖θt−ϕt‖\|\theta_{t}-\phi_{t}\| to the learning rate and policy lag.
+From the asynchronous update rule and Assumption 1,
+‖θt−ϕt‖=‖θt−θt−kt‖≤∑j=1ktη​‖g⁡(θt−j,ℬθt−j−kt−j)‖≤kt​η​Gupd≤S​η​Gupd.\|\theta_{t}-\phi_{t}\|=\|\theta_{t}-\theta_{t-k_{t}}\|\leq\sum_{j=1}^{k_{t}}\eta\,\bigl\|g(\theta_{t-j};\mathcal{B}_{\theta_{t-j-k_{t-j}}})\bigr\|\leq k_{t}\eta G_{\mathrm{upd}}\leq S\eta G_{\mathrm{upd}}.
+(25)
+Combining Lemma 1 with (25) gives the main single-step scaling law.
+Theorem 1 (Single-step staleness scaling).
+Under Assumptions 1–3, the staleness bias at step tt satisfies
+‖δt‖≤Cstale​kt​η​Gupd≤Cstale​S​η​Gupd.\|\delta_{t}\|\leq C_{\mathrm{stale}}k_{t}\eta G_{\mathrm{upd}}\leq C_{\mathrm{stale}}S\eta G_{\mathrm{upd}}.
+(26)
+Consequently, the asynchronous GRPO update can be written as
+θt+1=θt+η⁡(ℋon​(θt)+ξt+δt),\theta_{t+1}=\theta_{t}+\eta\left(\mathcal{H}_{\mathrm{on}}(\theta_{t})+\xi_{t}+\delta_{t}\right),
+(27)
+where
+ξt≜g⁡(θt,ℬϕt)−ℋ⁡(θt,ϕt)\xi_{t}\triangleq g(\theta_{t};\mathcal{B}_{\phi_{t}})-\mathcal{H}(\theta_{t},\phi_{t})
+(28)
+is a zero-mean sampling noise term conditional on (θt,ϕt)(\theta_{t},\phi_{t}), and δt\delta_{t} obeys (26).
+Single-step implication.
+The bias in the gradient estimator scales as O⁡(S​η)O(S\eta), and the staleness-induced perturbation to a single parameter update scales as
+η​‖δt‖=O⁡(S​η2).\eta\|\delta_{t}\|=O(S\eta^{2}).
+(29)
+Keeping the stale-rollout drift small relative to the local trust region gives a single-step safe region of the form
+S​η≲Csafe,S\eta\lesssim C_{\mathrm{safe}},
+(30)
+where CsafeC_{\mathrm{safe}} absorbs the local trust-region radius, target-KL budget, curvature, and effective update scale.
+3.5 Collapse-Time Scaling
+Theorem 1 bounds the per-step bias, but it does not by itself determine when an unstable configuration will fail.
+Empirically, high-learning-rate configurations can train normally for several rollout batches and then collapse abruptly (Figures 1 and 2).
+We now separate two mechanisms: batch-level stale-rollout clipping and horizon-level learner drift.
+Batch-level clipping radius.
+Consider a rollout batch generated by πϕ\pi_{\phi} and consumed under learner policy πθ\pi_{\theta}.
+The clipped importance ratio clip⁡(ρi​(θ,ϕ),1−ϵ,1+ϵ)\operatorname{clip}(\rho_{i}(\theta,\phi),1-\epsilon,1+\epsilon) provides a meaningful policy-gradient signal only while a sufficient fraction of sampled ratios remain inside, or close to, the clipping interval.
+Let Rbatch​(ϵ)R_{\mathrm{batch}}(\epsilon) denote a local radius such that the batch-level clipped-ratio signal remains non-degenerate whenever
+‖θ−ϕ‖≪Rbatch​(ϵ).\|\theta-\phi\|\ll R_{\mathrm{batch}}(\epsilon).
+(31)
+Within one rollout reuse cycle, Eq. (25) gives ‖θt−ϕt‖≤S​η​Gupd\|\theta_{t}-\phi_{t}\|\leq S\eta G_{\mathrm{upd}}.
+Thus batch-level stale-rollout clipping is controlled by S​ηS\eta, not by the cumulative number of learner steps since initialization.
+Horizon-level learner drift.
+Suppose the local stale-rollout condition
+S​η​Gupd≪Rbatch​(ϵ)S\eta G_{\mathrm{upd}}\ll R_{\mathrm{batch}}(\epsilon)
+(32)
+is satisfied, so within-cycle clipping caused by stale rollouts is not the binding failure mode.
+Training may still collapse when the learner leaves a broader local surrogate-validity region of radius RcritR_{\mathrm{crit}}.
+This radius summarizes the range over which the GRPO surrogate, local curvature, and reference-policy regularization continue to provide a reliable optimization signal.
+Under the update bound in Assumption 1,
+‖θt−θ0‖≤∑s=0t−1η​‖g⁡(θs,ℬϕs)‖≤t​η​Gupd.\|\theta_{t}-\theta_{0}\|\leq\sum_{s=0}^{t-1}\eta\,\bigl\|g(\theta_{s};\mathcal{B}_{\phi_{s}})\bigr\|\leq t\eta G_{\mathrm{upd}}.
+(33)
+Therefore, reaching a horizon-level radius RcritR_{\mathrm{crit}} requires t​η​Gupd≳Rcritt\eta G_{\mathrm{upd}}\gtrsim R_{\mathrm{crit}}.
+Theorem 2 (Conditional collapse-time scaling, informal).
+Assume Assumptions 1–3 and the local stale-rollout condition (32).
+If collapse is governed by the learner leaving a surrogate-validity region of radius RcritR_{\mathrm{crit}}, then the first collapse step satisfies
+tcollapse⋅η≳RcritGupd.t_{\mathrm{collapse}}\cdot\eta\gtrsim\frac{R_{\mathrm{crit}}}{G_{\mathrm{upd}}}.
+(34)
+Equivalently, in rollout-batch units, using tcollapse≈Mcollapse​St_{\mathrm{collapse}}\approx M_{\mathrm{collapse}}S,
+Mcollapse​S​η≳RcritGupd.M_{\mathrm{collapse}}S\eta\gtrsim\frac{R_{\mathrm{crit}}}{G_{\mathrm{upd}}}.
+(35)
+If S​η​GupdS\eta G_{\mathrm{upd}} is comparable to or larger than Rbatch​(ϵ)R_{\mathrm{batch}}(\epsilon), collapse can instead be governed by within-cycle stale-rollout clipping, and the learner-step collapse time may depend explicitly on SS.
+When SS does not appear in the learner-step horizon.
+Theorem 1 and Theorem 2 describe different quantities.
+Theorem 1 bounds the direction error of an individual gradient estimator and therefore produces an S​ηS\eta condition.
+Theorem 2 describes the horizon-level learner displacement after the S​ηS\eta condition is already controlled.
+In that horizon-limited regime, increasing SS mainly changes how many rollout batches correspond to a fixed number of learner steps: a larger SS packs more learner steps into each rollout batch, so collapse can occur at a smaller batch count McollapseM_{\mathrm{collapse}} even if the learner-step horizon is similar.
+Two-tier picture.
+Combining the two results gives the following interpretation:
+•
+Local stale-rollout condition: S​η​Gupd≪Rbatch​(ϵ)S\eta G_{\mathrm{upd}}\ll R_{\mathrm{batch}}(\epsilon) keeps within-cycle stale-rollout bias and clip saturation controlled.
+•
+Horizon-level drift condition: t​η​Gupd≲Rcritt\eta G_{\mathrm{upd}}\lesssim R_{\mathrm{crit}}, equivalently M​S​η​Gupd≲RcritMS\eta G_{\mathrm{upd}}\lesssim R_{\mathrm{crit}}, keeps the cumulative learner drift inside the surrogate-validity region.
+The first condition can make the stable learning rate decrease with SS; the second can make the observed threshold appear nearly independent of SS when it is the active constraint.
+3.6 Practical Stability Rule
+For a target training horizon of TT learner steps, a configuration (S,η)(S,\eta) should satisfy both a local stale-rollout condition and a horizon-level drift condition:
+S​η≪Rbatch​(ϵ)Gupd,T​η≪RcritGupd.S\eta\ll\frac{R_{\mathrm{batch}}(\epsilon)}{G_{\mathrm{upd}}},\qquad T\eta\ll\frac{R_{\mathrm{crit}}}{G_{\mathrm{upd}}}.
+(36)
+Equivalently,
+η≪min⁡{Rbatch​(ϵ)S​Gupd,RcritT​Gupd}.\eta\ll\min\left\{\frac{R_{\mathrm{batch}}(\epsilon)}{SG_{\mathrm{upd}}},\frac{R_{\mathrm{crit}}}{TG_{\mathrm{upd}}}\right\}.
+(37)
+The apparent dependence of the maximum stable learning rate on SS depends on which constraint is active.
+When the horizon-level condition is binding,
+RcritT​Gupd≪Rbatch​(ϵ)S​Gupd,\frac{R_{\mathrm{crit}}}{TG_{\mathrm{upd}}}\ll\frac{R_{\mathrm{batch}}(\epsilon)}{SG_{\mathrm{upd}}},
+(38)
+the maximum stable learning rate is approximately independent of SS, and increasing SS primarily reduces the number of rollout batches before collapse through Mcollapse​S​η≳Rcrit/GupdM_{\mathrm{collapse}}S\eta\gtrsim R_{\mathrm{crit}}/G_{\mathrm{upd}}.
+When the local stale-rollout condition is binding, however, the stable learning rate decreases as 1/S1/S.
+Scope.
+This analysis does not claim that stale rollouts are harmless.
+It separates two effects: the per-step stale-rollout bias controlled by S​ηS\eta, and the horizon-level learner drift controlled by T​ηT\eta.
+The empirical observation that the learning-rate threshold can be weakly dependent on SS should therefore be interpreted as evidence for the horizon-limited regime, not as a general guarantee that staleness never affects stability.
+4 Experiments
+Our experiments are designed to test the two-tier picture of Section 3 term by term, rather than merely to demonstrate that staleness can destabilize training.
+Each of the three result subsections below targets one prediction of the theory and follows the same Prediction →\rightarrow Observation →\rightarrow Takeaway structure, so that every empirical claim is tied to a specific theorem or equation.
+Table 1 summarizes this correspondence.
+Table 1: Mapping from theory to experiments. Each result subsection isolates one prediction of the staleness-aware scaling law.
+Theoretical prediction
+Empirical question
+Evidence
+Local stale-rollout condition S​η≲Rbatch/GupdS\eta\lesssim R_{\mathrm{batch}}/G_{\mathrm{upd}} (Thm. 1, Eq. (30))
+Does the maximum stable learning rate fall as ηmax∝1/S\eta_{\max}\!\propto\!1/S?
+§4.2, Figs. 1–2
+Horizon-limited collapse tcollapse​η≳Rcrit/Gupdt_{\mathrm{collapse}}\eta\gtrsim R_{\mathrm{crit}}/G_{\mathrm{upd}} (Thm. 2, Eqs. (34)–(35))
+For collapsing runs, is the collapse horizon set by T​ηT\eta and independent of SS?
+§4.3, Table 2
+Update decomposition g=ℋon+ξt+δtg=\mathcal{H}_{\mathrm{on}}+\xi_{t}+\delta_{t} with ‖δt‖=O⁡(S​η)\|\delta_{t}\|=O(S\eta) (Thm. 1, Eq. (27))
+Do the stable/unstable regimes correspond to diffusive/ballistic drift?
+§4.4, Fig. 3
+4.1 Datasets, Models, and Evaluation Metrics
+Task and reward.
+We train on a mathematical-reasoning task with a rule-based, verifiable reward: a completion receives reward 11 if its final answer matches the ground truth and 00 otherwise.
+This binary, low-variance signal isolates the optimization dynamics of interest from reward-model noise, so that any collapse can be attributed to the staleness–learning-rate interaction rather than to reward hacking.
+We hold out a fixed validation split that is never used for rollouts.
+Models.
+We use two instruction-tuned policies of different scale, Llama-3.2-1B-Instruct and Llama-3.2-3B-Instruct, optimized with GRPO (Shao et al., 2024).
+Following the convention of Section 2, all parameter norms, drift quantities, and constants are measured in the policy’s trainable-parameter space.
+A KL penalty to the SFT reference policy keeps successive policies locally close, consistent with the local-smoothness regime of Assumptions 2–3.
+Asynchronous pipeline.
+We adopt the rollout-reuse pipeline of Section 3: a rollout batch generated by the snapshot πθτ\pi_{\theta_{\tau}} is consumed by the learner for SS consecutive optimization steps before the rollout workers refresh their weights.
+A weight synchronization (or weight sync) thus marks the boundary between consecutive rollout cycles, and the MM-th weight sync occurs at learner step t≈M​St\approx MS (Eq. (11)).
+We sweep the maximum staleness S∈{8,16,32}S\in\{8,16,32\} against the learning rate η∈{×10−6,×10−7,×10−7,×10−7}\eta\in\{1\!\times\!10^{-6},\,5\!\times\!10^{-7},\,2\!\times\!10^{-7},\,1\!\times\!10^{-7}\}, holding all other hyperparameters (group size, batch size, clip range ϵ\epsilon, KL coefficient β\beta) fixed across runs so that (S,η)(S,\eta) is the only varying factor.
+Evaluation metrics.
+We track three quantities, each chosen to probe a specific term in the theory.
+•
+Training Reward: the mean group reward per optimization step. A collapse manifests as the reward dropping to and remaining at zero; this is our operational definition of instability.
+•
+Gradient Cosine Similarity (Grad CosSim): the cosine similarity between consecutive applied update directions, cos⁡(g⁡(θt,ℬϕt),g⁡(θt−1,ℬϕt−1))\cos\!\big(g(\theta_{t};\mathcal{B}_{\phi_{t}}),\,g(\theta_{t-1};\mathcal{B}_{\phi_{t-1}})\big). This is our direct probe of which term dominates the update in Eq. (27): a persistently high value indicates a coherent direction (the staleness bias δt\delta_{t}), whereas a value near zero indicates that the zero-mean sampling noise ξt\xi_{t} dominates and successive steps decorrelate.
+•
+Validation Reward: the reward on the held-out split, evaluated periodically, used to confirm that a training-reward collapse reflects a genuine loss of the optimization signal rather than a metric artifact.
+4.2 Staleness Lowers the Maximum Stable Learning Rate
+Theory prediction.
+The single-step safe region S​η≲CsafeS\eta\lesssim C_{\mathrm{safe}} of Eq. (30), equivalently the first term S​η≪Rbatch/GupdS\eta\ll R_{\mathrm{batch}}/G_{\mathrm{upd}} of the two-constraint rule (37), predicts that the maximum stable learning rate should scale inversely with staleness, ηmax∝1/S\eta_{\max}\propto 1/S, so that the product S​ηmaxS\,\eta_{\max} is approximately constant.
+Observation.
+Figures 1 and 2 sweep (S,η)(S,\eta) for the 1B and 3B policies.
+Reading across each row (fixed η\eta, increasing SS) and down each column (fixed SS, decreasing η\eta) reveals a clear monotone phase structure: the larger the staleness, the smaller the learning rate required to maintain stability.
+At the largest learning rate η=10−6\eta=10^{-6}, every staleness setting eventually collapses to zero reward.
+As η\eta is reduced, the stable region expands from large-SS to small-SS configurations, and at η=10−7\eta=10^{-7} the small- and moderate-staleness runs (S=8,16S=8,16) converge stably while only S=32S=32 remains unstable.
+Quantitatively, the stability boundary ηmax​(S)\eta_{\max}(S) moves down by roughly a factor of two each time SS doubles: S=8S=8 is stable up to η=×10−7\eta=2\!\times\!10^{-7}, S=16S=16 up to η=×10−7\eta=1\!\times\!10^{-7}, and S=32S=32 collapses even at η=10−7\eta=10^{-7}.
+The product Sηmax≈×10−6S\,\eta_{\max}\approx 1.6\!\times\!10^{-6} is invariant across the three staleness levels, and the same trend holds at both model scales.
+Takeaway
+The maximum stable learning rate obeys ηmax∝1/S\eta_{\max}\propto 1/S (Sηmax≈×10−6S\,\eta_{\max}\approx 1.6\!\times\!10^{-6}), confirming that the stability boundary is set by the local stale-rollout constraint S​η≲Rbatch/GupdS\eta\lesssim R_{\mathrm{batch}}/G_{\mathrm{upd}} (Thm. 1). Staleness and learning rate trade off through their product S​ηS\eta, not independently.
+4.3 An Escape-Time Scaling Law: Mcollapse​S​η≈constM_{\mathrm{collapse}}\,S\,\eta\approx\text{const}
+Theory prediction.
+Once a run is in the unstable regime, Theorem 2 predicts that collapse occurs when the cumulative learner drift reaches the surrogate-validity radius RcritR_{\mathrm{crit}}, i.e. tcollapse​η≳Rcrit/Gupdt_{\mathrm{collapse}}\,\eta\gtrsim R_{\mathrm{crit}}/G_{\mathrm{upd}} (Eq. (34)).
+In learner steps this horizon depends only on η\eta and is independent of SS; in rollout-batch units it becomes Mcollapse​S​η≳Rcrit/GupdM_{\mathrm{collapse}}\,S\,\eta\gtrsim R_{\mathrm{crit}}/G_{\mathrm{upd}} (Eq. (35)).
+Observation.
+We record McollapseM_{\mathrm{collapse}}, the index of the weight synchronization at which the training reward first drops to zero.
+Table 2 reports these counts for every collapsing configuration.
+Table 2: Weight-synchronization index McollapseM_{\mathrm{collapse}} at which training collapses, as a function of staleness SS and learning rate η\eta (results consistent across the 1B and 3B policies). “stable” denotes runs that survive the full training horizon. In each collapsing cell we report, in parentheses, the normalized product Mcollapse⋅S⋅η~M_{\mathrm{collapse}}\!\cdot\!S\!\cdot\!\tilde{\eta} with η~≜η/10−7\tilde{\eta}\triangleq\eta/10^{-7}. The product is invariant at 320320 across all collapsing configurations, i.e. McollapseSη≈×10−5M_{\mathrm{collapse}}\,S\,\eta\approx 3.2\!\times\!10^{-5}; equivalently the learner-step collapse time tcollapse=Mcollapse​St_{\mathrm{collapse}}=M_{\mathrm{collapse}}S depends only on η\eta.
+η=10−6\eta=10^{-6}
+η=×10−7\eta=5\!\times\!10^{-7}
+η=×10−7\eta=2\!\times\!10^{-7}
+η=10−7\eta=10^{-7}
+S=8S=8
+44 (320)
+88 (320)
+stable
+stable
+S=16S=16
+22 (320)
+44 (320)
+1010 (320)
+stable
+S=32S=32
+11 (320)
+22 (320)
+55 (320)
+1010 (320)
+tcollapse=Mcollapse​St_{\mathrm{collapse}}=M_{\mathrm{collapse}}S
+3232
+6464
+160160
+320320
+Two regularities stand out.
+First, converting weight-sync counts to learner steps via tcollapse=Mcollapse​St_{\mathrm{collapse}}=M_{\mathrm{collapse}}S (bottom row of Table 2), the collapse step depends only on η\eta and is identical across S=8,16,32S=8,16,32: tcollapse=32,64,160,320t_{\mathrm{collapse}}=32,64,160,320 for η=10−6,×10−7,×10−7,10−7\eta=10^{-6},5\!\times\!10^{-7},2\!\times\!10^{-7},10^{-7}, so that tcollapseη≈×10−5t_{\mathrm{collapse}}\,\eta\approx 3.2\!\times\!10^{-5} in every collapsing run—exactly the SS-independent horizon law of Eq. (34).
+Second, because Mcollapse=tcollapse/SM_{\mathrm{collapse}}=t_{\mathrm{collapse}}/S, the same fixed step budget is reached in fewer weight syncs as SS grows, giving Mcollapse​S​η≈constM_{\mathrm{collapse}}\,S\,\eta\approx\text{const} (the normalized product equals 320320 in all nine collapsing cells).
+This explains why collapse appears to “arrive faster” at higher staleness when watching the weight-sync counter (e.g. S=32,η=10−6S=32,\eta=10^{-6} fails after a single rollout cycle): a larger SS packs more learner steps into each batch, even though the underlying learner-step horizon is unchanged.
+Takeaway
+For runs that collapse, the learner-step collapse time satisfies tcollapseη≈×10−5t_{\mathrm{collapse}}\,\eta\approx 3.2\!\times\!10^{-5}, independent of SS, and equivalently Mcollapse​S​η≈constM_{\mathrm{collapse}}\,S\,\eta\approx\text{const} (Thm. 2). The collapse horizon is governed by cumulative learner drift T​ηT\eta, not by staleness; SS only rescales how many weight syncs fit inside that horizon.
+The escape-time law applies only to runs already in the unstable regime, and does not contradict the stability boundary of §4.2: by the bare horizon budget, S=8,η=×10−7S=8,\eta=2\!\times\!10^{-7} would reach tcollapse=160t_{\mathrm{collapse}}=160 within the training window, yet it does not collapse. The next subsection resolves this apparent tension.
+4.4 Coherent vs. Diffusive Drift: Reading the Gradient Cosine Similarity
+Theory prediction.
+The asynchronous update decomposes as g=ℋon​(θt)+ξt+δtg=\mathcal{H}_{\mathrm{on}}(\theta_{t})+\xi_{t}+\delta_{t} (Eq. (27)), with a systematic staleness bias ‖δt‖=O⁡(S​η)\|\delta_{t}\|=O(S\eta) (Thm. 1) and zero-mean noise ξt\xi_{t}.
+When δt\delta_{t} dominates, consecutive updates share a direction and drift is ballistic (∼t​η\sim t\eta), reaching RcritR_{\mathrm{crit}} on the escape-time horizon; when ξt\xi_{t} dominates, updates decorrelate and drift is diffusive (∼t​η\sim\sqrt{t}\eta), which accumulates too slowly to reach RcritR_{\mathrm{crit}}.
+The Grad CosSim between consecutive updates should therefore read out which regime a run is in.
+Observation: unstable runs are ballistic.
+In every configuration that collapses (Figures 1–2), the Grad CosSim remains persistently high—frequently near 11—throughout the run leading up to the collapse.
+A high cosine similarity means successive updates point in a common direction, so per-step displacements add up linearly and the learner drifts ballistically toward the surrogate-validity boundary, consistent with the tcollapse​η≈Rcrit/Gupdt_{\mathrm{collapse}}\,\eta\approx R_{\mathrm{crit}}/G_{\mathrm{upd}} timescale of Table 2.
+The collapse in the reward and validation-reward panels is correspondingly abrupt rather than gradual.
+Observation: stable runs are diffusive.
+Figure 3 isolates the small-learning-rate regime (η∈{8,7,6,5}×10−8\eta\in\{8,7,6,5\}\!\times\!10^{-8}) on the 3B policy, deliberately trained over an extended horizon of roughly ×1031.4\!\times\!10^{3} steps—more than twice the window of the main sweep.
+Here the Grad CosSim rises only briefly during the initial reward climb and then decays toward zero, where it remains for the rest of training: consecutive updates are essentially uncorrelated, so ξt\xi_{t} dominates δt\delta_{t} and the learner performs a diffusive walk.
+This sub-linear (t​η\sqrt{t}\eta) accumulation is the decisive point: were the drift ballistic, the escape-time law tcollapse​η≈constt_{\mathrm{collapse}}\eta\approx\text{const} would place no lower bound on η\eta below which collapse is forbidden, so even these tiny learning rates would eventually exhaust the horizon budget.
+Instead, all four runs train stably for the entire extended horizon with monotonically improving validation reward and show no sign of collapse, ruling out a merely-delayed ballistic escape.
+Takeaway
+The Grad CosSim directly witnesses the decomposition of Eq. (27): high cosine (coherent δt\delta_{t}, ballistic, collapses on the t​ηt\eta horizon) versus near-zero cosine (noise ξt\xi_{t} dominates, diffusive t​η\sqrt{t}\eta, stable indefinitely). The extended-horizon stability of small-η\eta runs confirms that small S​ηS\eta does not merely delay collapse—it removes the coherent drift that would cause it.
+Reconciling the two constraints.
+The two regimes are two facets of the same decomposition, and together they instantiate the two-constraint rule η≪min⁡{Rbatch/(S​Gupd),Rcrit/(T​Gupd)}\eta\ll\min\{R_{\mathrm{batch}}/(SG_{\mathrm{upd}}),\,R_{\mathrm{crit}}/(TG_{\mathrm{upd}})\} of Eq. (37).
+The local stale-rollout condition S​η≲Rbatch/GupdS\eta\lesssim R_{\mathrm{batch}}/G_{\mathrm{upd}} governs whether δt\delta_{t} is large enough to dominate ξt\xi_{t} and make the drift coherent; crossing it flips a run from the diffusive (stable) to the ballistic (collapsing) regime, yielding ηmax∝1/S\eta_{\max}\propto 1/S (§4.2).
+The horizon-level condition T​η≲Rcrit/GupdT\eta\lesssim R_{\mathrm{crit}}/G_{\mathrm{upd}} then governs when a ballistic run reaches the boundary, yielding the SS-independent escape-time law (§4.3).
+The case S=8,η=×10−7S=8,\eta=2\!\times\!10^{-7} survives not because its horizon budget is unspent, but because its small S​ηS\eta keeps it on the diffusive side of the first constraint, where the escape-time argument does not apply.
+Figure 1: Staleness–learning-rate sweep on Llama-3.2-1B-Instruct.
+Columns vary the learning rate (lr=η\mathrm{lr}=\eta) and within each panel the curves correspond to staleness S∈{8,16,32}S\in\{8,16,32\}.
+Top: training reward; collapse appears as the curve dropping to and staying at zero.
+Middle: cosine similarity between consecutive update directions (Grad CosSim).
+Bottom: held-out validation reward.
+Reading left-to-right, reducing η\eta enlarges the stable region from large-SS to small-SS settings, so that the maximum stable learning rate scales as ηmax∝1/S\eta_{\max}\!\propto\!1/S (Section 4.2).
+In every collapsing run the Grad CosSim stays high before the collapse, indicating a coherent, bias-driven (ballistic) drift toward the surrogate-validity boundary; the abrupt zero-reward transition is the resulting escape (Section 4.4).
+Figure 2: Staleness–learning-rate sweep on Llama-3.2-3B-Instruct, with the same layout as Figure 1 (columns: η\eta; curves: S∈{8,16,32}S\in\{8,16,32\}; rows: training reward, Grad CosSim, validation reward).
+The same monotone phase structure holds at the larger scale: higher staleness requires a smaller learning rate for stability, and collapsing runs again exhibit persistently high gradient cosine similarity preceding an abrupt collapse.
+The collapse weight-sync counts of Table 2 are consistent across both model scales, supporting the Mcollapse​S​η≈constM_{\mathrm{collapse}}S\eta\!\approx\!\text{const} escape-time law (Section 4.3).
+Figure 3: Small-learning-rate regime on Llama-3.2-3B-Instruct (η∈{8,7,6,5}×10−8\eta\in\{8,7,6,5\}\!\times\!10^{-8}), shown over a long horizon.
+Left: training reward; middle: gradient cosine similarity; right: validation reward.
+Unlike the collapsing runs of Figures 1–2, the Grad CosSim rises only briefly during the initial reward climb and then decays toward zero, where it remains.
+Near-zero cosine similarity indicates that the zero-mean sampling noise ξt\xi_{t} dominates the staleness bias δt\delta_{t}, so the learner drift is diffusive (∼t​η\sim\!\sqrt{t}\,\eta) rather than ballistic (∼t​η\sim\!t\,\eta).
+The surrogate-validity boundary is therefore never reached, and all four runs converge stably (Section 4.4).
+5 Related Work
+RLHF policy optimization.
+RLHF commonly combines supervised fine-tuning, reward modeling, and policy optimization (Ouyang et al., 2022; Christiano et al., 2017; Kaufmann et al., 2023).
+PPO-style methods use clipped importance ratios and value baselines (Schulman et al., 2017), while GRPO removes the critic by using group-relative reward statistics (Shao et al., 2024).
+Our analysis focuses on the asynchronous behavior-policy mismatch that arises when such surrogate objectives are optimized using stale rollout batches.
+Asynchronous and delayed optimization.
+Asynchronous SGD has been studied in shared-memory and parameter-server settings (Recht et al., 2011; Agarwal and Duchi, 2011; Lian et al., 2015; Li et al., 2014; Zhou et al., 2018).
+Those analyses typically model staleness as a bounded delay in gradient computation.
+In RLHF, the delay also changes the data distribution and the behavior-policy denominator in the policy-ratio surrogate; the resulting bias is therefore not captured by delayed-SGD bounds alone.
+Decoupled actor-learner architectures in RL.
+Decoupling acting from learning is the central design pattern of large-scale distributed RL, from Gorila (Nair et al., 2015) and A3C (Mnih et al., 2016) to IMPALA (Espeholt et al., 2018), Ape-X (Horgan et al., 2018), and SEED RL (Espeholt et al., 2020).
+A consistent theme is that the throughput gained by decoupling must be paid for in off-policy bias: IMPALA stabilizes high-throughput training only after adding the V-trace off-policy correction (Espeholt et al., 2018), while DD-PPO (Wijmans et al., 2020) avoids the problem by remaining fully synchronous, and reproducibility studies highlight how stale rollouts perturb actor-learner PPO dynamics (Huang et al., 2023).
+Our setting differs in two respects.
+First, GRPO-based RLHF (Shao et al., 2024) relies on clipped importance ratios and KL regularization rather than a dedicated off-policy estimator, so the burden of stability falls on the (S,η)(S,\eta) configuration itself.
+Second, rather than proposing a new correction, we characterize when stale rollouts are tolerable, separating a per-step bias controlled by S​ηS\eta from a horizon-level drift controlled by T​ηT\eta.
+Scaling laws and training stability.
+Scaling laws for language models relate loss or efficiency to model size, data, compute, and optimization hyperparameters (Kaplan et al., 2020; Hoffmann et al., 2022; McCandlish et al., 2018).
+This paper studies a complementary scaling interaction between rollout staleness and learning rate in asynchronous policy optimization.
+6 Conclusion
+We analyzed asynchronous GRPO training with stale rollout batches by making the behavior policy explicit in the surrogate gradient.
+The resulting decomposition shows that stale rollouts introduce a per-step surrogate-gradient bias of order O⁡(S​η)O(S\eta) under local smoothness assumptions.
+The collapse-time argument should be interpreted conditionally: when within-cycle stale-rollout drift remains below a batch-level clipping radius, the observed collapse horizon is governed primarily by cumulative learner drift T​ηT\eta; otherwise, the stable learning rate can depend directly on S​ηS\eta.
+This yields a two-constraint stability rule that reconciles the single-step stale-bias bound with the empirical observation that learning-rate thresholds may appear weakly dependent on staleness in the horizon-limited regime.
+References
+Agarwal and Duchi (2011)
+A. Agarwal and J. C. Duchi
+Distributed delayed stochastic optimization.
+In Advances in Neural Information Processing Systems,
+Vol. 24.
+Cited by: §1,
+§5.
+Christiano et al. (2017)
+P. F. Christiano, J. Leike, T. Brown, M. Martic, S. Legg, and D. Amodei
+Deep reinforcement learning from human preferences.
+In Advances in Neural Information Processing Systems,
+Vol. 30.
+Cited by: §1,
+§5.
+Espeholt et al. (2020)
+L. Espeholt, R. Marinier, P. Stanczyk, K. Wang, and M. Michalski
+SEED RL: scalable and efficient deep-RL with accelerated central inference.
+In International Conference on Learning Representations (ICLR),
+Cited by: §1,
+§5.
+Espeholt et al. (2018)
+L. Espeholt, H. Soyer, R. Munos, K. Simonyan, V. Mnih, T. Ward, Y. Doron, V. Firoiu, T. Harley, I. Dunning, S. Legg, and K. Kavukcuoglu
+IMPALA: scalable distributed deep-RL with importance weighted actor-learner architectures.
+In International Conference on Machine Learning (ICML),
+pp. 1407–1416.
+Cited by: §1,
+§5.
+Guo et al. (2025)
+D. Guo, D. Yang, H. Zhang, J. Song, R. Zhang, R. Xu, Q. Zhu, S. Ma, P. Wang, X. Bi, et al.
+DeepSeek-r1: incentivizing reasoning capability in llms via reinforcement learning.
+arXiv preprint arXiv:2501.12948.
+Cited by: §1.
+Hoffmann et al. (2022)
+J. Hoffmann, S. Borgeaud, A. Mensch, E. Buchatskaya, T. Cai, E. Rutherford, D. de Las Casas, L. A. Hendricks, J. Welbl, A. Clark, et al.
+Training compute-optimal large language models.
+arXiv preprint arXiv:2203.15556.
+Cited by: §1,
+§5.
+Horgan et al. (2018)
+D. Horgan, J. Quan, D. Budden, G. Barth-Maron, M. Hessel, H. van Hasselt, and D. Silver
+Distributed prioritized experience replay.
+In International Conference on Learning Representations (ICLR),
+Cited by: §1,
+§5.
+Huang et al. (2023)
+S. Huang, J. Weng, R. Charakorn, M. Lin, Z. Xu, and S. Ontañón
+Cleanba: a reproducible and efficient distributed reinforcement learning platform.
+arXiv preprint arXiv:2310.00036.
+Cited by: §1,
+§5.
+Kaplan et al. (2020)
+J. Kaplan, S. McCandlish, T. Henighan, T. B. Brown, B. Chess, R. Child, S. Gray, A. Radford, J. Wu, and D. Amodei
+Scaling laws for neural language models.
+arXiv preprint arXiv:2001.08361.
+Cited by: §1,
+§5.
+Kaufmann et al. (2023)
+T. Kaufmann, P. Weng, V. Bengs, and E. Hüllermeier
+A survey of reinforcement learning from human feedback.
+arXiv preprint arXiv:2312.14925.
+Cited by: §1,
+§5.
+Li et al. (2014)
+M. Li, D. G. Andersen, J. W. Park, A. J. Smola, A. Ahmed, V. Josifovski, J. Long, E. J. Shekita, and B. Su
+Scaling distributed machine learning with the parameter server.
+In 11th USENIX Symposium on Operating Systems Design and Implementation (OSDI 14),
+pp. 583–598.
+Cited by: §1,
+§5.
+Lian et al. (2015)
+X. Lian, Y. Huang, Y. Li, and J. Liu
+Asynchronous parallel stochastic gradient for nonconvex optimization.
+In Advances in Neural Information Processing Systems,
+Vol. 28.
+Cited by: §1,
+§5.
+McCandlish et al. (2018)
+S. McCandlish, J. Kaplan, D. Amodei, and O. D. Team
+An empirical model of large-batch training.
+arXiv preprint arXiv:1812.06162.
+Cited by: §1,
+§5.
+Mnih et al. (2016)
+V. Mnih, A. P. Badia, M. Mirza, A. Graves, T. Lillicrap, T. Harley, D. Silver, and K. Kavukcuoglu
+Asynchronous methods for deep reinforcement learning.
+In International Conference on Machine Learning (ICML),
+pp. 1928–1937.
+Cited by: §1,
+§5.
+Nair et al. (2015)
+A. Nair, P. Srinivasan, S. Blackwell, C. Alcicek, R. Fearon, A. De Maria, V. Panneershelvam, M. Suleyman, C. Beattie, S. Petersen, et al.
+Massively parallel methods for deep reinforcement learning.
+arXiv preprint arXiv:1507.04296.
+Cited by: §1,
+§5.
+Ouyang et al. (2022)
+L. Ouyang, J. Wu, X. Jiang, D. Almeida, C. Wainwright, P. Mishkin, C. Zhang, S. Agarwal, K. Slama, A. Ray, et al.
+Training language models to follow instructions with human feedback.
+In Advances in Neural Information Processing Systems,
+Vol. 35, pp. 27730–27744.
+Cited by: §1,
+§5.
+Rafailov et al. (2023)
+R. Rafailov, A. Sharma, E. Mitchell, S. Ermon, C. D. Manning, and C. Finn
+Direct preference optimization: your language model is secretly a reward model.
+Advances in Neural Information Processing Systems 36.
+Cited by: §1.
+Recht et al. (2011)
+B. Recht, C. Re, S. Wright, and F. Niu
+Hogwild!: a lock-free approach to parallelizing stochastic gradient descent.
+In Advances in Neural Information Processing Systems,
+Vol. 24.
+Cited by: §1,
+§5.
+Schulman et al. (2017)
+J. Schulman, F. Wolski, P. Dhariwal, A. Radford, and O. Klimov
+Proximal policy optimization algorithms.
+arXiv preprint arXiv:1707.06347.
+Cited by: §1,
+§5.
+Shao et al. (2024)
+Z. Shao, P. Wang, Q. Zhu, R. Xu, J. Song, X. Bi, H. Zhang, M. Zhang, Y. Li, Y. Wu, et al.
+DeepSeekMath: pushing the limits of mathematical reasoning in open language models.
+arXiv preprint arXiv:2402.03300.
+Cited by: §1,
+§1,
+§1,
+§2,
+§4.1,
+§5,
+§5.
+Wijmans et al. (2020)
+E. Wijmans, A. Kadian, A. Morcos, S. Lee, I. Essa, D. Parikh, M. Savva, and D. Batra
+DD-ppo: learning near-perfect pointgoal navigators from 2.5 billion frames.
+In International Conference on Learning Representations (ICLR),
+Cited by: §1,
+§5.
+Zhou et al. (2018)
+Z. Zhou, P. Mertikopoulos, N. Bambos, S. Boyd, and P. W. Glynn
+Distributed asynchronous optimization with unbounded delays: how slow can you go?.
+In International Conference on Machine Learning,
+pp. 5970–5979.
+Cited by: §1,
+§5.
+Appendix A Relaxing Bounded Updates
+Assumption 1 is a convenient main-text condition.
+A weaker version can replace the almost-sure update bound with a bounded second moment, for example
+𝔼[∥g(θt;ℬϕt)∥2∣θt,ϕt]≤G22.\mathbb{E}\left[\|g(\theta_{t};\mathcal{B}_{\phi_{t}})\|^{2}\mid\theta_{t},\phi_{t}\right]\leq G_{2}^{2}.
+(39)
+Then the expected stale-policy drift obeys
+𝔼⁡[‖θt−θt−kt‖]≤η​kt​G2≤η​S​G2,\mathbb{E}\left[\|\theta_{t}-\theta_{t-k_{t}}\|\right]\leq\eta k_{t}G_{2}\leq\eta SG_{2},
+(40)
+by Jensen’s inequality and the triangle inequality.
+Under standard sub-Gaussian or clipped-update conditions, the same scaling holds with high probability up to logarithmic factors.
+Thus the main-text O⁡(S​η)O(S\eta) staleness scaling is not tied to an almost-sure bound, although the constants and probability statements change.
+Appendix B Separate Rewards
+Figure 4: Per-staleness training-reward curves on Llama-3.2-1B-Instruct, separated into individual panels for legibility (companion to Figure 1).
+Each panel fixes one (S,η)(S,\eta) pairing; collapse corresponds to the reward dropping to zero.
+The onset of collapse follows the escape-time scaling Mcollapse​S​η≈constM_{\mathrm{collapse}}S\eta\!\approx\!\text{const} of Table 2.
+Figure 5: Per-staleness training-reward curves on Llama-3.2-3B-Instruct, separated into individual panels for legibility (companion to Figure 2).
+As with the 1B policy, the collapse onset across (S,η)(S,\eta) is consistent with the SS-independent collapse horizon tcollapse​η≈constt_{\mathrm{collapse}}\eta\!\approx\!\text{const} (Section 4.3).
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

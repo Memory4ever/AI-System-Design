@@ -1,0 +1,1545 @@
+Accelerating Discrete Diffusion Models with Parallel-In-Time Sampling
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+1.1 Our contributions
+1.2 Technical Overview: From Coordinate Parallelism to Time Parallelism
+1.3 Other Related Work
+Exact simulation of reverse process with learned score.
+Other acceleration strategies
+2 Preliminaries on Discrete Diffusion Models
+2.1 Continuous-Time Markov Chains and Poisson Integrals
+2.2 Masking Diffusion
+3 Parallel Sampling for Absorbing Discrete Diffusion Models: Algorithm
+Discretization Scheme.
+Picard update.
+First-hitting truncation.
+4 Theoretical Guarantees
+4.1 Assumptions
+Connection to score sensitivity.
+4.2 Picard Convergence
+4.3 Total Complexity of Algorithm
+Convergence of sequential τ\tau-leaping (Theorem 2 in [31]).
+5 Experiments
+5.1 2D Toy Experiments
+5.2 Dimensional Scaling
+5.3 Image Generation
+5.4 Text Generation
+5.5 Runtime Acceleration
+6 Discussion and Conclusion
+References
+Impact Statement
+Compute Resources Report
+Notation Table
+A Related Work
+A.1 Discrete Diffusion models
+A.2 Acceleration for Discrete Diffusion Sampling
+A.3 Parallel-In-Time Acceleration and Picard Iteration
+A.4 Parallel Discrete Sampling
+Remark
+B Further discussion on Assumption
+C Proofs of results in Section
+C.1 Proof of Theorem
+C.2 Proof of Corollary
+C.3 Proof of the exponential-factorial contraction in continuous diffusion
+D Proofs of results in Section
+D.1 Proof of Proposition
+D.2 Proof of Theorem
+E Algorithm of the first-hitting truncation
+F Extra Experiment Results and Details
+F.1 Assumption Verification
+F.2 LscoreL_{\mathrm{score}} Estimation
+F.3 Block Mass Estimation
+F.4 Synthetic data
+F.4.1 2D Toy Model
+Chessboard
+Circle
+F.4.2 Dimensional Scaling
+Oracle target and metrics.
+F.5 Real-world data
+License: CC BY 4.0
+arXiv:2607.00773v1 [cs.LG] 01 Jul 2026
+Accelerating Discrete Diffusion Models with Parallel-In-Time Sampling
+Yu Yao
+Affiliation: The University of Tokyo
+Email: yuyao@g.ecc.u-tokyo.ac.jp
+Huanjian Zhou
+††thanks: Corresponding to: Huanjian Zhou
+Affiliation: The University of Tokyo
+Email: zhou-huanjian185@g.ecc.u-tokyo.ac.jp
+Andi Han
+Affiliation: The University of Sydney
+Email: andi.han@sydney.edu.au
+Wei Huang
+Affiliation: RIKEN AIP & The Institute of Statistical Mathematics
+Email: wei.huang.vr@riken.jp
+Masashi Sugiyama
+Affiliation: RIKEN AIP & The University of Tokyo
+Email: sugi@k.u-tokyo.ac.jp
+Abstract
+Discrete diffusion models are widely used for learning and generating discrete distributions. As the generation process is inherently sequential, the acceleration of sampling is of significant importance.
+In this work, we parallelize the mainstream τ\tau-leaping algorithm for absorbing discrete diffusion in a Continuous-Time Markov Chain (CTMC) framework. By leveraging the continuous-time stochastic integral form of the τ\tau-leaping algorithm and the Picard iteration method, we achieve parallel-in-time sampling acceleration and provide a proof of exponential-factorial convergence for our algorithm. We improve the overall time complexity of τ\tau-leaping under absorbing settings from 𝒪⁡(d​log⁡S){\mathcal{O}}(d\log S) to 𝒪⁡(log⁡(d​log⁡S)⋅log⁡d){\mathcal{O}}(\log(d\log S)\cdot\log d) with respect to NFE. Empirically, our method shows consistent acceleration across synthetic and real-data settings. The new sampler achieves at most 77–9×9\times runtime speedup for synthetic distribution, and maintains the same quality with 50%50\% fewer NFE and 1.451.45–1.86×1.86\times runtime speedups in image/text tasks on a single GPU. Our research expands the potential of discrete diffusion models for efficient parallel inference, with broader implications for applications such as molecular structure and language generation.
+1 Introduction
+Diffusion models over discrete spaces [3] have become central to generative modeling for categorical data, with increasing impact across applications including molecular design [55], protein engineering [23], DNA sequence generation under biophysical constraints [46], and high-fidelity generation of text [65], music [59], and images [30]. One of the mainstream discrete diffusion is the Absorbing discrete diffusion, which progressively replaces discrete tokens with a special mask or absorbing state, then learns to reconstruct the original data by reversing this corruption process. However, the algorithms underlying the above results are highly sequential and fail to fully exploit contemporary parallel computing resources for modern GPUs. While parallel-in-time algorithms for continuous diffusion models have been extensively studied [1, 9, 50, 66], their counterparts for discrete diffusion models remain largely unexplored. This gap motivates our investigation into the question:
+Whether parallelization can fundamentally accelerate sampling for discrete diffusion models?
+1.1 Our contributions
+In this paper, we make significant progress in both theoretical and practical sides.
+The key contributions of this work are summarized as follows:
+•
+We introduce the first parallel-in-time algorithm for τ\tau-leaping methods [6, 19] for absorbing discrete diffusion inference, namely the Picard τ\tau-leaping method (Algorithm 1).
+•
+We provide well-established theoretical analysis of the method, proving 𝒪⁡(log⁡(d​log⁡S)⋅log⁡d){\mathcal{O}}(\log(d\log S)\cdot\log d) time complexity with respect to NFE compared with 𝒪⁡(d​log⁡S){\mathcal{O}}(d\log S) complexity of mainstream sequential methods with extra 𝒪~​(d​S)\widetilde{\mathcal{O}}(dS) space complexity11
+1
+We note, in this paper, that the space complexity refers to the state-level space after each iteration based the number of words [12] instead of the number of bits [22] to denote the
+approximate required storage. cost (Theorem 4.2). We summarize the comparison between existing methods and our results in Table 1.
+•
+We verify our method on both synthetic and real-world tasks and achieve substantial improvements in sampling efficiency over various sequential and acceleration methods (Section 5).
+Table 1: Comparisons of our parallel and sequential methods for discrete diffusion sampling given δ\delta-accuracy of the score. Here, SS denotes the size of vocabulary.
+Method
+Time Complexity
+Space Complexity
+Metrics
+τ\tau-leaping [42, Theorem 4.7]
+𝒪⁡(d2​log2⁡(d/δ2)δ2)\mathcal{O}(\frac{d^{2}\log^{2}(d/\delta^{2})}{\delta^{2}})
+𝒪⁡(d)\mathcal{O}(d)
+KL-divergence
+τ\tau-leaping [13, Theorem 3.1.3]
+𝒪⁡(d​Sδ2)\mathcal{O}(\frac{dS}{\delta^{2}})
+𝒪⁡(d)\mathcal{O}(d)
+Total Variation
+τ\tau-leaping [31, Theorem 2]
+𝒪⁡(d​Sδ)\mathcal{O}(\frac{dS}{\delta})
+𝒪⁡(d)\mathcal{O}(d)
+KL-divergence
+τ\tau-bridging [15, Theorem 2]
+𝒪⁡(𝒟⁡(q0)δ)≤𝒪⁡(d​log⁡Sδ)\mathcal{O}(\frac{\mathcal{D}(q_{0})}{\delta})\leq\mathcal{O}(\frac{d\log S}{\delta})
+𝒪⁡(d)\mathcal{O}(d)
+KL-divergence
+First-Hitting Sampler [33, Theorem 4]
+Exact dd
+𝒪⁡(d)\mathcal{O}(d)
+KL-divergence
+Picard τ\tau-leaping [Ours, Theorem 4.2]
+𝒪⁡(log⁡d​log⁡Sδ2⋅log⁡dδ)\mathcal{O}\left(\log\frac{d\log S}{\delta^{2}}\cdot\log\frac{d}{\delta}\right)
+𝒪~​(d2​S)\widetilde{\mathcal{O}}(d^{2}S)
+Total Variation
+1.2 Technical Overview: From Coordinate Parallelism to Time Parallelism
+Sampling algorithms for absorbing discrete diffusion can be broadly divided into Approximate Time-Discretization Methods and Exact Simulation Methods. The typical approximate sampler, τ\tau-leaping sampler, freezes the reverse rates over short time intervals and applies multiple coordinate-level jumps in parallel within each step. A general stochastic-integral framework for discrete diffusion was developed by [42], who represent discrete diffusion through Poisson random measures with evolving intensity
+but its generic τ\tau-leaping bounds are conservative for absorbing processes.
+Many recent work focuses specifically on the absorbing dynamics. [27] study the complexity of masked discrete diffusion and propose Mask-Aware Truncated Uniformization (MATU), which leverages the fact that masked tokens cannot be unmasked multiple times and adapts the truncation of outgoing rates to the number of remaining masked coordinates. [31] gives the first rigorous convergence guarantees for absorbing τ\tau-leaping under bounded score estimates. [13] provide sharper non-asymptotic bounds for masked and random-walk discrete diffusion, using the evolution and monotonicity of discrete scores to avoid strong boundedness assumptions. [15] analyze discrete diffusion through information-theoretic quantities, proving sharp upper bound that intrinsically depends on the structural properties of the target distribution. More specifically, sampling highly structural distribution with sparse dependency graph may allow more parallel-in-token unmask operations at each time step, which leads to lower time complexity.
+Together, these results highlight that masking diffusion has exploitable structure beyond generic finite-state CTMCs, and show that sequential masking samplers can achieve at most linear complexity up to logarithmic factors.
+Compared with previous sequential methods and analysis, our method keeps the same fine grid but approximate the sequential chain through parallelism along the time horizon.
+We group many fine intervals into a larger block and solve the whole block transition by Picard iteration.
+In each Picard round, all microsteps in the block are evaluated in parallel from the previous round’s trajectory using the same block randomness generated at the beginning of the algorithm.
+Compared to the Picard methods for continuous diffusion models [9, 50, 66], we additionally apply a first-hitting truncation inside the block for masking diffusion, preserving the absorbing structure while making the block update compatible with parallel prefix operations.
+By proving an exponential-factorial contraction of the Picard error, we derive O⁡(log⁡d)O(\log d) level estimation for both number of blocks and Picard iterations, which eventually leads to poly​log⁡(d)\mathrm{poly}\log(d) time complexity.
+1.3 Other Related Work
+Exact simulation of reverse process with learned score.
+Exact simulation methods, such as uniformization for uniform-rate chains [10] and the First-Hitting Sampler (FHS) [33, 64] for absorbing chains, simulate the reverse CTMC by separating the sampling of jump times from the sampling of jump destinations.
+This removes time-discretization error and, in the absorbing case, can directly exploit the fact that each coordinate is unmasked at most once.
+In the ideal exact-score setting, such methods provide unbiased simulation of the learned reverse with dd steps sampling [33].
+However, exact simulation does not necessarily lead to better generation quality in practice. Recent empirical results even show that exact simulation can underperform approximate solvers despite having no discretization error [43]. One possible reason is that exact samplers concentrate many jumps near the terminal phase of the reverse process, precisely where score estimation is most singular and inaccurate.
+This motivates continued study of approximate samplers, especially the τ\tau-leaping method, whose discretization can act as a stabilizing numerical approximation of learned-score errors.
+Other acceleration strategies
+A large body of empirical work accelerates discrete diffusion by changing the decoding strategy rather than the time integration scheme.
+Parallel decoding methods unmask multiple tokens per iteration using confidence, entropy, margin, or related criteria, thereby exploiting spatial or token-level parallelism [7, 44, 58, 57, 61].
+These methods are effective in practice, but the sampling horizon still consists of a sequence of denoising rounds.
+Other approaches modify the generation order or introduce auxiliary planning modules.
+DDPD [36] separates generation into a planner and a denoiser, allowing the model to decide which corrupted positions should be refined next; related path-planning methods study how the unmasking order affects sample quality [39]. High-order solvers [43] extend ideas such as trapezoidal integration to jump processes, reducing discretization error and permitting larger steps under the same computation budget .
+2 Preliminaries on Discrete Diffusion Models
+In this section, we briefly introduce the background knowledge about the mathematical framework of discrete diffusion and its properties under mask settings. Throughout the sampling and theoretical analysis, tt denotes the forward noising time where t=0t=0 is the clean-data endpoint, and the early-stopped reverse sampler runs from TT down to η>0\eta>0.
+2.1 Continuous-Time Markov Chains and Poisson Integrals
+In discrete diffusion models, the forward process is a continuous-time Markov chain (CTMC) (𝒙t)t∈[0,T]({\bm{x}}_{t})_{t\in[0,T]} on a finite state space 𝒳\mathcal{X}. Let 𝒑t∈Δ|𝒳|{\bm{p}}_{t}\in\Delta^{|\mathcal{X}|} denote the law of 𝒙t{\bm{x}}_{t} as a column vector. The forward equation is
+d​𝒑td​t=𝑸t​𝒑t,𝑸t=(𝑸t​(y,x))x,y∈𝒳,\frac{\mathrm{d}{\bm{p}}_{t}}{\mathrm{d}t}={\bm{Q}}_{t}\,{\bm{p}}_{t},{\bm{Q}}_{t}=\bigl({\bm{Q}}_{t}(y,x)\bigr)_{x,y\in\mathcal{X}},
+where 𝑸t{\bm{Q}}_{t} is a rate matrix with (i) 𝑸t​(x,y)≥0{\bm{Q}}_{t}(x,y)\geq 0 for x≠yx\neq y and (ii) 𝑸t(x,x)=−∑y≠x𝑸t(y,x){\bm{Q}}_{t}(x,x)=-\sum_{y\neq x}{\bm{Q}}_{t}(y,x). We write 𝑸~t:=𝑸t−diag⁡(𝑸t)\widetilde{\bm{Q}}_{t}:={\bm{Q}}_{t}-\mathrm{diag}({\bm{Q}}_{t}) for the off-diagonal part.
+The time-reversed (backward) process (
+→
+𝒙t)t∈[0,T]\bigl({\mathchoice{\vbox{\halign{#\cr\reflectbox{$\displaystyle\vec{}\mkern 4.0mu$}\cr\kern-4.30554pt\cr$\displaystyle{\bm{x}}$\cr}}}{\vbox{\halign{#\cr\reflectbox{$\textstyle\vec{}\mkern 4.0mu$}\cr\kern-4.30554pt\cr$\textstyle{\bm{x}}$\cr}}}{\vbox{\halign{#\cr\reflectbox{$\scriptstyle\vec{}\mkern 4.0mu$}\cr\kern-3.01389pt\cr$\scriptstyle{\bm{x}}$\cr}}}{\vbox{\halign{#\cr\reflectbox{$\scriptscriptstyle\vec{}\mkern 4.0mu$}\cr\kern-2.15277pt\cr$\scriptscriptstyle{\bm{x}}$\cr}}}}_{t}\bigr)_{t\in[0,T]}, with
+→
+∗t:=∗T−t{\mathchoice{\vbox{\halign{#\cr\reflectbox{$\displaystyle\vec{}\mkern 4.0mu$}\cr\kern-4.30554pt\cr$\displaystyle*$\cr}}}{\vbox{\halign{#\cr\reflectbox{$\textstyle\vec{}\mkern 4.0mu$}\cr\kern-4.30554pt\cr$\textstyle*$\cr}}}{\vbox{\halign{#\cr\reflectbox{$\scriptstyle\vec{}\mkern 4.0mu$}\cr\kern-3.01389pt\cr$\scriptstyle*$\cr}}}{\vbox{\halign{#\cr\reflectbox{$\scriptscriptstyle\vec{}\mkern 4.0mu$}\cr\kern-2.15277pt\cr$\scriptscriptstyle*$\cr}}}}_{t}:=*_{T-t}, is again a CTMC with law
+→
+𝒑s{\mathchoice{\vbox{\halign{#\cr\reflectbox{$\displaystyle\vec{}\mkern 4.0mu$}\cr\kern-4.30554pt\cr$\displaystyle{\bm{p}}$\cr}}}{\vbox{\halign{#\cr\reflectbox{$\textstyle\vec{}\mkern 4.0mu$}\cr\kern-4.30554pt\cr$\textstyle{\bm{p}}$\cr}}}{\vbox{\halign{#\cr\reflectbox{$\scriptstyle\vec{}\mkern 4.0mu$}\cr\kern-3.01389pt\cr$\scriptstyle{\bm{p}}$\cr}}}{\vbox{\halign{#\cr\reflectbox{$\scriptscriptstyle\vec{}\mkern 4.0mu$}\cr\kern-2.15277pt\cr$\scriptscriptstyle{\bm{p}}$\cr}}}}_{s} and generator
+→
+𝑸t{\mathchoice{\vbox{\halign{#\cr\reflectbox{$\displaystyle\vec{}\mkern 4.0mu$}\cr\kern-4.30554pt\cr$\displaystyle{\bm{Q}}$\cr}}}{\vbox{\halign{#\cr\reflectbox{$\textstyle\vec{}\mkern 4.0mu$}\cr\kern-4.30554pt\cr$\textstyle{\bm{Q}}$\cr}}}{\vbox{\halign{#\cr\reflectbox{$\scriptstyle\vec{}\mkern 4.0mu$}\cr\kern-3.01389pt\cr$\scriptstyle{\bm{Q}}$\cr}}}{\vbox{\halign{#\cr\reflectbox{$\scriptscriptstyle\vec{}\mkern 4.0mu$}\cr\kern-2.15277pt\cr$\scriptscriptstyle{\bm{Q}}$\cr}}}}_{t} satisfying [28]
+d​
+→
+𝒑td​t=
+→
+𝑸t​
+→
+𝒑t,\frac{\mathrm{d}\,{\mathchoice{\vbox{\halign{#\cr\reflectbox{$\displaystyle\vec{}\mkern 4.0mu$}\cr\kern-3.01389pt\cr$\displaystyle{\bm{p}}$\cr}}}{\vbox{\halign{#\cr\reflectbox{$\textstyle\vec{}\mkern 4.0mu$}\cr\kern-3.01389pt\cr$\textstyle{\bm{p}}$\cr}}}{\vbox{\halign{#\cr\reflectbox{$\scriptstyle\vec{}\mkern 4.0mu$}\cr\kern-2.10971pt\cr$\scriptstyle{\bm{p}}$\cr}}}{\vbox{\halign{#\cr\reflectbox{$\scriptscriptstyle\vec{}\mkern 4.0mu$}\cr\kern-1.50694pt\cr$\scriptscriptstyle{\bm{p}}$\cr}}}}_{t}}{\mathrm{d}t}={\mathchoice{\vbox{\halign{#\cr\reflectbox{$\displaystyle\vec{}\mkern 4.0mu$}\cr\kern-4.30554pt\cr$\displaystyle{\bm{Q}}$\cr}}}{\vbox{\halign{#\cr\reflectbox{$\textstyle\vec{}\mkern 4.0mu$}\cr\kern-4.30554pt\cr$\textstyle{\bm{Q}}$\cr}}}{\vbox{\halign{#\cr\reflectbox{$\scriptstyle\vec{}\mkern 4.0mu$}\cr\kern-3.01389pt\cr$\scriptstyle{\bm{Q}}$\cr}}}{\vbox{\halign{#\cr\reflectbox{$\scriptscriptstyle\vec{}\mkern 4.0mu$}\cr\kern-2.15277pt\cr$\scriptscriptstyle{\bm{Q}}$\cr}}}}_{t}\,{\mathchoice{\vbox{\halign{#\cr\reflectbox{$\displaystyle\vec{}\mkern 4.0mu$}\cr\kern-4.30554pt\cr$\displaystyle{\bm{p}}$\cr}}}{\vbox{\halign{#\cr\reflectbox{$\textstyle\vec{}\mkern 4.0mu$}\cr\kern-4.30554pt\cr$\textstyle{\bm{p}}$\cr}}}{\vbox{\halign{#\cr\reflectbox{$\scriptstyle\vec{}\mkern 4.0mu$}\cr\kern-3.01389pt\cr$\scriptstyle{\bm{p}}$\cr}}}{\vbox{\halign{#\cr\reflectbox{$\scriptscriptstyle\vec{}\mkern 4.0mu$}\cr\kern-2.15277pt\cr$\scriptscriptstyle{\bm{p}}$\cr}}}}_{t},
+where for x≠yx\neq y,
+→
+𝑸t​(y,x)=
+→
+𝒑t​(y)
+→
+𝒑t​(x)​
+→
+𝑸t​(x,y),{\mathchoice{\vbox{\halign{#\cr\reflectbox{$\displaystyle\vec{}\mkern 4.0mu$}\cr\kern-4.30554pt\cr$\displaystyle{\bm{Q}}$\cr}}}{\vbox{\halign{#\cr\reflectbox{$\textstyle\vec{}\mkern 4.0mu$}\cr\kern-4.30554pt\cr$\textstyle{\bm{Q}}$\cr}}}{\vbox{\halign{#\cr\reflectbox{$\scriptstyle\vec{}\mkern 4.0mu$}\cr\kern-3.01389pt\cr$\scriptstyle{\bm{Q}}$\cr}}}{\vbox{\halign{#\cr\reflectbox{$\scriptscriptstyle\vec{}\mkern 4.0mu$}\cr\kern-2.15277pt\cr$\scriptscriptstyle{\bm{Q}}$\cr}}}}_{t}(y,x)=\frac{{\mathchoice{\vbox{\halign{#\cr\reflectbox{$\displaystyle\vec{}\mkern 4.0mu$}\cr\kern-3.01389pt\cr$\displaystyle{\bm{p}}$\cr}}}{\vbox{\halign{#\cr\reflectbox{$\textstyle\vec{}\mkern 4.0mu$}\cr\kern-3.01389pt\cr$\textstyle{\bm{p}}$\cr}}}{\vbox{\halign{#\cr\reflectbox{$\scriptstyle\vec{}\mkern 4.0mu$}\cr\kern-2.10971pt\cr$\scriptstyle{\bm{p}}$\cr}}}{\vbox{\halign{#\cr\reflectbox{$\scriptscriptstyle\vec{}\mkern 4.0mu$}\cr\kern-1.50694pt\cr$\scriptscriptstyle{\bm{p}}$\cr}}}}_{t}(y)}{{\mathchoice{\vbox{\halign{#\cr\reflectbox{$\displaystyle\vec{}\mkern 4.0mu$}\cr\kern-3.01389pt\cr$\displaystyle{\bm{p}}$\cr}}}{\vbox{\halign{#\cr\reflectbox{$\textstyle\vec{}\mkern 4.0mu$}\cr\kern-3.01389pt\cr$\textstyle{\bm{p}}$\cr}}}{\vbox{\halign{#\cr\reflectbox{$\scriptstyle\vec{}\mkern 4.0mu$}\cr\kern-2.10971pt\cr$\scriptstyle{\bm{p}}$\cr}}}{\vbox{\halign{#\cr\reflectbox{$\scriptscriptstyle\vec{}\mkern 4.0mu$}\cr\kern-1.50694pt\cr$\scriptscriptstyle{\bm{p}}$\cr}}}}_{t}(x)}\,{\mathchoice{\vbox{\halign{#\cr\reflectbox{$\displaystyle\vec{}\mkern 4.0mu$}\cr\kern-4.30554pt\cr$\displaystyle{\bm{Q}}$\cr}}}{\vbox{\halign{#\cr\reflectbox{$\textstyle\vec{}\mkern 4.0mu$}\cr\kern-4.30554pt\cr$\textstyle{\bm{Q}}$\cr}}}{\vbox{\halign{#\cr\reflectbox{$\scriptstyle\vec{}\mkern 4.0mu$}\cr\kern-3.01389pt\cr$\scriptstyle{\bm{Q}}$\cr}}}{\vbox{\halign{#\cr\reflectbox{$\scriptscriptstyle\vec{}\mkern 4.0mu$}\cr\kern-2.15277pt\cr$\scriptscriptstyle{\bm{Q}}$\cr}}}}_{t}(x,y), and
+→
+𝑸t(x,x)=−∑y′≠x
+→
+𝑸t(y′,x),{\mathchoice{\vbox{\halign{#\cr\reflectbox{$\displaystyle\vec{}\mkern 4.0mu$}\cr\kern-4.30554pt\cr$\displaystyle{\bm{Q}}$\cr}}}{\vbox{\halign{#\cr\reflectbox{$\textstyle\vec{}\mkern 4.0mu$}\cr\kern-4.30554pt\cr$\textstyle{\bm{Q}}$\cr}}}{\vbox{\halign{#\cr\reflectbox{$\scriptstyle\vec{}\mkern 4.0mu$}\cr\kern-3.01389pt\cr$\scriptstyle{\bm{Q}}$\cr}}}{\vbox{\halign{#\cr\reflectbox{$\scriptscriptstyle\vec{}\mkern 4.0mu$}\cr\kern-2.15277pt\cr$\scriptscriptstyle{\bm{Q}}$\cr}}}}_{t}(x,x)=-\sum_{y^{\prime}\neq x}{\mathchoice{\vbox{\halign{#\cr\reflectbox{$\displaystyle\vec{}\mkern 4.0mu$}\cr\kern-4.30554pt\cr$\displaystyle{\bm{Q}}$\cr}}}{\vbox{\halign{#\cr\reflectbox{$\textstyle\vec{}\mkern 4.0mu$}\cr\kern-4.30554pt\cr$\textstyle{\bm{Q}}$\cr}}}{\vbox{\halign{#\cr\reflectbox{$\scriptstyle\vec{}\mkern 4.0mu$}\cr\kern-3.01389pt\cr$\scriptstyle{\bm{Q}}$\cr}}}{\vbox{\halign{#\cr\reflectbox{$\scriptscriptstyle\vec{}\mkern 4.0mu$}\cr\kern-2.15277pt\cr$\scriptscriptstyle{\bm{Q}}$\cr}}}}_{t}(y^{\prime},x),
+and
+→
+𝑸t:=𝑸T−t{\mathchoice{\vbox{\halign{#\cr\reflectbox{$\displaystyle\vec{}\mkern 4.0mu$}\cr\kern-4.30554pt\cr$\displaystyle{\bm{Q}}$\cr}}}{\vbox{\halign{#\cr\reflectbox{$\textstyle\vec{}\mkern 4.0mu$}\cr\kern-4.30554pt\cr$\textstyle{\bm{Q}}$\cr}}}{\vbox{\halign{#\cr\reflectbox{$\scriptstyle\vec{}\mkern 4.0mu$}\cr\kern-3.01389pt\cr$\scriptstyle{\bm{Q}}$\cr}}}{\vbox{\halign{#\cr\reflectbox{$\scriptscriptstyle\vec{}\mkern 4.0mu$}\cr\kern-2.15277pt\cr$\scriptscriptstyle{\bm{Q}}$\cr}}}}_{t}:={\bm{Q}}_{T-t}.
+According to Proposition 3.2 in [42], discrete diffusion models can also be interpreted as stochastic integrals with Poisson random measure.
+The forward process in discrete diffusion models can thus be represented by the following stochastic integral:
+𝒙t=𝒙0+∫0t∫𝔻ν​N​[λ]​(𝑑t,𝑑ν),{\bm{x}}_{t}={\bm{x}}_{0}+\int_{0}^{t}\int_{{\mathbb{D}}}\nu N[\lambda](\mathrm{d}t,\mathrm{d}\nu),
+where the intensity λ\lambda is defined as
+λt​(ν,ω)=
+→
+𝑸t​(xt−​(ω)+ν,xt−​(ω))\lambda_{t}(\nu,\omega)={\mathchoice{\vbox{\halign{#\cr\reflectbox{$\displaystyle\vec{}\mkern 4.0mu$}\cr\kern-4.30554pt\cr$\displaystyle{\bm{Q}}$\cr}}}{\vbox{\halign{#\cr\reflectbox{$\textstyle\vec{}\mkern 4.0mu$}\cr\kern-4.30554pt\cr$\textstyle{\bm{Q}}$\cr}}}{\vbox{\halign{#\cr\reflectbox{$\scriptstyle\vec{}\mkern 4.0mu$}\cr\kern-3.01389pt\cr$\scriptstyle{\bm{Q}}$\cr}}}{\vbox{\halign{#\cr\reflectbox{$\scriptscriptstyle\vec{}\mkern 4.0mu$}\cr\kern-2.15277pt\cr$\scriptscriptstyle{\bm{Q}}$\cr}}}}_{t}(x_{t^{-}}(\omega)+\nu,x_{t^{-}}(\omega))
+if xt−​(ω)+ν∈𝒳x_{t^{-}}(\omega)+\nu\in\mathcal{X} and 0 otherwise. Here, the outcome ω∈Ω\omega\in\Omega and xt−x_{t^{-}} denotes the left limit of the càdlàg process xtx_{t} at time tt with x0−=x0x_{0^{-}}=x_{0}. We will also omit the variable ω\omega, should it be clear from context.
+The backward process in discrete diffusion models can also be represented similarly as
+𝒚t=𝒚0+∫0t∫𝔻ν​N​[μ]​(𝑑s,𝑑ν),{\bm{y}}_{t}={\bm{y}}_{0}+\int_{0}^{t}\int_{{\mathbb{D}}}\nu N[\mu](\mathrm{d}s,\mathrm{d}\nu),
+(1)
+where the intensity μ\mu is defined as μt​(ν,ω)=
+→
+st​(𝒚t−,𝒚t−+ν)​
+→
+𝑸s​(𝒚s−,𝒚s−+ν)\mu_{t}(\nu,\omega)={\mathchoice{\vbox{\halign{#\cr\reflectbox{$\displaystyle\vec{}\mkern 4.0mu$}\cr\kern-4.30554pt\cr$\displaystyle s$\cr}}}{\vbox{\halign{#\cr\reflectbox{$\textstyle\vec{}\mkern 4.0mu$}\cr\kern-4.30554pt\cr$\textstyle s$\cr}}}{\vbox{\halign{#\cr\reflectbox{$\scriptstyle\vec{}\mkern 4.0mu$}\cr\kern-3.01389pt\cr$\scriptstyle s$\cr}}}{\vbox{\halign{#\cr\reflectbox{$\scriptscriptstyle\vec{}\mkern 4.0mu$}\cr\kern-2.15277pt\cr$\scriptscriptstyle s$\cr}}}}_{t}({\bm{y}}_{t^{-}},{\bm{y}}_{t^{-}}+\nu){\mathchoice{\vbox{\halign{#\cr\reflectbox{$\displaystyle\vec{}\mkern 4.0mu$}\cr\kern-4.30554pt\cr$\displaystyle{\bm{Q}}$\cr}}}{\vbox{\halign{#\cr\reflectbox{$\textstyle\vec{}\mkern 4.0mu$}\cr\kern-4.30554pt\cr$\textstyle{\bm{Q}}$\cr}}}{\vbox{\halign{#\cr\reflectbox{$\scriptstyle\vec{}\mkern 4.0mu$}\cr\kern-3.01389pt\cr$\scriptstyle{\bm{Q}}$\cr}}}{\vbox{\halign{#\cr\reflectbox{$\scriptscriptstyle\vec{}\mkern 4.0mu$}\cr\kern-2.15277pt\cr$\scriptscriptstyle{\bm{Q}}$\cr}}}}_{s}({\bm{y}}_{s^{-}},{\bm{y}}_{s^{-}}+\nu). During inference, μ^\widehat{\mu} defined by replacing the true score 𝒔t{\bm{s}}_{t} with the neural network estimated score 𝒔^t\widehat{\bm{s}}_{t} is used.
+2.2 Masking Diffusion
+In this work, we focus on absorbing, or masking discrete diffusion on the clean state space
+𝒳0=[S]d\mathcal{X}_{0}=[S]^{d} and the masked state space
+𝒳M=([S]∪{MASK})d\mathcal{X}_{M}=([S]\cup\{\mathrm{MASK}\})^{d}. The forward process independently replaces each clean coordinate by MASK\mathrm{MASK} and keeps MASK\mathrm{MASK} absorbing. Let βt≥0\beta_{t}\geq 0 be the forward masking rate (i.e. noise schedule) and
+αt:=exp(−∫0tβsds)\alpha_{t}:=\exp\!\left(-\int_{0}^{t}\beta_{s}\,ds\right).
+Then, for a clean sample x0∈[S]dx_{0}\in[S]^{d}, the forward marginal is qt(z∣x0)=∏i=1d[αt 1{zi=x0,i}+(1−αt) 1{zi=MASK}],z∈𝒳M.q_{t}(z\mid x_{0})=\prod\nolimits_{i=1}^{d}\Big[\alpha_{t}\,\mathbf{1}\{z_{i}=x_{0,i}\}+(1-\alpha_{t})\,\mathbf{1}\{z_{i}=\mathrm{MASK}\}\Big],z\in\mathcal{X}_{M}.
+Equivalently, the forward CTMC generator only allows transitions from ordinary tokens to MASK\mathrm{MASK}:
+Qt(z,zi→MASK)=βt 1{zi≠MASK},Qt(z,z)=−βt|{i:zi≠MASK}|.Q_{t}(z,z^{i\to\mathrm{MASK}})=\beta_{t}\,\mathbf{1}\{z_{i}\neq\mathrm{MASK}\},\qquad Q_{t}(z,z)=-\beta_{t}\,|\{i:z_{i}\neq\mathrm{MASK}\}|.
+Here zi→MASKz^{i\to\mathrm{MASK}} denotes the state obtained by replacing coordinate ii of zz with MASK\mathrm{MASK}.
+The reverse process has a particularly simple structure. Let O⁡(z):={i:zi≠MASK}O(z):=\{i:z_{i}\neq\mathrm{MASK}\}
+be the observed coordinates of a partially masked state zz. For a masked coordinate i∉O⁡(z)i\notin O(z), define the clean-data posterior πi​(c∣z):=ℙX0∼pdata​(X0,i=c|X0,O⁡(z)=zO⁡(z)),c∈[S].\pi_{i}(c\mid z):=\mathbb{P}_{X_{0}\sim p_{\mathrm{data}}}\!\left(X_{0,i}=c\,\middle|\,X_{0,O(z)}=z_{O(z)}\right),c\in[S].
+Because the masking channel treats all hidden token values identically, this posterior is independent of the corruption time tt. The reverse rate from zz to the state zi←cz^{i\leftarrow c}, obtained by replacing MASK\mathrm{MASK} at coordinate ii with token cc, is
+μt​(zi←c,z)=βt​qt​(zi←c)qt​(z)=βt​αt1−αt​πi​(c∣z)=at​πi​(c∣z),at:=βt​αt1−αt.\mu_{t}(z^{i\leftarrow c},z)=\beta_{t}\frac{q_{t}(z^{i\leftarrow c})}{q_{t}(z)}=\frac{\beta_{t}\alpha_{t}}{1-\alpha_{t}}\,\pi_{i}(c\mid z)=a_{t}\,\pi_{i}(c\mid z),\qquad a_{t}:=\frac{\beta_{t}\alpha_{t}}{1-\alpha_{t}}.
+Thus the reverse rate separates into a scalar time factor ata_{t} and a time-independent conditional token posterior. A learned score model is used to approximate this posterior, giving rates of the form μ^t​(zi←c,z)=at​p^iθ​(c∣z)\widehat{\mu}_{t}(z^{i\leftarrow c},z)=a_{t}\,\widehat{p}^{\theta}_{i}(c\mid z) and ∑c∈[S]p^iθ​(c∣z)=1\sum\nolimits_{c\in[S]}\widehat{p}^{\theta}_{i}(c\mid z)=1.
+Finally, masking diffusion has a first-hitting structure. Along reverse sampling, a coordinate remains masked until its first reveal time τi∈[η,T]\tau_{i}\in[\eta,T], and then stays fixed as Xi​(t)=MASKX_{i}(t)=\mathrm{MASK} for t>τit>\tau_{i} and Xi​(t)=ciX_{i}(t)=c_{i} for t≤τit\leq\tau_{i}.
+This absorbing first-hitting property distinguishes masking diffusion from uniform or random-walk discrete diffusion, where coordinates may jump repeatedly, and is the structural property exploited by our Picard sampler.
+3 Parallel Sampling for Absorbing Discrete Diffusion Models: Algorithm 1
+In this section, we introduce the parallel-in-time τ\tau-leaping algorithm for absorbing discrete diffusion models. The key idea is to extend the Picard iteration from continuous diffusion models to the stochastic integral form of τ\tau-leaping in discrete state spaces.
+Algorithm 1 Parallel τ\tau-Leaping Algorithm for Discrete Diffusion Model Sampling
+0:
+y^t0∼qT\widehat{y}_{t_{0}}\sim q_{T}, large time grid (tn)n∈[0,N](t_{n})_{n\in[0,N]} with t0=Tt_{0}=T, tN=ηt_{N}=\eta, and tn+1<tnt_{n+1}<t_{n}; small time grid (τn,m)n∈[0,N−1],m∈[0,M](\tau_{n,m})_{n\in[0,N-1],m\in[0,M]} with τn,0=tn\tau_{n,0}=t_{n}, τn,M=tn+1\tau_{n,M}=t_{n+1} and positive step size ϵ=tn−tn+1\epsilon=t_{n}-t_{n+1} divided by MM, i.e. τn,m=tn−m​ϵ\tau_{n,m}=t_{n}-m\epsilon;
+Picard depth KpK_{p}; intensity μ^sθ\widehat{\mu}_{s}^{\theta}; pre-sampled random seeds (ξn)n∈[0,N−1](\xi_{n})_{n\in[0,N-1]}; First-hitting truncation operation FHT⁡(⋅)\mathrm{FHT}(\cdot) .
+0:
+An early-stopped sample y^tN\widehat{y}_{t_{N}} with tN=ηt_{N}=\eta.
+1:
+for n=0n=0 to N−1N-1 do
+2:
+Initial Guess: y^τn,m(0)←y^tn\widehat{y}^{(0)}_{\tau_{n,m}}\leftarrow\widehat{y}_{t_{n}} for all m∈[0,M]m\in[0,M]
+3:
+for k=0k=0 to Kp−1K_{p}-1 do
+4:
+for j=0j=0 to M−1M-1 in parallel do
+5:
+μ^jθ←μ^τn,jθ(⋅|y^τn,j(k))\widehat{\mu}^{\theta}_{j}\leftarrow\widehat{\mu}^{\theta}_{\tau_{n,j}}\big(\cdot|\widehat{y}^{(k)}_{\tau_{n,j}}\big)
+6:
+Jj,y′∼𝒫⁡(μ^jθ​(y′)⋅ϵ,ξn)J_{j,y^{\prime}}\sim\mathcal{P}(\widehat{\mu}^{\theta}_{j}(y^{\prime})\cdot\epsilon;\xi_{n}) for all y′∈𝒳n​e​i​g​h​b​o​ry^{\prime}\in\mathcal{X}_{neighbor}
+7:
+Δ​y^j(k)=∑y′∈𝒳n​e​i​g​h​b​o​r(y′−y^τn,j(k))⋅Jj,y′\Delta\widehat{y}^{(k)}_{j}=\sum_{y^{\prime}\in\mathcal{X}_{neighbor}}\big(y^{\prime}-\widehat{y}^{(k)}_{\tau_{n,j}}\big)\cdot J_{j,y^{\prime}}
+8:
+First-Hitting Truncation: (Δ​y^0(k),…,Δ​y^M−1(k))←FHT⁡(Δ​y^0(k),…,Δ​y^M−1(k))(\Delta\widehat{y}^{(k)}_{0},\ldots,\Delta\widehat{y}^{(k)}_{M-1})\leftarrow\mathrm{FHT}\!\left(\Delta\widehat{y}^{(k)}_{0},\ldots,\Delta\widehat{y}^{(k)}_{M-1}\right)
+9:
+for m=1m=1 to MM in parallel do
+10:
+y^τn,m(k+1)←y^tn+∑j=0m−1Δ​y^j(k)\widehat{y}^{(k+1)}_{\tau_{n,m}}\leftarrow\widehat{y}_{t_{n}}+\sum^{m-1}_{j=0}\Delta\widehat{y}^{(k)}_{j}
+11:
+y^tn+1←y^τn,M(Kp)\widehat{y}_{t_{n+1}}\leftarrow\widehat{y}^{(K_{p})}_{\tau_{n,M}}
+Discretization Scheme.
+Following the time convention above, the reverse sampler is executed on the forward-noise interval [η,T][\eta,T] in decreasing time order. We use a large noise-time grid
+T=t0>t1>⋯>tN=ηT=t_{0}>t_{1}>\cdots>t_{N}=\eta.
+For block nn, the interval [tn+1,tn][t_{n+1},t_{n}] is divided into MM fine cells using τn,m=tn−m​ϵn\tau_{n,m}=t_{n}-m\epsilon_{n},
+ϵn=tn−tn+1M,m=0,…,M\epsilon_{n}=\frac{t_{n}-t_{n+1}}{M},m=0,\ldots,M.
+The positive number ϵn\epsilon_{n} is the fine-step width used in the Poisson proposal mean, and can be set as ϵn=ϵ\epsilon_{n}=\epsilon under constant width schedule.
+Picard update.
+When describing the standard τ\tau-leaping algorithm with the form in equation 1, the main update step in Picard iteration can be described as
+y^τn,m(k+1)=y^tn+∑j=0m−1(∑y′∈𝕏(y′−y^τn,j(k))⋅𝒫⁡(μ^τn,jθ​(y′∣y^τn,j(k);ξn)⋅ϵn)).\begin{split}\widehat{y}^{(k+1)}_{\tau_{n,m}}&=\widehat{y}_{t_{n}}+\sum\nolimits_{j=0}^{m-1}\bigg(\sum\nolimits_{y^{\prime}\in\mathbb{X}}\big(y^{\prime}-\widehat{y}^{(k)}_{\tau_{n,j}}\big)\cdot\mathcal{P}\big(\widehat{\mu}^{\theta}_{\tau_{n,j}}\big(y^{\prime}\mid\widehat{y}^{(k)}_{\tau_{n,j}};\xi_{n}\big)\cdot\epsilon_{n}\big)\bigg).\end{split}
+(2)
+where y^τn,j(k)\widehat{y}^{(k)}_{\tau_{n,j}} is the sample state a t=tn−j​ϵt=t_{n}-j\epsilon in the kk-th Picard iteration. 𝒫⁡(μ^τn,jθ​(y′|y^τn,j(k);ξn)CLOSE\mathcal{P}(\widehat{\mu}^{\theta}_{\tau_{n,j}}(y^{\prime}|\widehat{y}^{(k)}_{\tau_{n,j}};\xi_{n}) denotes the number of jumps from y^τn,j(k)\widehat{y}^{(k)}_{\tau_{n,j}} to y′y^{\prime} during the small time interval ϵ\epsilon. In the block-wise parallel algorithm, the computation for each block starts from its initial state y^tn\widehat{y}_{t_{n}} which is also the terminal value of the last block. Check Lines 4–7 in Algorithm 1 for details. The sampler admits a coordinate-token factorization [6]: each fine cell proposes token updates over dd coordinates and SS vocabulary entries, giving O⁡(d​S)O(dS) local proposal cost rather than SdS^{d} dependence. The Picard update then replaces the serial dependence on the previous fine step by dependence on the full trajectory from the previous iteration, and all proposals inside a block can be computed in parallel. After applying first-hitting truncation, the next block trajectory is reconstructed from the block start state using a parallel prefix sum over the truncated jump vectors. With pre-sampled shared random seeds ξn\xi_{n}, the Poisson sampling performs as a deterministic map for convergence in each block. Since multi-time jump at the same time on one coordinate is not well-defined, such case is also truncated [32].
+First-hitting truncation.
+First-hitting truncation is designed for absorbing settings in Algorithm 2 (check Appendix E for details). Given the local proposal events in a block prefix before the trajectory reconstruction, the first-hitting operation returns the state obtained by applying, for each coordinate, only its earliest proposed token.
+4 Theoretical Guarantees
+In this section, we provide a proof of the Picard Convergence and an approximated error bound of our algorithm under specific definition and assumptions.
+4.1 Assumptions
+We now introduce the definitions and assumptions used for the proof of theoretical guarantees. Definition 4.1 and 4.2 provide necessary measure for evaluating the random proposal and error propagation. Assumption 4.1 and 4.2 are standard score controls inherited from the absorbing τ\tau-leaping convergence theory in [31] which allow us to isolate the additional error introduced by parallelizing the sequential sampler. Assumption 4.3 is a Dobrushin-style perturbation controlling condition, which can be considered as an analogue to the Lipschitz condition in continuous diffusion.
+Assumption 4.1 (Score Estimation Error).
+Let t0=T>t1>⋯>tNfine=ηt_{0}=T>t_{1}>\cdots>t_{N_{\mathrm{fine}}}=\eta be the serial fine grid. The estimated score satisfies
+∑ℓ=0Nfine−1(tℓ−tℓ+1)​ℒSE​(s^tℓ)≤εscore2.\sum_{\ell=0}^{N_{\mathrm{fine}}-1}(t_{\ell}-t_{\ell+1})\mathcal{L}_{\mathrm{SE}}(\widehat{s}_{t_{\ell}})\leq\varepsilon^{2}_{\mathrm{score}}.
+Assumption 4.2 (Bounded Score Estimate).
+There exists Mscore>0M_{\mathrm{score}}>0 such that for all x,y∈[S]dx,y\in[S]^{d} with Qtℓ​(y,x)>0Q_{t_{\ell}}(y,x)>0,
+|log⁡s^tℓ​(y,x)|≤log⁡Mscore.|\log\widehat{s}_{t_{\ell}}(y,x)|\leq\log M_{\mathrm{score}}.
+Definition 4.1 (Fine cells and local proposal events).
+Let 𝒬d\mathcal{Q}_{d} be the set of fine-grid cells covering the early-stopped interval [η,T][\eta,T]. For each q∈𝒬dq\in\mathcal{Q}_{d}, let Δq\Delta_{q} be its fine-step width, tqt_{q} its representative time, and aq=a⁡(tq)a_{q}=a(t_{q}) be the total unmasking rate of one active masked coordinate. Define
+λq=Δq​aq,ρq=λq​e−λq≤λq=Δq​aq\lambda_{q}=\Delta_{q}a_{q},\qquad\rho_{q}=\lambda_{q}e^{-\lambda_{q}}\leq\lambda_{q}=\Delta_{q}a_{q}
+Here ρq\rho_{q} is the one-proposal probability at one active coordinate in cell qq.
+For an input state zz and cell randomness ωq\omega_{q}, let
+Cq​(z,ωq)⊆[d]×[S]C_{q}(z,\omega_{q})\subseteq[d]\times[S]
+be the set of valid local proposal events generated in cell qq. An event (i,c)∈Cq​(z,ωq)(i,c)\in C_{q}(z,\omega_{q}) means that coordinate ii is locally proposed as token cc.
+Assumption 4.3 (Normalized event switching).
+There exists a constant L⋆>0L_{\star}>0 such that, for every fine cell qq and all relevant states z,z′∈𝒳Mz,z^{\prime}\in\mathcal{X}_{M},
+𝔼ωq​[|Cq​(z,ωq)​△​Cq​(z′,ωq)|]≤L⋆​ρq​dH​(z,z′).\mathbb{E}_{\omega_{q}}\left[\left|C_{q}(z,\omega_{q})\triangle C_{q}(z^{\prime},\omega_{q})\right|\right]\leq L_{\star}\rho_{q}d_{H}(z,z^{\prime}).
+This assumption works as a model-sensitivity condition in the Picard proof. The factor ρq\rho_{q} captures how likely cell qq is to produce a local proposal at all, and L⋆L_{\star} controls how strongly a token-level perturbation of the input context can change the local proposal event set, whose constant property is also verified in Appendix F.1 and Figure 2.
+Connection to score sensitivity.
+The event-switching condition can be viewed as a proposal-level analogue of a score Lipschitz condition.
+For masking diffusion, the reverse rate factorizes as μ^θ​(z)=aq​p^iθ​(c∣z)\widehat{\mu}_{\theta}(z)=a_{q}\widehat{p}_{i}^{\theta}(c\mid z).
+If the normalized token posterior satisfies
+∑i‖𝟏{zi=MASK}p^iθ(⋅∣z)−𝟏{zi′=MASK}p^iθ(⋅∣z′)‖1≤LscoredH(z,z′),\sum\nolimits_{i}\left\|\mathbf{1}\{z_{i}=\mathrm{MASK}\}\widehat{p}_{i}^{\theta}(\cdot\mid z)-\mathbf{1}\{z^{\prime}_{i}=\mathrm{MASK}\}\widehat{p}_{i}^{\theta}(\cdot\mid z^{\prime})\right\|_{1}\leq L_{\mathrm{score}}d_{H}(z,z^{\prime}),
+then, under the per-cell Poisson proposal coupling, the expected candidate-event switching obeys 𝔼ωq​[|Cq​(z,ωq)​△​Cq​(z′,ωq)|]≤C​ρq​Lscore​dH​(z,z′)\mathbb{E}_{\omega_{q}}\left[|C_{q}(z,\omega_{q})\triangle C_{q}(z^{\prime},\omega_{q})|\right]\leq C\rho_{q}L_{\mathrm{score}}d_{H}(z,z^{\prime}), where CC is a constant depending on the way of coupling. Thus our normalized event-switching assumption is a direct algorithm-level consequence of a Dobrushin-type score sensitivity bound, with the proposal probability ρq\rho_{q} separating temporal sparsity from model sensitivity.
+When most coordinates are still masked, the active posterior is high-entropy and a small perturbation of the revealed context can affect many remaining masked positions. Later in generation, most tokens have already been revealed, the active posterior becomes more confident, and both the number of active positions and the per-active-position posterior variation decrease. This predicts a decreasing LscoreL_{\mathrm{score}} profile along the generation trajectory, which supports the view that the normalized posterior map becomes more stable as the context accumulates. Such dynamics is also applicable to L⋆L_{\star}. We verified the relation between LscoreL_{\mathrm{score}} and the mask proportion during the generation process in Appendix F.2. One may also refer to Appendix B for further discussion about the connection between this assumption and parallel-in-token properties of τ\tau-leaping.
+Definition 4.2 (Propagation masses).
+For each fine cell, set bq=L⋆​ρqb_{q}=L_{\star}\rho_{q}. If block nn contains the fine cells ℬn\mathcal{B}_{n}, define the block and global propagation mass by
+Bn=∑q∈ℬnbq,Gd=∑q∈𝒬dbq=∑n=1NBn.B_{n}=\sum\nolimits_{q\in\mathcal{B}_{n}}b_{q},\quad G_{d}=\sum\nolimits_{q\in\mathcal{Q}_{d}}b_{q}=\sum\nolimits_{n=1}^{N}B_{n}.
+The quantity bqb_{q} measures how many local proposal events can change per unit Hamming perturbation, BnB_{n} controls the Picard difficulty of block nn, and GdG_{d} controls the total propagation mass over the whole sampling interval. In particular, BnB_{n} is relatively small (usually ≤𝟏\bm{\leq 1}) because it counts realized proposal-event switching rather than all possible score changes: a perturbation affects the Picard error only when it changes a valid proposal event, whose probability is controlled by the one-proposal mass ρq\rho_{q}. We also expect BnB_{n} to increase as sampling approaches the clean endpoint. In masking diffusion, the reverse unmasking scalar rate grows near the endpoint, which increases λq=Δq​aq\lambda_{q}=\Delta_{q}a_{q} and hence the proposal probability ρq=λq​e−λq\rho_{q}=\lambda_{q}e^{-\lambda_{q}}. Therefore the actual propagation mass BnB_{n} can grow in the final blocks, which is precisely the regime controlled by early stopping. We also verified such dynamics and scale of BnB_{n} under text generation tasks in Appendix F.3.
+Remark 4.1.
+Although the unweighted LscoreL_{\mathrm{score}} might be numerically large in the early high-noise region (around 40 to 50 in text generation tasks, see Appendix F.2), the tiny reverse proposal probability based on the noise schedule still ensures that the actual event-switching mass bqb_{q} and hence BnB_{n} remain small for fast convergence of Picard iteration.
+4.2 Picard Convergence
+We first present the theorem for Picard convergence.
+Theorem 4.1 (Picard convergence).
+For any fixed time gird [tn,tn+1][t_{n},t_{n+1}], let B=∑r=0M−1brB=\sum_{r=0}^{M-1}b_{r} and initialization error E0=max0≤m≤M⁡𝔼⁡[dH​(y^τn,m(1),y^τn,m(0))].E_{0}=\max\limits_{0\leq m\leq M}\mathbb{E}\left[d_{H}\left(\widehat{y}^{(1)}_{\tau_{n,m}},\widehat{y}^{(0)}_{\tau_{n,m}}\right)\right].
+Under Assumption 4.3,
+for every K≥0K\geq 0,
+𝔼⁡[dH​(y^τn,M(k),y^τn,M(∞))]≤E0​eB​BKK!.\mathbb{E}\left[d_{H}\left(\widehat{y}^{(k)}_{\tau_{n,M}},\widehat{y}^{(\infty)}_{\tau_{n,M}}\right)\right]\leq E_{0}e^{B}\frac{B^{K}}{K!}.
+We denote by y^τn,M(∞)\widehat{y}^{(\infty)}_{\tau_{n,M}} the fixed point of Picard iteration, which is exactly the sequential τ\tau-leaping trajectory over the same block, fine grid, and random source. Similar to the proof of Proposition 1 in [50], since the mm-th state in each block depends only on the input states at earlier microsteps 0,…,m−10,\ldots,m-1, the Picard iteration is triangular in time. Therefore, the serial trajectory is a fixed point of the iteration, and by induction on the microstep index it is the unique fixed point. Meanwhile, since any two states can at most be different on dd coordinates, one may always take the initial error E0≤dE_{0}\leq d. Based on the experiments in Appendix F.3, we verify that the propagation mass BB is clearly smaller than 1 except for the terminal phase of generation.
+The theorem shows that the iteration residual of discrete diffusion under Hamming distance performs exponential-factorial contraction compared with typical exponential contraction in continuous diffusion [9].
+Please refer to Appendix C.1 for the proof.
+Remark 4.2.
+The exponential-factorial contraction in Theorem 4.1 is not exclusive to the discrete diffusion. It is actually the discrete analogue of the classical Volterra expansion for Picard iterations in continuous case. Please refer to Appendix C.3 for details.
+Corollary 4.1 (Uniform-block Picard NFE).
+Assume tn−tn+1=O⁡(1)t_{n}-t_{n+1}=O(1) for any n∈[N]n\in[N] and let Bmax=maxn⁡BnB_{\max}=\max_{n}B_{n}.
+Under Assumption 4.3, Then the choice
+Kp=⌈max⁡{2​e​Bmax,1log⁡2​log⁡N​d​eBmaxε}⌉=O⁡(log⁡(d​ε−1))K_{p}=\left\lceil\max\left\{2eB_{\max},\frac{1}{\log 2}\log\frac{Nde^{B_{\max}}}{\varepsilon}\right\}\right\rceil=O\left(\log(d\varepsilon^{-1})\right)
+ensures that TV⁡(ℒ⁡(YN(Kp)),ℒ⁡(YN(∞)))≤ε\mathrm{TV}(\mathcal{L}(Y_{N}^{(K_{p})}),\mathcal{L}(Y_{N}^{(\infty)}))\leq\varepsilon, where ℒ⁡(⋅)\mathcal{L}(\cdot) is the law of variables.
+Here, we prove that an ε\varepsilon-level block endpoint TV error can be achieved with O⁡(log2⁡d)O(\log^{2}d) total NFE under constant level physical block width, which implies the true block-wise parallel sampling. Such result is also independent to the fine-grid partition and discretization error.
+Please refer to Appendix C.2 for the proof.
+4.3 Total Complexity of Algorithm 1
+We now connect the Picard endpoint theorem to a sequential convergence theorem for absorbing discrete diffusion. We take the absorbing τ\tau-leaping sampler of [31] as the serial reference that our Picard block iteration parallelizes.
+Let μ0\mu_{0} be the clean data distribution, μη⋆\mu_{\eta}^{\star} the exact absorbing reverse law at early stopping time η\eta, and AηA_{\eta} the deterministic completion map used after early stopping. Let νseqθ,Δ\nu_{\mathrm{seq}}^{\theta,\Delta} be the output law of the absorbing serial τ\tau-leaping sampler on the fine grid, and let νpicθ,Δ,Kp\nu_{\mathrm{pic}}^{\theta,\Delta,K_{p}} be the output law of the Picard sampler with depth KpK_{p}. We define Eterm:=TV⁡(μ0,Aη​#​μη⋆)E_{\mathrm{term}}:=\mathrm{TV}(\mu_{0},A_{\eta}\#\mu_{\eta}^{\star}).
+Convergence of sequential τ\tau-leaping (Theorem 2 in [31]).
+The absorbing τ\tau-leaping theorem gives a KL bound of the form
+KL(μη⋆∥νseqθ,Δ)≤EabsTL,\mathrm{KL}(\mu_{\eta}^{\star}\|\nu_{\mathrm{seq}}^{\theta,\Delta})\leq E_{\mathrm{absTL}},
+where, up to universal and logarithmic constants,
+EabsTL:=d​e−T​log⁡S+εscore+d​S​(T+log⁡(Mscore​η−1))​(T+log⁡η−1)2Nfine.E_{\mathrm{absTL}}:=de^{-T}\log S+\varepsilon_{\mathrm{score}}+\frac{dS\bigl(T+\log(M_{\mathrm{score}}\eta^{-1})\bigr)\bigl(T+\log\eta^{-1}\bigr)^{2}}{N_{\mathrm{fine}}}.
+Here NfineN_{\mathrm{fine}} is the number of serial fine steps, εscore\varepsilon_{\mathrm{score}} is the score entropy error, and MscoreM_{\mathrm{score}} is the bounded-score constant. The same result gives the early-stopping control Eterm≲d​ηE_{\mathrm{term}}\lesssim d\eta. The theorem gives a KL bound for the early-stopped serial sampler by decomposing the error into initialization, score-estimation, and time-discretization terms.
+The main technical feature of the result is that it exploits the special geometry of the absorbing rate matrix. Unlike symmetric or uniform-rate chains, the absorbing rate matrix is highly asymmetric, so standard log-Sobolev mixing arguments are not directly applicable. Instead, the analysis uses the explicit form of the absorbing transition kernel and obtains score bounds only along valid absorbing transitions, namely those pairs (x,y)(x,y) with Q⁡(y,x)>0Q(y,x)>0. This avoids taking a uniform worst-case bound over all pairs of distinct states, which would be overly pessimistic for absorbing dynamics.
+As a result, the serial absorbing τ\tau-leaping sampler achieves a dimension-linear step complexity, up to logarithmic and accuracy factors, for approximating the early-stopped target distribution.
+In our analysis, this theorem is used only as the serial discretization-and-score reference; the additional term we control is the Picard parallelization error between this serial sampler and our blockwise parallel sampler.
+Proposition 4.1 (Total Variation error with absorbing τ\tau-leaping reference).
+Assume the absorbing serial τ\tau-leaping bound above and the Picard endpoint bound in Theorem 4.1. Then
+TV⁡(μ0,Aη​#​νpicθ,Δ,Kp)≤Eterm+12​EabsTL+∑n=1NEn,0​eBn​BnKpKp!.\displaystyle\mathrm{TV}(\mu_{0},A_{\eta}\#\nu_{\mathrm{pic}}^{\theta,\Delta,K_{p}})\leq E_{\mathrm{term}}+\sqrt{\frac{1}{2}E_{\mathrm{absTL}}}+\sum_{n=1}^{N}E_{n,0}e^{B_{n}}\frac{B_{n}^{K_{p}}}{K_{p}!}.
+The proposition works as a bridge connecting our Picard iteration error with the standard sequential τ\tau-leaping reference and its original truncation/discretization error. The key idea is a direct application of the triangle and Pinsker’s inequality for total variation. Please refer to Appendix D.1 for the proof.
+Theorem 4.2 (Complexity of Picard τ\tau-leaping).
+Let εtot∈ℝ+\varepsilon_{\mathrm{tot}}\in\mathbb{R}_{+}. Under Assumption 4.1, 4.2, 4.3,
+the Algorithm 1 outputs a sample with
+TV⁡(μ0,Aη​#​νpicθ,Δ,Kp)≤εtot\mathrm{TV}(\mu_{0},A_{\eta}\#\nu_{\mathrm{pic}}^{\theta,\Delta,K_{p}})\leq\varepsilon_{\mathrm{tot}}
+within Nblock​Kp=O⁡(log⁡d​log⁡Sεtot2⋅log⁡dεtot)N_{\mathrm{block}}K_{p}=O\Big(\log\frac{d\log S}{\varepsilon_{\mathrm{tot}}^{2}}\cdot\log\frac{d}{\varepsilon_{\mathrm{tot}}}\Big) iterations and using space d​M=O⁡(d​NfineNblock)dM=O\Big(d\frac{N_{\mathrm{fine}}}{N_{\mathrm{block}}}\Big)
+by taking hyperparamters as
+η=Θ⁡(εtot/d),T=O⁡(log⁡(d​εtot−2​log⁡S)),Nfine=O~​(d​S​εtot−2),\displaystyle\eta=\Theta(\varepsilon_{\mathrm{tot}}/d),\quad T=O\left(\log(d\varepsilon_{\mathrm{tot}}^{-2}\log S)\right),\quad N_{\mathrm{fine}}=\widetilde{O}\left(dS{\varepsilon_{\mathrm{tot}}^{-2}}\right),
+Nblock=O⁡(log⁡(d​εtot−2​log⁡S)),Kp=O⁡(log⁡(d​εtot−1)).\displaystyle N_{\mathrm{block}}=O\left(\log(d\varepsilon_{\mathrm{tot}}^{-2}\log S)\right),\quad K_{p}=O\left(\log(d\varepsilon_{\mathrm{tot}}^{-1})\right).
+Here, we propose the full parameter schedule for our Picard method under εtot\varepsilon_{\mathrm{tot}}-level TV error, achieving O⁡(log2⁡d){O}(\log^{2}d) level time complexity and O~​(d2​S)\widetilde{O}\left({d^{2}S}\right) level space complexity. Please refer to Appendix D.2 for proof details.
+Remark 4.3.
+The preceding theorem uses constant physical block width, which balances the critical path and memory. If hardware limitations are ignored, one may instead place the entire early-stopped time horizon into a single Picard block as Nblock=1N_{\mathrm{block}}=1, which leads to even O⁡(log⁡d)O(\log d) level complexity.
+Remark 4.4.
+Here the time complexity is defined based on NFE. When considering the total workload, since the first-hitting truncation in Algorithm E requires log⁡M\log M steps of parallel prefix scan in each block, to final complexity would be Nblock​Kp​log⁡MN_{\mathrm{block}}K_{p}\log M. However, since log⁡M=O⁡(log⁡d)\log M=O(\log d), the total workload is still at poly​log⁡(d)\mathrm{poly}\log(d) level.
+5 Experiments
+In this section, we empirically evaluate the performance of our parallel τ\tau-leaping algorithm against sequential τ\tau-leaping and related acceleration methods.
+5.1 2D Toy Experiments
+We first conduct oracle experiments on sampling Chessboard and Circle 2D distributions under different Picard depth. The results in Table 2 show rapid convergence of the Picard Iteration with significant NFE and runtime acceleration. More detailed settings are demonstrated in Appendix F.4.
+Table 2: Performance comparison on synthetic data.
+Alg.
+KpK_{p}
+Chessboard
+Circle
+Runtime (s)
+KL Divergence↓\downarrow
+NFE
+Runtime (s)
+KL Divergence↓\downarrow
+NFE
+Seq.
+/
+3.79 ±\pm 0.08
+0.0068 ±\pm 0.0010
+3200
+4.77 ±\pm 0.21
+0.1160 ±\pm 0.0094
+3200
+Par.
+2
+0.12 ±\pm 0.06
+0.0491 ±\pm 0.0029
+80
+0.31 ±\pm 0.05
+0.1335 ±\pm 0.0060
+80
+4
+0.22 ±\pm 0.07
+0.0233 ±\pm 0.0024
+160
+0.58 ±\pm 0.04
+0.1146 ±\pm 0.0072
+160
+6
+0.31 ±\pm 0.04
+0.0093 ±\pm 0.0017
+240
+0.85 ±\pm 0.03
+0.1118 ±\pm 0.0073
+240
+8
+0.40 ±\pm 0.06
+0.0054 ±\pm 0.0012
+320
+1.12 ±\pm 0.04
+0.1121 ±\pm 0.0068
+320
+10
+0.53 ±\pm 0.07
+0.0056 ±\pm 0.0014
+400
+1.37 ±\pm 0.05
+0.1119 ±\pm 0.0059
+400
+5.2 Dimensional Scaling
+We next evaluate whether the Picard sampler exhibits favorable scaling with the sequence dimension in a controlled oracle setting. We test whether a growing number of sequential Picard blocks is sufficient to match a serial fine-grid reference as dd increases. We use a block-product two-mode distribution on binary sequences. Each sample of length dd is partitioned into groups of size g=8g=8, and each group independently follows qg​(y)=1−α2​δ0g​(y)+1−α2​δ1g​(y)+α​2−gq_{g}(y)=\frac{1-\alpha}{2}\delta_{0^{g}}(y)+\frac{1-\alpha}{2}\delta_{1^{g}}(y)+\alpha 2^{-g} with α=0.05\alpha=0.05.
+Table 3: Oracle synthetic quality-matched scaling.
+dd
+Seq NFE
+Blocks
+MM
+Para NFE
+NFE speedup
+Wall speedup
+Seq KL
+Para KL
+256
+288
+48
+6
+96
+3.0×\times
+1.28×\times
+0.0389
+0.0418
+512
+540
+54
+10
+108
+5.0×\times
+2.06×\times
+0.0212
+0.0227
+1024
+1080
+60
+18
+120
+9.0×\times
+4.03×\times
+0.0141
+0.0164
+2048
+2048
+64
+32
+128
+16.0×\times
+8.73×\times
+0.0081
+0.0097
+4096
+4104
+72
+57
+144
+28.5×\times
+12.45×\times
+0.0045
+0.0049
+(a) Selected Picard block count
+(b) Serial vs. Picard wall-clock
+Figure 1: Visualization for the scaling experiment.
+Table 3 and Figure 1 show the quality-matched scaling behavior. As dd increases, the serial reference requires a linearly growing fine grid, while the selected Picard schedule uses a much more slowly growing number of blocks, closely following the logarithmic reference. With fixed Kp=2K_{p}=2, this leads to a rapidly increasing critical-path NFE speedup, and the wall-clock measurements follow the same qualitative trend while maintaining near-serial KL quality. More visualization is in Appendix F.4.
+5.3 Image Generation
+The experiment utilized a MaskGiT-based score model [5, 7] pretrained on ImageNet [14]. We compared the performance of both sequential and parallel τ\tau-leaping when generating 256×256256\times 256 resolution images and evaluated the The Fréchet Inception Distance (FID) score based on 20k samples. We use classifier-free guidance with guidance scale ww = 3 to match the settings of baseline methods and verify the ability of combining our algorithm with inference-time control methods. The result in Table 4 shows that our parallel method achieves equivalent quality with half of the NFE. Check Appendix F.5 for more generated sample images.
+5.4 Text Generation
+Table 4: Comparison in image generation.
+Method
+NFE
+FID↓\downarrow
+FHS
+64
+14.31
+Parallel Decoding
+64
+13.07
+τ\tau-leaping
+64
+7.56
+θ\theta-Trapezoidal
+64
+6.59
+Parallel (Ours)
+32
+6.82
+The experiment utilized an RADD-based score model [38] pretrained on the OpenWebText dataset [21] which has GPT-2-level text generation capabilities [40]. We compared the performance of both sequential and parallel τ\tau-leaping when generating 1024-token texts with vocabulary S=50258S=50258, and evaluated the average generative perplexity score with 1024 samples. The results in Table 5 show that our parallel method achieves better perplexity with fixed NFE, and actually achieve the same perplexity level with only half of the NFE compared with other sequential and high-order solvers. Please refer to Appendix F.5 for more comparison results with DDPD [36].
+Table 5: Generative perplexity of texts generated by different sampling algorithms on GPT-2 large.
+Method
+NFE = 32
+NFE = 64
+NFE = 128
+NFE = 256
+NFE = 512
+NFE = 1024
+FHS
+188.653188.653
+140.420140.420
+124.335124.335
+111.959111.959
+113.854113.854
+110.946110.946
+Tweedie τ\tau-leaping
+160.466160.466
+108.431108.431
+83.92283.922
+69.74569.745
+53.92253.922
+43.45143.451
+τ\tau-leaping
+94.91894.918
+67.54467.544
+52.38452.384
+41.88041.880
+35.49835.498
+30.76230.762
+θ\theta-Trapezoidal
+87.89587.895
+68.58768.587
+50.22650.226
+39.11939.119
+32.88632.886
+25.30925.309
+Parallel (Ours)
+82.439\bm{82.439}
+50.858\bm{50.858}
+40.701\bm{40.701}
+32.510\bm{32.510}
+25.876\bm{25.876}
+22.099\bm{22.099}
+5.5 Runtime Acceleration
+In addition to quality metrics such as FID and PPL, we measure the actual sampling wall-clock time of our Picard sampler against the time-sequential τ\tau-leaping baseline.
+For a fair comparison, we match the quality-oriented sampling configuration and report pure sampling time, excluding the final image decoding overhead in the image experiment.
+The speedup is computed as the ratio between the serial runtime and the Picard runtime. The Picard parameters in both two tasks are set as M=4,Kp=2M=4,\ K_{p}=2.
+Table 6: Runtime comparison between sequential τ\tau-leaping and Picard sampler.
+Task
+Device
+Serial NFE
+Picard Block
+Picard NFE
+Time (serial / Picard)
+Speedup
+Text
+H100
+128
+N=32N=32
+64
+1.6521.652s / 1.1391.139s
+1.45×1.45\times
+Image
+RTX 4090
+64
+N=16N=16
+32
+1.6031.603s / 0.8600.860s
+1.86×1.86\times
+Table 6 indicates that the NFE reduction translates into practical single-GPU acceleration, although the wall-clock gain is smaller than the ideal NFE ratio due to relatively heavy memory traffic. Based on the research in continuous diffusion [50], we expect better results in multi-GPU sampling.
+6 Discussion and Conclusion
+In this work, we proposed a parallel-in-time τ\tau-leaping sampler for absorbing discrete diffusion based on Picard iteration, achieving O⁡(log⁡d)O(\log d) time complexity with TV-based error analysis and substantial improvement of NFE and runtime speed in experiments. Future work includes solving our method limitation by developing a sharper KL-level analysis of the Picard parallelization error and designing more memory-efficient variants, such as sliding-window Picard updates or adaptive block partitioning with multi-GPU experiments.
+Combining parallel-in-time sampling with improved serial solvers or sparse vocabulary computation may further improve scalability on large-scale discrete generation.
+Acknowledgments and Disclosure of Funding
+Wei Huang was supported by JSPS KAKENHI (24K20848) and JST BOOST (JPMJBY24G6). Yu Yao was supported by JST SPRING (JPMJSP2108), and JST ASPIRE-MWI (JPMJAP2405). Huanjian Zhou was supported by Next Generation Artificial Intelligence Research Center, The University of Tokyo.
+References
+[1]
+N. Anari, S. Chewi, and T. Vuong (2024)
+Fast parallel sampling under isoperimetry.
+Proceedings of Thirty Seventh Conference on Learning Theory, pp. 161–185.
+Cited by: §A.3,
+§1.
+[2]
+D. G. Anderson (1965)
+Iterative procedures for nonlinear integral equations.
+Journal of the ACM (JACM) 12 (4), pp. 547–560.
+Cited by: §A.3.
+[3]
+J. Austin, D. D. Johnson, J. Ho, D. Tarlow, and R. Van Den Berg (2021)
+Structured denoising diffusion models in discrete state-spaces.
+Advances in neural information processing systems 34, pp. 17981–17993.
+Cited by: §A.1,
+§1.
+[4]
+M. Bavarian, B. Ghazi, E. Haramaty, P. Kamath, R. L. Rivest, and M. Sudan (2020)
+Optimality of correlated sampling strategies.
+Theory of Computing 16 (1), pp. 1–18.
+Cited by: §A.4.
+[5]
+V. Besnier and M. Chen (2023)
+A pytorch reproduction of masked generative image transformer.
+arXiv preprint arXiv:2310.14400.
+Cited by: §5.3.
+[6]
+A. Campbell, J. Benton, V. De Bortoli, T. Rainforth, G. Deligiannidis, and A. Doucet (2022)
+A continuous time framework for discrete denoising models.
+Advances in Neural Information Processing Systems 35, pp. 28266–28279.
+Cited by: 1st item,
+§3.
+[7]
+H. Chang, H. Zhang, L. Jiang, C. Liu, and W. T. Freeman (2022)
+Maskgit: masked generative image transformer.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 11315–11325.
+Cited by: §1.3,
+§5.3.
+[8]
+C. Chao, W. Sun, H. Liang, C. Lee, and R. G. Krishnan (2025)
+Beyond masked and unmasked: discrete diffusion models via partial masking.
+arXiv preprint arXiv:2505.18495.
+Cited by: §A.1.
+[9]
+H. Chen, Y. Ren, L. Ying, and G. Rotskoff (2024)
+Accelerating diffusion models with parallel sampling: inference at sub-linear time complexity.
+Advances in Neural Information Processing Systems 37, pp. 133661–133709.
+Cited by: §A.3,
+§1.2,
+§1,
+§4.2.
+[10]
+H. Chen and L. Ying (2024)
+Convergence analysis of discrete diffusion model: exact implementation through uniformization.
+arXiv preprint arXiv:2402.08095.
+Cited by: §1.3.
+[11]
+Z. Chen, H. Yuan, Y. Li, Y. Kou, J. Zhang, and Q. Gu (2024)
+Fast sampling via discrete non-markov diffusion models with predetermined transition time.
+Advances in Neural Information Processing Systems 37, pp. 106870–106905.
+Cited by: §A.2.
+[12]
+V. Cohen-Addad, D. P. Woodruff, and S. Zhou (2023)
+Streaming Euclidean kk-median and kk-means with o⁡(log⁡n)o(\log n) Space.
+In 2023 IEEE 64th Annual Symposium on Foundations of Computer Science (FOCS),
+Cited by: footnote 1.
+[13]
+G. Conforti, A. Durmus, L. Pham, and G. Raoul (2025)
+Non-asymptotic convergence of discrete diffusion models: masked and random walk dynamics.
+arXiv preprint arXiv:2512.00580.
+Cited by: §1.2,
+Table 1.
+[14]
+J. Deng, W. Dong, R. Socher, L. Li, K. Li, and L. Fei-Fei (2009)
+Imagenet: a large-scale hierarchical image database.
+In 2009 IEEE conference on computer vision and pattern recognition,
+pp. 248–255.
+Cited by: §5.3.
+[15]
+D. Dmitriev, Z. Huang, and Y. Wei (2026)
+Efficient sampling with discrete diffusion models: sharp and adaptive guarantees.
+arXiv preprint arXiv:2602.15008.
+Cited by: Appendix B,
+§1.2,
+Table 1.
+[16]
+M. Emmett and M. Minion (2012)
+Toward an efficient parallel in time method for partial differential equations.
+Communications in Applied Mathematics and Computational Science 7 (1), pp. 105–132.
+Cited by: §A.3.
+[17]
+M. J. Gander, T. Lunet, D. Ruprecht, and R. Speck (2023)
+A unified analysis framework for iterative parallel-in-time algorithms.
+SIAM Journal on Scientific Computing 45 (5), pp. A2275–A2303.
+Cited by: §A.3.
+[18]
+M. J. Gander and S. Vandewalle (2007)
+Analysis of the parareal time-parallel time-integration method.
+SIAM Journal on Scientific Computing 29 (2), pp. 556–578.
+Cited by: §A.3.
+[19]
+D. T. Gillespie (2001)
+Approximate accelerated stochastic simulation of chemically reacting systems.
+The Journal of chemical physics 115 (4), pp. 1716–1733.
+Cited by: 1st item.
+[20]
+R. J. Glauber (1963)
+Time-dependent statistics of the ising model.
+Journal of mathematical physics 4 (2), pp. 294–307.
+Cited by: §A.4.
+[21]
+A. Gokaslan and V. Cohen (2019)
+OpenWebText corpus.
+Note: http://Skylion007.github.io/OpenWebTextCorpus
+Cited by: §5.4.
+[22]
+O. Goldreich (2008)
+Computational complexity: a conceptual perspective.
+ACM Sigact News.
+Cited by: footnote 1.
+[23]
+N. Gruver, S. Stanton, N. Frey, T. G. Rudner, I. Hotzel, J. Lafrance-Vanasse, A. Rajpal, K. Cho, and A. G. Wilson (2023)
+Protein design with guided discrete diffusion.
+Advances in neural information processing systems 36, pp. 12489–12517.
+Cited by: §A.1,
+§1.
+[24]
+S. Gu, D. Chen, J. Bao, F. Wen, B. Zhang, D. Chen, L. Yuan, and B. Guo (2022)
+Vector quantized diffusion model for text-to-image synthesis.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 10696–10706.
+Cited by: §A.1.
+[25]
+S. Gupta, L. Cai, and S. Chen (2024)
+Faster diffusion-based sampling with randomized midpoints: sequential and parallel.
+arXiv e-prints, pp. arXiv–2406.
+Cited by: §A.3.
+[26]
+T. Holenstein (2007)
+Parallel repetition: simplifications and the no-signaling case.
+In Proceedings of the thirty-ninth annual ACM symposium on Theory of computing,
+pp. 411–419.
+Cited by: §A.4.
+[27]
+X. Huang, Y. Lin, N. Jain, K. Wang, D. Zou, Y. Ma, and T. Zhang (2025)
+On the complexity theory of masked discrete diffusion: from poly⁡(1/ϵ)\mathrm{poly}(1/\epsilon) to nearly ϵ\epsilon-free.
+arXiv preprint arXiv:2509.21835.
+Cited by: §1.2.
+[28]
+F. P. Kelly (2011)
+Reversibility and stochastic networks.
+Cambridge University Press.
+Cited by: §2.1.
+[29]
+J. Kleinberg and E. Tardos (2002)
+Approximation algorithms for classification problems with pairwise relationships: metric labeling and markov random fields.
+Journal of the ACM (JACM) 49 (5), pp. 616–639.
+Cited by: §A.4.
+[30]
+J. Lezama, T. Salimans, L. Jiang, H. Chang, J. Ho, and I. Essa (2022)
+Discrete predictor-corrector diffusion models for image synthesis.
+In The Eleventh International Conference on Learning Representations,
+Cited by: §1.
+[31]
+Y. Liang, R. Huang, L. Lai, N. Shroff, and Y. Liang (2025)
+Absorb and converge: provable convergence guarantee for absorbing discrete diffusion models.
+In The Thirty-ninth Annual Conference on Neural Information Processing Systems,
+Cited by: §1.2,
+Table 1,
+§4.1,
+§4.3,
+§4.3.
+[32]
+Y. Liang, Y. Liang, L. Lai, and N. Shroff (2025)
+Discrete diffusion models: novel analysis and new sampler guarantees.
+arXiv preprint arXiv:2509.16756.
+Cited by: §3.
+[33]
+Y. Liang, Z. Tan, N. Shroff, and Y. Liang (2026)
+Sharp convergence rates for masked diffusion models.
+arXiv preprint arXiv:2602.22505.
+External Links: Link
+Cited by: §1.3,
+Table 1.
+[34]
+J. Lions, Y. Maday, and G. Turinici (2001)
+A “parareal” in time discretization of pde’s.
+Comptes Rendus de l’Académie des Sciences. Série I. Mathématique 332, pp. .
+Cited by: §A.3.
+[35]
+H. Liu and Y. Yin (2025)
+Parallelize single-site dynamics up to dobrushin criterion.
+Journal of the ACM 72 (1), pp. 1–33.
+Cited by: §A.4,
+Appendix B.
+[36]
+S. Liu, J. Nam, A. Campbell, H. Stärk, Y. Xu, T. Jaakkola, and R. Gómez-Bombarelli (2024)
+Think while you generate: discrete diffusion with planned denoising.
+arXiv preprint arXiv:2410.06264.
+Cited by: §F.5,
+§1.3,
+§5.4.
+[37]
+C. Lu, Y. Zhou, F. Bao, J. Chen, C. Li, and J. Zhu (2022)
+Dpm-solver: a fast ode solver for diffusion probabilistic model sampling in around 10 steps.
+Advances in neural information processing systems 35, pp. 5775–5787.
+Cited by: §A.3.
+[38]
+J. Ou, S. Nie, K. Xue, F. Zhu, J. Sun, Z. Li, and C. Li (2024)
+Your absorbing discrete diffusion secretly models the conditional distributions of clean data.
+arXiv preprint arXiv:2406.03736.
+Cited by: §A.2,
+§5.4.
+[39]
+F. Z. Peng, Z. Bezemek, S. Patel, J. Rector-Brooks, S. Yao, A. J. Bose, A. Tong, and P. Chatterjee (2025)
+Path planning for masked diffusion model sampling.
+arXiv preprint arXiv:2502.03540.
+Cited by: §1.3.
+[40]
+A. Radford, J. Wu, R. Child, D. Luan, D. Amodei, I. Sutskever, et al. (2019)
+Language models are unsupervised multitask learners.
+OpenAI blog 1 (8), pp. 9.
+Cited by: §5.4.
+[41]
+A. Razavi, A. Van den Oord, and O. Vinyals (2019)
+Generating diverse high-fidelity images with vq-vae-2.
+Advances in neural information processing systems 32.
+Cited by: §F.5.
+[42]
+Y. Ren, H. Chen, G. M. Rotskoff, and L. Ying (2025)
+How discrete and continuous diffusion meet: comprehensive analysis of discrete diffusion models via a stochastic integral framework.
+In The Thirteenth International Conference on Learning Representations,
+Cited by: §1.2,
+Table 1,
+§2.1.
+[43]
+Y. Ren, H. Chen, Y. Zhu, W. Guo, Y. Chen, G. M. Rotskoff, M. Tao, and L. Ying (2025)
+Fast solvers for discrete diffusion models: theory and applications of high-order algorithms.
+arXiv preprint arXiv:2502.00234.
+Cited by: §F.5,
+§1.3,
+§1.3.
+[44]
+L. Ringel, A. Ali, and Y. Romano (2026)
+Dependency-guided parallel decoding in discrete diffusion language models.
+arXiv preprint arXiv:2604.02560.
+Cited by: §1.3.
+[45]
+S. S. Sahoo, J. Deschenaux, A. Gokaslan, G. Wang, J. Chiu, and V. Kuleshov (2025)
+The diffusion duality.
+arXiv preprint arXiv:2506.10892.
+Cited by: §A.2.
+[46]
+A. Sarkar, Y. Kang, N. Somia, P. Mantilla, J. L. Zhou, M. Nagai, Z. Tang, C. Zhao, and P. Koo (2024)
+Designing dna with tunable regulatory activity using score-entropy discrete diffusion.
+bioRxiv, pp. 2024–05.
+Cited by: §1.
+[47]
+N. R. Selvam, A. Merchant, and S. Ermon (2024)
+Self-refining diffusion samplers: enabling parallelization via parareal iterations.
+Advances in Neural Information Processing Systems 37, pp. 5429–5453.
+Cited by: §A.3.
+[48]
+N. Shaul, I. Gat, M. Havasi, D. Severo, A. Sriram, P. Holderrieth, B. Karrer, Y. Lipman, and R. T. Chen (2024)
+Flow matching with general discrete paths: a kinetic-optimal perspective.
+arXiv preprint arXiv:2412.03487.
+Cited by: §A.2.
+[49]
+R. Shen and Y. T. Lee (2019)
+The randomized midpoint method for log-concave sampling.
+Advances in Neural Information Processing Systems 32.
+Cited by: §A.3.
+[50]
+A. Shih, S. Belkhale, S. Ermon, D. Sadigh, and N. Anari (2023)
+Parallel sampling of diffusion models.
+Advances in Neural Information Processing Systems 36, pp. 4263–4276.
+Cited by: §A.3,
+§1.2,
+§1,
+§4.2,
+§5.5.
+[51]
+J. So, J. Shin, C. Jang, and E. Park (2025)
+PCM: picard consistency model for fast parallel sampling of diffusion models.
+In Proceedings of the Computer Vision and Pattern Recognition Conference,
+pp. 23313–23322.
+Cited by: §A.3.
+[52]
+J. Song, C. Meng, and S. Ermon (2020)
+Denoising diffusion implicit models.
+arXiv preprint arXiv:2010.02502.
+Cited by: §A.3.
+[53]
+Y. Song, P. Dhariwal, M. Chen, and I. Sutskever (2023)
+Consistency models.
+In Proceedings of the 40th International Conference on Machine Learning,
+pp. 32211–32252.
+Cited by: §A.3.
+[54]
+Z. Tang, J. Tang, H. Luo, F. Wang, and T. Chang (2024)
+Accelerating parallel sampling of diffusion models.
+In Forty-first International Conference on Machine Learning,
+Cited by: §A.3.
+[55]
+C. Vignac, I. Krawczuk, A. Siraudin, B. Wang, V. Cevher, and P. Frossard (2022)
+Digress: discrete denoising diffusion for graph generation.
+arXiv preprint arXiv:2209.14734.
+Cited by: §A.1,
+§1.
+[56]
+C. Wang, M. Uehara, Y. He, A. Wang, T. Biancalani, A. Lal, T. Jaakkola, S. Levine, H. Wang, and A. Regev (2024)
+Fine-tuning discrete diffusion models via reward optimization with applications to dna and protein design.
+arXiv preprint arXiv:2410.13643.
+Cited by: §A.1.
+[57]
+C. Wu, H. Zhang, S. Xue, Z. Liu, S. Diao, L. Zhu, P. Luo, S. Han, and E. Xie (2025)
+Fast-dllm: training-free acceleration of diffusion llm by enabling kv cache and parallel decoding.
+arXiv preprint arXiv:2505.22618.
+Cited by: §A.2,
+§1.3.
+[58]
+T. Xie, S. Xue, Z. Feng, T. Hu, J. Sun, Z. Li, and C. Zhang (2025)
+Variational autoencoding discrete diffusion with enhanced dimensional correlations modeling.
+arXiv preprint arXiv:2505.17384.
+Cited by: §1.3.
+[59]
+D. Yang, J. Yu, H. Wang, W. Wang, C. Weng, Y. Zou, and D. Yu (2023)
+Diffsound: discrete diffusion model for text-to-sound generation.
+IEEE/ACM Transactions on Audio, Speech, and Language Processing 31, pp. 1720–1733.
+Cited by: §1.
+[60]
+L. Yu and A. Dalalyan (2025)
+Parallelized midpoint randomization for langevin monte carlo.
+Stochastic Processes and their Applications, pp. 104764.
+Cited by: §A.3.
+[61]
+R. Yu, X. Ma, and X. Wang (2025)
+Dimple: discrete diffusion multimodal large language model with parallel decoding.
+arXiv preprint arXiv:2505.16990.
+Cited by: §1.3.
+[62]
+L. Zhang (2025)
+The cosine schedule is fisher-rao-optimal for masked discrete diffusion models.
+arXiv preprint arXiv:2508.04884.
+Cited by: §A.2.
+[63]
+L. Zhao, X. Ding, L. Yu, and L. Akoglu (2024)
+Unified discrete diffusion for categorical data.
+arXiv preprint arXiv:2402.03701.
+Cited by: §A.2.
+[64]
+K. Zheng, Y. Chen, H. Mao, M. Liu, J. Zhu, and Q. Zhang (2024)
+Masked diffusion models are secretly time-agnostic masked models and exploit inaccurate categorical sampling.
+arXiv preprint arXiv:2409.02908.
+Cited by: §1.3.
+[65]
+L. Zheng, J. Yuan, L. Yu, and L. Kong (2023)
+A reparameterized discrete diffusion model for text generation.
+arXiv preprint arXiv:2302.05737.
+Cited by: §A.2,
+§1.
+[66]
+H. Zhou and M. Sugiyama (2025)
+Parallel simulation for log-concave sampling and score-based diffusion models.
+In Forty-second International Conference on Machine Learning,
+Cited by: §A.3,
+§1.2,
+§1.
+[67]
+Y. Zhu, X. Wang, S. Lathuiliere, and V. Kalogeiton (2025)
+DiMO: distilling masked diffusion models into one-step generator.
+arXiv preprint arXiv:2503.15457.
+Cited by: §A.2.
+Impact Statement
+This work primarily focuses on the algorithmic parallelization and theoretical complexity analysis of discrete diffusion models. As a fundamental algorithmic study, our core contribution lies in improving sampler convergence and hardware utilization via mathematical methods (Picard iteration), without introducing new model architectures or data biases. However, any improvement in generation efficiency objectively lowers the barrier for content creation. While the algorithm itself is neutral, faster generation capabilities, if misused, could accelerate the production of misinformation or spam. This is a general risk associated with generative models, which should be mitigated through content moderation and safe deployment strategies, rather than being a specific harm introduced by our work.
+Compute Resources Report
+In this work, the text generation experiments were conducted on a single H100 96GB GPU, and all other experiments were conducted on a single RTX 4090 16G laptop GPU.
+Notation Table
+Table 7: Summary of notation used in the paper.
+Notation
+Meaning
+dd
+Data dimension, sequence length, or number of coordinates.
+SS
+Vocabulary or codebook size.
+𝒳\mathcal{X}
+Generic finite CTMC state space.
+𝒳0=[S]d\mathcal{X}_{0}=[S]^{d}
+Clean state space.
+𝒳M=([S]∪{MASK})d\mathcal{X}_{M}=([S]\cup\{\mathrm{MASK}\})^{d}
+Masked state space.
+x,y,zx,y,z
+Discrete states; zz usually denotes a partially masked state.
+xi,zix_{i},z_{i}
+The ii-th coordinate of x,zx,z.
+zi→MASKz^{i\to\mathrm{MASK}}
+State obtained by replacing coordinate ii of zz with MASK\mathrm{MASK}.
+zi←cz^{i\leftarrow c}
+State which replaced the masked coordinate ii of zz with token cc.
+O⁡(z)={i:zi≠MASK}O(z)=\{i:z_{i}\neq\mathrm{MASK}\}
+Observed, or unmasked, coordinate set of zz.
+tt
+Forward noising time; t=0t=0 is the clean-data endpoint.
+TT
+Maximum noising time and starting time of the reverse sampler.
+η\eta
+Early stopping time near the clean endpoint.
+τi\tau_{i}
+First reveal, or first-hitting, time of coordinate ii.
+Masking diffusion notation
+βt\beta_{t}
+Forward masking rate, or noise schedule.
+αt=exp(−∫0tβsds)\alpha_{t}=\exp(-\int_{0}^{t}\beta_{s}\,ds)
+Probability that a coordinate remains unmasked by time tt.
+qt​(z∣x0)q_{t}(z\mid x_{0})
+Forward marginal from clean sample x0x_{0} to masked state zz.
+pdatap_{\mathrm{data}}
+Clean data distribution.
+X0X_{0}
+Clean random variable sampled from pdatap_{\mathrm{data}}.
+πi​(c∣z)\pi_{i}(c\mid z)
+Clean-data posterior probability.
+at=βt​αt1−αta_{t}=\frac{\beta_{t}\alpha_{t}}{1-\alpha_{t}}
+Scalar time factor in the reverse unmasking rate.
+p^iθ​(c∣z)\widehat{p}_{i}^{\theta}(c\mid z)
+Learned conditional token posterior approximating πi​(c∣z)\pi_{i}(c\mid z).
+Fine-cell, event-switching, and Picard analysis notation
+𝒬d\mathcal{Q}_{d}
+Set of fine-grid cells covering the early-stopped interval [η,T][\eta,T].
+q∈𝒬dq\in\mathcal{Q}_{d}
+Fine cell index.
+Δq\Delta_{q}
+Width of fine cell qq.
+tqt_{q}
+Representative time of fine cell qq.
+aq=a⁡(tq)a_{q}=a(t_{q})
+Total unmasking rate of one active masked coordinate in cell qq.
+λq=Δq​aq\lambda_{q}=\Delta_{q}a_{q}
+Integrated one-coordinate proposal rate in cell qq.
+ρq=λq​e−λq\rho_{q}=\lambda_{q}e^{-\lambda_{q}}
+One-proposal probability at one active coordinate in cell qq.
+ωq\omega_{q}
+Randomness associated with fine cell qq.
+Cq​(z,ωq)⊆[d]×[S]C_{q}(z,\omega_{q})\subseteq[d]\times[S]
+Valid local proposal event set generated from state zz in cell qq.
+(i,c)∈Cq​(z,ωq)(i,c)\in C_{q}(z,\omega_{q})
+Event that coordinate ii is locally proposed as token cc.
+△\triangle
+Symmetric difference of sets.
+dH​(z,z′)d_{H}(z,z^{\prime})
+Hamming distance between states zz and z′z^{\prime}.
+L⋆L_{\star}
+Normalized event-switching sensitivity constant.
+LscoreL_{\mathrm{score}}
+Score or posterior sensitivity constant in the Dobrushin-type bound.
+bq=L⋆​ρqb_{q}=L_{\star}\rho_{q}
+Propagation mass of fine cell qq.
+ℬn\mathcal{B}_{n}
+Set of fine cells contained in block nn.
+Bn=∑q∈ℬnbqB_{n}=\sum_{q\in\mathcal{B}_{n}}b_{q}
+Propagation mass of block nn.
+Gd=∑n=1NBnG_{d}=\sum_{n=1}^{N}B_{n}
+Global propagation mass over the full early-stopped interval.
+B=∑r=0M−1brB=\sum_{r=0}^{M-1}b_{r}
+Propagation mass of a generic block.
+Zm(k)Z_{m}^{(k)}
+State at microstep mm after constructing the kk-th Picard trajectory.
+Y(k)=ZM(k)Y^{(k)}=Z_{M}^{(k)}
+Block endpoint after kk Picard iterations.
+Y(∞)Y^{(\infty)}
+Limiting, or fixed-point, block endpoint.
+ek​(m)e_{k}(m)
+Adjacent Picard residual at microstep mm.
+E0=max0≤m≤M⁡e0​(m)E_{0}=\max_{0\leq m\leq M}e_{0}(m)
+Maximum initial adjacent Picard residual within a block.
+C<m=(C0,…,Cm−1)C_{<m}=(C_{0},\ldots,C_{m-1})
+Prefix of local proposal sets.
+Φm​(C<m)\Phi_{m}(C_{<m})
+State obtained by applying first-hitting selection to the prefix C<mC_{<m}.
+Cr(k)=Cr​(Zr(k),ωr)C_{r}^{(k)}=C_{r}(Z_{r}^{(k)},\omega_{r})
+Proposal event set generated in cell rr from the kk-th Picard input trajectory.
+Cr​(i)C_{r}(i)
+Token proposal subset for coordinate ii in cell rr.
+ϕi​(C<m)\phi_{i}(C_{<m})
+The ii-th coordinate of Φm​(C<m)\Phi_{m}(C_{<m}).
+δi\delta_{i}
+Indicator that the two first-hitting outputs differ at coordinate ii.
+Error, distribution, and complexity notation
+TV⁡(P,Q)\mathrm{TV}(P,Q)
+Total variation distance between distributions PP and QQ.
+ℒ⁡(X)\mathcal{L}(X)
+Law, or distribution, of random variable XX.
+KL(P∥Q)\mathrm{KL}(P\|Q)
+Kullback–Leibler divergence.
+ℒSE​(s^tℓ)\mathcal{L}_{\mathrm{SE}}(\widehat{s}_{t_{\ell}})
+Local score estimation error term at time tℓt_{\ell}.
+εscore\varepsilon_{\mathrm{score}}
+Accumulated score estimation error.
+MscoreM_{\mathrm{score}}
+Bounded-score constant.
+μ0\mu_{0}
+Clean data distribution.
+μη⋆\mu_{\eta}^{\star}
+Exact absorbing reverse law at early stopping time η\eta.
+AηA_{\eta}
+Deterministic completion map applied after early stopping.
+Aη​#​PA_{\eta}\#P
+Pushforward of distribution PP through AηA_{\eta}.
+νseqθ,Δ\nu_{\mathrm{seq}}^{\theta,\Delta}
+Output law of the absorbing serial τ\tau-leaping sampler on the fine grid.
+νpicθ,Δ,Kp\nu_{\mathrm{pic}}^{\theta,\Delta,K_{p}}
+Output law of the Picard sampler with depth KpK_{p}.
+EtermE_{\mathrm{term}}
+Early-stopping completion error.
+EabsTLE_{\mathrm{absTL}}
+Error upper bound from the absorbing serial τ\tau-leaping reference.
+EpicE_{\mathrm{pic}}
+Picard endpoint or parallelization error.
+εtot\varepsilon_{\mathrm{tot}}
+Target total variation error.
+h0h_{0}
+Constant physical block width.
+O~​(⋅)\widetilde{O}(\cdot)
+Asymptotic order suppressing logarithmic factors.
+Appendix and experiment-specific notation
+F⁡(s,x)F(s,x)
+Vector field in the continuous Picard analogy.
+L⁡(s)L(s)
+Time-dependent Lipschitz coefficient of FF.
+BT=∫0TL⁡(s)​𝑑sB_{T}=\int_{0}^{T}L(s)\,ds
+Total Lipschitz mass in the continuous Picard analogy.
+gg
+Group size in the dimensional scaling synthetic experiment.
+qg​(y)q_{g}(y)
+Group-level synthetic target distribution.
+α\alpha
+Mixture weight in the synthetic block-product experiment; distinct from αt\alpha_{t}.
+δ0g,δ1g\delta_{0^{g}},\delta_{1^{g}}
+Point masses at the all-zero and all-one groups.
+rin,routr_{\mathrm{in}},r_{\mathrm{out}}
+Inner and outer radii of the circle or annulus distribution.
+ww
+Classifier-free guidance scale.
+LdswitchL_{d}^{\mathrm{switch}}
+Empirical normalized event-switching sensitivity estimator.
+UqU_{q}
+Cumulative candidate-event set difference at fine cell qq.
+DqD_{q}
+Cumulative Hamming difference between adjacent Picard inputs at fine cell qq.
+Lq=Uq/(ρq​Dq)L_{q}=U_{q}/(\rho_{q}D_{q})
+Local event-switching ratio.
+Appendix A Related Work
+A.1 Discrete Diffusion models
+Masked and Uniformed discrete diffusion models have developed from a wide range of aspects. [3] provides foundational formalisms for discrete diffusion—multi-nomial corruption and structured transition matrices as the absorbing states. [8] introduce intermediate token states between masked/unmasked to avoid redundant computation when sequences barely change across steps. [55] performs discrete denoising on graphs by noising/denoising categorical node and edge types. [24] code sequences with discrete diffusion for text-to-image, improving quality and speed versus auto-regressive token decoders. [23] introduces NOS guidance to design protein sequences directly in sequence space, demonstrating antibody optimization in vitro. [56] optimizes discrete diffusion generators with task rewards to design biomolecular sequences.
+A.2 Acceleration for Discrete Diffusion Sampling
+So far, there have been numerous studies on accelerating sampling for discrete diffusion models. [11] replaces the standard Markov chain with a non-Markov schedule to skip steps and cut the number of network calls without retraining. [45] adapts consistency distillation to discrete diffusion by constructing the duality connection between continuous and discrete diffusion. [67] proposes a token initialization strategy that injects randomness while maintaining similarity to teacher training distribution, achieving one-step distillation of masked diffusion models. [65, 38] design equivalent reparameterization of discrete diffusion that yields more effective training and decoding strategies. [57] develops confidence-aware parallel decoding to accelerate multi-token sampling while maintaining accuracy. [62] gives a principled choice of discretization schedule for efficient sampling. [48] allows arbitrary discrete probability paths, giving more control to find shorter or easier trajectories with fewer steps for discrete generation. [63] derives a simple backward denoising formula, enabling exact and accelerated sampling and unifying discrete-time and continuous-time discrete diffusion.
+A.3 Parallel-In-Time Acceleration and Picard Iteration
+As a classical method of solving differential equations, parallel-in-time sampling has also been widely applied to various fields. [34] and [18] proposed and analyzed the ’Parareal’ method for solving PDEs which using a coarse propagator to rapidly propagate global information and running a fine propagator iteratively in each sub-time intervals for error correction. [16] designed a iterative space-time multigrid-like PDE numerical method for which conducts spectral deferred correction sweeps on multiple time steps in parallel. [17] proposed a unified framework for these parallel-in-time numerical solvers.
+[47] utilizes the parareal method to accelerate continuous diffusion sampling by generating rough samples at first and running parallel refinement to push the trajectories converge to serial ODE solutions. [1] designs a Picard-based parallelize Langevin Monte Carlo method for sampling log-density smooth continuous distributions following the log-Sobolev inequality. [50] proposes the ParaDiGMS method for continuous diffusion acceleration which is compatible with various mainstream sequential solvers such as DDIM [52] and DPMSolver [37]. [9] provides strict theoretical analysis about the error bound and time-complexity of Picard-based continuous diffusion, and [66] proposes a faster parallel-in-time continuous diffusion sampler by combining the Picard Iteration with diagonal time slices technique. [25] and [60] utilizes both Picard Iteration and randomized midpoint method in log-concave sampling [49] for faster parallel continuous diffusion sampling and Langevin Monte Carlo. [54] reframed fixed-point Picard iterations as a nonlinear root-finding problem, proposing an acceleration technique based on Anderson Acceleration [2]. [51] combines the idea of Picard Iteration with the consistency model [53]. It trains the model to directly predict the Picard fixed-point solution with exact convergence by the model switching.
+A.4 Parallel Discrete Sampling
+A related but distinct line of work studies parallel sampling for discrete distributions via Markov chains, especially single-site dynamics such as Glauber dynamics or Gibbs sampling [20]. [35] shows that such dynamics can be faithfully parallelized up to Dobrushin-type conditions by
+pre-sampling the continuous-time update schedule and solving the resulting dependency structure in parallel, using correlated sampling to control the propagation of local disagreements [29, 26, 4]. This yields parallel simulation of the same underlying Markov chain rather than a new approximate transition rule.
+This differs from discrete diffusion sampling based on τ\tau-leaping, where each discretization step already performs coordinate-parallel updates by evolving independent one-dimensional CTMCs with the score frozen at the beginning of the step. Thus the main question is not how to faithfully
+parallelize an existing sequential single-site chain, but how many such score-frozen parallel steps are needed to control the discretization bias. In particular, Dobrushin-style local sensitivity conditions are useful for understanding stability of local proposals, but they do not directly reduce the serial number of τ\tau-leaping steps unless combined with additional structure controlling the dependence among simultaneously updated coordinates.
+Remark
+Although continuous diffusion and its parallel-in-time acceleration methods have already been well-established with detailed theoretical and empirical analysis, due to the significant gap of mathematical framework between discrete and continuous diffusion such as random source, dynamics and regularity condition, it is difficult to directly transfer continuous analysis tools and methods to the discrete case. Table 8 shows the main difference between discrete and continuous diffusion settings.
+Table 8: Continuous vs. discrete diffusion from the viewpoint of stochastic simulation.
+Aspect
+Continuous diffusion
+Discrete diffusion
+Randomness
+Brownian motion
+Poisson
+State space
+ℝd\mathbb{R}^{d}
+([S]∪[MASK])d([S]\cup[\mathrm{MASK}])^{d}
+Dynamics
+SDE / ODE
+jump process
+Score
+∇x​log​pt​(x)\nabla_{x}\log p_{t}(x)
+jumping rate
+Regularity condition
+Lipschitz score
+Dobrushin event-switching bound (Assumption 4.3)
+Appendix B Further discussion on Assumption 4.3
+Assumption 4.3 and its alternative form of score sensitivity is analogous to a Dobrushin-type condition, where one controls the influence of a single coordinate on the update distribution of other coordinates. In the language of a weighted dependency graph, if wj→iw_{j\to i} denotes the influence of token jj on the posterior/update rule of token ii, such a condition roughly implies ∑iwj→i=O⁡(1)\sum_{i}w_{j\to i}=O(1) for every token jj. Thus each token has bounded total outgoing influence, similar to a bounded Dobrushin influence norm in the parallel MCMC sampling theory [35].
+However, this is not the quantity that controls whether one can safely unmask a large batch of tokens in a single τ\tau-leaping step. Suppose the currently revealed set is VV, and the next step simultaneously unmasks a set UU. A coordinate-parallel τ\tau-leaping update effectively uses the product approximation
+q⁡(xU|xV)≈∏i∈Uq⁡(xi|xV),q(x_{U}|x_{V})\approx\prod_{i\in U}q(x_{i}|x_{V}),
+because all tokens in UU are sampled in parallel from the old state xVx_{V}. The error of this approximation depends on the residual dependence inside the batch UU, , for example through the internal edge weight
+W⁡(U)=∑i,j∈Ui≠jwj→i.W(U)=\sum_{\begin{subarray}{c}i,j\in U\\
+i\neq j\end{subarray}}w_{j\to i}.
+A bounded single-node sensitivity condition only gives bounded weighted out-degree. It does not imply that W⁡(U)W(U) is small for a large batch UU. Indeed, even if every node has O⁡(1)O(1) total outgoing influence, the full dependency graph may still have total edge weight O⁡(d)O(d). A large random batch can therefore contain O⁡(|U|)O(|U|), or even O⁡(d)O(d), total internal dependency weight.
+This distinction is important for τ\tau-leaping since it is already token-parallel within each discretization step. Its remaining serial complexity comes from how aggressively one can increase the unmasking probability per step without introducing excessive bias. Local score sensitivity ensures that perturbations do not propagate too strongly from any single token, but aggressive unmasking requires stronger information-theoretic conditions [15] saying that the simultaneously unmasked tokens have small conditional total correlation given the previously revealed tokens at distribution level.
+Appendix C Proofs of results in Section 4.2
+C.1 Proof of Theorem 4.1
+We first introduce and prove some necessary lemmas.
+Lemma C.1 (Global mass bound for loglinear masking).
+Assume L⋆=O⁡(1)L_{\star}=O(1) and the loglinear masking rate satisfies a⁡(t)≍1/ta(t)\asymp 1/t near the clean-data endpoint. Then
+Gd≤L⋆​∑q∈𝒬dΔq​aq.G_{d}\leq L_{\star}\sum_{q\in\mathcal{Q}_{d}}\Delta_{q}a_{q}.
+Moreover, for a sufficiently fine grid,
+∑q∈𝒬dΔq​aq=O⁡(∫ηTa⁡(t)​𝑑t)=O⁡(log⁡Tη).\sum_{q\in\mathcal{Q}_{d}}\Delta_{q}a_{q}=O\left(\int_{\eta}^{T}a(t)\mathrm{d}t\right)=O\left(\log\frac{T}{\eta}\right).
+If TT is at most logarithmic in dd and η≍ε/d\eta\asymp\varepsilon/d with a constant ε\varepsilon, then, up to lower-order logarithmic factors,
+Gd=O⁡(log⁡dε).G_{d}=O\left(\log\frac{d}{\varepsilon}\right).
+Proof.
+By Definition 4.1 and 4.2, we have
+Gd=L⋆​∑q∈𝒬dρq≤L⋆​∑q∈𝒬dΔq​aq.G_{d}=L_{\star}\sum_{q\in\mathcal{Q}_{d}}\rho_{q}\leq L_{\star}\sum_{q\in\mathcal{Q}_{d}}\Delta_{q}a_{q}.
+When the fine grid resolves the interval [η,T][\eta,T], the last sum is a Riemann sum for the time-rate integral. Since a⁡(t)≍1/ta(t)\asymp 1/t near the endpoint,
+∑q∈𝒬dΔq​aq=O⁡(∫ηT1t​𝑑t)=O⁡(log⁡Tη).\sum_{q\in\mathcal{Q}_{d}}\Delta_{q}a_{q}=O\left(\int_{\eta}^{T}\frac{1}{t}\mathrm{d}t\right)=O\left(\log\frac{T}{\eta}\right).
+Substituting η≍ε/d\eta\asymp\varepsilon/d gives log⁡(T/η)=log⁡(T​d/ε)\log(T/\eta)=\log(Td/\varepsilon). If TT grows at most logarithmically in dd, the additional log⁡T\log T term is lower order compared with log⁡(d/ε)\log(d/\varepsilon), which proves the claim.
+∎
+Fix a block and suppress its block index. Let the block contain MM fine cells indexed by r=0,…,M−1r=0,\ldots,M-1. Let Zm(k)Z_{m}^{(k)} be the state at the mm-th microstep after the kk-th Picard trajectory has been constructed, where m=0,…,Mm=0,\ldots,M. The block start is fixed, so Z0(k)Z_{0}^{(k)} is the block input for all kk. Let
+Cr(k)=Cr​(Zr(k),ωr)C_{r}^{(k)}=C_{r}(Z_{r}^{(k)},\omega_{r})
+be the local proposal events generated in cell rr from the kk-th Picard input trajectory. Define the adjacent Picard residual
+ek​(m)=𝔼⁡[dH​(Zm(k+1),Zm(k))].e_{k}(m)=\mathbb{E}\left[d_{H}\left(Z_{m}^{(k+1)},Z_{m}^{(k)}\right)\right].
+The endpoint is defined as Y(k)=ZM(k)Y^{(k)}=Z_{M}^{(k)}.
+Lemma C.2 (First-hitting stability).
+Fix a block start state xx. For a prefix of local proposal sets C<m=(C0,…,Cm−1)C_{<m}=(C_{0},\ldots,C_{m-1}), let Φm​(C<m)\Phi_{m}(C_{<m}) be the state obtained from xx by applying, for each coordinate, only its earliest proposed token in the prefix. Then, for any two prefixes C<mC_{<m} and C<m′C^{\prime}_{<m},
+dH​(Φm​(C<m),Φm​(C<m′))≤∑r=0m−1|Cr​△​Cr′|.d_{H}\bigl(\Phi_{m}(C_{<m}),\Phi_{m}(C^{\prime}_{<m})\bigr)\leq\sum_{r=0}^{m-1}|C_{r}\triangle C^{\prime}_{r}|.
+Proof.
+For coordinate ii, write
+Cr​(i)={c∈[S]:(i,c)∈Cr}.C_{r}(i)=\{c\in[S]:(i,c)\in C_{r}\}.
+By Definition 4.1, Cr​(i)C_{r}(i) contains at most one token. Let ϕi​(C<m)\phi_{i}(C_{<m}) be the ii-th coordinate of Φm​(C<m)\Phi_{m}(C_{<m}). Thus ϕi​(C<m)=xi\phi_{i}(C_{<m})=x_{i} if Cr​(i)=∅C_{r}(i)=\emptyset for every r<mr<m, and otherwise ϕi​(C<m)\phi_{i}(C_{<m}) is the token in the earliest nonempty Cr​(i)C_{r}(i).
+Define
+δi=𝟏{ϕi(C<m)≠ϕi(C<m′)}.\delta_{i}=\mathbf{1}\{\phi_{i}(C_{<m})\neq\phi_{i}(C^{\prime}_{<m})\}.
+We first prove the coordinate-wise inequality
+δi≤∑r=0m−1|Cr​(i)​△​Cr′​(i)|.\delta_{i}\leq\sum_{r=0}^{m-1}|C_{r}(i)\triangle C^{\prime}_{r}(i)|.
+If the right-hand side is zero, then every summand is zero, so Cr​(i)=Cr′​(i)C_{r}(i)=C^{\prime}_{r}(i) for all r<mr<m. Hence the two coordinate-level proposal histories are identical. They either both contain no proposal for coordinate ii, in which case both outputs equal xix_{i}, or they have the same earliest nonempty cell and the same token there. In both cases ϕi​(C<m)=ϕi​(C<m′)\phi_{i}(C_{<m})=\phi_{i}(C^{\prime}_{<m}), so δi=0\delta_{i}=0. This proves the coordinate-wise inequality.
+Summing over coordinates gives
+dH​(Φm​(C<m),Φm​(C<m′))=∑i=1dδi≤∑i=1d∑r=0m−1|Cr​(i)​△​Cr′​(i)|.d_{H}\bigl(\Phi_{m}(C_{<m}),\Phi_{m}(C^{\prime}_{<m})\bigr)=\sum_{i=1}^{d}\delta_{i}\leq\sum_{i=1}^{d}\sum_{r=0}^{m-1}|C_{r}(i)\triangle C^{\prime}_{r}(i)|.
+Reordering the finite sums yields
+∑i=1d∑r=0m−1|Cr​(i)​△​Cr′​(i)|=∑r=0m−1∑i=1d|Cr​(i)​△​Cr′​(i)|.\sum_{i=1}^{d}\sum_{r=0}^{m-1}|C_{r}(i)\triangle C^{\prime}_{r}(i)|=\sum_{r=0}^{m-1}\sum_{i=1}^{d}|C_{r}(i)\triangle C^{\prime}_{r}(i)|.
+Since CrC_{r} is the disjoint union of the coordinate-level sets {i}×Cr​(i)\{i\}\times C_{r}(i),
+∑i=1d|Cr​(i)​△​Cr′​(i)|=|Cr​△​Cr′|.\sum_{i=1}^{d}|C_{r}(i)\triangle C^{\prime}_{r}(i)|=|C_{r}\triangle C^{\prime}_{r}|.
+Substituting this identity proves the lemma.
+∎
+Lemma C.3 (Triangular Picard recursion).
+Under Assumption 4.3, for every m=0,…,Mm=0,\ldots,M and k≥0k\geq 0,
+ek+1​(m)≤∑r=0m−1br​ek​(r).e_{k+1}(m)\leq\sum_{r=0}^{m-1}b_{r}e_{k}(r).
+Proof.
+For m=0m=0, both sides are zero because the block start is the same for all Picard iterates. Let m≥1m\geq 1.
+By construction, the (k+2)(k+2)-nd Picard state at microstep mm is obtained by applying first-hitting selection to the local proposals generated from the (k+1)(k+1)-st Picard input trajectory. Therefore,
+Zm(k+2)=Φm​(C0(k+1),…,Cm−1(k+1)).Z_{m}^{(k+2)}=\Phi_{m}(C_{0}^{(k+1)},\ldots,C_{m-1}^{(k+1)}).
+Similarly,
+Zm(k+1)=Φm​(C0(k),…,Cm−1(k)).Z_{m}^{(k+1)}=\Phi_{m}(C_{0}^{(k)},\ldots,C_{m-1}^{(k)}).
+Applying Lemma C.2 to these two prefixes gives
+dH​(Zm(k+2),Zm(k+1))≤∑r=0m−1|Cr(k+1)​△​Cr(k)|.d_{H}\left(Z_{m}^{(k+2)},Z_{m}^{(k+1)}\right)\leq\sum_{r=0}^{m-1}|C_{r}^{(k+1)}\triangle C_{r}^{(k)}|.
+Taking expectations yields
+ek+1​(m)≤∑r=0m−1𝔼⁡[|Cr(k+1)​△​Cr(k)|].e_{k+1}(m)\leq\sum_{r=0}^{m-1}\mathbb{E}\left[|C_{r}^{(k+1)}\triangle C_{r}^{(k)}|\right].
+For a fixed rr, the two sets Cr(k+1)C_{r}^{(k+1)} and Cr(k)C_{r}^{(k)} are generated with the same cell randomness ωr\omega_{r} from inputs Zr(k+1)Z_{r}^{(k+1)} and Zr(k)Z_{r}^{(k)}. Conditioning on these two inputs and using Assumption 4.3,
+𝔼[|Cr(k+1)△Cr(k)|∣Zr(k+1),Zr(k)]≤L⋆ρrdH(Zr(k+1),Zr(k)).\mathbb{E}\left[|C_{r}^{(k+1)}\triangle C_{r}^{(k)}|\mid Z_{r}^{(k+1)},Z_{r}^{(k)}\right]\leq L_{\star}\rho_{r}d_{H}\left(Z_{r}^{(k+1)},Z_{r}^{(k)}\right).
+Taking expectation again and using br=L⋆​ρrb_{r}=L_{\star}\rho_{r} gives
+𝔼⁡[|Cr(k+1)​△​Cr(k)|]≤br​ek​(r).\mathbb{E}\left[|C_{r}^{(k+1)}\triangle C_{r}^{(k)}|\right]\leq b_{r}e_{k}(r).
+Substituting this bound into the previous display proves the recursion.
+∎
+Now we restate Theorem 4.1 and start the main proof.
+Theorem C.1 (Picard endpoint convergence).
+Let
+B=∑r=0M−1br,E0=max0≤m≤M⁡e0​(m).B=\sum_{r=0}^{M-1}b_{r},\qquad E_{0}=\max_{0\leq m\leq M}e_{0}(m).
+Under Assumption 4.3, the block endpoint iterates converge in expected Hamming distance to a limit Y(∞)Y^{(\infty)}, and for every K≥0K\geq 0,
+𝔼⁡[dH​(Y(K),Y(∞))]≤E0​eB​BKK!.\mathbb{E}\left[d_{H}\left(Y^{(K)},Y^{(\infty)}\right)\right]\leq E_{0}e^{B}\frac{B^{K}}{K!}.
+For block nn, the same statement holds with B=BnB=B_{n}. One may always take E0≤dE_{0}\leq d.
+Proof.
+We first prove a bound on adjacent endpoint residuals. We claim that for every K≥0K\geq 0,
+eK​(M)≤E0​BKK!.e_{K}(M)\leq E_{0}\frac{B^{K}}{K!}.
+For K=0K=0, this is immediate from the definition of E0E_{0}. Now let K≥1K\geq 1. Repeatedly applying Lemma C.3 gives
+eK​(M)≤∑r1<Mbr1​eK−1​(r1).e_{K}(M)\leq\sum_{r_{1}<M}b_{r_{1}}e_{K-1}(r_{1}).
+Applying the recursion to eK−1​(r1)e_{K-1}(r_{1}) gives
+eK−1​(r1)≤∑r2<r1br2​eK−2​(r2).e_{K-1}(r_{1})\leq\sum_{r_{2}<r_{1}}b_{r_{2}}e_{K-2}(r_{2}).
+Substituting,
+eK​(M)≤∑r2<r1<Mbr1​br2​eK−2​(r2).e_{K}(M)\leq\sum_{r_{2}<r_{1}<M}b_{r_{1}}b_{r_{2}}e_{K-2}(r_{2}).
+Continuing this expansion for KK steps yields
+eK(M)≤∑rK<rK−1<⋯<r1<Mbr1⋯brKe0(rK).e_{K}(M)\leq\sum_{r_{K}<r_{K-1}<\cdots<r_{1}<M}b_{r_{1}}\cdots b_{r_{K}}e_{0}(r_{K}).
+Since e0​(rK)≤E0e_{0}(r_{K})\leq E_{0},
+eK(M)≤E0SK,SK:=∑rK<⋯<r1<Mbr1⋯brK.e_{K}(M)\leq E_{0}S_{K},\qquad S_{K}:=\sum_{r_{K}<\cdots<r_{1}<M}b_{r_{1}}\cdots b_{r_{K}}.
+It remains to bound SKS_{K}. Expanding BKB^{K} gives
+BK=(∑r=0M−1br)K=∑(i1,…,iK)∈{0,…,M−1}Kbi1⋯biK.B^{K}=\left(\sum_{r=0}^{M-1}b_{r}\right)^{K}=\sum_{(i_{1},\ldots,i_{K})\in\{0,\ldots,M-1\}^{K}}b_{i_{1}}\cdots b_{i_{K}}.
+All terms are nonnegative. Hence BKB^{K} is at least the sub-sum over tuples with KK distinct indices. For each unordered subset {a1,…,aK}\{a_{1},\ldots,a_{K}\} of KK distinct indices, the product ∏aba\prod_{a}b_{a} appears exactly K!K! times in the distinct-index tuple expansion, once for each permutation. The strictly decreasing chains in SKS_{K} are in one-to-one correspondence with these unordered subsets. Therefore
+BK≥K!​SK,SK≤BKK!.B^{K}\geq K!S_{K},\qquad S_{K}\leq\frac{B^{K}}{K!}.
+Thus
+eK​(M)≤E0​BKK!.e_{K}(M)\leq E_{0}\frac{B^{K}}{K!}.
+Now fix L>KL>K. By the triangle inequality for Hamming distance,
+dH​(Y(L),Y(K))≤∑ℓ=KL−1dH​(Y(ℓ+1),Y(ℓ)).d_{H}(Y^{(L)},Y^{(K)})\leq\sum_{\ell=K}^{L-1}d_{H}(Y^{(\ell+1)},Y^{(\ell)}).
+Taking expectations and using Y(ℓ)=ZM(ℓ)Y^{(\ell)}=Z_{M}^{(\ell)} gives
+𝔼⁡[dH​(Y(L),Y(K))]≤∑ℓ=KL−1eℓ​(M)≤E0​∑ℓ=KL−1Bℓℓ!.\mathbb{E}[d_{H}(Y^{(L)},Y^{(K)})]\leq\sum_{\ell=K}^{L-1}e_{\ell}(M)\leq E_{0}\sum_{\ell=K}^{L-1}\frac{B^{\ell}}{\ell!}.
+The exponential series converges, so the right-hand side tends to zero as K,L→∞K,L\to\infty. Hence the endpoints are Cauchy in expected Hamming distance and have a limit, denoted Y(∞)Y^{(\infty)}.
+Letting L→∞L\to\infty in the previous inequality gives
+𝔼⁡[dH​(Y(∞),Y(K))]≤E0​∑ℓ=K∞Bℓℓ!.\mathbb{E}[d_{H}(Y^{(\infty)},Y^{(K)})]\leq E_{0}\sum_{\ell=K}^{\infty}\frac{B^{\ell}}{\ell!}.
+Finally,
+∑ℓ=K∞Bℓℓ!=BKK!​∑j=0∞Bj​K!(K+j)!.\sum_{\ell=K}^{\infty}\frac{B^{\ell}}{\ell!}=\frac{B^{K}}{K!}\sum_{j=0}^{\infty}\frac{B^{j}K!}{(K+j)!}.
+Since K!​j!≤(K+j)!K!j!\leq(K+j)!, we have K!/(K+j)!≤1/j!K!/(K+j)!\leq 1/j!. Hence
+∑j=0∞Bj​K!(K+j)!≤∑j=0∞Bjj!=eB.\sum_{j=0}^{\infty}\frac{B^{j}K!}{(K+j)!}\leq\sum_{j=0}^{\infty}\frac{B^{j}}{j!}=e^{B}.
+Therefore
+𝔼⁡[dH​(Y(∞),Y(K))]≤E0​eB​BKK!.\mathbb{E}[d_{H}(Y^{(\infty)},Y^{(K)})]\leq E_{0}e^{B}\frac{B^{K}}{K!}.
+This completes the proof.
+∎
+C.2 Proof of Corollary 4.1
+We restate Corollary 4.1 for reference and start the main proof.
+Corollary C.1 (Uniform-block Picard NFE).
+Let H:=T−ηH:=T-\eta be the early-stopped sampling horizon. Choose a constant physical block width h0>0h_{0}>0 independent of dd and ε\varepsilon, and partition [η,T][\eta,T] into
+N=⌈Hh0⌉N=\left\lceil\frac{H}{h_{0}}\right\rceil
+uniform physical-time blocks, with the last block possibly shorter. Under Assumption 4.3, given T=O⁡(log⁡(d​log⁡S/ε))T=O(\log(d\log S/\varepsilon)), let Bmax=maxn⁡BnB_{\max}=\max_{n}B_{n}. Then Bmax≤GdB_{\max}\leq G_{d}, and the choice
+Kp=⌈max⁡{2​e​Bmax,1log⁡2​log⁡N​d​eBmaxε}⌉K_{p}=\left\lceil\max\left\{2eB_{\max},\frac{1}{\log 2}\log\frac{Nde^{B_{\max}}}{\varepsilon}\right\}\right\rceil
+ensures that the Picard endpoint TV error is at most ε\varepsilon. Consequently,
+Kp=O⁡(log⁡dε),NFEPicard=N​Kp=O⁡(log⁡dε⋅log⁡d​log⁡Sε).K_{p}=O\left(\log\frac{d}{\varepsilon}\right),\qquad\mathrm{NFE}_{\mathrm{Picard}}=NK_{p}=O\left(\log\frac{d}{\varepsilon}\cdot\log\frac{d\log S}{\varepsilon}\right).
+Proof.
+The role of the block count is to keep the physical width of each Picard block uniformly bounded. Since the early-stopped horizon has length H=T−ηH=T-\eta, choosing
+N=⌈Hh0⌉N=\left\lceil\frac{H}{h_{0}}\right\rceil
+implies that every non-final block has width h0h_{0} and the final block has width at most h0h_{0}. Thus all block widths are O⁡(1)O(1). Since h0h_{0} is a constant and η≤T\eta\leq T,
+N≤Th0+1=O⁡(T).N\leq\frac{T}{h_{0}}+1=O(T).
+The assumption T=O⁡(log⁡(d​log⁡S/ε))T=O(\log(d\log S/\varepsilon)) therefore gives
+N=O⁡(log⁡d​log⁡Sε).N=O\left(\log\frac{d\log S}{\varepsilon}\right).
+For block nn, Theorem 4.1 gives
+𝔼⁡[dH​(Yn(Kp),Yn(∞))]≤En,0​eBn​BnKpKp!.\mathbb{E}[d_{H}(Y_{n}^{(K_{p})},Y_{n}^{(\infty)})]\leq E_{n,0}e^{B_{n}}\frac{B_{n}^{K_{p}}}{K_{p}!}.
+By coupling the Picard and fixed-point block endpoints using the same block randomness,
+TV⁡(ℒ⁡(Yn(Kp)),ℒ⁡(Yn(∞)))≤𝔼⁡[dH​(Yn(Kp),Yn(∞))].\mathrm{TV}(\mathcal{L}(Y_{n}^{(K_{p})}),\mathcal{L}(Y_{n}^{(\infty)}))\leq\mathbb{E}[d_{H}(Y_{n}^{(K_{p})},Y_{n}^{(\infty)})].
+Using the first block where the two coupled chains disagree and then applying a union bound over blocks,
+Epic≤∑n=1NEn,0​eBn​BnKpKp!.E_{\mathrm{pic}}\leq\sum_{n=1}^{N}E_{n,0}e^{B_{n}}\frac{B_{n}^{K_{p}}}{K_{p}!}.
+Since En,0≤dE_{n,0}\leq d and Bn≤BmaxB_{n}\leq B_{\max},
+Epic≤N​d​eBmax​BmaxKpKp!.E_{\mathrm{pic}}\leq Nde^{B_{\max}}\frac{B_{\max}^{K_{p}}}{K_{p}!}.
+It is enough to make the last expression at most ε\varepsilon.
+Using K!≥(K/e)KK!\geq(K/e)^{K},
+BmaxKK!≤(e​BmaxK)K.\frac{B_{\max}^{K}}{K!}\leq\left(\frac{eB_{\max}}{K}\right)^{K}.
+Thus it suffices that
+N​d​eBmax​(e​BmaxK)K≤ε.Nde^{B_{\max}}\left(\frac{eB_{\max}}{K}\right)^{K}\leq\varepsilon.
+Equivalently,
+(Ke​Bmax)K≥N​d​eBmaxε,\left(\frac{K}{eB_{\max}}\right)^{K}\geq\frac{Nde^{B_{\max}}}{\varepsilon},
+or
+K​log⁡(Ke​Bmax)≥log⁡N​d​eBmaxε.K\log\left(\frac{K}{eB_{\max}}\right)\geq\log\frac{Nde^{B_{\max}}}{\varepsilon}.
+If K≥2​e​BmaxK\geq 2eB_{\max}, then log⁡(K/(e​Bmax))≥log⁡2\log(K/(eB_{\max}))\geq\log 2. If also
+K≥1log⁡2​log⁡N​d​eBmaxε,K\geq\frac{1}{\log 2}\log\frac{Nde^{B_{\max}}}{\varepsilon},
+then the previous inequality holds. This proves the displayed sufficient choice of KpK_{p}.
+It remains to simplify the order. Since the blocks partition the fine grid,
+Bmax≤∑n=1NBn=Gd.B_{\max}\leq\sum_{n=1}^{N}B_{n}=G_{d}.
+By Lemma C.1,
+Bmax=O⁡(log⁡dε),N=O⁡(log⁡d​log⁡Sε).B_{\max}=O\left(\log\frac{d}{\varepsilon}\right),\qquad N=O\left(\log\frac{d\log S}{\varepsilon}\right).
+The first term in the maximum defining KpK_{p} is therefore O⁡(log⁡(d/ε))O(\log(d/\varepsilon)). For the second term,
+log⁡N​d​eBmaxε=log⁡N+log⁡dε+Bmax.\log\frac{Nde^{B_{\max}}}{\varepsilon}=\log N+\log\frac{d}{\varepsilon}+B_{\max}.
+The term log⁡N\log N is lower order because NN is logarithmic, and BmaxB_{\max} has the same logarithmic order. Hence the second term is also O⁡(log⁡(d/ε))O(\log(d/\varepsilon)). Therefore
+Kp=O⁡(log⁡dε).K_{p}=O\left(\log\frac{d}{\varepsilon}\right).
+Combining this with N=O⁡(log⁡(d/ε))N=O(\log(d/\varepsilon)) gives
+NFEPicard=N​Kp=O⁡(log⁡dε⋅log⁡d​log⁡Sε).\mathrm{NFE}_{\mathrm{Picard}}=NK_{p}=O\left(\log\frac{d}{\varepsilon}\cdot\log\frac{d\log S}{\varepsilon}\right).
+∎
+C.3 Proof of the exponential-factorial contraction in continuous diffusion
+Consider the integral equation usually used in continuous diffusion analysis:
+X⁡(t)=X0+∫0tF⁡(s,X⁡(s))​𝑑s,0≤t≤T,X(t)=X_{0}+\int_{0}^{t}F(s,X(s))\,ds,\qquad 0\leq t\leq T,
+and its Picard iteration
+X(k+1)​(t)=X0+∫0tF⁡(s,X(k)​(s))​𝑑s.X^{(k+1)}(t)=X_{0}+\int_{0}^{t}F(s,X^{(k)}(s))\,ds.
+Assume that FF is Lipschitz in its state argument with a time-dependent coefficient L⁡(s)L(s), namely
+‖F⁡(s,x)−F⁡(s,y)‖≤L⁡(s)​‖x−y‖.\|F(s,x)-F(s,y)\|\leq L(s)\|x-y\|.
+Define the adjacent Picard error
+ek​(t):=‖X(k+1)​(t)−X(k)​(t)‖.e_{k}(t):=\|X^{(k+1)}(t)-X^{(k)}(t)\|.
+Then
+ek+1​(t)≤∫0tL⁡(s)​ek​(s)​𝑑s.e_{k+1}(t)\leq\int_{0}^{t}L(s)e_{k}(s)\,ds.
+Indeed, subtracting two consecutive Picard updates gives
+X(k+2)​(t)−X(k+1)​(t)=∫0t[F⁡(s,X(k+1)​(s))−F⁡(s,X(k)​(s))]​𝑑s.X^{(k+2)}(t)-X^{(k+1)}(t)=\int_{0}^{t}\left[F(s,X^{(k+1)}(s))-F(s,X^{(k)}(s))\right]ds.
+Taking norms and applying the Lipschitz condition yields
+ek+1​(t)=‖X(k+2)​(t)−X(k+1)​(t)‖≤∫0tL⁡(s)|X(k+1)​(s)−X(k)​(s)|𝑑s=∫0tL⁡(s)​ek​(s)​𝑑s.e_{k+1}(t)=\|X^{(k+2)}(t)-X^{(k+1)}(t)\|\leq\int_{0}^{t}L(s)\|X^{(k+1)}(s)-X^{(k)}(s)\|\,ds=\int_{0}^{t}L(s)e_{k}(s)\,ds.
+Iterating this Volterra inequality gives an ordered-time expansion.
+Let
+BT:=∫0TL⁡(s)​𝑑sB_{T}:=\int_{0}^{T}L(s)\,ds
+and assume e0​(t)≤E0e_{0}(t)\leq E_{0} for all t∈[0,T]t\in[0,T].
+For K=1K=1,
+e1​(T)≤∫0TL⁡(s1)​e0​(s1)​d​s1.e_{1}(T)\leq\int_{0}^{T}L(s_{1})e_{0}(s_{1})\,ds_{1}.
+For K=2K=2,
+e2​(T)≤∫0TL⁡(s1)​∫0s1L⁡(s2)​e0​(s2)​d​s2​d​s1.e_{2}(T)\leq\int_{0}^{T}L(s_{1})\int_{0}^{s_{1}}L(s_{2})e_{0}(s_{2})\,ds_{2}\,ds_{1}.
+Repeating this argument yields
+eK(T)≤E0∫0<sK<⋯<s1<T∏ℓ=1KL(sℓ)dsK⋯ds1.e_{K}(T)\leq E_{0}\int_{0<s_{K}<\cdots<s_{1}<T}\prod_{\ell=1}^{K}L(s_{\ell})\,ds_{K}\cdots ds_{1}.
+The ordered simplex {0<sK<⋯<s1<T}\{0<s_{K}<\cdots<s_{1}<T\} is one of the K!K! equal-ordering regions of [0,T]K[0,T]^{K}. Since the integrand ∏ℓ=1KL⁡(sℓ)\prod_{\ell=1}^{K}L(s_{\ell}) is symmetric in the variables s1,…,sKs_{1},\ldots,s_{K}, we have
+∫0<sK<⋯<s1<T∏ℓ=1KL(sℓ)dsK⋯ds1=1K!(∫0TL(s)ds)K=BTKK!.\int_{0<s_{K}<\cdots<s_{1}<T}\prod_{\ell=1}^{K}L(s_{\ell})\,ds_{K}\cdots ds_{1}=\frac{1}{K!}\left(\int_{0}^{T}L(s)\,ds\right)^{K}=\frac{B_{T}^{K}}{K!}.
+Therefore,
+eK​(T)≤E0​BTKK!.e_{K}(T)\leq E_{0}\frac{B_{T}^{K}}{K!}.
+If X⋆X^{\star} denotes the fixed point of the integral equation, then the fixed-point error can be controlled by summing the adjacent errors:
+‖X⋆​(T)−X(K)​(T)‖≤∑ℓ=K∞eℓ​(T)≤E0​∑ℓ=K∞BTℓℓ!.\|X^{\star}(T)-X^{(K)}(T)\|\leq\sum_{\ell=K}^{\infty}e_{\ell}(T)\leq E_{0}\sum_{\ell=K}^{\infty}\frac{B_{T}^{\ell}}{\ell!}.
+Using the elementary tail bound
+∑ℓ=K∞BTℓℓ!≤eBT​BTKK!,\sum_{\ell=K}^{\infty}\frac{B_{T}^{\ell}}{\ell!}\leq e^{B_{T}}\frac{B_{T}^{K}}{K!},
+we obtain
+‖X⋆​(T)−X(K)​(T)‖≤E0​eBT​BTKK!.\|X^{\star}(T)-X^{(K)}(T)\|\leq E_{0}e^{B_{T}}\frac{B_{T}^{K}}{K!}.
+For reverse SDEs with state-independent diffusion coefficient, the same argument applies pathwise when all Picard iterates are driven by the same Brownian path with fixed random seeds, since the stochastic integral term cancels after subtracting two consecutive iterates. Hence, the factor BK/K!B^{K}/K! in our discrete first-hit Picard analysis should be viewed as the time-discrete version of the classical ordered-simplex factor in continuous Picard theory.
+Appendix D Proofs of results in Section 4.3
+D.1 Proof of Proposition 4.1
+We restate Proposition 4.1 for reference and start the main proof.
+Proposition D.1 (Total TV error with absorbing τ\tau-leaping reference).
+Assume the absorbing serial τ\tau-leaping bound above and the Picard endpoint bound in Theorem 4.1. Then
+TV⁡(μ0,Aη​#​νpicθ,Δ,Kp)≤Eterm+12​EabsTL+∑n=1NEn,0​eBn​BnKpKp!.\displaystyle\mathrm{TV}(\mu_{0},A_{\eta}\#\nu_{\mathrm{pic}}^{\theta,\Delta,K_{p}})\leq E_{\mathrm{term}}+\sqrt{\frac{1}{2}E_{\mathrm{absTL}}}+\sum_{n=1}^{N}E_{n,0}e^{B_{n}}\frac{B_{n}^{K_{p}}}{K_{p}!}.
+Proof.
+Insert the two intermediate distributions Aη​#​μη⋆A_{\eta}\#\mu_{\eta}^{\star} and Aη​#​νseqθ,ΔA_{\eta}\#\nu_{\mathrm{seq}}^{\theta,\Delta}. By the triangle inequality for total variation,
+TV⁡(μ0,Aη​#​νpicθ,Δ,Kp)\displaystyle\mathrm{TV}(\mu_{0},A_{\eta}\#\nu_{\mathrm{pic}}^{\theta,\Delta,K_{p}})
+≤TV⁡(μ0,Aη​#​μη⋆)\displaystyle\leq\mathrm{TV}(\mu_{0},A_{\eta}\#\mu_{\eta}^{\star})
++TV⁡(Aη​#​μη⋆,Aη​#​νseqθ,Δ)\displaystyle+\mathrm{TV}(A_{\eta}\#\mu_{\eta}^{\star},A_{\eta}\#\nu_{\mathrm{seq}}^{\theta,\Delta})
++TV⁡(Aη​#​νseqθ,Δ,Aη​#​νpicθ,Δ,Kp).\displaystyle+\mathrm{TV}(A_{\eta}\#\nu_{\mathrm{seq}}^{\theta,\Delta},A_{\eta}\#\nu_{\mathrm{pic}}^{\theta,\Delta,K_{p}}).
+The first term is EtermE_{\mathrm{term}}. Since deterministic maps cannot increase total variation,
+TV⁡(Aη​#​P,Aη​#​Q)≤TV⁡(P,Q),\mathrm{TV}(A_{\eta}\#P,A_{\eta}\#Q)\leq\mathrm{TV}(P,Q),
+the second term is bounded by TV⁡(μη⋆,νseqθ,Δ)\mathrm{TV}(\mu_{\eta}^{\star},\nu_{\mathrm{seq}}^{\theta,\Delta}). Pinsker’s inequality and the absorbing serial KL bound give
+TV⁡(μη⋆,νseqθ,Δ)≤12KL(μη⋆∥νseqθ,Δ)≤12​EabsTL.\mathrm{TV}(\mu_{\eta}^{\star},\nu_{\mathrm{seq}}^{\theta,\Delta})\leq\sqrt{\frac{1}{2}\mathrm{KL}(\mu_{\eta}^{\star}\|\nu_{\mathrm{seq}}^{\theta,\Delta})}\leq\sqrt{\frac{1}{2}E_{\mathrm{absTL}}}.
+For the third term, couple the serial and Picard samplers by using the same block random sources. For any coupled random variables XX and YY,
+TV⁡(ℒ⁡(X),ℒ⁡(Y))≤ℙ⁡(X≠Y)≤𝔼⁡[dH​(X,Y)].\mathrm{TV}(\mathcal{L}(X),\mathcal{L}(Y))\leq\mathbb{P}(X\neq Y)\leq\mathbb{E}[d_{H}(X,Y)].
+Applying this relation to the first block where the coupled endpoints differ and then using a union bound over blocks gives
+TV⁡(νseqθ,Δ,νpicθ,Δ,Kp)≤∑n=1NEn,0​eBn​BnKpKp!,\mathrm{TV}(\nu_{\mathrm{seq}}^{\theta,\Delta},\nu_{\mathrm{pic}}^{\theta,\Delta,K_{p}})\leq\sum_{n=1}^{N}E_{n,0}e^{B_{n}}\frac{B_{n}^{K_{p}}}{K_{p}!},
+by Theorem 4.1. Combining the displayed inequalities proves the claim.
+∎
+D.2 Proof of Theorem 4.2
+We restate Theorem 4.2 for reference and start the main proof.
+Theorem D.1 (Global complexity).
+Let the target total variation error be εtot\varepsilon_{\mathrm{tot}}. Under Assumption 4.1, 4.2, 4.3, suppose the score error is controlled at order εtot2\varepsilon_{\mathrm{tot}}^{2}, then choosing
+η=Θ⁡(εtot/d),T=O⁡(log⁡d​log⁡Sεtot2),Nfine=O~​(d​Sεtot2)\eta=\Theta(\varepsilon_{\mathrm{tot}}/d),\qquad T=O\left(\log\frac{d\log S}{\varepsilon_{\mathrm{tot}}^{2}}\right),\qquad N_{\mathrm{fine}}=\widetilde{O}\left(\frac{dS}{\varepsilon_{\mathrm{tot}}^{2}}\right)
+controls the serial and early-stopping terms. With constant physical block width, the number of blocks and Picard depth with
+Nblock=O⁡(log⁡d​log⁡Sεtot2),Kp=O⁡(log⁡dεtot)N_{\mathrm{block}}=O\left(\log\frac{d\log S}{\varepsilon_{\mathrm{tot}}^{2}}\right),\qquad K_{p}=O\left(\log\frac{d}{\varepsilon_{\mathrm{tot}}}\right)
+makes the Picard term of order εtot\varepsilon_{\mathrm{tot}}. Consequently, the global time and space complexity are
+Nblock​Kp=O⁡(log⁡d​log⁡Sεtot2⋅log⁡dεtot),O⁡(d​M)=O⁡(d​NfineN)=O~​(d2​Sεtot2)N_{\mathrm{block}}K_{p}=O\left(\log\frac{d\log S}{\varepsilon_{\mathrm{tot}}^{2}}\cdot\log\frac{d}{\varepsilon_{\mathrm{tot}}}\right),\qquad O(dM)=O\left(d\frac{N_{\mathrm{fine}}}{N}\right)=\widetilde{O}\left(\frac{d^{2}S}{\varepsilon_{\mathrm{tot}}^{2}}\right)
+Proof.
+The early-stopping term is O⁡(d​η)O(d\eta), so η=Θ⁡(εtot/d)\eta=\Theta(\varepsilon_{\mathrm{tot}}/d) makes it O⁡(εtot)O(\varepsilon_{\mathrm{tot}}). The serial contribution enters the total TV bound through Pinsker, so we require
+EabsTL=O⁡(εtot2).E_{\mathrm{absTL}}=O(\varepsilon_{\mathrm{tot}}^{2}).
+The initialization part d​e−T​log⁡Sde^{-T}\log S is then controlled by taking
+T=O⁡(log⁡d​log⁡Sεtot2).T=O\left(\log\frac{d\log S}{\varepsilon_{\mathrm{tot}}^{2}}\right).
+The discretization part of EabsTLE_{\mathrm{absTL}} is
+d​S​(T+log⁡(Mscore​η−1))​(T+log⁡η−1)2Nfine.\frac{dS\bigl(T+\log(M_{\mathrm{score}}\eta^{-1})\bigr)\bigl(T+\log\eta^{-1}\bigr)^{2}}{N_{\mathrm{fine}}}.
+Thus it is at most O⁡(εtot2)O(\varepsilon_{\mathrm{tot}}^{2}) whenever
+Nfine=O~​(d​Sεtot2),N_{\mathrm{fine}}=\widetilde{O}\left(\frac{dS}{\varepsilon_{\mathrm{tot}}^{2}}\right),
+where logarithmic factors in dd, 1/η1/\eta, 1/εtot1/\varepsilon_{\mathrm{tot}}, and MscoreM_{\mathrm{score}} are hidden.
+For the Picard part, choosing a constant physical block width gives Nblock=O⁡(T)N_{\mathrm{block}}=O(T). Moreover, Lemma C.1 yields
+Bmax≤Gd=O⁡(log⁡dεtot).B_{\max}\leq G_{d}=O\left(\log\frac{d}{\varepsilon_{\mathrm{tot}}}\right).
+The safe depth choice in Corollary 4.1 then gives
+Kp=O⁡(log⁡dεtot).K_{p}=O\left(\log\frac{d}{\varepsilon_{\mathrm{tot}}}\right).
+Multiplying this by Nblock=O⁡(T)N_{\mathrm{block}}=O(T) proves the claimed NFE bound.
+∎
+Appendix E Algorithm of the first-hitting truncation
+Algorithm 2 provides details about how our first-hitting truncation is implemented during the Picard sampling. We treat this first-hitting mechanism as a single abstract operation in the theory. Given the local proposal events in a block prefix, the first-hitting operation returns the state obtained by applying, for each coordinate, only its earliest proposed token. This abstraction keeps the analysis focused on the only property needed for convergence: first-hitting does not amplify event-level discrepancies.
+Algorithm 2 First-Hitting Truncation (FHT)
+0:
+Block-start state y^tn\widehat{y}_{t_{n}} and jump sequence
+Δ​y^0(k),…,Δ​y^M−1(k)\Delta\widehat{y}^{(k)}_{0},\ldots,\Delta\widehat{y}^{(k)}_{M-1}
+0:
+Truncated jump sequence
+Δ​y^0(k),…,Δ​y^M−1(k)\Delta\widehat{y}^{(k)}_{0},\ldots,\Delta\widehat{y}^{(k)}_{M-1}
+1:
+For all coordinates ii and microsteps jj, define
+hj,i←𝟏{Δy^j,i(k)≠0}h_{j,i}\leftarrow\mathbf{1}\{\Delta\widehat{y}^{(k)}_{j,i}\neq 0\}.
+2:
+Compute the prefix counts
+sj,i←∑ℓ=0jhℓ,is_{j,i}\leftarrow\sum_{\ell=0}^{j}h_{\ell,i}
+for all i,ji,j using a parallel prefix scan over jj.
+3:
+For all i,ji,j in parallel, set Δy^j,i(k)←Δy^j,i(k) 1{y^tn,i=MASK} 1{sj,i=1}.\Delta\widehat{y}^{(k)}_{j,i}\leftarrow\Delta\widehat{y}^{(k)}_{j,i}\,\mathbf{1}\{\widehat{y}_{t_{n},i}=\mathrm{MASK}\}\,\mathbf{1}\{s_{j,i}=1\}.
+4:
+return Δ​y^0(k),…,Δ​y^M−1(k)\Delta\widehat{y}^{(k)}_{0},\ldots,\Delta\widehat{y}^{(k)}_{M-1}
+Appendix F Extra Experiment Results and Details
+In this section, we provide more details and results of the experiments.
+F.1 Assumption Verification
+In this section, we empirically verify Assumption 4.3. To assess the normalized event-switching sensitivity L⋆L_{\star} along actual generation trajectories, we compute an on-trajectory weighted constant estimator
+Lds​w​i​t​c​h=(∑qUq)/(∑qρq​Dq)L^{switch}_{d}=(\sum_{q}U_{q})/(\sum_{q}\rho_{q}D_{q}).
+Here UqU_{q} is the cumulative candidate-event set difference at fine cell qq, DqD_{q} is the cumulative Hamming difference between adjacent Picard inputs at that cell, and ρq\rho_{q} is the one-proposal probability. Equivalently, LdswitchL_{d}^{\mathrm{switch}} is a weighted average of the local ratios Lq=Uq/(ρq​Dq)L_{q}=U_{q}/(\rho_{q}D_{q}) with weights proportional to ρq​Dq\rho_{q}D_{q}. Since ρq​Dq\rho_{q}D_{q} is the exposure of cell qq in the Picard error recursion, this estimator emphasizes the cells that contribute most to aggregate iteration error.
+Empirically, as shown in Figure 2, LdswitchL_{d}^{\mathrm{switch}} remains between 2.312.31 and 2.502.50 for d∈[128,640]d\in[128,640], with fitted log-log slope −0.043-0.043, supporting the assumption that the effective normalized sensitivity is dimension-independent along generation trajectories.
+Figure 2: Visualization of L⋆L_{\star}.
+F.2 LscoreL_{\mathrm{score}} Estimation
+In this experiment, we measure the unweighted score sensitivity along RADD text generation at sequence length d=512d=512. The sampler uses 6464 Picard blocks, M=4M=4 fine microsteps per block, and Picard depth Kp=2K_{p}=2, corresponding to 256256 underlying fine-grid microsteps and 128128 critical-path model evaluations.
+For a trajectory state zz, we construct a perturbed state z′z^{\prime} by modifying revealed context tokens while keeping the mask pattern fixed.
+We then compare the normalized ordinary-token posteriors on the remaining MASK positions and compute
+Lscore(z,z′)=∑i:zi=MASK‖p^iθ(⋅∣z)−p^iθ(⋅∣z′)‖1dH​(z,z′).L_{\mathrm{score}}(z,z^{\prime})=\frac{\sum_{i:z_{i}=\mathrm{MASK}}\left\|\widehat{p}_{i}^{\theta}(\cdot\mid z)-\widehat{p}_{i}^{\theta}(\cdot\mid z^{\prime})\right\|_{1}}{d_{H}(z,z^{\prime})}.
+As shown in Figure 3, LscoreL_{\mathrm{score}} is largest when the context is highly incomplete and decreases as more tokens are revealed. This agrees with our expectation that when most coordinates are masked, a small context perturbation can affect many active posterior distributions; later in generation, fewer positions remain active and the posterior becomes more confident, leading to a smaller aggregate sensitivity.
+Figure 3: Visualization of LscoreL_{\mathrm{score}}.
+F.3 Block Mass Estimation
+To quantify the scale of BnB_{n} in Definition 4.2, we estimate it along a d=512d=512 RADD text-generation run with N=64N=64 blocks, M=4M=4 microsteps per block, Kp=2K_{p}=2, 128128 sampling rounds, and 1616 replay seeds per recorded state pair. As shown in Figure 4, the estimated block masses remain constant-scale: the mean is 0.2730.273, the median is 0.2230.223, the 9090-th percentile is 0.5280.528, and the maximum is 1.2601.260, with the smallest blocks close to zero.
+Thus most blocks have Bn<1B_{n}<1, while the largest values occur near the clean endpoint.
+This supports both the practical small-constant behavior assumed in the Picard contraction analysis and the need for early stopping to avoid the most singular terminal region.
+Figure 4: Visualization of BnB_{n}.
+F.4 Synthetic data
+In this section we provide more details about synthetic experiments.
+F.4.1 2D Toy Model
+Chessboard
+The chessboard distribution has several key characteristics that make it an excellent test benchmark: (1) Discrete: The distribution is defined on a finite set of points on a two-dimensional grid; (2) Sparse: Nearly half of the grid points have a probability of exactly zero. A successful sampler must learn to restrict its generated samples strictly to the points that have non-zero probability mass (i.e., the support of the distribution); (3) Multi-modal: The probability mass is distributed across multiple, disconnected modes rather than being concentrated in a single region. The sampler is required to capture all of these distinct modes; (4) Structured: It exhibits a distinct, non-random geometric structure. This challenges the sampler’s ability to reproduce the correct global pattern, rather than merely matching general statistical moments.
+We conduct the experiment on a 8×88\times 8 chessboard distribution with varying Picard iteration depths KpK_{p}. We fix N=40,M=80N=40,M=80 with totally 4096 samples. Runtimes and KL Divergence are averaged over 20 runs.
+Figure 5: Visualization of the chessboard experiments. (Left) The target distribution. (Middle) The Picard sampling result. (Right) The sequential sampling result.
+Circle
+The ring distribution on a 2D discrete grid concentrates its entire probability mass on grid points located within an annulus defined by an inner radius ri​nr_{in} and an outer radius ro​u​tr_{out}. A key characteristic is its Non-Convexity; the high-probability region encloses a central "hole" of zero probability, which leads to the distribution’s support non-convex. Another defining feature is its Connectivity. Unlike the disjoint, multi-modal structure of the checkerboard distribution, the support of the ring distribution forms a single connected component, meaning any point on the ring can traverse to any other point through a series of steps to adjacent locations.
+We conduct the experiment on a circle distribution at 32×3232\times 32 2D grid with varying Picard iteration depths KpK_{p}. We fix N=40,M=80N=40,M=80 with totally 4096 samples. Runtime and KL Divergence are averaged over 20 runs.
+Figure 6: Visualization of the circle experiments. (Left) The target distribution. (Middle) The Picard sampling result. (Right) The sequential sampling result.
+F.4.2 Dimensional Scaling
+Oracle target and metrics.
+The oracle conditional probabilities are computed exactly from the partially unmasked group state to remove score approximation error. Since each sequence contains d/gd/g independent groups, reliable group-level statistics can be obtained with a small batch size; we use only 88 samples for every dd to avoid large-batch bandwidth effects. Quality is measured on the empirical group distribution.
+We report the per-coordinate group KL together with group TV and off-mode mass during schedule selection. The serial reference uses an oracle masked tau-leaping fine grid with Nfine​(d)≈dN_{\mathrm{fine}}(d)\approx d. For the Picard sampler we fix Kp=2K_{p}=2 and search over logarithmic block schedules, selecting the smallest block count whose sampling quality remain within prescribed margins of the serial reference. More visualization results are in Figure 7.
+(a) Quality under selected schedule
+(b) Selected Picard block count
+(c) NFE and wall-clock speedup
+(d) Serial vs. Picard wall-clock
+Figure 7:
+Oracle synthetic quality-matched scaling experiment.
+Panel (a) compares the per-coordinate group KL of the selected Picard schedule with the serial oracle reference.
+Panel (b) shows that the selected number of Picard blocks grows much more slowly than the linear reference.
+Panel (c) compares the critical-path NFE speedup with the measured wall-clock speedup.
+Panel (d) reports the absolute wall-clock sampling time of the serial and Picard samplers.
+F.5 Real-world data
+In this section we provide more results and samples for text/image generation tasks. The real-data experiment code is built based on the open-source codebase of [43].
+Figure 8 demonstrates sample images generated by our parallel method. Table 9 shows the comparison results between DDPD [36] and our parallel method.
+Table 10 demonstrates the GPU memory cost under certain parameter settings for both image and text generation tasks.
+We would like to mention that, the MaskGIT we used in the image experiment utilizes the VQVAE [41] to compress images into a discrete latent space with only 1024 codebook size and 16*16 sequence length, while the RADD for text generation works in a raw high-dimensional token space. Therefore, MaskGIT has much lower codebook and sequence dimensions, which can significantly decrease the active memory cost for each token sequence in the transformer. What’s more, a large portion of memory for MaskGIT is likely occupied by static model weights, which do not scale with the parallel width M. The dynamic increase from parallelization is a small fraction of the total footprint.
+Figure 8: Generated samples from the Imagenet experiments.
+Table 9: Generative perplexity of texts generated by DDPD and Picard τ\tau-leaping
+Method
+NFE
+Perplexity
+DDPD-small softmax
+1024
+41.342
+DDPD-medium softmax
+1024
+34.166
+DDPD-small sigmoid
+1024
+30.587
+DDPD-medium sigmoid
+1024
+28.025
+Ours
+512
+25.876
+Table 10: Parameter settings and GPU memory cost for image and text generation.
+Tasks
+Seq. Cost
+Para. Cost
+M
+N
+KpK_{p}
+Text
+6.7GB
+11.6GB
+8
+32
+2
+Image
+3.0GB
+3.7GB
+10
+20
+2
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

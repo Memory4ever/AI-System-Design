@@ -1,0 +1,1336 @@
+Memoir: Should a Model Write to Its Memory While It Thinks?
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1
+Introduction
+2
+Related Work
+Test-time memory and online weight updates.
+Nested and continual learning.
+Adaptive and latent computation.
+Energy and representation objectives.
+Evaluation context.
+3
+Method
+3.1
+Four weight tiers
+3.2
+Variable-depth pondering and tier writes
+3.3
+Future-latent and energy objectives
+4
+Implementation
+5
+Experimental Evaluation
+5.1
+Associative recall protocol
+5.2
+Discarded saturated task
+5.3
+Engineering measurements
+6
+Limitations
+7
+Conclusion
+References
+License: CC BY 4.0
+arXiv:2607.20792v1 [cs.LG] 22 Jul 2026
+Memoir: Should a Model Write to Its Memory While It Thinks?
+Jaber Jaber
+†
+†
+thanks:
+Correspondence:
+jaber@rightnowai.co
+Affiliation:
+RightNow AI
+Email:
+jaber@rightnowai.co
+Osama Jaber
+Affiliation:
+RightNow AI
+Email:
+osama@rightnowai.co
+Abstract
+Memoir combines per-sample fast memory, shared slow parameters, variable-depth
+latent recurrence, and a future-latent energy objective. We test its riskiest
+coupling: each pondering iteration may rewrite the fast tier that the same
+iteration reads. On procedural associative recall with key interference, we
+compare a coupled arm against an otherwise identical read-only pondering arm.
+Both arms contain 81,738 parameters, including 76,362 trainable parameters,
+and use matched declared forward multiply-accumulate counts, data, optimizer,
+schedule, and seeds. After 240 training steps across 12 seeds, coupled recall
+is 0.5203 with a 95 percent interval of [0.4522, 0.5883], while read-only
+recall is 0.6557 with [0.5953, 0.7160]. The arms are paired per seed, and the
+read-only lead of 0.1354 gives a paired
+t
+t
+of 3.23 on 11 degrees of freedom
+with a 95 percent interval of [0.0431, 0.2277] on the difference, winning on 10
+of 12 seeds.
+After 960 steps across 8 seeds, both arms reach 1.0000, so the measured effect
+is a learning-speed penalty at a fixed budget, not a demonstrated capability
+penalty. That longer control is ceiling limited, leaving convergence on a
+non-saturating task unmeasured. A predicted failure in which memory rewriting
+corrupts the energy signal did not occur: the energy margin grew and held.
+Kernel restructuring also reduced delta-rule forward time from 0.907 ms to
+0.351 ms on the stated device. Code and evidence are available at
+https://github.com/RightNow-AI/Memoir
+1
+Introduction
+Language models usually keep trained parameters fixed during a forward pass.
+Long contexts and external retrieval expand what a model can read, but they do
+not make recent experience part of the model’s evolving weight state. Work on
+test-time training and memorization instead treats the hidden state or a memory
+module as an online learner
+Sun et al. (2024)
+;
+Behrouz et al. (2025d)
+. Work on
+adaptive recurrence lets a model spend more computation on difficult inputs
+Graves (2016)
+;
+Dehghani et al. (2018)
+. Memoir joins these directions in a
+single interface: a recurrent latent process reads a hierarchy of weight tiers,
+writes selected tiers, predicts future latents, and halts adaptively.
+This integration creates a direct technical risk. If each pondering iteration
+rewrites fast memory, then the recurrent operator changes while the latent is
+being refined. An energy head could appear to improve because memory moved to
+agree with the current latent, not because the latent became more coherent.
+An independent review predicted this failure mode before the experiment. We
+therefore treat writable pondering as a falsifiable coupling, not as an assumed
+benefit.
+Our main result separates optimization speed from attainable performance. At a
+fixed budget of 240 steps, read-only pondering leads coupled pondering by 13.54
+percentage points in held-out recall, a paired difference that excludes zero. At
+960 steps, both arms reach the task ceiling. These observations support a
+learning-speed penalty under the measured budget. They do not show that the
+coupled architecture has lower capability, and they do not resolve behavior at
+convergence on a task that remains below ceiling.
+This paper makes five verifiable contributions:
+1.
+It specifies a four-tier memory interface with explicit ownership,
+lifetime, and write boundaries.
+2.
+It defines a vertical variable-depth pondering process whose fast-tier
+write policy can be switched without changing the surrounding model.
+3.
+It reports a matched 12-seed ablation at 240 steps and an 8-seed
+longer-training control at 960 steps.
+4.
+It reports the negative-shaped positive that the predicted collapse of
+the energy margin did not occur in either measured setting.
+5.
+It provides an implementation with 5,920 lines in
+memoir/
+,
+2,061 lines of tests, 53 Python files, and 70 passing tests, together with
+device-level timing and memory measurements.
+2
+Related Work
+Test-time memory and online weight updates.
+Linear attention can be written as a fast-weight program, which connects
+sequence models to explicit online matrix updates
+Schlag et al. (2021)
+.
+Test-Time Training models replace a fixed recurrent state with a learned model
+that updates while processing a sequence
+Sun et al. (2024)
+. Memorizing
+Transformers retain selected key and value representations across context
+segments
+Wu et al. (2022)
+. Titans learns a neural long-term memory at
+test time, while ATLAS studies how to optimize the memorization objective and
+memory behavior
+Behrouz et al. (2025d)
+;
+Behrouz et al. (2025a)
+. End-to-End
+Test-Time Training extends the training signal across long-context adaptation
+Tandon et al. (2025)
+. The MIRAS framework relates test-time memorization,
+attention, retention, and online optimization through a shared view
+Behrouz et al. (2025b)
+. Memoir differs in the question it isolates: should a
+fast tier be written inside each latent pondering iteration, or only between
+forward passes?
+Nested and continual learning.
+Nested Learning frames a model as interacting optimization problems operating
+at different update frequencies
+Behrouz et al. (2025c)
+. Memoir implements a
+concrete four-tier version of that view with per-sample fast and episodic
+state, shared trainable slow parameters, and shared frozen parameters.
+Elastic Weight Consolidation protects parameters associated with earlier
+tasks by penalizing selected changes
+Kirkpatrick et al. (2016)
+. Our current
+experiment does not measure long-horizon forgetting, so it cannot validate the
+slow-tier consolidation story.
+Adaptive and latent computation.
+Adaptive Computation Time learns how many recurrent steps to allocate
+Graves (2016)
+, and Universal Transformers apply a shared transition
+recurrently across depth
+Dehghani et al. (2018)
+. Recent latent-reasoning
+work trains recurrent or continuous hidden computation before emitting text
+Geiping et al. (2025)
+;
+Hao et al. (2024)
+. Memoir combines adaptive recurrence
+with writable weight state. This combination changes the recurrence operator
+during the computation and motivates our direct ablation.
+Energy and representation objectives.
+Energy-Based Transformers refine representations under an energy objective
+Gladstone et al. (2025)
+. Bootstrap Your Own Latent and VICReg show two ways to
+learn predictive representations while controlling collapse without negative
+labels
+Grill et al. (2020)
+;
+Bardes et al. (2021)
+. Memoir uses a future-latent
+target and reports the coherent-versus-corrupted energy margin. We do not claim
+that this small experiment establishes a general verifier.
+Evaluation context.
+LongMemEval shows that access to long interaction histories does not guarantee
+reliable use of past information
+Wu et al. (2024)
+. Test-time training
+can also support few-shot adaptation beyond long-context language modeling
+Akyurek et al. (2024)
+. Analyses of hybrid linear attention map tradeoffs
+among recurrent and attention mechanisms
+Wang et al. (2025)
+. Work on why
+language models hallucinate further cautions against treating fluent output as
+evidence of calibrated knowledge
+Kalai et al. (2025)
+. These results
+motivate direct memory, reasoning, and energy diagnostics rather than a single
+aggregate score. Table
+1
+locates Memoir relative to the closest
+combinations in this literature.
+Table 1:
+Nearest systems compared across the four elements joined by Memoir.
+Checks indicate an explicit mechanism, not identical semantics.
+System
+Weights
+Depth
+Energy
+Tiers
+Memoir
+✓
+✓
+✓
+✓
+Nested Learning
+Behrouz et al. (2025c)
+✓
+✗
+✗
+✓
+Titans
+Behrouz et al. (2025d)
+✓
+✗
+✗
+✗
+TTT
+Sun et al. (2024)
+✓
+✗
+✗
+✗
+Universal Transformer
+Dehghani et al. (2018)
+✗
+✓
+✗
+✗
+Energy-Based Transformer
+Gladstone et al. (2025)
+✗
+✓
+✓
+✗
+CoCONUT
+Hao et al. (2024)
+✗
+✗
+✗
+✗
+3
+Method
+3.1
+Four weight tiers
+Let
+B
+B
+be batch size,
+T
+T
+sequence length,
+H
+H
+the number of heads, and
+D
+h
+D_{h}
+the head dimension. The plastic state contains two per-sample matrices,
+W
+0
+,
+W
+1
+∈
+ℝ
+B
+×
+H
+×
+D
+h
+×
+D
+h
+.
+W_{0},W_{1}\in\mathbb{R}^{B\times H\times D_{h}\times D_{h}}.
+(1)
+The caller carries these activations between segments and may detach them at a
+credit boundary.
+W
+0
+W_{0}
+is the fast tier and can change on every forward pass.
+W
+1
+W_{1}
+is the episodic tier and uses a smaller learned gate. The model owns two
+shared parameter tiers.
+W
+2
+W_{2}
+is trainable slow state, while
+W
+3
+W_{3}
+has gradients
+disabled and remains fixed. Equation
+1
+makes the key
+ownership distinction explicit:
+W
+0
+W_{0}
+and
+W
+1
+W_{1}
+scale with the local batch,
+whereas
+W
+2
+W_{2}
+and
+W
+3
+W_{3}
+do not.
+Figure
+2
+summarizes the lifecycle and write boundaries of
+the four tiers.
+The baseline write rule processes key, value, and write-strength tuples in
+sequence. For one position, it applies
+W
+(
+t
++
+1
+)
+=
+W
+(
+t
+)
++
+β
+t
+​
+(
+v
+t
+−
+W
+(
+t
+)
+​
+k
+t
+)
+​
+k
+t
+⊤
+.
+W^{(t+1)}=W^{(t)}+\beta_{t}\left(v_{t}-W^{(t)}k_{t}\right)k_{t}^{\top}.
+(2)
+This delta update corrects the current value prediction and follows the
+fast-weight interpretation of linear attention
+Schlag et al. (2021)
+.
+Memoir applies the same typed update-rule interface to either a hand-written
+rule or a learned replacement. The experiments in this paper use the matched
+architectural arms described in Section
+5
+; they do not test
+a learned update rule.
+MEMORY
+four timescales
+PONDER
+variable depth, learned halt
+PREDICT
++
++
+SCORE
+future latent, energy readout
+W
+0
+W_{0}
+fast
+written every forward pass
+W
+1
+W_{1}
+episodic
+gated write per segment
+W
+2
+W_{2}
+slow
+rare consolidation
+W
+3
+W_{3}
+frozen
+never updated, anchor
+increasing update interval
+W
+0
+,
+W
+1
+W_{0},W_{1}
+: per-sample,
+B
+×
+H
+×
+D
+h
+×
+D
+h
+B{\times}H{\times}D_{h}{\times}D_{h}
+sleep: distill
+W
+0
+,
+W
+1
+W_{0},W_{1}
+into
+W
+2
+W_{2}
+, reset fast
+ℓ
+=
+1
+,
+…
+,
+L
+\ell=1,\dots,L
+, per-position halt
+h
+(
+ℓ
+)
+h^{(\ell)}
+F
+θ
+F_{\theta}
+h
+(
+ℓ
++
+1
+)
+h^{(\ell+1)}
+halting head: continue or emit
+read
+update rule
+(
+W
+,
+k
+,
+v
+,
+β
+)
+→
+W
+′
+(W,k,v,\beta)\to W^{\prime}
+delta (fixed) or RuleNet (learned)
+write every iteration
+the tested coupling
+context
+h
+h
+P
+ψ
+P_{\psi}
+predictor
+z
+^
+t
++
+Δ
+\hat{z}_{t+\Delta}
+EMA teacher
+z
+¯
+t
++
+Δ
+\bar{z}_{t+\Delta}
+, stop-grad
+E
+ϕ
+​
+(
+z
+^
+,
+z
+¯
+)
+E_{\phi}(\hat{z},\bar{z})
+energy
+e
+t
+e_{t}
+low
+=
+=
+coherent
+high: ponder more or abstain
+informs halting
+forward read
+tested write (hypothesis)
+stop-grad / EMA
+frozen
+Figure 1:
+One Memoir layer. Left: four weight tiers ordered by update interval,
+with per-sample fast and episodic state and shared slow and frozen parameters.
+Middle: the variable-depth pondering loop; the highlighted red path writes the
+fast tier through the update rule on every active iteration and is the coupling
+tested in Section 5. Right: future-latent prediction against a stop-gradient
+EMA teacher, scored by an energy head that informs halting.
+W
+0
+W_{0}
+fast
+written every forward pass
+W
+1
+W_{1}
+episodic
+gated write per segment
+W
+2
+W_{2}
+slow
+rare consolidation
+W
+3
+W_{3}
+frozen
+never updated, anchor
+within pass
+per session
+shared, durable
+immutable
+increasing update interval
+sleep: distill
+W
+0
+,
+W
+1
+W_{0},W_{1}
+into
+W
+2
+W_{2}
+, reset fast
+Figure 2:
+The tier lifecycle. Information enters the per-sample fast tier, may
+persist in the episodic tier, and reaches the shared slow tier only through the
+proposed sleep consolidation, which then resets fast state. The frozen tier is
+never written. Consolidation is a design component of the interface; this paper
+does not evaluate it.
+3.2
+Variable-depth pondering and tier writes
+Figure
+1
+shows the data path. At recurrent step
+ℓ
+\ell
+,
+the shared block reads the current latent and available tiers, then proposes
+h
+(
+ℓ
++
+1
+)
+=
+F
+θ
+​
+(
+h
+(
+ℓ
+)
+,
+W
+0
+(
+ℓ
+)
+,
+W
+1
+(
+ℓ
+)
+,
+W
+2
+,
+W
+3
+)
+.
+h^{(\ell+1)}=F_{\theta}\!\left(h^{(\ell)},W_{0}^{(\ell)},W_{1}^{(\ell)},W_{2},W_{3}\right).
+(3)
+A halting head emits a probability for each position, following the adaptive
+computation pattern of recurrent models
+Graves (2016)
+. Active positions
+continue until the threshold or configured cap is reached. In the coupled arm,
+the same active mask gates tier writes after each recurrent transition. In the
+read-only arm, pondering does not write
+W
+0
+W_{0}
+or
+W
+1
+W_{1}
+; the surrounding
+forward-pass boundary retains the normal update path. Equation
+3
+therefore describes a stationary operator only for the read-only arm.
+Algorithm 1
+Pondering with optional tier writes
+0:
+latent
+h
+h
+, tiers
+(
+W
+0
+,
+W
+1
+)
+(W_{0},W_{1})
+, maximum steps
+L
+L
+, coupled flag
+c
+c
+1:
+initialize active mask
+a
+a
+to true and accumulated halt mass to zero
+2:
+for
+ℓ
+=
+1
+\ell=1
+to
+L
+L
+do
+3:
+read
+(
+W
+0
+,
+W
+1
+)
+(W_{0},W_{1})
+for active positions and compute candidate
+h
+~
+\tilde{h}
+4:
+set
+h
+←
+h
+~
+h\leftarrow\tilde{h}
+where
+a
+a
+is true
+5:
+compute halt probabilities and update
+a
+a
+6:
+if
+c
+c
+is true
+then
+7:
+derive keys, values, and write strengths from
+h
+h
+8:
+update
+W
+0
+W_{0}
+by Equation
+2
+where
+a
+a
+was active
+9:
+update
+W
+1
+W_{1}
+through its gated write path
+10:
+end
+if
+11:
+if
+all positions halted
+then
+12:
+break
+13:
+end
+if
+14:
+end
+for
+15:
+return
+h
+h
+,
+(
+W
+0
+,
+W
+1
+)
+(W_{0},W_{1})
+, halt steps, ponder cost
+Algorithm
+1
+exposes the tested coupling. It also exposes why an
+energy signal might fail: the latent and its memory-conditioned scoring context
+can change in the same loop. The ablation preserves parameter counts and the
+declared forward compute match while removing only those within-loop writes.
+3.3
+Future-latent and energy objectives
+Memoir predicts a future target latent from the current representation. A
+teacher encoder supplies stop-gradient targets, and an exponential moving
+average updates the teacher. This design follows predictive representation
+learning rather than token reconstruction
+Grill et al. (2020)
+;
+Bardes et al. (2021)
+.
+For prediction horizon
+Δ
+\Delta
+, the model minimizes a latent regression loss
+between
+z
+^
+t
++
+Δ
+\hat{z}_{t+\Delta}
+and
+z
+t
++
+Δ
+z_{t+\Delta}
+. An energy head also scores
+coherent and corrupted pairs. We report the margin
+m
+=
+𝔼
+⁡
+[
+E
+⁡
+(
+corrupted
+)
+]
+−
+𝔼
+⁡
+[
+E
+⁡
+(
+coherent
+)
+]
+,
+m=\mathbb{E}[E(\text{corrupted})]-\mathbb{E}[E(\text{coherent})],
+(4)
+so a positive value means coherent pairs receive lower energy. The independent
+failure prediction expected within-loop memory rewriting to make this head
+gameable. Section
+5
+reports that the measured margin in
+Equation
+4
+instead grew during training.
+4
+Implementation
+The implementation contains 5,920 lines under
+memoir/
+, 2,061 lines of
+tests, and 53 Python files. The current test run contains 70 passing tests.
+The frozen interface contract fixes tensor shapes, ownership, and return types
+for update rules, pondering, energy, and latent prediction. It defines
+W
+0
+W_{0}
+and
+W
+1
+W_{1}
+as per-sample activations with shape
+B
+×
+H
+×
+D
+h
+×
+D
+h
+B\times H\times D_{h}\times D_{h}
+. It defines
+W
+2
+W_{2}
+as a shared trainable
+parameter and
+W
+3
+W_{3}
+as a shared parameter with gradients disabled. A tier-state
+detach operation cuts graphs at caller-selected segment boundaries.
+The optimized delta rule preserves the sequential recurrence in
+Equation
+2
+. Within each token chunk, it constructs the strictly
+lower triangular key Gram matrix and solves a unit lower triangular system.
+Python iterates over chunks rather than token positions. The pondering hot path
+uses an update-only entry point that avoids materializing diagnostics discarded
+by training. Plastic state stays in fp32 on the measured system. Explicit
+batched matrix multiplications serve tier reads, and activation checkpointing
+is available per pondering iteration. Section
+5
+reports the
+measured effect of these changes.
+5
+Experimental Evaluation
+5.1
+Associative recall protocol
+The task is procedural associative recall with key interference. It uses 64
+possible values, 16 distractors, and interference 0.85. Arm A couples pondering
+and memory: every pondering iteration writes the fast tier
+W
+0
+W_{0}
+. Arm B reads
+W
+0
+W_{0}
+during pondering but writes it only between forward passes. Both arms
+have 81,738 total parameters and 76,362 trainable parameters. The experiment
+asserts matching declared forward multiply-accumulate counts in code. It also
+holds the optimizer, schedule, data, and seed set fixed.
+We report the mean held-out recall and the 95 percent interval across seeds. The
+primary budget uses 240 training steps and 12 seeds. The longer-training control
+uses 960 steps and 8 seeds. The two arms are exactly paired: for each seed they
+start from bitwise identical weights and consume the same batch at every step,
+so the per-seed difference is the appropriate statistic and we report a paired
+test on it. The per-arm intervals in Table
+2
+use a normal
+quantile and are descriptive only; we do not rest the claim on whether they
+separate, because that separation depends on the quantile chosen.
+Table 2:
+Held-out recall after 240 training steps across 12 seeds. The final
+column is Arm B minus Arm A.
+Arm
+Mean
+95 percent interval
+Difference
+A: coupled
+0.5203
+[0.4522, 0.5883]
+B: read-only
+0.6557
+[0.5953, 0.7160]
++0.1354
+Table
+2
+shows a 0.1354 advantage for read-only pondering at
+the fixed 240-step budget. Figure
+3
+shows the same means and
+descriptive intervals. Because the arms are paired per seed, we test the 12
+per-seed differences directly. The mean difference is 0.1354 with a standard
+deviation of 0.1453, giving a paired
+t
+t
+of 3.23 on 11 degrees of freedom and a
+95 percent interval on the difference of
+[
+0.0431
+,
+0.2277
+]
+[0.0431,0.2277]
+, which excludes
+zero. Read-only pondering wins on 10 of the 12 seeds. We interpret this as a
+measured learning-speed penalty from within-loop writes under this budget. We do
+not interpret it as a capability penalty.
+0.0
+0.1
+0.2
+0.3
+0.4
+0.5
+0.6
+0.7
+held-out recall
+0.5203
+Arm A
+coupled
+0.6557
+Arm B
+read-only
++
+0.1354
++0.1354
+paired
+t
+=
+3.23
+t=3.23
+10 of 12 seeds
+Figure 3:
+Held-out recall at the 240 step budget across 12 seeds. Bars are means,
+whiskers are the reported normal-quantile intervals, shown as descriptive
+context. The paired per-seed test in the text is the primary statistic.
+The coherent-versus-corrupted energy margin over training was
+−
+0.0001
+-0.0001
+,
+0.0035
+0.0035
+,
+0.0037
+0.0037
+,
+0.0100
+0.0100
+,
+0.0181
+0.0181
+,
+0.0224
+0.0224
+, and
+0.0231
+0.0231
+.
+Thus the margin became positive and grew rather than collapsing. The
+halt-at-cap frequency was 11.04 percent. The predicted route to failure, in
+which coupled writes corrupt the energy head by letting memory move toward the
+current latent, did not appear in these diagnostics. Figure
+4
+traces the measured margin across training.
+0.000
+0.005
+0.010
+0.015
+0.020
+0.025
+0
+40
+80
+120
+160
+200
+240
+training step
+energy margin
+margin grows, no collapse
+0.0231
+Figure 4:
+The held-out energy margin grew and held during the twelve seed run.
+The predicted collapse, in which writes lower energy by making memory agree
+with the current latent, did not occur.
+Table 3:
+Held-out recall after 960 training steps across 8 seeds. Both arms
+reach the ceiling, so the control cannot measure a nonzero convergence gap.
+Arm
+Mean
+95 percent interval
+Difference
+A: coupled
+1.0000
+[1.0000, 1.0000]
+B: read-only
+1.0000
+[1.0000, 1.0000]
+0.0000
+Table
+3
+changes the interpretation of the short-budget
+result. After 960 steps, both arms reach 1.0000 and the difference is exactly
+zero. The energy margin ends at 0.1353. This control shows that the 240-step gap
+is not permanent on this task. It does not establish equality at convergence
+on a non-saturating task because the control itself is ceiling limited. That
+question remains unmeasured.
+5.2
+Discarded saturated task
+An earlier run, described in the study brief as using 8 values and 5
+distractors, saturated both arms at 1.0000. The archived summary records 7
+distractors for the same run. The analysis program still printed a confident
+falsified verdict. We discarded that run as uninformative and increased task
+difficulty. This failure of the evaluation setup, rather than the model,
+motivated the 64-value, 16-distractor protocol and reporting raw ceiling
+behavior next to any automated verdict.
+5.3
+Engineering measurements
+We measured engineering paths on an NVIDIA GeForce RTX 5090 Laptop GPU with
+24 GB of memory and compute capability 12.0, using PyTorch 2.11.0+cu128. The
+timings use CUDA events, warmup, and 50 measured iterations. Table
+4
+reports only measured quantities supplied by the
+benchmark records. Effective bandwidth is reported for the delta-rule path.
+Table 4:
+Engineering measurements. Memory values are available for the
+delta-rule forward path only.
+Path
+Before ms
+After ms
+Speedup
+Before MiB
+After MiB
+Delta-rule forward
+0.9073
+0.3509
+2.59
+×
+\times
+40.3
+34.2
+Pondering forward
+14.07
+9.09
+1.55
+×
+\times
+n/a
+n/a
+Full train step
+90.02
+86.11
+1.05
+×
+\times
+n/a
+n/a
+For the delta-rule forward path, effective bandwidth increased from 18.6 GB/s
+to 48.0 GB/s while peak memory fell from 40.3 MiB to 34.2 MiB. The 2.59
+×
+\times
+kernel-level improvement becomes a 1.55
+×
+\times
+pondering improvement and a
+1.05
+×
+\times
+full-step improvement. This narrowing identifies the remaining
+work outside the isolated update rule without projecting an unmeasured speedup.
+6
+Limitations
+The most important limitation is that our ablation does not isolate the variable
+its name suggests. Arm A writes the fast tier once per pondering iteration and
+again between forward passes, so it performs roughly seven times as many writes
+per episode as Arm B, and the in-loop writes do not decay. The task is built so
+that key interference is the bottleneck, which is exactly the regime where
+additional writes into the same key space are expected to hurt on their own.
+The measurement therefore supports the statement that this coupled
+configuration learns more slowly. It does not separate the timing of the writes
+from their volume. The control that would separate them is a third arm applying
+the same ponder-derived writes once between forward passes at matched write
+magnitude, and we have not run it. Any mechanistic reading of the result should
+wait for that arm.
+A second asymmetry runs the other way. The projections that produce in-loop
+writes exist in both arms for parameter matching, but in Arm B they receive no
+gradient and do not affect its output, so roughly 11 percent of that arm’s
+trainable parameters are inert. This handicaps the arm that won, so it does not
+threaten the direction of the result, but the parameter match is more exact than
+the functional match.
+The central result comes from one procedural recall family at one difficult
+configuration. The 960-step control saturates, so performance at
+convergence on a non-saturating task remains unmeasured. It is also a fresh run
+with its own schedule rather than a continuation of the 240-step run. The
+experiment does
+not test natural language, long-horizon continual learning, consolidation into
+W
+2
+W_{2}
+, resistance to catastrophic forgetting, or a learned update rule. The
+energy margin is a task-specific diagnostic and does not establish calibrated
+verification or hallucination detection. LongMemEval and analyses of
+hallucination illustrate why broader memory and reliability evaluations remain
+necessary
+Wu et al. (2024)
+;
+Kalai et al. (2025)
+.
+The parameter and declared forward-compute match controls important confounds,
+but it does not make the two runtime traces identical. Within-loop writes can
+change memory traffic and optimization dynamics by design. The engineering
+measurements come from one GPU, one software build, and the stated benchmark
+procedure. They should not be generalized to other hardware without new
+measurements.
+7
+Conclusion
+Memoir provides a concrete interface for joining fast and episodic weight
+state, shared slow and frozen tiers, adaptive latent recurrence, and a
+future-latent energy objective. Its defining coupling allows pondering to write
+the same fast memory that it reads. On the measured associative-recall task,
+that coupling slows learning at 240 steps: the read-only arm leads by 0.1354 on
+a paired test over 12 seeds. The result does not support an outright
+refutation, and it does not separate write timing from write volume. At 960
+steps, both arms reach 1.0000 and the gap disappears. Since
+that control is ceiling limited, any convergence difference on a
+non-saturating task remains unknown. The predicted energy-head corruption also
+did not occur; the margin grew and held. The next decisive experiment should
+retain headroom through convergence while preserving the same matched arms and
+diagnostics.
+References
+Akyurek et al. (2024)
+Ekin Akyurek, Mehul Damani, Adam Zweiger, Linlu Qiu, Han Guo, Jyothish Pari,
+Yoon Kim, and Jacob Andreas.
+The Surprising Effectiveness of Test-Time Training for Few-Shot Learning.
+arXiv:2411.07279, 2024.
+Bardes et al. (2021)
+Adrien Bardes, Jean Ponce, and Yann LeCun.
+VICReg: Variance-Invariance-Covariance Regularization for Self-Supervised Learning.
+arXiv:2105.04906, 2021.
+Behrouz et al. (2025a)
+Ali Behrouz, Zeman Li, Praneeth Kacham, Majid Daliri, Yuan Deng, Peilin Zhong,
+Meisam Razaviyayn, and Vahab Mirrokni.
+ATLAS: Learning to Optimally Memorize the Context at Test Time.
+arXiv:2505.23735, 2025.
+Behrouz et al. (2025b)
+Ali Behrouz, Meisam Razaviyayn, Peilin Zhong, and Vahab Mirrokni.
+It Is All Connected: A Journey Through Test-Time Memorization, Attentional
+Bias, Retention, and Online Optimization.
+arXiv:2504.13173, 2025.
+Behrouz et al. (2025c)
+Ali Behrouz, Meisam Razaviyayn, Peilin Zhong, and Vahab Mirrokni.
+Nested Learning: The Illusion of Deep Learning Architectures.
+arXiv:2512.24695, 2025.
+Behrouz et al. (2025d)
+Ali Behrouz, Peilin Zhong, and Vahab Mirrokni.
+Titans: Learning to Memorize at Test Time.
+arXiv:2501.00663, 2025.
+Dehghani et al. (2018)
+Mostafa Dehghani, Stephan Gouws, Oriol Vinyals, Jakob Uszkoreit, and Lukasz Kaiser.
+Universal Transformers.
+arXiv:1807.03819, 2018.
+Geiping et al. (2025)
+Jonas Geiping, Sean McLeish, Neel Jain, John Kirchenbauer, Siddharth Singh,
+Brian R. Bartoldson, Bhavya Kailkhura, Abhinav Bhatele, and Tom Goldstein.
+Scaling up Test-Time Compute with Latent Reasoning: A Recurrent Depth Approach.
+arXiv:2502.05171, 2025.
+Gladstone et al. (2025)
+Alexi Gladstone, Ganesh Nanduru, Md Mofijul Islam, Peixuan Han, Hyeonjeong Ha,
+Aman Chadha, Yilun Du, Heng Ji, Jundong Li, and Tariq Iqbal.
+Energy-Based Transformers Are Scalable Learners and Thinkers.
+arXiv:2507.02092, 2025.
+Graves (2016)
+Alex Graves.
+Adaptive Computation Time for Recurrent Neural Networks.
+arXiv:1603.08983, 2016.
+Grill et al. (2020)
+Jean-Bastien Grill, Florian Strub, Florent Altche, et al.
+Bootstrap Your Own Latent: A New Approach to Self-Supervised Learning.
+arXiv:2006.07733, 2020.
+Hao et al. (2024)
+Shibo Hao, Sainbayar Sukhbaatar, DiJia Su, Xian Li, Zhiting Hu, Jason Weston,
+and Yuandong Tian.
+Training Large Language Models to Reason in a Continuous Latent Space.
+arXiv:2412.06769, 2024.
+Kalai et al. (2025)
+Adam Tauman Kalai, Ofir Nachum, Santosh S. Vempala, and Edwin Zhang.
+Why Language Models Hallucinate.
+arXiv:2509.04664, 2025.
+Kirkpatrick et al. (2016)
+James Kirkpatrick, Razvan Pascanu, Neil Rabinowitz, et al.
+Overcoming Catastrophic Forgetting in Neural Networks.
+arXiv:1612.00796, 2016.
+Schlag et al. (2021)
+Imanol Schlag, Kazuki Irie, and Juergen Schmidhuber.
+Linear Transformers Are Secretly Fast Weight Programmers.
+arXiv:2102.11174, 2021.
+Sun et al. (2024)
+Yu Sun, Xinhao Li, Karan Dalal, Jiarui Xu, Arjun Vikram, Genghan Zhang,
+Yann Dubois, Xinlei Chen, Xiaolong Wang, Sanmi Koyejo, Tatsunori Hashimoto,
+and Carlos Guestrin.
+Learning to (Learn at Test Time): RNNs with Expressive Hidden States.
+arXiv:2407.04620, 2024.
+Tandon et al. (2025)
+Arnuv Tandon, Karan Dalal, Xinhao Li, et al.
+End-to-End Test-Time Training for Long Context.
+arXiv:2512.23675, 2025.
+Wang et al. (2025)
+Dustin Wang, Rui-Jie Zhu, Steven Abreu, et al.
+A Systematic Analysis of Hybrid Linear Attention.
+arXiv:2507.06457, 2025.
+Wu et al. (2024)
+Di Wu, Hongwei Wang, Wenhao Yu, Yuwei Zhang, Kai-Wei Chang, and Dong Yu.
+LongMemEval: Benchmarking Chat Assistants on Long-Term Interactive Memory.
+arXiv:2410.10813, 2024.
+Wu et al. (2022)
+Yuhuai Wu, Markus N. Rabe, DeLesley Hutchins, and Christian Szegedy.
+Memorizing Transformers.
+arXiv:2203.08913, 2022.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+      methods listed below:
+Click the "Report Issue"
+(
+)
+button, located in the page header.
+Tip:
+You can select the relevant text first, to include it in your report.
+Our team has already identified
+the following issues
+. We appreciate your time reviewing and reporting rendering errors we
+      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+      should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+      all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a
+list of packages that need conversion
+, and welcome
+developer contributions
+.
+We gratefully acknowledge support from our
+major funders
+,
+member institutions
+,
+,
+        and all contributors.
+About
+·
+Help
+·
+Contact
+·
+Subscribe
+·
+Copyright
+·
+Privacy
+·
+Accessibility
+·
+Operational Status
+(opens in new tab)

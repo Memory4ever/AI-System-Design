@@ -1,0 +1,15 @@
+# 2611.18494v1 — ARCHER
+
+ARCHER: From Rationale Imitation to Executable Reasoning in Small Language Models；exact https://arxiv.org/html/2611.18494v1 / RAW_html_18494.gz，Mon16资格既有。2+2+2=6：普通rationale imitation不训练执行接口→typedaction/确定runtimeOBSERVE与modeltokenmask/受toolneed与outcome条件控制的trace奖励→重审形似与实际计算/训练target，不因组合分数本身准入。actual§3–6/limits完整/T1–3，A3.5–6/A4.3–8/A5必要，C1–2/C5–9、F/G完整必要；未C3–4全部normalize/全部B/D/E表、代码/复现。一般工具数值推理训练采用，不扩科学应用。
+
+TRACE当前deterministicrulecompiler只保证GSM8K inline <<expr=result>>外化，prose未标算式仍text；不是自动所有自由CoT语义编译。READ/PLAN/CALL_CALC/OBSERVE/VERIFY/ANSWER，runtime插OBSERVE不由模型自由生成；SFT只model-generatedpositions算loss，observation仅condition。Toolcalc精确不保分解/输入expr/消费正确，typedtrace不保真实reasoningfaithfulness。
+
+Compiler修rationalearithmetic只修observation不重写推理骨架，finalgold强制targets并剔####marker。C8VERIFYmetadata含gold_final_answer、main声称不序列化到modelprefix/rollout，**只作者声明未核artifactserializer**，不因metadata存在直接判泄漏，也不授本项目已排除。C6 allprepared retainedartifact但onlyok/calc_only训练，C7“失败不丢”是artifact层不是train层；主G所有7473和训练实际status过滤数量未闭，不能全部数据无筛。Expectedtoolneed由reference是否有calcblock，不是真必要性oracle；unmarked算式可被当不need。
+
+HiGRA outcome2/tool1/process.5/alignment.25是加权数值次序不是严格词典序，多个aux可抵outcome差。toolneed时presence/pairedobservation/exprruntimeconsistency，malformedcall计m分母/errorobs只有presence不consistency；无need时avoidtool高分会罚另一合法解的有用工具。process有format/VERIFYpresence/短/final等，VERIFYtag非验证逻辑，tracealign setoverlap无顺序/正确性的保证。align只outcomecorrect或toolscore>.6才开，tool合格但最终错仍可alignment，不能“只有正确才奖shape”。Penalty软长/looplabel没展示独立loop检测。GRPO grouped4/tokenmean/clipformula无全理论采用，G实现标dr_grpo/rewardscalingnone/sum_then_normalize与A5标准groupstd印式不完全同口径，不补唯一精确objective；OBS mask SFT明确但RL印式token全τ未独立代码核，不授本项目已验证动作tokenmask。
+
+GSM8K officialtrain/test、只训练此集/其他mathtransfer自报；mainall7backbonecontrollednativeformats/oneanswer但两baseline组初始化不同，原dataset可能pretrain污染未排。StageFalconbase77.40，另一mainCoTFSP73.61不同协议勿混。TRACE79.06→full85.96，valid68.7→82.4/obscons.84→.93支持执行质量与final区分，但不把parser自检label当外部真实因果。OutcomeGRPO82.35/flat83.10/no-gate82.95的有限同backbone控制支持组合，不授各component所有domain必要；rewards/evaltool/process共用同评分器，训练分数升非独立label。AIME30single exactmatch阶梯，无bootstrap/多trainseed；defaultseed42，所有小差不补显著/非劣。PolyMATH18language同500parallelproblem有相关，不当9000独立。
+
+作者称全训练推理在单M5Pro64GBmacOS26.5/MLX.31.2/MPS/Python3.10.20，无discreteGPU；G SFT LoRAr8a16drop.05/qkvo/b1acc16/twoepoch/max256/fp16，RLquant4bitload/b1acc4/120step/G4/384prompt256completion/T.8/KL0。生成12steps×96tokens与direct512不同原生预算，不能uniformcall/token证明samecost。G表“allfive”caption“allseven”内部身份冲突留，未执行不验架构模块兼容。Runtime插入工具/每step重prefill/全部SFT/RLfailedcandidate/compile与各模型benchmark费用不披露wall不报净速；“两阶段更稳定”无直接fromscratchRL消融不作普遍证明。
+
+拟Only：actual比较Ch29 216–233typedcall/observation-v目标/mask、Ch31 886–904条件惩罚资格与1135–1148 action-vobservation训练对象。已有两mask与tool目标分责，不冒已有这套calculatorcompiler/HiGRA gate算法。当前新增是GSMinline编译监督与特定reference-need/格式/重权门组合的有限训练实例，保其executablility/accuracy受控证据，不把手工权重/gate或形似reference的算术trace升成一般tool-reasoning配方；compiler支持/necessity代理/重复评价与预算身份限制尤其保。不是因小模型/数学本身拒长期贡献，也不要求无领域限制才写；只不为现阶段可承载的typedtool主线重复一套具名组合。具名新toolconsumer的编译支持/标签与同费控制可定点重开。标准6/Only待sole核，不预闭。

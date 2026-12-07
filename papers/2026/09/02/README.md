@@ -2,11 +2,16 @@
 
 **规范：** V3
 **窗口：** 2026-09-01T09:00:00+08:00 ～ 2026-09-02T09:00:00+08:00
+**窗口说明：** 按 2026-11-21 恢复既有日报增量查漏的授权，保留原滚动窗口、候选日期、评分、链接与有效证据；只补自然日内此前遗漏的公开事件。
+**补充窗口：** 2026-09-01 ～ 2026-09-01
+**冻结候选日期：** [补查前原报告](../_sources/daily-20260902/baseline-before-supplement-20261121.md)
 **状态：** 完成
 **Books：** 纳入本次
-**检查时间：** 2026-09-07T16:43:01+08:00
+**检查时间：** 2026-11-21T21:38:53+08:00
 
 ## 1. 结论
+
+以下三段保留原滚动窗口的已验结果；本次补查另计，不继承原窗的完成声明。
 
 本日报沿用户认可的题摘初筛继续，不重扩原始池、不继承旧完成标签。实际书稿增量围绕量化与缓存的状态边界、生成/诊断代理与真实行为的区别，以及Agent累计风险与独立授权。
 
@@ -14,24 +19,28 @@
 
 普通作者待审为0；126项完成当前采用命题所需证据审阅，另2项中心证据争议、1项必要artifact缺失。Books决定为**整合11项、已有覆盖76项、仅报告39项、暂缓3项**。11项实际增量落入10章，Ch11输出监督粒度和Ch54 UMA容量/恢复边界也已写后独立通过。普通作者与独立审阅、逐ID整稿检查均已结束；来源/日期限制、两项中心争议和一项artifact缺口已经隔离，不用于候选正面结论或Books写入，作为本窗终态保留项定点重开。
 
+9 月 1 日自然日增补 **23 个家族**：21 个新公开事件与 2 个重要修订事件；其中 20 项完成标准证据审阅，3 项完成定点深入，不重算修订家族评分。重点是三条可分开的取舍：渲染质量不能代理世界模型的隐藏状态写入；训练数据的自评、独立验证与最终留出不能混成一个分数；推理系统正确性要先分清逻辑状态不同步和 batch 数值分轨。补窗 Books 已有覆盖 6 项、仅报告 17 项、无新增写入，保留原 11 项历史整合。新增可采用命题只在各自对照的模型、任务与执行条件内成立；本轮独立复核通过。
+
 ## 2. 来源覆盖
+
+下表保留原滚动窗依据，并附本次自然日查漏。补窗的实际日期、逐来源停止位置与查漏判断另见[本日补查记录](../_sources/daily-20260902/DISCOVERY_20261121.md)。
 
 | 来源 | 检查范围与依据 | 结果 | 缺口 |
 | --- | --- | --- | --- |
-| SRC-OPENAI | Path to Astra 的核心说明与官方 RSS Sep01 13:00Z；本窗北京时间21:00；Sep03 overview 为后续事件，不混入  原始检查 | 已检查 | 无 |
-| SRC-ANTHROPIC | 复用官方 Research 相邻日期 Sep04→Aug28/Aug26 的定点检查  原始检查 | 已检查 | 无 |
-| SRC-GOOGLE-AI | Agentic Video首发JSON-LD Sep01 17:00Z恢复在窗；另复用共享日期检查，不重扫年级目录 | 受阻 | 1项贡献候选；另两项研究页只标2026不能分配日窗 |
-| SRC-META-AI | Muse Spark1.3 Sep02 08BJ首发及evaluation methodology已有核心审查；新卡另按arXiv首次公开去重  原始检查 | 已检查 | Muse只能力/版本与非匹配排名，未披露新机制，贡献排除，不作零命中 |
-| SRC-QWEN | 中英文发布API定点日期与Qwen-Drive触发的官方cs.CV Wed2公开批次  原始检查 | 已检查 | 论文00111恢复本窗；Sep03 Blog是后续重复，不按提交日改归属 |
-| SRC-DEEPSEEK | 官方API Updates日期边界Aug21→Aug13已跨过本窗  原始检查 | 已检查 | 无 |
-| SRC-MOONSHOT | FlashKDA精确commit及GitHub事件时刻；Kimi0.40属于下一窗口，迁移提示不入选  原始检查 | 已检查 | 无 |
-| SRC-TENCENT-HUNYUAN | 共同中国来源检查；用户Research目录截图可见最新Aug28 | 受阻 | 尚缺完整可读取目录与原文链接，不能将截图扩大为完整覆盖 |
-| SRC-ZAI | 同一共同记录；官方研究目录时间排序，Aug26→Aug14→Jun16已越过窗口  原始检查 | 已检查 | 无 |
-| SRC-BYTEDANCE-SEED | Research/Blog/Publication定点日期检查，最新已早于窗口  原始检查 | 已检查 | 无 |
-| SRC-BAIDU-ERNIE | 官方博客最新May09，下一页为更旧内容  原始检查 | 已检查 | 无 |
-| SRC-XIAOMI-MIMO | 共同记录已恢复原始route/frontmatter/iframe；Blog日期Jun10/Jun8/May30及更旧，Paper区亦早于本窗  原始检查 | 已检查 | 无 |
-| SRC-MINIMAX | 中英文研究列表最新Aug13；官方llms→techblog.md恢复May13 AgentTeam目录  原始检查 | 已检查 | 无 |
-| SRC-ARXIV | 官方Wed2 cs.AI/LG/CL/DC批次，521身份的当前初筛见逐项记录 | 受阻 | 初筛521项及126项arXiv候选作者审阅完成；00002/00351日期身份冲突单列，不纳入确定本窗分母 |
+| SRC-OPENAI | Path to Astra 的核心说明与官方 RSS Sep01 13:00Z；本窗北京时间21:00；Sep03 overview 为后续事件，不混入  原始检查。补窗 [RSS](https://openai.com/news/rss.xml) 1,421 项按北京时间取三项：Astra 同事件，EHR 和律所案例均不构成新系统机制。 | 已检查 | 无 |
+| SRC-ANTHROPIC | 复用官方 Research 相邻日期 Sep04→Aug28/Aug26 的定点检查  原始检查。补窗同时按 News 日期核 [Enterprise Frontier Safeguards](https://www.anthropic.com/news/enterprise-frontier-safeguards) 官方 09-01 初发，纳入职责分工；另 08-31 的旧事件不搬。 | 已检查 | 无 |
+| SRC-GOOGLE-AI | Agentic Video首发JSON-LD Sep01 17:00Z恢复在窗；另复用共享日期检查，不重扫年级目录。补窗 [DeepMind](https://deepmind.google/blog/rss.xml) 和 [Google Research](https://research.google/blog/rss/) 各 100 项，前者无本日条目，后者 TimesFM-3 不入主线；DeepMind Publications 定点见 09-01 写作伙伴、08-26 Visual General Intelligence，前者仅局部 HCI 设计证据。 | 受阻 | 1项贡献候选；另两项研究页只标2026不能分配日窗。Google Research 年目录无完整日级切片，不以 RSS 证明全论文目录覆盖。 |
+| SRC-META-AI | Muse Spark1.3 Sep02 08BJ首发及evaluation methodology已有核心审查；新卡另按arXiv首次公开去重  原始检查。补窗 Research 精选与原近界核 09-06／08-04，并做站内日期线索核对，不得拿当前博客首页代替历史目录。 | 受阻 | Muse只能力/版本与非匹配排名，未披露新机制，贡献排除，不作零命中；未取得 Research Publications 的历史日级截面。 |
+| SRC-QWEN | 中英文发布API定点日期与Qwen-Drive触发的官方cs.CV Wed2公开批次  原始检查。补窗官方 JSON 41 项，08-26 20:30 → 09-03 08:00 跨过目标日；Code npm 本日无分发。 | 已检查 | 论文00111恢复本窗；Sep03 Blog是后续重复，不按提交日改归属 |
+| SRC-DEEPSEEK | 官方API Updates日期边界Aug21→Aug13已跨过本窗  原始检查。补窗 API 日期跨 08-21 → 09-10，作者模型仓两条 09-01 部署配方/卡片更新与 08-31 权重分开。 | 已检查 | 无新增机制或新权重；不从配方推断框架实现和运行验证。 |
+| SRC-MOONSHOT | FlashKDA精确commit及GitHub事件时刻；Kimi0.40属于下一窗口，迁移提示不入选  原始检查。补窗现行 Research 10-24 → 07-16，旧平台 Blog 首条停于 2025-11-07，Kimi Code 相邻 npm 跨 08-28 → 09-02；FlashKDA 已在原表。 | 已检查 | 无 |
+| SRC-TENCENT-HUNYUAN | 共同中国来源检查；用户Research目录截图可见最新Aug28。补窗遵守已明确的停止边界，不复访、不改用其他渠道。 | 受阻 | 尚缺完整可读取目录与原文链接，不能将截图扩大为完整覆盖。只接收之后主动提供的原目录可读证据。 |
+| SRC-ZAI | 同一共同记录；官方研究目录时间排序，Aug26→Aug14→Jun16已越过窗口  原始检查。补窗核 [发布说明](https://docs.z.ai/release-notes/new-released) 仍以 08-26／08-18 为近界。 | 已检查 | 无 |
+| SRC-BYTEDANCE-SEED | Research/Blog/Publication定点日期检查，最新已早于窗口  原始检查。补窗官方 Publications 第 1 页停在 09-19 → 09-01 → 08-31 → 08-26；对应三项作者联合项目页与 arXiv 的 v1/次日公告见 §3–4。 | 已检查 | Seed 目录给 S³Gym/Aspire 08-31 但无时区或更早正文；不据列表标签否定同日首个可核公开正文。 |
+| SRC-BAIDU-ERNIE | 官方博客最新May09，下一页为更旧内容  原始检查。补窗博客可见日期 11-05 → 05-09，Research 与主题内近界无本日具名技术披露。 | 已检查 | 无 |
+| SRC-XIAOMI-MIMO | 共同记录已恢复原始route/frontmatter/iframe；Blog日期Jun10/Jun8/May30及更旧，Paper区亦早于本窗  原始检查。补窗官方 Paper/Blog、June Code 与 Sep 工具调用原页和定点查询只见相邻样本。 | 受阻 | 未取得博客目标日历史截面，不从首页 NEW、Paper 日期或相邻条目推全渠道为零。 |
+| SRC-MINIMAX | 中英文研究列表最新Aug13；官方llms→techblog.md恢复May13 AgentTeam目录  原始检查。补窗中英文当前 Research 目录 10-19 → 08-13，Agent Tech Blog 只核可读日期条目，未定位目标日具名增量。 | 已检查 | 无 |
+| SRC-ARXIV | 官方Wed2 cs.AI/LG/CL/DC批次，521身份的当前初筛见逐项记录。补窗 [09-01 官方 Catchup](https://arxiv.org/catchup?subject=cs.CL&date=2026-09-01) 12 类按主题取线索并以主分类 New/Replacement 和精确版本去重。 | 受阻 | 初筛521项及126项arXiv候选作者审阅完成；00002/00351日期身份冲突单列，不纳入确定本窗分母。补窗不把宽目录当全审池。 |
 
 本轮只使用每日分组与具体触发，不加载每周来源。来源实际检查的限制不因没有拟留候选而消失。
 原始列表与题摘路径、日期依据及补检范围见初筛预览。
@@ -40,7 +49,7 @@
 
 评分按 Design Delta + System Reach + Durability，各0–3分。标准/深入完成只表示采用命题得到相应审阅，不认证全文所有结论或附件。三项暂缓不计证据完成；各项Books决定的具体理由在下一节。
 
-arXiv时间采用官方Wed2公开批次对应北京时间Sep02 08:00，不使用submitted日期代替；本轮映射核验已明确不再加一天。机构时间分别来自原RSS、JSON-LD和精确commit事件。
+原滚动窗 arXiv时间采用官方Wed2公开批次对应北京时间Sep02 08:00，不使用submitted日期代替；本轮映射核验已明确不再加一天。机构时间分别来自原RSS、JSON-LD和精确commit事件。补窗条目使用另行核验的公开自然日。
 
 | 材料 | 公开时间 | 项目贡献与评分 | 审阅结果 | Books决定 |
 | --- | --- | --- | --- | --- |
@@ -173,6 +182,29 @@ arXiv时间采用官方Wed2公开批次对应北京时间Sep02 08:00，不使用
 | [Facet-0: A Robotic Foundation Model for Contact-Rich Precise Manipulation](https://arxiv.org/html/2609.01596v1) | 2026-09-02T08:00:00+08:00 | 2 + 2 + 2 = 6；贡献问题：联合动作与接触力预测把相似进度但不同接触后果分开评价和训练 | 深入完成 | 已有覆盖 — `MULTIMODAL-EMBODIED-VLA` [Ch26](../../../../books/part-03-multimodal-world-models/26-multimodal-embodied-vla.md) |
 | [Beyond Scores: Understanding LLM-as-a-Judge Mechanisms in Summarization Evaluation](https://arxiv.org/html/2609.01604v1) | 2026-09-02T08:00:00+08:00 | 2 + 1 + 2 = 5；贡献问题：judge的误差比较、汇聚和输出可由干预定位，微调雕刻已有通路而非全新评价器 | 标准完成 | 已有覆盖 — `PLATFORM-EVALUATION-SYSTEM` [Ch66](../../../../books/part-06-ai-infrastructure/66-evaluation-system.md) |
 | [Moonshot — FlashKDA 数值纠错](https://github.com/MoonshotAI/FlashKDA/commit/7afb9f454f160a6c4bbc0999beca0a8c40a38934) | 2026-09-01T16:16:56+08:00 | 3 + 2 + 2 = 7；贡献问题：分块三角求解的混合精度纠错，区分精确代数、实际dtype与误差/资源合同 | 深入完成 | 仅报告 — 受限机制/反证保留，具体未整合理由见下文 |
+| [Influence-Directed Distillation](https://arxiv.org/html/2608.29846v1) | 2026-09-01 | sampled-token OPD 的熵影响方向不能由 teacher–student gap 单独决定；对负影响位置按分歧缩减，保留少量强纠错信号；2 + 2 + 2 = 6 | 标准完成 | 仅报告：现有蒸馏接口不变，保留受测的局部重权选择 |
+| [GMTS](https://arxiv.org/html/2608.30632v1) | 2026-09-01 | 回答内部的 token 熵排序不能替代跨回答的更新幅度排序；在同选中比例下重查 advantage 与 entropy 联合选择；2 + 1 + 2 = 5 | 标准完成 | 已有覆盖：`TRAIN-GRPO` [Ch33](../../../../books/part-04-training-system/33-grpo.md#sequence-reward-怎样作用到-tokens) |
+| [TopoCompress](https://arxiv.org/html/2608.30811v1) | 2026-09-01 | 独立相关分可能丢桥接片段；语义与相邻边传播在固定压缩预算下改进受测多跳任务；2 + 1 + 2 = 5 | 标准完成 | 已有覆盖：`AGENT-RAG` [Ch76](../../../../books/part-07-agent/76-rag.md#从逐篇相关转向证据集合的互补与冲突) |
+| [WebWorld](https://arxiv.org/html/2608.30530v1) | 2026-09-01 | 分开探索日志与可监督轨迹；浏览器执行的目标进展和旧能力回归须共同通过，才进入 SFT；2 + 2 + 2 = 6 | 标准完成 | 已有覆盖：`AGENT-WORKFLOW` [Ch81](../../../../books/part-07-agent/81-workflow.md#迭代修复必须重跑完整-invariant而非只验证局部-patch) |
+| [Can Video World Models Track Unobserved World States?](https://arxiv.org/html/2608.30692v1) | 2026-09-01 | 遮挡下跨片段更新规则而非生成画质决定受控组合泛化；比较可改写状态的转移表达能力；3 + 2 + 2 = 7 | 深入完成 | 已有覆盖：`MULTIMODAL-WORLD-MODELS` [Ch25](../../../../books/part-03-multimodal-world-models/25-multimodal-world-models.md) |
+| [Harness-RL](https://arxiv.org/html/2608.29641v1) | 2026-09-01 | 黑盒多会话按接口记录重建可训练前缀，action label 和参数 token 梯度分责；2 + 2 + 2 = 6 | 标准完成 | 仅报告：窄任务上训练对象不同，不改变外部工具的执行权限 |
+| [Call Neighbours Yourself](https://arxiv.org/html/2608.29588v1) | 2026-09-01 | 图证据按需揭示，已走到的节点为该次走访提供事后局部训练信号；同文本/计算及保度重连检验图结构作用；2 + 2 + 2 = 6 | 标准完成 | 仅报告：仅约束已知图接口，不将走访信用当来源事实 |
+| [Correctness Forensics for Batch Speculative Decoding v4](https://arxiv.org/html/2510.22876v4) | 2026-09-01 | 重要修订，不重复评分；新增非投机 batch-invariant 数值对照，收窄「输出不一致即投机实现错误」；[原收录](../../../2025/10/29/README.md) | 深入完成 | 已有覆盖：`INFER-SPECULATIVE-DECODING` [Ch48](../../../../books/part-05-inference-system/48-speculative-decoding.md) |
+| [Dynamic Mixture-of-Experts Serving v2](https://arxiv.org/html/2608.16947v2) | 2026-09-01 | 重要修订，不重复评分；严格整数副本预算下以确定性路径舍入替换随机舍入前提；[原收录](../../08/19/README.md) | 深入完成 | 仅报告：抽象在线副本模型的竞争界，不改真实 serving 的拓扑、传输或 SLO 合同 |
+| [S³Gym](https://arxiv.org/html/2608.31100v1) | 2026-09-01 | 将允许探索失败的经验收集与严格的独立留出评估分开，实测历史、摘要或训练如何在不同任务失效；2 + 2 + 2 = 6 | 标准完成 | 仅报告：独立 verifier 的受限文本游戏，不代替真实工作流验收 |
+| [Aspire](https://arxiv.org/html/2608.31111v1) | 2026-09-01 | 将代理对模糊目标的操作化和只交最终 checkpoint 的隐集合反馈分开，揭示局部提升不能推出能力留存；2 + 2 + 2 = 6 | 标准完成 | 仅报告：保留评估协议与负例，不授通用自进化能力 |
+| [Enterprise Frontier Safeguards](https://www.anthropic.com/news/enterprise-frontier-safeguards) | 2026-09-01 | 把厂商留存与跨会话监测分开：客户持有监测数据及密钥，自动监测结果交客户复核；2 + 2 + 2 = 6 | 标准完成 | 仅报告：宣布的职责划分；未披露上线、权限闭环或有效性证据 |
+| [HarnessDev](https://self-developing-agents.github.io/#evidence) | 2026-09-01 | 冻结可运行版本，再分别换执行模型与固定执行模型做留出评估；代理选出的最终版本并不自动泛化；2 + 2 + 2 = 6 | 标准完成 | 仅报告：受测框架和有限演进谱系，显式保留版本回退与独立测试 |
+| [Flow-JEPA](https://arxiv.org/html/2608.29029v1) | 2026-09-01 | 一步确定性预测的误差会在 rollout 中复合；用联合随机 latent 轨迹替代，并显式对比积分与 CEM 迭代预算；2 + 1 + 2 = 5 | 标准完成 | 仅报告：特定规划器和扰动下的局部动力学分支 |
+| [Does Latent Planning Survive Point Clouds?](https://arxiv.org/html/2608.29434v1) | 2026-09-01 | 同场景换点云而非换任务，测稀疏观测失效；当前 latent 可与目标坐标联合生成目标，不必持有目标图像；2 + 1 + 2 = 5 | 标准完成 | 仅报告：模拟几何传感和少数可控目标，不写成实机替换规则 |
+| [How do World Models and Policies Compose in LLM Agents?](https://arxiv.org/html/2608.30067v1) | 2026-09-01 | 分开下一状态预测与任务策略在权重中的读入/写出子空间，用投影、合并和额外训练损失诊断二者的顺序依赖；2 + 2 + 2 = 6 | 标准完成 | 仅报告：文本任务的结构证据，不建立通用 policy/world-model 权重解耦 |
+| [GEARS](https://arxiv.org/html/2608.29322v1) | 2026-09-01 | 评价之后可重用有局部价值的早期生成，而非总是丢弃；低候选预算下重用反退提示何时先多采样；2 + 1 + 2 = 5 | 标准完成 | 仅报告：受测视频搜索的预算边界，不普推到不同生成器或交互时延 |
+| [Off-Manifold Refinement](https://arxiv.org/html/2608.29904v1) | 2026-09-01 | 将外部预测模型的反馈经 latent adapter 注入同一次采样，与加训生成器或反复生成再挑选分离；2 + 2 + 2 = 6 | 标准完成 | 仅报告：物理代理与指令遵循有反向偏好，不改变真正的物理验证责任 |
+| [RoboPhys-3D](https://arxiv.org/html/2608.28718v1) | 2026-09-01 | 实际视频和生成视频共过多套重建，分离基线测量偏差、渲染误差与动作可执行测试；2 + 2 + 2 = 6 | 标准完成 | 已有覆盖：`MULTIMODAL-WORLD-MODELS` [Ch25](../../../../books/part-03-multimodal-world-models/25-multimodal-world-models.md#视觉逼真与三维一致性是两份不同证据) |
+| [AdaVLA](https://arxiv.org/html/2608.29208v1) | 2026-09-01 | 用动作生成轨迹曲率决定是否减少 ODE 步和剪枝，对照启动代价及易失精细任务；2 + 1 + 2 = 5 | 标准完成 | 仅报告：模型/设备各自阈值，没给闭环尾延迟与安全保证 |
+| [AnyWorld](https://arxiv.org/html/2608.29242v1) | 2026-09-01 | 分离动作、相机和本体后重组定向训练例；动作侧单独重组不能复现视觉–语言反事实转移；2 + 2 + 2 = 6 | 标准完成 | 仅报告：特定本体和干预场景，不能替代目标本体的采集或验证 |
+| [DriftingVLA](https://arxiv.org/html/2608.29749v1) | 2026-09-01 | 原生单步训练区别于截掉已训 solver，按每个控制维度的整段轨迹组织损失、输出仍联合；2 + 1 + 2 = 5 | 标准完成 | 仅报告：受测动作空间与计算边界，不保证所有本体成立 |
+| [Temporal Forcing](https://arxiv.org/html/2608.30643v1) | 2026-09-01 | 等训练条件下，增加历史而不监督跨帧状态不保证能记住遮挡后的进度；2 + 2 + 2 = 6 | 标准完成 | 仅报告：训练期几何 teacher 与局部遮挡真机对照，不赋予部署端几何真值 |
 
 ## 4. 证据与知识整合
 
@@ -952,7 +984,108 @@ fp16 Neumann中间幂在near-collinear keys情形产生大值和抵消；新路�
 
 实际Ch49数值验收与recurrent lowering段已有reference differential、适用slice、dtype/artifact和条件回退，具体分块求逆留作受限实现。拟 仅报告：重要实现纠错必须审，但未证应更改全书既有数值设计结论，也不把kernel名称升级canonical owner。 精确证据与边界。
 
+### [Influence-Directed Distillation](https://arxiv.org/html/2608.29846v1)
+
+v1 §3.2、§4.1、§5.2–5.3 与 §5.7。固定 prefix 和局部 logit 步的一阶熵影响由采样 token 的 teacher–student 对数概率差乘 student 局部分布因子；同号 advantage 不保证同向熵变化。只在预估收缩侧缩小幅度，接近一致时缩得更多，不反转强纠错方向。Qwen3-4B 数学 Math teacher→student，AIME 读单样本与多样本结果；表 3 同方案删 gate、硬屏蔽及仅看 advantage 符号均有反退。一个 teacher 标量传输不等于只算一个 student 概率或已省掉端到端开销；pass@k 也不是语义多样性和普适收敛证明。Ch29「KL 方向、温度与支持域」已有 teacher 概率接口与 student 支持域；这里的选择留作局部标准证据。
+
+### [GMTS](https://arxiv.org/html/2608.30632v1)
+
+v1 §3、§4.1–4.3。普通 GRPO/DAPO 把回答级 advantage 广播到位置；回答间权重不同，导致只凭高熵会误排当前策略目标中的更新幅度。GMTS 用 entropy 与回答级信号等局部量近似 logit 梯度排序；不是算出共享模型参数的因果信用。verl 上两方法按 top 20% 比，Qwen 1.5B/7B 检验数学、代码和常识，数学/常识报告平均多采样准确率，代码用 greedy；比例扫描 9/10 个受测配置胜，但不能签所有设置。同选中比例不等 rollout、全词表打分或墙钟均省。Ch33 已把 loss 位置选取、advantage 幅度和真实局部 reward 分账；这个受限代理不改变该主张。
+
+### [TopoCompress](https://arxiv.org/html/2608.30811v1)
+
+v1 §3.3–3.6、§4.4 表 4：query 相关打分保持为传播重启项，相邻 span 与语义近邻形成图，可能使独立低分的证据片段进入同一个 token 预算。图传播在 `K=500/2000` 的 3 个 reader × 3 个多跳数据集配对中，去图均有退步；验证的是模块带来的输出质量差异，不是每条桥接关系都正确、都必要，或图检索可代替核原文。还需算 span 向量、建图传播与 reader，不把单独压缩耗时外推服务 SLO。Ch76 已分开候选覆盖、集合互补和实际交给 reader 的预算；把此具体定长压缩分支保留在日报。
+
+### [WebWorld](https://arxiv.org/html/2608.30530v1)
+
+v1 §2.3–2.5、§3.1/3.3 表 2–3、§4.3。普通浏览器交互中，模型可提修复与待核判据，但执行回放、旧能力保持和接纳记录才决定轨迹能否进入 SFT；被拒步骤可供后续探索，不能当成功示范。等体量 9B 消融保 critique/路由而去 certificate 后 HTMLBench 接近 Raw，去 preservation 则损功能通过率；各 SFT 单 seed，两个 HTML 评测且完整测试集合由报告所述接口限定，不能授现实网页或通用代码正确性。Ch81 已要求在局部修复之后重跑完整 invariant 与提交门；本例只是把这道门的产物接到训练出口，不增改书稿。
+
+### [Can Video World Models Track Unobserved World States?](https://arxiv.org/html/2608.30692v1)
+
+v1 §3.3、§4–6，图 4–6、表 1。五杯遮挡、训练五次交换，最终球位与画质分开评估；扩大 append-only KV 的窗口可回看训练长度的动作史，但走长链退步，多加去噪步不救所测失败。固定近似参数预算的 temporal mixer 对照，允许负特征值的转移可以表达该交换代数，另一条分支更新非线性 fast-weight feature map；只改输出读口、替换成线性内层或使用加性 scratchpad，都不能匹配长链表现。Memory Maze 更换为带位姿漂移的环境后，负谱没有一致收益。因此支持「可改写的跨 chunk 状态要有与任务相称的写规则」，不证明所有动力学要求负谱或真实环境能可靠控制。Ch25 已直接收录同一 v1 的 append-only / mutable state 对照、受控中断、加法 scratchpad 反例与本例范围；与 Ch22 的通用序列状态机分责不变。
+
+### [Harness-RL](https://arxiv.org/html/2608.29641v1)
+
+v1 §3.2–3.3、§4.1/4.3 表 2–3：按接口捕获轨迹，再按会话的 token 前缀树定位可更新位置；通过激活统计提出 action label 与 args 的参数分区及对应梯度路由，不假设一个扁平历史等于原调用状态。Qwen2.5-1.5B/3B 在七个多跳检索问答任务中相对移除 CAPO 总体 F1 改善，但各有反退；联合训练也不普遍好于只训中心。要支付全部 rollout、分区统计和数据对齐成本。本例不把激活分区当功能唯一因果，也不改变 Ch78 的工具名提案、参数生成和真实 executor 授权分界；训练信用是另一个窄问题。
+
+### [Call Neighbours Yourself](https://arxiv.org/html/2608.29588v1)
+
+v1 §4.4、§5.3/5.5/5.7。生成时只看邻居预览，选后才揭示完整内容；训练用已访问目的地的摘要事后重算该节点 token 的局部信用，不把未来观察交给部署时的第一次选择。冻结 14B 同模型的匹配文本、推理计算与保度重连对照区分额外单纯读词与有效拓扑，7B 同 reward 对照隔离 OPSD 信号；一次成功走访需多一次 teacher log-prob 前向。限已有可信图、走访预算和受测任务；摘要偏置、坏边或未走到的证据没有被排除。Ch76「多跳计划必须保留依赖、被剪分支与原文支持」已有证据资格，训练信号只在本例局部保留。
+
+### [Correctness Forensics for Batch Speculative Decoding v4](https://arxiv.org/html/2510.22876v4)
+
+v4 §2.1、§3.1–3.2、§4.2–4.3 表 2、4、6；相对 v3 的诊断结论，新增非投机 batch 数值控制，发现 batch-invariant kernel 开关也改变非投机与单请求参考的一致性。将位置与 KV 错位导致的明显损坏、batch 数值分轨和算法 target law 区分。主表 greedy 精确匹配是 90.8–97.3% 的有限结果，H100 数值控制不是与主表同条件的性能对照；等长分组可减对齐工作，也因等待增加尾时延。Ch48 异长 batch 段已明确 `position/mask/accepted prefix/KV` 逻辑身份，以及非投机批处理也可能有精度失配；这份纠错证据不把 greedy 相等当抽样正确性证明，不写额外书稿。
+
+### [Dynamic Mixture-of-Experts Serving v2](https://arxiv.org/html/2608.16947v2)
+
+v2 §2、§7–9。每轮先观测当前 workload，再从整数副本预算 `k` 内给专家分配；成本是模型定义的最大倒数服务项与副本 `L1` 移动，不知未来。v1 的常数比依赖随机舍入；v2 对已去除资源增广的分数路径做带滞回的确定性舍入、势能控制重复调整，服务膨胀至多三倍，路径移动至多分数移动加 `6k`；主界是 `10 C_PB · OPT + (5 C_PB + 8)k + 16`，依赖所引 positive-body 定理。原稿说明 Lean 相对该定理作形式检查，未在本次运行 Lean；无拓扑、共享链路、请求路由、实际迁移时间或 GPU 服务性能保证。Ch56「请求 Locality 与 Expert Placement 是两道决策」及「Expert Residency Controller 只能优化 Placement，不能重写 Router」已分开逻辑选专家、部署布局和迁移代价；本版本的竞争界留在理论模型，不改现实调度字句，也不逆写旧日的 v1 记录。
+
+### [S³Gym](https://arxiv.org/html/2608.31100v1)
+
+v1 §4.2–4.5、§5.2–5.3 与 §6.1–6.2。七个文本交互游戏允许探索中试错，以隔离的人口和可执行 verifier 检查最终行为；比较历史 ICL、压缩的自评分摘要和独立权重训练。局部策略可压缩时摘要有优势，但精确状态相关任务会因摘要丢细节反退；基于自评的训练并不稳定，也不是用真实 verifier 标签做统一控制。需保任务、可读历史、模型与训练和推理预算，报告机制不代替 Ch81 的独立工作流验收。
+
+### [Aspire](https://arxiv.org/html/2608.31111v1)
+
+v1 §3.2–3.3、§4.2–4.4。给自然语言目标、隐藏六目标共 520 项评价，区分只交最后 checkpoint 与允许有限反馈的运行；只有可审计的候选被接纳。最终一次提交通道的两种 Qwen3.5 大小 × 六目标，每对两次独立运行的均值仅一对高于初始模型；并非所有设定、任何候选均失败。显式任务下的数据策略与模糊目标下的错配不可并表；回归支持将隐藏评估与训练证据分离，不能作开放目标可靠自进化保证。书稿 Ch66 已把 holdout 与开发者调参分开处理；这里保留研究协议及负例。
+
+### [Enterprise Frontier Safeguards](https://www.anthropic.com/news/enterprise-frontier-safeguards)
+
+官方作者页 `datePublished=2026-09-01T00:00:00.000Z`；现页后来有修订字段，不把新增措辞当日性能证据。核心是为需要跨会话核验的企业把活动数据留在客户管理的云存储、密钥和访问策略下，自动信号由客户进一步复核，避免厂商保留与厂商人工审查必须绑定的假设。原文称分期上线，没披露覆盖率、误报、访问审核细节和独立复核结果；厂商零留存不等无任何存储，也不意味着客户已正确履约。Ch72 已区分数据密钥和访问治理、识别与独立处置；此处只保留公开架构职责，不采用检测细节或认证安全有效性。
+
+### [HarnessDev](https://self-developing-agents.github.io/#evidence)
+
+用 Seed/TokenWave 项目页 09-01 的核心公开归属，次日 [arXiv v1 §3.2/3.4、§4.2–4.3](https://arxiv.org/html/2609.01437v1)仅作协议证据，不计第二篇。该工作先冻结能运行的 harness 版本，再在 Creation 跨 executor 检查可移植性、在 Evolution 固定 Gemini executor 检查留出泛化。可见分与留出变化只在 34/64 次切换同向，最终声明的九个版本只有两个为各自留出最优；固定 executor 的另四条演进谱系也非普遍改善。保接受版本、当前 executor、预算和回滚资格，不从一次局部改分或切换数推断通用测试独立性、生产部署或全局最优；Ch84 的验证及晋升边界不因受限 benchmark 改变。
+
+### [Flow-JEPA](https://arxiv.org/html/2608.29029v1)
+
+v1 §4.1、§5.1–5.3 表 1–2、5–6。将基于像素表征的一步点预测换成给定动作的联合 latent flow，初始噪声被模型积分到未来轨迹。四个仿真任务比较干净和人工扰动观察；Push-T 比较同 CEM 迭代以及不同积分步，继续加积分已不改善控制，不能把主表所有收益当同总算力或仅由随机性导致。Ch25 的「单次合理 Rollout 之后：评估条件分布是否对齐」保留多样本和控制验证；该论文只给特定 JEPA/MPC 束和扰动的实现分支，不推广真实传感失效或净时延。
+
+### [Does Latent Planning Survive Point Clouds?](https://arxiv.org/html/2608.29434v1)
+
+v1 §3.1、§4.1–4.3 表 2–3、§5 Limits。同一固定 start–goal 人口比较图像与点云模型，表 2 主比较重评图像 checkpoint，带标记的少 seed 外部结果只作背景；改变编码器、感测噪声与 planner 实际预算均须注明。稀疏点丢失与沿射线噪声的影响不同，最稀薄场景会明显退；在限定目标下，目标坐标加当前 latent 可替代传入存储的目标云，不推出任意目标接口可省真实观察。Ch25 保留 observation 与 planner 接口分责，Ch26 明示标定、相机和真实反馈不由几何表示替代；该结论限模拟重采样和已定义的目标。
+
+### [How do World Models and Policies Compose in LLM Agents?](https://arxiv.org/html/2608.30067v1)
+
+v1 §2.3、§5.1–5.5、§6–8。Qwen 两个模型上分别比较状态预测训练、policy 训练和顺序更新；投影显示两个权重更新可共读部分输入方向、写入接近正交的输出方向，特定投影对直接训练和经状态阶段训练的策略影响不同。ALFWorld 的行为覆盖和额外 next-state loss 或合并干预只支持局部互补；两项文本 benchmark 和不同训练阶段成本并未检验多模态、共享基础权重下的普遍可组合性或推翻原分阶段训练。Ch25/Ch79 已分清预测状态与实际计划执行；子空间结果仅报告，不外推为通用权重分区。
+
+### [GEARS](https://arxiv.org/html/2608.29322v1)
+
+v1 §3.2–3.3、§4.1–4.3，尤其 Fig.5 与 End-to-End Compute。把已生成的部分有效候选交给诊断和局部去噪修订，再回到候选池；奖励、编辑提示和重算均有开销。匹配 NFE 时小预算（如 400 NFE）继续从初始噪声多抽样反而优于重用，大预算受测设置才见相对收益；VBench、少量人评与单次模型步数不等跨硬件、交互负载的全成本。Ch24 拥有采样路径与局部重算取舍；这个有限搜索器作为可替代分支，仅在日报保留预算反例。
+
+### [Off-Manifold Refinement](https://arxiv.org/html/2608.29904v1)
+
+v1 §3.2–3.5、§4.1–4.3、§5 Limits。在部分 flow sampling 步加入冻结预测器的 surprise 方向；小 adapter 仍要训练且换 VAE 需重训，不能称零训练。400 条固定详细 prompt 上的联合物理常识和语义指标改善为作者结果；成本来自另一份 50 条试点，不并成全样本性价比。与 P&P 的人工偏好比较中，物理合理性与指令遵循不同时占优。Ch24 负责采样修正，Ch25「视觉逼真与三维一致性是两份不同证据」负责不得把外观或预测误差当物理真值；冻结代理的有限巧合不改这两章。
+
+### [RoboPhys-3D](https://arxiv.org/html/2608.28718v1)
+
+v1 §3.4、§4.1/4.3、§5.1–5.2。用相同的四种重建器处理被测视频和 reference，利用 reference 的重建差额校准测量器偏差，再分别看像素、几何、状态和任务执行。四个作者所测模型里有感知指标好而状态/动作测试暴露问题的切片；使用同一重建器不保证生成侧和参考侧误差相等，RoboPhyscore 又是按本协议任务信号选子指标，不能代替独立执行。Ch25「视觉逼真与三维一致性是两份不同证据」已要求感知、几何和实际任务分开验收，不将同管线或排行榜写作新通用保证。
+
+### [AdaVLA](https://arxiv.org/html/2608.29208v1)
+
+v1 §IV、§V-A/C–E，表 III–IV。运行期通过 flow 轨迹曲率选积分步，配合免数据的通道重要性评估；Jetson AGX Orin 上 π0.5/X-VLA 与固定步比较，SVD 重要性略能保质量但启动时间反差大。SmolVLA 实机记录中总延迟改善、个别细动作退步；不能从成功率均值推闭环每个周期都安全，曲率不是安全置信度。Ch26 已把生成动作、动作执行时间与真实反馈分账；部署时阈值还须按模型和平台回归，不写默认缩步规则。
+
+### [AnyWorld](https://arxiv.org/html/2608.29242v1)
+
+v1 §3.2/3.6、§4.4–4.6。将人类/机器人视频统一为动作控制、相机和本体上下文三路；用预先识别的策略失败构造只补该经验的目标本体训练例。保持场景并切换左右指令的对照中，只替换动作而不重组视觉不能复制空间语言选择改善。实验限 RoboCasa GR1 与受测 IRON 设置；动作重定向误差、合成接触及目标本体数据开销仍在，不能只凭生成质量批准上机。Ch26「动作先验与跨本体参考必须分开验收」的职责划分不变，仅保留联合数据干预的实证边界。
+
+### [DriftingVLA](https://arxiv.org/html/2608.29749v1)
+
+v1 §IV-B–D、§V-A/C–D 表 II–III、§VI。控制每维的整个时间片段参加 drifting 损失，部署仍联合生成整个 chunk；与同框架的整 chunk/逐时刻组织和已训 flow 一步 Euler 截断比较。仿真和六个实机任务中存在一项多步基线更强，额外 sibling samples 训练也有资源费；作者报告的 action-chunk 生成提速不是整条传感、控制、反馈链的尾延迟。Ch26 的动作块与物理执行契约不变，仅报告固定本体/损失形态的替代。
+
+### [Temporal Forcing](https://arxiv.org/html/2608.30643v1)
+
+v1 §3.3–3.4、§4.3–4.4 表 3。用训练期 4D teacher 对齐历史 tokens 的状态演化并辅以当前帧监督。消融按同初始、同数据、同 10k steps 和 batch 比，仅拼历史或缺时间对齐反而无益；实机遮挡后的累积进度差异明显，而单独技能成功接近，支持区分历史状态与局部技能。仅一类物理任务与少量试次，不把 teacher 监督当真实环境因果或通用对齐。Ch26 保有传感与动作闭环；暂只保留该模型的训练条件与真实任务反例。
+
 ## 5. 缺口与下一步
+
+补窗证据、Books 判断和独立复核已完成。本窗终态保留项不用于正面证据、Books 或无遗漏断言，也不提供性能保证。定点重开条件如下：
+
+- [Google Research Publications](https://research.google/pubs/)有只标年/会议的记录，未取得当日日级清单；其两份 RSS 和 DeepMind 的有日期条目不能代替。若官方提供日级目录或对既有两篇具名研究补公开日期，只恢复 09-01 的项目主题与该篇归属。
+- [Meta / FAIR Research](https://ai.meta.com/research/)未取得目标日 Research Publications 历史切片；当前精选、近界样本和定点检索不能证明全论文目录无事件。未来有官方目标日归档或具名原件时，只处理对应事件。
+- [小米 MiMo Blog](https://mimo.xiaomi.com/)所见邻近日期为若干原文，不是目标日的完整目录。可接受官方目标日 Blog 导出或具名原文及日期，只核当日；不把 Paper 区最新日期当 Blog 收齐。
+- 腾讯混元动态 Research 延用已明确停止要求，本轮未复访或换渠道。若用户或来源之后主动补原目录可读导出，才定点核文档与日期；当前不判零命中，不用其他入口绕行。
+
+以下表格及其结论专属原滚动窗，保留原措辞与待材料边界：
 
 本窗普通作者审阅、独立复核及整稿验收均已做完，可执行待办为0。以下均为本窗终态保留项，不支持正面证据、Books或无遗漏断言；外部材料到达时按所列身份定点重开，不靠重复阅读同一页面解决，也不授权扩展本窗：
 
@@ -967,7 +1100,16 @@ fp16 Neumann中间幂在near-collinear keys情形产生大值和抵消；新路�
 
 未对上述3个证据未决家族写入新机制。11项已整合不依赖这些争议；“已有覆盖”来自实际正文比较，不只是ROADMAP映射。
 
+原表日期异常的后续定位只作索引：[09-03 日报](../03/README.md#5-缺口与下一步)已用实际 New 与 DOI 登记核清 HyperWorld 的 09-02 论文公告；另一具名条目仍缺最早作者正文日期。未移动本日原候选或改写旧窗口。
+
 ## 6. 复核
+
+复核者：独立复核（非作者）
+结论：通过
+
+补窗复查 19 个 arXiv New、两个确切重要修订及两个机构/作者披露，并按各自拟采用命题检查机制、比较协议和限制。两项修订分别只采 batch 数值控制和确定性整数副本理论边界，不将抽象模型外推出实机。抽查 29978 的活跃计算缺口、29910 未隔离归因和三项无实质修订；核 HarnessDev 作者先发与后续 arXiv 的同族关系、Anthropic 分期职责公告不作技术有效性认证。确认 Ch25 的同篇隐藏状态证据及 Ch48、Ch56 已有机制，补窗无必要写入。原 129 条、原窗口及 §4 有效证据逐字一致；V3、局部链接与差额检查通过，格式不替代语义复核。
+
+以下保留原滚动窗的独立复核。
 
 复核者：independent_sep02、root（独立于作者finish_sep02）。
 结论：通过

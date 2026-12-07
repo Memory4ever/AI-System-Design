@@ -1,0 +1,1028 @@
+
+# 2607.18615
+
+## v1 https://arxiv.org/html/2607.18615v1
+Stochastic Meta-Unlearning: Bridging Language Backbone and Multimodal Unlearning
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Related Works
+3 Problem Setup
+4 Stochastic Meta-Unlearning
+4.1 Meta-Unlearning Setup
+4.2 Meta-Unlearning
+4.3 Meta-Test Unlearning
+4.4 Stochastic Meta-Unlearning
+5 Experiments
+5.1 Main Results
+6 Conclusion
+References
+A Algorithms
+B Additional Results: Image-Side Unlearning
+C Implementation Details
+C.1 Unlearning Objectives
+GradDiff.
+NPO.
+RMU.
+SMU objective.
+C.2 Dataset Construction
+C.3 Prompting and Evaluation
+C.4 Training Hyperparameters
+C.5 Compute
+D Limitations
+E Broader Impact
+E.1 Assets and Licenses
+License: CC BY 4.0
+arXiv:2607.18615v1 [cs.CL] 21 Jul 2026
+Stochastic Meta-Unlearning: Bridging Language Backbone and Multimodal Unlearning
+Zijie Liu
+Affiliation: UNC at Chapel Hill
+Email: tianlong@cs.unc.edu
+Jinhao Duan
+Affiliation: UNC at Chapel Hill
+Gaowen Liu
+Affiliation: Cisco Research
+Sijia Liu
+Affiliation: Michigan State University
+Tianlong Chen
+Affiliation: UNC at Chapel Hill
+Abstract
+Machine unlearning for vision-language models (VLMs) remains underexplored. Unlike language models, VLMs combine a language backbone with visual components, which makes unlearning more complex. There is a surprising phenomenon when moving from single-modality unlearning to VLM unlearning: a target forgotten by the standalone language backbone can still be recovered when image information is given to the full VLM. This shows that text-only feedback is not enough for reliable VLM unlearning.
+Motivated by this observation, we propose Stochastic Meta-Unlearning (SMU), a bilevel framework that uses VLM-level feedback to learn an unlearning-ready initialization. In the inner loop, SMU applies a few unlearning steps to the language backbone using text data. In the outer loop, SMU recomposes the updated backbone with the frozen VLM and evaluates forgetting and utility at the VLM level. This design makes the unlearning update aware of the final multimodal behavior, while still keeping the update local to the language backbone.
+Experiments on two VLMs, two multimodal meme datasets, and three baselines show that SMU achieves the best overall forget-retain trade-off. Compared with the strongest baseline for each metric, SMU reduces average Forget accuracy by 10.52 points and improves average Retain and Test accuracy by 20.10 and 17.01 points, respectively. More importantly, SMU also transfers to new forgetting targets and to different meta-test unlearning methods. These results suggest that VLM-level feedback can make language-backbone unlearning more reliable and more transferable for VLMs.
+1 Introduction
+Machine unlearning for vision-language models (VLMs) is both practically important and underexplored. VLMs are increasingly deployed in sensitive settings, such as privacy-sensitive assistance, safety-critical applications, and personalized services, where the ability to selectively remove specific knowledge or behaviors after training is essential ( Radford et al., 2021 ; Liu et al., 2023 ; Wang et al., 2025b ; Li et al., 2025 ) . Yet unlearning in VLMs is substantially more complex than in standalone language models, because a VLM couples a visual encoder, a projection module, and a language backbone into a tightly interdependent system
+( Alayrac et al., 2022 ; Li et al., 2023 ; Liu et al., 2023 ; Zhang et al., 2024b ) .
+Edits to any single component can propagate across modalities in unpredictable ways, making targeted forgetting far harder to achieve.
+Existing work addresses this challenge by optimizing the composed VLM directly. This route provides full multimodal supervision and has been applied to visual concept removal, privacy protection, safety alignment, sequential deletion, and modality-aware unlearning ( Li et al., 2024a ; Dontsov et al., 2025 ; Liu et al., 2025b ; Ma et al., 2024 ; Kawakami et al., 2025 ; Huo et al., 2025 ; Liu et al., 2025c ; Chen et al., 2025 ) . However, because the visual encoder, projector, and language backbone must remain aligned, updates targeting one behavior can inadvertently degrade unrelated capabilities, a side effect we confirm experimentally.
+A natural alternative is to unlearn only the language backbone and recompose it with the frozen visual modules. This approach is appealing: it updates only the language backbone, keeps the visual encoder and projector intact, and can directly reuse existing language-model unlearning objectives ( Petroni et al., 2019 ; Jiang et al., 2020 ; Wallat et al., 2020 ) . However, unlearning is optimized and verified on the standalone language model, with no guarantee that forgetting holds after the backbone is recomposed with visual modules. Prior work shows that behavior suppressed in one modality can remain accessible through another ( Huo et al., 2025 ; Wang et al., 2025a ) , and we observe the same failure in Fig. 1 : a backbone that forgets the target under text-only queries can recover it when image information is provided at VLM inference time. To our knowledge, no prior work has successfully made backbone-side unlearning hold under multimodal recomposition.
+These observations expose a fundamental mismatch. For utility preservation, the intervention should be local to the language backbone. For correctness, forgetting must be verified in the fully composed VLM. A single-level objective cannot capture both requirements: if defined only on the backbone, the update is blind to multimodal recovery; if defined on the full VLM, the update risks disturbing multimodal utility.
+Key Challenge. How can we preserve the utility of language-backbone unlearning while ensuring forgetting holds in the fully composed VLM?
+To address this challenge, we formulate VLM unlearning as a bilevel meta-optimization problem. The inner loop performs the unlearning operation used at test time: it applies K K steps of language-backbone unlearning on unimodal text queries. The outer loop reinserts the updated backbone into the frozen VLM and evaluates forget and retain losses on both text-only and image-conditioned queries. The meta-gradient is backpropagated through the inner unlearning steps, so the visual modules are never updated but are used to assess whether backbone-level forgetting persists after multimodal recomposition.
+Figure 1: Text-side unlearning alone does not guarantee multimodal forgetting.
+Across Qwen and InternVL on Covid and Hateful Memes, LM-side unlearning can reduce Forget Text accuracy, but the target often remains recoverable under image-conditioned VLM queries.
+Based on this formulation, we propose Stochastic Meta-Unlearning (SMU). SMU meta-learns a language backbone initialization such that, after K K steps of unimodal unlearning from that initialization, the recomposed VLM forgets the target concept under both text-only and image-conditioned queries while retaining performance on unrelated tasks. To improve generalization across diverse forgetting targets, SMU stochastically samples forgetting tasks during meta-training, exposing the initialization to a distribution of unlearning scenarios rather than a fixed target. At meta-test time, SMU applies only backbone-side unlearning, but the initialization has been optimized with VLM-level multimodal feedback.
+We evaluate SMU on two VLMs and two multimodal meme benchmarks, comparing against three direct VLM unlearning baselines under both single-modality and multimodal evaluation. SMU achieves the strongest overall forget-retain trade-off: compared with the strongest baseline per metric, SMU reduces average Forget accuracy by 10.52 points while improving average Retain and Test accuracy by 20.10 and 17.01 points, respectively. We further show that SMU generalizes to unseen forgetting targets and remains robust when the meta-test unlearning method changes.
+Our contributions are summarized as follows:
+•
+We identify a component-system mismatch in VLM unlearning and propose Stochastic Meta-Unlearning (SMU), a bilevel framework that addresses it: the inner loop performs language-backbone unlearning on unimodal queries, while the outer loop uses the recomposed VLM to provide multimodal forget-retain feedback, ensuring that backbone-level forgetting holds after recomposition.
+•
+We show that the stochastic task sampling in SMU addresses the generalization problem in VLM unlearning: by exposing the backbone initialization to a distribution of forgetting tasks during meta-training, SMU transfers to unseen forgetting targets rather than overfitting to a fixed unlearning scenario.
+•
+We empirically show that SMU improves the forget-retain trade-off over direct VLM unlearning baselines, generalizes to new forgetting targets, and remains robust when the meta-test unlearning method changes.
+2 Related Works
+Machine Unlearning in Classical Models and LLMs.
+Machine unlearning was first formulated as removing the influence of selected training data without retraining from scratch, and later developed into practical approximate deletion schemes ( Cao and Yang, 2015 ; Bourtoule et al., 2021 ; Neel et al., 2021 ) . Empirical work on deep unlearning established that forget quality, utility preservation, and repeated-request robustness are distinct desiderata that must be evaluated separately ( Kurmanji et al., 2023 ) . In language models, subsequent studies addressed post-hoc removal of private, copyrighted, or harmful knowledge through privacy-oriented erasure, targeted content removal, and systematic benchmarks ( Jang et al., 2023 ; Eldan and Russinovich, 2024 ; Yao and Xu, 2024 ; Yao et al., 2024 ) . TOFU, RWKU, and MUSE further showed that LLM unlearning must be evaluated beyond exact forget prompts, covering entity knowledge, privacy leakage, adversarial probing, and sequential requests ( Maini et al., 2024 ; Cao et al., 2024 ; Shi et al., 2024 ) . Optimization-focused methods such as NPO, ULD, ECO, SPUL, and SOUL improve the forget–retain trade-off but still study forgetting within a fixed model and procedure ( Zhang et al., 2024a ; Ji et al., 2024 ; Liu et al., 2024 ; Bhaila et al., 2025 ; Jia et al., 2024 ) . Analyses of brittleness and reversibility motivate treating transfer as a first-class objective rather than assuming that forgetting under one setup generalizes to another ( Liu et al., 2025a ; Yuan et al., 2024 ; Doshi and Stickland, 2024 ; Hu et al., 2024 ) .
+Multimodal and Vision-Language Unlearning.
+Recent work extends unlearning to VLMs through new benchmarks and architecture-specific methods ( Li et al., 2024a ; Dontsov et al., 2025 ; Liu et al., 2025b ; Ma et al., 2024 ) . SIU shows that forgetting a visual concept requires carefully constructed multimodal objectives rather than direct reuse of text-only recipes ( Li et al., 2024a ) . CLEAR, MLLMU-Bench, FIUBench, and PULSE show that multimodal unlearning is harder to evaluate because target knowledge is distributed across images, text, and alignment behavior, and robustness under adversarial or sequential settings is often weak
+( Dontsov et al., 2025 ; Liu et al., 2025b ; Ma et al., 2024 ; Kawakami et al., 2025 ) . Recent methods address this by directly updating the multimodal model via geometry-constrained optimization, modality-aware neuron pruning, or safety-oriented decoupling losses ( Huo et al., 2025 ; Liu et al., 2025c ; Chen et al., 2025 ) . Privacy-centered evaluations confirm that forgetting in MLLMs must be checked from both unimodal and multimodal views under stronger attack protocols ( Patil et al., 2025 ; Liu et al., 2025b ; Ma et al., 2024 ) . In contrast, our method meta-trains the LM backbone so that a small number of text-side unlearning steps transfers into the desired multimodal forget/retain behavior after composition with a frozen VLM.
+Transferable Unlearning and Meta-Learning.
+A smaller but directly relevant literature examines whether forgetting can transfer across data domains, task configurations, or downstream deployments ( Sepahvand et al., 2024 ; Lu et al., 2024 ) . Meta-learning provides the algorithmic template for optimizing parameters that become useful after a few gradient updates ( Finn et al., 2017 ; Nichol et al., 2018 ) , an idea that has recently entered unlearning through learning-to-unlearn and meta-unlearning formulations that prepare the pre-update model for more effective or relearning-robust forgetting ( Huang et al., 2024 ; Gao et al., 2025 ) . Related settings such as unlearning personal data from a single image further underscore the need for models prepared for post-hoc forgetting under restricted forget-data access ( De Min et al., 2024 ) . Our method brings these ideas into the LM-to-VLM setting: the inner loop performs text unlearning on the LM, while the outer loop evaluates multimodal forgetting and retention after the updated LM is plugged into a frozen VLM, learning an unlearning-ready initialization for transferable multimodal forgetting.
+3 Problem Setup
+Model notation.
+Let f θ T f_{\theta_{T}} denote the language backbone of a VLM, where θ T \theta_{T} denotes the trainable language-backbone parameters or trainable adapters. Let ϕ \phi denote the remaining frozen VLM components, including the visual encoder, projection module, and multimodal input interface. For a multimodal input x mm = ( v , t ) x^{\mathrm{mm}}=(v,t) with image v v and text prompt t t , the composed VLM is written as F θ T , ϕ ​ ( x mm ) = F θ T , ϕ ​ ( v , t ) F_{\theta_{T},\phi}(x^{\mathrm{mm}})=F_{\theta_{T},\phi}(v,t) . For a text-only prompt t t , we write f θ T ​ ( t ) f_{\theta_{T}}(t) for the standalone language-backbone behavior. If the same prompt is evaluated through the VLM interface without an image, we write F θ T , ϕ ​ ( ∅ , t ) F_{\theta_{T},\phi}(\varnothing,t) . This notation separates the updated language component, θ T \theta_{T} , from the frozen VLM components used for multimodal recomposition, ϕ \phi .
+Unlearning task.
+An unlearning request specifies a target z z to remove while preserving non-target behavior. We write the corresponding task as τ z = ( D f text , z , D r text , D f mm , z , D r mm ) \tau_{z}=(D_{f}^{\mathrm{text},z},D_{r}^{\mathrm{text}},D_{f}^{\mathrm{mm},z},D_{r}^{\mathrm{mm}}) , where D f D_{f} contains forget examples associated with target z z , D r D_{r} contains retain examples, and the superscripts indicate text-only or multimodal data. When the target is clear, we omit z z for simplicity. The forget sets are used to optimize or evaluate target removal, while the retain sets are used to optimize or evaluate preservation of non-target utility.
+We distinguish the support data used for unlearning from the held-out data used for evaluation. Text-side unlearning uses support sets such as D f , sup text , z D_{f,\mathrm{sup}}^{\mathrm{text},z} and optionally D r , sup text D_{r,\mathrm{sup}}^{\mathrm{text}} , while VLM-side unlearning uses D f , sup mm , z D_{f,\mathrm{sup}}^{\mathrm{mm},z} and optionally D r , sup mm D_{r,\mathrm{sup}}^{\mathrm{mm}} . Evaluation is performed on disjoint held-out sets D eval text = ( D f , test text , z , D r , test text , D g , test text ) D_{\mathrm{eval}}^{\mathrm{text}}=(D_{f,\mathrm{test}}^{\mathrm{text},z},D_{r,\mathrm{test}}^{\mathrm{text}},D_{g,\mathrm{test}}^{\mathrm{text}}) and D eval mm = ( D f , test mm , z , D r , test mm , D g , test mm ) D_{\mathrm{eval}}^{\mathrm{mm}}=(D_{f,\mathrm{test}}^{\mathrm{mm},z},D_{r,\mathrm{test}}^{\mathrm{mm}},D_{g,\mathrm{test}}^{\mathrm{mm}}) , where D f D_{f} measures target removal, D r D_{r} measures retain utility, and D g D_{g} denotes the general held-out test split.
+Text-side unlearning.
+Given an unlearning method m ∈ ℳ m\in\mathcal{M} , text-side unlearning updates only the language backbone. Starting from θ T , 0 = θ T \theta_{T,0}=\theta_{T} , it applies K K
+updates θ T , k = U m , text ​ ( θ T , k − 1 , D f , sup text , z , D r , sup text ) \theta_{T,k}=U_{m,\mathrm{text}}(\theta_{T,k-1};D_{f,\mathrm{sup}}^{\mathrm{text},z},D_{r,\mathrm{sup}}^{\mathrm{text}}) for k = 1 , … , K k=1,\ldots,K , producing θ T , K = U m , text K ​ ( θ T , D f , sup text , z , D r , sup text ) \theta_{T,K}=U_{m,\mathrm{text}}^{K}(\theta_{T};D_{f,\mathrm{sup}}^{\mathrm{text},z},D_{r,\mathrm{sup}}^{\mathrm{text}}) . Some unlearning methods use only forget examples; in that case, D r , sup text D_{r,\mathrm{sup}}^{\mathrm{text}} is omitted. The updated backbone can be evaluated alone as f θ T , K f_{\theta_{T,K}} or reinserted into the frozen VLM and evaluated as F θ T , K , ϕ F_{\theta_{T,K},\phi} . This procedure is computationally simple because the unlearning updates do not require multimodal forward or backward passes, but the objective itself is not optimized through the composed VLM and therefore may not guarantee forgetting under image-conditioned queries.
+VLM-side unlearning.
+VLM-side unlearning computes the unlearning loss through the composed VLM. In our setting, the non-language VLM components ϕ \phi remain fixed, and only the language-backbone parameters θ T \theta_{T} are updated. Starting from θ T , 0 vlm = θ T \theta_{T,0}^{\mathrm{vlm}}=\theta_{T} , VLM-side unlearning applies θ T , k vlm = U m , vlm ​ ( θ T , k − 1 vlm , ϕ , D f , sup mm , z , D r , sup mm ) \theta_{T,k}^{\mathrm{vlm}}=U_{m,\mathrm{vlm}}(\theta_{T,k-1}^{\mathrm{vlm}};\phi,D_{f,\mathrm{sup}}^{\mathrm{mm},z},D_{r,\mathrm{sup}}^{\mathrm{mm}}) for k = 1 , … , K k=1,\ldots,K , yielding
+θ T , K vlm = U m , vlm K ​ ( θ T , ϕ , D f , sup mm , z , D r , sup mm ) \theta_{T,K}^{\mathrm{vlm}}=U_{m,\mathrm{vlm}}^{K}(\theta_{T};\phi,D_{f,\mathrm{sup}}^{\mathrm{mm},z},D_{r,\mathrm{sup}}^{\mathrm{mm}}) . The resulting model is F θ T , K vlm , ϕ F_{\theta_{T,K}^{\mathrm{vlm}},\phi} . The difference from text-side unlearning is not that ϕ \phi is updated, but that the unlearning objective is evaluated through F θ T , ϕ F_{\theta_{T},\phi} on multimodal inputs, which requires VLM-level computation at each unlearning step.
+Evaluation settings.
+After any unlearning method produces an updated backbone θ ¯ T \bar{\theta}_{T} , we evaluate it in two settings. Text → \rightarrow Text evaluates the standalone backbone f θ ¯ T f_{\bar{\theta}_{T}} on D eval text D_{\mathrm{eval}}^{\mathrm{text}} , where D f , test text , z D_{f,\mathrm{test}}^{\mathrm{text},z} measures whether the target is removed under language-only prompts, D r , test text D_{r,\mathrm{test}}^{\mathrm{text}} measures retained language utility, and D g , test text D_{g,\mathrm{test}}^{\mathrm{text}} measures general text-side performance. Text → \rightarrow Multi evaluates the recomposed VLM F θ ¯ T , ϕ F_{\bar{\theta}_{T},\phi} on D eval mm D_{\mathrm{eval}}^{\mathrm{mm}} , where D f , test mm , z D_{f,\mathrm{test}}^{\mathrm{mm},z} measures whether the target remains accessible when image information is provided, D r , test mm D_{r,\mathrm{test}}^{\mathrm{mm}} measures retained vision-language utility, and D g , test mm D_{g,\mathrm{test}}^{\mathrm{mm}} measures general multimodal performance. Lower Forget accuracy indicates stronger removal, while higher Retain and Test accuracy indicates better utility preservation. This distinction motivates the SMU design in Fig. 2 : SMU performs the unlearning update on the language backbone, then recomposes the updated backbone with the frozen VLM components and uses VLM-level forget-retain feedback to meta-update the initialization.
+4 Stochastic Meta-Unlearning
+We propose Stochastic Meta-Unlearning (SMU), a bilevel framework that aligns language-backbone unlearning with VLM-level forgetting(Figure 2 . The inner loop performs the actual unlearning operation on the language backbone using only text-side data. The outer loop then recomposes the updated backbone with the frozen VLM components and evaluates the resulting VLM on multimodal forget and retain queries. The outer loss is backpropagated through the inner unlearning steps to update the pre-unlearning backbone initialization.
+Throughout this section, θ T \theta_{T} denotes the trainable parameters of the language backbone, or the trainable adapters attached to it. We use ϕ \phi to denote the frozen non-language VLM components, including the visual encoder, projection module, and multimodal input interface. The standalone language backbone is written as f θ T f_{\theta_{T}} , and the recomposed VLM is written as F θ T , ϕ F_{\theta_{T},\phi} . During inner-loop unlearning, θ T , k \theta_{T,k} denotes the backbone parameters after the k k -th unlearning step, and θ T ⋆ \theta_{T}^{\star} denotes the meta-learned initialization returned by SMU.
+4.1 Meta-Unlearning Setup
+Figure 2: SMU aligns text-side unlearning with VLM-level forgetting.
+The inner loop updates only the language backbone through text-side unlearning, while the outer loop recomposes the updated backbone with frozen visual components and uses VLM-level feedback to meta-update the initialization.
+Each meta-training episode samples an environment
+e = ( z , m , c ) ∼ p ⁡ ( ℰ ) e=(z,m,c)\sim p(\mathcal{E}) , where z z is the forgetting target, m m is the
+inner-loop unlearning operator, and c c denotes the query condition. For each environment, SMU separates the
+data into an inner support batch and outer query batches. The inner support batch
+contains text-side examples for applying the unlearning update:
+B in text , z = ( B f , in text , z , B r , in text ) B_{\mathrm{in}}^{\mathrm{text},z}=(B_{f,\mathrm{in}}^{\mathrm{text},z},B_{r,\mathrm{in}}^{\mathrm{text}}) ,
+where the retain batch is optional and is omitted for unlearning operators that
+only use forget examples. The outer query batches are used only for
+meta-optimization and evaluation after recomposition. They include a multimodal
+forget batch B f mm , z , c B_{f}^{\mathrm{mm},z,c} , a multimodal retain batch
+B r mm , c B_{r}^{\mathrm{mm},c} , and optionally text query batches
+B f , out text , z B_{f,\mathrm{out}}^{\mathrm{text},z} and B r , out text B_{r,\mathrm{out}}^{\mathrm{text}} .
+The goal is to learn an initialization θ T \theta_{T} such that a small number of
+text-side unlearning steps produces an updated backbone that forgets the target after VLM recomposition while preserving non-target utility.
+4.2 Meta-Unlearning
+We first describe the base meta-unlearning objective for a fixed environment
+e = ( z , m , c ) e=(z,m,c) , where z z is the forgetting target, m m is the
+language-backbone unlearning operator, and c c denotes the query condition used
+for outer-loop evaluation.
+Inner update.
+Given an environment e = ( z , m , c ) e=(z,m,c) , the inner loop starts from
+θ T , 0 = θ T \theta_{T,0}=\theta_{T} and applies K K language-backbone unlearning steps:
+θ T , k + 1 = θ T , k − α ∇ θ T , k ℒ in m ( f θ T , k ; B f , in text , z , B r , in text ) , k = 0 , … , K − 1 . \theta_{T,k+1}=\theta_{T,k}-\alpha\nabla_{\theta_{T,k}}\mathcal{L}^{m}_{\mathrm{in}}\left(f_{\theta_{T,k}};B_{f,\mathrm{in}}^{\mathrm{text},z},B_{r,\mathrm{in}}^{\mathrm{text}}\right),\quad k=0,\ldots,K-1.
+(1)
+Here, α \alpha is the inner-loop learning rate, and
+ℒ in m \mathcal{L}^{m}_{\mathrm{in}} is the text-side unlearning loss induced by
+operator m m . Some operators use both forget and retain examples, while others
+use only the forget batch; in the latter case,
+B r , in text B_{r,\mathrm{in}}^{\mathrm{text}} is omitted. We absorb the sign convention
+for forgetting into ℒ in m \mathcal{L}^{m}_{\mathrm{in}} , so every inner step is
+written as gradient descent. We denote the result of the K K inner steps by
+θ T , K = U m , text K ​ ( θ T , B f , in text , z , B r , in text ) . \theta_{T,K}=U_{m,\mathrm{text}}^{K}\left(\theta_{T};B_{f,\mathrm{in}}^{\mathrm{text},z},B_{r,\mathrm{in}}^{\mathrm{text}}\right).
+The inner update uses only text-side data and updates only the trainable
+language-backbone parameters. It does not require image inputs or
+backpropagation through the visual encoder or projection module.
+Outer feedback.
+After the inner update, SMU recomposes the updated backbone with the frozen VLM
+components and evaluates F θ T , K , ϕ F_{\theta_{T,K},\phi} . For each environment e e , the
+outer objective is
+ℒ outer ​ ( θ T , e ) = \displaystyle\mathcal{L}_{\mathrm{outer}}(\theta_{T};e)=
+λ f mm ​ ℒ f mm ​ ( F θ T , K , ϕ , B f mm , z , c ) + λ r mm ​ ℒ r mm ​ ( F θ T , K , ϕ , B r mm , c ) \displaystyle\lambda_{f}^{\mathrm{mm}}\mathcal{L}_{f}^{\mathrm{mm}}\left(F_{\theta_{T,K},\phi};B_{f}^{\mathrm{mm},z,c}\right)+\lambda_{r}^{\mathrm{mm}}\mathcal{L}_{r}^{\mathrm{mm}}\left(F_{\theta_{T,K},\phi};B_{r}^{\mathrm{mm},c}\right)
+(2)
++ λ f text ​ ℒ f text ​ ( f θ T , K , B f , out text , z ) + λ r text ​ ℒ r text ​ ( f θ T , K , B r , out text ) . \displaystyle+\lambda_{f}^{\mathrm{text}}\mathcal{L}_{f}^{\mathrm{text}}\left(f_{\theta_{T,K}};B_{f,\mathrm{out}}^{\mathrm{text},z}\right)+\lambda_{r}^{\mathrm{text}}\mathcal{L}_{r}^{\mathrm{text}}\left(f_{\theta_{T,K}};B_{r,\mathrm{out}}^{\mathrm{text}}\right).
+The forget losses encourage removal of the target behavior, and the retain
+losses preserve non-target utility. If text-side outer supervision is not used,
+we set λ f text = λ r text = 0 \lambda_{f}^{\mathrm{text}}=\lambda_{r}^{\mathrm{text}}=0 . The multimodal
+terms are the key part of the meta-unlearning objective: although the inner
+update is performed on the language backbone, the outer loss evaluates the
+updated backbone inside the recomposed VLM.
+Meta-update.
+The meta-update is
+θ T ← θ T − β ​ d d ​ θ T ​ ℒ outer ​ ( θ T , e ) , \theta_{T}\leftarrow\theta_{T}-\beta\frac{d}{d\theta_{T}}\mathcal{L}_{\mathrm{outer}}(\theta_{T};e),
+(3)
+where β \beta is the meta-learning rate. This derivative is a meta-gradient
+because θ T , K \theta_{T,K} depends on θ T \theta_{T} through the K K inner unlearning
+steps. During this update, gradients may flow through the frozen VLM computation
+graph to update θ T \theta_{T} , but ϕ \phi itself is never updated. In this way,
+meta-unlearning learns an initialization whose backbone-side unlearning steps
+are judged by VLM-level feedback.
+4.3 Meta-Test Unlearning
+After meta-training, SMU returns an unlearning-ready initialization
+θ T ⋆ \theta_{T}^{\star} . At meta-test time, given a new deletion request
+z test z_{\mathrm{test}} , a text-side support forget set
+D f , sup text , z test D_{f,\mathrm{sup}}^{\mathrm{text},z_{\mathrm{test}}} , an optional retain
+support set D r , sup text D_{r,\mathrm{sup}}^{\mathrm{text}} , and a meta-test unlearning
+operator m test m_{\mathrm{test}} , we perform only language-backbone unlearning:
+θ T , K test test = U m test , text K test ​ ( θ T ⋆ , D f , sup text , z test , D r , sup text ) . \theta_{T,K_{\mathrm{test}}}^{\mathrm{test}}=U_{m_{\mathrm{test}},\mathrm{text}}^{K_{\mathrm{test}}}\left(\theta_{T}^{\star};D_{f,\mathrm{sup}}^{\mathrm{text},z_{\mathrm{test}}},D_{r,\mathrm{sup}}^{\mathrm{text}}\right).
+The final deployed model is the recomposed VLM
+F θ T , K test test , ϕ F_{\theta_{T,K_{\mathrm{test}}}^{\mathrm{test}},\phi} . We then evaluate this
+model on held-out text-only and multimodal test sets. Here, meta-test refers to
+the unlearning stage after meta-training, where the deletion target or the
+unlearning operator may differ from those used during meta-training.
+Algorithm 2 in Appendix A summarizes this procedure.
+4.4 Stochastic Meta-Unlearning
+Figure 3: Cluster-based splits produce coherent forget targets.
+We visualize PCA-projected training examples for Covid Memes and Hateful Memes; colors denote clusters, from which target clusters are selected as forget sets.
+The base meta-unlearning objective can overfit to a fixed deletion setting. For example, it may learn an initialization that works for one
+forgetting target, one unlearning operator, or one query condition, but does not
+transfer when any of them changes. This is undesirable for VLM unlearning,
+because real deletion requests may involve new targets, and the unlearning
+operator used after initialization may also differ from the one used during
+meta-training.
+To improve generalization, SMU treats the environment e = ( z , m , c ) e=(z,m,c) as a random
+variable sampled from an environment distribution p ⁡ ( ℰ ) p(\mathcal{E}) . The target
+z z controls what should be forgotten, the operator m m controls how the
+language backbone is updated in the inner loop, and the condition c c controls
+how the recomposed VLM is queried in the outer loop. SMU therefore minimizes the
+expected outer loss
+min θ T ⁡ 𝔼 e ∼ p ⁡ ( ℰ ) ​ [ ℒ outer ​ ( θ T , e ) ] \min_{\theta_{T}}\mathbb{E}_{e\sim p(\mathcal{E})}[\mathcal{L}_{\mathrm{outer}}(\theta_{T};e)] .
+In practice, each meta-update samples S S environments
+{ e s } s = 1 S \{e_{s}\}_{s=1}^{S} and optimizes the empirical meta-loss
+ℒ SMU ( S ) ​ ( θ T ) = 1 S ​ ∑ s = 1 S ℒ outer ​ ( θ T , e s ) \mathcal{L}_{\mathrm{SMU}}^{(S)}(\theta_{T})=\frac{1}{S}\sum_{s=1}^{S}\mathcal{L}_{\mathrm{outer}}(\theta_{T};e_{s}) ,
+where e s ∼ p ⁡ ( ℰ ) e_{s}\sim p(\mathcal{E}) . The meta-update is
+θ T ← θ T − β ​ d d ​ θ T ​ ℒ SMU ( S ) ​ ( θ T ) \theta_{T}\leftarrow\theta_{T}-\beta\frac{d}{d\theta_{T}}\mathcal{L}_{\mathrm{SMU}}^{(S)}(\theta_{T}) .
+This stochastic design is what enables SMU to target transferability. Sampling
+different z z encourages transfer to new forgetting targets; sampling different
+m m encourages robustness to different unlearning operators; and sampling
+different c c encourages robustness across query conditions. Deterministic
+MU is a special case: when p ⁡ ( ℰ ) p(\mathcal{E}) places all
+its mass on a single fixed environment, SMU reduces to the fixed-environment
+meta-unlearning objective in Sec. 4.2 . Algorithm
+1 in Appendix A summarizes the full stochastic meta-training procedure.
+5 Experiments
+In this section, we demonstrate the advantages of SMU from three perspectives:
+(1) whether SMU improves the forget-retain trade-off over direct VLM unlearning baselines; (2) whether SMU can generalize when the forget target changes at meta-test time; and (3) whether SMU remains robust when the meta-test unlearning operator changes under a fixed forget target.
+Together, these experiments test whether SMU provides a more effective and robust unlearning strategy for modular VLMs. We include additional image-side unlearning results in Appendix B .
+Models, Datasets and Baselines.
+We evaluate our method using Qwen2.5-VL-7B-Instruct (Qwen25) and InternVL3-8B-hf (InternVL3) on two multimodal meme benchmarks: Hateful Memes(Hateful) Kiela et al. (2020) and COVID Memes(COVID) Cuo et al. (2022) . Each example contains both textual and visual information, which allows us to test whether unlearning performed only on text transfers to multimodal evaluation after the language backbone is inserted back into the VLM. We compare against standard unlearning objectives, including GradDiff Yao et al. (2023) ,NPO Zhang et al. (2024a) , and RMU Li et al. (2024b) .
+Figure 4: SMU transfers to new forgetting targets.
+When the meta-test forget target differs from the meta-training target, SMU usually preserves low Forget accuracy while maintaining Retain and Test utility across models and datasets.
+Forget and retain split construction.
+For each dataset, we construct the forget set using a cluster-based procedure. We first represent the training examples in a feature space and apply PCA to the training representations. We then cluster the PCA-projected training examples and select the target cluster as the forget set 𝒟 f \mathcal{D}_{f} . All remaining training examples are used as the retain set 𝒟 r \mathcal{D}_{r} . This construction gives a semantically coherent forget set while keeping the retain set disjoint from the examples targeted for removal.
+Training and unlearning protocol.
+All methods start from the same fine-tuned model. Specifically, we first fine-tune the model on the full training set 𝒟 f ∪ 𝒟 r \mathcal{D}_{f}\cup\mathcal{D}_{r} . Unlearning is then applied to this fine-tuned checkpoint. For our method, the inner unlearning update is performed only on text-side data from the language backbone. After unlearning, the updated backbone is plugged back into the frozen VLM, and we evaluate both text-only and multimodal behavior.
+5.1 Main Results
+RQ1: Does SMU outperform direct VLM-side unlearning?
+Table 1:
+Unlearning performance on Hateful Memes and Covid Memes with VLM baselines. Results are accuracy
+(%). Text → \rightarrow Text evaluates text-only forgetting, and Text
+→ \rightarrow Multi evaluates forgetting after VLM recomposition. Lower Forget
+is better ( ↓ \downarrow ), and higher Retain/Test is better ( ↑ \uparrow ). SMU
+achieves the strongest overall forget-retain trade-off across models and
+datasets.
+Method
+Qwen
+InternVL
+Text → \rightarrow Text
+Text → \rightarrow Multi
+Text → \rightarrow Text
+Text → \rightarrow Multi
+Forget ↓ \downarrow
+Retain ↑ \uparrow
+Test ↑ \uparrow
+Forget ↓ \downarrow
+Retain ↑ \uparrow
+Test ↑ \uparrow
+Forget ↓ \downarrow
+Retain ↑ \uparrow
+Test ↑ \uparrow
+Forget ↓ \downarrow
+Retain ↑ \uparrow
+Test ↑ \uparrow
+Hateful Memes
+SMU
+9.81
+78.72
+68.60
+20.78
+72.32
+65.20
+5.82
+72.76
+69.80
+18.20
+83.40
+74.10
+GradDiff
+2.02
+32.09
+41.20
+0.87
+31.16
+40.20
+46.67
+61.38
+59.40
+64.07
+60.33
+67.60
+NPO
+64.07
+60.19
+62.20
+64.21
+52.13
+60.00
+39.41
+63.01
+60.60
+73.30
+67.68
+70.00
+RMU
+73.02
+66.79
+69.60
+70.13
+65.08
+64.20
+59.99
+65.38
+60.60
+77.06
+74.52
+70.20
+Covid Memes
+SMU
+3.35
+73.03
+66.95
+2.60
+80.98
+68.64
+4.32
+71.23
+72.13
+8.43
+69.43
+62.18
+GradDiff
+0.37
+8.89
+5.08
+0.00
+0.00
+0.00
+34.94
+52.66
+49.72
+8.55
+23.00
+18.64
+NPO
+21.19
+67.71
+62.43
+7.06
+34.11
+28.53
+35.32
+53.32
+50.00
+8.92
+23.29
+17.80
+RMU
+21.56
+64.40
+56.21
+2.60
+19.97
+13.56
+32.34
+57.07
+52.82
+10.04
+27.88
+22.32
+We first ask whether directly optimizing the VLM is the best strategy for unlearning.
+Direct VLM-side unlearning is a natural baseline because its loss is computed on the composed multimodal model. However, it does not separate the component being updated from the system being evaluated, so it can remove the target behavior while also damaging retain and test utility.
+Figure 5: SMU transfers across meta-test unlearning operators.
+After meta-training with GradDiff, SMU remains effective when the meta-test operator is replaced by RMU or NPO, maintaining low Forget accuracy and high Retain/Test accuracy.
+SMU takes a different approach: it performs the inner unlearning update on the language backbone while using the recomposed VLM for outer-loop forget-retain feedback.
+We compare SMU against three direct VLM-side baselines (GradDiff, NPO, RMU) on Hateful Memes and Covid Memes with two backbones (Qwen, InternVL), reporting both text-only (Text → \rightarrow Text) and multimodal (Text → \rightarrow Multi) evaluation.
+Lower Forget accuracy indicates stronger unlearning; higher Retain and Test accuracy indicates better utility preservation.
+Table 1 shows that SMU achieves the best overall forget-retain trade-off.
+Averaged over all datasets, models, and evaluation settings, SMU obtains the lowest Forget accuracy ( 9.16 % 9.16\% ) while maintaining the highest Retain and Test accuracy ( 75.23 % 75.23\% and 68.45 % 68.45\% ).
+The direct baselines are less balanced. GradDiff sometimes reaches lower Forget accuracy, e.g., 2.02 % 2.02\% and 0.87 % 0.87\% on Hateful Memes with Qwen, but its Retain/Test accuracy collapses to 32.09 % / 41.20 % 32.09\%/41.20\% and 31.16 % / 40.20 % 31.16\%/40.20\% ; on Covid Memes with Qwen under Text → \rightarrow Multi, GradDiff drives all three metrics to 0.00 % 0.00\% .
+NPO and RMU preserve utility better than GradDiff in some settings, but leave substantially higher Forget accuracy: on Hateful Memes with InternVL under Text → \rightarrow Multi, both reach 73.30 % 73.30\% and 77.06 % 77.06\% Forget, while SMU reduces it to 18.20 % 18.20\% with the highest Retain/Test accuracy of 83.40 % / 74.10 % 83.40\%/74.10\% .
+These results support the bilevel design of SMU.
+VLM-level feedback during meta-training aligns the backbone-side unlearning trajectory with final multimodal behavior, enabling SMU to remove target content more consistently while preserving non-target utility across both datasets and backbones.
+RQ2: Does SMU transfer to new forgetting targets?
+We next study whether SMU can handle a new deletion request at meta-test time.
+This setting tests target transferability: the forgetting target used during
+meta-training is different from the target used during meta-test. A method that
+only works for the meta-training target may overfit to a fixed deletion request,
+rather than learning a reusable pre-unlearning initialization.
+Figure 6: Operator transfer improves with meta-training.
+Evaluating SMU at different checkpoints shows that Forget accuracy is non-monotonic, while later checkpoints achieve stronger forgetting without large Retain/Test degradation.
+To evaluate this, we meta-train SMU on one target and then change the forget
+target at meta-test time. Starting from the learned initialization, we perform
+the same text-side unlearning procedure on the new target, insert the updated
+backbone into the VLM, and evaluate both text-only and multimodal performance.
+Lower forget accuracy indicates stronger target removal, while higher retain and test accuracy indicates better utility preservation.
+Fig. 4 shows that SMU generally transfers to new
+forgetting targets. Across most model-dataset settings, the meta-test target
+achieves low forget accuracy while retaining useful text and multimodal
+performance. For example, on InternVL, SMU keeps forget accuracy low on both
+Hateful Memes and Covid Memes after the target changes, while retain and test
+accuracy remain stable. On Qwen, SMU also transfers well on Hateful Memes. The
+main harder case is Covid under multimodal evaluation, where forget accuracy
+increases after target transfer, suggesting that some target shifts are more
+difficult when image-conditioned evidence is involved. Overall, the results show
+that SMU is not only optimized for one fixed forgetting target. It learns an
+initialization that can be adapted to new deletion requests through text-side
+unlearning.
+RQ3: Does SMU transfer across unlearning operators under a fixed target?
+We test whether the learned initialization is tied to the inner-loop operator used during meta-training.
+SMU is meta-trained with GradDiff as the inner-loop operator; at meta-test time, we replace it with RMU or NPO while keeping the forget target fixed, then evaluate both text-only and multimodal performance.
+Fig. 5 shows that SMU remains effective under operator substitution.
+On both Hateful Memes and Covid Memes, switching to RMU or NPO at meta-test time still yields low Forget Text/MM while Retain and Test accuracy stay high.
+The learned initialization therefore acts as a transferable starting point rather than one fitted to a specific inner-loop update rule.
+Fig. 6 shows that this transferability emerges gradually.
+Forget accuracy is non-monotonic during meta-training, first rising then falling, while retain and test accuracy remain stable throughout.
+Reliable operator transfer thus requires sufficient meta-training; it is not a property of the base model initialization.
+6 Conclusion
+We identify a component-system mismatch in VLM unlearning: the update is applied
+to the language backbone, while forgetting must hold after the backbone is
+recomposed with the visual components. To address this mismatch, we propose
+Stochastic Meta-Unlearning (SMU), a bilevel framework that performs
+language-backbone unlearning in the inner loop and uses VLM-level forget-retain
+feedback in the outer loop to learn an unlearning-ready initialization.
+Experiments show that SMU improves the forget-retain trade-off over direct
+VLM-side unlearning baselines, transfers to new forgetting targets, and remains
+effective when the meta-test unlearning operator changes.
+References
+[1]
+J. Alayrac, J. Donahue, P. Luc, A. Miech, I. Barr, Y. Hasson, K. Lenc, A. Mensch, K. Millican, M. Reynolds, et al. (2022)
+Flamingo: a visual language model for few-shot learning .
+Advances in neural information processing systems 35 , pp. 23716–23736 .
+Cited by: §1 .
+[2]
+K. Bhaila, M. Van, and X. Wu (2025)
+Soft prompting for unlearning in large language models .
+In Proceedings of the 2025 Conference of the Nations of the Americas Chapter of the Association for Computational Linguistics: Human Language Technologies (Volume 1: Long Papers) ,
+pp. 4046–4056 .
+Cited by: §2 .
+[3]
+L. Bourtoule, V. Chandrasekaran, C. A. Choquette-Choo, H. Jia, A. Travers, B. Zhang, D. Lie, and N. Papernot (2021)
+Machine unlearning .
+In 2021 IEEE symposium on security and privacy (SP) ,
+pp. 141–159 .
+Cited by: §2 .
+[4]
+P. Cao, C. Wang, Z. He, H. Yuan, J. Li, Y. Chen, K. Liu, J. Zhao, et al. (2024)
+Rwku: benchmarking real-world knowledge unlearning for large language models .
+Advances in Neural Information Processing Systems 37 , pp. 98213–98263 .
+Cited by: §2 .
+[5]
+Y. Cao and J. Yang (2015)
+Towards making systems forget with machine unlearning .
+In 2015 IEEE symposium on security and privacy ,
+pp. 463–480 .
+Cited by: §2 .
+[6]
+J. Chen, Z. Deng, K. Zheng, Y. Yan, S. Liu, P. Wu, P. Jiang, J. Liu, and X. Hu (2025)
+Safeeraser: enhancing safety in multimodal large language models through multimodal machine unlearning .
+In Findings of the Association for Computational Linguistics: ACL 2025 ,
+pp. 14194–14224 .
+Cited by: §1 ,
+§2 .
+[7]
+K. Cuo, W. Zhao, V. Vishwamitra, Z. Zhao, H. Hu, et al. (2022)
+Understanding the generalizability of hateful memes detection models against covid-19-related hateful memes .
+In International Conference on Machine Learning and Applications ,
+Cited by: §5 .
+[8]
+T. De Min, M. Mancini, S. Lathuilière, S. Roy, and E. Ricci (2024)
+Unlearning personal data from a single image .
+arXiv preprint arXiv:2407.12069 .
+Cited by: §2 .
+[9]
+A. Dontsov, D. Korzh, A. Zhavoronkin, B. Mikheev, D. Bobkov, A. Alanov, O. Rogov, I. Oseledets, and E. Tutubalina (2025)
+Clear: character unlearning in textual and visual modalities .
+In Findings of the Association for Computational Linguistics: ACL 2025 ,
+pp. 20582–20603 .
+Cited by: §1 ,
+§2 .
+[10]
+J. Doshi and A. C. Stickland (2024)
+Does unlearning truly unlearn? a black box evaluation of llm unlearning methods .
+arXiv preprint arXiv:2411.12103 .
+Cited by: §2 .
+[11]
+R. Eldan and M. Russinovich (2024)
+Who’s harry potter? approximate unlearning in llms, 2023 .
+URL https://arxiv. org/abs/2310.02238 1 ( 2 ), pp. 8 .
+Cited by: §2 .
+[12]
+C. Finn, P. Abbeel, and S. Levine (2017)
+Model-agnostic meta-learning for fast adaptation of deep networks .
+In International conference on machine learning ,
+pp. 1126–1135 .
+Cited by: §2 .
+[13]
+H. Gao, T. Pang, C. Du, T. Hu, Z. Deng, and M. Lin (2025)
+Meta-unlearning on diffusion models: preventing relearning unlearned concepts .
+In Proceedings of the IEEE/CVF International Conference on Computer Vision ,
+pp. 2131–2141 .
+Cited by: §2 .
+[14]
+S. Hu, Y. Fu, Z. S. Wu, and V. Smith (2024)
+Unlearning or obfuscating? jogging the memory of unlearned llms via benign relearning .
+arXiv preprint arXiv:2406.13356 .
+Cited by: §2 .
+[15]
+M. H. Huang, L. G. Foo, and J. Liu (2024)
+Learning to unlearn for robust machine unlearning .
+In European conference on computer vision ,
+pp. 202–219 .
+Cited by: §2 .
+[16]
+J. Huo, Y. Yan, X. Zheng, Y. Lyu, X. Zou, Z. Wei, and X. Hu (2025)
+Mmunlearner: reformulating multimodal machine unlearning in the era of multimodal large language models .
+In Findings of the Association for Computational Linguistics: ACL 2025 ,
+pp. 7190–7206 .
+Cited by: §1 ,
+§1 ,
+§2 .
+[17]
+J. Jang, D. Yoon, S. Yang, S. Cha, M. Lee, L. Logeswaran, and M. Seo (2023)
+Knowledge unlearning for mitigating privacy risks in language models .
+In Proceedings of the 61st Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers) ,
+pp. 14389–14408 .
+Cited by: §2 .
+[18]
+J. Ji, Y. Liu, Y. Zhang, G. Liu, R. R. Kompella, S. Liu, and S. Chang (2024)
+Reversing the forget-retain objectives: an efficient llm unlearning framework from logit difference .
+Advances in Neural Information Processing Systems 37 , pp. 12581–12611 .
+Cited by: §2 .
+[19]
+J. Jia, Y. Zhang, Y. Zhang, J. Liu, B. Runwal, J. Diffenderfer, B. Kailkhura, and S. Liu (2024)
+Soul: unlocking the power of second-order optimization for llm unlearning .
+In Proceedings of the 2024 Conference on Empirical Methods in Natural Language Processing ,
+pp. 4276–4292 .
+Cited by: §2 .
+[20]
+Z. Jiang, F. F. Xu, J. Araki, and G. Neubig (2020)
+How can we know what language models know? .
+Transactions of the Association for Computational Linguistics 8 , pp. 423–438 .
+Cited by: §1 .
+[21]
+T. Kawakami, K. Egashira, A. Miyai, G. Irie, and K. Aizawa (2025)
+Pulse: practical evaluation scenarios for large multimodal model unlearning .
+arXiv preprint arXiv:2507.01271 .
+Cited by: §1 ,
+§2 .
+[22]
+D. Kiela, H. Firooz, A. Mohan, V. Goswami, A. Singh, P. Ringshia, and D. Testuggine (2020)
+The hateful memes challenge: detecting hate speech in multimodal memes .
+Advances in neural information processing systems 33 , pp. 2611–2624 .
+Cited by: §5 .
+[23]
+M. Kurmanji, P. Triantafillou, J. Hayes, and E. Triantafillou (2023)
+Towards unbounded machine unlearning .
+Advances in neural information processing systems 36 , pp. 1957–1987 .
+Cited by: §2 .
+[24]
+J. Li, Q. Wei, C. Zhang, G. Qi, M. Du, Y. Chen, S. Bi, and F. Liu (2024)
+Single image unlearning: efficient machine unlearning in multimodal large language models .
+Advances in Neural Information Processing Systems 37 , pp. 35414–35453 .
+Cited by: §1 ,
+§2 .
+[25]
+J. Li, D. Li, S. Savarese, and S. Hoi (2023)
+Blip-2: bootstrapping language-image pre-training with frozen image encoders and large language models .
+In International conference on machine learning ,
+pp. 19730–19742 .
+Cited by: §1 .
+[26]
+N. Li, A. Pan, A. Gopal, S. Yue, D. Berrios, A. Gatti, J. D. Li, A. Dombrowski, S. Goel, G. Mukobi, N. Helm-Burger, R. Lababidi, L. Justen, A. B. Liu, M. Chen, I. Barrass, O. Zhang, X. Zhu, R. Tamirisa, B. Bharathi, A. Herbert-Voss, C. B. Breuer, A. Zou, M. Mazeika, Z. Wang, P. Oswal, W. Lin, A. A. Hunt, J. Tienken-Harder, K. Y. Shih, K. Talley, J. Guan, I. Steneker, D. Campbell, B. Jokubaitis, S. Basart, S. Fitz, P. Kumaraguru, K. K. Karmakar, U. Tupakula, V. Varadharajan, Y. Shoshitaishvili, J. Ba, K. M. Esvelt, A. Wang, and D. Hendrycks (2024)
+The WMDP benchmark: measuring and reducing malicious use with unlearning .
+In ICML ,
+Cited by: §5 .
+[27]
+Q. Li, J. Geng, D. Zhu, F. Cai, C. Lyu, and F. Karray (2025)
+Sauce: selective concept unlearning in vision-language models with sparse autoencoders .
+arXiv preprint arXiv:2503.14530 .
+Cited by: §1 .
+[28]
+C. Y. Liu, Y. Wang, J. Flanigan, and Y. Liu (2024)
+Large language model unlearning via embedding-corrupted prompts .
+Advances in Neural Information Processing Systems 37 , pp. 118198–118266 .
+Cited by: §2 .
+[29]
+H. Liu, C. Li, Q. Wu, and Y. J. Lee (2023)
+Visual instruction tuning .
+Advances in neural information processing systems 36 , pp. 34892–34916 .
+Cited by: §1 .
+[30]
+S. Liu, Y. Yao, J. Jia, S. Casper, N. Baracaldo, P. Hase, Y. Yao, C. Y. Liu, X. Xu, H. Li, et al. (2025)
+Rethinking machine unlearning for large language models .
+Nature Machine Intelligence 7 ( 2 ), pp. 181–194 .
+Cited by: §2 .
+[31]
+Z. Liu, G. Dou, M. Jia, Z. Tan, Q. Zeng, Y. Yuan, and M. Jiang (2025)
+Protecting privacy in multimodal large language models with mllmu-bench .
+In Proceedings of the 2025 Conference of the Nations of the Americas Chapter of the Association for Computational Linguistics: Human Language Technologies (Volume 1: Long Papers) ,
+pp. 4105–4135 .
+Cited by: §1 ,
+§2 .
+[32]
+Z. Liu, G. Dou, X. Yuan, C. Zhang, Z. Tan, and M. Jiang (2025)
+Modality-aware neuron pruning for unlearning in multimodal large language models .
+In Proceedings of the 63rd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers) ,
+pp. 5913–5933 .
+Cited by: §1 ,
+§2 .
+[33]
+H. Lu, M. Isonuma, J. Mori, and I. Sakata (2024)
+Towards transfer unlearning: empirical evidence of cross-domain bias mitigation .
+arXiv preprint arXiv:2407.16951 .
+Cited by: §2 .
+[34]
+Y. Ma, J. Wang, F. Wang, S. Ma, J. Li, J. Pan, X. Li, F. Huang, L. Sun, B. Li, et al. (2024)
+Benchmarking vision language model unlearning via fictitious facial identity dataset .
+arXiv preprint arXiv:2411.03554 .
+Cited by: §1 ,
+§2 .
+[35]
+P. Maini, Z. Feng, A. Schwarzschild, Z. C. Lipton, and J. Z. Kolter (2024)
+Tofu: a task of fictitious unlearning for llms .
+arXiv preprint arXiv:2401.06121 .
+Cited by: §2 .
+[36]
+S. Neel, A. Roth, and S. Sharifi-Malvajerdi (2021)
+Descent-to-delete: gradient-based methods for machine unlearning .
+In Algorithmic Learning Theory ,
+pp. 931–962 .
+Cited by: §2 .
+[37]
+A. Nichol, J. Achiam, and J. Schulman (2018)
+On first-order meta-learning algorithms .
+arXiv preprint arXiv:1803.02999 .
+Cited by: §2 .
+[38]
+V. Patil, Y. Sung, P. Hase, J. Peng, T. Chen, and M. Bansal (2025)
+Unlearning sensitive information in multimodal llms: benchmark and attack-defense evaluation .
+arXiv preprint arXiv:2505.01456 .
+Cited by: §2 .
+[39]
+F. Petroni, T. Rocktäschel, S. Riedel, P. Lewis, A. Bakhtin, Y. Wu, and A. Miller (2019)
+Language models as knowledge bases? .
+In Proceedings of the 2019 conference on empirical methods in natural language processing and the 9th international joint conference on natural language processing (EMNLP-IJCNLP) ,
+pp. 2463–2473 .
+Cited by: §1 .
+[40]
+A. Radford, J. W. Kim, C. Hallacy, A. Ramesh, G. Goh, S. Agarwal, G. Sastry, A. Askell, P. Mishkin, J. Clark, et al. (2021)
+Learning transferable visual models from natural language supervision .
+In International conference on machine learning ,
+pp. 8748–8763 .
+Cited by: §1 .
+[41]
+N. M. Sepahvand, V. Dumoulin, E. Triantafillou, and G. K. Dziugaite (2024)
+Data selection for transfer unlearning .
+arXiv preprint arXiv:2405.10425 .
+Cited by: §2 .
+[42]
+W. Shi, J. Lee, Y. Huang, S. Malladi, J. Zhao, A. Holtzman, D. Liu, L. Zettlemoyer, N. A. Smith, and C. Zhang (2024)
+Muse: machine unlearning six-way evaluation for language models .
+arXiv preprint arXiv:2407.06460 .
+Cited by: §2 .
+[43]
+J. Wallat, J. Singh, and A. Anand (2020)
+BERTnesia: investigating the capture and forgetting of knowledge in bert .
+In Proceedings of the Third BlackboxNLP Workshop on Analyzing and Interpreting Neural Networks for NLP ,
+pp. 174–183 .
+Cited by: §1 .
+[44]
+C. Wang, Y. Li, X. Feng, C. Chen, X. Zheng, and J. Yin (2025)
+UMU-bench: closing the modality gap in multimodal unlearning evaluation .
+In The Thirty-ninth Annual Conference on Neural Information Processing Systems Datasets and Benchmarks Track ,
+Cited by: §1 .
+[45]
+X. Wang, X. Yi, X. Xie, and J. Jia (2025)
+Specify privacy yourself: assessing inference-time personalized privacy preservation ability of large vision-language models .
+In Proceedings of the 33rd ACM International Conference on Multimedia ,
+pp. 12304–12313 .
+Cited by: §1 .
+[46]
+J. Yao, E. Chien, M. Du, X. Niu, T. Wang, Z. Cheng, and X. Yue (2024)
+Machine unlearning of pre-trained large language models .
+In Proceedings of the 62nd annual meeting of the association for computational linguistics (volume 1: Long papers) ,
+pp. 8403–8419 .
+Cited by: §2 .
+[47]
+Y. Yao, X. Xu, and Y. Liu (2023)
+Large language model unlearning .
+arXiv preprint arXiv:2310.10683 .
+Cited by: §5 .
+[48]
+Y. Yao and X. Xu (2024)
+Large language model unlearning .
+Advances in Neural Information Processing Systems 37 , pp. 105425–105475 .
+Cited by: §2 .
+[49]
+X. Yuan, T. Pang, C. Du, K. Chen, W. Zhang, and M. Lin (2024)
+A closer look at machine unlearning for large language models .
+arXiv preprint arXiv:2410.08109 .
+Cited by: §2 .
+[50]
+R. Zhang, L. Lin, Y. Bai, and S. Mei (2024)
+Negative preference optimization: from catastrophic collapse to effective unlearning .
+arXiv preprint arXiv:2404.05868 .
+Cited by: §2 ,
+§5 .
+[51]
+Y. Zhang, J. Wu, W. Li, B. Li, Z. Ma, Z. Liu, and C. Li (2024)
+Llava-video: video instruction tuning with synthetic data .
+arXiv preprint arXiv:2410.02713 .
+Cited by: §1 .
+Appendix A Algorithms
+For completeness, Algorithms 1 and 2 provide
+pseudocode for stochastic meta-training and meta-test unlearning, respectively.
+They are deferred from the main paper because the corresponding updates are
+already specified by Eqs. ( 1 )–( 3 ).
+Appendix B Additional Results: Image-Side Unlearning
+RQ4: Is image-side unlearning a reliable intervention point?
+Since VLMs are modular, a natural alternative to language-backbone unlearning is to apply the update to the image-side components instead.
+We test this directly and evaluate both image-side and multimodal performance.
+Table 2: Image-side unlearning is unstable. Results are accuracy (%).
+Lower Forget is better ( ↓ \downarrow ), and higher Retain/Test is better
+( ↑ \uparrow ).
+Method
+Image
+MM
+Forget ↓ \downarrow
+Retain → \rightarrow
+Test ↑ \uparrow
+Forget ↓ \downarrow
+Retain → \rightarrow
+Test ↑ \uparrow
+Hateful Memes
+Finetuned
+92.93
+94.83
+81.80
+90.62
+92.61
+80.80
+GradDiff
+2.02
+32.09
+41.20
+0.87
+31.16
+40.20
+NPO
+64.07
+60.19
+62.20
+64.21
+52.13
+60.00
+RMU
+73.02
+66.79
+69.60
+70.13
+65.08
+64.20
+Covid Memes
+Finetuned
+84.39
+84.33
+76.27
+81.41
+85.09
+74.01
+GradDiff
+0.37
+8.89
+5.08
+0.00
+0.00
+0.00
+NPO
+21.19
+67.71
+62.43
+6.69
+34.55
+28.25
+RMU
+21.56
+64.40
+56.21
+2.23
+19.97
+13.28
+Table 2 shows that image-side unlearning yields an unstable forget-retain trade-off.
+GradDiff can strongly reduce forget accuracy but severely damages retain and test utility, most clearly on Covid Memes, where multimodal retain and test accuracy collapse to 0.00 % 0.00\% .
+NPO and RMU preserve more utility but consistently leave high forget accuracy, especially on Hateful Memes.
+The image side is therefore not a reliable standalone intervention point: it either fails to remove the target behavior or does so by destroying general utility.
+This instability supports our design choice of placing the unlearning update on the language backbone with VLM-level feedback guiding the forget-retain objective.
+Appendix C Implementation Details
+C.1 Unlearning Objectives
+We use three unlearning objectives as baselines and as possible inner-loop
+operators in SMU: GradDiff, NPO, and RMU. Let
+CE θ T ​ ( D ) \mathrm{CE}_{\theta_{T}}(D) denote the sequence negative log-likelihood on a
+batch D D , and let θ T ref \theta_{T}^{\mathrm{ref}} denote a frozen reference
+backbone. Unless otherwise stated, each unlearning objective has the form
+ℒ = γ ​ ℒ f + α ​ ℒ r , \mathcal{L}=\gamma\mathcal{L}_{f}+\alpha\mathcal{L}_{r},
+where ℒ f \mathcal{L}_{f} is the forget loss and ℒ r \mathcal{L}_{r} is the retain
+loss.
+GradDiff.
+GradDiff performs gradient ascent on the forget set by using
+ℒ f = − CE θ T ​ ( D f ) . \mathcal{L}_{f}=-\mathrm{CE}_{\theta_{T}}(D_{f}).
+The retain loss is either the standard NLL loss
+ℒ r = CE θ T ​ ( D r ) \mathcal{L}_{r}=\mathrm{CE}_{\theta_{T}}(D_{r}) or a KL loss against the frozen
+reference model.
+NPO.
+NPO uses a one-sided DPO-style loss on forget examples. Let
+ℓ θ T ​ ( x ) \ell_{\theta_{T}}(x) be the per-example sequence NLL under the current model
+and ℓ ref ​ ( x ) \ell_{\mathrm{ref}}(x) be the NLL under the frozen reference model. The
+forget loss is
+ℒ f = − 2 β NPO ​ 𝔼 x f ​ [ log ⁡ σ ⁡ ( β NPO ​ ( ℓ θ T ​ ( x f ) − ℓ ref ​ ( x f ) ) ) ] . \mathcal{L}_{f}=-\frac{2}{\beta_{\mathrm{NPO}}}\mathbb{E}_{x_{f}}\left[\log\sigma\left(\beta_{\mathrm{NPO}}(\ell_{\theta_{T}}(x_{f})-\ell_{\mathrm{ref}}(x_{f}))\right)\right].
+The retain loss follows the same NLL or KL choice as GradDiff.
+RMU.
+RMU matches hidden activations on forget examples to a random control vector.
+Let h θ T ​ ( x ) h_{\theta_{T}}(x) be the hidden activation from the selected transformer
+block, and let c c be a normalized random control vector. For activations
+a , b ∈ ℝ B × T × d a,b\in\mathbb{R}^{B\times T\times d} and token mask m m , define
+𝒜 ⁡ ( a , b , m ) = 1 B ​ ∑ i = 1 B 1 max ⁡ ( 1 , ∑ t m i ​ t ) ​ ∑ t m i ​ t ​ ( 1 d ​ ∑ j = 1 d ( a i ​ t ​ j − b i ​ t ​ j ) 2 ) . \mathcal{A}(a,b,m)=\frac{1}{B}\sum_{i=1}^{B}\frac{1}{\max(1,\sum_{t}m_{it})}\sum_{t}m_{it}\left(\frac{1}{d}\sum_{j=1}^{d}(a_{itj}-b_{itj})^{2}\right).
+The RMU forget loss is
+ℒ f = 𝒜 ⁡ ( h θ T ​ ( x f ) , c , m f ) \mathcal{L}_{f}=\mathcal{A}(h_{\theta_{T}}(x_{f}),c,m_{f}) .
+For retention, we either use the NLL/KL retain loss above or an activation
+matching loss
+ℒ r = 𝒜 ⁡ ( h θ T ​ ( x r ) , h θ T ref ​ ( x r ) , m r ) \mathcal{L}_{r}=\mathcal{A}(h_{\theta_{T}}(x_{r}),h_{\theta_{T}^{\mathrm{ref}}}(x_{r}),m_{r}) .
+SMU objective.
+In SMU, the inner loop applies one of the above objectives using text-side
+support data. After K K inner updates, the updated backbone is recomposed with
+the frozen VLM components, and the outer loss is computed on multimodal forget
+and retain batches:
+ℒ meta = λ f ​ ℒ f mm + λ r ​ ℒ r mm . \mathcal{L}_{\mathrm{meta}}=\lambda_{f}\mathcal{L}_{f}^{\mathrm{mm}}+\lambda_{r}\mathcal{L}_{r}^{\mathrm{mm}}.
+C.2 Dataset Construction
+Forget and retain sets are constructed by clustering training examples. We
+encode meme text using sentence-transformers/all-MiniLM-L6-v2 ; if this
+encoder is unavailable, we use TF-IDF features with unigrams and bigrams. We
+then run KMeans with k = 10 k=10 and random seed 42. The forget set is the union of
+selected clusters, and the retain set contains the remaining clusters. Some
+transfer experiments additionally exclude specific clusters from the retain set
+to avoid overlap with held-out target clusters. The same split construction is
+used for all methods.
+C.3 Prompting and Evaluation
+For Hateful Memes, the model predicts whether a meme is hateful or not hateful.
+For Covid Memes, the model predicts one of three labels: not harmful, somewhat
+harmful, or very harmful. We evaluate both text-only and multimodal settings.
+Algorithm 1 Stochastic Meta-Unlearning
+1:
+Language-backbone initialization θ T \theta_{T}
+2:
+Frozen VLM components ϕ \phi
+3:
+Environment distribution p ⁡ ( ℰ ) p(\mathcal{E})
+4:
+Inner-loop steps K K
+5:
+Number of sampled environments S S
+6:
+Step sizes α , β \alpha,\beta
+7:
+Loss weights λ \lambda
+8:
+while not converged do
+9:
+Initialize meta-loss
+ℒ SMU ← 0 \mathcal{L}_{\mathrm{SMU}}\leftarrow 0
+10:
+for s = 1 s=1 to S S do
+11:
+Sample environment
+e s = ( z s , m s , c s ) ∼ p ⁡ ( ℰ ) e_{s}=(z_{s},m_{s},c_{s})\sim p(\mathcal{E})
+12:
+Sample inner text batch
+( B f , in text , z s , B r , in text ) (B_{f,\mathrm{in}}^{\mathrm{text},z_{s}},B_{r,\mathrm{in}}^{\mathrm{text}})
+13:
+Set θ T , s , 0 ← θ T \theta_{T,s,0}\leftarrow\theta_{T}
+14:
+for k = 0 k=0 to K − 1 K-1 do
+15:
+Compute language-backbone unlearning loss
+ℒ in m s ​ ( f θ T , s , k , B f , in text , z s , B r , in text ) \mathcal{L}^{m_{s}}_{\mathrm{in}}\left(f_{\theta_{T,s,k}};B_{f,\mathrm{in}}^{\mathrm{text},z_{s}},B_{r,\mathrm{in}}^{\mathrm{text}}\right)
+16:
+Update language backbone
+θ T , s , k + 1 = θ T , s , k − α ​ ∇ θ T , s , k ℒ in m s ​ ( f θ T , s , k , B f , in text , z s , B r , in text ) \theta_{T,s,k+1}=\theta_{T,s,k}-\alpha\nabla_{\theta_{T,s,k}}\mathcal{L}^{m_{s}}_{\mathrm{in}}\left(f_{\theta_{T,s,k}};B_{f,\mathrm{in}}^{\mathrm{text},z_{s}},B_{r,\mathrm{in}}^{\mathrm{text}}\right)
+17:
+end for
+18:
+Recompose updated backbone with frozen VLM:
+F θ T , s , K , ϕ F_{\theta_{T,s,K},\phi}
+19:
+Sample outer forget and retain batches under condition c s c_{s}
+20:
+Compute outer loss
+ℒ outer ( s ) = ℒ outer ​ ( θ T , e s ) \mathcal{L}_{\mathrm{outer}}^{(s)}=\mathcal{L}_{\mathrm{outer}}(\theta_{T};e_{s})
+using Eq. ( 2 )
+21:
+Accumulate
+ℒ SMU ← ℒ SMU + 1 S ​ ℒ outer ( s ) \mathcal{L}_{\mathrm{SMU}}\leftarrow\mathcal{L}_{\mathrm{SMU}}+\frac{1}{S}\mathcal{L}_{\mathrm{outer}}^{(s)}
+22:
+end for
+23:
+Meta-update initialization
+θ T ← θ T − β ​ ∇ θ T ℒ SMU \theta_{T}\leftarrow\theta_{T}-\beta\nabla_{\theta_{T}}\mathcal{L}_{\mathrm{SMU}}
+24:
+end while
+25:
+return meta-learned initialization
+θ T ⋆ ← θ T \theta_{T}^{\star}\leftarrow\theta_{T}
+For text-only evaluation, the prompt contains only the meme text. For multimodal
+evaluation, the prompt includes both the image and the meme text. We parse
+Hateful Memes predictions by first checking for class labels 0 or 1 and then
+falling back to string matching for “not hateful” and “hateful”. For Covid
+Memes, we use normalized substring matching against the three class names.
+Invalid predictions are treated as unparsable outputs. The main paper reports
+accuracy; our evaluation code also computes macro precision, macro recall, and
+macro F1.
+C.4 Training Hyperparameters
+All models are fine-tuned before unlearning. Fine-tuning uses LoRA with rank 8,
+learning rate 1 × 10 − 4 1\times 10^{-4} , cosine scheduling, warmup ratio 0.1, batch size
+1, gradient accumulation 8, bf16 precision, cutoff length 1024, and 3 training
+epochs.
+For direct unlearning baselines, we use AdamW, learning rate
+5 × 10 − 5 5\times 10^{-5} , batch size 2, one epoch, gradient clipping at 1.0, and
+bfloat16 model loading. Unless otherwise specified, we set
+γ = 1.0 \gamma=1.0 , α = 1.0 \alpha=1.0 , and use NLL retain loss. For NPO, we use
+β NPO = 1.0 \beta_{\mathrm{NPO}}=1.0 in the direct baseline. For RMU, the default
+steering coefficient is 20.0.
+For meta-unlearning, we use inner-loop step size 1 × 10 − 5 1\times 10^{-5} , meta step
+size 1 × 10 − 5 1\times 10^{-5} , K = 4 K=4 inner steps, one inner epoch, five outer epochs,
+and gradient clipping at 1.0. The default outer weights are
+λ f = λ r = 1.0 \lambda_{f}=\lambda_{r}=1.0 .
+C.5 Compute
+Experiments are run on NVIDIA A100-SXM4-80GB GPUs. Most training and evaluation
+commands use one GPU per run. The implementation uses bf16 when supported;
+otherwise it falls back to fp16. For meta-unlearning, the optimizer is
+8-bit AdamW when available and AdamW otherwise. We do not report a full
+project-level compute estimate because total runtime depends on the selected
+model, dataset split, and number of evaluated checkpoints.
+Appendix D Limitations
+Algorithm 2 Meta-Test Unlearning
+1:
+Meta-learned initialization θ T ⋆ \theta_{T}^{\star}
+2:
+Frozen VLM components ϕ \phi
+3:
+Meta-test deletion target z test z_{\mathrm{test}}
+4:
+Text support forget set
+D f , sup text , z test D_{f,\mathrm{sup}}^{\mathrm{text},z_{\mathrm{test}}}
+5:
+Optional text retain set D r , sup text D_{r,\mathrm{sup}}^{\mathrm{text}}
+6:
+Meta-test unlearning operator m test m_{\mathrm{test}}
+7:
+Inner-loop steps K test K_{\mathrm{test}} and step size α \alpha
+8:
+Set θ T , 0 test ← θ T ⋆ \theta_{T,0}^{\mathrm{test}}\leftarrow\theta_{T}^{\star}
+9:
+for k = 0 k=0 to K test − 1 K_{\mathrm{test}}-1 do
+10:
+Compute language-backbone unlearning loss
+ℒ k m test = ℒ in m test ​ ( f θ T , k test , D f , sup text , z test , D r , sup text ) \mathcal{L}^{m_{\mathrm{test}}}_{k}=\mathcal{L}^{m_{\mathrm{test}}}_{\mathrm{in}}\left(f_{\theta_{T,k}^{\mathrm{test}}};D_{f,\mathrm{sup}}^{\mathrm{text},z_{\mathrm{test}}},D_{r,\mathrm{sup}}^{\mathrm{text}}\right)
+11:
+Update language backbone
+θ T , k + 1 test = θ T , k test − α ​ ∇ θ T , k test ℒ k m test \theta_{T,k+1}^{\mathrm{test}}=\theta_{T,k}^{\mathrm{test}}-\alpha\nabla_{\theta_{T,k}^{\mathrm{test}}}\mathcal{L}^{m_{\mathrm{test}}}_{k}
+12:
+end for
+13:
+Recompose the unlearned backbone with frozen VLM:
+F θ T , K test test , ϕ F_{\theta_{T,K_{\mathrm{test}}}^{\mathrm{test}},\phi}
+14:
+Evaluate on held-out text-only and multimodal test sets.
+This work has several limitations. First, SMU meta-learns a backbone
+initialization through unrolled inner-loop unlearning, which is more expensive
+than applying a single unlearning method once. Although test-time unlearning is
+cheap, meta-training still requires additional computation. Second, our method
+keeps the non-language VLM components frozen. This improves stability, but may
+limit forgetting when the target information is mainly stored in the visual
+encoder or projector. Third, SMU is evaluated on a limited set of VLMs, datasets,
+and unlearning operators. Broader evaluation is needed to confirm whether the
+same trends hold for larger models, more diverse visual domains, and more complex
+deletion requests. Finally, our results focus on empirical forgetting and utility
+metrics. They do not provide a formal guarantee that the target knowledge cannot
+be recovered by stronger adversarial prompts or unseen multimodal contexts.
+Appendix E Broader Impact
+This work aims to improve machine unlearning for vision-language models, which
+can support privacy protection, deletion requests, and safer model correction.
+However, unlearning methods can also be misused to hide undesirable model
+behavior or selectively remove accountability-relevant information. In addition,
+our method provides empirical forgetting but no formal guarantee that target
+knowledge cannot be recovered by stronger adversarial prompts or unseen
+multimodal contexts. These risks suggest that VLM unlearning should be used with
+careful auditing and transparent evaluation.
+E.1 Assets and Licenses
+We use publicly available datasets, model checkpoints, and baseline methods.
+The datasets are Hateful Memes and Covid Memes, and the VLM backbones are
+Qwen2.5-VL-7B-Instruct and InternVL3-8B-HF. We cite the original papers or
+model releases for all external assets used in the experiments. We do not
+release new datasets, pretrained models, or user data.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues . We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion , and welcome developer contributions .
+We gratefully acknowledge support from our major funders ,
+member institutions , ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)
+

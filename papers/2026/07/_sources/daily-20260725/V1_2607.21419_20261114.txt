@@ -1,0 +1,4738 @@
+PATS: Policy-Aware Training Scaffolding for Agentic Reinforcement Learning
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1
+Introduction
+2
+Related Work
+Agent reinforcement learning and training-signal shaping.
+Skill artifacts, adaptation, and internalization.
+3
+Method
+3.1
+Problem Formulation and Overview
+3.2
+Temporary Training Scaffold
+3.3
+Policy-Aware Scaffold Adaptation
+Group-level evidence aggregation.
+Competence-conditioned scheduling.
+Constrained semantic revision.
+3.4
+Policy Optimization and Deployment
+Interface initialization.
+Reinforcement learning and update isolation.
+4
+Experiments
+4.1
+Controlled Skill-Removal Diagnostic
+4.2
+Main Results
+Benchmarks and metrics.
+Models and optimization.
+Interactive-environment comparison and accounting.
+Search-augmented question answering.
+4.3
+Ablations and Scaffold Dynamics
+Immediate skill utility versus training utility.
+5
+Conclusion
+References
+A
+Stage 0 Controlled-Diagnostic Details
+A.1
+Training and Evaluation Configuration
+A.2
+Skill Band, Controls, and NLL Set
+A.3
+Interpretation Boundary
+B
+Stage 1 Details and Supplementary Results
+B.1
+Training and Evaluation Configuration
+B.2
+Policy Prompt, Evidence Card, and Refiner Interface
+Policy-Facing Experience Block
+Group-Level Evidence Card
+Refiner Instructions and Constrained Output
+Verbatim Policy Injection Template
+Full Refiner Message and Mode Instructions
+Resolved Implementation Settings and Resource Audit
+B.3
+WebShop Category Results
+B.4
+Inference-Useful Skills versus Training-Useful Scaffolds
+Replay protocol and metrics.
+The static library is a strong inference aid.
+Behavioral spread is not the same as a training signal.
+Long-horizon training reverses the immediate ranking.
+Two replay cases make the distributional trade-off concrete.
+Case A: support opens a missing behavior.
+Case B: shorter inference can yield a narrower learning signal.
+B.5
+Supplementary Baselines and Non-core Ablations
+B.6
+Search-Augmented QA
+Tasks and data.
+Retriever and training protocol.
+Baselines.
+Method-specific support.
+B.7
+Representative Scaffold Evolution
+B.8
+Evidence, Review, and Commit Audit
+B.9
+Cross-Stage Audit Trail
+C
+Mixed-Reward Groups
+C.1
+Probability of Mixed-Reward Groups
+C.2
+Relation to Scheduling and Its Boundary
+License: arXiv.org perpetual non-exclusive license
+arXiv:2607.21419v1 [cs.AI] 23 Jul 2026
+PATS: Policy-Aware Training Scaffolding for Agentic Reinforcement Learning
+Yipeng Shi
+Zhipeng Ma
+Yue Wang
+Qitai Tan
+Yang Li
+Peng Chen
+Zhengzhou Zhu
+\corresponding
+Abstract
+In long-horizon LLM agent reinforcement learning, weak policies often repeat similar failures, producing uninformative rollout trajectories and limiting effective policy optimization. Existing skill-centric methods improve exploration by optimizing, filtering, or internalizing reusable skills. However, they remain centered on the skills themselves rather than being designed as adaptive training-time support for the evolving policy. To address this, we propose a policy-centric training paradigm that reframes skills as a dynamic training scaffold. Our framework,
+Pats
+, converts rollout groups from the latest policy into evidence cards and uses task-specific evaluation to adjust the context used in subsequent rollouts. Concrete guidance helps weak policies to complete challenging tasks. As policy improves, redundant context is revised or removed to reduce reliance on explicit guidance while preserving useful rollout variation. The policy is optimized with environmental rewards using standard RLVR, and the training scaffold is discarded at deployment. On ALFWorld and WebShop,
+Pats
+improves over strong baselines by up to 18.6%. Across seven search-augmented QA benchmarks, it remains competitive while using 32.1% fewer prompt tokens than the baseline.
+1
+School of Software & Microelectronics, Peking University
+2
+Tencent
+ypshi25@stu.pku.edu.cn,
+{allenzpma, appleywang, qitaitan, thomasyngli, pengchen}@tencent.com,
+zhuzz@ss.pku.edu.cn
+Figure 1:
+Seed-0 training dynamics on 1.5B ALFWorld under the shared 150-step RL budget. Left: validation success rate. Right: mean prompt tokens per policy call; faint traces are raw logs and bold traces are seven-step moving averages.
+Pats
+expands its training context early and later contracts it as validation improves, whereas SkillRL’s context grows and SKILL0 follows staged withdrawal.
+1
+Introduction
+Large language model (LLM) agents solve embodied, web, and tool-use tasks through multi-turn interaction
+(
+Yao et al. 2022b
+;
+Shridhar et al. 2020
+;
+Yao et al. 2022a
+)
+. Reinforcement learning (RL) can improve these agents from experience, but only from behavior that the current policy manages to sample. On long-horizon tasks, a weak policy often repeats the same failure. Group-relative methods such as GRPO then receive rollout groups with little outcome contrast and, consequently, little learning signal
+(
+Shao et al. 2024
+)
+.
+External skills can help a weak policy reach otherwise inaccessible behavior
+(
+Shinn et al. 2023
+;
+Zhao et al. 2023
+;
+Wang et al. 2023
+;
+Xia et al. 2026
+)
+. Their value during training, however, differs from their value at inference. Inference favors instructions that maximize immediate success; RL needs attempts whose differences reveal useful updates. Insufficient support may leave a group uniformly unsuccessful, while overly complete instructions may collapse its behavioral variation. The question is therefore not which skill is best in isolation, but
+what support the current policy needs to produce a more informative next rollout group
+.
+Figure 2:
+Introduction overview. Left: accumulation retains growing external state, while monotonic withdrawal reduces a pre-existing active set.
+Pats
+instead adapts support through expansion, semantic revision, compression, and bounded pruning. Right: problem-side curricula change the task, whereas
+Pats
+keeps the task fixed and changes temporary support. Robot size denotes policy competence, not parameter count.
+Existing methods commonly treat skills as artifacts to retrieve, improve, validate, retain, or internalize
+(
+Xia et al. 2026
+;
+Lu et al. 2026
+;
+Lin et al. 2026
+;
+He et al. 2026
+)
+. This view is appropriate when the skill itself is a deployment asset. When external text serves only to support training, however, estimating the standalone value or internalization of every skill adds a control objective that need not align with the next rollout group’s usefulness.
+We instead treat skills as
+disposable, policy-conditioned training scaffolds
+.
+Pats
+begins with an empty Bank and converts each rollout group into evidence that contrasts successful and failed behavior. Task-type competence and Bank pressure determine how much support the next group receives; as the policy’s residual failures change, the Bank may expand, revise, compress, or reconstruct its guidance. The Bank is therefore revised to support current sampling rather than to converge toward complete task knowledge. Policy learning remains standard GRPO with environmental rewards, and the Bank is discarded at deployment. Figure
+2
+contrasts this view with persistent accumulation, monotonic withdrawal, and problem-side curricula.
+Experiments on ALFWorld and WebShop at two model scales and on seven search-augmented QA benchmarks show that
+Pats
+remains effective after support removal. Without its scaffold, it improves over same-scale GRPO by up to 18.6 percentage points and remains competitive with skill-retaining SkillRL using fewer prompt tokens. Figure
+1
+shows the intended competence-dependent pattern: support expands while a weak policy needs concrete guidance and contracts as validation improves. Together with Bank histories and ablations, this trajectory connects the gains to adaptive support rather than persistent context growth.
+Our contributions are as follows:
+•
+We formulate
+policy-aware training scaffolding
+, treating external text as temporary control over rollout sampling rather than a persistent artifact whose standalone quality or internalization must be estimated.
+•
+We develop a closed loop that converts rollout groups into success–failure evidence and adapts an initially empty Bank from policy competence and support pressure, while leaving rewards and policy optimization unchanged.
+•
+We validate
+Pats
+on ALFWorld, WebShop, and seven search-augmented QA benchmarks, with diagnostics and ablations that isolate group evidence, support adaptation, and deployment without the scaffold.
+2
+Related Work
+Agent reinforcement learning and training-signal shaping.
+Agent RL methods improve learning through several control surfaces. PPO, RLOO, and GRPO modify the optimization or credit estimator, while recent variants extend these objectives to multi-turn agent trajectories
+(
+Schulman et al. 2017
+;
+Ahmadian et al. 2024
+;
+Shao et al. 2024
+;
+Feng et al. 2025
+;
+Wang et al. 2025a
+)
+. Curricula instead change which problems the policy encounters, using difficulty or group reward variance to avoid uniformly easy or impossible samples
+(
+Bengio et al. 2009
+;
+Jiang et al. 2025
+;
+Gao et al. 2026
+)
+. Other methods shape rollouts directly: ActGuide-RL supplies plan-like action guidance as an adaptive fallback, whereas Rubric-Scaffolded RL uses rubrics to guide both generation and reward construction
+(
+Ji et al. 2026
+;
+Zhou et al. 2025
+)
+.
+Pats
+operates on a complementary control surface. It keeps the task distribution, environment reward, and GRPO objective fixed, and adapts only the experience-derived context supplied to subsequent rollout groups.
+Skill artifacts, adaptation, and internalization.
+Agent memories and skills turn past interaction into reusable reflections, procedures, or executable behaviors
+(
+Shinn et al. 2023
+;
+Zhao et al. 2023
+;
+Wang et al. 2023
+)
+. SkillRL evolves a retrieved SkillBank during RL, while SkillOS and Skill1 explicitly optimize skill curation, selection, use, or distillation
+(
+Xia et al. 2026
+;
+Ouyang et al. 2026
+;
+Shi et al. 2026
+)
+. A second line studies when external skills should be retained or absorbed: SKILL0 schedules their withdrawal, SLIM estimates leave-one-skill-out contributions, and SkillC and SIRI compare supported and unsupported behavior for credit assignment or distillation
+(
+Lu et al. 2026
+;
+Shen et al. 2026
+;
+Lin et al. 2026
+;
+He et al. 2026
+)
+. SEED converts hindsight skills into token-level on-policy distillation, while UCOB treats skill-conditioned and skill-free prompts as paired policy views and uses their local return difference for distillation and memory updates
+(
+Wu et al. 2026
+;
+Tu et al. 2026
+)
+. These methods treat skills as objects to retrieve, curate, attribute, retain, or distill.
+Pats
+instead treats the Bank as disposable training state: group evidence adjusts support for future sampling without per-skill validation, auxiliary distillation, or deployment-time retrieval.
+3
+Method
+Figure 3:
+Overview of
+Pats
+. A frozen scaffold snapshot conditions rollout groups. The resulting trajectories update the policy through GRPO and, after the policy update, provide evidence for controller selection and validated scaffold edits. The updated scaffold becomes visible in the next iteration and is discarded at deployment.
+3.1
+Problem Formulation and Overview
+We study interactive tasks drawn from distribution
+𝒟
+\mathcal{D}
+. Each task
+q
+q
+belongs to a task type
+τ
+⁡
+(
+q
+)
+\tau(q)
+in the set
+𝒯
+\mathcal{T}
+. An agent may receive temporary textual support during training but must act without that support at deployment. Given observation
+o
+t
+o_{t}
+, bounded interaction history
+h
+t
+h_{t}
+, and action
+a
+t
+a_{t}
+, a complete trajectory is
+ξ
+=
+(
+q
+,
+o
+1
+,
+a
+1
+,
+…
+,
+o
+T
+,
+a
+T
+)
+,
+\xi=(q,o_{1},a_{1},\ldots,o_{T},a_{T}),
+(1)
+where
+T
+T
+is determined by task completion, failure, or the interaction limit. The environment returns an outcome reward
+r
+⁡
+(
+ξ
+)
+r(\xi)
+after the trajectory ends. Although
+Pats
+uses a structured scaffold
+ℬ
+\mathcal{B}
+during training, deployment removes this scaffold:
+J
+deploy
+(
+θ
+)
+=
+𝔼
+q
+∼
+𝒟
+𝔼
+ξ
+∼
+π
+θ
+(
+⋅
+∣
+q
+,
+∅
+)
+[
+r
+(
+ξ
+)
+]
+.
+J_{\mathrm{deploy}}(\theta)=\mathbb{E}_{q\sim\mathcal{D}}\mathbb{E}_{\xi\sim\pi_{\theta}(\cdot\mid q,\varnothing)}\left[r(\xi)\right].
+(2)
+Thus, the scaffold is not optimized as a persistent memory artifact. It is a training-time support variable whose content, specificity, and cost should change as the policy becomes more competent.
+Pats
+evolves the policy and scaffold on separate but coupled paths. At RL iteration
+k
+k
+, all rollouts read a frozen scaffold snapshot
+ℬ
+~
+k
+\widetilde{\mathcal{B}}_{k}
+. The resulting trajectory batch
+Ξ
+k
+\Xi_{k}
+updates the policy through standard reinforcement learning and also produces evidence for future scaffold edits:
+θ
+k
++
+1
+\displaystyle\theta_{k+1}
+=
+RLUpdate
+⁡
+(
+θ
+k
+,
+Ξ
+k
+,
+ℬ
+~
+k
+)
+,
+\displaystyle=\operatorname{RLUpdate}\left(\theta_{k};\,\Xi_{k},\widetilde{\mathcal{B}}_{k}\right),
+(3)
+ℬ
+k
++
+1
+\displaystyle\mathcal{B}_{k+1}
+=
+ScaffoldUpdate
+⁡
+(
+ℬ
+k
+,
+Evidence
+⁡
+(
+Ξ
+k
+)
+,
+{
+u
+τ
+,
+k
+}
+τ
+∈
+𝒯
+k
+)
+,
+\displaystyle=\operatorname{ScaffoldUpdate}\left(\mathcal{B}_{k};\,\operatorname{Evidence}(\Xi_{k}),\{u_{\tau,k}\}_{\tau\in\mathcal{T}_{k}}\right),
+(4)
+where
+𝒯
+k
+⊆
+𝒯
+\mathcal{T}_{k}\subseteq\mathcal{T}
+contains the task types sampled at iteration
+k
+k
+, and
+u
+τ
+,
+k
+u_{\tau,k}
+is the controller state defined below. The second path is a discrete training-state update rather than a differentiable optimization path. Because every rollout in iteration
+k
+k
+reads the frozen snapshot
+ℬ
+~
+k
+\widetilde{\mathcal{B}}_{k}
+, edits derived from
+Ξ
+k
+\Xi_{k}
+cannot affect the batch that produced them. Validated edits become visible only in the next snapshot.
+Algorithm
+1
+summarizes the procedure. Each iteration renders a task-type scaffold view, samples parallel scaffold-conditioned trajectories, updates the policy with environmental rewards, aggregates rollout evidence by task type, selects an edit mode from competence and scaffold pressure, and commits only validated edits.
+Algorithm 1
+Pats
+: Policy-Aware Training Scaffolding
+0:
+π
+base
+\pi_{\mathrm{base}}
+,
+𝒟
+SFT
+\mathcal{D}_{\mathrm{SFT}}
+,
+𝒟
+\mathcal{D}
+, initial scaffold
+ℬ
+0
+\mathcal{B}_{0}
+, refiner
+R
+R
+0:
+Deployment policy
+π
+θ
+⋆
+(
+⋅
+∣
+q
+,
+∅
+)
+\pi_{\theta^{\star}}(\cdot\mid q,\varnothing)
+without the training scaffold
+1:
+θ
+←
+SFT
+⁡
+(
+π
+base
+,
+𝒟
+SFT
+)
+\theta\leftarrow\operatorname{SFT}(\pi_{\mathrm{base}},\mathcal{D}_{\mathrm{SFT}})
+2:
+ℬ
+←
+ℬ
+0
+\mathcal{B}\leftarrow\mathcal{B}_{0}
+3:
+for
+training iteration
+k
+=
+0
+,
+…
+,
+K
+−
+1
+k=0,\ldots,K-1
+do
+4:
+ℬ
+~
+k
+←
+Snapshot
+⁡
+(
+ℬ
+)
+\widetilde{\mathcal{B}}_{k}\leftarrow\operatorname{Snapshot}(\mathcal{B})
+5:
+Ξ
+k
+←
+∅
+,
+ℰ
+k
+←
+∅
+\Xi_{k}\leftarrow\varnothing,\quad\mathcal{E}_{k}\leftarrow\varnothing
+6:
+for all
+sampled task
+q
+q
+with task type
+τ
+\tau
+do
+7:
+z
+τ
+,
+k
+←
+RetrieveRender
+⁡
+(
+τ
+,
+ℬ
+~
+k
+)
+z_{\tau,k}\leftarrow\operatorname{RetrieveRender}(\tau,\widetilde{\mathcal{B}}_{k})
+8:
+G
+q
+,
+k
+←
+{
+ξ
+i
+}
+i
+=
+1
+n
+∼
+π
+θ
+(
+⋅
+∣
+q
+,
+z
+τ
+,
+k
+)
+G_{q,k}\leftarrow\{\xi_{i}\}_{i=1}^{n}\sim\pi_{\theta}(\cdot\mid q,z_{\tau,k})
+9:
+Ξ
+k
+←
+Ξ
+k
+∪
+G
+q
+,
+k
+\Xi_{k}\leftarrow\Xi_{k}\cup G_{q,k}
+10:
+ℰ
+k
+​
+[
+τ
+]
+←
+ℰ
+k
+​
+[
+τ
+]
+∪
+BuildEvidence
+⁡
+(
+G
+q
+,
+k
+)
+\mathcal{E}_{k}[\tau]\leftarrow\mathcal{E}_{k}[\tau]\cup\operatorname{BuildEvidence}(G_{q,k})
+11:
+end
+for
+12:
+θ
+←
+GroupRelativeUpdate
+⁡
+(
+θ
+;
+Ξ
+k
+)
+\theta\leftarrow\operatorname{GroupRelativeUpdate}(\theta;\Xi_{k})
+13:
+for all
+task type
+τ
+\tau
+represented in
+ℰ
+k
+\mathcal{E}_{k}
+do
+14:
+c
+τ
+,
+k
+←
+Aggregate
+⁡
+(
+ℰ
+k
+​
+[
+τ
+]
+)
+c_{\tau,k}\leftarrow\operatorname{Aggregate}(\mathcal{E}_{k}[\tau])
+15:
+u
+τ
+,
+k
+←
+UpdateState
+⁡
+(
+c
+τ
+,
+k
+,
+ℬ
+)
+u_{\tau,k}\leftarrow\operatorname{UpdateState}(c_{\tau,k},\mathcal{B})
+16:
+μ
+τ
+,
+k
+←
+SelectMode
+⁡
+(
+u
+τ
+,
+k
+)
+\mu_{\tau,k}\leftarrow\operatorname{SelectMode}(u_{\tau,k})
+17:
+𝒪
+τ
+,
+k
+←
+R
+⁡
+(
+c
+τ
+,
+k
+,
+ℬ
+τ
+,
+u
+τ
+,
+k
+,
+μ
+τ
+,
+k
+)
+\mathcal{O}_{\tau,k}\leftarrow R(c_{\tau,k},\mathcal{B}_{\tau},u_{\tau,k},\mu_{\tau,k})
+18:
+𝒪
+^
+τ
+,
+k
+←
+Validate
+⁡
+(
+ℬ
+,
+𝒪
+τ
+,
+k
+,
+μ
+τ
+,
+k
+)
+\widehat{\mathcal{O}}_{\tau,k}\leftarrow\operatorname{Validate}(\mathcal{B},\mathcal{O}_{\tau,k},\mu_{\tau,k})
+19:
+ℬ
+←
+CommitApply
+⁡
+(
+ℬ
+,
+𝒪
+^
+τ
+,
+k
+)
+\mathcal{B}\leftarrow\operatorname{CommitApply}(\mathcal{B},\widehat{\mathcal{O}}_{\tau,k})
+20:
+end
+for
+21:
+end
+for
+22:
+θ
+⋆
+←
+θ
+\theta^{\star}\leftarrow\theta
+23:
+return
+π
+θ
+⋆
+(
+⋅
+∣
+q
+,
+∅
+)
+\pi_{\theta^{\star}}(\cdot\mid q,\varnothing)
+3.2
+Temporary Training Scaffold
+Pats
+stores experience as structured textual entries rather than full trajectories. Following SkillBank-inspired organization
+(
+Anthropic 2025
+;
+Xia et al. 2026
+)
+, the scaffold contains three semantic layers:
+ℬ
+k
+=
+ℬ
+k
+gen
+∪
+(
+⋃
+τ
+∈
+𝒯
+ℬ
+k
+,
+τ
+task
+)
+∪
+ℬ
+k
+mistake
+.
+\mathcal{B}_{k}=\mathcal{B}_{k}^{\mathrm{gen}}\cup\left(\bigcup_{\tau\in\mathcal{T}}\mathcal{B}_{k,\tau}^{\mathrm{task}}\right)\cup\mathcal{B}_{k}^{\mathrm{mistake}}.
+(5)
+General entries encode principles reusable across task types, task entries encode procedures for a specific task type
+τ
+\tau
+, and mistake entries encode recurring failures with corrective actions. Each entry pairs an actionable rule with a natural-language applicability condition. The exact fields, prompt template, and validation schema are given in Appendix
+B
+.
+For task type
+τ
+\tau
+, a deterministic renderer selects a bounded view from the frozen snapshot:
+z
+τ
+,
+k
+=
+Render
+⁡
+(
+Slice
+⁡
+(
+ℬ
+k
+gen
+∪
+ℬ
+k
+,
+τ
+task
+∪
+ℬ
+k
+mistake
+)
+)
+.
+z_{\tau,k}=\operatorname{Render}\left(\operatorname{Slice}(\mathcal{B}_{k}^{\mathrm{gen}}\cup\mathcal{B}_{k,\tau}^{\mathrm{task}}\cup\mathcal{B}_{k}^{\mathrm{mistake}})\right).
+(6)
+Retrieval depends on the task type and scaffold snapshot. The policy decides whether an entry applies from the task, history, observation, and the entry’s semantic condition:
+a
+t
+∼
+π
+θ
+k
+(
+⋅
+∣
+q
+,
+h
+t
+,
+o
+t
+,
+z
+τ
+,
+k
+)
+.
+a_{t}\sim\pi_{\theta_{k}}\left(\cdot\mid q,h_{t},o_{t},z_{\tau,k}\right).
+(7)
+In unsupported evaluation, the entire experience block is removed while the original task renderer, history, observation, action format, and decoding settings are retained. This makes the intended deployment condition explicit: the final policy must use behavior learned during training, not a retrieved skill library.
+3.3
+Policy-Aware Scaffold Adaptation
+Pats
+adapts the scaffold through three components: group-level evidence summarizes the latest success–failure contrast, a competence controller selects the support level, and a constrained refiner edits the scaffold without changing the current on-policy batch.
+Group-level evidence aggregation.
+Updating the scaffold directly from an individual trajectory can overreact to policy sampling noise, environment branching, or an idiosyncratic failure. The basic evidence unit of
+Pats
+is therefore a GRPO group of parallel attempts on the same concrete task. For task
+q
+q
+of type
+τ
+⁡
+(
+q
+)
+\tau(q)
+, let
+G
+q
+,
+k
+=
+{
+ξ
+q
+,
+i
+}
+i
+=
+1
+n
+,
+s
+q
+,
+k
+=
+1
+n
+∑
+i
+=
+1
+n
+𝟏
+{
+r
+(
+ξ
+q
+,
+i
+)
+=
+1
+}
+,
+G_{q,k}=\{\xi_{q,i}\}_{i=1}^{n},\qquad s_{q,k}=\frac{1}{n}\sum_{i=1}^{n}\mathbf{1}\{r(\xi_{q,i})=1\},
+(8)
+where all
+n
+n
+trajectories share
+q
+q
+and the frozen scaffold view for
+τ
+⁡
+(
+q
+)
+\tau(q)
+. We partition them into successful and failed subsets
+G
+q
+,
+k
++
+G_{q,k}^{+}
+and
+G
+q
+,
+k
+−
+G_{q,k}^{-}
+. A deterministic evidence builder extracts the group success rate, recurring environment feedback in failed trajectories, and action patterns that occur more often in successful trajectories. To keep updates auditable without exposing free-form hidden reasoning, it also selects representative traces containing only observations, executable actions, and environment feedback.
+Formally, let
+Φ
+⁡
+(
+G
+)
+\Phi(G)
+denote deterministic aggregate features and
+Rep
+⁡
+(
+G
+)
+\operatorname{Rep}(G)
+denote a representative-trace selector. The evidence card is
+c
+q
+,
+k
+=
+Card
+⁡
+(
+CLOSE
+\displaystyle c_{q,k}=\operatorname{Card}\big(
+q
+,
+τ
+⁡
+(
+q
+)
+,
+s
+q
+,
+k
+,
+Φ
+⁡
+(
+G
+q
+,
+k
++
+)
+,
+Φ
+⁡
+(
+G
+q
+,
+k
+−
+)
+,
+\displaystyle q,\tau(q),s_{q,k},\Phi(G_{q,k}^{+}),\Phi(G_{q,k}^{-}),
+(9)
+OPEN
+Rep
+⁡
+(
+G
+q
+,
+k
++
+)
+,
+Rep
+⁡
+(
+G
+q
+,
+k
+−
+)
+)
+.
+\displaystyle\operatorname{Rep}(G_{q,k}^{+}),\operatorname{Rep}(G_{q,k}^{-})\big).
+Cards are then aggregated by task type:
+c
+τ
+,
+k
+=
+Aggregate
+⁡
+(
+{
+c
+q
+,
+k
+:
+τ
+⁡
+(
+q
+)
+=
+τ
+}
+)
+.
+c_{\tau,k}=\operatorname{Aggregate}\!\left(\{c_{q,k}:\tau(q)=\tau\}\right).
+(10)
+Thus, each card first preserves the success–failure contrast within a valid GRPO group, while the task-type aggregate supplies broader evidence to one scaffold update. Evidence cards do not decide whether to add, revise, or delete support; rewards and GRPO advantages remain defined only by the environment.
+Competence-conditioned scheduling.
+The amount of useful support changes as the policy learns. Low-competence policies need concrete guidance that makes successful trajectories reachable. At intermediate competence, support should track the policy’s residual failures rather than simply continue to grow. High-competence policies should lose redundant support before it becomes a crutch.
+Let
+𝒬
+τ
+,
+k
+\mathcal{Q}_{\tau,k}
+be the sampled tasks of type
+τ
+\tau
+at iteration
+k
+k
+. Their mean success rate is
+s
+τ
+,
+k
+=
+1
+|
+𝒬
+τ
+,
+k
+|
+​
+∑
+q
+∈
+𝒬
+τ
+,
+k
+s
+q
+,
+k
+.
+s_{\tau,k}=\frac{1}{|\mathcal{Q}_{\tau,k}|}\sum_{q\in\mathcal{Q}_{\tau,k}}s_{q,k}.
+(11)
+For each task type,
+Pats
+tracks an exponential moving average of this quantity:
+s
+¯
+τ
+,
+k
+=
+α
+​
+s
+τ
+,
+k
++
+(
+1
+−
+α
+)
+​
+s
+¯
+τ
+,
+k
+−
+1
+.
+\bar{s}_{\tau,k}=\alpha s_{\tau,k}+(1-\alpha)\bar{s}_{\tau,k-1}.
+(12)
+It also tracks global scaffold pressure as the tighter of entry-count and rendered-token constraints:
+p
+k
+=
+max
+⁡
+(
+|
+ℬ
+k
+|
+N
+max
+,
+Tok
+⁡
+(
+ℬ
+k
+)
+L
+max
+)
+.
+p_{k}=\max\left(\frac{|\mathcal{B}_{k}|}{N_{\max}},\frac{\operatorname{Tok}(\mathcal{B}_{k})}{L_{\max}}\right).
+(13)
+Here,
+|
+ℬ
+k
+|
+|\mathcal{B}_{k}|
+is the number of scaffold entries,
+Tok
+⁡
+(
+ℬ
+k
+)
+\operatorname{Tok}(\mathcal{B}_{k})
+is their serialized token count, and
+N
+max
+N_{\max}
+and
+L
+max
+L_{\max}
+are the corresponding entry and token budgets. Thus,
+p
+k
+p_{k}
+is the larger normalized budget utilization and reaches one when either capacity limit is met.
+The controller maps the state
+u
+τ
+,
+k
+=
+(
+s
+¯
+τ
+,
+k
+,
+p
+k
+)
+u_{\tau,k}=(\bar{s}_{\tau,k},p_{k})
+to one of four modes:
+μ
+τ
+,
+k
+=
+{
+FORCED
+​
+_
+​
+PRUNE
+,
+p
+k
+≥
+1
+,
+COMPRESS
+,
+s
+¯
+τ
+,
+k
+≥
+ρ
+c
+,
+REVISE
+,
+ρ
+r
+≤
+s
+¯
+τ
+,
+k
+<
+ρ
+c
+,
+EXPAND
+,
+s
+¯
+τ
+,
+k
+<
+ρ
+r
+,
+\mu_{\tau,k}=\begin{cases}\mathrm{FORCED\_PRUNE},&p_{k}\geq 1,\\
+\mathrm{COMPRESS},&\bar{s}_{\tau,k}\geq\rho_{c},\\
+\mathrm{REVISE},&\rho_{r}\leq\bar{s}_{\tau,k}<\rho_{c},\\
+\mathrm{EXPAND},&\bar{s}_{\tau,k}<\rho_{r},\end{cases}
+(14)
+where
+0
+<
+ρ
+r
+<
+ρ
+c
+<
+1
+0<\rho_{r}<\rho_{c}<1
+.
+EXPAND
+adds concrete support when the policy rarely succeeds;
+REVISE
+adjusts existing entries as the remaining failures change;
+COMPRESS
+removes redundant entries once the policy succeeds reliably; and
+FORCED_PRUNE
+enforces the hard capacity budget. Because
+s
+¯
+τ
+,
+k
+\bar{s}_{\tau,k}
+is task-type-specific, different task types can receive different degrees of support at the same training step. Appendix
+C
+gives the binary-reward observation that mixed success–failure groups, and hence richer contrastive evidence and non-degenerate group-relative returns, occur most often at intermediate success probabilities.
+Constrained semantic revision.
+The refiner proposes edits but never writes the scaffold directly. Its output is limited to four operation types: proposing a principle, proposing a mistake, updating an entry, or deleting an entry. A deterministic validator first checks schema validity and evidence support: new entries require at least two supporting cards, while updates and deletions must reference an existing entry. It then enforces duplicate, mode-specific edit-budget, direction, and global-capacity constraints on the proposed post-edit state. Only a valid proposal is atomically committed; otherwise, the update is logged as a no-op and the snapshot remains unchanged. The modes differ in allowed edit direction:
+EXPAND
+permits bounded additions,
+REVISE
+prioritizes updates and merges,
+COMPRESS
+requires non-increasing scaffold size, and
+FORCED_PRUNE
+permits only reduction.
+This design gives
+REVISE
+a distinct role. Without it, the controller could only add support or delete it. Revision instead changes the scaffold as the policy’s residual failures shift, without assuming that the next useful intervention is either more text or immediate removal. It may narrow, broaden, merge, or replace existing guidance under a fixed edit budget;
+COMPRESS
+later reduces support when competence is high. Full JSON schemas, operation budgets, duplicate checks, and commit logs are reported in Appendix
+B
+.
+3.4
+Policy Optimization and Deployment
+Interface initialization.
+The online scheduling mechanism above assumes that the policy can understand the scaffold schema and ground natural-language principles in environment actions. Simply inserting a scaffold block into an unadapted base policy need not establish a stable scaffold interface. Following the cold-start design of skill-augmented RL
+(
+Xia et al. 2026
+)
+, we independently perform one scaffold-conditioned supervised fine-tuning stage before RL. Given a demonstration set
+𝒟
+SFT
+=
+{
+(
+x
+j
+,
+z
+j
+,
+y
+j
+)
+}
+\mathcal{D}_{\mathrm{SFT}}=\{(x_{j},z_{j},y_{j})\}
+, where
+z
+j
+z_{j}
+is a structured scaffold view paired with input
+x
+j
+x_{j}
+, the standard supervised objective
+(
+Ouyang et al. 2022
+)
+is
+ℒ
+SFT
+​
+(
+θ
+)
+=
+−
+𝔼
+(
+x
+,
+z
+,
+y
+)
+∼
+𝒟
+SFT
+​
+[
+∑
+t
+=
+1
+|
+y
+|
+log
+⁡
+π
+θ
+​
+(
+y
+t
+∣
+x
+,
+z
+,
+y
+<
+t
+)
+]
+.
+\mathcal{L}_{\mathrm{SFT}}(\theta)=-\mathbb{E}_{(x,z,y)\sim\mathcal{D}_{\mathrm{SFT}}}\left[\sum_{t=1}^{|y|}\log\pi_{\theta}(y_{t}\mid x,z,y_{<t})\right].
+(15)
+This stage initializes only the ability to read and apply scaffold entries; it neither generates, filters, nor updates entries online.
+Pats
+begins scaffold scheduling from the resulting policy parameters, and subsequent changes in scaffold state are driven entirely by on-policy trajectory evidence.
+Reinforcement learning and update isolation.
+The training scaffold changes from trajectories sampled by the current policy, but it is not part of the differentiable policy objective. The policy is optimized only by environmental rewards. For
+n
+n
+trajectories of the same task, the group-normalized advantage is
+A
+^
+i
+=
+r
+i
+−
+r
+¯
+σ
+r
++
+ϵ
+std
+,
+r
+¯
+=
+1
+n
+​
+∑
+j
+=
+1
+n
+r
+j
+.
+\widehat{A}_{i}=\frac{r_{i}-\bar{r}}{\sigma_{r}+\epsilon_{\mathrm{std}}},\qquad\bar{r}=\frac{1}{n}\sum_{j=1}^{n}r_{j}.
+(16)
+Here,
+σ
+r
+\sigma_{r}
+is the within-group reward standard deviation and
+ϵ
+std
+>
+0
+\epsilon_{\mathrm{std}}>0
+prevents division by zero. Let
+(
+y
+i
+,
+1
+,
+…
+,
+y
+i
+,
+L
+i
+)
+(y_{i,1},\ldots,y_{i,L_{i}})
+denote the policy-generated tokens in trajectory
+ξ
+i
+\xi_{i}
+that participate in optimization, and let
+κ
+i
+,
+ℓ
+\kappa_{i,\ell}
+be the causal context of token
+ℓ
+\ell
+, including the task, interaction history, and scaffold. Its importance ratio is
+ρ
+i
+,
+ℓ
+​
+(
+θ
+)
+=
+π
+θ
+​
+(
+y
+i
+,
+ℓ
+∣
+κ
+i
+,
+ℓ
+)
+π
+θ
+old
+​
+(
+y
+i
+,
+ℓ
+∣
+κ
+i
+,
+ℓ
+)
+.
+\rho_{i,\ell}(\theta)=\frac{\pi_{\theta}(y_{i,\ell}\mid\kappa_{i,\ell})}{\pi_{\theta_{\mathrm{old}}}(y_{i,\ell}\mid\kappa_{i,\ell})}.
+(17)
+We use the PPO-style clipped GRPO objective
+(
+Schulman et al. 2017
+;
+Shao et al. 2024
+)
+:
+ℒ
+GRPO
+(
+θ
+)
+=
+−
+1
+n
+∑
+i
+=
+1
+n
+1
+L
+i
+∑
+ℓ
+=
+1
+L
+i
+min
+(
+ρ
+i
+,
+ℓ
+(
+θ
+)
+A
+^
+i
+,
+\displaystyle\mathcal{L}_{\mathrm{GRPO}}(\theta)=-\frac{1}{n}\sum_{i=1}^{n}\frac{1}{L_{i}}\sum_{\ell=1}^{L_{i}}\min\Big(\rho_{i,\ell}(\theta)\widehat{A}_{i},
+(18)
+clip
+(
+ρ
+i
+,
+ℓ
+(
+θ
+)
+,
+1
+−
+ϵ
+clip
+,
+1
++
+ϵ
+clip
+)
+A
+^
+i
+)
++
+β
+D
+KL
+(
+π
+θ
+∥
+π
+ref
+)
+.
+\displaystyle\operatorname{clip}\!\big(\rho_{i,\ell}(\theta),1-\epsilon_{\mathrm{clip}},1+\epsilon_{\mathrm{clip}}\big)\widehat{A}_{i}\Big)+\beta D_{\mathrm{KL}}(\pi_{\theta}\|\pi_{\mathrm{ref}}).
+Here,
+ϵ
+clip
+\epsilon_{\mathrm{clip}}
+is the clipping radius,
+β
+\beta
+is the KL coefficient, and
+π
+ref
+\pi_{\mathrm{ref}}
+is the fixed reference policy.
+Each training iteration uses one scaffold snapshot to generate rollouts. The policy update and evidence construction consume the same trajectories, but only the former produces gradients. The refiner then proposes an edit, deterministic validation checks it, and an atomic commit creates the next snapshot. This snapshot takes effect only in the next iteration. At the end of training, we discard the refiner, evidence builder, scaffold controller, and external scaffold state, and use the final policy with
+z
+=
+∅
+z=\varnothing
+.
+4
+Experiments
+We test whether temporary support changes unsupported behavior, how
+Pats
+compares with native baselines, which components matter, and what performance and cost remain after scaffold removal.
+4.1
+Controlled Skill-Removal Diagnostic
+The first study isolates a narrow deployment effect; it is not the main benchmark evaluation. On ALFWorld with Qwen2.5-1.5B-Instruct, we construct a fixed natural-language skill band from training-task successes and failures. Starting from one checkpoint,
+band-conditioned RL
+receives this band during GRPO and
+no-band RL
+does not; tasks, seeds, and optimization budgets are matched. Appendix
+A
+gives the task split, decoding settings, skill-band construction, controls, and NLL evaluation set.
+The evaluation targets are 24 successful responses produced by the initial model with the skill band. For each fixed state and history
+x
+j
+x_{j}
+, band
+b
+b
+, and complete response
+y
+j
+b
+y_{j}^{b}
+, we compute teacher-forced NLL without the band,
+ℒ
+full
+free
+(
+θ
+)
+=
+−
+1
+|
+ℐ
+|
+∑
+(
+j
+,
+l
+)
+∈
+ℐ
+log
+π
+θ
+(
+y
+j
+,
+l
+b
+∣
+x
+j
+,
+y
+j
+,
+<
+l
+b
+)
+,
+\mathcal{L}_{\mathrm{full}}^{\mathrm{free}}(\theta)=-\frac{1}{|\mathcal{I}|}\sum_{(j,l)\in\mathcal{I}}\log\pi_{\theta}(y_{j,l}^{b}\mid x_{j},y_{j,<l}^{b}),
+(19)
+and its counterpart
+ℒ
+full
+skill
+\mathcal{L}_{\mathrm{full}}^{\mathrm{skill}}
+with
+b
+b
+present. Their difference is
+D
+full
+​
+(
+θ
+)
+=
+ℒ
+full
+free
+​
+(
+θ
+)
+−
+ℒ
+full
+skill
+​
+(
+θ
+)
+,
+D_{\mathrm{full}}(\theta)=\mathcal{L}_{\mathrm{full}}^{\mathrm{free}}(\theta)-\mathcal{L}_{\mathrm{full}}^{\mathrm{skill}}(\theta),
+(20)
+the marginal likelihood effect of explicit support on the same response tokens.
+Figure 4:
+Controlled skill-removal diagnostic. Band-conditioned RL first learns to use the band; meanwhile, the NLL gap between supported and unsupported teacher forcing narrows on fixed responses. The set is intentionally small and does not establish universal skill internalization.
+The gap falls from 0.1170 to 0.0723 after 50 steps, a 38.3% relative reduction (Figure
+4
+). The band still carries information at step 50 (supported versus unsupported NLL: 0.5291 vs. 0.6014), but unsupported NLL is lower after band-conditioned RL than after equal-budget no-band RL (0.6014 vs. 0.6356). Unsupported success also improves,
+22.97
+%
+±
+6.39
+%
+22.97\%\pm 6.39\%
+versus
+17.66
+%
+±
+7.94
+%
+17.66\%\pm 7.94\%
+, while reintroducing the band yields
+34.38
+%
+±
+7.35
+%
+34.38\%\pm 7.35\%
+. Because the fixed set spans only two gamefiles, this is controlled evidence about one supported response distribution, not proof that every skill is internalized.
+4.2
+Main Results
+Method
+ALFWorld
+WebShop
+Pick
+Look
+Clean
+Heat
+Cool
+Pick2
+All SR
+↑
+\uparrow
+Tok.
+↓
+\downarrow
+Score
+↑
+\uparrow
+SR
+↑
+\uparrow
+Tok.
+↓
+\downarrow
+Qwen2.5-1.5B-Instruct
+GRPO
+79.0
+69.2
+71.6
+72.9
+62.7
+48.6
+67.86
+±
+3.50
+67.86\pm 3.50
+14,723
+0.731
+52.80
+±
+1.66
+52.80\pm 1.66
+13,451
+SKILL0
+71.4
+43.6
+61.7
+62.5
+56.0
+38.9
+57.62
+±
+3.21
+57.62\pm 3.21
+16,581
+0.504
+30.80
+±
+8.35
+30.80\pm 8.35
+29,839
+SkillRL
+79.0
+41.0
+16.0
+52.1
+37.3
+47.2
+47.38
+±
+9.44
+47.38\pm 9.44
+17,749
+0.699
+41.80
+±
+13.11
+41.80\pm 13.11
+16,640
+SkillRL
+†
+86.7
+43.6
+86.4
+64.6
+77.3
+48.6
+71.90
+±
+2.63
+71.90\pm 2.63
+45,595
+0.575
+29.07
+±
+23.09
+29.07\pm 23.09
+23,144
+Pats
+†
+89.5
+48.7
+81.5
+83.3
+77.3
+76.4
+79.05
+±
+0.34
+79.05\pm 0.34
+12,901
+0.783
+59.47
+±
+2.47
+59.47\pm 2.47
+10,798
+Pats
+91.4
+51.3
+85.2
+81.2
+78.7
+77.8
+80.71
+±
+1.54
+\mathbf{80.71\pm 1.54}
+10,245
+0.795
+56.33
+±
+7.06
+\mathbf{56.33\pm 7.06}
+9,184
+Qwen2.5-7B-Instruct
+GRPO
+89.5
+66.7
+74.1
+64.6
+61.3
+61.1
+71.67
+±
+2.99
+71.67\pm 2.99
+17,060
+0.784
+57.60
+±
+10.33
+57.60\pm 10.33
+12,587
+RLOO
+92.4
+61.5
+90.1
+68.8
+72.0
+65.3
+78.10
+±
+4.30
+78.10\pm 4.30
+14,676
+0.852
+72.73
+±
+2.72
+72.73\pm 2.72
+13,013
+SKILL0
+88.6
+66.7
+86.4
+81.2
+66.7
+69.4
+78.10
+±
+5.03
+78.10\pm 5.03
+14,162
+0.789
+63.27
+±
+0.74
+63.27\pm 0.74
+15,078
+SkillRL
+98.1
+76.9
+91.4
+91.7
+58.7
+84.7
+84.76
+±
+1.23
+84.76\pm 1.23
+11,908
+0.858
+70.07
+±
+5.26
+70.07\pm 5.26
+8,077
+SkillRL
+†
+98.1
+74.4
+97.5
+83.3
+92.0
+88.9
+91.43
+±
+2.10
+91.43\pm 2.10
+29,933
+0.835
+72.07
+±
+1.79
+72.07\pm 1.79
+17,763
+Pats
+†
+94.3
+82.1
+97.5
+93.8
+88.0
+79.2
+90.00
+±
+2.33
+90.00\pm 2.33
+11,774
+0.883
+76.40
+±
+2.55
+76.40\pm 2.55
+8,596
+Pats
+93.3
+76.9
+96.3
+89.6
+89.3
+81.9
+89.29
+±
+1.01
+\mathbf{89.29\pm 1.01}
+10,455
+0.878
+76.20
+±
+3.12
+\mathbf{76.20\pm 3.12}
+8,721
+Table 1:
+Main results on ALFWorld, WebShop, and end-to-end interaction length. ALFWorld reports six task families, aggregate SR, and average prompt-plus-response tokens per complete trajectory; WebShop reports Score, SR, and the same token accounting. SR values are three-seed means
+±
+\pm
+standard deviation.
+†
+\dagger
+retains external skills or scaffolds at test time. Bold compares three-seed RL methods evaluated without external support within each model size. The complete 7B comparison including single-run prompting baselines is reported in Appendix
+B.5
+.
+Benchmarks and metrics.
+We evaluate interactive agents on ALFWorld’s six text-mediated household task families and WebShop’s simulated product-search goals
+(
+Shridhar et al. 2020
+;
+Yao et al. 2022a
+)
+. We also evaluate search-augmented QA on seven single- and multi-hop benchmarks. For ALFWorld and WebShop, we report success rate (SR), WebShop Score, and end-to-end prompt-plus-response tokens. Their dataset splits, seeds, decoding settings, and evaluation details are in Appendix
+B
+; the Search protocol is in Appendix
+B.6
+.
+Models and optimization.
+For ALFWorld and WebShop, we train Qwen2.5-1.5B-Instruct and Qwen2.5-7B-Instruct
+(
+Qwen et al. 2024
+)
+. Unless an ablation states otherwise,
+Pats
+first receives scaffold-interface initialization and then runs 150 GRPO steps with eight rollouts per task. Reported uncertainty on these two environments is the standard deviation across three random seeds. Appendix
+B
+gives their full Stage 1 training configuration, scaffold interface, refiner prompt, validation rules, and resource audit. Search experiments use the 7B model under the separate protocol in Appendix
+B.6
+.
+Interactive-environment comparison and accounting.
+Table
+1
+compares native pipelines matched in model scale, RL steps, rollout group size, interaction limit, and evaluation tasks. SkillRL is reported with and without test-time skills; headline
+Pats
+results remove the scaffold, and the supported row is a removal diagnostic. Table
+3
+fixes
+Pats
+initialization to isolate online adaptation. “Avg. tokens” sums prompt and response tokens over complete deployment interactions, not training compute.
+Figure 5:
+Performance and token trade-off for 7B policies.
+Pats
+is evaluated without a scaffold. SkillRL diamonds distinguish removed and retained test-time skills. Error bars show standard deviation across three training seeds.
+Across 1.5B/7B,
+Pats
+improves over GRPO by 12.9/17.6 ALFWorld SR points and 3.5/18.6 WebShop SR points, raises WebShop Score by 0.064/0.094, and reduces deployment interaction tokens by 30.4/38.7% on ALFWorld and 31.7/30.7% on WebShop. Removing the scaffold changes ALFWorld SR by
++
+1.66
+/
+−
+0.71
++1.66/-0.71
+points and WebShop Score by at most 0.012, supporting scaffold-free deployment without claiming that every entry has zero marginal value. Appendix Table
+7
+reports WebShop categories.
+Search-augmented question answering.
+We further evaluate 7B policies on seven search-augmented QA benchmarks, training on NQ and HotpotQA
+(
+Kwiatkowski et al. 2019
+;
+Yang et al. 2018
+)
+and testing transfer to five out-of-domain datasets. Table
+2
+compares
+Pats
+with Search-R1, ZeroSearch, EvolveR, SKILL0, and SkillRL
+(
+Jin et al. 2025
+;
+Sun et al. 2025
+;
+Wu et al. 2025
+;
+Lu et al. 2026
+;
+Xia et al. 2026
+)
+. Appendix
+B.6
+gives the retrieval protocol, dataset citations, and per-dataset results.
+Method
+Avg.
+↑
+\uparrow
+Avg. Prompt Tok.
+↓
+\downarrow
+Search-R1
+‡
+38.5
+–
+ZeroSearch
+‡
+39.1
+–
+EvolveR
+‡
+43.1
+–
+SKILL0
+41.7
+688
+SkillRL
+†
+46.0
+1,090.1
+Pats
+45.2
+740
+Table 2:
+Search-augmented QA performance. Avg. Prompt Tok. is measured during evaluation for the three support-conditioned methods.
+Pats
+discards its training scaffold;
+†
+\dagger
+retains external skills.
+‡
+\ddagger
+marks results reported by SkillRL rather than reproduced by us; unmarked results are measured locally.
+Pats
+improves over SKILL0 by 3.5 average points with 7.6% more prompt tokens. SkillRL has the highest reported average but retains its skill library;
+Pats
+uses 32.1% fewer prompt tokens after removing its training scaffold. The comparison therefore measures a performance–context trade-off after scaffold removal.
+4.3
+Ablations and Scaffold Dynamics
+Variant
+SR (%)
+Δ
+\Delta
+SR
+Pats
+80.71
+±
+1.54
+\mathbf{80.71\pm 1.54}
+0.00
+w/o training scaffold
+73.57
+±
+0.89
+73.57\pm 0.89
+−
+7.14
+-7.14
+Frozen after step 50
+77.14
+±
+4.77
+77.14\pm 4.77
+−
+3.57
+-3.57
+Trajectory-wise evidence
+74.05
+±
+9.04
+74.05\pm 9.04
+−
+6.66
+-6.66
+EXPAND
+only
+72.86
+±
+8.81
+72.86\pm 8.81
+−
+7.85
+-7.85
+w/o
+REVISE
+68.10
+±
+6.45
+68.10\pm 6.45
+−
+12.62
+-12.62
+SkillRL-style warm start
+70.24
+±
+7.73
+70.24\pm 7.73
+−
+10.47
+-10.47
+w/o interface initialization
+47.86
+±
+3.29
+47.86\pm 3.29
+−
+32.85
+-32.85
+Earlier architecture + warm start
+43.57
+±
+2.40
+43.57\pm 2.40
+−
+37.14
+-37.14
+Table 3:
+Training ablations on 1.5B ALFWorld, all evaluated without a scaffold. The first five variants share the full method’s interface-initialized checkpoint and isolate online training choices. The next two replace or remove initialization; the final row is an earlier-architecture warm-start control retained for completeness.
+With interface initialization fixed, removing the online scaffold costs 7.14 SR points on 1.5B ALFWorld (Table
+3
+), apart from the end-to-end gain over GRPO. Frozen adaptation, single-trajectory evidence, expansion-only editing, and removal of
+REVISE
+all hurt; removing semantic revision causes the largest controller drop (
+−
+12.62
+-12.62
+), supporting its role between detailed guidance and deletion. Warm-start and no-initialization controls show that initialization is necessary but insufficient; Appendix
+B
+reports the dynamics.
+Immediate skill utility versus training utility.
+Offline replay separates inference utility from training utility. Across five fixed 1.5B ALFWorld checkpoints, a 55-entry static library improves immediate SR, action entropy, and state coverage while reducing loops, but its GRPO effect changes with competence. At step 20, it raises mixed-outcome groups from 0.62 to 0.78; by step 30, it raises SR from 59.4% to 62.9% while reducing mixed groups from 0.78 to 0.72. In one clean-and-place task, static guidance solves 7/8 rollouts through a seven-step path with
+σ
+r
+=
+0.331
+\sigma_{r}=0.331
+, whereas policy-derived support solves 4/8 through a 42-step exploratory trace with
+σ
+r
+=
+0.500
+\sigma_{r}=0.500
+. At early checkpoints, support opens missing behaviors; later, the same completeness can erase the contrasts that make group-relative updates informative. Thus, stronger inference support can narrow outcome contrast, and its warm start reaches
+70.24
+±
+7.73
+70.24\pm 7.73
+unsupported SR, 10.47 points below the empty
+Pats
+Bank. Appendix
+B.4
+gives the full analysis.
+Across three 1.5B ALFWorld runs, controller reviews shift from early
+EXPAND
+to
+REVISE
+and later
+COMPRESS
+, while
+FORCED_PRUNE
+is rare. This is not a fixed withdrawal schedule: semantic revision dominates between early acquisition and late compression, allowing the Bank to track residual failures before support is removed. Appendix
+B
+reports the dynamics, and Appendices
+B.7
+–
+B.9
+audit the edits.
+5
+Conclusion
+We introduced
+Pats
+, a policy-aware framework that treats external skills as temporary support for rollout sampling rather than persistent deployment memory. By converting rollout groups into evidence,
+Pats
+adapts scaffold content to the evolving policy, providing concrete guidance when exploration is weak and withdrawing redundant support as competence improves. Our findings show that guidance optimized for immediate success is not necessarily the most useful training signal; effective support should instead preserve informative rollout contrast at each stage of learning. This perspective establishes disposable, adaptive scaffolding as a practical principle for improving agent RL without additional deployment context.
+References
+Ahmadian
+et al.
+(2024)
+A. Ahmadian, C. Cremer, M. Gallé, M. Fadaee, J. Kreutzer, O. Pietquin, A. Üstün, and S. Hooker
+Back to basics: revisiting REINFORCE style optimization for learning from human feedback in LLMs
+.
+arXiv preprint arXiv:2402.14740
+.
+External Links:
+Document
+,
+Link
+Cited by:
+§2
+.
+Anthropic (2025)
+Anthropic
+Equipping agents for the real world with agent skills
+.
+Note:
+Anthropic EngineeringPublished October 16, 2025
+External Links:
+Link
+Cited by:
+§3.2
+.
+Bengio
+et al.
+(2009)
+Y. Bengio, J. Louradour, R. Collobert, and J. Weston
+Curriculum learning
+.
+In
+Proceedings of the 26th Annual International Conference on Machine Learning
+,
+pp. 41–48
+.
+External Links:
+Document
+,
+Link
+Cited by:
+§2
+.
+Feng
+et al.
+(2025)
+L. Feng, Z. Xue, T. Liu, and B. An
+Group-in-group policy optimization for LLM agent training
+.
+arXiv preprint arXiv:2505.10978
+.
+External Links:
+Document
+,
+Link
+Cited by:
+§2
+.
+Gao
+et al.
+(2026)
+H. Gao, Z. Zhang, L. Pang, F. Guo, H. Dou, G. Lv, S. Liu, T. Gao, H. Shen, and X. Cheng
+DIVA-GRPO: enhancing multimodal reasoning through difficulty-adaptive variant advantage
+.
+arXiv preprint arXiv:2603.01106
+.
+External Links:
+Document
+,
+Link
+Cited by:
+§2
+.
+He
+et al.
+(2026)
+Z. He, Y. Li, F. Huang, T. Chen, S. Chen, X. Li, M. H. Yu, X. Liu, L. Wei, L. Pan, K. Zeng, and X. Cai
+SIRI: self-internalizing reinforcement learning with intrinsic skills for LLM agent training
+.
+arXiv preprint arXiv:2606.02355
+.
+External Links:
+Document
+,
+Link
+Cited by:
+§1
+,
+§2
+.
+Ho
+et al.
+(2020)
+X. Ho, A. D. Nguyen, S. Sugawara, and A. Aizawa
+Constructing a multi-hop QA dataset for comprehensive evaluation of reasoning steps
+.
+In
+Proceedings of the 28th International Conference on Computational Linguistics
+,
+pp. 6609–6625
+.
+External Links:
+Document
+,
+Link
+Cited by:
+§B.6
+.
+Ji
+et al.
+(2026)
+Y. Ji, Z. Wang, Y. Wang, S. Yang, Z. Ma, G. Chen, Z. Sun, L. Wu, and X. Chu
+Learning agentic policy from action guidance
+.
+arXiv preprint arXiv:2605.12004
+.
+External Links:
+Document
+,
+Link
+Cited by:
+§2
+.
+Jiang
+et al.
+(2025)
+G. Jiang, W. Feng, G. Quan, C. Hao, Y. Zhang, G. Liu, and H. Wang
+VCRL: variance-based curriculum reinforcement learning for large language models
+.
+arXiv preprint arXiv:2509.19803
+.
+External Links:
+Document
+,
+Link
+Cited by:
+§2
+.
+Jin
+et al.
+(2025)
+B. Jin, H. Zeng, Z. Yue, J. Yoon, S. Arik, D. Wang, H. Zamani, and J. Han
+Search-R1: training LLMs to reason and leverage search engines with reinforcement learning
+.
+arXiv preprint arXiv:2503.09516
+.
+External Links:
+Document
+,
+Link
+Cited by:
+§B.6
+,
+§4.2
+.
+Johnson
+et al.
+(2017)
+J. Johnson, M. Douze, and H. Jégou
+Billion-scale similarity search with GPUs
+.
+arXiv preprint arXiv:1702.08734
+.
+External Links:
+Document
+,
+Link
+Cited by:
+§B.6
+.
+Joshi
+et al.
+(2017)
+M. Joshi, E. Choi, D. S. Weld, and L. Zettlemoyer
+TriviaQA: a large scale distantly supervised challenge dataset for reading comprehension
+.
+In
+Proceedings of the 55th Annual Meeting of the Association for Computational Linguistics
+,
+pp. 1601–1611
+.
+External Links:
+Document
+,
+Link
+Cited by:
+§B.6
+.
+Kwiatkowski
+et al.
+(2019)
+T. Kwiatkowski, J. Palomaki, O. Redfield, M. Collins, A. Parikh, C. Alberti, D. Epstein, I. Polosukhin, J. Devlin, K. Lee, K. Toutanova, L. Jones, M. Kelcey, M. Chang, A. M. Dai, J. Uszkoreit, Q. Le, and S. Petrov
+Natural questions: a benchmark for question answering research
+.
+Transactions of the Association for Computational Linguistics
+7
+,
+pp. 452–466
+.
+External Links:
+Document
+,
+Link
+Cited by:
+§B.6
+,
+§4.2
+.
+Lewis
+et al.
+(2020)
+P. Lewis, E. Perez, A. Piktus, F. Petroni, V. Karpukhin, N. Goyal, H. Küttler, M. Lewis, W. Yih, T. Rocktäschel, S. Riedel, and D. Kiela
+Retrieval-augmented generation for knowledge-intensive NLP tasks
+.
+In
+Advances in Neural Information Processing Systems
+,
+Vol.
+33
+,
+pp. 9459–9474
+.
+External Links:
+Link
+Cited by:
+§B.6
+.
+Li
+et al.
+(2025)
+X. Li, G. Dong, J. Jin, Y. Zhang, Y. Zhou, Y. Zhu, P. Zhang, and Z. Dou
+Search-o1: agentic search-enhanced large reasoning models
+.
+arXiv preprint arXiv:2501.05366
+.
+External Links:
+Document
+,
+Link
+Cited by:
+§B.6
+.
+Lin
+et al.
+(2026)
+H. Lin, Z. Kuai, E. Xue, and L. Wang
+SKILLC: learning autonomous skill internalization in LLM agents via contrastive credit assignment
+.
+arXiv preprint arXiv:2605.27899
+.
+External Links:
+Document
+,
+Link
+Cited by:
+§1
+,
+§2
+.
+Lu
+et al.
+(2026)
+Z. Lu, Z. Yao, J. Wu, C. Han, Q. Gu, X. Cai, W. Lu, J. Xiao, Y. Zhuang, and Y. Shen
+SKILL0: in-context agentic reinforcement learning for skill internalization
+.
+arXiv preprint arXiv:2604.02268
+.
+External Links:
+Document
+,
+Link
+Cited by:
+§B.6
+,
+§1
+,
+§2
+,
+§4.2
+.
+Mallen
+et al.
+(2023)
+A. Mallen, A. Asai, V. Zhong, R. Das, D. Khashabi, and H. Hajishirzi
+When not to trust language models: investigating effectiveness of parametric and non-parametric memories
+.
+In
+Proceedings of the 61st Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers)
+,
+pp. 9802–9822
+.
+External Links:
+Document
+,
+Link
+Cited by:
+§B.6
+.
+Ouyang
+et al.
+(2022)
+L. Ouyang, J. Wu, X. Jiang, D. Almeida, C. L. Wainwright, P. Mishkin, C. Zhang, S. Agarwal, K. Slama, A. Ray, J. Schulman, J. Hilton, F. Kelton, L. Miller, M. Simens, A. Askell, P. Welinder, P. F. Christiano, J. Leike, and R. Lowe
+Training language models to follow instructions with human feedback
+.
+In
+Advances in Neural Information Processing Systems
+,
+Vol.
+35
+,
+pp. 27730–27744
+.
+External Links:
+Link
+Cited by:
+§3.4
+.
+Ouyang
+et al.
+(2026)
+S. Ouyang, J. Yan, Y. Chen, R. Han, Z. Wang, B. D. Mishra, R. Meng, C. Li, Y. Jiao, K. Zha, M. Shen, V. Tirumalashetty, G. Lee, J. Han, T. Pfister, and C. Lee
+SkillOS: learning skill curation for self-evolving agents
+.
+arXiv preprint arXiv:2605.06614
+.
+External Links:
+Document
+,
+Link
+Cited by:
+§2
+.
+Press
+et al.
+(2022)
+O. Press, M. Zhang, S. Min, L. Schmidt, N. A. Smith, and M. Lewis
+Measuring and narrowing the compositionality gap in language models
+.
+arXiv preprint arXiv:2210.03350
+.
+External Links:
+Document
+,
+Link
+Cited by:
+§B.6
+.
+Qwen
+et al.
+(2024)
+Qwen, A. Yang, B. Yang, B. Zhang, B. Hui, B. Zheng, B. Yu, C. Li, D. Liu, F. Huang, H. Wei, H. Lin, J. Yang, J. Tu, J. Zhang, J. Yang, J. Yang, J. Zhou, J. Lin, K. Dang, K. Lu, K. Bao, K. Yang, L. Yu, M. Li, M. Xue, P. Zhang, Q. Zhu, R. Men, R. Lin, T. Li, T. Tang, T. Xia, X. Ren, X. Ren, Y. Fan, Y. Su, Y. Zhang, Y. Wan, Y. Liu, Z. Cui, Z. Zhang, and Z. Qiu
+Qwen2.5 technical report
+.
+arXiv preprint arXiv:2412.15115
+.
+External Links:
+Document
+,
+Link
+Cited by:
+§B.6
+,
+§4.2
+.
+Schulman
+et al.
+(2017)
+J. Schulman, F. Wolski, P. Dhariwal, A. Radford, and O. Klimov
+Proximal policy optimization algorithms
+.
+arXiv preprint arXiv:1707.06347
+.
+External Links:
+Document
+,
+Link
+Cited by:
+§2
+,
+§3.4
+.
+Shao
+et al.
+(2024)
+Z. Shao, P. Wang, Q. Zhu, R. Xu, J. Song, X. Bi, H. Zhang, M. Zhang, Y. K. Li, Y. Wu, and D. Guo
+DeepSeekMath: pushing the limits of mathematical reasoning in open language models
+.
+arXiv preprint arXiv:2402.03300
+.
+External Links:
+Document
+,
+Link
+Cited by:
+§1
+,
+§2
+,
+§3.4
+.
+Shen
+et al.
+(2026)
+J. Shen, T. Zhang, X. Zhao, and H. Cheng
+Dynamic skill lifecycle management for agentic reinforcement learning
+.
+arXiv preprint arXiv:2605.10923
+.
+External Links:
+Document
+,
+Link
+Cited by:
+§2
+.
+Shi
+et al.
+(2026)
+Y. Shi, Y. Chen, Z. Lu, Y. Miao, S. Liu, Q. Gu, X. Cai, X. Wang, and A. Zhang
+Skill1: unified evolution of skill-augmented agents via reinforcement learning
+.
+arXiv preprint arXiv:2605.06130
+.
+External Links:
+Document
+,
+Link
+Cited by:
+§2
+.
+Shinn
+et al.
+(2023)
+N. Shinn, F. Cassano, E. Berman, A. Gopinath, K. Narasimhan, and S. Yao
+Reflexion: language agents with verbal reinforcement learning
+.
+arXiv preprint arXiv:2303.11366
+.
+External Links:
+Document
+,
+Link
+Cited by:
+§1
+,
+§2
+.
+Shridhar
+et al.
+(2020)
+M. Shridhar, X. Yuan, M. Côté, Y. Bisk, A. Trischler, and M. Hausknecht
+ALFWorld: aligning text and embodied environments for interactive learning
+.
+arXiv preprint arXiv:2010.03768
+.
+External Links:
+Document
+,
+Link
+Cited by:
+§1
+,
+§4.2
+.
+Sun
+et al.
+(2025)
+H. Sun, Z. Qiao, J. Guo, X. Fan, Y. Hou, Y. Jiang, P. Xie, Y. Zhang, F. Huang, and J. Zhou
+ZeroSearch: incentivize the search capability of LLMs without searching
+.
+arXiv preprint arXiv:2505.04588
+.
+External Links:
+Document
+,
+Link
+Cited by:
+§B.6
+,
+§4.2
+.
+Trivedi
+et al.
+(2022)
+H. Trivedi, N. Balasubramanian, T. Khot, and A. Sabharwal
+MuSiQue: multihop questions via single-hop question composition
+.
+Transactions of the Association for Computational Linguistics
+10
+,
+pp. 539–554
+.
+External Links:
+Document
+,
+Link
+Cited by:
+§B.6
+.
+Tu
+et al.
+(2026)
+S. Tu, C. Xu, Q. Zhang, Y. Ma, Y. Zhang, L. Li, D. Li, X. Lan, and D. Zhao
+UCOB: learning to utilize and evolve agentic skills via credit-aware on-policy bidirectional self-distillation
+.
+arXiv preprint arXiv:2606.29502
+.
+External Links:
+Document
+,
+Link
+Cited by:
+§2
+.
+Wang
+et al.
+(2023)
+G. Wang, Y. Xie, Y. Jiang, A. Mandlekar, C. Xiao, Y. Zhu, L. Fan, and A. Anandkumar
+Voyager: an open-ended embodied agent with large language models
+.
+arXiv preprint arXiv:2305.16291
+.
+External Links:
+Document
+,
+Link
+Cited by:
+§1
+,
+§2
+.
+Wang
+et al.
+(2022)
+L. Wang, N. Yang, X. Huang, B. Jiao, L. Yang, D. Jiang, R. Majumder, and F. Wei
+Text embeddings by weakly-supervised contrastive pre-training
+.
+arXiv preprint arXiv:2212.03533
+.
+External Links:
+Document
+,
+Link
+Cited by:
+§B.6
+.
+Wang
+et al.
+(2025a)
+Z. Wang, K. Wang, Q. Wang, P. Zhang, L. Li, Z. Yang, X. Jin, K. Yu, M. N. Nguyen, L. Liu, E. Gottlieb, Y. Lu, K. Cho, J. Wu, L. Fei-Fei, L. Wang, Y. Choi, and M. Li
+RAGEN: understanding self-evolution in LLM agents via multi-turn reinforcement learning
+.
+arXiv preprint arXiv:2504.20073
+.
+External Links:
+Document
+,
+Link
+Cited by:
+§2
+.
+Wang
+et al.
+(2025b)
+Z. Wang, X. Zheng, K. An, C. Ouyang, J. Cai, Y. Wang, and Y. Wu
+StepSearch: igniting LLMs search ability via step-wise proximal policy optimization
+.
+arXiv preprint arXiv:2505.15107
+.
+External Links:
+Document
+,
+Link
+Cited by:
+§B.6
+.
+Wei
+et al.
+(2022)
+J. Wei, X. Wang, D. Schuurmans, M. Bosma, B. Ichter, F. Xia, E. H. Chi, Q. V. Le, and D. Zhou
+Chain-of-thought prompting elicits reasoning in large language models
+.
+In
+Advances in Neural Information Processing Systems
+,
+Vol.
+35
+,
+pp. 24824–24837
+.
+External Links:
+Link
+Cited by:
+§B.6
+.
+Wu
+et al.
+(2026)
+J. Wu, S. Yang, Z. Lu, F. Zhang, Y. Shen, L. Feng, H. Luo, Z. Lian, S. Zhang, Z. Wen, and J. Tao
+SEED: self-evolving on-policy distillation for agentic reinforcement learning
+.
+arXiv preprint arXiv:2607.14777
+.
+External Links:
+Document
+,
+Link
+Cited by:
+§2
+.
+Wu
+et al.
+(2025)
+R. Wu, X. Wang, J. Mei, P. Cai, D. Fu, C. Yang, L. Wen, X. Yang, Y. Shen, Y. Wang, and B. Shi
+EvolveR: self-evolving LLM agents through an experience-driven lifecycle
+.
+arXiv preprint arXiv:2510.16079
+.
+External Links:
+Document
+,
+Link
+Cited by:
+§B.6
+,
+§4.2
+.
+Xia
+et al.
+(2026)
+P. Xia, J. Chen, H. Wang, J. Liu, K. Zeng, Y. Wang, S. Han, Y. Zhou, X. Zhao, H. Chen, Z. Zheng, C. Xie, and H. Yao
+SkillRL: evolving agents via recursive skill-augmented reinforcement learning
+.
+arXiv preprint arXiv:2602.08234
+.
+External Links:
+Document
+,
+Link
+Cited by:
+§B.1
+,
+§B.6
+,
+Table 10
+,
+Table 11
+,
+§1
+,
+§1
+,
+§2
+,
+§3.2
+,
+§3.4
+,
+§4.2
+.
+Yang
+et al.
+(2018)
+Z. Yang, P. Qi, S. Zhang, Y. Bengio, W. W. Cohen, R. Salakhutdinov, and C. D. Manning
+HotpotQA: a dataset for diverse, explainable multi-hop question answering
+.
+In
+Proceedings of the 2018 Conference on Empirical Methods in Natural Language Processing
+,
+pp. 2369–2380
+.
+External Links:
+Document
+,
+Link
+Cited by:
+§B.6
+,
+§4.2
+.
+Yao
+et al.
+(2022a)
+S. Yao, H. Chen, J. Yang, and K. Narasimhan
+WebShop: towards scalable real-world web interaction with grounded language agents
+.
+arXiv preprint arXiv:2207.01206
+.
+External Links:
+Document
+,
+Link
+Cited by:
+§1
+,
+§4.2
+.
+Yao
+et al.
+(2022b)
+S. Yao, J. Zhao, D. Yu, N. Du, I. Shafran, K. Narasimhan, and Y. Cao
+ReAct: synergizing reasoning and acting in language models
+.
+arXiv preprint arXiv:2210.03629
+.
+External Links:
+Document
+,
+Link
+Cited by:
+§1
+.
+Zhao
+et al.
+(2023)
+A. Zhao, D. Huang, Q. Xu, M. Lin, Y. Liu, and G. Huang
+ExpeL: LLM agents are experiential learners
+.
+arXiv preprint arXiv:2308.10144
+.
+External Links:
+Document
+,
+Link
+Cited by:
+§1
+,
+§2
+.
+Zhou
+et al.
+(2025)
+Y. Zhou, S. Li, S. Liu, W. Fang, K. Zhang, J. Zhao, J. Yang, Y. Zhou, J. Lv, T. Zheng, H. Lu, W. Chen, Y. Xie, and M. Song
+Breaking the exploration bottleneck: rubric-scaffolded reinforcement learning for general LLM reasoning
+.
+arXiv preprint arXiv:2508.16949
+.
+External Links:
+Document
+,
+Link
+Cited by:
+§2
+.
+Supplementary Material for
+PATS: Policy-Aware Training Scaffolding for Agentic Reinforcement Learning
+Appendix A
+Stage 0 Controlled-Diagnostic Details
+A.1
+Training and Evaluation Configuration
+The Stage-0 study uses Qwen2.5-1.5B-Instruct and ALFWorld. We draw 16 training tasks, balanced across the six task types, from the training split. We reserve a further 16 non-overlapping tasks for held-out behavioral evaluation. Each condition uses five random seeds and samples eight trajectories per task. Sampling uses temperature 0.4, top-
+p
+=
+0.95
+p=0.95
+, and at most 512 new tokens, with decoding stopped at
+</action>
+. GRPO uses learning rate
+10
+−
+6
+10^{-6}
+, train batch size 16, PPO mini-batch size 128, rollout group size 8, KL coefficient 0.01, maximum prompt length 2048, maximum response length 512, an environment limit of 30 steps, and history length two.
+A.2
+Skill Band, Controls, and NLL Set
+Stage 0 first constructs a system-message skill band from empty experience text while keeping model parameters frozen. The historically best band occurs in round four, achieves 18.75% success on the training tasks, and contains ten natural-language rules totaling approximately 737 characters. The baseline injects no explicit band, thereby controlling for the effect of ordinary RL updating on behavior after band removal.
+The NLL evaluation does not re-roll out the environment. Instead, it freezes 24 oracle trajectories sampled from successful trajectories at the best first-stage iteration as
+𝒟
+eval
+\mathcal{D}_{\mathrm{eval}}
+. These trajectories comprise 610 environment steps from two
+pick_and_place_simple
+gamefiles, and 16 trajectories originate from the same CreditCard–Shelf instance. Full-response NLL scores the entire response, including
+<think>
+,
+<action>
+, and their boundary tags. Action-only NLL scores only the action content inside
+<action>...</action>
+, excluding the tags themselves.
+The full-response scoring equations are defined in Section
+4.1
+; this appendix fixes the sampling set and clarifies that action-only NLL is used only as an auxiliary audit, not as a training signal or headline diagnostic.
+A.3
+Interpretation Boundary
+Behavioral success rates are aggregated over five seeds. Because Stage 0 has only 16 held-out tasks and its NLL set covers only two gamefiles, we use success rate as behavioral corroboration for a likelihood diagnostic rather than as a final benchmark-performance claim. All Phase-C supported evaluations inject the best band; consequently, supported results in the random group include a train/evaluation band mismatch. The main text therefore emphasizes the no-skill control comparison. The diagnostic complements, rather than replaces, the Stage 1 benchmark: it tests a fixed response distribution under controlled removal of one band and is not used as reward, advantage, or a controller signal.
+Appendix B
+Stage 1 Details and Supplementary Results
+B.1
+Training and Evaluation Configuration
+Evaluation uses the final step-150 checkpoint, one trajectory per task, temperature 0.4, top-
+p
+=
+1.0
+p=1.0
+, and at most 50 environment steps. ALFWorld uses its fixed 140 tasks; WebShop uses the canonical 500-goal set (
+seed=0
+,
+env_seed=1000
+, and
+goal_idxs=range(500)
+). All methods share environments, sampling parameters, and success criteria, but retain their native prompt renderers rather than evaluating another method’s checkpoint with the
+Pats
+prompt format. Policy prompts and responses are limited to 3072 and 512 tokens. Training uses KL coefficient 0.01,
+γ
+=
+0.95
+\gamma=0.95
+, invalid-action penalty 0.1, validation every five steps, checkpointing every ten steps, and one validation pass before training.
+The scaffold-interface SFT follows the public SkillRL ALFWorld data configuration
+(
+Xia et al. 2026
+)
+. The formal 1.5B run initializes from Qwen2.5-1.5B-Instruct and trains for three epochs on eight GPUs (27 steps per epoch; 81 steps total), using
+instruction
+as input and
+output
+as target. It uses maximum length 2048, learning rate
+10
+−
+5
+10^{-5}
+, global batch size 256, per-GPU micro-batch 4, cosine decay, 10% warmup, weight decay 0.01, gradient clipping 1.0, and the final global-step-81 checkpoint. This public data initializes a scaffold interface; it is not a new distillation dataset proposed in this work. Early-RL validation uses the training logs to distinguish interface initialization from subsequent on-policy scaffold adaptation.
+Configuration
+1.5B
+7B
+RL algorithm
+GRPO
+GRPO
+Training steps
+150
+150
+Rollout group size
+8
+8
+Train batch size
+16
+16
+PPO mini-batch size
+256
+256
+PPO micro-batch/GPU
+4
+2
+Learning rate
+10
+−
+6
+10^{-6}
+10
+−
+6
+10^{-6}
+Max. environment steps
+50
+50
+History length
+2
+2
+Number of GPUs
+8
+8
+Training seeds
+0,1,2
+0,1,2
+Table 4:
+Shared Stage-1 reinforcement-learning configuration.
+Online scaffold adaptation uses an independent
+qwen2.5-7b-summary
+service. After the policy update at each RL iteration, it reads evidence cards and the current committed scaffold state for each represented task type, then returns JSON tool calls. It never generates agent actions and is not part of the GRPO objective. Service failures, timeouts, JSON parsing errors, and schema-invalid proposals are logged; the corresponding edit is skipped without interrupting policy training. The service, evidence builder, and controller exist only during training and are removed at deployment.
+One audited 1.5B ALFWorld run uses eight H20 GPUs for approximately 22 hours 26 minutes (about 180 GPU-hours). Its seed-0 log records 831 refiner requests, 801 successful calls, 44.1M input characters, 0.53M output characters, and 3.2 seconds mean latency. These are training-time service costs, not deployment tokens.
+Figure 6:
+Controller modes across the 1.5B ALFWorld runs shift from early
+EXPAND
+toward
+REVISE
+and later
+COMPRESS
+;
+FORCED_PRUNE
+is rare.
+Figure 7:
+Interface initialization precedes Stage 1. Step-zero validation differs only modestly, but the initialized policy learns much faster once both conditions begin online RL with dynamic support.
+B.2
+Policy Prompt, Evidence Card, and Refiner Interface
+At each policy call, the original task instruction is followed by a
+Retrieved Relevant Experience
+block and then the current history and observation. Non-empty sections render general principles, type-specific skills, and mistakes. Each skill contains a short title, an actionable principle, and an “apply when” condition; each mistake pairs a prohibited pattern with a corrective action. Unsupported evaluation removes the entire experience block while retaining the original task renderer, history, observation, action format, and decoding settings.
+The implementation logs and prompts use
+bank
+or
+SkillBank
+as code-level names for the same scaffold state described in the main paper. The deterministic evidence builder records success/failure counts, trajectory length, invalid actions, recurring action/observation patterns, grounded environment signals, and representative successful and failed traces. It normalizes actions as environment commands and excludes policy reasoning text. The refiner also receives training step, scaffold version, entry/token pressure, task-type success EMA, selected mode, relevant entries, and a title-only digest of other task types. Its output is restricted to propose-skill, propose-mistake, update-skill, and delete-skill objects. New entries require two supporting evidence cards and pass length, reference, duplication, mode-budget, and capacity checks.
+Policy-Facing Experience Block
+The following block is inserted between the original task introduction and the current interaction history. Unsupported evaluation removes the entire block while leaving the task renderer, history, observation, action format, and decoding settings unchanged.
+Figure 8:
+Policy-facing experience block rendered before the current interaction history.
+Group-Level Evidence Card
+Each card is constructed deterministically from one rollout group whose trajectories attempt the same concrete task. It contains group success and failure counts, mean trajectory length, invalid-action statistics, recurrent action/observation failure patterns, grounded action–observation contexts that trigger those patterns, and compact representative successful and failed environment traces. Cards are aggregated by task type before scaffold review. Card construction never calls the refiner. Representative traces contain only environment observations and executable actions, and exclude the policy’s
+<think>
+text.
+Figure 9:
+Schema of the deterministic group-level evidence card.
+Refiner Instructions and Constrained Output
+The refiner receives the controller state, the relevant entries, and recent evidence cards. It may propose only
+propose-skill
+,
+propose-mistake
+,
+update-skill
+, or
+delete-skill
+objects.
+EXPAND
+permits additions;
+REVISE
+permits bounded updates;
+COMPRESS
+requires an addition to be paired with reduction;
+FORCED_PRUNE
+prohibits additions. Deterministic validation checks schema, references, evidence count, duplication, budget, and capacity before atomic commit.
+Figure 10:
+Minimal refiner instruction used before the full scaffold review template.
+Verbatim Policy Injection Template
+The following template gives the exact text added by
+Pats
+and its position. The original task introduction, history, and current observation/action instruction are supplied by the ALFWorld renderer and change at each environment step. All headings, field names, punctuation, and entry formatting below match the formal run. The unsupported condition omits the entire experience block. Empty subsections are not rendered. At initialization, when there is no history, the experience block appears before “Now it’s your turn to take an action.” and no current-progress heading is emitted. The policy always receives one user message; bank version, utility, controller mode, evidence, and refiner metadata are never exposed to it.
+Figure 11:
+Full policy injection template used in the supported training condition.
+General principles, task-type skills, and mistakes are drawn from the three layers of the same frozen snapshot. An entry’s
+when_to_apply
+field is a semantic applicability condition, not a literal match against the observation string. The unsupported condition therefore differs only by the absence of this experience block.
+Full Refiner Message and Mode Instructions
+The refiner first receives the following fixed fields, followed by the mode-specific instruction, current frozen scaffold view, and at most 32 evidence cards. The cross-task digest retains titles only: it lets the refiner detect cross-type near-duplicates and promote them to general skills without repeatedly injecting complete entries into the policy.
+Figure 12:
+Scaffold review message template supplied to the refiner.
+The four mode instructions are:
+Figure 13:
+Mode-specific scaffold review instructions.
+Representative traces in evidence cards retain environment observation–action pairs only, never the policy’s
+<think>
+text.
+EXPAND
+distills concrete principles from at least two pieces of evidence;
+REVISE
+widens validated narrow rules while keeping them actionable;
+COMPRESS
+deletes or merges obvious, low-value, or redundant entries; and
+FORCED_PRUNE
+permits only reduction. Every proposal passes mode-specific budget, schema, duplication, and capacity validation before its post-policy-update atomic commit; the rollout that produced an evidence card always reads the preceding frozen snapshot.
+Mode
+max_skill
+max_general
+max_mistake
+Additional constraint
+EXPAND
+2
+1
+1
+Bounded addition for weak policies
+REVISE
+1
+1
+1
+Prefer updates to existing entries
+COMPRESS
+1
+1
+0
+max_total_propose
+=1; must pair with deletion or merging
+FORCED_PRUNE
+0
+0
+0
+No proposals; reduce scaffold size or tokens
+Table 5:
+Resolved operation budgets injected into the scaffold review prompt and enforced by deterministic validation.
+The macro-review system instruction further constrains the refiner to candidate editing rather than action generation. It distinguishes general skills, task skills, and mistakes; requires a 3–6 word title, a one- or two-sentence principle, and a semantic rather than copied-observation applicability condition; requires at least two evidence cards for each proposed entry; and enforces maximum lengths of 80, 300, and 200 characters for the title, principle, and applicability condition. It directs the refiner to update an existing idea rather than add a paraphrase, retain concrete action verbs, ordering, and required appliances, and generalize interchangeable receptacles and instance IDs while retaining functional appliances such as a microwave for heating, refrigerator for cooling, sink basin for cleaning, and desk lamp for looking. The permitted JSON calls are exactly:
+Figure 14:
+Allowed scaffold edit tool calls returned by the refiner.
+For completeness, the formal
+macro_review
+system message is reproduced verbatim below. It limits the language model to proposing candidate edits; all outputs remain subject to code-level budget, schema, deduplication, and capacity validation.
+Figure 15:
+Formal macro-review system message used by the scaffold refiner.
+Resolved Implementation Settings and Resource Audit
+Component
+Resolved setting for the formal 1.5B run
+Scaffold capacity
+At most 30 entries and 2,000 tokens
+Retrieval budget
+Top 4 task skills, top 3 general skills, top 3 mistakes
+Controller
+EMA coefficient 0.1;
+ρ
+r
+=
+0.30
+\rho_{r}=0.30
+;
+ρ
+c
+=
+0.85
+\rho_{c}=0.85
+; at most 32 cards/review
+Snapshot consistency
+Reset prefix cache after a commit; next rollout reads the new snapshot
+Refiner
+Temperature 0; seed 0; 1,024 output-token cap; 120-second timeout; two retries
+Initialization
+Public SkillRL-format interface checkpoint at global step 81
+Table 6:
+Resolved Stage 1 implementation settings retained from the formal training configuration.
+B.3
+WebShop Category Results
+The 500 WebShop goals contain 316 Apparel, 19 Beauty, 38 Footwear, 53 Home, 10 Accessories, 10 Electronics, and 54 Other examples. Category means in Table
+7
+are descriptive; the small categories should not be interpreted as independent statistically powered benchmarks.
+Metric
+Method
+Apparel
+Beauty
+Footwear
+Home
+Access.
+Electron.
+Other
+All
+SR
+GRPO
+58.5
+48.3
+39.6
+56.0
+70.4
+88.5
+63.2
+57.5
+SR
+RLOO
+77.1
+71.4
+66.7
+41.2
+83.9
+86.7
+68.8
+72.7
+SR
+SkillRL
+†
+76.8
+57.1
+53.3
+60.0
+73.2
+86.7
+66.8
+72.1
+SR
+Pats
+81.3
+51.2
+50.4
+72.9
+74.1
+87.2
+74.9
+76.2
+Score
+GRPO
+0.798
+0.666
+0.711
+0.786
+0.756
+0.939
+0.779
+0.784
+Score
+RLOO
+0.886
+0.869
+0.777
+0.557
+0.923
+0.930
+0.839
+0.852
+Score
+SkillRL
+†
+0.862
+0.685
+0.617
+0.815
+0.850
+0.908
+0.808
+0.835
+Score
+Pats
+0.911
+0.631
+0.824
+0.868
+0.815
+0.905
+0.820
+0.878
+Table 7:
+WebShop category means for 7B policies.
+Pats
+is evaluated without its training scaffold;
+†
+\dagger
+retains SkillRL skills at test time.
+B.4
+Inference-Useful Skills versus Training-Useful Scaffolds
+This analysis separates two criteria that are often conflated. An inference-useful skill library should maximize the current policy’s task success and execution efficiency. A training-useful scaffold should instead shape the next rollout group so that productive behavior is reachable while useful differences among attempts remain. We evaluate both criteria through fixed-policy offline replay and then compare their longer-horizon training outcomes.
+Replay protocol and metrics.
+We select five checkpoints from the 1.5B ALFWorld run: the interface-initialized policy and RL steps 10, 20, 30, and 40. At each checkpoint, we replay the union of tasks sampled in the two adjacent training iterations, covering 30–32 gamefiles. Each task receives eight rollouts using the training configuration: temperature 1.0, top-
+p
+=
+1.0
+p=1.0
+, at most 512 generated tokens per action, a 50-step interaction limit, and history length two. The conditions are no scaffold, a fixed 55-entry SkillRL-style library, and the latest committed scaffold.
+Table
+8
+reports three types of measurements. SR and loop rate measure immediate execution quality. The number of unique trajectories, action entropy
+H
+⁡
+(
+A
+)
+H(A)
+, and normalized state coverage
+C
+state
+C_{\mathrm{state}}
+characterize behavioral spread. Within-group reward standard deviation
+σ
+r
+\sigma_{r}
+summarizes outcome variation. Unique trajectories count distinct action sequences within an eight-rollout group;
+C
+state
+C_{\mathrm{state}}
+divides the number of distinct visited environment states by total interaction steps.
+Checkpoint
+Support
+SR (%)
+Unique
+H
+⁡
+(
+A
+)
+H(A)
+C
+state
+C_{\mathrm{state}}
+Loop rate
+σ
+r
+\sigma_{r}
+SFT base
+None
+7.4
+7.97
+4.035
+0.220
+0.113
+0.089
+SFT base
+Static
+10.2
+8.00
+4.736
+0.311
+0.079
+0.135
+SFT base
+Latest
+7.0
+7.97
+4.250
+0.221
+0.112
+0.087
+Step 10
+None
+10.2
+8.00
+4.581
+0.297
+0.090
+0.134
+Step 10
+Static
+15.2
+7.97
+4.982
+0.396
+0.079
+0.176
+Step 10
+Latest
+5.1
+7.94
+4.561
+0.305
+0.097
+0.086
+Step 20
+None
+36.3
+7.91
+4.665
+0.319
+0.028
+0.251
+Step 20
+Static
+43.0
+7.97
+4.943
+0.386
+0.026
+0.313
+Step 20
+Latest
+36.3
+7.94
+4.786
+0.343
+0.026
+0.302
+Step 30
+None
+59.4
+7.56
+4.845
+0.380
+0.013
+0.316
+Step 30
+Static
+62.9
+7.72
+4.951
+0.409
+0.011
+0.313
+Step 30
+Latest
+58.2
+7.62
+4.977
+0.382
+0.008
+0.300
+Step 40
+None
+59.6
+7.70
+4.464
+0.309
+0.011
+0.208
+Step 40
+Static
+61.7
+7.73
+4.568
+0.327
+0.007
+0.215
+Step 40
+Latest
+62.9
+7.63
+4.457
+0.297
+0.014
+0.199
+Table 8:
+Fixed-policy replay results on 1.5B ALFWorld checkpoints. Static is the 55-entry SkillRL-style library; Latest is the current policy-derived scaffold snapshot. Higher SR, Unique,
+H
+⁡
+(
+A
+)
+H(A)
+,
+C
+state
+C_{\mathrm{state}}
+, and
+σ
+r
+\sigma_{r}
+are favorable for their respective criteria; lower loop rate is better.
+The static library is a strong inference aid.
+Static support raises fixed-policy SR at all five checkpoints: its relative gain over no scaffold is 37.8% at the base checkpoint, 49.0% at step 10, 18.5% at step 20, 5.9% at step 30, and 3.5% at step 40. It also raises action entropy and state coverage at every checkpoint and reduces loop rate by 7–36%. These results rule out the interpretation that the SkillRL-style library is simply low-quality knowledge. It consistently helps the current policy reach more states, avoid repeated actions, and complete more tasks. Its marginal SR advantage nevertheless shrinks as the policy becomes competent, from 5.0 points at step 10 to 2.1 points at step 40.
+Behavioral spread is not the same as a training signal.
+With temperature 1.0, all conditions already produce nearly eight distinct action sequences per group, so trajectory uniqueness alone is saturated. More importantly, static skills can increase action entropy and state coverage without consistently increasing reward variation. At step 20, SR rises from 36.3% to 43.0% and
+σ
+r
+\sigma_{r}
+from 0.251 to 0.313. At step 30, static support still raises SR (59.4% to 62.9%), action entropy (4.845 to 4.951), and state coverage (0.380 to 0.409), while reward variation changes little (0.316 to 0.313). At step 40,
+σ
+r
+\sigma_{r}
+changes only from 0.208 to 0.215. Thus, a strong skill library does not uniformly reduce raw exploration, but broader behavioral spread does not by itself determine the outcome variation seen by GRPO.
+Long-horizon training reverses the immediate ranking.
+The replay results concern one rollout batch at a fixed policy. We next compare two three-seed training runs that use the same interface-initialized policy and online controller but different Bank initialization.
+Bank init.
+Entry trajectory; final SR
+SkillRL static
+→
+80
+​
+(
+s
+​
+10
+)
+→
+2
+​
+(
+s
+​
+124
+)
+;
+70.24
+±
+7.73
+55\!\to\!80\,(s10)\!\to\!2\,(s124);\ 70.24\pm 7.73
+Empty (
+Pats
+)
+→
+29
+​
+(
+s
+​
+25
+)
+→
+7
+​
+(
+s
+​
+150
+)
+;
+80.71
+±
+1.54
+0\!\to\!29\,(s25)\!\to\!7\,(s150);\ \mathbf{80.71\pm 1.54}
+Table 9:
+Three-seed training comparison between static-library warm start and an empty Bank. Entry trajectories give initial, peak, and late committed counts;
+s
+s
+denotes the training step. Final SR evaluates the policy without scaffold context.
+The static-library run begins with more useful external knowledge but ends 10.47 SR points lower without support and with five times larger standard deviation. Its Bank expands from 55 to 80 entries and later contracts to two; the initially empty Bank grows to 29 entries and ends with seven. This trajectory is consistent with a curriculum mismatch: early comprehensive guidance improves supported behavior, but it also conditions training on external information that later contracts. The experiment does not isolate reliance as the sole cause, but it rules out the simpler claim that the strongest initial inference library necessarily supplies the best training curriculum.
+Two replay cases make the distributional trade-off concrete.
+Figure
+16
+visualizes all eight binary outcomes in each group alongside one audited action pattern. Trajectory lengths are reported only for these traces because the replay summary does not contain corpus-level length statistics.
+Figure 16:
+Fixed-policy ALFWorld replay cases at step 20. Filled circles denote successes and open circles failures. (a) On heat-and-place, support unlocks the missing Heat behavior; static skills attain 4/8 SR and maximal reward variation. (b) On clean-and-place, static skills give a direct seven-step solution (7/8), whereas the latest policy-derived scaffold yields a 4/8 split and maximal reward contrast through a longer exploratory trace. Static denotes the 55-entry SkillRL-style library; Table
+8
+quantifies the aggregate pattern.
+Case A: support opens a missing behavior.
+The first task requires taking a cup from a refrigerator, heating it with a microwave, and returning it to the refrigerator. Without support, all eight trajectories remain in a take–place loop and supply no outcome-relative advantage. The latest scaffold makes the missing transition reachable in 2/8 rollouts while retaining failed alternatives. Static skills solve 4/8, with successful traces finishing in as few as 17 steps; several failures instead repeatedly cool the cup. Both forms of support are useful at this competence level, and the static library provides both the highest SR and the strongest reward contrast. This case therefore guards against the blanket claim that stronger skills necessarily impair exploration.
+Case B: shorter inference can yield a narrower learning signal.
+The second task requires cleaning a potato and placing it in a refrigerator. Static guidance is plainly preferable for immediate execution: it solves 7/8 rollouts and admits a direct seven-step path. The latest scaffold solves 4/8; one 42-step success visits an apple and multiple potatoes before cleaning and placing the target. That behavior is less efficient at inference, but its balanced outcome group attains the maximum binary-reward standard deviation of 0.500, compared with 0.331 for the nearly solved static group. The contrast is not that the static library suppresses all exploration—Table
+8
+shows that it often increases action entropy and state coverage—but that broader state visitation need not preserve the success–failure comparisons used by GRPO.
+Together, the cases and aggregate results support a competence-dependent conclusion. Strong skills help when they move uniformly failed groups into reach; once a task is already reachable, task-overcomplete guidance can shorten execution while narrowing useful outcome variation. Policy-aware training scaffolds should therefore optimize the rollout distribution seen by learning, not only the immediate quality of supported inference.
+B.5
+Supplementary Baselines and Non-core Ablations
+Table
+10
+gives the complete Qwen2.5-7B comparison frame, including the single-run zero-shot, few-shot, and Reflexion baselines that are omitted from the main table’s three-seed RL comparison. The prompting rows are useful as scale references, but they are not included in three-seed boldface comparisons. The earlier-architecture warm-start row in Table
+3
+changes several factors and is retained as a historical supplementary control rather than a controller attribution.
+Method
+Pick
+Look
+Clean
+Heat
+Cool
+Pick2
+All SR
+Tok.
+Score
+Web SR
+Web Tok.
+Zero-shot
+0.0
+7.7
+0.0
+0.0
+0.0
+0.0
+0.71
+34,796
+0.335
+1.60
+162,955
+Few-shot
+0.0
+92.3
+3.7
+6.2
+8.0
+0.0
+11.43
+107,472
+0.331
+9.80
+190,075
+Reflexion
+2.9
+100.0
+3.7
+6.2
+8.0
+0.0
+12.86
+108,156
+0.657
+26.60
+189,790
+External reference results reported by SkillRL
+GPT-4o
+‡
+75.3
+60.8
+31.2
+56.7
+21.6
+49.8
+48.0
+–
+0.318
+23.7
+–
+Gemini-2.5-Pro
+‡
+92.8
+63.3
+62.1
+69.0
+26.6
+58.7
+60.3
+–
+0.425
+35.9
+–
+Mem0
+‡
+54.0
+55.0
+26.9
+36.4
+20.8
+7.7
+33.6
+–
+0.239
+2.0
+–
+ExpeL
+‡
+21.0
+67.0
+55.0
+52.0
+71.0
+6.0
+46.3
+–
+0.309
+11.2
+–
+MemP
+‡
+54.3
+38.5
+48.1
+56.2
+32.0
+16.7
+41.4
+–
+0.253
+6.4
+–
+SimpleMem
+‡
+64.5
+33.3
+20.0
+12.5
+33.3
+3.8
+29.7
+–
+0.332
+8.6
+–
+MemRL
+‡
+62.8
+38.5
+22.2
+12.5
+8.0
+0.0
+21.4
+–
+0.295
+9.2
+–
+EvolveR
+‡
+64.9
+33.3
+46.4
+13.3
+33.3
+33.3
+43.8
+–
+0.425
+17.6
+–
+Mem0+GRPO
+‡
+78.1
+54.8
+56.1
+31.0
+65.0
+26.9
+54.7
+–
+0.581
+37.5
+–
+SimpleMem+GRPO
+‡
+89.5
+36.3
+60.0
+50.0
+64.9
+26.3
+62.5
+–
+0.678
+46.9
+–
+Our evaluations
+GRPO
+89.5
+66.7
+74.1
+64.6
+61.3
+61.1
+71.67
+±
+2.99
+71.67\pm 2.99
+17,060
+0.784
+57.60
+±
+10.33
+57.60\pm 10.33
+12,587
+RLOO
+92.4
+61.5
+90.1
+68.8
+72.0
+65.3
+78.10
+±
+4.30
+78.10\pm 4.30
+14,676
+0.852
+72.73
+±
+2.72
+72.73\pm 2.72
+13,013
+SKILL0
+88.6
+66.7
+86.4
+81.2
+66.7
+69.4
+78.10
+±
+5.03
+78.10\pm 5.03
+14,162
+0.789
+63.27
+±
+0.74
+63.27\pm 0.74
+15,078
+SkillRL
+98.1
+76.9
+91.4
+91.7
+58.7
+84.7
+84.76
+±
+1.23
+84.76\pm 1.23
+11,908
+0.858
+70.07
+±
+5.26
+70.07\pm 5.26
+8,077
+SkillRL
+†
+98.1
+74.4
+97.5
+83.3
+92.0
+88.9
+91.43
+±
+2.10
+91.43\pm 2.10
+29,933
+0.835
+72.07
+±
+1.79
+72.07\pm 1.79
+17,763
+Pats
+†
+94.3
+82.1
+97.5
+93.8
+88.0
+79.2
+90.00
+±
+2.33
+90.00\pm 2.33
+11,774
+0.883
+76.40
+±
+2.55
+76.40\pm 2.55
+8,596
+Pats
+93.3
+76.9
+96.3
+89.6
+89.3
+81.9
+89.29
+±
+1.01
+89.29\pm 1.01
+10,455
+0.878
+76.20
+±
+3.12
+76.20\pm 3.12
+8,721
+Table 10:
+Complete Qwen2.5-7B comparison with supplementary prompting and external-reference baselines. Zero-shot, few-shot, and Reflexion are our single-run prompting baselines. Rows marked
+‡
+\ddagger
+are reported by SkillRL
+(
+Xia et al. 2026
+)
+, are not controlled reruns, and are excluded from our boldface comparisons; their WebShop scores are converted from percentages to the
+[
+0
+,
+1
+]
+[0,1]
+scale. The remaining rows are the three-seed RL methods from Table
+1
+.
+†
+\dagger
+retains external skills or scaffolds at test time.
+B.6
+Search-Augmented QA
+Tasks and data.
+We train on the processed Search-R1 training set, which contains 169,615 examples from NQ (79,168) and HotpotQA (90,447)
+(
+Kwiatkowski et al. 2019
+;
+Yang et al. 2018
+)
+. Evaluation covers 51,713 examples: NQ (3,610) and HotpotQA (7,405) are in-domain; TriviaQA (11,313), PopQA (14,267), 2WikiMultiHopQA (12,576), MuSiQue (2,417), and Bamboogle (125) are out-of-domain
+(
+Joshi et al. 2017
+;
+Mallen et al. 2023
+;
+Ho et al. 2020
+;
+Trivedi et al. 2022
+;
+Press et al. 2022
+)
+. The agent may issue multiple search actions before returning a final answer.
+Retriever and training protocol.
+All locally evaluated methods use E5-base-v2
+(
+Wang et al. 2022
+)
+on CPU and a FAISS FlatIP index
+(
+Johnson et al. 2017
+)
+over 21M 768-dimensional passages from the 14GB
+wiki-18.jsonl
+corpus. Retrieval returns the top three passages, with timeouts of 300 seconds in training and 60 seconds in evaluation. RL uses Qwen2.5-7B-Instruct, GRPO, learning rate
+10
+−
+6
+10^{-6}
+with 10% warmup, low-variance KL with coefficient 0.001,
+γ
+=
+0.95
+\gamma=0.95
+, train batch size 256, rollout group size 4, four search turns, history length 4, and 150 training steps. Prompt and response limits are 5,000 and 700 tokens. Evaluation uses temperature 0.4, top-
+p
+=
+1.0
+p=1.0
+, and seed 0 on one node with eight 97GB GPUs.
+Baselines.
+Our local prompting baselines use Qwen2.5-7B-Instruct
+(
+Qwen et al. 2024
+)
+with direct prompting, chain-of-thought prompting
+(
+Wei et al. 2022
+)
+, or single-retrieval RAG
+(
+Lewis et al. 2020
+)
+. The complete comparison also includes Search-o1
+(
+Li et al. 2025
+)
+, Search-R1
+(
+Jin et al. 2025
+)
+, ZeroSearch
+(
+Sun et al. 2025
+)
+, StepSearch
+(
+Wang et al. 2025b
+)
+, EvolveR
+(
+Wu et al. 2025
+)
+, SKILL0
+(
+Lu et al. 2026
+)
+, and SkillRL
+(
+Xia et al. 2026
+)
+. R1-Instruct and all rows marked
+‡
+\ddagger
+are reported by SkillRL rather than reproduced by us.
+Method-specific support.
+Search-R1 and SKILL0 start RL from Qwen2.5-7B-Instruct, whereas SkillRL and
+Pats
+start from the same search-format SFT checkpoint. SKILL0 follows the static
+[
+5
+,
+3
+,
+0
+]
+[5,3,0]
+skill schedule. SkillRL uses a dynamically updated skill-only memory with top-
+k
+=
+6
+k=6
+and threshold 0.5 and retains skills at evaluation.
+Pats
+uses macro review with a 30-entry/2,000-token Experience Bank, thresholds 0.2 and 0.4 for revision and compression, success-rate EMA coefficient 0.1, and a deterministic Qwen2.5-7B summarizer. The Bank is removed for all
+Pats
+evaluations. Avg. Prompt Tok. is the mean input prompt length during evaluation; it is available only for SKILL0, SkillRL, and
+Pats
+.
+Method
+NQ
+†
+TriviaQA
+⋆
+PopQA
+⋆
+HotpotQA
+†
+2Wiki
+⋆
+MuSiQue
+⋆
+Bamboogle
+⋆
+Avg.
+Prompt Tok.
+Qwen2.5
+2.5
+22.6
+6.5
+11.7
+17.4
+2.0
+3.2
+9.4
+–
+CoT
+15.4
+45.4
+15.6
+17.3
+22.8
+5.7
+33.6
+22.3
+–
+RAG
+4.1
+25.6
+8.8
+13.7
+17.4
+1.9
+7.2
+11.3
+–
+Search-o1
+‡
+19.4
+40.6
+11.4
+17.0
+27.0
+8.6
+30.4
+22.1
+–
+R1-Instruct
+‡
+21.0
+44.9
+17.1
+20.8
+27.5
+6.0
+19.2
+22.4
+–
+Search-R1
+‡
+39.3
+61.0
+39.7
+37.0
+40.1
+14.6
+36.8
+38.5
+–
+ZeroSearch
+‡
+43.6
+61.8
+51.5
+34.6
+35.2
+18.4
+27.8
+39.1
+–
+StepSearch
+‡
+–
+–
+–
+38.6
+36.6
+22.6
+40.0
+–
+–
+EvolveR
+‡
+43.5
+63.4
+44.6
+38.2
+42.0
+15.6
+54.4
+43.1
+–
+SKILL0
+45.1
+63.1
+47.8
+39.8
+41.6
+17.2
+37.6
+41.7
+688
+SkillRL
+⋄
+46.3
+59.7
+44.9
+43.1
+40.4
+16.1
+71.4
+46.0
+1,090.1
+Pats
+44.4
+60.4
+44.8
+42.1
+40.6
+15.2
+69.0
+45.2
+740
+Table 11:
+Complete results on search-augmented QA tasks. NQ and HotpotQA (
+†
+\dagger
+) are in-domain; the other datasets (
+⋆
+\star
+) are out-of-domain.
+‡
+\ddagger
+marks results reported by SkillRL
+(
+Xia et al. 2026
+)
+;
+⋄
+\diamond
+indicates that SkillRL retains external skills at evaluation. All unmarked results are our seed-0 evaluations. Prompt lengths are measured in our evaluation and are available only for SKILL0, SkillRL, and
+Pats
+.
+B.7
+Representative Scaffold Evolution
+Committed seed-0 snapshots record a representative entry,
+T_005
+, for
+pick_heat_then_place_in_recep
+. Table
+12
+lists its concrete initial form, lighter revision, and final removal. This is a real audit trace that illustrates semantic revision and withdrawal, not a causal attribution of final performance to one entry.
+Snapshot
+Entry and rendered principle
+Status
+Step 50
+T_005
+: “Heat the object before placing it in a receptacle.”
+Concrete task skill
+Step 100
+T_005
+: “Before placing an object, ensure it is heated properly.”
+Refined task skill
+Step 150
+T_005
+absent from this task-type snapshot
+Removed
+Table 12:
+Committed seed-0 lineage of the representative heat-before-placement entry.
+The entry was created at step 19 and updated at steps 41 and 67. Both nonempty versions retain the same semantic condition: when picking up or executing a related action fails, check whether the object must first be heated.
+B.8
+Evidence, Review, and Commit Audit
+At step 1, all eight rollouts for a sampled
+pick_heat_then_place_in_recep
+task fail. This early-training record is not used to demonstrate the full
+EXPAND
+→
+\rightarrow
+REVISE
+→
+\rightarrow
+COMPRESS
+process or to attribute later performance to one edit. It verifies that the evidence, refiner output, schema validation, and atomic commit form an auditable chain.
+Stage
+Logged fact
+Group evidence
+Eight failed rollouts, mean 50 environment steps, and three “Nothing happens” signals.
+Controller and proposal
+The controller chose
+EXPAND
+. The refiner returned
+Heat then place
+(“First heat the object, then place it in a receptacle.”; evidence count 3) and one anti-loop mistake entry. The HTTP-200 response was a real service call, not a mock response.
+Validation and commit
+Both calls passed schema validation (2/2 valid; 0 invalid); bank version
+0
+→
+1
+0\rightarrow 1
+, entries
+0
+→
+2
+0\rightarrow 2
+, tokens
+0
+→
+112
+0\rightarrow 112
+, with no conflict, pruning, or error.
+Isolation boundary
+Evidence uses environment-facing traces; the edit commits after the policy update, so its source rollout cannot consume its own edit.
+Table 13:
+A real seed-0 evidence, review, validation, and atomic-commit audit record.
+B.9
+Cross-Stage Audit Trail
+Table
+14
+extracts three records for the same task type from the formal seed-0 log. The rows correspond to different rollout groups. They show that the controller takes different operations within one competence bucket as training state changes; they do not attribute the step-48 or step-125 success to the step-1 edit or to any representative trajectory.
+Step
+On-policy group evidence
+Mode and edit
+Validated commit
+1
+0/8 success; 50.0 mean steps; loops near the coffeemachine and three “Nothing happens” signals
+EXPAND
+:
+Heat then place
+plus an anti-loop mistake; each has evidence count 3
+2/2 calls valid; version
+0
+→
+1
+0\rightarrow 1
+; entries
+0
+→
+2
+0\rightarrow 2
+; tokens
+0
+→
+112
+0\rightarrow 112
+48
+8/8 success; EMA 0.432; 24.9 mean steps
+REVISE
+: updates
+Check receptacles systematically
+and
+Avoid redundant look actions
+; no additions
+2/2 calls valid; 29 entries retained; 1,695 tokens retained; two updates
+125
+8/8 success; EMA 0.854; 11.9 mean steps
+COMPRESS
+: a general anti-redundancy principle plus deletion of task skill
+T_006
+2/2 calls valid; 10 entries retained;
+623
+→
+616
+623\rightarrow 616
+tokens; one deletion
+Table 14:
+Cross-stage audit trail for one task type. Rows are distinct rollout groups and are descriptive implementation evidence, not a causal decomposition.
+Appendix C
+Mixed-Reward Groups
+This appendix gives a probability observation behind the intermediate
+REVISE
+regime. It is neither a convergence guarantee nor a claim that every task should be maintained at 50% success.
+C.1
+Probability of Mixed-Reward Groups
+Let
+Y
+i
+∼
+Bernoulli
+⁡
+(
+p
+)
+Y_{i}\sim\operatorname{Bernoulli}(p)
+be binary rollout success for
+i
+=
+1
+,
+…
+,
+n
+i=1,\ldots,n
+,
+n
+>
+1
+n>1
+. A group-relative update has nonconstant binary returns exactly when the group contains at least one success and one failure. For event
+M
+M
+,
+Pr
+⁡
+(
+M
+∣
+p
+)
+=
+1
+−
+(
+1
+−
+p
+)
+n
+−
+p
+n
+.
+\Pr(M\mid p)=1-(1-p)^{n}-p^{n}.
+(21)
+Its first and second derivatives are
+d
+d
+​
+p
+​
+Pr
+⁡
+(
+M
+∣
+p
+)
+\displaystyle\frac{\mathrm{d}}{\mathrm{d}p}\Pr(M\mid p)
+=
+n
+⁡
+[
+(
+1
+−
+p
+)
+n
+−
+1
+−
+p
+n
+−
+1
+]
+,
+\displaystyle=n[(1-p)^{n-1}-p^{n-1}],
+(22)
+d
+2
+d
+​
+p
+2
+​
+Pr
+⁡
+(
+M
+∣
+p
+)
+\displaystyle\frac{\mathrm{d}^{2}}{\mathrm{d}p^{2}}\Pr(M\mid p)
+=
+−
+n
+⁡
+(
+n
+−
+1
+)
+​
+[
+(
+1
+−
+p
+)
+n
+−
+2
++
+p
+n
+−
+2
+]
+<
+0
+.
+\displaystyle=-n(n-1)[(1-p)^{n-2}+p^{n-2}]<0.
+(23)
+Thus the unique maximizer on
+(
+0
+,
+1
+)
+(0,1)
+is
+p
+=
+1
+/
+2
+p=1/2
+. Equivalently,
+𝔼
+⁡
+[
+1
+n
+​
+∑
+i
+=
+1
+n
+(
+Y
+i
+−
+Y
+¯
+)
+2
+]
+=
+n
+−
+1
+n
+​
+p
+​
+(
+1
+−
+p
+)
+,
+\mathbb{E}\left[\frac{1}{n}\sum_{i=1}^{n}(Y_{i}-\bar{Y})^{2}\right]=\frac{n-1}{n}p(1-p),
+(24)
+which has the same maximizer. Near
+p
+=
+0
+p=0
+, failures dominate and return variation is sparse; near
+p
+=
+1
+p=1
+, detailed hints have lower marginal need and returns again become uniform. Intermediate competence more often supplies comparisons between successful and failed trajectories together with non-degenerate GRPO returns. Actual thresholds remain empirical because environment stochasticity, reward density, and task heterogeneity violate the idealized Bernoulli model.
+C.2
+Relation to Scheduling and Its Boundary
+When
+p
+p
+is close to zero, groups usually contain only failed trajectories. Such groups remain useful for identifying failure patterns, but offer sparse group-relative reward signal. When
+p
+p
+is close to one, groups again tend to be uniform, while the marginal value of detailed external hints and within-group reward variation both diminish. Intermediate success rates more often provide both successful and failed trajectories, thereby supporting success–failure contrast evidence and non-degenerate GRPO variation.
+This is the role of
+REVISE
+: once the policy has acquired partial but not stable competence, lighter semantic rewriting replaces continued addition or direct deletion. The actual controller uses a success-rate EMA, capacity pressure, and preset thresholds; it does not treat
+p
+=
+0.5
+p=0.5
+as a target. The best empirical support level may vary with task type, environment stochasticity, and reward density. The derivation only explains why an intermediate regime can provide a richer mixed-trajectory training signal under an idealized binary-reward approximation; it is neither a convergence proof nor a prescription to target 50% success.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+      methods listed below:
+Click the "Report Issue"
+(
+)
+button, located in the page header.
+Tip:
+You can select the relevant text first, to include it in your report.
+Our team has already identified
+the following issues
+. We appreciate your time reviewing and reporting rendering errors we
+      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+      should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+      all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a
+list of packages that need conversion
+, and welcome
+developer contributions
+.
+We gratefully acknowledge support from our
+major funders
+,
+member institutions
+,
+,
+        and all contributors.
+About
+·
+Help
+·
+Contact
+·
+Subscribe
+·
+Copyright
+·
+Privacy
+·
+Accessibility
+·
+Operational Status
+(opens in new tab)

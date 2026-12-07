@@ -1,0 +1,103 @@
+# 后续模型/多模态必要证据（作者，逐项待独核）
+
+## 2611.23226 FastFrames — 6分标准必要
+
+精确v1官方HTML，实际读§3.1–3.4/§4完整及AppendixA直接限制；未读全附录/代码/原视频，不将HTML去math文本采用为公式证明。日期：官方RAW_list_cs.CV的Wed18Nov区段+abs唯一v1 Nov17提交身份，公开归Nov18；comments仅projectpage，无纠错/撤回。
+
+CF++1.3B基线两步AR，每个latentchunk还需cleanlatent额外DiT KVrefinement和VAE decode。本文不是简单减少步数：固定DiT训练lowres三causal3DConvNeXt块+patchlinear像素readout，用同VAE目标重建与额外10K内部realvideo/DINOv3 adversarial训练；线性head模糊、finetuneDiT不稳定、每个模型需重训decoder，不能说通用免费替换VAE。KV替代也非删update：patch+四小transformer/sharedfeature/逐层residualrepairheads拟合原cleanpass的KV与未来attentionoutput；直接删refinement或训练使用noisycache仍有artifact，近似不等exact输出保真。
+
+系统层还有persistentbuffers/precomputedconditions/fusedQKV、splitKVsoftmaxmerge/CUDAgraphs与8B200 CP；其他并行法通信不划算。故272→36ms是整个组合与训练配套，不能归单readout或仅KVrepair。S1.3B与CF++同DiT权重，质量仍受adversarial配套；L14B从bidirectional另做AR/蒸馏/DMD，不与S作纯规模因果。Table1同VBenchprompts/seeds、各官方近480p尺寸，B200/fullcache/steadywarmAR；SelfForcing原先含cheapearlyframes平均不同，本表重测fullcache。AR response是一个generationunit，bidirectional是整clip，RPS不奖励一次多frames；不把不同unit倒数当统一视频fps。1.3B单B20036ms、14B8B20045ms只此工作点，非所有interactivemodel/设备保证。
+
+直接反侧：LingBot1.3B/RealWonder8B200约52/51ms，LingBot14B仍233ms；额外actionconditions/多latentchunk/3–4采样步仍卡延迟。当前480p，720p更慢/高分辨未达到交互，ondevice未测。完整训练、每模型decoder/KVrepair适配、warm/fullcache和8卡通信都计费；不授通用lossless、所有输入达50ms、质量非劣统计或独立复现。Books待具体比较，不预造gap。
+
+## 2611.23155 TextSphere — 历史拟P读取，R50前置N，不评分/不进入Books
+
+R49–R50独立定点复核后撤回拟准入：已有球采样未变，对齐/均匀目标整体组合的受控比较与rFID不代gFID局部再现，未隔离改变主线采样设计的新机制。下述已读笔记保留为历史证据，不冒本日候选/标准完成或方法无效。
+
+精确v1实际读§3–6.4及补充SSAU消融Tables5–9必要核心（未读全部supp/图片/代码）；本窗CV/CL Nov18区段+唯一v1身份，comments只21pages8figs无撤回纠错。SphereEncoder的RMS球化/噪声/一致性是既有基线，本次增量不是CLIP/AdaLN本身，而是加对称contrastive+两模态uniformity；CLIP冻结但投影/FFN可训，因此text侧uniformity并非对冻结输出直接有梯度。推理从球noise decode，然后imageencoder→球化/扰动/再球化→decoder迭代，少steps不等单一cheapforward。
+
+对照以相同SphereEncoder结构把class换CLIP不加SSAU。Table7 CUB重建rFID从baseline.77到.92更差，而generationgFID改善；Table9 Flickr也重建较差/gFID改善，Table8 COCO的rFID均.78不是全数据重建都退步。CLIPScore在CUB/Flickr不少点更差，不把gFID更好说所有alignment度量都改善。PLS-SVD covariance/rank与directionalcorrespondence是表示分析，非语义正确性或纯uniformity因果证明；SSAU整体消融同时改contrastive与uniformity，uniformityweight仅.1/.2有限比较。
+
+仅CUB/COCO/Flickr、冻结pretrainedCLIP且无大规模迁移验证；多seed/CI未披露。Table3/4为所列fromscratch diffusion/GAN报告条件，不证明等训练预算或击败现代大规模预训generator。CFG和steps逐dataset按gFID选择，主文CFG步长1而weight补充扫描写.1，保口径不自补统一searchbudget。CUB最佳16steps，COCO6、Flickr8；更多steps可变差。训练4GH200，另RTX2080Ti每refinementstep平均7秒，故不把fewersteps改写成普遍realtime/硬件加速。完整预训CLIP、600/100epochs、超参搜索与50K生成评价均计费；未本地重训/推理。标准层足够，只采球采样与alignment/重建生成取舍，不扩大新基础范式断言；Books待比较。
+
+## 2611.23085 Transfer Once Ask Locally — 6分标准必要
+
+v1实际读§3.1–3.5/§4.1–4.5完整。官方CV Nov18区段/唯一v1，无comments纠错。冻结encoder/adapter在preLLM接口分audio时间窗/video时空块作players；pooleddescriptor只评分，保留原tokenembedding不是pooling后新token。每模态独立MC permutations估facilitycoverage边际，embeddingnorm utility与对齐跨模态maxcosine冗余proxy下调重复，再utility分模态预算/Shapley排组；不是query真相关性证明，也没有跨任意问句的信息保真保证。原媒体须上服务器处理，只有后续questions留device，不授整体内容隐私。
+
+两videoSALMONN3B/4B与三个QA集，80/90%pruning；query-conditioned方法因once-transfer假设不入对照，不能声称所有剪枝更优。Table1有满token更好项/偶有剪枝更好，fulltokens并非严格数学upperbound。Table2 MC64优于16但256反退（60.57对61.32），valuefunction更准不等QA更准；去crossmodal或utility下降仅.33/.08pp，未披多seed/CI，不授两小差异显著或唯一收益来源。
+
+Table3 BF16/hidden2048 retainedembedding约36.9MiB，不含完整decoder/KV/encoder驻留；正文unpruned182.33与表182.43冲突不采用精确metadata基数。Reportedprefill/decode时延只DailyOmni3B/80%，hardware、batch/concurrency、输出长度与decode是否逐token口径未披，不能由相近embeddingbytes就唯一归因50.71ms收益或声称真实端侧统一提速。网络25/50/100/300Mbps仅payload/bandwidth解析估计；全部serverencode/Shapleyprune明确排除online、假设预先做好。一次memory多问摊销成立于该离线准备合同，非包含首次预处理的端到端收益或实网测试。完整MC/编码、传输、存储及各问decode应计生命周期成本；未测rarequery覆盖、长驻演化/更新与真实device运行，不授cachedmemory可支持任意后续问题。Books待具体比较。
+
+## 2611.23038 AGA — 6分标准必要
+
+v1实际读§3全机制/Observation1/Proposition1和短证明原math、§4.1–4.5完整、AppB优化/对照必要细节；未全补充推导/代码。CV/LG Nov18官方区段+唯一v1，comments仅页图数无纠错。
+
+在detached sample coefficients/anchor、prediction-space局部quadratic family中，aD+ω(a)K的Hessian为(a+ω)I、positive stationary point为(au+ωva)/(a+ω)。要求任意anchor与正a区间都唯一停在u强制ω=0；affineω若正区间恒0则全0，不能同时去掉负曲率。负a要求梯度不依当前prediction则ω=-a，故gate max(-a,0)在此family唯一。不是所有RL目标/神经参数化下的不可能性或全局收敛；negative tangent对v的梯度固定不等所有参数梯度有通用上界。Positive-only或不anchornegative collapse、all-sign tangent/positivecontract改变质量的具名对照支撑分支分责。
+
+Movingcopy只局部负支线性化，不承担globalretention；另固定pretrainedguidedfield约束conditional/unconditional组合。端点KL implicitreward解释假设参考densities在q support为正且logratio有限；实现velocityfieldMSE不是严格端点KL等价执行/保留分布保证。CFG在rollout/reference/eval用同偏好scale，fullAGA不能单归gate，因为比CFG-free官方baselines还改guidance与timeweight；内controlledCFG-free/anchorablation更适合支持有限更新命题。
+
+SD3.5Medium rank32LoRA/BF16/512²，48prompt×24images=1152/batch，10stepDPM2采样/9renoisedtime/每rollout一次optimizer，40stepEuler评估。GenEval/OCR/PickScore与持出DrawBench4proxy，非独立人类评审/所有modelquality。表用各稳定终点/部分baseline提前质量崩溃前checkpoint，step不同不算等训练预算全面优越。三EMA协议保留局部优势，但非无限稳定；高CFG6后段oversaturation下降，4.5在所测horizon稳定，不能写CFG越大越好。Hardware/重复seed/完整walltime未披；移动与冻结预测、guided两branch、rollout与heldout评估皆计费。未复现实验，不授更少总训练费/所有质量无损；Books待实际比较。
+
+## 2611.23144 π4 — 6分标准必要
+
+v1实际读§3完整方法、§4.1混合身份/4.6训练、§5.1–5.5设置主要评价、§6.4–6.5对应设计/消融和§7限制；不默认扫全部数据构造/设计附录。官方CV Nov18区段/唯一v1/无comments纠错，非提交日归属。
+
+共享DINOv3 encoder不等两decoder权重相同：geometry/motion各自loop内部共享，geometry先训，再冻结geometry给motion detachedfeature spatialAdaLN；SAM2也冻结，confidence另训。RGB不限顺序/无需输入相机校准，但预测localpointmap/camera/sharedmetricscale必须单独学；无temporalpositionalembedding。核心不是“联合输出”泛称，而是motion只估imagecorrespondence，再sample该targetview预测metricpointmap作visible3Dtrack，消除独立trackingdepth/XYZ与自身surface不一致的一条自由度。Byconstruction贴预测表面不等表面/遮挡/真实3D正确；queryanchor和movingmasksequence级标签不能当任意时刻真实运动。
+
+§6.5 otherwiseidentical conditioning ablation报总体EPE降7.17px/大baseline8.10px，支持有限featureuseful，不授各模块独立净效或所有分布改善。Geometry训练64A800约300kupdates，motion另100k，BF16/longside512/最多64views每GPU；sharedbackbone减参数不等训练/推理免费。Tables分开343M geometry与全系统约.5B（含frozen），不与对手全部统一参数后宣传同预算。平均rank四panel等权不是所有指标最佳；metric-scale独立不做scale/ICP，π4均值20.11反而弱于Pi3X16.92。Tracking3D用GT-visible拟合scale/shift/medianrescale，不能据此授无校准metric准确；Track4World37/45与其余45/45分母不同已标不排名。
+
+长序列Oxford六routes361–800frames一起forward，OOM对手未完成route没有sixroute平均，属于成功覆盖/有限质量对照，不授所有数千view输入的可扩展上界。缺实测runtime/peakmemory/energy统一cost，不采用“oneforward因此实时”。§7保foreground/camera混淆、远origin相机误差、长序列不及传统geometricoptimization，surfaceconsistency不解决这些；传统优化仍共存。未重训/运行artifact/原图像素复核，不授行动规划/物理安全；Books先定位跨视图表示owner再比较。
+
+## 2611.23025 Larger CFG Repairs T2V — 6分标准必要/具名反侧局部
+
+v1实际读§3–8完整、AppD实际人口和AppJ第二model反侧；不是全29页。CV Nov18区段/唯一v1，comments页图数无纠错。三套各8类×50=400刻意难Englishprompt，不是自然生产失败率。Untreated3models各一clip；原suitejudge，recovery以原失败为分母/induction以原成功为分母，exactMcNemar只比同prompt untreated；初始seed未共享，噪声不等纯干预因果，后续seed/reseed检查是对该限制的有限核验。判图单模型/固定说明有误差，统一judge仅moderateagreement不授真值。
+
+Demand用同latent的full/default/unconditional denoiser预测变化比值，default由删除/放松困难因子构造，测大小不测方向；需要firstquarter额外passes+textencodings，非零成本且不能仅看text。Mochi4.5→9.0，rarecomposition在reseed之上修复，negation/lateevent无对应净益；NEGATE改方向、TPD改frameaxis、DCR低demand仍可改善。三类原方法作fixedprobes不是全部方法排名，跨类型填defaultprompt本身也限定解释。Fittedbend wideCI，只Mochi operatingpoint非hardthreshold/单prompt预测器；“训练稀有导致弱反应”原文明确未测，不能当已证根因。
+
+关键直接反证AppJ：CogVideoX7→12另做posthoc、未并主表，rarecomposition由.518失败升.718（harm），negation由.388降.255（help），反转Mochi分类规则。33/103induced为生成崩坏，其余70仍连贯常见counterpart；剔除全部崩坏仍高induction，不是单judge无图误差。Cog无reseed control，demand坡度不证明scale独有响应。Hunyuan接口为distilledguidanceembedding非自由两branch CFGweight，不将raiseembedding当同一干预；没有测试该入口，不绕Hunyuan平台Stop。Demand排序在部分比较可迁移，修复条件必须model-specific重测；不写“negation永远不能用CFG修复”。全部默认prompt构造、额外denoise/重生成、judge与失败成本计入；未独立执行/原视频像素核验，hardware/完整wallclock未披不补。Books待具体比较。
+
+## 2611.23034 M3OPD-Reasoner — 6分标准必要
+
+采用本窗v1，实际读§3–5完整/主Table2–3/必要AppD–E配置。v2提交UTCNov18 16:10在BJTNov19，本报告不将其当本窗新事件或默认展开旧版本差分；本窗CV公开区段+精确v1身份，当前无具名勘误信号。核心是相同Qwen3.5-9B、三domainteacher GSPO→labelhardroute MOPD→同193027prompts MixRL，训练路线不是简单teacher更大或更多新数据。SFTtrace带gold且有过滤，selftrace在两图域强于更大generator但video略弱；未SFT warmup的teachers本实验略强，不推SFT普遍有害。
+
+MOPD student自身生成、teacher仅对完成response一次prefill top32评分、tail-corrected restrictedreverseKL/tokenmean/clamp10，直接supervisedgradient无taskreward/无referenceKL。teacher/student共tokenizerprocessor，truncatedresponse整response loss/normalizer mask；“no student sample discarded”只指asyncstaleness等待，不否认truncated不贡献loss。最大2policyversions stale，GSPO丢更旧样本并有IS2而MOPD不用IS；不能将两目标都当strict synchronous onpolicy。3teachers训练和常驻teacherpool评分都是生命周期费用，overlap不是免成本。
+
+同一套21bench统一thinking/32768cap/T.6/top-p.95/top-k20，avg@8是八response平均accuracy不是pass@8或八独立训练seed。Image最多1605632pixels/video4–150frames同processor；13gram/pHash4/videoIDs去污只有限规则不保证零污染。Teacher“overall”合三模型各自domain而student单体全域，均值75.2/75.9不等全题逐teacher无损。MixRL后多数改善但CVBench/部分video点反退、Hallusion与SimpleVQA非通用grounding保证；Table4他人publishedmetrics不同协议，不作为同harness排名或等预算。
+
+AppD 64×80GB pool/每stage32GPU配置/fullparameter/BF16，trainuntilmetricconverges，串行three-teachers+MOPD+MixRL额外更新未等总FLOPs预算。GSPO概要说相同settings但Table15 baseline252prompt/63mini对后续256/64，不能写逐batch全相同；SFT另seed42，未披完整独立trainseeds/CI。MOPD后同promptsRL均值增量只支持此配套/起点有限经验，不证明新信息产生、全训练数据越复用越好或最优路线。Reasoning句首计数/首个response而非行为真值，分析只proxy；保Table6过滤缩池未胜fullunion，不把filterrate降低当因果原因。未代码复跑/跨架构验证；必要层足够，Books待比较。
+
+## 2611.22981 SpikWM — 5分标准必要（R52校准2+1+2）
+
+v1实际读§2.2/3/4/5完整必要机制、设置、主要结果与反侧，无附录展开。CV Nov18公开区段/唯一v1/无comments纠错。不是spiking标签直接准入：singlezero-state frameencoding的leak不起作用，spatial regionalpooling保区域差；动作positive-only code可把negative与nearzero碰撞，增加negativebinary流/learnedthreshold及分离map；predictor FFN沿有限contextpositions carry subthreshold membrane再每次candidate重建，非无限跨episode隐状态。Jointnextembedding+SIGReg通过两encoderbranches/替代梯度训练，不授binary无信息损失。
+
+理论collision在fixedencoder/同history确定性predictor/相同condition下成立；负流只可能细分类，最终是否到modulation还要projection/gate阈值实际不同，不保证所有动作可辨或更准物理。SRE四quadrant/BAE双stream/CMP三个组件PushT消融、pairedrecolor/displace与fixedactions forecast支撑有限状态区分；distinctlatent数不是physicalaccuracy，yaw相关弱、某cubeMLP位置probe不及SpikingLeWM，LeWM Reacherjointangles更近。
+
+四offlinegoalplanning任务/共同CEM5block/300candidates×30iterations，三evaluationseeds/sampleSD不是三个独立训练seed；last epoch10 checkpoint。两个spikingbaseline是作者适配（SpikingWM重用encoder/扩DSSM/5updates），ANN引用保原协议，不能说所有baseline训练/评价预算matched。PushT SpikWM88.67低于LeWM90.40；Table2 RTX4090D50requests完整plan时延1.97s仍慢于LeWM1.53s，低arithmeticenergy1.541J是FLOPs/SOPs估算，不是GPU/系统实测功耗或更快。计全部encoder/rollout/scoring/CEM，另训练校准与memorytraffic不因spike免费；未neuromorphic实机/真实机器人/跨分布安全复现。有限spike表示如何避免actioncollision可保，Books待具体差额。
+
+## 2611.22962 HiT — 6分标准必要
+
+v1实际读§3–4.5完整及AppA.6主要groupguidance/校准直接配套；不扫全supp/原图。CV/LG/AI Nov18区段+唯一v1，commentsUnderReview非更早正文证据。Hierarchical encoder/group/core/ungroup/skip，以normalizedtwo-projection symmetricaffinity average-linkage threshold给hardpartition；softweights从所有inputtokens pooling和readback，不是只组内硬average或可逆无损compression。Hardpartitionstopgrad，梯度经softweights；batch跨device总group/inputratio loss控平均而非逐sample固定token上界，推理groupcounts随图/denoisetime变。固定空间对照保softpooling/同param近nominalFLOPs，learnedjointpartitions+counts有限改善，不能拆成唯一语义分组原因。
+
+同ImageNet/JiT与CC12M/MiniT2I配套，T2I同frozenFLANT5Large/同dataoptimizer和examples；主ImageNet600epoch和convergence主结果另含groupguidance，最终点还timegridshift，不可归因纯grouping结构。A.6通过conditionalfiner/unconditionalcoarser两branch混合，不比CFG额外networkcalls，却改变各branchgroupcost和sampling方向；逐checkpoint thresholds需额外64trajectories/ImageNet或128pairs×6noise/T2I校准。增加推理groupcapacity本身可退化，moderateprogressive/多outerblocks更好但付更多FLOPs。
+
+主要50kFID/50Heun+Euler或T2I100Euler是作者协议；Table1跨latent/外部visualpretrain训练recipe不匹配，Table2他人publishedmodel非同训练预算。GFLOPs按targetgroupcounts nominal而非实际路由/硬件时延，平均目标不证尾部latency/memorycap；树构建/affinity/softpooling/calibration实际代价须独立计。0.4cumulativetrainingFLOPs是给定模型/epochs质量比较含配套，不作任何输入40%walltime/能耗保证。Tables3–8分开hardreadback失真、更强/过早compression退步、conditioning同时改变tokenplacement/深度的混杂。未多trainseedCI/实际device吞吐/代码复现；保pixel无外部visualpretrain这一设置，但textencoder仍预训，不授全系统从零/精确重建或所有架构scaling。Books待具体比较。
+
+## 2611.22925 Invoker-Render / Code World Model2 — 6分标准必要
+
+采用官方Nov18公告家族的精确v1。原作者曾将v2提交Nov18 05:27UTC误当公开，R55撤销该标签；不借未证版本日期带回v2结论。R55–R56已实际核精确v1 §4–6的本次采用命题（GFT→causal/修复history/四步→selfrollout、sharedproxy、稳态Ulysses8/CPU交付与140片段评价），仅这些可核机制与条件转为本次证据，不比较所有旧版本。外部explicitproxy给scene layout/camera/rootmotion/细geometry，appearanceanchor独立；模型是proxy-conditioned rendering，不因此验证自身能预测物理转移或独立学习闭环worldstate。
+
+ProForcing先bidirectionalGFT，再causal TF→dataanchored corrupt/refine RF→RF-DMD4step+teacherfeatureGAN，后SF-DMD连续selfgeneratedhistory。后段一rollout固定studentweights/累计localtarget梯度、historydetached，overlappingteacherlocalwindows只对disjoint新targets一次mask；转段连student/fakescore/discriminator/AdamWstates/EMA一起继承，不是仅换historydistribution的纯消融。teacher/fakescore/discriminator是不同角色/费用，不授GFT/4step/selfrollout分开唯一质量因果或全局稳定定理。
+
+Streaming八GPU同pool，TAE独立proxyencoder/anchor一次fullencoder+causaldecoder，cache结构/AdaLN与KVworkspaces、首pass合deferredcleanhistory/currentproxy/noisylatent，后3pass而只commitcleanKV；不是把noisycache当clean。Codec跨packet disjointGPU子集重叠+CPU RGBdelivery，在所设尺寸steadyperiod1770→930ms/18fps是组合流水吞吐，不是18次每秒用户输入响应/首帧/网络RTT。未披GPU型号/precision/真实多session并发/全部训练walltime不补；保持Ulysses8通信和CPU/D2H/pack/socket成本。
+
+主要140heldout6.58–20s相同proxy/reference，singleGemini3.8Flash anonymizedpairwise/frame sampled12fps/BradleyTerry，非人类真值或帧帧一致性；不同baseline2/4step与trainrecipe不同，不能单归ProForcing。最强Solar有50/140反胜，非所有序列改善。五分钟298/299s例图与30minracing仅qualitative有限场景，不能据此宣称infinite稳定；无多seed/CI/長窗统一对照统计。结构/identity误差可由proxy质量和模型prior共决定，完整200h整理、critic训练和serving配套应计生命周期费用；未实际代码/视频像素/在线复现。Books待具体比较，不把renderer当物理模型证明。
+
+## 2611.22857 Beyond Co-Generation / JointREPA — 6分标准必要/具体评价反侧
+
+v1实际读§3–5完整含主要Table2/3与直接反侧；当前HTML Table4/5部分只有caption，未读缺表数字、不授其精确权重最优或与AVGRPO数值等价。CV Nov18区段/唯一v1，commentsPreprint非历史公开证明。准入核心是详细文本可让两模态独立followtext伪装协调；对一个underspecifiedsharedfactor按三级identityspace测modalityclassifiers Agreement，与同prompt跨seedshuffle比较，而非增加普通AV榜单。
+
+3类别instrument/speech/animal、每prompt100randomseed/fourmodels。SigLIP/CLAP等输出identity是操作化标签，不是人工真值；probe用各模态自身输出label训练，近shuffle反映这套representation/label，不证明任意信息流完全独立。AVattentionknockout使LTX大降/Javis小变，asymmetric L3→L1 follow低于bothL3，支持路径使用与语义coordination分开；knockout改变生成分布不当唯一缺陷根因。Agreement高也不单独认证多样性、正确prompt遵循、时序同步或真实因果配对。
+
+JointREPA在现有FM加pooledhidden对frozenCLAP/VJEPA同模态与跨模态MLPprojectoralignment，LoRArank32一epoch/52类balancedVGGSound，排除诊断类别，backbones2.1B Javis++/22B LTX2.3分别batch16/4。524UNSAID来自JavisBench prompt抽象一级identity、另Javismini/Verse仅text（不再含原image）测试；不是任意多sharedfactor/真实speech全语义。Table3同FMonly/unimodal/full有限对照支持crossalignment在此配套增量；换BEATs部分缓解同CLAP训练/指标依赖，但无独立完整人评/外域安全证明。
+
+Table2 AVconsistency改善不等全质量：LTX多数VQ/AQ下降，部分TextTVIB/CLIP下降，Javis Verse DeSync变差，不能写四维都提升。不同AVGRPO全model训练/数据预算不匹配，缺表不采用其精确比较。未披hardware/walltime/独立多trainseedCI，100采样seed不是100模型重训；全部projectors/encoders/LoRA/生成判分成本计费。未本地训练或原AV像素听辨复核；标准支持under-specification评价盲区与有限representationposttrain，不授普遍jointness已解决。Books待比较。

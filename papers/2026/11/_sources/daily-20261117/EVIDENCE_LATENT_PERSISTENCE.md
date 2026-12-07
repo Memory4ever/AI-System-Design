@@ -1,0 +1,19 @@
+# 2611.18089v1 — passive autocorrelation and latent persistence
+
+Deep Latents, Long Memory: Latent persistence explains temporal correlations in transformer activations；exact https://arxiv.org/html/2611.18089v1 / RAW_html_18089.gz，Mon16资格既有。2+1+2=5：深层更抽象缺操作定义→已知RHM latent单变量code分解与自然语料SAE persistence/shuffle/有限projectionablation解释autocorrelation尾→被动几何相关/sequencewide成分与因果记忆、语义抽象必须分开。实际完整题摘/§1.1/2–5、C的jointregression/partialling/probe/统计controls（不含全encodingmaps）、F/G/J/K/L完整必要；未其它全proof/代码或复现。
+
+Eq1标准化activation不同位置anchor点积，正交共同basis旋转不变而各位置不同code方向会漏，因此不是任意readablelatent的全信息量/attention receptivefield。RHM v32/m8/tree5/T32的GPT2style5block训练到已知entropy，已知latent onehot到activation联合OLS是编码方向，不是activation到labelprobe；C partialling out其它单node函数可去某些相关泄漏，却不识别全部非线性交互/因果生成变量。独立regression2^18/validation2^16与autocorr样本分开，readability100%也可能低activationvariance，后层3/4并非一一学一hierarchylevel，5层输出code消退反侧保。
+
+同node与crossnodecovariance/residual共同影响trace，55–95%拟合不是所有情况只persistence。合成数据有真实latent，其hierarchicalabstraction语义是构造；自然语料SAE只是proxy，不保证每feature可人解释/完整真实latent或历史记忆cell。
+
+5pretrained模型Gemma2(2/9B)/Pythia160M/Llama3-8B/Qwen3-8B，WikiText/Pile English。F每500sample截同长、lasttokenanchor、positionmean跨sample扣除/按normcosine，5–95percentile按样本layerclip；末lag首token异常不解读。固定长度/选corpus/anchor变化需重验，不能泛context能力或因果记忆长度。模型runtime/hardware/precision/完整费NotDisclosed，不做性能声称。
+
+G shuffle保featurefrequency而destroy temporalorder，sequence-meanplateau仍在，不是artifact必删，mean也可能携有效context信息。扣sequence-mean后positiondependentχ半网后plateau/稍降，不采“越深持续更长”绝对单调。跨layerPearson相关有共同depth趋势，errorbar只是两corpus差/SD，不是独立训练seedCI或全部自然语言统计推广。
+
+§4.2仅最深有SAE层、500longestepisodes/400mostpersistentlatent、每latent最多2episode且主表挑largeeffect；不是随机feature/episode population平均。局部几何projection后只重算相同activation点积，没继续跑模型/测taskbehavior，不认证动态causalcontext或abstraction机制。Jdecoder方向一般不正交，去projection可改别feature，三latent是coactive中高persist选，不是独立三effect相加。
+
+L a-control normmedian .29% vs persistent1.2%约4倍，且control仅首位active非整个window，非等范数/等激活预算控制；差额不能唯一归persistence。reference e+1…多数减弱但Pythia例外不删；alllatents通过SAEintermediate与projection单latent不完全同干预。J EV未center其实重构squarednormfraction，不叫严格explainedvariance；去massivetoken后>.7不等全activation已覆盖，Qwen少数token占大误差尤其要保。K无clip只Gemma9B两corpus控制，不授其余模型都不依赖clip。
+
+作者explicit称Transformer非equilibrium，无fluctuation-dissipation自动定律；response/Jacobian未来研究，不采被动correlation→causalresponse保证。全部activation制备/SAE训练或已有资产/多层500样本/联合回归/特征选取与projection费，本文未再训练复现。
+
+拟Only：保syntheticlatent解释与自然proxy的受限measurement、均值/frequency/范数等反证；不把该observable升为通用abstraction标尺、memoryconsumer或任务有效context配置。不存在需当前书稿改写的已校准设计门槛，亦非声称旧书已有该实验/全部统计；若matchednorm持续性intervention、actualtaskconsumer及多anchor长context验证支持，定点恢复Ch17/22采用。

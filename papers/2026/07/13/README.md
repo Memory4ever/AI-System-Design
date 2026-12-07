@@ -2,11 +2,22 @@
 
 **规范：** V3
 **窗口：** 2026-07-12T09:00:00+08:00 ～ 2026-07-13T09:00:00+08:00
+**窗口说明：** 用户授权对2026既有Daily只补遗漏；保留原候选完整行、日期、评分、URL、旧小时窗及整个原§4，不搬移原归属。
+**补充窗口：** 2026-07-12 ～ 2026-07-12
+**冻结候选日期：** [启动原稿](../_sources/daily-20260713/baseline-before-supplement-20261113.md)
 **状态：** 完成
 **Books：** 纳入本次
-**检查时间：** 2026-09-10T16:30:00+08:00
+**检查时间：** 2026-11-13T18:56:01+08:00
+**保存时间：** 2026-11-13T19:00:10+08:00
 
 ## 1. 结论
+
+本次只补查北京时间7月12日自然日，旧13家族保持原完整行与有效证据，新增准入0、新增评分0、Books写入0，不重新计算原9项整合/4项已有覆盖。14个每日来源均已处理到其实际可支持范围；Qwen已沿真实runtime GET恢复2026目录，不再把2025静态配置当零。Google Pubs日级历史目录、Meta动态日级目录、混元既有CUA Stop子片与MiniMax旧Agent目录四项外部保留明确隔离，不支持候选、Books、正面覆盖或全渠道无遗漏。
+
+arXiv的7月12日为BJT周日，官方日程没有计划公告（包含replacement与withdrawal）；正式DataCite client-id参数查询目标完整UTC日窗为0，邻日同过滤器891条正控成功。它们只支持所查公告/登记范围，不证明全球无独立正文。来源详情、正控失败纠正与日期差异见[作者记录](../_sources/daily-20260713/SUPPLEMENT_20261113.md)；同一独立reader的首批校准、必要日期核验与R4 DAY已通过，候选/Books普通待办为0。
+
+以下两段为启动稿原小时窗的历史结论，仅作有效研究与Books处置的保留记录，不表示本次在7月12日重新收录这些材料：
+
 
 本窗以周末后首个 arXiv 新公告批次为 owner 边界。旧报告枚举 337 个去重身份并保留 62 项，明显混入 VLA 局部方法、AI for Science、垂直 RAG、综述和局部 benchmark；本轮逐项题摘复筛并经独立 false-negative 回看后保留 13 个真正改变长期大模型/Infra 状态或控制边界的家族，49 个旧候选降为分母前关闭，入选 v1 未见 withdrawn。
 
@@ -16,22 +27,22 @@
 
 | 来源 | 检查范围与依据 | 结果 | 缺口 |
 | --- | --- | --- | --- |
-| SRC-OPENAI | 历史生效边界晚于本窗 | 不适用 | 无 |
-| SRC-ANTHROPIC | 历史生效边界晚于本窗 | 不适用 | 无 |
-| SRC-GOOGLE-AI | 历史生效边界晚于本窗 | 不适用 | 无 |
-| SRC-META-AI | 历史生效边界晚于本窗 | 不适用 | 无 |
-| SRC-QWEN | 历史生效边界晚于本窗 | 不适用 | 无 |
-| SRC-DEEPSEEK | 历史生效边界晚于本窗 | 不适用 | 无 |
-| SRC-MOONSHOT | 历史生效边界晚于本窗 | 不适用 | 无 |
-| SRC-TENCENT-HUNYUAN | 历史生效边界晚于本窗 | 不适用 | 无 |
-| SRC-ZAI | 历史生效边界晚于本窗 | 不适用 | 无 |
-| SRC-BYTEDANCE-SEED | 历史生效边界晚于本窗 | 不适用 | 无 |
-| SRC-BAIDU-ERNIE | 历史生效边界晚于本窗 | 不适用 | 无 |
-| SRC-XIAOMI-MIMO | 历史生效边界晚于本窗 | 不适用 | 无 |
-| SRC-MINIMAX | 历史生效边界晚于本窗 | 不适用 | 无 |
-| SRC-ARXIV | 官方新公告；337 个去重身份完成全标题巡检与含糊/高信号完整摘要筛选，并经独立 false-negative 回看恢复 3 项，13 项入选 | 已检查 | 无 |
+| SRC-OPENAI | Research/index直接HTTP为challenge，web可读最新9条不作历史证据；[官方RSS完整解析](../_sources/daily-20260713/SUP_OPENAI_RSS_SLICE_20261113.json)1385条，仅留邻窗21条原XML，Jul14→Jul10跨目标日，停止完整feed | 已检查 | 仅覆盖已查Research/RSS公开事件，不授所有发布渠道无漏 |
+| SRC-ANTHROPIC | Research首屏24条后真实[listing p2](../_sources/daily-20260713/SUP_ANTHROPIC_P2_20261113.json)24条：Jul13 Values→Jul09 Robotics跨Jul12；hasNextPage=true但后续已早于目标，停止p2 | 已检查 | 无本窗目录缺口，不把_updatedAt当本日重要修订 |
+| SRC-GOOGLE-AI | [Research Blog p4](../_sources/daily-20260713/SUP_GOOGLE_BLOG_P4_20261113.json)12条Jul15→Jul09；DeepMind Blog p2的8条July事件日期逐项恢复为Jul14～30，均窗外；[Pubs](../_sources/daily-20260713/SUP_GOOGLE_PUBS_20261113.json)仅年份/会议信息 | 受阻 | Blog相关片已检查；Pubs无法重建Jul12日级历史片，按§5隔离 |
+| SRC-META-AI | [Research动态原件](../_sources/daily-20260713/SUP_META_20261113.json)无可读日期目录；[精确日期补检](../_sources/daily-20260713/SUP_WEB_B_20261113.json)无恢复结果，不据空搜索判零 | 受阻 | Jul12日级历史目录隔离 |
+| SRC-QWEN | 旧站迁移到qwen.ai；page_config仅到2025已弃作2026证明。由实际runtime GET恢复[40条完整文章metadata](../_sources/daily-20260713/SUP_QWEN_RETRIEVAL_METADATA_20261113.json)，2025Nov～2026Sep；最近API Jun23/Jul21、正文Jun22/Jul16均窗外，无Jul12日期字段，停止该完整响应 | 已检查 | 两种日期字段有差异且均不落窗；不覆写原日期、不授全渠道无漏 |
+| SRC-DEEPSEEK | [News/研究索引](../_sources/daily-20260713/SUP_DEEPSEEK_NEWS_20261113.json)动态Sep10→Apr24，研究最新V4 Jun24，首屏跨窗停止 | 已检查 | 无本窗目录缺口 |
+| SRC-MOONSHOT | [Kimi真正Research目录](../_sources/daily-20260713/SUP_KIMI_20261113.json)20个可见研究入口，Jul16 K3/PerceptionBench→Apr20 K2.6跨窗；停止完整目录 | 已检查 | 无本窗目录缺口 |
+| SRC-TENCENT-HUNYUAN | 官方Research需要的既有受限CUA会话曾Stop；本次严格不访问、不重试、不换浏览器/API | 受阻 | 只隔离该Jul12目录子片，不宣整个URL或内容违规 |
+| SRC-ZAI | [官方Research首屏](../_sources/daily-20260713/SUP_ZAI_20261113.json)15项，Aug14 GLM5.3→Jun16 GLM5.2跨窗，停止本页 | 已检查 | 无本窗目录缺口 |
+| SRC-BYTEDANCE-SEED | [Research](../_sources/daily-20260713/SUP_SEED_20261113.json)博客Jul20→Jul07；[public_papers p1](../_sources/daily-20260713/SUP_SEED_PAPERS_20261113.json)20条Jul23→Jul06跨窗，停止p1/13，不扩其余页或Science正文 | 已检查 | 无本窗目录缺口 |
+| SRC-BAIDU-ERNIE | 旧blog入口进入[Research当前目录](../_sources/daily-20260713/SUP_ERNIE_RESEARCH_20261113.json)，Nov05→May09跨Jul12，停止可见完整目录 | 已检查 | 无本窗目录缺口 |
+| SRC-XIAOMI-MIMO | [Paper8项runtime](../_sources/daily-20260713/SUP_MIMO_HOME9712_20261113.json)最新Jun29；[Blog15入口](../_sources/daily-20260713/SUP_MIMO_HOME8557_20261113.json)隐藏日期按原件/iframe/frontmatter恢复，最新三篇Sep27/22/21，下接Jun10/08/May30和Apr/Mar/2025旧项，均非Jul12 | 已检查 | ASR/TTS原件只到April粒度，足以排除Jul12，不造日精度 |
+| SRC-MINIMAX | [EN](../_sources/daily-20260713/SUP_MINIMAX_20261113.json)/[CN](../_sources/daily-20260713/SUP_MINIMAX_CN_20261113.json)主目录Jul31 H3→Jun09 MaxProof；[Agent当前目录](../_sources/daily-20260713/SUP_MINIMAX_AGENT_20261113.json)最早Sep19 | 受阻 | 两语主目录已检查；Agent旧7月历史片无法由当前迁站目录证明，隔离 |
+| SRC-ARXIV | [官方日程](../_sources/daily-20260713/SUP_ARXIV_SCHEDULE_20261113.json)美东Fri/Sat无公告，BJTJul12没有计划批次；[正式参数registered](../_sources/daily-20260713/SUP_ARXIV_API_REG_20261113.json)/[created](../_sources/daily-20260713/SUP_ARXIV_API_CREATED_20261113.json)完整UTC窗均0，[邻日同过滤器正控](../_sources/daily-20260713/SUP_ARXIV_API_REG_CONTROL_20261113.json)891，旧13只去重不移动 | 已检查 | 只证所查公告/登记范围；失败query零响应已撤除证明资格，不推出全球无早稿 |
 
-分母前关闭包括 TSRouter、SeedSmith、OpenProver、Toward Auditable AI Scientists、临床 RAG、LionVote 的 CIFAR/ViT 局部证据和多项 VLA 架构变体；这些材料不因能映射 ROADMAP 名词而自动获得候选身份。
+每日主题范围按当前ROADMAP七Part，AI for Science暂缓；没有按需触发，未扫描Weekly组。原337宽列表和旧分母前关闭记录只属原小时窗，不重开为本日逐项待办。
 
 ## 3. 候选与判断
 
@@ -183,16 +194,27 @@ GRACE 把持久 instruction 拆为 typed nodes/relations，LLM 只提出受 sche
 - **证据定位：** Method / identity：https://arxiv.org/html/2607.09510v1#S2.SS5。Evaluation：https://arxiv.org/html/2607.09510v1#S3; https://arxiv.org/html/2607.09510v1#S3.SS1。Limitations / counterevidence：https://arxiv.org/html/2607.09510v1#S4.SS1。
 - **取舍与回退：** Process-level observability enables earlier recovery policies but requires normalized event schemas, expensive annotation and careful separation of hindsight judgment from online signals.
 
+### 本次遗漏补查的证据边界
+
+本次新增候选0，无新增标准/深入审阅或Books POST任务；旧13的有效证据与9整合/4覆盖不重做。新增源检查不是技术实验证据。Qwen的API日期与正文日期差异、DataCite失败过滤正控及修正、MiMo原日期粒度、DeepMind gzip解码与四项历史外部保留见[作者记录§2～3](../_sources/daily-20260713/SUPPLEMENT_20261113.md)。支持与关键反证已足够作本次日期分流，不为窗外条目补读全PDF、附录或代码。
+
 ## 5. 缺口与下一步
 
-无
+本窗可执行扫描、筛选、候选审阅与Books待办均为0，独立R4 DAY已通过；以下四项明确列为本窗终态保留项，不用于正面证据、不进入Books、不支持无遗漏断言，也不作“零命中”或Evidence/Coverage通过。具体定点重开条件如下：
+
+- Google Pubs：缺Jul12日级官方公开/修订列表；现有年份与会议目录不能证明当日身份集合。重开需目标日可追溯列表或具名原始事件及日期，定位本日作者记录§3/来源行；Blog部分不重开。
+- Meta Research：动态目录未恢复Jul12日级日期集合，精确日期辅助搜索不能补足。需官方历史目录或具名dated事件原件后定点重开，不据当前空页推没有论文。
+- Hunyuan Research：仅既有受限会话关联的Jul12目录子片隔离。须既有Stop获用户/平台解除并有合法可用入口后重开；不重试、不换浏览器/API绕行，不把内容或整个URL称违规。
+- MiniMax旧Agent技术博客：当前迁站目录仅Sep19以后，不能替代Jul12旧列表。需旧官方日期目录或具名文章及可核日期后重开；EN/CN主Research已查部分不重扫。
+
+以下为启动原小时窗已有Books结果的保留说明，本次不重新写入或计数：
 
 无材料请求。9 项新增机制均已写入正文：`2607.08780` 位于 Ch21“Router 连续性必须与 Expert Residency 共同设计”；`2607.08782` 位于 Ch56“Expert Residency Controller 只能优化 Placement，不能重写 Router”；`2607.08961` 与 `2607.09328` 分别位于 Ch66“监督通道本身可能存在不可消除的识别盲区”和“Evidence Trail 与最终答案必须分别验收”；`2607.08993` 位于 Ch49“Execution Plan 必须联合逻辑稀疏、Tensor Lifetime 与硬件数据流”；`2607.09175` 位于 Ch75“持久 Instruction 更新应先修改 Typed State，再重建文本 View”；`2607.09207` 位于 Ch36“Rollout 与 Update Pool 的边界可以移动，但 Policy Identity 不能漂移”；`2607.09493` 位于 Ch77“共享 Memory 需要分离选择性写入、访问权与事实状态”；`2607.09510` 位于 Ch69“Failure Attribution 必须从阶段定位升级到可证伪的因果候选”。BlockServe、SiFAR、SLBench 与 KV-PRM 的既有正文覆盖保持不变。
 
 ## 6. 复核
 
-复核者：`/root/aug01_10`（Books 写后非作者独立复核；准入复核沿用 `/root/aug21_31`）
+复核者：`/root/jul13_supp_author_nov13/jul13_reader`（唯一非作者，原13有效证据沿用旧复核）
 
 结论：通过
 
-13 项的 first-public、withdrawn 状态、owner 与证据边界沿用已通过的准入复核。本轮不以 source marker 或 Review note 代替吸收，而是逐项检查 9 个新增 family 的机制正文：Ch21 的 route continuity/residency 分权，Ch56 的 demand prediction 与 SLO guard，Ch49 的 near-HBM dequantization，Ch75 的 typed instruction graph，Ch36 的 rollout/update 双向迁移与 policy identity，Ch66 的 specification identifiability 与 evidence-trail 双验收，Ch77 的 selective write/RBAC/belief state，以及 Ch69 的 stage-aware failure attribution。各段均保留旧路径、证据未证明范围、代价或回退，并与相邻段落职责一致；其余 4 项确由既有正文承载。机器校验另行通过，因此本日报闭环。
+[本日独立记录](../_sources/daily-20260713/REVIEW_20261113.md) R1～R4已完成首批入口/日期分流校准、DataCite失败零响应撤除与正式参数正控、全部拟入选项（本次0）和日级DAY。实际样本为首批八来源18个日期样本、OpenAI邻窗21项、DeepMind八原日期、MiMo八Paper/十五Blog与Qwen四十完整日期字段；四外部历史子片的隔离和重开条件通过。未逐读窗外全文贡献、全年RSS、891正控、全部Seed后页、删除史或全网早稿；分层检查不冒充全量贡献验证。新增Books写入0，无新增actualPOST任务。旧13完整行/旧小时窗及整个旧§4连续保护通过；V3、39本地链接缺失0、限定working/cached diffcheck均通过。作者完成态SAVE与全稿磁盘自读后由同reader实际FINAL核存，不回改有效技术层。

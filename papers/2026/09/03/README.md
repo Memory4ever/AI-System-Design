@@ -2,11 +2,18 @@
 
 **规范：** V3
 **窗口：** 2026-09-02T09:00:00+08:00 ～ 2026-09-03T09:00:00+08:00
+**窗口说明：** 按 2026-11-21 恢复授权，只补遗漏；保留原滚动窗口、既有 54 个候选的日期、评分、链接与有效证据。
+**补充窗口：** 2026-09-02 ～ 2026-09-02
+**冻结候选日期：** [补查前原窗口及候选表](../_sources/daily-20260903/baseline-before-supplement-20261121.md)
 **状态：** 完成
 **Books：** 纳入本次
-**检查时间：** 2026-09-07T14:20:00+08:00
+**检查时间：** 2026-11-21T21:36:04+08:00
 
 ## 1. 结论
+
+补窗处理 8 个材料家族：5 项论文正文事件（GUI-CC、CordisBench 不含更早的制品），3 次重要修订不重复评分；4 项标准、4 项定点深入。重点是区分**一个局部结果看起来成立**与**下游真的能用它**：GUI 画面可读不证明下一步动作可执行，知道该停哪些插件也不证明按不同顺序停止会得到相同状态。后者已补进 Ch84 并通过写后复核；其余判断按实际 Books 段落已有覆盖。原 54 项及原检查时间（2026-09-07T14:20:00+08:00）不变，下列原窗数字不包含补窗；新增审阅及来源限制见 §3–6。
+
+以下四段为原滚动窗口的结论：
 
 本轮按用户已认可的初筛预览生成正式报告。独立逐项题摘审阅从排除侧恢复01615、02264、02866；01746、01768保留为具体争议而非“无贡献”。02293已从精确HTML恢复完整摘要，01821已核实prefill收益与decode拥塞的反向关系。02652经独立核实于Aug27由Zenodo公开，移出本窗。当前50个arXiv家族及4个机构家族共54项，均已完成采用范围的审阅与独立核对；47项有限命题已落实Books判断，7项中心结论因证据争议而暂缓。普通审阅与书稿工作已结束；争议及来源日期限制已隔离，不用于正面结论或Books，材料到达时只定点重开。54项不等于54项新增长期知识。
 
@@ -36,6 +43,8 @@
 | SRC-ARXIV | 复用四主类及已有邻类相关标题缓存，531 首次公告身份；逐项初筛理由、公告归属 | 已检查 | 50项本窗家族已独立准入；更早公开02652单列去重，不代表全学科召回 |
 
 本轮只处理每日来源及已发生的相关触发，不扫描每周来源。arXiv 表中时间是官方公告时制与本日 primary-new 列表的组合推定：20:00 EDT 对应北京时间 08:00；RSS 午夜 pubDate 是批次标签，不是实际公开时刻。精确版本和当前撤回检查逐项核实，不能以 submitted 时间替代公开时间。
+
+**补充窗口（北京时间 09-02）：** [官方日页、机构水位、去重与筛选记录](../_sources/daily-20260903/SUPPLEMENT_20261121.md)及[初始发现](../_sources/daily-20260903/DISCOVERY_20261121.md)。arXiv 核对 12 个日报分类的官方日页及分组末尾；仅补查世界模型、Agent 运行时、KV／推测解码和加速器等相应主题，另由 Seed 定点查 cs.SE 单项，无周频扫描。OpenAI RSS 当日两条为应用案例；Google 的 Agentic Video、Qwen-Drive 及 Kimi 0.40.0 只去重，Kimi 0.40.1 不改变已采用的保护机制；Seed 的 HarnessDev 首次核心披露归前一份日报。Qwen 专页未给时间轴，后补官方日期目录 41 条从 08-26 跨到 09-03，未命中 09-02；不将精选目录或 npm 外推为全机构零。Meta Research 及 MiMo 仍无完整可核截面，腾讯混元维持已有平台停止。其他日频来源的实际检查及其边界见原始记录。
 
 ## 3. 候选与判断
 
@@ -95,6 +104,14 @@
 | [Codebook Agent: Amortized Topology Design for LLM Multi-Agent Systems](https://arxiv.org/abs/2609.02264v1) | 2026-09-03T08:00:00+08:00 | 同profile打分器可能无法识别adjacency，edge数不能替代真实token成本；2 + 2 + 3 = 7 | 深入完成 | 已有覆盖 — `AGENT-MULTI-AGENT` [Ch82](../../../../books/part-07-agent/82-multi-agent.md) |
 | [SEAL: Reinforcing Global Safety in Mixture-of-Experts through Shared Expert ALignment](https://arxiv.org/abs/2609.02293v1) | 2026-09-03T08:00:00+08:00 | shared expert提供每token必经防御位置，与router hardening的组合证据需核；2 + 2 + 3 = 7 | 争议 | 暂缓 — `PLATFORM-SECURITY`；projection mask维度和组合声明冲突，见§5 |
 | [When Does Authorization End? Effect Closure at Provider Boundaries](https://arxiv.org/abs/2609.02866v1) | 2026-09-03T08:00:00+08:00 | 停止新授权与在途旧授权无法产生副作用是不同完成条件；3 + 2 + 3 = 8 | 深入完成 | 整合 — `PLATFORM-SECURITY` [Ch72](../../../../books/part-06-ai-infrastructure/72-security.md) |
+| [HyperWorld: Hypergraph-Structured State Serialization Improves Learned Textual World Models](https://arxiv.org/html/2609.00002v1) | 2026-09-02 | 同一事实集的实体分组改变跨域状态差分学习效果，不等于输入暴露更多信息；2 + 1 + 2 = 5 | 标准完成 | 已有覆盖 — `MULTIMODAL-WORLD-MODELS` [Ch25](../../../../books/part-03-multimodal-world-models/25-multimodal-world-models.md#从视频构造可执行-belief-planning-基准需要显式-transition) |
+| [GUI-CC: Benchmarking Contextual Consistency of GUI World Models as Agent Environments](https://arxiv.org/html/2609.00048v1) | 2026-09-02 | 正文同一固定探测 Agent 的模型对照分开可读性与任务进度；早期制品已描述协议，不把协议算作本日新发；2 + 2 + 2 = 6 | 标准完成 | 已有覆盖 — `MULTIMODAL-WORLD-MODELS` [Ch25](../../../../books/part-03-multimodal-world-models/25-multimodal-world-models.md#离散环境优先预测可执行状态差分而不是自由像素未来) |
+| [Streaming4D: Accelerate 4D World Models via Block-wise Video Generation and Incremental Reconstruction](https://arxiv.org/html/2609.00610v1) | 2026-09-02 | 用已完成的视频块增量更新几何，让重建与下一块生成重叠；前向更新不等于以几何纠正生成；2 + 2 + 2 = 6 | 标准完成 | 已有覆盖 — `MULTIMODAL-WORLD-MODELS` [Ch25](../../../../books/part-03-multimodal-world-models/25-multimodal-world-models.md#persistent-world-state-需要流式更新与观测校正) |
+| [LLM Inference on IMC-NoC Architecture with Balanced Dataflow and Fine-Grained Parallelism](https://arxiv.org/html/2609.00857v1) | 2026-09-02 | 权重驻留在存内计算单元后，关键路径仍可能卡在动态张量搬运及片上归约，需共同选数据布局与调度；2 + 2 + 2 = 6 | 标准完成 | 已有覆盖 — `INFER-TENSORRT-LLM` [Ch49](../../../../books/part-05-inference-system/49-tensorrt-llm.md#异构执行计划要按算子的数据移动特征分配位置) |
+| [CordisBench: Can Language Models Reason About Component Lifecycles in Dynamic Agent Harnesses?](https://arxiv.org/html/2609.01600v1) | 2026-09-02 | 已知受影响组件集合不决定清理后的状态；依赖卸载后要分别验目标状态、保留约束及顺序影响；2 + 2 + 2 = 6 | 深入完成 | 整合 — `AGENT-PLATFORM` [Ch84](../../../../books/part-07-agent/84-agent-platform.md) |
+| [Self-Evolving World Models for LLM Agent Planning（v2）](https://arxiv.org/html/2606.30639v2) | 2026-09-02 | 重要修订：按轨迹／任务重置记忆后，单步预测损失不能按比例外推为有真实反馈及多次尝试的规划损失；不重复评分 | 深入完成 | 已有覆盖 — `MULTIMODAL-WORLD-MODELS` [Ch25](../../../../books/part-03-multimodal-world-models/25-multimodal-world-models.md#world-model-评测要分离三种结论) |
+| [Beyond Tokens: Semantic-Aware Speculative Decoding for Efficient Inference by Probing Internal States（v3）](https://arxiv.org/html/2602.03708v3) | 2026-09-02 | 重要修订：近义验收对分组标签噪声敏感，输出 token/s 可上升而准确率与墙钟一起退化；不重复评分 | 深入完成 | 已有覆盖 — `INFER-SPECULATIVE-DECODING` [Ch48](../../../../books/part-05-inference-system/48-speculative-decoding.md) |
+| [KV Cache Offloading for Context-Intensive Tasks（v5）](https://arxiv.org/html/2604.08426v5) | 2026-09-02 | 重要修订：固定检索 landmark 后，完整键先量化再旋转未在两个负载上提高质量，不能为假定精度收益默认在回取关键路径上加旋转；不重复评分 | 深入完成 | 已有覆盖 — `INFER-KV-CACHE` [Ch45](../../../../books/part-05-inference-system/45-why-kv-cache-speeds-up.md) |
 
 ## 4. 证据与知识整合
 
@@ -339,7 +356,45 @@ exact-v1理论限whole-content、Poisson与指定独立条件，可复用工作�
 
 exact-v1浅层index→query gate→选片full-depth重建，只在query前台减少历史全深物化；GPUpeak非全部存储。Ch43 layer-state/selector成本、TTFT与fallback已覆盖，NoChange。 具体主源/非作者审阅文件与当前Books段落见有效证据与实际Books记录及本节已有对照；不继承旧分母完成标签。
 
+### [HyperWorld: Hypergraph-Structured State Serialization Improves Learned Textual World Models](https://arxiv.org/html/2609.00002v1)
+
+精确 v1 §3.2–3.4、§4.1–4.5。控制固定事实集、预测目标、训练数据及设定，比逐句、三元组与实体分组；raw 是环境直接给出的文本，不与真实事实集自动等价。Qwen2.5-Instruct 0.5B/1.5B/3B 的 TextWorld 对照中，实体分组提高若干 OOD 条件的 action-effect exact match；3B IID 三元组有领先切片，1.5B 可行性单项仍是 raw 更高，最低数据比例未拉开优势。组装时也改变文本布局与 token 长度，不能单独归因图拓扑。30 个 IID 游戏的规划只是同一简单搜索器的后验检查，候选由环境提供，预期收益不足以获开放环境控制权；不将仅在 hyper 上移除置信项的增量当公平模型横比。Ch25「从视频构造可执行 Belief Planning 基准，需要显式 Transition」已经用同 v1 承载“同信息不等于同样可学”及其边界，不改书。此前仅保留日期线索；本次按 [New 日页与 DOI 精确字段](../_sources/daily-20260903/SUPPLEMENT_20261121.md#日期与去重)辨明 6 月是提交，9 月 2 日是 arXiv 公告。
+
+### [GUI-CC: Benchmarking Contextual Consistency of GUI World Models as Agent Environments](https://arxiv.org/html/2609.00048v1)
+
+精确 v1 §3.2、§3.4–3.7、§4.1–4.3。离线用 500 条参考动作任务在预测画面上推进，分别测单步像不像、动作是否被体现、连续可执行前缀；在线固定探测 Agent，在模型自产的 GUI 上选择动作，测有序里程碑；200 个在线题在 30 个移动 app 的 emulator 中证实任务本身可完成，而非替每条生成轨迹给出真实环境验收。表 2–3 和人工错误分析表明，高可读性与低里程碑进度可以共存；追加历史可改善一致性，一些切片的实际进度仍几乎不变。单一参考画面会误罚其他有效状态，固定 Agent、判分器与不同形态模型的历史支持限制外推。Ch25 已把状态真实性、策略效果及真实环境重放分开，并说明 GUI 画面逼真可能生成不可执行控件；Ch81 的真实 GUI/tool 执行只作相邻边界，不复制内容。早期数据和评估仓库是独立制品，未代替本窗论文。
+
+### [Streaming4D: Accelerate 4D World Models via Block-wise Video Generation and Incremental Reconstruction](https://arxiv.org/html/2609.00610v1)
+
+精确 v1 §3.1–3.3、式 5–6、§4 表 1–2、附录 A。Self-Forcing 式生成器完成第 k 块后提交给 CUT3R 式重建，同下一块生成重叠；首块和尾块不可消去，共用单卡资源会通道争用。RTX 4090 上同一顺序管线到块级重叠在四档分辨率的总生成耗时下降；几何对照 7-Scenes 的 Acc、Comp、法线一致性有得有失，不能汇为质量全面不降。重建反馈给生成器仍是未来工作，不是闭环延迟或长程无漂移证据。Ch25 已解释持续世界状态的流式更新以及生成状态不能覆盖真实观测；一般流水线、硬件争用与回退亦由 Ch38/49 承载，个例无需新增章节或段落。
+
+### [LLM Inference on IMC-NoC Architecture with Balanced Dataflow and Fine-Grained Parallelism](https://arxiv.org/html/2609.00857v1)
+
+精确 v1 §III.A–D、§IV、§V.A、§V.C–D（图 12–15）。静态权重用 RRAM IMC、运行时的 KV/激活放近存、路由与局部归约交给 NoC 织网；聚合流水线在单 token Decode 时难填满，阶段专用区域用广播并行展开，代价是专用面积、KV 转移与调度。所测单层关键路径由 NoC 数据移动及路由内动态矩阵乘控制，批处理在两请求小实验改善后续 TTFT 也会增加 TPOT。Llama 三种模型的端到端数据来自指令级模拟；数字部分 45nm 综合/布局后估算、RRAM 与 scratchpad 用其他模型，既不是整片硅实测，也不采信 GPU 跨平台 headline 或生产 SLO。Ch49「异构执行计划要按算子的数据移动特征分配位置」「KV 可以成为 Packetized Fabric State」已承载这条权重驻留不消除通信及仿真不代签的机制；Ch55 阶段专用硬件是相邻约束。
+
+### [CordisBench: Can Language Models Reason About Component Lifecycles in Dynamic Agent Harnesses?](https://arxiv.org/html/2609.01600v1)
+
+精确 v1 §2、§3.1、§3.4–3.5、§4、§5.1、§5.3–5.4 与 §7 限制。固定 Cordis 4.0.0-rc.7，有限语义核对受控运行里实际评分的 observation/outcome；Native 的全称／存在条件只对题中列出的顺序集合，不是所有真实调度。三款低推理预算模型定位受影响集合的结果与终态预测、重配置执行的表现不同；分开 parser 异常、目标未达、达标但额外卸载及最少受控动作，额外推理有成本也不替代 oracle。正式评分按同一个有限模型，不证明任意插件、并发卸载或外部副作用可逆。早期数据和代码是独立制品（[日期与去重](../_sources/daily-20260903/SUPPLEMENT_20261121.md#日期与去重)）。对照 Ch81 的恢复和 Ch82 的多 Agent 依赖后，实际补到 Ch84 的配置分段（托管包 drain 之后、已选／已加载绑定之前），明确依赖集合与顺序导致的后置状态是两个验收问题，由宿主核对而非模型提交。
+
+### [Self-Evolving World Models for LLM Agent Planning（v2）](https://arxiv.org/html/2606.30639v2)
+
+原 v1 见 [2026-07-01 Daily](../../07/01/README.md)。本次精读 v2 §4.4 重置对照（表 3–4）、From Prediction to Planning 与图 6：Gemma-4-26B-A4B 预测试验每条轨迹都清空 episodic/semantic memory；规划试验每项任务重置但保留同任务五次尝试，三次完整运行平均。单步表明显退化，后者 best-of-five 仅小幅下降；有不同读数、不同重置边界，不作等协议的差值因果；强 GPT-5.4-mini 规划器与其无 World Model 对照置信区间有重叠。这是按实际收益约束是否引入外部前瞻，而非更好预测必能改进实际动作。两个受控文本环境，不能外推开放 Agent，五次尝试与检索、评估须计费。已有 Ch25「World Model 评测要分离三种结论」承担状态真实性与策略影响的分开验收，不改书。
+
+### [Beyond Tokens: Semantic-Aware Speculative Decoding for Efficient Inference by Probing Internal States（v3）](https://arxiv.org/html/2602.03708v3)
+
+精读 v3 §4.4、§6.1–6.2/表 3 与附录 A.1 的新增证据。AMC23 的 DeepSeek-R1-1.5B→32B 噪声操控中，高噪下 Pass@1 下降到随机分配对照以下，TPS 上升而真实墙钟增加，故验收端点须同时看答案质量、完整时延和输出长度，而不是追 TPS 或近义标签单分数。§6.1 的小额在线 probe 费用不包括离线双模型采样、隐状态收集、语义标注与训练；A.1 以自动双向蕴含判断一部分有词汇差异的输出“近义”，不是目标分布等价或真实推理正确证据。仅所测模型、推理设置及人为噪声，不采用通用阈值或加速承诺。Ch48 已区分保持 target-law 的标准拒绝采样与只接受语义近似的 verifier 及端到端成本，不改书。
+
+### [KV Cache Offloading for Context-Intensive Tasks（v5）](https://arxiv.org/html/2604.08426v5)
+
+精读 v5 附录 K–L（表 8–10）、主实验 §4.4–4.5 的引用条件。YAKV 固定 post-RoPE landmarks，同一默认超参仅改变完整 K 的量化位置：pre-RoPE 回取后还须旋转，Llama-3.1-8B-Instruct/MultiNeedle、Qwen3-4B-Instruct-2507/Text2JSON 的表 10 均无精度收益；未报告这一变体的配对时延，也未隔离 Hadamard 随机变换的因果作用。附录 K 的不同家族/容量混比不能隔离线性状态的单独作用，不采用其架构泛化。有限负面结果只用于保留 cost-quality 决策边界，不能作位宽、长度或其他 cache codec 的默认方案。Ch45 已说明 cache 量化 artifact 要把格式、RoPE 顺序、K/V 布局与读出 kernel 绑定，没有待补的普适论断。
+
 ## 5. 缺口与下一步
+
+补窗的证据、Books 和独立终审已完成。本窗终态保留项不用于正面证据、Books 或无遗漏断言。定点重开条件：Google Research 两条既有具名日期缺口、Meta Research 历史截面或 MiMo 无日期内容，需取得实际公开日期详情或官方历史目录后才重开。腾讯混元保持既有访问停止，不复访或转用替代路线；仅在平台恢复允许访问或取得用户提供的官方带日期清单／原文后重开。Seed HarnessDev 的 09-02 arXiv 同源证据跟随 [09-02 日报的 09-01 作者披露](../02/README.md)，不扩大本窗。
+
+相比旧日期线索，[2609.00351v1](https://arxiv.org/abs/2609.00351v1) 已确认 arXiv 在 09-02 公告，但作者另有更早的同家族制品信号，且实验室同核心介绍无发布日期。缺带日期的作者首次核心披露或说明旧制品是否含正文的可靠记录；保留官方公告和日期异常，不作为本日新增候选、正面证据或 Books。只在作者日期依据到达时重开归属，不复现、不检索攻击或规避工件。详见[日期与去重](../_sources/daily-20260903/SUPPLEMENT_20261121.md#日期与去重)。
+
+以下为原滚动窗的已隔离限制：
 
 本日普通可执行的审阅、Books判断及独立核对已经结束。54项均有逐项处置；47项有限采用结论已与实际Books对照，7项中心证据争议暂缓。以下外部澄清与来源日期材料均为本窗终态保留项，不支持正面证据、Books或无遗漏断言；材料到达时只定点重开。
 
@@ -352,6 +407,13 @@ exact-v1浅层index→query gate→选片full-depth重建，只在query前台减
 窗外去重：02652实际primary为2026-08-27 Zenodo公开，不是Sep03新事件；日期与版本记录已独立核实，不纳入54项、不计零分、不扩展修复8月。
 
 ## 6. 复核
+
+复核者：独立复核（非作者）
+结论：通过
+
+补窗共复核 8 个落窗事件的精确正文或修订：复查官方 New／Replacement 分组，五项 v1 检查具体设计、对照、证据边界，三个修订只核实际新增反证。补读早期 GUI-CC 和 CordisBench 的固定 README／制品、Qwen 日期目录、Seed 提前披露及 Kimi 0.40.1，未将早期数据或实验汇总冒充当前论文新发。Ch84 实际读取新增段落、前后邻接及 Review note：类型依赖、实际卸载与可核后置状态互不替代，有限范围与回退解释仍在。原窗、54 行与原证据逐字一致；V3、Markdown 链接和限定范围 diff 检查通过。
+
+**原滚动窗口复核（保留下列原证据；不替代补窗终审）：**
 
 复核者：主任务协调的独立审阅者 Root。
 结论：通过

@@ -1,0 +1,3722 @@
+From Resource Flow to Executable Tests: Petri-Net-Guided LLM Test Generation for Concurrent Stateful Rust APIs
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract.
+1
+Introduction
+2
+Problem Setting and Running Example
+2.1
+Bug Model
+2.2
+Running Example and Baseline Pitfalls
+Step 1: Resource Model and Deep State.
+Step 2: Scenarios.
+Step 3: Constrained LLM Concretization.
+Step 4: Petri-Guided Schedule Exploration.
+Step 5: Oracle Decision and Report.
+3
+Formal Model
+3.1
+API Abstraction and Colored Petri Net
+3.2
+Adapter Schema and Local Faithfulness
+3.3
+Reusable Transition Schemas
+3.4
+Scenario Semantics
+4
+Scenario Synthesis
+4.1
+Three Scenario Families
+4.2
+Generation Algorithm
+5
+LLM Concretization
+5.1
+Prompt Contract
+5.2
+Concretization and Repair Loop
+6
+Petri-Guided Schedule Exploration
+7
+Multi-Layer Semantic Oracle
+Structural oracle.
+Outcome oracle.
+Invariant oracle.
+Liveness oracle.
+Soundness intuition.
+Failure report.
+8
+Evaluation and Results
+8.1
+Subjects and Setup
+8.2
+RQ1: Can the artifact-constrained prompt produce executable Tokio code?
+8.3
+RQ2: Does the generated runner preserve schedule-sensitive structure?
+8.4
+RQ3: Can feedback repair recover from a concrete mismatch without changing the scenario?
+8.5
+RQ4: Is the artifact boundary strict enough to isolate the generic pipeline from the subject-specific model?
+8.6
+Threats to Validity
+9
+Related Work
+Model-based testing with Petri nets.
+Stateful API testing and deep-state exploration.
+LLM-based test generation.
+Systematic concurrency exploration.
+Positioning.
+10
+Conclusion
+References
+License: CC BY 4.0
+arXiv:2607.21530v1 [cs.SE] 23 Jul 2026
+From Resource Flow to Executable Tests: Petri-Net-Guided LLM Test Generation for Concurrent Stateful Rust APIs
+CCS:
+Software and its engineering Software testing and debugging
+CCS:
+Software and its engineering Formal software verification
+CCS:
+Software and its engineering Software reliability
+Kaiwen Zhang, Guanjun Liu
+Affiliation:
+Tongji University
+,
+Shanghai,China
+email:
+zhangkw@tongji.edu.cn
+© none
+Abstract.
+Concurrent stateful library APIs expose behavior through evolving resource ownership, lifecycle states, and competing interleavings. Large language models can synthesize executable Rust tests, but their outputs often violate API preconditions, remain shallow, or reduce concurrency to accidental sequential traces. Conversely, model-based and systematic testing techniques provide semantic control but commonly require substantial handwritten code to turn abstract scenarios into executable tests. This paper addresses the gap between formal scenario design and low-cost test concretization.
+We present a Petri-net-guided methodology for test generation over concurrent stateful Rust APIs. The method represents API resources, lifecycle conditions, and causal dependencies as colored tokens and transitions; derives legal deep-state, near-legal, and partial-order concurrent scenarios; and uses these scenarios as a constrained intermediate representation for LLM-based code synthesis. A local-faithfulness contract and structural repair loop preserve the modeled intent during concretization, while Petri-guided schedule shaping prioritizes high-conflict concurrency skeletons for systematic exploration. A layered semantic oracle then distinguishes synthesis failures from violations of the target API’s expected behavior.
+We implement a prototype for Rust concurrency libraries and define an evaluation protocol that examines executability, structural fidelity, deep-state reachability, boundary-failure yield, and conflict coverage. The central methodological principle is to separate responsibilities: the Petri net specifies semantic intent, resource flow, reachability, conflict, and bug-relevant mutations, whereas the LLM realizes library-specific syntax, task scaffolding, and assertions. This design provides a concrete basis for studying whether formal resource-flow models can make LLM-generated concurrency tests more faithful, stateful, and diagnostically useful.
+Keywords:
+Petri nets, large language models, Rust, concurrency testing, stateful API testing, test generation
+1.
+Introduction
+Many Rust library APIs are not isolated function interfaces. They expose handles, permits, closures, buffered state, and task-level interaction patterns whose behavior depends on prior operations and competing schedules. In this setting, Rust’s type system removes broad classes of memory errors, but it does not prove that a library respects its higher-level protocol. The bugs that remain are semantic faults: a stale capability is still accepted, a close operation invalidates the wrong behavior, a buffered value is lost, or a test hangs only after a specific interleaving reaches a deep state.
+These APIs are difficult to test for three coupled reasons. First, interesting behaviors are strongly stateful: many failure modes appear only after a legal prefix establishes a nontrivial resource configuration. Second, the prefix itself must be semantically disciplined; otherwise later observations are meaningless because the test never exercised a valid protocol state. Third, concurrency matters at the level of partial order rather than raw length. A long sequence is not useful if it accidentally serializes the very race that should have been exposed.
+Existing approaches each cover only part of this space. Model-based and dependency-aware testing can describe legal states, resource flow, and boundary conditions, but converting those abstractions into executable Rust tests still demands substantial handwritten scaffolding, task orchestration, and API-specific assertions. Direct LLM prompting reduces that coding burden, but it also pushes semantic responsibility back into the model. In practice, the LLM may invent events, violate enablement conditions, confuse reserved capabilities with fresh ones, weaken assertions, or flatten concurrent behavior into a convenient sequential trace.
+Our position in this paper is intentionally narrower. We do not ask the LLM to discover concurrency semantics from scratch, and we do not claim to eliminate modeling effort. Instead, we use a Petri-net model to encode resource multiplicity, causality, conflict, and near-legal boundary cases, then use the LLM only to realize model-produced scenarios as executable Rust code. The scheduler still explores runtime interleavings, and API-specific invariants still need to be authored. The point is to separate responsibilities so that semantic intent stays outside the LLM while code realization stays inexpensive.
+This tradeoff fits concurrent stateful Rust APIs especially well. A Petri net can represent senders, receivers, permits, capacity, buffered messages, and observation obligations as tokens, and it can express the precise conflicts and causal dependencies that make a test diagnostically useful. Once that structure is explicit, the LLM can do what it is relatively good at: writing target-specific setup, task creation, assertions, and cleanup. The key design rule is simple: the model writes meaning, the LLM writes code.
+The price of this design is also clear. SyncPetri requires manually authored resource models, adapters, and scenario invariants, and its schedule shaping improves harness selection above tools such as Loom rather than replacing their internal search. We state these limitations up front because they define the appropriate contribution: not fully automatic concurrency verification, but a testing architecture that trades some modeling effort for stronger semantic control over generated tests.
+Concretely, SyncPetri synthesizes legal deep-state traces, near-legal boundary probes, and partial-order concurrent scenarios from a colored Petri net; concretizes them through a constrained prompt and structural repair loop; and judges the resulting executions with a layered oracle that separates concretization failure from semantic failure. The result is a testing pipeline designed for concurrent Rust APIs whose hard bugs live in resource protocols rather than in isolated function outputs.
+We make five contributions:
+•
+We formalize concurrent stateful Rust API testing as Petri-net-guided scenario synthesis over resource-carrying transitions.
+•
+We define an adapter schema and a local-faithfulness contract that connects abstract Petri-net steps to concrete Rust executions.
+•
+We define a scenario representation that unifies legal reachability, near-legal boundary mutation, and partial-order concurrency.
+•
+We present a constrained concretization loop and a multi-layer oracle that distinguish generation failure from semantic failure.
+•
+We propose a Petri-guided schedule shaping method for Loom-compatible harnesses and instantiate the full workflow on
+tokio::sync
+-style APIs.
+2.
+Problem Setting and Running Example
+We target APIs with three fundamental properties: 1) Statefulness: The outcome or validity of an operation depends heavily on the internal abstract resource state of the system. 2) Resource sensitivity: Operations directly manipulate capabilities—consuming, producing, splitting, merging, or invalidating handles, permits, buffered data, or access tokens. 3) Concurrency exposure: Multiple distinct tasks or handles interact simultaneously, meaning distinct execution schedules can yield entirely different observable outcomes.
+This covers a useful slice of Rust libraries. In
+tokio::sync
+, for example,
+mpsc
+channels expose senders, receivers, permits, buffering, and closure;
+watch
+exposes latest-value semantics and observed states;
+broadcast
+exposes lagging receivers and replay boundaries; and
+Semaphore
+exposes acquisition, release, and closure behavior
+(
+Tokio Contributors, 2026c
+;
+Tokio Contributors, 2026e
+;
+Tokio Contributors, 2026b
+;
+Tokio Contributors, 2026d
+)
+. These APIs are small enough to test locally but rich enough to require genuine semantic orchestration. Table
+1
+shows a compact abstraction for a running
+mpsc
+example.
+Table 1.
+Example Petri-net places for a bounded
+mpsc
+.
+Place
+Meaning
+LiveSender(s)
+Sender handle
+s
+s
+exists and may initiate send-side operations.
+LiveReceiver(r)
+Receiver handle
+r
+r
+exists and may receive or close.
+Open(c)
+Channel
+c
+c
+accepts ordinary sends.
+Closed(c)
+Channel
+c
+c
+has been closed from the receive side.
+Permit(s,c)
+Sender
+s
+s
+holds a reserved permit on channel
+c
+c
+.
+Cap(c,n)
+Channel
+c
+c
+has
+n
+n
+unreserved buffer slots.
+Buf(c,n)
+Abstract buffered-item count for channel
+c
+c
+.
+Obs(x)
+Runtime observation token emitted by instrumentation.
+The research problem is therefore:
+How can we synthesize semantically meaningful concurrent test scenarios from a Petri-net model of a Rust API, concretize those scenarios into executable Rust code with an LLM, and judge whether the resulting execution preserves or violates the intended API semantics?
+2.1.
+Bug Model
+We target semantic faults that escape Rust’s type system and strict memory-safety checks. We classify these faults into four core families:
+•
+𝐁
+pre
+\mathbf{B_{\text{pre}}}
+(
+Precondition Enforcement
+): An operation incorrectly succeeds even though its abstract prerequisite condition is violated (e.g., sending into a closed channel).
+•
+𝐁
+state
+\mathbf{B_{\text{state}}}
+(
+Post-State Inconsistency
+): Resource accounting, ownership transfer, or cleanup logic diverges from the specification after an operation executes.
+•
+𝐁
+race
+\mathbf{B_{\text{race}}}
+(
+Race Sensitivity
+): A schedule-dependent interleaving exposes an observation sequence or state variation that the high-level protocol strictly forbids.
+•
+𝐁
+live
+\mathbf{B_{\text{live}}}
+(
+Liveness and Blocking
+): The implementation suffers from permanent blocking, dropped wake-ups, or a failure to terminate after reaching a terminal protocol state.
+For
+tokio::sync
+APIs, these categories correspond to concrete fault shapes such as send-after-close success, stale-handle acceptance, lost notification after value update, inconsistent permit accounting, or non-terminating close races. This bug model serves as the ground truth for our seeded mutant evaluation.
+2.2.
+Running Example and Baseline Pitfalls
+We motivate the SyncPetri workflow using a capacity-one Tokio MPSC channel. The setup involves a receiver
+R
+0
+R_{0}
+, an ordinary sender
+S
+p
+S_{p}
+used to reserve capacity, and an independent sender
+S
+b
+S_{b}
+acting as a boundary probe.
+The core semantic invariant of interest involves a subtle asynchronous contract: closing the receiver must immediately reject new ordinary send operations, yet any pre-existing
+Permit
+or
+OwnedPermit
+successfully acquired
+prior
+to closure remains valid and must be allowed to commit its message to the buffer
+(
+Tokio Contributors, 2026c
+)
+. The receiver is then obligated to drain this outstanding message before final termination.
+This nuanced lifecycle contract creates several plausible semantic faults: an implementation might erroneously drop the message backed by the outstanding permit upon closure, reject the valid permit commit, or hang indefinitely due to internal desynchronization between close flags and permit counters.
+Traditional testing paradigms struggle to isolate this behavior. A purely random concurrency fuzzer is highly unlikely to generate the exact interleaved sequence required to hit this deep state (reserving capacity, racing a close with a commit, and then validating the residual drain). Conversely, a pure prompt-only LLM routinely suffers from two opposing failures: it either collapses the concurrent execution into a simplified sequential trace that entirely misses the race, or it hallucinates a strict sequential rule (e.g., assuming
+all
+operations fail post-close), thereby generating incorrect test assertions that mismatch the API’s actual contract.
+Step 1: Resource Model and Deep State.
+Initially, the abstract initial marking
+M
+0
+M_{0}
+contains two live sender capabilities, one live receiver, an open-channel token, and one capacity token. The first modeled event explicitly targets a deep state by reserving capacity:
+e
+1
+=
+𝗋𝖾𝗌𝖾𝗋𝗏𝖾𝖮𝗐𝗇𝖾𝖽
+⁡
+(
+S
+p
+)
+→
+P
+0
+.
+e_{1}=\mathsf{reserveOwned}(S_{p})\rightarrow P_{0}.
+The resulting marking moves the net into a distinct configuration containing
+Permit
+​
+(
+P
+0
+,
+c
+)
+\texttt{Permit}(P_{0},c)
+and
+Cap
+​
+(
+c
+,
+0
+)
+\texttt{Cap}(c,0)
+. This represents the deep state of interest: the channel possesses an outstanding, isolated send capability (
+P
+0
+P_{0}
+) distinct from an ordinary open sender or a simple buffered item. Crucially, the model dictates that the permit-commit transition consumes
+P
+0
+P_{0}
+without requiring
+Open
+​
+(
+c
+)
+\texttt{Open}(c)
+, while ordinary sends still depend on both
+Open
+​
+(
+c
+)
+\texttt{Open}(c)
+and free capacity.
+Step 2: Scenarios.
+From this marking, SyncPetri builds a partial-order graph over
+E
+=
+{
+e
+1
+,
+…
+,
+e
+7
+}
+E=\{e_{1},\ldots,e_{7}\}
+with the following labels:
+e
+1
+\displaystyle e_{1}
+:
+𝗋𝖾𝗌𝖾𝗋𝗏𝖾𝖮𝗐𝗇𝖾𝖽
+⁡
+(
+S
+p
+)
+→
+P
+0
+,
+\displaystyle:\mathsf{reserveOwned}(S_{p})\rightarrow P_{0},
+e
+2
+\displaystyle e_{2}
+:
+𝗌𝗉𝖺𝗐𝗇
+⁡
+(
+T
+1
+,
+P
+0
+)
+,
+\displaystyle:\mathsf{spawn}(T_{1},P_{0}),
+e
+3
+\displaystyle e_{3}
+:
+𝗉𝖾𝗋𝗆𝗂𝗍𝖲𝖾𝗇𝖽
+⁡
+(
+P
+0
+,
+m
+1
+)
+,
+\displaystyle:\mathsf{permitSend}(P_{0},m_{1}),
+e
+4
+\displaystyle e_{4}
+:
+𝖼𝗅𝗈𝗌𝖾
+⁡
+(
+R
+0
+)
+,
+\displaystyle:\mathsf{close}(R_{0}),
+e
+5
+\displaystyle e_{5}
+:
+𝗋𝖾𝖼𝗏
+⁡
+(
+R
+0
+)
+→
+m
+1
+,
+\displaystyle:\mathsf{recv}(R_{0})\rightarrow m_{1},
+e
+6
+\displaystyle e_{6}
+:
+𝗍𝗋𝗒𝖲𝖾𝗇𝖽
+⁡
+(
+S
+b
+,
+m
+2
+)
+,
+\displaystyle:\mathsf{trySend}(S_{b},m_{2}),
+e
+7
+\displaystyle e_{7}
+:
+𝗋𝖾𝖼𝗏𝖤𝗇𝖽
+⁡
+(
+R
+0
+)
+.
+\displaystyle:\mathsf{recvEnd}(R_{0}).
+Rather than fixing a rigid, linear trace, only necessary causal dependencies are captured in
+≺
+\prec
+:
+e
+1
+≺
+e
+2
+≺
+e
+3
+,
+e
+1
+≺
+e
+4
+,
+e
+3
+≺
+e
+5
+,
+e
+4
+≺
+e
+5
+≺
+e
+6
+≺
+e
+7
+.
+\begin{gathered}e_{1}\prec e_{2}\prec e_{3},\qquad e_{1}\prec e_{4},\\
+e_{3}\prec e_{5},\qquad e_{4}\prec e_{5}\prec e_{6}\prec e_{7}.\end{gathered}
+Events
+e
+3
+e_{3}
+and
+e
+4
+e_{4}
+are causally independent but compete for overlapping resource fields, and are thus flagged as an explicit race pair:
+(
+e
+3
+,
+e
+4
+)
+∈
+#
+(e_{3},e_{4})\in\#
+. This partial order safely encapsulates two valid interleavings: commit-before-close and close-before-commit. Event
+e
+6
+e_{6}
+acts as a near-legal boundary probe; following
+e
+5
+e_{5}
+, the channel’s capacity is free but its state remains closed, meaning
+e
+6
+e_{6}
+violates exactly one enablement condition (
+Open
+​
+(
+c
+)
+\texttt{Open}(c)
+). The expected observations are mapped as set-valued allowed classes:
+Φ
+e
+3
+\displaystyle\Phi_{e_{3}}
+=
+{
+𝖲𝖾𝗇𝖽𝖮𝗄
+}
+,
+\displaystyle=\{\mathsf{SendOk}\},
+Φ
+e
+5
+\displaystyle\Phi_{e_{5}}
+=
+{
+𝖬𝗌𝗀
+⁡
+(
+m
+1
+)
+}
+,
+\displaystyle=\{\mathsf{Msg}(m_{1})\},
+Φ
+e
+6
+\displaystyle\Phi_{e_{6}}
+=
+{
+𝖢𝗅𝗈𝗌𝖾𝖽𝖫𝗂𝗄𝖾
+}
+,
+\displaystyle=\{\mathsf{ClosedLike}\},
+Φ
+e
+7
+\displaystyle\Phi_{e_{7}}
+=
+{
+𝖤𝗇𝖽
+}
+.
+\displaystyle=\{\mathsf{End}\}.
+Table 2.
+SyncPetri Responsibilities Division and Artifacts for the Motivating Example.
+Stage
+Model intent
+Realization
+Scenario
+7 typed events, causal edges
+≺
+\prec
+, conflict pair
+(
+e
+3
+,
+e
+4
+)
+(e_{3},e_{4})
+Immutable JSON prompt constraints.
+Code
+Resource bindings, outcome classes
+Φ
+\Phi
+, banned edits
+LLM generates tasks, scopes, adapters, and assertions.
+Schedule
+Frontier prioritized by uncovered conflicts
+Two shaped execution harnesses.
+Oracle
+𝒪
+str
+∧
+𝒪
+out
+∧
+𝒪
+inv
+∧
+𝒪
+live
+\mathcal{O}_{\text{str}}\land\mathcal{O}_{\text{out}}\land\mathcal{O}_{\text{inv}}\land\mathcal{O}_{\text{live}}
+Separates synthesis failures from API bugs.
+Step 3: Constrained LLM Concretization.
+The structural graph is serialized into a highly constrained data prompt rather than a loose text description. The prompt provides explicit resource mappings, edge dependencies, and allowable outcome envelopes.
+To bridge the gap between abstract events and executable tasks, the framework derives execution scaffolding from the conflict relation. Because
+(
+e
+3
+,
+e
+4
+)
+∈
+#
+(e_{3},e_{4})\in\#
+is an active concurrency pair, the prompt requires explicit readiness, release, and completion handshakes rather than letting the model serialize the actions. Listing
+1
+illustrates the resulting code artifact. The LLM remains free to handle target-specific syntax and variable scoping but cannot strip the structural instrumentation markers (
+mark
+).
+Listing 1:
+Schematic generated harness for the motivating scenario.
+⬇
+let
+(
+sp
+,
+sb
+,
+mut
+r0
+)
+=
+bounded_with_clone
+(1);
+let
+p0
+=
+mark
+(
+e1
+,
+||
+reserve_owned
+(
+sp
+));
+let
+gate
+=
+deterministic_handshake
+();
+let
+child
+=
+mark
+(
+e2
+,
+||
+spawn
+(
+move
+||
+{
+gate
+.
+ready
+();
+gate
+.
+wait_release
+();
+mark
+(
+e3
+,
+||
+p0
+.
+send
+(
+m1
+))
+}));
+gate
+.
+wait_ready
+();
+gate
+.
+release
+();
+mark
+(
+e4
+,
+||
+r0
+.
+close
+());
+join_bounded
+(
+child
+);
+assert_msg
+(
+mark
+(
+e5
+,
+||
+recv
+(&
+mut
+r0
+)),
+m1
+);
+assert_closed
+(
+mark
+(
+e6
+,
+||
+sb
+.
+try_send
+(
+boundary_msg
+)));
+assert_end
+(
+mark
+(
+e7
+,
+||
+recv_bounded
+(&
+mut
+r0
+)));
+Step 4: Petri-Guided Schedule Exploration.
+The synthesized event graph induces two macro harnesses:
+h
+𝑐𝑜𝑚𝑚𝑖𝑡
+\displaystyle h_{\mathit{commit}}
+=
+[
+e
+1
+,
+e
+2
+,
+e
+3
+,
+e
+4
+,
+e
+5
+,
+e
+6
+,
+e
+7
+]
+,
+\displaystyle=[e_{1},e_{2},e_{3},e_{4},e_{5},e_{6},e_{7}],
+h
+𝑐𝑙𝑜𝑠𝑒
+\displaystyle h_{\mathit{close}}
+=
+[
+e
+1
+,
+e
+2
+,
+e
+4
+,
+e
+3
+,
+e
+5
+,
+e
+6
+,
+e
+7
+]
+.
+\displaystyle=[e_{1},e_{2},e_{4},e_{3},e_{5},e_{6},e_{7}].
+The generated handshakes guarantee that the deep state
+P
+0
+P_{0}
+is established before the race window opens. A deterministic scheduler adapter (or Loom) then enumerates only the micro-interleavings inside that window. This division of labor lets the Petri-net model select the macro-concurrency surface while the runtime scheduler explores local execution choices.
+Step 5: Oracle Decision and Report.
+On a compliant implementation, either linearization may occur at runtime. Regardless of whether
+e
+3
+e_{3}
+or
+e
+4
+e_{4}
+executes first,
+e
+3
+e_{3}
+must yield
+SendOk
+,
+e
+5
+e_{5}
+must observe
+m
+1
+m_{1}
+, and the post-close boundary check
+e
+6
+e_{6}
+must evaluate to
+ClosedLike
+.
+The layered oracle first invokes the structural checker (
+𝒪
+str
+\mathcal{O}_{\text{str}}
+) to verify that all seven runtime markers executed in a sequence that satisfies
+≺
+\prec
+. If an LLM error or compiler optimization reordered or bypassed a marker, the run is flagged as a
+ConcretizationError
+and pruned. If
+𝒪
+str
+\mathcal{O}_{\text{str}}
+passes but the library returns an unmapped observation class (e.g., if a mutant rejects the outstanding permit during a close-first interleaving), the system registers a true
+SemanticFailure
+. The resulting diagnostic profile is recorded as:
+𝖱𝖾𝗉𝗈𝗋𝗍
+=
+(
+𝒮
+p
+​
+c
+,
+SemanticFailure
+,
+{
+𝑜𝑢𝑡
+}
+,
+τ
+⋆
+,
+h
+𝑐𝑙𝑜𝑠𝑒
+)
+.
+\mathsf{Report}=(\mathcal{S}_{pc},\textsc{SemanticFailure},\{\mathit{out}\},\tau^{\star},h_{\mathit{close}}).
+This structured output ensures that hundreds of identical low-level scheduler interleavings that expose the exact same root bug are seamlessly de-duplicated into a single actionable report.
+3.
+Formal Model
+3.1.
+API Abstraction and Colored Petri Net
+We begin with a lightweight API abstraction
+A
+=
+(
+R
+,
+O
+,
+Σ
+,
+Ω
+)
+,
+A=(R,O,\Sigma,\Omega),
+where
+R
+R
+is a set of resource sorts,
+O
+O
+is a set of operation names,
+Σ
+\Sigma
+maps each operation to typed arguments and result classes, and
+Ω
+\Omega
+is a set of observation classes used by the runtime oracle.
+The API abstraction is compiled into a colored Petri net
+N
+A
+=
+(
+P
+,
+T
+,
+F
+,
+χ
+,
+λ
+,
+g
+,
+u
+,
+M
+0
+)
+.
+N_{A}=(P,T,F,\chi,\lambda,g,u,M_{0}).
+where
+P
+P
+is a finite set of places,
+T
+T
+is a finite set of transitions,
+F
+⊆
+(
+P
+×
+T
+)
+∪
+(
+T
+×
+P
+)
+F\subseteq(P\times T)\cup(T\times P)
+is the flow relation,
+χ
+\chi
+maps each place to a token color domain,
+λ
+:
+T
+→
+O
+\lambda:T\rightarrow O
+labels transitions with API or harness operations,
+g
+t
+g_{t}
+is a guard predicate for each transition
+t
+t
+,
+u
+t
+u_{t}
+is a token-update function for each transition
+t
+t
+,
+M
+0
+M_{0}
+is the initial marking.
+Let
+I
+t
+​
+(
+p
+)
+I_{t}(p)
+and
+O
+t
+​
+(
+p
+)
+O_{t}(p)
+denote the input and output token multisets of transition
+t
+t
+at place
+p
+p
+. A transition is enabled under marking
+M
+M
+iff
+𝖾𝗇𝖺𝖻𝗅𝖾𝖽
+⁡
+(
+M
+,
+t
+)
+⇔
+g
+t
+​
+(
+M
+)
+=
+true
+∧
+∀
+p
+∈
+P
+,
+I
+t
+​
+(
+p
+)
+⊆
+M
+⁡
+(
+p
+)
+.
+\mathsf{enabled}(M,t)\iff g_{t}(M)=\texttt{true}\;\land\;\forall p\in P,\;I_{t}(p)\subseteq M(p).
+If
+𝖾𝗇𝖺𝖻𝗅𝖾𝖽
+⁡
+(
+M
+,
+t
+)
+\mathsf{enabled}(M,t)
+holds, firing
+t
+t
+yields a new marking
+M
+′
+M^{\prime}
+defined by
+M
+′
+=
+u
+t
+​
+(
+(
+M
+−
+I
+t
+)
++
+O
+t
+)
+.
+M^{\prime}=u_{t}\big((M-I_{t})+O_{t}\big).
+We write
+M
+→
+𝑡
+M
+′
+M\xrightarrow{t}M^{\prime}
+for one firing step and
+M
+0
+→
+t
+1
+⋯
+t
+k
+M
+k
+M_{0}\xrightarrow{t_{1}\cdots t_{k}}M_{k}
+for a finite firing sequence. The reachability set is
+𝖱𝖾𝖺𝖼𝗁
+(
+N
+A
+)
+=
+{
+M
+∣
+∃
+π
+,
+M
+0
+→
+𝜋
+M
+}
+.
+\mathsf{Reach}(N_{A})=\{M\mid\exists\pi,\;M_{0}\xrightarrow{\pi}M\}.
+The practical purpose of the net is not only to reject impossible calls. It records
+how
+resources move,
+which
+operations compete for them, and
+which
+events are causally independent.
+3.2.
+Adapter Schema and Local Faithfulness
+The Petri net is abstract, but the test oracle runs over concrete Rust executions. We therefore associate each target library domain
+d
+d
+with an adapter schema
+A
+d
+=
+(
+𝖢𝗍𝗈𝗋
+,
+𝖲𝗍𝖾𝗉
+,
+𝖲𝗉𝖺𝗐𝗇
+,
+𝖬𝖺𝗋𝗄
+,
+𝖠𝗌𝗌𝖾𝗋𝗍
+,
+𝖢𝗅𝖾𝖺𝗇𝗎𝗉
+,
+Γ
+,
+ρ
+d
+)
+.
+A_{d}=(\mathsf{Ctor},\mathsf{Step},\mathsf{Spawn},\mathsf{Mark},\mathsf{Assert},\mathsf{Cleanup},\Gamma,\rho_{d}).
+Here
+𝖢𝗍𝗈𝗋
+\mathsf{Ctor}
+constructs the initial runtime objects,
+𝖲𝗍𝖾𝗉
+\mathsf{Step}
+maps a modeled transition to a concrete Rust operation,
+𝖲𝗉𝖺𝗐𝗇
+\mathsf{Spawn}
+packages spawnable event groups into tasks,
+𝖬𝖺𝗋𝗄
+\mathsf{Mark}
+emits event markers,
+𝖠𝗌𝗌𝖾𝗋𝗍
+\mathsf{Assert}
+instantiates concrete checks,
+𝖢𝗅𝖾𝖺𝗇𝗎𝗉
+\mathsf{Cleanup}
+bounds teardown,
+Γ
+\Gamma
+maps concrete results to observation classes in
+Ω
+\Omega
+, and
+ρ
+d
+\rho_{d}
+abstracts a concrete runtime state to a Petri-net marking.
+We do not require a full bisimulation between implementation and model. The methodological requirement is a
+local faithfulness
+contract at modeled event boundaries. For an event
+e
+e
+with
+η
+⁡
+(
+e
+)
+=
+t
+\eta(e)=t
+, let
+𝖲𝗍𝖾𝗉
+d
+​
+(
+t
+,
+σ
+,
+β
+⁡
+(
+e
+)
+)
+↝
+(
+σ
+′
+,
+o
+)
+\mathsf{Step}_{d}(t,\sigma,\beta(e))\leadsto(\sigma^{\prime},o)
+denote one concrete adapter step from runtime state
+σ
+\sigma
+to
+σ
+′
+\sigma^{\prime}
+with raw observation
+o
+o
+, and let
+Ω
+t
+o
+​
+k
+,
+Ω
+t
+e
+​
+r
+​
+r
+⊆
+Ω
+\Omega_{t}^{ok},\Omega_{t}^{err}\subseteq\Omega
+denote the modeled success and error observation classes of
+t
+t
+. For legal steps, we require
+ρ
+d
+​
+(
+σ
+)
+=
+M
+∧
+M
+→
+𝑡
+M
+′
+⟹
+\displaystyle\rho_{d}(\sigma)=M\land M\xrightarrow{t}M^{\prime}\Longrightarrow{}
+∃
+σ
+′
+,
+o
+.
+𝖲𝗍𝖾𝗉
+d
+​
+(
+t
+,
+σ
+,
+β
+⁡
+(
+e
+)
+)
+↝
+(
+σ
+′
+,
+o
+)
+\displaystyle\exists\sigma^{\prime},o.\;\mathsf{Step}_{d}(t,\sigma,\beta(e))\leadsto(\sigma^{\prime},o)
+∧
+ρ
+d
+​
+(
+σ
+′
+)
+=
+M
+′
+∧
+Γ
+⁡
+(
+o
+)
+∈
+Ω
+t
+o
+​
+k
+.
+\displaystyle\land\rho_{d}(\sigma^{\prime})=M^{\prime}\land\Gamma(o)\in\Omega_{t}^{ok}.
+For near-legal steps, we require that a single-precondition violation maps to an explicit error-class outcome:
+ρ
+d
+​
+(
+σ
+)
+=
+M
+∧
+\displaystyle\rho_{d}(\sigma)=M\land{}
+|
+Δ
+F
+​
+(
+M
+,
+t
+)
+|
++
+|
+Δ
+G
+​
+(
+M
+,
+t
+)
+|
+=
+1
+\displaystyle|\Delta_{F}(M,t)|+|\Delta_{G}(M,t)|=1
+⟹
+\displaystyle\Longrightarrow{}
+∃
+σ
+′
+,
+o
+.
+𝖲𝗍𝖾𝗉
+d
+​
+(
+t
+,
+σ
+,
+β
+⁡
+(
+e
+)
+)
+↝
+(
+σ
+′
+,
+o
+)
+\displaystyle\exists\sigma^{\prime},o.\;\mathsf{Step}_{d}(t,\sigma,\beta(e))\leadsto(\sigma^{\prime},o)
+∧
+Γ
+⁡
+(
+o
+)
+∈
+Ω
+t
+e
+​
+r
+​
+r
+.
+\displaystyle\land\Gamma(o)\in\Omega_{t}^{err}.
+This contract is intentionally lightweight. It requires the adapter to preserve the meaning of modeled steps and boundary failures without demanding that every internal library state be exposed or reconstructed.
+3.3.
+Reusable Transition Schemas
+To avoid making each Petri net a one-off artifact, we model concurrent Rust APIs with a small library of reusable transition schemas. A schema is a tuple
+θ
+=
+(
+P
+θ
+i
+​
+n
+,
+P
+θ
+o
+​
+u
+​
+t
+,
+g
+θ
+,
+u
+θ
+,
+Ω
+θ
+)
+,
+\theta=\bigl(P^{in}_{\theta},P^{out}_{\theta},g_{\theta},u_{\theta},\Omega_{\theta}\bigr),
+consisting of typed input places, typed output places, a guard, a token-update rule, and the observation classes attached to the step. Instantiating a schema only requires binding symbolic place names and resource identifiers.
+Four schemas are especially common in
+tokio::sync
+APIs:
+θ
+clone
+:
+LiveHandle
+​
+(
+x
+)
+→
+LiveHandle
+​
+(
+x
+)
++
+LiveHandle
+​
+(
+x
+′
+)
+,
+θ
+reserve
+:
+LiveSender
+​
+(
+s
+)
++
+Open
+​
+(
+c
+)
++
+Cap
+​
+(
+c
+,
+n
+)
+→
+LiveSender
+​
+(
+s
+)
++
+Permit
+​
+(
+s
+,
+c
+)
++
+Cap
+​
+(
+c
+,
+n
+−
+1
+)
+,
+θ
+close
+:
+LiveReceiver
+​
+(
+r
+)
++
+Open
+​
+(
+c
+)
+→
+LiveReceiver
+​
+(
+r
+)
++
+Closed
+​
+(
+c
+)
+,
+θ
+consume
+:
+LiveReceiver
+​
+(
+r
+)
++
+Buf
+​
+(
+c
+,
+n
+)
+→
+LiveReceiver
+​
+(
+r
+)
++
+Buf
+​
+(
+c
+,
+n
+−
+1
+)
++
+Obs
+​
+(
+𝖱𝖾𝖼𝗏𝖮𝗄
+)
+.
+\begin{array}[]{@{}l@{}}\theta_{\text{clone}}:\\
+\hskip 18.49988pt\texttt{LiveHandle}(x)\rightarrow\texttt{LiveHandle}(x)+\texttt{LiveHandle}(x^{\prime}),\\[2.0pt]
+\theta_{\text{reserve}}:\\
+\hskip 18.49988pt\texttt{LiveSender}(s)+\texttt{Open}(c)+\texttt{Cap}(c,n)\\
+\hskip 18.49988pt\rightarrow\texttt{LiveSender}(s)+\texttt{Permit}(s,c)+\texttt{Cap}(c,n\!-\!1),\\[2.0pt]
+\theta_{\text{close}}:\\
+\hskip 18.49988pt\texttt{LiveReceiver}(r)+\texttt{Open}(c)\rightarrow\texttt{LiveReceiver}(r)+\texttt{Closed}(c),\\[2.0pt]
+\theta_{\text{consume}}:\\
+\hskip 18.49988pt\texttt{LiveReceiver}(r)+\texttt{Buf}(c,n)\\
+\hskip 18.49988pt\rightarrow\texttt{LiveReceiver}(r)+\texttt{Buf}(c,n\!-\!1)\\
+\hskip 18.49988pt{}+\texttt{Obs}(\mathsf{RecvOk}).\end{array}
+The guards on
+θ
+reserve
+\theta_{\text{reserve}}
+and
+θ
+consume
+\theta_{\text{consume}}
+additionally require
+n
+>
+0
+n>0
+. Near-legal mutations then arise naturally by violating exactly one of these guard or token conditions, such as attempting
+θ
+reserve
+\theta_{\text{reserve}}
+when the channel is closed or capacity is exhausted.
+These schemas transfer across the target API family. In
+mpsc
+,
+θ
+reserve
+\theta_{\text{reserve}}
+models permit acquisition; in
+Semaphore
+, the same schema models acquisition over capacity tokens; in
+watch
+,
+θ
+consume
+\theta_{\text{consume}}
+becomes observation of an unseen update; and in
+broadcast
+, it becomes lag-sensitive receive with a richer outcome-class mapping. The point is methodological: the Petri model is not handwritten from scratch for every call sequence, but assembled from resource-transition idioms that recur across concurrent Rust libraries.
+3.4.
+Scenario Semantics
+An abstract scenario is a tuple
+𝒮
+=
+(
+E
+,
+≺
+,
+#
+,
+η
+,
+β
+,
+Φ
+)
+,
+\mathcal{S}=(E,\prec,\#,\eta,\beta,\Phi),
+where
+E
+E
+is a finite event set,
+≺
+⊆
+E
+×
+E
+\prec\;\subseteq E\times E
+is a strict partial order,
+#
+⊆
+E
+×
+E
+\#\;\subseteq E\times E
+is a symmetric conflict relation,
+η
+:
+E
+→
+T
+\eta:E\rightarrow T
+maps events to Petri-net transitions,
+β
+\beta
+binds symbolic resources and payloads to event parameters,
+Φ
+\Phi
+contains expected outcome predicates and global invariants.
+A
+linearization
+of
+𝒮
+\mathcal{S}
+is any bijective sequence over
+E
+E
+that respects
+≺
+\prec
+. We write
+𝖫𝗂𝗇
+⁡
+(
+𝒮
+)
+=
+{
+π
+∣
+π
+​
+is a linearization of
+​
+(
+E
+,
+≺
+)
+}
+.
+\mathsf{Lin}(\mathcal{S})=\{\pi\mid\pi\text{ is a linearization of }(E,\prec)\}.
+The executable semantics of a scenario under net
+N
+A
+N_{A}
+is
+𝖤𝗑𝖾𝖼
+⁡
+(
+𝒮
+,
+N
+A
+)
+=
+{
+π
+∈
+𝖫𝗂𝗇
+⁡
+(
+𝒮
+)
+∣
+M
+0
+→
+η
+⁡
+(
+π
+)
+M
+​
+for some
+​
+M
+}
+,
+\mathsf{Exec}(\mathcal{S},N_{A})=\{\pi\in\mathsf{Lin}(\mathcal{S})\mid M_{0}\xrightarrow{\eta(\pi)}M\text{ for some }M\},
+where
+η
+⁡
+(
+π
+)
+\eta(\pi)
+lifts
+η
+\eta
+pointwise from events to transition sequences. A scenario is
+legal
+iff
+𝖤𝗑𝖾𝖼
+⁡
+(
+𝒮
+,
+N
+A
+)
+≠
+∅
+\mathsf{Exec}(\mathcal{S},N_{A})\neq\emptyset
+. Equivalently, at least one linearization
+e
+1
+,
+…
+,
+e
+n
+e_{1},\dots,e_{n}
+satisfies
+M
+0
+→
+η
+(
+e
+1
+)
+⋯
+η
+(
+e
+n
+)
+M
+n
+M_{0}\xrightarrow{\eta(e_{1})\cdots\eta(e_{n})}M_{n}
+.
+To formalize boundary mutation, let
+Δ
+F
+​
+(
+M
+,
+t
+)
+=
+{
+p
+∈
+P
+∣
+I
+t
+​
+(
+p
+)
+⊈
+M
+⁡
+(
+p
+)
+}
+\Delta_{F}(M,t)=\{p\in P\mid I_{t}(p)\nsubseteq M(p)\}
+,
+and assume the guard of
+t
+t
+is written as
+g
+t
+=
+q
+1
+∧
+q
+2
+∧
+⋯
+∧
+q
+r
+g_{t}=q_{1}\land q_{2}\land\cdots\land q_{r}
+. Let
+Δ
+G
+(
+M
+,
+t
+)
+=
+{
+q
+j
+∣
+q
+j
+(
+M
+)
+=
+false
+,
+1
+≤
+j
+≤
+r
+}
+\Delta_{G}(M,t)=\{q_{j}\mid q_{j}(M)=\texttt{false},\;1\leq j\leq r\}
+, so that missing tokens and violated atomic guards are counted separately. A disabled transition
+t
+t
+is
+near-legal
+at
+M
+M
+if
+|
+Δ
+F
+​
+(
+M
+,
+t
+)
+|
++
+|
+Δ
+G
+​
+(
+M
+,
+t
+)
+|
+=
+1
+|\Delta_{F}(M,t)|+|\Delta_{G}(M,t)|=1
+. This definition captures the specific kind of semantic boundary case we want: a trace that is almost enabled, but violates exactly one precondition.
+The conflict relation
+#
+\#
+records pairs of events that should be scheduled adversarially because they compete for a token class, touch the same linear resource, or correspond to user-declared race pairs. The partial order
+≺
+\prec
+records only necessary causality, not a fully committed thread schedule.
+For concurrent scenarios,
+Φ
+\Phi
+is set-valued rather than schedule-singleton. If incomparable events can race, the allowed outcome class for event
+e
+e
+may be
+Φ
+e
+=
+⋃
+π
+∈
+𝖤𝗑𝖾𝖼
+⁡
+(
+𝒮
+,
+N
+A
+)
+Φ
+e
+π
+,
+\Phi_{e}=\bigcup_{\pi\in\mathsf{Exec}(\mathcal{S},N_{A})}\Phi_{e}^{\pi},
+where
+Φ
+e
+π
+\Phi_{e}^{\pi}
+is the modeled observation class of
+e
+e
+under linearization
+π
+\pi
+. This lets the oracle accept multiple race-permitted outcomes while still rejecting classes that no legal linearization admits.
+4.
+Scenario Synthesis
+4.1.
+Three Scenario Families
+SyncPetri synthesizes three classes of scenarios from the same Petri-net model. The classes can be used independently or composed: in Section
+2.2
+, a partial-order legal core is followed by a near-legal boundary probe.
+These are fully enabled traces selected to reach semantically uncommon markings rather than merely long traces. We assign a heuristic score
+𝖣𝖾𝗉𝗍𝗁
+⁡
+(
+π
+)
+=
+α
+​
+U
+​
+(
+M
+k
+)
++
+β
+​
+C
+​
+(
+π
+)
++
+γ
+​
+X
+​
+(
+π
+)
+,
+\mathsf{Depth}(\pi)=\alpha U(M_{k})+\beta C(\pi)+\gamma X(\pi),
+where
+π
+\pi
+is a legal trace ending at marking
+M
+k
+M_{k}
+,
+U
+⁡
+(
+M
+k
+)
+U(M_{k})
+is a marking-novelty term,
+C
+⁡
+(
+π
+)
+C(\pi)
+measures structural coverage (for example, distinct transition or place classes), and
+X
+⁡
+(
+π
+)
+X(\pi)
+measures conflict exposure induced by the trace.
+These consist of a legal prefix followed by one near-legal event. They target boundary checks, stale-resource handling, and error propagation without collapsing into meaningless invalid sequences. These begin as legal event sets, but independent steps are left unordered. The output is therefore a DAG of causality plus a conflict relation, not a single linear schedule.
+4.2.
+Generation Algorithm
+Algorithm 1
+Petri-net scenario synthesis
+1:
+net
+N
+A
+N_{A}
+, family
+f
+f
+, length bound
+L
+L
+2:
+abstract scenario
+𝒮
+\mathcal{S}
+3:
+M
+←
+M
+0
+M\leftarrow M_{0}
+,
+E
+←
+[
+]
+E\leftarrow[\,]
+,
+≺
+←
+∅
+\prec\leftarrow\emptyset
+,
+#
+←
+∅
+\#\leftarrow\emptyset
+4:
+for
+i
+=
+1
+i=1
+to
+L
+L
+do
+5:
+C
+en
+←
+{
+t
+∈
+T
+∣
+𝖾𝗇𝖺𝖻𝗅𝖾𝖽
+⁡
+(
+M
+,
+t
+)
+}
+C_{\text{en}}\leftarrow\{t\in T\mid\mathsf{enabled}(M,t)\}
+6:
+C
+near
+←
+{
+t
+∈
+T
+​
+∣
+|
+Δ
+F
+​
+(
+M
+,
+t
+)
+|
++
+|
+​
+Δ
+G
+​
+(
+M
+,
+t
+)
+|
+=
+1
+}
+C_{\text{near}}\leftarrow\{t\in T\mid|\Delta_{F}(M,t)|+|\Delta_{G}(M,t)|=1\}
+7:
+if
+f
+=
+NearLegal
+f=\textsc{NearLegal}
+and
+i
+i
+is the mutation point
+then
+8:
+choose
+t
+⋆
+t^{\star}
+from
+C
+near
+C_{\text{near}}
+9:
+append boundary event
+e
+i
+e_{i}
+with
+η
+⁡
+(
+e
+i
+)
+=
+t
+⋆
+\eta(e_{i})=t^{\star}
+10:
+break
+11:
+else
+12:
+choose
+t
+⋆
+t^{\star}
+from
+C
+en
+C_{\text{en}}
+maximizing
+𝖣𝖾𝗉𝗍𝗁
+\mathsf{Depth}
+13:
+append legal event
+e
+i
+e_{i}
+with
+η
+⁡
+(
+e
+i
+)
+=
+t
+⋆
+\eta(e_{i})=t^{\star}
+14:
+add causal edges induced by token production and consumption
+15:
+add conflict edges induced by shared resources
+16:
+fire
+t
+⋆
+t^{\star}
+and update
+M
+M
+17:
+end
+if
+18:
+end
+for
+19:
+if
+f
+=
+PartialOrder
+f=\textsc{PartialOrder}
+then
+20:
+remove unnecessary order edges while preserving causality
+21:
+end
+if
+22:
+return
+𝒮
+=
+(
+E
+,
+≺
+,
+#
+,
+η
+,
+β
+,
+Φ
+)
+\mathcal{S}=(E,\prec,\#,\eta,\beta,\Phi)
+The Algorithm
+1
+is intentionally model-centric. The choice of which event should happen next is driven by reachability and conflict structure, not by code-generation convenience.
+In practice, near-legal mutation is not inserted uniformly. After a legal prefix reaches marking
+M
+M
+, we score candidate boundary events by
+𝖬𝗎𝗍𝖲𝖼𝗈𝗋𝖾
+⁡
+(
+M
+,
+t
+)
+=
+\displaystyle\mathsf{MutScore}(M,t)={}
+w
+1
+𝟏
+[
+|
+Δ
+F
+(
+M
+,
+t
+)
+|
++
+|
+Δ
+G
+(
+M
+,
+t
+)
+|
+=
+1
+]
+\displaystyle w_{1}\mathbf{1}[|\Delta_{F}(M,t)|+|\Delta_{G}(M,t)|=1]
++
+w
+2
+​
+𝖲𝗍𝖺𝗅𝖾
+​
+(
+M
+,
+t
+)
++
+w
+3
+​
+𝖢𝗈𝗇𝖿𝗅𝗂𝖼𝗍𝖢𝗍𝗑
+​
+(
+M
+,
+t
+)
+,
+\displaystyle+w_{2}\mathsf{Stale}(M,t)+w_{3}\mathsf{ConflictCtx}(M,t),
+where
+𝖲𝗍𝖺𝗅𝖾
+\mathsf{Stale}
+rewards operations that reuse recently invalidated resources and
+𝖢𝗈𝗇𝖿𝗅𝗂𝖼𝗍𝖢𝗍𝗑
+\mathsf{ConflictCtx}
+rewards mutations placed near a high-conflict frontier. This focuses budget on the kinds of boundary mistakes that concurrent libraries commonly mishandle.
+5.
+LLM Concretization
+5.1.
+Prompt Contract
+The LLM receives a typed prompt assembled from the scenario tuple and API adapter schema:
+P
+⁡
+(
+𝒮
+,
+A
+d
+)
+=
+(
+𝖧𝖽𝗋
+,
+𝖱𝖾𝗌
+,
+𝖤𝗏
+,
+𝖮𝗋𝖽
+,
+𝖢𝗈𝗇𝖿
+,
+𝖮𝖻𝗌
+,
+𝖮𝗎𝗍
+,
+𝖡𝖺𝗇
+)
+.
+P(\mathcal{S},A_{d})=(\mathsf{Hdr},\mathsf{Res},\mathsf{Ev},\mathsf{Ord},\mathsf{Conf},\mathsf{Obs},\mathsf{Out},\mathsf{Ban}).
+The fields encode resource declarations, typed events, order edges, concurrency hints, expected observation classes, and banned behaviors such as invented semantic events or weakened assertions. A representative prompt fragment is shown in Listing
+2
+.
+Listing 2:
+Constrained prompt fragment for concretization.
+⬇
+scenario_id
+:
+mpsc_permit_close
+target_api
+:
+tokio
+::
+sync
+::
+mpsc
+resources
+:
+permit_sender
+:
+Sp
+boundary_sender
+:
+Sb
+receiver
+:
+R0
+events
+:
+-
+e1
+:
+reserve_owned
+Sp
+->
+P0
+-
+e2
+:
+spawn
+T1
+with
+P0
+-
+e3
+:
+permit_send
+P0
+m1
+-
+e4
+:
+close
+R0
+-
+e5
+:
+recv
+R0
+->
+m1
+-
+e6
+:
+try_send
+Sb
+boundary_msg
+-
+e7
+:
+recv_end
+R0
+order
+:
+-
+e1
+<
+e2
+<
+e3
+-
+e1
+<
+e4
+-
+e3
+<
+e5
+-
+e4
+<
+e5
+<
+e6
+<
+e7
+concurrent
+:
+-
+(
+e3
+,
+e4
+)
+expected
+:
+-
+class
+(
+out
+(
+e3
+))
+in
+{
+SendOk
+}
+-
+class
+(
+out
+(
+e6
+))
+in
+{
+ClosedLike
+}
+-
+class
+(
+out
+(
+e7
+))
+in
+{
+End
+}
+output_contract
+:
+-
+emit
+one
+marker
+before
+each
+modeled
+event
+-
+preserve
+all
+order
+constraints
+-
+return
+Rust
+test
+code
+only
+The LLM output is represented as
+Y
+=
+(
+c
+,
+μ
+,
+a
+)
+Y=(c,\mu,a)
+where
+c
+c
+is Rust test code,
+μ
+\mu
+maps scenario events to emitted runtime markers, and
+a
+a
+is a set of generated assertions.
+We accept a generated artifact for execution only if
+𝖶𝖾𝗅𝗅𝖥𝗈𝗋𝗆𝖾𝖽
+⁡
+(
+Y
+,
+𝒮
+)
+⇔
+\displaystyle\mathsf{WellFormed}(Y,\mathcal{S})\iff{}
+𝖢𝗈𝗆𝗉𝗂𝗅𝖾𝗌
+⁡
+(
+c
+)
+\displaystyle\mathsf{Compiles}(c)
+∧
+∀
+e
+∈
+E
+,
+μ
+(
+e
+)
+↓
+\displaystyle\land\forall e\in E,\;\mu(e)\downarrow
+∧
+𝖭𝗈𝖨𝗇𝗏𝖾𝗇𝗍𝖾𝖽𝖤𝗏𝖾𝗇𝗍𝗌
+⁡
+(
+Y
+,
+E
+)
+.
+\displaystyle\land\mathsf{NoInventedEvents}(Y,E).
+This is a static admission filter; the structural oracle later checks whether the runtime trace actually respects the intended partial order.
+For evaluation, we also use a partial structural-fidelity score. Let
+h
+⋆
+h^{\star}
+be a maximum-cardinality order-preserving partial matching from scenario events to emitted markers. We define
+𝖥𝗂𝖽
+⁡
+(
+𝒮
+,
+τ
+)
+=
+|
+dom
+⁡
+(
+h
+⋆
+)
+|
+|
+E
+|
+.
+\mathsf{Fid}(\mathcal{S},\tau)=\frac{|{\rm dom}(h^{\star})|}{|E|}.
+This allows tool to measure how much of the intended structure survives concretization even when the full structural oracle fails. The crucial rule is that the LLM may choose syntax, helper names, and local scaffolding, but it may not invent new semantic events, relax order constraints, or redefine the expected outcome classes.
+5.2.
+Concretization and Repair Loop
+We require a generated test to compile and to expose the marker structure needed by the runtime oracle. Algorithm
+2
+gives the loop. This loop is deliberately strict because successful compilation alone is insufficient to prove that the scenario has been correctly concretized.
+Algorithm 2
+Concretization with structural repair
+1:
+scenario
+𝒮
+\mathcal{S}
+, adapter schema
+A
+d
+A_{d}
+, LLM
+L
+L
+, retry bound
+R
+R
+2:
+faithful test artifact or failure
+3:
+for
+r
+=
+1
+r=1
+to
+R
+R
+do
+4:
+build prompt
+P
+⁡
+(
+𝒮
+,
+A
+d
+)
+P(\mathcal{S},A_{d})
+5:
+Y
+←
+L
+⁡
+(
+P
+)
+Y\leftarrow L(P)
+6:
+if
+Y
+.
+c
+Y.c
+fails to compile
+then
+7:
+feed compiler diagnostics back to
+L
+L
+8:
+continue
+9:
+end
+if
+10:
+if
+marker coverage is incomplete
+then
+11:
+feed structural diagnostics back to
+L
+L
+12:
+continue
+13:
+end
+if
+14:
+return
+Y
+Y
+15:
+end
+for
+16:
+return
+Fail
+6.
+Petri-Guided Schedule Exploration
+The scenario tuple already tells us which events are causally constrained and which pairs are in semantic conflict. We use that information to shape schedule exploration rather than treating all harness variants as equally important.
+For a prefix
+ρ
+⊆
+E
+\rho\subseteq E
+, define the ready frontier as
+𝖿𝗋𝗈𝗇𝗍𝗂𝖾𝗋
+𝒮
+(
+ρ
+)
+=
+{
+e
+∈
+E
+∖
+ρ
+∣
+∀
+e
+′
+≺
+e
+,
+e
+′
+∈
+ρ
+}
+.
+\mathsf{frontier}_{\mathcal{S}}(\rho)=\{e\in E\setminus\rho\mid\forall e^{\prime}\prec e,\;e^{\prime}\in\rho\}.
+For any ready event
+e
+e
+, we define a conflict-first priority
+𝗉𝗋𝗂𝗈
+ρ
+​
+(
+e
+)
+=
+\displaystyle\mathsf{prio}_{\rho}(e)={}
+α
+∑
+e
+′
+∈
+𝖿𝗋𝗈𝗇𝗍𝗂𝖾𝗋
+𝒮
+​
+(
+ρ
+)
+∖
+{
+e
+}
+𝟏
+[
+(
+e
+,
+e
+′
+)
+∈
+#
+]
+\displaystyle\alpha\sum_{e^{\prime}\in\mathsf{frontier}_{\mathcal{S}}(\rho)\setminus\{e\}}\mathbf{1}[(e,e^{\prime})\in\#]
++
+β
+​
+𝖱𝖺𝗋𝖾
+​
+(
+e
+)
+−
+γ
+​
+𝖲𝖾𝖾𝗇
+​
+(
+ρ
+,
+e
+)
+,
+\displaystyle+\beta\,\mathsf{Rare}(e)-\gamma\,\mathsf{Seen}(\rho,e),
+where
+𝖱𝖺𝗋𝖾
+⁡
+(
+e
+)
+\mathsf{Rare}(e)
+rewards uncommon transition classes and
+𝖲𝖾𝖾𝗇
+\mathsf{Seen}
+penalizes already explored prefixes.
+A partial-order scenario also induces a task skeleton
+K
+𝒮
+=
+(
+V
+task
+,
+E
+spawn
+,
+E
+conf
+)
+,
+K_{\mathcal{S}}=(V_{\text{task}},E_{\text{spawn}},E_{\text{conf}}),
+where
+V
+task
+V_{\text{task}}
+partitions events by task ownership,
+E
+spawn
+E_{\text{spawn}}
+records spawn-parent relations, and
+E
+conf
+=
+{
+(
+e
+i
+,
+e
+j
+)
+∣
+e
+i
+∥
+e
+j
+∧
+(
+e
+i
+,
+e
+j
+)
+∈
+#
+}
+E_{\text{conf}}=\{(e_{i},e_{j})\mid e_{i}\parallel e_{j}\land(e_{i},e_{j})\in\#\}
+collects incomparable conflict pairs. A concrete harness variant chooses task creation order, barrier placement, and explicit yield points around selected pairs in
+E
+conf
+E_{\text{conf}}
+.
+We do not need to modify Loom internals to use this signal. Instead, we generate a small set of
+schedule-shaping harness variants
+that prioritize different high-conflict frontier choices, then run each variant under Loom when a Loom-compatible harness exists. For APIs where direct Loom integration is unavailable, the same schedule-shaping variants can be executed under a deterministic scheduler wrapper. The improvement is therefore above Loom rather than inside Loom: the Petri net chooses which concurrency skeletons deserve schedule budget.
+Algorithm 3
+Petri-guided schedule shaping
+1:
+partial-order scenario
+𝒮
+\mathcal{S}
+, variant budget
+K
+K
+2:
+harness variants
+H
+H
+3:
+H
+←
+∅
+H\leftarrow\emptyset
+4:
+for
+j
+=
+1
+j=1
+to
+K
+K
+do
+5:
+ρ
+←
+∅
+\rho\leftarrow\emptyset
+,
+h
+j
+←
+[
+]
+h_{j}\leftarrow[\,]
+6:
+while
+ρ
+≠
+E
+\rho\neq E
+do
+7:
+F
+←
+𝖿𝗋𝗈𝗇𝗍𝗂𝖾𝗋
+𝒮
+​
+(
+ρ
+)
+F\leftarrow\mathsf{frontier}_{\mathcal{S}}(\rho)
+8:
+choose
+e
+⋆
+∈
+F
+e^{\star}\in F
+maximizing
+𝗉𝗋𝗂𝗈
+ρ
+​
+(
+e
+)
+\mathsf{prio}_{\rho}(e)
+9:
+append
+e
+⋆
+e^{\star}
+to
+h
+j
+h_{j}
+10:
+insert yield/barrier hooks around conflicting incomparable pairs
+11:
+ρ
+←
+ρ
+∪
+{
+e
+⋆
+}
+\rho\leftarrow\rho\cup\{e^{\star}\}
+12:
+end
+while
+13:
+add
+h
+j
+h_{j}
+to
+H
+H
+14:
+end
+for
+15:
+return
+H
+H
+Let
+𝖸𝗂𝖾𝗅𝖽𝖯𝗍𝗌
+⁡
+(
+h
+)
+\mathsf{YieldPts}(h)
+denote the conflict pairs that a harness variant
+h
+h
+explicitly exposes with barriers or yields, and let
+C
+j
+−
+1
+C_{j-1}
+be the set already covered by earlier variants. We can then rank candidate variants by uncovered conflict gain:
+h
+j
+=
+arg
+⁡
+max
+⁡
+∑
+(
+e
+,
+e
+′
+)
+∈
+𝖸𝗂𝖾𝗅𝖽𝖯𝗍𝗌
+⁡
+(
+h
+)
+∖
+C
+j
+−
+1
+h
+∈
+ℋ
+⁡
+(
+𝒮
+)
+⁡
+w
+⁡
+(
+e
+,
+e
+′
+)
+.
+h_{j}=\arg\max_{h\in\mathcal{H}(\mathcal{S})}\sum_{(e,e^{\prime})\in\mathsf{YieldPts}(h)\setminus C_{j-1}}w(e,e^{\prime}).
+This gives a concrete methodological improvement over naive schedule enumeration: Loom still explores schedules within each harness, but the Petri layer decides which harnesses deserve schedule budget by maximizing semantically meaningful conflict coverage first.
+7.
+Multi-Layer Semantic Oracle
+The execution harness records a trace
+τ
+=
+(
+(
+m
+1
+,
+o
+1
+)
+,
+(
+m
+2
+,
+o
+2
+)
+,
+…
+,
+(
+m
+k
+,
+o
+k
+)
+)
+,
+\tau=\big((m_{1},o_{1}),(m_{2},o_{2}),\dots,(m_{k},o_{k})\big),
+where each
+m
+i
+m_{i}
+is an emitted marker and each
+o
+i
+o_{i}
+is the corresponding local observation or return class.
+We define the oracle as a conjunction of four layers:
+𝒪
+⁡
+(
+𝒮
+,
+τ
+)
+=
+𝒪
+str
+∧
+𝒪
+out
+∧
+𝒪
+inv
+∧
+𝒪
+live
+.
+\mathcal{O}(\mathcal{S},\tau)=\mathcal{O}_{\text{str}}\wedge\mathcal{O}_{\text{out}}\wedge\mathcal{O}_{\text{inv}}\wedge\mathcal{O}_{\text{live}}.
+Structural oracle.
+𝒪
+str
+​
+(
+𝒮
+,
+τ
+)
+=
+1
+\mathcal{O}_{\text{str}}(\mathcal{S},\tau)=1
+iff there exists an injective matching
+h
+:
+E
+→
+{
+1
+,
+…
+,
+k
+}
+h:E\rightarrow\{1,\dots,k\}
+such that:
+(1)
+the marker at position
+h
+⁡
+(
+e
+)
+h(e)
+corresponds to event
+e
+e
+;
+(2)
+if
+e
+i
+≺
+e
+j
+e_{i}\prec e_{j}
+, then
+h
+⁡
+(
+e
+i
+)
+<
+h
+⁡
+(
+e
+j
+)
+h(e_{i})<h(e_{j})
+.
+If
+𝒪
+str
+=
+0
+\mathcal{O}_{\text{str}}=0
+, the test is treated as a concretization failure rather than an API bug.
+Outcome oracle.
+Each event
+e
+e
+may carry an allowed set of observation classes
+Φ
+e
+\Phi_{e}
+. Then
+𝒪
+out
+​
+(
+𝒮
+,
+τ
+)
+=
+1
+\mathcal{O}_{\text{out}}(\mathcal{S},\tau)=1
+iff for every matched event
+e
+e
+, the observed class at
+h
+⁡
+(
+e
+)
+h(e)
+belongs to
+Φ
+e
+\Phi_{e}
+. This allows the oracle to express sets of admissible concurrent outcomes rather than brittle single-value expectations.
+Invariant oracle.
+Let
+Ψ
+\Psi
+be the set of global scenario invariants. Then
+𝒪
+inv
+​
+(
+𝒮
+,
+τ
+)
+=
+1
+\mathcal{O}_{\text{inv}}(\mathcal{S},\tau)=1
+iff every invariant in
+Ψ
+\Psi
+holds over the observed execution summary. Typical examples include resource conservation, absence of ghost messages, bounded buffer counts, or monotonic closure state.
+Liveness oracle.
+𝒪
+live
+​
+(
+𝒮
+,
+τ
+)
+=
+1
+\mathcal{O}_{\text{live}}(\mathcal{S},\tau)=1
+iff the run terminates within a bound and no task expected to complete remains permanently blocked. This matters because many concurrency faults manifest as hangs rather than wrong return values.
+Let
+𝒪
+sem
+=
+𝒪
+out
+∧
+𝒪
+inv
+∧
+𝒪
+live
+\mathcal{O}_{\text{sem}}=\mathcal{O}_{\text{out}}\wedge\mathcal{O}_{\text{inv}}\wedge\mathcal{O}_{\text{live}}
+.
+We classify outcomes by
+𝖢𝗅𝖺𝗌𝗌
+⁡
+(
+𝒮
+,
+τ
+)
+=
+ConcretizationError
+if
+​
+𝒪
+str
+=
+0
+,
+SemanticFailure
+if
+​
+𝒪
+str
+=
+1
+∧
+𝒪
+sem
+=
+0
+,
+Pass
+otherwise.
+\mathsf{Class}(\mathcal{S},\tau)=\begin{aligned} &\textsc{ConcretizationError}&&\text{if }\mathcal{O}_{\text{str}}=0,\\
+&\textsc{SemanticFailure}&&\text{if }\mathcal{O}_{\text{str}}=1\land\mathcal{O}_{\text{sem}}=0,\\
+&\textsc{Pass}&&\text{otherwise.}\end{aligned}
+This decision rule is operationally important: only the second case becomes a bug candidate.
+Table
+3
+summarizes the role of each layer.
+Table 3.
+Semantic oracle layers.
+Layer
+Checks
+Failure signal
+Structural
+Marker coverage and order preservation
+LLM omitted an event or reordered a required edge
+Outcome
+Return/error class membership
+A close-after-send boundary event unexpectedly succeeds
+Invariant
+Scenario-level semantic properties
+Buffered count becomes inconsistent with sends and receives
+Liveness
+Bounded completion and join behavior
+Test hangs after a race that should terminate
+This separation is important. It prevents the system from confusing a bad generated test with a bad library behavior.
+Soundness intuition.
+Assume that (1) the adapter
+A
+d
+A_{d}
+is locally faithful, (2) marker
+μ
+⁡
+(
+e
+)
+\mu(e)
+is
+emitted immediately before the concrete step for
+e
+e
+, and (3) helper code emits
+no spurious modeled markers. If
+𝒪
+str
+​
+(
+𝒮
+,
+τ
+)
+=
+1
+,
+\mathcal{O}_{\text{str}}(\mathcal{S},\tau)=1,
+then
+τ
+\tau
+contains a matched subsequence with the same order as some
+π
+∈
+𝖤𝗑𝖾𝖼
+⁡
+(
+𝒮
+,
+N
+A
+)
+\pi\in\mathsf{Exec}(\mathcal{S},N_{A})
+. In other words, the runtime trace
+refines a modeled linearization of the intended scenario up to unmodeled helper
+steps. Under this assumption, a semantic-oracle failure points to API behavior
+under the concretized scenario rather than to missing events or reordered
+scaffolding.
+Failure report.
+When a run fails, the system reports
+𝖱𝖾𝗉𝗈𝗋𝗍
+=
+(
+𝒮
+,
+𝖢𝗅𝖺𝗌𝗌
+,
+L
+f
+,
+τ
+⋆
+,
+h
+j
+)
+,
+\mathsf{Report}=(\mathcal{S},\mathsf{Class},L_{f},\tau^{\star},h_{j}),
+where
+L
+f
+⊆
+{
+out
+,
+inv
+,
+live
+}
+L_{f}\subseteq\{\text{out},\text{inv},\text{live}\}
+is the set of failed oracle layers,
+τ
+⋆
+\tau^{\star}
+is the matched event subsequence, and
+h
+j
+h_{j}
+is the harness variant that exposed the behavior. This report structure matters in practice because it supports triage, de-duplication, and prompt repair without collapsing all failures into a single undifferentiated bug bucket.
+8.
+Evaluation and Results
+This section reports a preliminary evaluation of the reviewed MPSC running example. The goal is not a large benchmark, but a paper-level check that the current prototype can carry one manually modeled CPN and one reviewed
+ScenarioBlueprint
+all the way to executable Tokio code, and that the resulting runtime trace agrees with the model-derived oracle.
+8.1.
+Subjects and Setup
+The evaluated subject is a bounded Tokio MPSC channel with capacity one. The reviewed scenario contains seven events and exactly two legal linearizations:
+⬇
+e3_before_e4
+:
+e1
+e2
+e3
+e4
+e5
+e6
+e7
+e4_before_e3
+:
+e1
+e2
+e4
+e3
+e5
+e6
+e7
+The repaired generated source compiles, executes both legal schedules inside one Tokio test, and emits 14 JSONL records per run. We evaluate the same source three times with the generic artifact-driven evaluator; all three runs pass and the evaluator reports no findings.
+Table 4.
+Current MPSC prototype evidence.
+Property
+Result
+Compilation
+passed
+Legal schedules
+2
+Runtime executions
+3
+Records per execution
+14
+Evaluator findings
+none
+8.2.
+RQ1: Can the artifact-constrained prompt produce executable Tokio code?
+The generated test compiles under the recorded toolchain and runs to completion under the generic evaluator. This is the first requirement for the pipeline: the prompt and generation contract are strong enough to produce a real Tokio test rather than a sketch or pseudo-code fragment.
+The same source also carries the scenario labels, the expected observations, and the runtime evidence points that the evaluator consumes. For this MPSC example, those ingredients were sufficient to obtain three successful executions without any MPSC-specific checker in the evaluation crate.
+8.3.
+RQ2: Does the generated runner preserve schedule-sensitive structure?
+The scenario distinguishes two legal linearizations by the relative order of
+e3
+and
+e4
+, and the runner preserves that distinction in the runtime trace. Each execution emits the same 14 records, split evenly across the two schedules, and the evaluator confirms that the observed record order matches the artifact oracle.
+This matters because the example is not merely “some test that passes.” It is a small schedule family whose legal orders remain visible in the final trace. That is the concrete structural property the prototype is meant to preserve.
+8.4.
+RQ3: Can feedback repair recover from a concrete mismatch without changing the scenario?
+The repaired source used here is the result of a bounded runtime-feedback repair. The repair adjusted the emitted operation labels to the exact Scenario strings, while preserving the same schedules, the same observable behavior, and the same record count. In other words, repair fixed the contract mismatch rather than rewriting the test into a different one.
+This is the relevant form of repair for the current prototype: the generated code may change its surface syntax and evidence plumbing, but it should not silently change the modeled scenario or weaken the oracle.
+8.5.
+RQ4: Is the artifact boundary strict enough to isolate the generic pipeline from the subject-specific model?
+The generic LLM and evaluator layers consume the portable artifact, not handwritten MPSC logic. The subject-specific semantics live in the family crate: the reviewed CPN, the reviewed scenario, and the runtime observation contract. The generic pipeline then compiles the generated source, executes it, and checks the emitted JSONL records against the artifact-derived oracle.
+The limitation is scope. This is still a preliminary evaluation on one running example, not a large-scale mutation study or a schedule-budget benchmark. The result supports feasibility, not statistical superiority.
+8.6.
+Threats to Validity
+The main threat is scale. The current evaluation covers one reviewed MPSC subject and one repaired generated runner. It does not yet include a mutant corpus, a pure prompt baseline, or a schedule-exploration comparison. Even so, the available evidence is enough for an arXiv submission that claims a working prototype and a validated artifact boundary, rather than a completed benchmark.
+9.
+Related Work
+Model-based testing with Petri nets.
+Petri nets have long been used for formal modeling, reachability reasoning, and test derivation in stateful systems
+(
+Murata, 1989
+;
+Manral, 2015
+)
+. That line of work establishes why token-based models are useful: they express multiplicity, causality, and conflict more naturally than flat state machines. Our setting adds a missing concretization problem. The output must not stop at an abstract trace; it must become a compilable Rust test with tasks, ownership moves, time bounds, and executable assertions. SyncPetri therefore uses the Petri net as a semantic intermediate representation rather than as the whole testing engine.
+Stateful API testing and deep-state exploration.
+REST-ler showed that dependency-aware generation is necessary for stateful APIs because naive request composition rarely reaches meaningful deep states
+(
+Atlidakis et al., 2018
+)
+. StateAFL and later stateful greybox work likewise argue that failures often emerge only after the system enters semantically distinct states
+(
+Natella, 2021
+;
+Ba et al., 2022
+)
+. We share that motivation, but the target and abstraction differ. Those systems focus on network-facing or protocol-facing interfaces, whereas SyncPetri targets in-process Rust library APIs whose hard behaviors depend on resource ownership, handle invalidation, reserved capabilities, and schedule-sensitive partial orders. Our near-legal scenarios also aim at semantic boundaries defined by the model, rather than at arbitrary invalid inputs.
+LLM-based test generation.
+TitanFuzz and Fuzz4All showed that LLMs can generate diverse tests and programs in domains where manual generators are costly
+(
+Deng et al., 2022
+;
+Xia et al., 2023
+)
+. CoverUp further showed that external feedback and structure remain important even for strong models
+(
+Pizzorno and Berger, 2024
+)
+. SyncPetri adopts that lesson but changes the guidance signal. Instead of relying on open-ended prompting or coverage alone, we provide a typed event graph with resource bindings, order constraints, admissible outcome classes, and banned semantic edits, then judge the result with a structural oracle. The contribution is therefore not simply to use an LLM for testing, but to restrict the LLM to code realization while keeping semantic intent outside the model.
+Systematic concurrency exploration.
+Loom provides controlled schedule exploration for Rust concurrent code
+(
+Tokio Contributors, 2026a
+)
+. Our work is complementary rather than competitive. Loom explores micro-interleavings inside a harness; SyncPetri tries to make that harness semantically meaningful in the first place by extracting race windows and conflict pairs from the resource model. The schedule-shaping component therefore operates above the scheduler: it prioritizes which concurrency skeletons deserve exploration budget, but it does not modify the scheduler’s internal search algorithm.
+Positioning.
+Across these lines of work, the missing combination is a model-driven route from resource-aware concurrency semantics to executable Rust tests without delegating the semantic oracle to the LLM. SyncPetri occupies that space by combining Petri-net scenario synthesis, constrained concretization, schedule-aware harness construction, and layered runtime judgment in one testing workflow.
+10.
+Conclusion
+This paper presented SyncPetri, a Petri-net-constrained architecture for LLM-based test generation over concurrent stateful Rust APIs. The main thesis is that model structure should control semantics, boundary mutation, and concurrency exposure, while the LLM should only control executable realization. To support that thesis, we formalized the target domain, defined a scenario language, specified concretization and repair loops, proposed Petri-guided schedule shaping, and introduced a multi-layer semantic oracle. Together, these pieces form a main-track-sized methodology: not merely a sketch that Petri nets and LLMs can be combined, but a concrete design for how they should be combined in a test-generation system.
+References
+Atlidakis
+et al.
+(2018)
+V. Atlidakis, P. Godefroid, and M. Polishchuk
+REST-ler: automatic intelligent REST API fuzzing
+.
+External Links:
+1806.09739
+,
+Link
+Cited by:
+§9
+.
+Ba
+et al.
+(2022)
+J. Ba, M. Böhme, Z. Mirzamomen, and A. Roychoudhury
+Stateful greybox fuzzing
+.
+External Links:
+2204.02545
+,
+Link
+Cited by:
+§9
+.
+Deng
+et al.
+(2022)
+Y. Deng, C. S. Xia, H. Peng, C. Yang, and L. Zhang
+Large language models are zero-shot fuzzers: fuzzing deep-learning libraries via large language models
+.
+External Links:
+2212.14834
+,
+Link
+Cited by:
+§9
+.
+Manral (2015)
+J. Manral
+Automated test case generation using petri nets
+.
+External Links:
+1509.08401
+,
+Link
+Cited by:
+§9
+.
+Murata (1989)
+T. Murata
+Petri nets: properties, analysis and applications
+.
+Proceedings of the IEEE
+77
+(
+4
+),
+pp. 541–580
+.
+External Links:
+Document
+Cited by:
+§9
+.
+Natella (2021)
+R. Natella
+StateAFL: greybox fuzzing for stateful network servers
+.
+External Links:
+2110.06253
+,
+Link
+Cited by:
+§9
+.
+Pizzorno and Berger (2024)
+J. A. Pizzorno and E. D. Berger
+CoverUp: coverage-guided LLM-based test generation
+.
+External Links:
+2403.16218
+,
+Link
+Cited by:
+§9
+.
+Tokio Contributors (2026a)
+Tokio Contributors
+loom
+.
+Note:
+https://docs.rs/loom/latest/loom/
+Accessed 2026-07-16
+Cited by:
+§9
+.
+Tokio Contributors (2026b)
+Tokio Contributors
+tokio::sync::broadcast
+.
+Note:
+https://docs.rs/tokio/latest/tokio/sync/broadcast/
+Accessed 2026-07-16
+Cited by:
+§2
+.
+Tokio Contributors (2026c)
+Tokio Contributors
+tokio::sync::mpsc
+.
+Note:
+https://docs.rs/tokio/latest/tokio/sync/mpsc/
+Accessed 2026-07-16
+Cited by:
+§2.2
+,
+§2
+.
+Tokio Contributors (2026d)
+Tokio Contributors
+tokio::sync::Semaphore
+.
+Note:
+https://docs.rs/tokio/latest/tokio/sync/struct.Semaphore.html
+Accessed 2026-07-16
+Cited by:
+§2
+.
+Tokio Contributors (2026e)
+Tokio Contributors
+tokio::sync::watch
+.
+Note:
+https://docs.rs/tokio/latest/tokio/sync/watch/
+Accessed 2026-07-16
+Cited by:
+§2
+.
+Xia
+et al.
+(2023)
+C. S. Xia, M. Paltenghi, J. L. Tian, M. Pradel, and L. Zhang
+Fuzz4All: universal fuzzing with large language models
+.
+External Links:
+2308.04748
+,
+Link
+Cited by:
+§9
+.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+      methods listed below:
+Click the "Report Issue"
+(
+)
+button, located in the page header.
+Tip:
+You can select the relevant text first, to include it in your report.
+Our team has already identified
+the following issues
+. We appreciate your time reviewing and reporting rendering errors we
+      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+      should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+      all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a
+list of packages that need conversion
+, and welcome
+developer contributions
+.
+We gratefully acknowledge support from our
+major funders
+,
+member institutions
+,
+,
+        and all contributors.
+About
+·
+Help
+·
+Contact
+·
+Subscribe
+·
+Copyright
+·
+Privacy
+·
+Accessibility
+·
+Operational Status
+(opens in new tab)

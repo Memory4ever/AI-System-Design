@@ -1,0 +1,1012 @@
+[
+  {
+    "tag": "h5",
+    "id": "modal-title",
+    "text": "Report GitHub Issue"
+  },
+  {
+    "tag": "p",
+    "id": "selectedTextModalDescription",
+    "text": "Content selection saved. Describe the issue below:"
+  },
+  {
+    "tag": "h1",
+    "id": null,
+    "text": "Engine-Native Editable 3D World Reconstruction with Objects and Lighting"
+  },
+  {
+    "tag": "p",
+    "id": "abstract1.1",
+    "text": "Editable 3D scene creation requires object instances and lights that can be inspected, moved, and imported into standard engines, yet existing single-image methods largely stop at room-scale geometry, baked/global illumination, or text-driven generation. We introduce Lumera ( Light-aware Unified Engine-native Reconstruction and Assembly ), a benchmark and reference pipeline for engine-native, light-aware 3D scene parsing from a single image. Lumera-2K is built from 2,513 UE5 projects and provides 3.73 M components, 63 M object instances, 102.6 K engine-native parametric lights, and 95.1 K camera views. On this data, Lumera-Box and Lumera-Light adapt VLM to parse object boxes and parametric light tuples ( x , y , z , r , g , b , I ) , which are assembled with per-object mesh reconstruction, HDR environment estimation, and a bounded agentic refinement loop. In a sanitized box benchmark against DetAny3D, SpatialLM, N3D-VLM, and WildDet3D, Lumera-Box obtains the strongest overall detection, geometry, semantic, and layout scores (merged mAP ↑ 0.1141 , IoU-B ↑ 0.2472 , F-score ↑ 0.2762 ), while WildDet3D remains stronger on anchor recall ↑ . For lights, Lumera-Light recovers almost all non-empty scenes (recall ↑ 0.998 ) but remains limited at individual-light localization (F1 ↑ 0.209 at 0.5 m); matched lights have median position error ↓ 0.261 m, median Δ ​ E 2000 ↓ 4.59 , and intensity Pearson r ↑ = 0.628 . These results establish parametric lights as a measurable editable-scene target and expose remaining bottlenecks in relation structure, light recall/intensity, and cross-engine generalization."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "1. Introduction"
+  },
+  {
+    "tag": "p",
+    "id": "S1.p1.1",
+    "text": "Turning a single image into an editable 3D scene is a long-standing graphics goal with direct value for game production, virtual production, simulation, robotics, and asset creation. More recently, it has also become a prerequisite for controllable video generation ( Ma et al., 2025 ; Chen et al., 2026a ; Xue et al., 2025 ) : a growing class of video diffusion models ( Gu et al., 2025 ; Kim et al., 2025 ; Huang et al., 2026a ) now condition on an explicit 3D scene, including coarse geometry, object placements, camera trajectories, and 3D tracking videos, to achieve precise camera control, object manipulation, and temporal consistency. Whether the downstream tool is Blender, UE5, or a 3D-conditioned video model, the requirement is the same: the output must be more than plausible pixels or a fused geometry proxy. Users need object instances that can be moved, meshes that can be replaced or refined, and lights whose positions, colors, and intensities can be inspected and edited. This becomes especially challenging in game-scale scenes, where a single view may contain dense foreground assets, mixed indoor/outdoor structure, large metric extent, complex occlusion, and many local lights interacting with global illumination."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p2.1",
+    "text": "Existing methods cover important parts of this problem but leave the editable scene representation incomplete. Multi-instance image-to-3D systems ( Huang et al., 2025 ; Yao et al., 2025 ; Zhai et al., 2024 ; Chen et al., 2026c ) model object-centric scenes, but they are mainly demonstrated on room-scale settings and do not predict engine-native lights. Feed-forward geometry models ( Lin et al., 2025 ; Wang et al., 2025a ; Leroy et al., 2024 ) produce strong depth, camera, and point-cloud priors, yet their outputs are not editable object and light entities. Agentic and text-driven generators ( Xia et al., 2026 ; Pfaff et al., 2026 ; Yin et al., 2026 ; Zhang et al., 2026 ) can create or edit scenes through tool calls, but they generally synthesize a new scene from a prompt rather than parse the depicted one. Lighting-estimation methods recover environment maps, spherical harmonics, or intrinsic components, which are useful for relighting but cannot be imported as independent point, spot, rect, or directional light components. Symmetrically, 3D-conditioned video generators ( Gu et al., 2025 ; Kim et al., 2025 ; Chen et al., 2026d ) assume that a suitable 3D scene condition is already available, yet producing such a condition for a depicted game-scale image with many instances, mixed indoor/outdoor extent, and engine-native lights is precisely what current single-image parsers cannot do."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p3.1",
+    "text": "We argue that the missing step is to treat image-to-scene reconstruction as game-engine structured parsing . Game engines already store the entities that downstream tools need: object components, transforms, cameras, materials, SkyLight probes, and countable parametric lights. We therefore introduce Lumera ( Light-aware Unified Engine-native Reconstruction and Assembly ), a benchmark and reference pipeline for engine-native, light-aware 3D scene parsing from a single image and its recovered point cloud. Lumera uses parsing as the front end of engine-native reconstruction: it predicts object boxes, text labels, and parametric lights as structured entities, reconstructs foreground objects and an HDR environment, and assembles them into an editable engine scene. The core idea is to factor the problem around editable entities: predict boxes and lights as structured tokens, reconstruct each foreground object independently, assemble the scene in an engine representation, and use an agent only as a bounded editor over allowed fields."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p4.1",
+    "text": "The Lumera pipeline has four coupled parts, each tied to this entity-centric formulation. First, Lumera-2K provides the supervision that existing datasets lack: 2,513 UE5 projects with 3.73 M components, 63 M object instances, 102.6 K parametric lights, and 95.1 K camera views. Second, Lumera-Box adapts SpatialLM ( Mao et al., 2026 ) to game-domain object boxes, producing oriented 3D boxes and labels from a colored point cloud. Third, Lumera-Light uses a separate SpatialLM checkpoint to emit engine-light tuples ( x , y , z , r , g , b , I ) , making local illumination a measurable scene entity rather than a baked appearance effect. Fourth, the assembly stage projects boxes to image masks, reconstructs per-object meshes with SAM3D ( Chen et al., 2025c ) , estimates an HDR environment with IntrinsicHDR ( Dille et al., 2024 ) , and runs a VIGA-inspired Generator/Verifier loop ( Yin et al., 2026 ) whose geometry stage may edit only object yaw/scale and whose lighting stage may edit only existing lights, environment strength, and exposure."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p5.1",
+    "text": "Experiments show that this formulation is already useful and also exposes clear remaining bottlenecks. On the merged Lumera-2K val+test split, Lumera-Box outperforms DetAny3D, zero-shot SpatialLM, N3D-VLM, and WildDet3D on the main detection and geometry metrics, including mAP ↑ 0.1141 , IoU-B ↑ 0.2472 , and F-score ↑ 0.2762 , while also improving scene semantics and graph consistency (scene-semantic score ↑ 0.3827 , GCC ↑ 0.6676 ). WildDet3D remains stronger on SRF ↑ and anchor recall ↑ , indicating that relation recovery is not solved. For lights, Lumera-Light reaches nonempty-scene recall ↑ 0.998 , but individual-light localization is still difficult: F1 ↑ is 0.209 at a 0.5 m threshold, median position error ↓ is 0.261 m, median Δ ​ E 2000 ↓ is 4.59 , and intensity Pearson r ↑ is 0.628 . A bounded refinement case study improves a 55-instance scene, but fails to rescue poor initial outdoor parses, confirming that the agentic loop should be evaluated as a constrained editor rather than as a substitute for structured parsing."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p6.1",
+    "text": "Our contributions are:"
+  },
+  {
+    "tag": "p",
+    "id": "S1.I1.i1.p1.1",
+    "text": "A new task and dataset. We define game-scale, light-aware image-to-scene parsing, where the target output includes object boxes, object meshes, engine-native parametric lights, and an HDR environment probe. We introduce Lumera-2K , a UE5-derived dataset with dense object, camera, HDRI, and countable light annotations for editable-scene supervision."
+  },
+  {
+    "tag": "p",
+    "id": "S1.I1.i2.p1.1",
+    "text": "A light-aware parsing, reconstruction, and assembly pipeline. We propose the Lumera pipeline, which combines two SpatialLM-based parsers, Lumera-Box and Lumera-Light , with box-guided per-object mesh reconstruction, HDR environment estimation, and stage-aware agentic refinement with executable scope validation and rollback."
+  },
+  {
+    "tag": "p",
+    "id": "S1.I1.i3.p1.1",
+    "text": "A benchmark for game-scale editable scenes. We report aligned 3D box benchmarks against DetAny3D, SpatialLM, N3D-VLM, and WildDet3D, introduce quantitative metrics for parametric light prediction, and provide post-reference qualitative audits for point-cloud parsing and reconstruction comparisons."
+  },
+  {
+    "tag": "table",
+    "id": "S1.T1.10.1",
+    "text": "| Category | Dataset | In/Outdoor | Scenes | Components total (mean) | Objects total (mean) | Lights total (mean) | Views total (mean) | HDRI total | Labels | Scan / Recon | ScanNet ( Dai et al., 2017 ) | Indoor | 1,513 | — | 36,213 (24.1) | ✗ | ✓ 2.49M (1,648 † ) | ✗ | ✗ | ScanNet++ ( Yeshwanth et al., 2023 ) | Indoor | 460 | — | — | ✗ | ✓ 280K DSLR (609 † ) | ✗ | ✓ | Matterport3D ( Chang et al., 2017 ) | Indoor | 90 | — | 50,811 (564.6 † ) | ✗ | ✓ 10,800 panorama (120) | ✗ | ✓ | Replica ( Straub et al., 2019 ) | Indoor | 18 | — | — | ✗ | ✗ | ✗ | ✗ | HM3D / HM3DSem ( Ramakrishnan et al., 2021 ) | Indoor | 1,000 | — | 142,646 (661) | ✗ | ✗ | ✗ | ✗ | Synthetic / Designed | 3D-FRONT ( Fu et al., 2021a ) | Indoor | 18,968 | — | — (6.5 † ) | ✗ | ✗ | ✗ | ✗ | Structured3D ( Zheng et al., 2020 ) | Indoor | 21,835 | — | — | ✗ | ✓ 196,515 (9 † ) | ✗ | ✗ | Hypersim ( Roberts et al., 2021 ) | Indoor | 461 | — | 58,693 † (127.3) | ✗ | ✓ 77,400 (167.9 † ) | ✗ | ✗ | OpenRooms ( Li et al., 2021b ) | Indoor | 1,287 | — | — | ✗ | ✓ 118,233 (91.9 † ) | ✓ 414 | ✗ | SpatialLM-Dataset ( Mao et al., 2026 ) | Indoor | 12,328 | — | — | ✗ | ✗ | ✗ | ✓ | Procedural | ProcTHOR ( Deitke et al., 2022 ) | Indoor | 10,000 | — | ∼ 747K † (74.7) | ✗ | ✗ | ✗ | ✗ | HSSD ( Khanna et al., 2024 ) | Indoor | 211 | — | ∼ 69,567 † (329.7) | ✗ | ✗ | ✗ | ✗ | LLM / Agent | Holodeck ( Yang et al., 2024b ) | Indoor | 120 | — | — (23.0) | ✗ | ✗ | ✗ | ✓ | SAGE ( Xia et al., 2026 ) | Indoor | 10,000 | — | 565K (56.5 † ) | ✗ | ✗ | ✗ | ✓ | MANSION ( Che et al., 2026 ) | Indoor | 1,000 | — | — | ✗ | ✗ | ✗ | ✓ | SceneSmith ( Pfaff et al., 2026 ) | Indoor | 210 | — | ∼ 19.4K † (71.1/214.1) | ✗ | ✗ | ✗ | ✓ | Game Engine | Lumera-2K (Ours) | In/Outdoor | 2,513 | 3.73M (1,483) | 63.00M (25,067) | ✓ 102.6K (40.8) | ✓ 95.1K (37.86) | ✓ 2,513 | ✓"
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "2. Related Work"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "2.1. Scene Reconstruction and Generation"
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS1.p1.1",
+    "text": "Neural radiance fields and 3D Gaussian splatting ( Mildenhall et al., 2021 ; Müller et al., 2022 ; Kerbl et al., 2023 ; Huang et al., 2024a ; Lu et al., 2024 ; Liu et al., 2024 ) have made view synthesis highly effective, but their outputs are radiance fields or pixel primitives rather than object and light entities that can be edited in a game engine. Feed-forward 3D foundation models ( Yang et al., 2024a ; Lin et al., 2025 ; Weng et al., 2026b ; Bochkovskiy et al., 2025 ; Yin et al., 2023 ; Wang et al., 2024a ; Leroy et al., 2024 ; Chen et al., 2026e ; Wang et al., 2025a ; Fu et al., 2024 ; Zhou et al., 2026 ; Miao et al., 2026 ) provide strong depth and camera priors, multi-instance image-to-3D methods ( Huang et al., 2025 ; Yao et al., 2025 ; Zhai et al., 2024 ; Chen et al., 2026c ) recover object-centric scenes, and holistic layout methods ( Zhao et al., 2017 ; Nie et al., 2020 ; Li et al., 2021a ; Ardelean et al., 2025 ; Maninis et al., 2023 ; Zhang et al., 2025b ) estimate room structure or global geometry, but these systems remain primarily room-scale and do not expose engine-native light entities. Infinite-scene and image-driven scene generation methods ( Yu et al., 2024 ; Chung et al., 2023 ; Yu et al., 2025 ; Cohen-Bar et al., 2023 ; Chen et al., 2025a ) extend a plausible world from a prompt or an anchor image, but the output is a freely synthesized scene rather than the depicted one. In contrast, our task is to parse an observed game-scale image into editable object and light entities; we therefore reuse feed-forward depth and per-object mesh reconstruction only as a geometry front end, and treat the final scene as an explicit engine representation rather than a radiance field or a generated world."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "2.2. Structured Data Generation"
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS2.p1.1",
+    "text": "A growing body of work generates 3D content as structured tokens rather than as voxels, pixels, or implicit fields, since structured outputs are compact, interpretable, and directly editable in downstream tools. Autoregressive mesh generators ( Wang et al., 2024c ; Siddiqui et al., 2024 ; Tang et al., 2025 ; Weng et al., 2026a ) emit faces and vertices as tokens, autoregressive rigging ( Sun et al., 2025b ; Song et al., 2025 ; Zhang et al., 2025a ; Liu et al., 2025 ; Song et al., 2026 ; Sun et al., 2026 ) predicts joints and skeleton trees as sequences, parametric CAD/B-rep ( Wu et al., 2021 ; Li et al., 2025 ) and LEGO ( Pun et al., 2025 ) generators emit constrained command streams, and vector-graphics models ( Yang et al., 2026 ; Chen et al., 2026b ) produce SVG/Lottie code through code synthesis. The same idea has been transferred to 3D scene understanding, where spatial-language decoders ( Mao et al., 2026 ; Avetisyan et al., 2024 ; Wang et al., 2024b ; Zheng et al., 2025 ; Xu et al., 2024 ) serialize layouts and oriented boxes as tokens, and structured-caption models ( Wang et al., 2025b ; Huang et al., 2026b ; Mao et al., 2026 ) emit text-level scene descriptions from video or 3D inputs. In parallel, inverse-rendering and lighting-estimation methods ( Dille et al., 2024 ) recover environment maps, spherical harmonics, or intrinsic components, but these are continuous appearance signals rather than countable light components. Our 3D box and parametric light outputs are instances of this same structured-token paradigm, with parametric lights introduced as a new structured-prediction target alongside the more familiar mesh, rig, CAD, and SVG cases."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "2.3. Agentic 3D AIGC"
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS3.p1.1",
+    "text": "Closed-loop and agentic 3D systems use LLM or VLM tool calls to either generate or edit 3D scenes, typically with retrieval from large asset libraries ( Deitke et al., 2023 ; Zhang et al., 2025c ; Fu et al., 2021b ) . Prompt-driven agentic scene generators ( Yang et al., 2024b ; Xia et al., 2026 ; Pfaff et al., 2026 ; Che et al., 2026 ) synthesize a new scene from a language prompt or a high-level plan, while agentic scene editors ( Wei et al., 2024 ; Huang et al., 2024b ; Hu et al., 2024 ; Sun et al., 2025a ; Yin et al., 2026 ; Zhang et al., 2026 ; Chen et al., 2025b ) use tool calls to modify an existing scene through Blender code or layout adjustments. Our pipeline reuses the agent idea only after structured parsing, as a bounded editor over a whitelist of object and light fields rather than as a free generator."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "3. Lumera-2K Dataset"
+  },
+  {
+    "tag": "p",
+    "id": "S3.p1.1",
+    "text": "Lumera-2K is a game-engine dataset for light-aware, editable scene parsing. From 2,513 UE5 projects collected from publicly available free assets on the internet, we extract object boxes, open-vocabulary object labels, per-camera active parametric lights, SkyLight HDRI probes, and planned camera views. The dataset contains 3.73 M components, 63 M object instances, 102.6 K parametric lights, and 95.1 K camera views , with per-scene means of 1,483 / 25,067 / 40.8 / 37.86 . Unlike common 3D scene datasets ( Dai et al., 2017 ; Fu et al., 2021a ; Roberts et al., 2021 ; Yang et al., 2024b ; Mao et al., 2026 ) , Lumera-2K provides countable engine-light annotations rather than only baked illumination or global HDR signals. A full dataset comparison appears in Table 1 ; export fields and camera-planning details are in Appendices C and A ."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "3.1. Scene-Aware Camera Planning"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS1.p1.1",
+    "text": "The cameras shipped with UE5 projects are too sparse for supervision, averaging only 3.0 cameras per scene. We therefore expand each project to 16 – 100 informative views using a headless UE5 pipeline. The planner clusters foreground objects into interest regions, samples indoor cameras from room segmentation and outdoor cameras from object/building anchors, rejects wall-facing or near-empty views, and greedily selects a diverse set of cameras:"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E1",
+    "text": "| (1) | | s ⁡ ( v ∣ S t ) = w c ​ | 𝒱 ⁡ ( v ) ∖ 𝒞 t | | ℱ | + w n ​ N ​ ( v , S t ) + w a ​ A ​ ( v ) . |"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS1.p1.2",
+    "text": "Here 𝒱 ⁡ ( v ) is the foreground set visible from candidate view v , 𝒞 t is accumulated coverage, N ⁡ ( v , S t ) is position/orientation novelty, and A ⁡ ( v ) is image fill. A lightweight image-QA pass removes blank, overexposed, underexposed, and low-content frames before high-resolution RGB, G-buffer, and N3D export."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "3.2. Labels and Lights"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS2.p1.1",
+    "text": "Game assets often have internal names such as SM_chair_01 or BP_Seat_A . We render isolated object views, combine them with weak asset-name hints and one contextual scene image, and ask a VLM to return a concise visual label. The prompt requires image evidence to dominate project naming, and a normalization pass suppresses shell labels such as wall, floor, and editor placeholders."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS2.p2.1",
+    "text": "For lights, we traverse PointLight, SpotLight, DirectionalLight, RectLight, and SkyLight components at both scene and camera granularity. The release keeps native properties such as position, orientation, intensity units, attenuation, SpotLight cone parameters, RGB color, and temperature. In the supervised task used here, each active non-SkyLight whose influence intersects the camera frustum is abstracted to the seven-dimensional tuple in Eq. ( 6 ), ( x , y , z , r , g , b , I ) , aligning light supervision with view-level object boxes while preserving direct import into DCC tools."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "4. Method"
+  },
+  {
+    "tag": "p",
+    "id": "S4.p1.1",
+    "text": "Design principle. Lumera treats game-scale image-to-scene reconstruction as engine-native structured parsing followed by constrained reconstruction and assembly . The output is not an implicit radiance field or an unconstrained generated scene, but an explicit engine scene made of object meshes with rigid transforms, parametric lights, an HDR environment probe, and editable scene metadata. This factorization avoids a dense all-pairs instance model: boxes and lights are decoded as entity sequences, object meshes are reconstructed independently from image crops, and the final agentic loop is only allowed to edit a small whitelist of fields."
+  },
+  {
+    "tag": "p",
+    "id": "S4.p2.1",
+    "text": "For the v -th planned camera view of a UE5 scene S , supervision is"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E2",
+    "text": "| (2) | | 𝒟 v = ( 𝒫 v , 𝒴 v txt , 𝒴 v box , ℒ v ) , |"
+  },
+  {
+    "tag": "p",
+    "id": "S4.p2.2",
+    "text": "where 𝒫 v ⊂ ℝ 3 × [ 0,255 ] 3 is the colored point cloud back-projected from rendered G-buffer depth, 𝒴 v txt = { l i } and 𝒴 v box = { b i } are the visible foreground labels and oriented boxes, and ℒ v = { ℓ j } is the set of active engine lights whose source or influence region intersects the view frustum. We fine-tune two independent SpatialLM-1.1-Qwen-0.5B ( Mao et al., 2026 ) checkpoints, collectively referred to as the Lumera parsers. They share the base architecture, point-cloud encoder, and location-token discretization Φ ⁡ ( ⋅ ) , but use separate data streams, task schemas, weights, and decoding settings."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "4.1. Lumera-Box: 3D Box Parsing"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.p1.1",
+    "text": "Lumera-Box keeps the SpatialLM architecture unchanged and changes the supervision domain. This matters because spatial LLMs trained mainly on indoor scans and synthetic rooms transfer poorly to dense game-engine scenes with outdoor extent, long-tail assets, and weak room-shell regularity. We use three practical adaptations during fine-tuning: a foreground vocabulary that suppresses wall, floor, window, terrain, and editor-placeholder labels; multi-view camera supervision from the same UE project; and class rebalancing that reduces domination by frequent asset categories."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.p2.1",
+    "text": "Each object instance is represented by an oriented 3D box"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E3",
+    "text": "| (3) | | b i = ( 𝐩 i , θ i , 𝐬 i ) ∈ ℝ 3 × [ − π , π ) × ℝ > 0 3 , |"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.p2.2",
+    "text": "where 𝐩 i is the center, θ i is yaw, and 𝐬 i is the extent. The serialized entity block is τ i box = Φ ⁡ ( l i ) ​ ‖ Φ ⁡ ( 𝐩 i ) ‖ ​ Φ ​ ( θ i ) | Φ ⁡ ( 𝐬 i ) . Blocks are sorted with a deterministic z -major rule and wrapped in SpatialLM’s layout delimiters:"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E4",
+    "text": "| (4) | | 𝒮 v box = <|layout_s|> ​ ⨄ i = 1 N v box τ i box ​ <|layout_e|> . |"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.p2.3",
+    "text": "Under the instruction prefix Detect boxes. and the schema in Appendix B , Lumera-Box with parameters θ box minimizes"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E5",
+    "text": "| (5) | | ℒ box = − 𝔼 𝒟 train box ∑ t log p θ box ( s t ⋆ ∣ s < t ⋆ , 𝒫 v , 𝒯 box ) . |"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.p2.4",
+    "text": "At inference, we decode the sequence, invert Φ , and recover ( l i , 𝐩 i , θ i , 𝐬 i ) for each emitted instance."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "4.2. Lumera-Light: Parametric Light Parsing"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.p1.1",
+    "text": "Lumera-Light uses the same backbone and tokenization machinery, but a separate light stream 𝒟 train lit , instruction prefix Detect lights. , schema, weights θ lit , and decoding parameters. We decouple boxes and lights for three reasons. First, boxes are far denser than lights in most views, so joint training can bury the rare light signal under high-frequency box tokens. Second, independent checkpoints let either task be improved or repaired without contaminating the other. Third, downstream assembly consumes boxes and lights as separate editable entity sets, so joint decoding is not required."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.p2.1",
+    "text": "The main paper predicts a compact, engine-importable light tuple"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E6",
+    "text": "| (6) | | ℓ j = ( 𝐩 j , 𝐜 j , I j ) ∈ ℝ 3 × [ 0,255 ] 3 × ℝ ≥ 0 , |"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.p2.2",
+    "text": "where 𝐩 j is position, 𝐜 j is RGB color, and I j is intensity. Lumera-2K also stores native UE5 metadata such as type, orientation, attenuation radius, cone angles, and temperature; these fields are released and used by the adapter, but are not part of the first SFT target to keep the prediction space stable. The light entity block is τ j lit = Φ ⁡ ( 𝐩 j ) ​ ‖ Φ ⁡ ( 𝐜 j ) ‖ ​ Φ ​ ( I j ) , with target sequence"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E7",
+    "text": "| (7) | | 𝒮 v lit = <|layout_s|> ​ ⨄ j = 1 N v lit τ j lit ​ <|layout_e|> . |"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.p2.3",
+    "text": "Lumera-Light minimizes the analogous autoregressive objective"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E8",
+    "text": "| (8) | | ℒ lit = − 𝔼 𝒟 train lit ∑ t log p θ lit ( s t ⋆ ∣ s < t ⋆ , 𝒫 v , 𝒯 lit ) , |"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.p2.4",
+    "text": "and decoding returns ( 𝐩 j , 𝐜 j , I j ) for each predicted light."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "4.3. Mesh Recovery and Environment Lighting"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS3.p1.1",
+    "text": "Depth Anything 3 ( Lin et al., 2025 ) provides camera, depth, and a colored point cloud for structured parsing. This geometry is not treated as the final scene; it acts as a metric bridge between the 3D entities and the input image. For each predicted box ℬ i , we project the box into the reference image to obtain a rectangle prompt 𝐫 ^ i , combine it with the predicted text label l i , and run a SAM-family prompt-conditioned segmenter:"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E9",
+    "text": "| (9) | | m i = Segment ​ ( I v , 𝐫 ^ i , l i ) . |"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS3.p1.2",
+    "text": "If the projected mask and the box inliers 𝒫 i = { p ∈ 𝒫 v ∣ p ∈ ℬ i } disagree because of occlusion, calibration noise, or box drift, the 3D box remains the instance identity and rigid boundary, while the mask only improves the RGB crop. The mesh module receives an alpha-matted crop with optional local context."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS3.p2.1",
+    "text": "SAM3D ( Chen et al., 2025c ) reconstructs a textured mesh from each crop; for multi-view input we choose the least occluded representative view. The mesh is recovered in normalized object coordinates and placed back into the scene by"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E10",
+    "text": "| (10) | | 𝐓 i = 𝐓𝐫𝐚𝐧𝐬 ⁡ ( 𝐩 i ) ​ 𝐑𝐨𝐭 ​ ( θ i ) ​ 𝐒𝐜𝐚𝐥𝐞 ​ ( 𝐬 i ) . |"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS3.p2.2",
+    "text": "This version focuses on foreground assets; large shells such as walls, floors, ceilings, and terrain are handled by a separate shell pipeline. Parametric lights are complemented with global illumination: IntrinsicHDR ( Dille et al., 2024 ) estimates an HDR panorama or SkyLight cubemap from the image, yielding the standard engine combination of explicit local lights plus an HDR environment probe."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "4.4. Stage-Aware Agentic Refinement"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS4.p1.1",
+    "text": "The initial scene can still contain yaw, scale, local placement, and lighting residuals. These errors are hard to fix with a single VLM call, and the full pipeline is not differentiable through the renderer, parser, segmenter, and mesh generator. We therefore adapt the VIGA analysis-by-synthesis loop ( Yin et al., 2026 ) , but make it stage-aware and executable. The loop adds four constraints: prior-driven initialization from parsed entities, separate geometry and lighting stages, static and dynamic validation of every executed edit, and a structured Verifier report whose fields map to the next Generator action."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS4.p2.1",
+    "text": "The assembled scene is initialized as s 0 = Bootstrap ​ ( Π ) from Π = ( ℬ , { Mesh i } , ℒ 0 , ℋ HDR ) . Here ℒ 0 can be predicted lights or a GT UE5 light export through the adapter in Appendix H . Generator G and Verifier V share a sliding conversation state M 0 = { Θ σ 0 , I ref , s 0 } . At iteration t of stage σ ,"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E11",
+    "text": "| (11) | | ( s t − 1 , M t ) → G ; exec σ ; V ( s t , M t + 1 ) . |"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS4.p2.2",
+    "text": "G proposes an action under the active scope, the constrained executor returns a scene and violation set, V produces a structured report, and the history is updated with a sliding window."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS4.p3.1",
+    "text": "Each stage has an edit scope ℰ σ = ( ℱ σ , 𝒜 σ ) , where ℱ σ is the frozen entity set and 𝒜 σ is the allowed change set:"
+  },
+  {
+    "tag": "table",
+    "id": "S4.EGx1",
+    "text": "| (12) | | σ = geom : | 𝒜 σ = { Δ ​ θ i , Δ ​ 𝐬 i } , Δ ​ 𝐩 i ≡ 𝟎 , | | (13) | | σ = light : | 𝒜 σ = { Δ ​ ℓ j , Δ ​ E env , Δ ​ γ } . |"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS4.p3.2",
+    "text": "The geometry stage freezes cameras, lights, materials, mesh topology, object identity, and object position by default; the lighting stage freezes cameras, meshes, object transforms, topology, and materials. The lighting stage can modify only lights already present in s 0 , environment strength, and exposure. This split reduces the common failure mode where a VLM changes geometry while trying to fix lighting, or changes lighting to compensate for missing geometry."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS4.p4.1",
+    "text": "For a proposed action a t , the executor applies three checks: a static scan for out-of-scope code, a structured pre/post scene-difference check against the field-level whitelist, and stage-specific precondition checks such as missing light carriers. Let V t be the union of these violations. Execution is"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E14",
+    "text": "| (14) | | ( s t , V t ) = exec σ ​ ( s t − 1 , a t ) := { ( exec ⁡ ( s t − 1 , a t ) , ∅ ) , V t = ∅ , ( s t − 1 , V t ) , V t ≠ ∅ . |"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS4.p4.2",
+    "text": "If a violation occurs, the framework restores the pre-execution snapshot and writes the violation into the Verifier report. The report contains free-text visual differences, edit suggestions, a mirror of the current stage scope, any execution violations, and two executable edit lists: E t obj for object yaw/scale repairs and E t lit for light/environment/exposure repairs. Appendix H gives the full 13-field report schema, action-space details, JSON repair layer, prompts, and pseudocode."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "5. Experiments"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "5.1. Setup and Protocol"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS1.p1.1",
+    "text": "Lumera-Box and Lumera-Light start from public SpatialLM-1.1-Qwen-0.5B ( Mao et al., 2026 ) weights and are fine-tuned on disjoint box and light streams from Lumera-2K. Splits are made at the UE project level, yielding val ( 1,316 views) and test ( 1,314 views) subsets with both indoor and outdoor scenes. The aligned box benchmark compares DetAny3D , zero-shot SpatialLM , N3D-VLM , WildDet3D , and Lumera-Box under a sanitized protocol that removes invalid labels, non-positive sizes, repeated IDs, and ID fallback cases. We report detection, metric geometry, semantics, and structure metrics. The light benchmark evaluates Lumera-Light with position-first Hungarian matching at multiple thresholds; color and intensity are measured on matched pairs. Downstream assembly uses Depth Anything 3 ( Lin et al., 2025 ) , a SAM-family segmenter, SAM3D ( Chen et al., 2025c ) , IntrinsicHDR ( Dille et al., 2024 ) , and a stage-aware Generator/Verifier loop with T g = T l = 12 rounds. Full implementation details, threshold sweeps, and prompts are in the appendix."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "5.2. 3D Box Parsing"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS2.p1.1",
+    "text": "Table 2 reports the main sanitized box benchmark on the merged val+test split ( 2,630 views). Lumera-Box is the strongest overall method, leading on detection, metric geometry, semantics, and graph consistency. WildDet3D remains stronger on SRF ↑ and anchor recall ↑ , indicating that relational anchor coverage is still a complementary weakness."
+  },
+  {
+    "tag": "table",
+    "id": "S5.T2.7.1",
+    "text": "| Model | mAP ↑ | IoU-B ↑ | IoU-AABB ↑ | Chamf-L2 ↓ | F-score ↑ | C-MAE ↓ | Sem. ↑ | SRF ↑ | GCC ↑ | AWLE ↓ | Anc.R ↑ | DetAny3D | 0.0000 | 0.0004 | 0.0023 | 15.1763 | 0.0030 | 12.2640 | 0.0184 | 0.0084 | 0.2203 | 0.0854 | 0.0256 | SpatialLM | 0.0000 | 0.0030 | 0.0082 | 9.2587 | 0.0240 | 8.5801 | 0.0031 | 0.0018 | 0.2470 | 0.0127 | 0.0061 | N3D-VLM | 0.0015 | 0.0223 | 0.0286 | 3430.2389 | 0.0431 | 2188.3289 | 0.1451 | 0.0868 | 0.4375 | 48.1075 | 0.2139 | WildDet3D | 0.0021 | 0.0141 | 0.0144 | 6.4004 | 0.0566 | 7.0573 | 0.3181 | 0.5748 | 0.6127 | 0.4707 | 0.8811 | Lumera-Box | 0.1141 | 0.2472 | 0.2734 | 3.4644 | 0.2762 | 3.9893 | 0.3827 | 0.4377 | 0.6676 | 0.1773 | 0.5607"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS2.p2.1",
+    "text": "Compared with WildDet3D, the strongest baseline by overall structure, Lumera-Box improves mAP ↑ by + 0.1120 , IoU-B ↑ by + 0.2332 , F-score ↑ by + 0.2196 , center MAE ↓ by − 3.0680 m, and scene-semantic score ↑ by + 0.0645 . N3D-VLM has the highest baseline IoU ↑ but very large Chamfer ↓ and center errors ↓ , suggesting global translation or scale instability. These numbers support the main claim that game-domain supervision matters, while SRF ↑ and anchor recall ↑ show that relation recovery is not solved. Fig. 6 visualizes the same trend against SpatialLM, N3D-VLM, and WildDet3D."
+  },
+  {
+    "tag": "table",
+    "id": "S5.T3.5",
+    "text": "| Metric | Lumera-Box | WildDet3D | Δ | mAP ↑ | 0.1141 | 0.0021 | + 0.1120 | IoU-B ↑ | 0.2472 | 0.0141 | + 0.2332 | IoU-AABB ↑ | 0.2734 | 0.0144 | + 0.2590 | Chamf-L2 ↓ | 3.4644 | 6.4004 | − 2.9360 | F-score ↑ | 0.2762 | 0.0566 | + 0.2196 | C-MAE ↓ | 3.9893 | 7.0573 | − 3.0680 | Sem. ↑ | 0.3827 | 0.3181 | + 0.0645 | GCC ↑ | 0.6676 | 0.6127 | + 0.0549 | SRF ↑ | 0.4377 | 0.5748 | − 0.1371 | Anc.R ↑ | 0.5607 | 0.8811 | − 0.3204"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "5.3. Parametric Lights and Editable Assembly"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS3.p1.1",
+    "text": "Table 4 gives the required main-text light results on 575 non-empty scenes ( 284 val and 291 test). Lumera-Light almost always detects that a scene contains lights, but individual-light detection is still hard: at 0.5 m, F1 ↑ is 0.209 with many false positives and misses. Matched lights are localized within a median position error ↓ 0.261 m and have usable color estimates, but intensity remains coarse, with log-scale MAE ↓ 0.431 (about 2.7 × multiplicative error) and Pearson r ↑ = 0.628 ."
+  },
+  {
+    "tag": "table",
+    "id": "S5.T4.5",
+    "text": "| Metric | Value | Nonempty scene recall ↑ | 0.998 | Count MAE ↓ / exact count ↑ | 2.30 / 0.442 | P ↑ / R ↑ / F1 ↑ @ 0.5 m | 0.218 / 0.201 / 0.209 | Joint success rate ↑ | 0.099 | XYZ mean / median / P90 (m) ↓ | 0.263 / 0.261 / 0.295 | Δ ​ E 2000 mean / median ↓ | 4.98 / 4.59 | Intensity log10 MAE ↓ / Pearson r ↑ | 0.431 / 0.628 | Pairwise dist. consistency ↑ | 0.901"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS3.p2.1",
+    "text": "Table 5 shows the localization-threshold sweep. A looser threshold improves F1 ↑ from 0.209 at 0.5 m to 0.456 at 2.0 m, which means the model often predicts the rough light neighborhood but does not localize enough sources precisely. Formatting is not the limiting factor: among 2,536 accepted predicted lights, only two have invalid RGB values, and we observe no regex mismatches, non-finite values, duplicate IDs, or ID regressions. The bottleneck is semantic and geometric recall of individual sources, especially off-screen or near-camera lights whose influence is visible but source geometry is ambiguous. The full color/intensity breakdown is in Appendix E . Fig. 5 provides the corresponding post-reference qualitative audit, showing our inferred parametric lights against GT light layouts."
+  },
+  {
+    "tag": "table",
+    "id": "S5.T5.8.1",
+    "text": "| Thr. | TP ↑ | FP ↓ | FN ↓ | P ↑ | R ↑ | F1 ↑ | JSR ↑ | Dist. ↓ | Δ ​ E ↓ | 0.25 | 289 | 2247 | 2459 | 0.114 | 0.105 | 0.109 | 0.051 | 0.164 | 4.45 | 0.50 | 553 | 1983 | 2195 | 0.218 | 0.201 | 0.209 | 0.099 | 0.266 | 5.72 | 1.00 | 885 | 1651 | 1863 | 0.349 | 0.322 | 0.335 | 0.168 | 0.441 | 6.63 | 2.00 | 1205 | 1331 | 1543 | 0.475 | 0.439 | 0.456 | 0.248 | 0.727 | 6.85"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS3.p3.1",
+    "text": "Editable assembly. On a 55-instance indoor scene driven by GT boxes, the bounded refinement loop converges within 12 geometry rounds: a VLM score ↑ improves from 6.1 to 8.3 , and Chamfer distance ↓ drops to 71.8 % of the baseline. On outdoor scenes with poor initial boxes, the loop provides little benefit, confirming that agentic refinement is an editor over a usable parse rather than a replacement for structured parsing. A GT-driven lighting ablation is shown in Appendix F ; the post-reference figure pages further compare full reconstruction with CAST, MIDI, SceneGen, and VIGA."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "6. Conclusion"
+  },
+  {
+    "tag": "p",
+    "id": "S6.p1.1",
+    "text": "We introduced Lumera, a benchmark and reference pipeline for engine-native, light-aware 3D scene parsing, reconstruction, and assembly from a single image. The key contribution is to bring engine-native parametric lights into the editable-scene reconstruction problem: Lumera-2K records them as structured entities, Lumera-Light predicts them from scene point clouds, and the assembly pipeline keeps them editable in Blender or UE5. The current system still has clear limitations in strict 3D box accuracy, yaw estimation, light recall for off-frustum or near-camera sources, and generalization beyond UE-style assets (Appendix I ). These limitations are precisely why a light-aware dataset and benchmark are useful: they expose the unsolved parts of game-scale editable reconstruction under a representation that downstream tools can actually use."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "References"
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Appendix A Camera Planning and UE5 Rendering Details"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p1.1",
+    "text": "This appendix expands the camera-planning and rendering pipeline summarized in Sec. 3.1 . The pipeline has five stages, and all numeric values are the defaults in our release implementation."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "A.1. Stage 1: Foreground Filtering and XY Clustering"
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS1.p1.1",
+    "text": "We traverse all static-mesh actors with the engine-side Python API. Structural background actors are filtered by tag substrings, including walls, floors, ceilings, doors, windows, stairs, roofs, terrain, grass, soil, and sky. We also remove tiny debris ( < 18 cm by AABB extent) and very large shell objects ( > 4 m). The remaining foreground objects are clustered on a 2.2 m XY grid. Each cluster roughly corresponds to a room or an outdoor region of interest. We cap the number of clusters at 32 and keep the most diverse subset."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "A.2. Stage 2: Indoor Room Segmentation and Multi-Mode Candidate Sampling"
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS2.p1.1",
+    "text": "At camera height, roughly 1.6 m, we run a 2D flood-fill room segmentation. Wall and doorway geometry is projected to a 40 cm occupancy grid, connected free-space components are extracted, and each foreground cluster is assigned to the room that contains it. Candidate cameras are then generated with three priority levels: (i) in-room grid sampling, which uniformly samples locations inside the segmented room while keeping at least 60 cm margin from walls; (ii) free-interior fallback , which samples inside the cluster AABB when flood-fill fails or the room is too small; and (iii) orbit mode , used when no reliable room information is available, e.g., outdoors, with radii 0.9 and 1.25 times the cluster diameter and six azimuth samples. All candidate locations must satisfy body and camera clearance constraints ( ≥ 25 / 20 cm, checked by engine ray casts) and lie inside the scene shell. We then expand each location over FOV [ 45 ∘ , 95 ∘ ] , six yaw templates, and a mild downward pitch."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "A.3. Stage 3: View-Level Occlusion and Visibility Filtering"
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS3.p1.1",
+    "text": "For each candidate view v , we perform two geometric tests. First, a wall-occlusion test intersects the 2D segment from the camera to each foreground-object center with all wall AABBs, removing blocked objects from the candidate visible set. Second, a near-structure rejection test samples nine representative frustum rays; if most hit a nearby structural surface ( ≤ 2.4 m) before any foreground object, the candidate is rejected as a wall-facing view. Accepted candidates must see at least three foreground objects, with at least one projected object box covering ≥ 0.45 % of the image area."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "A.4. Stage 4: Greedy Coverage with Diversity Constraints"
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS4.p1.1",
+    "text": "The score is Eq. ( 1 ). Position/orientation NMS requires any two selected cameras to be at least 4 m apart and differ by at least 12 ∘ in yaw. Selection stops when total coverage reaches 0.99 , marginal coverage falls below 0.008 , or the selected count reaches the hard cap of 150 . We then allow each cluster to add up to six high-fill-ratio views. The indoor and outdoor planners share this scoring interface and the downstream QA and rendering pipeline. Their anchor and sampling differences are summarized in Table 7 ."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "A.5. Stage 5: Image-Level QA Filtering"
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS5.p1.1",
+    "text": "Even after geometric filtering, candidate cameras may produce uninformative frames, such as views pressed against a wall, near-solid-color images, or frames where foreground objects are almost fully occluded. For each preview image resized to × 90 , we compute lightweight statistics: global luminance mean and standard deviation σ L , Sobel edge density e , and dominant color ratio ρ c from an 8-bin-per-channel color histogram. We also compute the same statistics in the central × 46 crop, σ L c , e c , ρ c ​ c . Threshold rules detect five failure modes: (i) globally too dark or too bright blank frames, (ii) large solid-color frames, (iii) center-only solid-color frames with structure in the corners, (iv) globally low-detail frames, and (v) parse or render failures. Passing views receive a quality score"
+  },
+  {
+    "tag": "table",
+    "id": "A1.E15",
+    "text": "| (15) | | q = 0.34 ​ σ L ~ + 0.34 ​ e ~ + 0.18 ​ ( − ρ c ) + 0.14 ​ ( − ρ c ​ c ) , |"
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS5.p1.2",
+    "text": "where σ L ~ and e ~ are normalized by reference scales. To avoid discarding all views for small scenes, recoverable categories such as solid-color and low-content frames are sorted by quality and partially reintroduced to satisfy a minimum view count and retention ratio. Table 6 reports rejection reasons on 200 sampled scenes."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "A.6. Linux Headless UE5 Rendering"
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS6.p1.1",
+    "text": "To reduce process-start overhead, we use a batched backend: a persistent Unreal process switches the render target through the K selected cameras of a scene. After each switch, the renderer waits several frames for auto exposure, streaming, Lumen global illumination, and material compilation to stabilize before capturing high-resolution screenshots; a global warm-up is inserted before the first frame. To handle occasional GPU interruptions, cameras are chunked with short gaps between chunks, and the pipeline falls back to a one-camera-per-process mode when needed."
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS6.p2.1",
+    "text": "Cross-scene tone consistency is controlled by a stable rendering preset: Lumen diffuse global illumination is kept, while motion blur, depth of field, lens flare, Lumen reflections, screen-space reflections, and bloom are disabled. We also fix tone-mapping quality and exposure histogram settings and use an exposure bias to suppress extreme brightness. For each QA-passing camera, we export a G-buffer probe containing scene depth, world normal, base color, metallic/roughness, and final RGB, then export a multi-view N3D bundle using the probe RGB/depth as coverage signals. When memory pressure is high, each export batch is reduced or degraded to single-camera mode."
+  },
+  {
+    "tag": "table",
+    "id": "A1.T6.7.1",
+    "text": "| Rejection reason | Share among rejected | Share among all candidates | Large solid-color region | 38.4% | 9.7% | Center-only solid color | 27.1% | 6.9% | Globally low content | 14.6% | 3.7% | Too dark / too bright blank | 11.2% | 2.8% | Render failure / missing | 8.7% | 2.2% | Total | 100.0% | 25.3%"
+  },
+  {
+    "tag": "table",
+    "id": "A1.T7.7.1",
+    "text": "| Module | Indoor planner | Outdoor planner | Anchor | Room flood-fill + cluster | Building/object cluster + coarse ground trace | Candidates | In-room grid / free interior / orbit | Orbit + facade side rays + grid | Height | Grounded + 160 cm eye height | Multi-level { 1.6 , 6.0 , 18.0 } m | NavMesh dep. | ✗ | ✗ | FOV range | 45 – 95 ∘ | 42 – 88 ∘ | Typical cov. | ≥ 0.99 | ≥ 0.75"
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Appendix B Schemas for the Two Independent SpatialLM SFT Tasks"
+  },
+  {
+    "tag": "p",
+    "id": "A2.p1.1",
+    "text": "Equations ( 4 ) and ( 7 ) define the target token sequences for Lumera-Box and Lumera-Light. Each task instruction, 𝒯 box or 𝒯 lit , declares a fixed field order and field type. Table 8 lists the two schemas. Numeric fields are declared as integers to guide SpatialLM’s location-token discretization Φ ⁡ ( ⋅ ) ; the continuous values in Eqs. ( 3 )–( 6 ) are recovered by Φ − 1 ."
+  },
+  {
+    "tag": "table",
+    "id": "A2.T8.8",
+    "text": "| BBox schema | Light schema | class (str) | position_x | position_x | position_y | position_y | position_z | position_z | color_r | angle_z | color_g | scale_x | color_b | scale_y | intensity | scale_z |"
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Appendix C Full List of Engine-Native Light Parameters"
+  },
+  {
+    "tag": "p",
+    "id": "A3.p1.1",
+    "text": "The main text uses only position, color, and intensity as the SpatialLM supervision target. Lumera-2K exports five groups of native attributes for every light and releases all of them:"
+  },
+  {
+    "tag": "p",
+    "id": "A3.I1.i1.p1.1",
+    "text": "State and frustum relation : light identifier, type, active state, whether the light source is visible in the current camera, and whether its influence region intersects the frustum."
+  },
+  {
+    "tag": "p",
+    "id": "A3.I1.i2.p1.1",
+    "text": "Position and orientation : world position in centimeters, world rotation, and camera-relative position ( x , y , z ) in centimeters."
+  },
+  {
+    "tag": "p",
+    "id": "A3.I1.i3.p1.1",
+    "text": "Intensity and attenuation : UE intensity, intensity unit (lumen or candela, for cross-engine conversion), and maximum influence radius."
+  },
+  {
+    "tag": "p",
+    "id": "A3.I1.i4.p1.1",
+    "text": "SpotLight shape : inner and outer cone angles, source radius, source length, source width, and source height."
+  },
+  {
+    "tag": "p",
+    "id": "A3.I1.i5.p1.1",
+    "text": "Color and temperature : RGB color, Kelvin color temperature, and a Boolean indicating whether color temperature is enabled."
+  },
+  {
+    "tag": "p",
+    "id": "A3.p3.1",
+    "text": "We parameterize only ( x , y , z , r , g , b , I ) in the SpatialLM output to keep training stable. The remaining fields are used as controllable metadata in the initial UE-to-Blender light adapter and in the light-edit interface, and they enable future work on finer-grained light prediction."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Appendix D Supplementary Metrics for Box Evaluation"
+  },
+  {
+    "tag": "p",
+    "id": "A4.p1.1",
+    "text": "Table 2 in the main text reports the merged val+test benchmark. This appendix gives the corresponding per-split results and the improvement over the previous ckpt5000 box model."
+  },
+  {
+    "tag": "p",
+    "id": "A4.p2.1",
+    "text": "Interpretation. Lumera-Box is stable across val and test: its mAP ↑ changes from 0.1237 to 0.1227 , IoU-B ↑ from 0.2482 to 0.2463 , and scene-semantic score ↑ from 0.3806 to 0.3847 . The relative ordering of the baselines is also stable: WildDet3D consistently dominates SRF ↑ and anchor recall ↑ , while N3D-VLM remains the strongest baseline in IoU-B ↑ /IoU-AABB ↑ but suffers from very large global geometry errors ↓ ."
+  },
+  {
+    "tag": "table",
+    "id": "A4.T9.9",
+    "text": "| Metric | ckpt5000 | Lumera-Box | Improvement ↑ | mAP ↑ | 0.0333 | 0.1141 | + 0.0808 | IoU-B ↑ | 0.1259 | 0.2472 | + 0.1213 | F-score ↑ | 0.1624 | 0.2762 | + 0.1138 | Scene semantic ↑ | 0.2343 | 0.3827 | + 0.1484 | SRF ↑ | 0.2774 | 0.4377 | + 0.1603 | GCC ↑ | 0.5696 | 0.6676 | + 0.0980 | Anchor recall ↑ | 0.3769 | 0.5607 | + 0.1838"
+  },
+  {
+    "tag": "p",
+    "id": "A4.p3.1",
+    "text": "The new checkpoint improves all reported detection, geometry, semantic, and structure metrics over the previous model. This is why the main text reports the aligned clean_move1 benchmark rather than the earlier ckpt5000 numbers."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Appendix E Complete Light-Prediction Metrics"
+  },
+  {
+    "tag": "p",
+    "id": "A5.p1.1",
+    "text": "Table 10 reports the light-prediction metrics used in Sec. 5.3 . The evaluation covers 575 non-empty scenes ( 284 val and 291 test) and uses position-first Hungarian matching, followed by color and intensity evaluation on matched pairs. Table 11 gives a sweep over position thresholds."
+  },
+  {
+    "tag": "table",
+    "id": "A5.T10.7",
+    "text": "| Group | Metric | Value | Scene existence | num_common_files | 575 | nonempty_scene_recall ↑ | 0.998 | catastrophic_miss_rate ↓ | 0.002 | Count alignment | exact_count_accuracy ↑ | 0.442 | count_mae ↓ | 2.30 | over_pred_rate ↓ | 0.252 | under_pred_rate ↓ | 0.306 | Detection @ 0.5 m | precision ↑ | 0.218 | recall ↑ | 0.201 | F1 ↑ | 0.209 | Joint metrics | joint_success_rate ↑ | 0.099 | valid matched pairs | 553 | Geometry (m) | xyz mean / median ↓ | 0.263 / 0.261 | xyz P 90 ↓ | 0.295 | chamfer / EMD ↓ | 7.108 / 6.465 | Color | Δ ​ E 2000 mean / median ↓ | 4.98 / 4.59 | RGB MAE / RMSE ↓ | 12.68 / 17.17 | luminance MAE / chroma err. ↓ | 11.36 / 7.75 | Intensity | log10 MAE ↓ | 0.431 | linear MAE ↓ | 1486.3 | Pearson r ↑ | 0.628 | Scene structure | pairwise dist. consistency ↑ | 0.901 | height dist. distance ↓ | 0.093 | nn spacing error ↓ | 0.139"
+  },
+  {
+    "tag": "table",
+    "id": "A5.T11.11.1",
+    "text": "| xyz thr (m) | TP ↑ | FP ↓ | FN ↓ | P ↑ | R ↑ | F1 ↑ | JSR ↑ | mean dist ↓ | 0.25 | 289 | 2247 | 2459 | 0.114 | 0.105 | 0.109 | 0.051 | 0.164 | 0.50 | 553 | 1983 | 2195 | 0.218 | 0.201 | 0.209 | 0.099 | 0.266 | 1.00 | 885 | 1651 | 1863 | 0.349 | 0.322 | 0.335 | 0.168 | 0.441 | 2.00 | 1205 | 1331 | 1543 | 0.475 | 0.439 | 0.456 | 0.248 | 0.727"
+  },
+  {
+    "tag": "p",
+    "id": "A5.p2.1",
+    "text": "Intensity metrics. We evaluate luminous intensity on the 553 lights matched at the 0.5 m threshold. The primary metric is log-space absolute error,"
+  },
+  {
+    "tag": "table",
+    "id": "A5.Ex1",
+    "text": "| | 1 N ​ ∑ i | log 10 ⁡ I i pred − log 10 ⁡ I i gt | , |"
+  },
+  {
+    "tag": "p",
+    "id": "A5.p2.2",
+    "text": "because perceived brightness is closer to logarithmic than linear. The value 0.431 corresponds to an average multiplicative error of 10 0.431 ≈ 2.7 × . Pearson correlation r ↑ = 0.628 shows that the model has a moderate ability to rank brighter and darker lights, but intensity precision is still much weaker than color recovery."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Appendix F GT-Driven Lighting Ablation"
+  },
+  {
+    "tag": "p",
+    "id": "A6.p1.1",
+    "text": "To isolate the UE-to-Blender light adapter and the lighting stage, we use an office scene dominated by daylight and SkyLight, with two indoor PointLights providing local gains. Starting from the same geometry-refined scene, we compare four variants: no reconstructed parametric lights, GT parametric lights imported through the adapter and refined by the lighting loop, the same light set with energy set to zero, and a perturbation of a single light. The variants show that local lights have visible, independently editable effects, while all lighting runs converge without triggering geometry rollback."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Appendix G VLM Prompt for Per-Object Relabeling"
+  },
+  {
+    "tag": "p",
+    "id": "A7.p1.1",
+    "text": "Section 3.2 describes isolated-object rendering plus GPT-5.4-mini relabeling. We list the two prompt templates used in Lumera-2K to make the “image evidence first, naming hints second” policy explicit."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Full prompt."
+  },
+  {
+    "tag": "p",
+    "id": "A7.SS0.SSS0.Px1.p1.1",
+    "text": "The full prompt asks for four fields, label , confidence , description , and reason , and is used when fine-grained audit is needed:"
+  },
+  {
+    "tag": "p",
+    "id": "A7.SS0.SSS0.Px1.p1.2.1",
+    "text": "System. You label isolated Unreal Engine mesh asset preview images for a 3D training dataset. The preview image is the primary evidence. Treat actor, component, and asset names as weak hints because project naming can be noisy or misleading. Name the visible real thing as specifically as the image supports."
+  },
+  {
+    "tag": "p",
+    "id": "A7.SS0.SSS0.Px1.p1.2.2",
+    "text": "User. Identify the visible mesh asset’s visual object category. Return only strict JSON with keys: label , confidence , description , and reason . The label must be concise, lowercase English, snake_case for multiple words, and should name the visual content rather than a pack prefix, Unreal class, actor label, room name, LOD, or numeric suffix."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Compressed prompt."
+  },
+  {
+    "tag": "p",
+    "id": "A7.SS0.SSS0.Px2.p1.1",
+    "text": "For million-scale labeling, we reduce token cost by using a one-line system prompt and a shorter user prompt, requesting only label and confidence . This is the default for full Lumera-2K labeling:"
+  },
+  {
+    "tag": "p",
+    "id": "A7.SS0.SSS0.Px2.p1.2.1",
+    "text": "System. Label isolated UE mesh preview images. Use the image first; names are hints. Return JSON only."
+  },
+  {
+    "tag": "p",
+    "id": "A7.SS0.SSS0.Px2.p1.2.2",
+    "text": "User. Name the visible object’s category. Use concise lowercase snake_case. Avoid UE/editor placeholders, pack names, room names, LODs, and numbers. Return only JSON: {\"label\":\"category\",\"confidence\":0.0}."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Weak naming hints."
+  },
+  {
+    "tag": "p",
+    "id": "A7.SS0.SSS0.Px3.p1.1",
+    "text": "Both prompts append a hint block containing asset name, asset path, actor label, and, when available, rough 3D box and projection-location hints. The hint block is explicitly marked as weak evidence rather than ground truth. When image and name disagree, the model is instructed to trust the image, reducing leakage from project naming conventions into 𝒱 fg ."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Appendix H Stage-Aware Closed-Loop Refinement: Additional Details"
+  },
+  {
+    "tag": "p",
+    "id": "A8.p1.1",
+    "text": "Section 4.4 describes the overall stage-aware dual-agent loop. This appendix provides details on (a) field-level stage scopes ℰ σ , (b) Generator and Verifier action spaces, (c) the UE-to-Blender light adapter, (d) the full Verifier report schema and edit-element tuples, (e) robust parsing of heterogeneous VLM tool calls, and (f) stage prompts and stage transitions."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "H.1. Two-Stage Hard Scope ℰ σ"
+  },
+  {
+    "tag": "p",
+    "id": "A8.SS1.p1.1",
+    "text": "The executor formalizes each stage as ℰ σ = ( ℱ σ , 𝒜 σ ) , where ℱ σ is the frozen entity set and 𝒜 σ is the allowed change set (Table 12 ). After execution, a structured scene diff is checked against the field-level whitelist. Any out-of-scope change triggers rollback and returns the violation list to the Generator, implementing the negative feedback in Eq. ( 14 )."
+  },
+  {
+    "tag": "table",
+    "id": "A8.T12.8.1",
+    "text": "| Stage σ | ℱ σ frozen | 𝒜 σ allowed | Geometry | {camera, lights, materials, mesh topology, object list} | {object θ i , 𝐬 i }; positions frozen by default | Lighting | {camera, mesh objects, object transforms, mesh topology, materials} | {existing-light parameters ℓ j , environment light, exposure}"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "H.2. Agent Action Spaces"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Generator action space 𝒜 G ."
+  },
+  {
+    "tag": "p",
+    "id": "A8.SS2.SSS0.Px1.p1.1",
+    "text": "The Generator uses six semantic primitives: (i) initial scene bootstrap , called once at t = 0 to construct s 0 = Bootstrap ​ ( Π ) ; (ii) stage-aware high-level planning ; (iii) constrained code execution and rendering , the main action for geometry or lighting; (iv) structured light update , used only in the lighting stage and applied directly from E t lit tuples; (v) scene-state query , which returns object, light, material, and camera summaries of s t ; and (vi) stage termination . Before every main action, the framework injects the active tuple ( σ , ℰ σ , ϕ σ ) and applies the guardrails of Eq. ( 14 )."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Verifier action space 𝒜 V ."
+  },
+  {
+    "tag": "p",
+    "id": "A8.SS2.SSS0.Px2.p1.1",
+    "text": "The Verifier inherits VIGA’s ( Yin et al., 2026 ) multi-view inspection tools: camera-pose setting, object focus, visibility toggles, natural-language view adjustments such as “zoom out” or “rotate left,” and scene queries. All Verifier actions are non-destructive; they do not write to the scene and only produce visual observations o t k for reasoning."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "H.3. UE-to-Blender Light Adapter"
+  },
+  {
+    "tag": "p",
+    "id": "A8.SS3.p1.1",
+    "text": "When ℒ 0 comes from the GT Lumera-2K light record, each light contains UE5-native fields such as lumen/candela units, a Kelvin-temperature flag, SpotLight cone angles, and attenuation radius (Appendix C ). Before writing to Blender, Bootstrap performs a lightweight semantic alignment: light identity and world pose are preserved; UE units are mapped to the corresponding physical quantities in Blender Cycles; color is taken from RGB or converted from Kelvin depending on the temperature flag; and SpotLight cone and attenuation parameters are written to the corresponding Blender fields. The adapter is loss-preserving and never creates lights not present in ℒ 0 , keeping the lighting search space consistent with Eq. ( 13 )."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "H.4. Full Verifier Report Schema r t"
+  },
+  {
+    "tag": "p",
+    "id": "A8.SS4.p1.1",
+    "text": "We formalize r t as an ordered 13-tuple of named fields:"
+  },
+  {
+    "tag": "table",
+    "id": "A8.E16",
+    "text": "| (16) | | r t = ⟨ d t , e t , σ , ℰ σ , V t , f geom t , f lit t , E obj t , E lit t , h t , σ ⋆ t , ℰ ⋆ t , β t ⟩ , |"
+  },
+  {
+    "tag": "p",
+    "id": "A8.SS4.p1.2",
+    "text": "where d t and e t are free-text visual differences and edit suggestions; σ and ℰ σ mirror the current scope; V t copies the executor violation set; f t geom and f t lit are stage-specific local diagnostics; h t lists required but missing carriers (non-empty only in lighting); σ t ⋆ and ℰ t ⋆ propose the next stage and scope; and β t ∈ { 0 , 1 } is the termination bit. Table 13 reports field visibility in the two stages."
+  },
+  {
+    "tag": "table",
+    "id": "A8.T13.8",
+    "text": "| Field | Geometry | Lighting | visual-difference | ∘ | ∘ | edit-suggestion | ∘ | ∘ | stage / edit-scope | ∘ | ∘ | constraint-violations | ∘ | ∘ | geometry-feedback | ∘ | ∙ | object-edit list | ∘ | ∙ | lighting-feedback | ∙ | ∘ | light-edit list | ∙ | ∘ | missing-required-hosts | ∙ | ∘ | fallback-stage | ∙ | ∘ | next-edit-scope | ∘ | ∘"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Edit-element tuples."
+  },
+  {
+    "tag": "p",
+    "id": "A8.SS4.SSS0.Px1.p1.1",
+    "text": "For each object o i , E t obj contains tuples"
+  },
+  {
+    "tag": "table",
+    "id": "A8.E17",
+    "text": "| (17) | | ( o i , Δ ​ θ z , i , 𝐬 i mul , m i , π i , ρ i , c i ) , |"
+  },
+  {
+    "tag": "p",
+    "id": "A8.SS4.SSS0.Px1.p1.2",
+    "text": "where 𝐬 i mul is an anisotropic scale multiplier; m i is a coarse magnitude label, slight , moderate , or substantial , corresponding to × , × , and × of the box size; π i is priority; ρ i is visual evidence; and c i is confidence. For each light target, E t lit contains"
+  },
+  {
+    "tag": "table",
+    "id": "A8.E18",
+    "text": "| (18) | | ( ζ j , η j , ω j , v j , ρ j , c j ) , |"
+  },
+  {
+    "tag": "p",
+    "id": "A8.SS4.SSS0.Px1.p1.3",
+    "text": "where ζ j is the target, either an existing light, the world probe, or exposure; η j is the parameter, such as energy , color , or direction ; ω j is the update operator, set , add , or multiply ; and v j is the value. These tuples are isomorphic to the allowed side-effect sets 𝒜 σ in Eq. ( 14 ), so r t can directly drive the next action a t + 1 ."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "H.5. Robust Parsing of Heterogeneous VLM Tool Calls"
+  },
+  {
+    "tag": "p",
+    "id": "A8.SS5.p1.1",
+    "text": "Different VLM providers produce tool-call JSON with different failure modes, including full-width quotes, Markdown code fences, missing outer braces, and Python literals. Before any tool call reaches the executor, we run a repair layer: punctuation normalization, code-fence stripping, balanced-brace scanning, Python-literal fallback, and remapping of raw JSON text into a legal tool call. This layer lets GPT-5.2, GLM-4.6V, Qwen-VL, and similar VLMs share the same closed-loop infrastructure."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "H.6. Stage Prompts and Stage Transitions"
+  },
+  {
+    "tag": "p",
+    "id": "A8.SS6.p1.1",
+    "text": "We maintain separate system prompts for G and V in the geometry and lighting stages, { Θ geom , Θ light } . Switching stages replaces only the prompt head in M t ; the rest of the conversation history is kept."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Θ geom ."
+  },
+  {
+    "tag": "p",
+    "id": "A8.SS6.SSS0.Px1.p1.1",
+    "text": "The geometry prompt forbids adding or deleting objects, changing materials, moving the camera, or editing lights. It asks the model to treat E t obj as an ordered list of local repairs rather than a global relayout instruction, freezes high-confidence anchor objects and support parents, and freezes object positions 𝐩 i by default."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Θ light ."
+  },
+  {
+    "tag": "p",
+    "id": "A8.SS6.SSS0.Px2.p1.1",
+    "text": "The lighting prompt fixes the diagnostic order: exposure → environment strength → key-light direction → shadow softness → color temperature → fill-light balance . It also distinguishes re-enabling an existing disabled light from creating a new light; the latter is always rejected."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Stage-specific stopping."
+  },
+  {
+    "tag": "p",
+    "id": "A8.SS6.SSS0.Px3.p1.1",
+    "text": "The geometry stage does not stop early because of missing room-shell geometry. The lighting stage stops immediately when the remaining residual is judged to be non-lighting-dominated. This prevents a common failure where the VLM keeps editing lights to explain a missing wall or object."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Stage transition."
+  },
+  {
+    "tag": "p",
+    "id": "A8.SS6.SSS0.Px4.p1.1",
+    "text": "When the geometry stage sets β t = 1 or exhausts T g rounds, the framework switches to ( σ , ℰ σ , ϕ σ ) ← ( light , ℰ light , 1 ) and replaces the prompt head with Θ light . Scene state s and conversation history M are inherited. This shared-history, switched-scope design avoids a cold start and lets the Verifier refer to object identities already confirmed in the geometry stage."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Sliding-window history."
+  },
+  {
+    "tag": "p",
+    "id": "A8.SS6.SSS0.Px5.p1.1",
+    "text": "Following VIGA ( Yin et al., 2026 ) , we update M t + 1 = Tail L ​ ( M t ∪ { a t , r t } ) , keeping the system prompt and the most recent L action/report pairs. Records adjacent to rolled-back steps can be skipped automatically, keeping 30+ refinement rounds inside the VLM context window."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "H.7. Pseudocode"
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Appendix I Limitations and Future Work"
+  },
+  {
+    "tag": "p",
+    "id": "A9.p1.1",
+    "text": "The conclusion summarizes the main limitations; we expand them here."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Box parsing is strongest overall, but not saturated."
+  },
+  {
+    "tag": "p",
+    "id": "A9.SS0.SSS0.Px1.p1.1",
+    "text": "Lumera-Box reaches merged mAP ↑ 0.1141 , IoU-B ↑ 0.2472 , and F-score ↑ 0.2762 (Table 2 ), clearly outperforming DetAny3D, SpatialLM, N3D-VLM, and WildDet3D on most metric-geometry and semantic scores. However, strict 3D overlap remains far from saturated for game-scale scenes. One cause is the heavy-tailed distribution induced by 63 M objects over 2,513 projects. Larger backbones, contrastive objectives, and explicit cross-instance constraints are natural next steps."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Orientation and relation recovery remain weak points."
+  },
+  {
+    "tag": "p",
+    "id": "A9.SS0.SSS0.Px2.p1.1",
+    "text": "The benchmark indicates that relation-oriented structure is not solved: WildDet3D exceeds Lumera-Box by 0.1371 on SRF ↑ and 0.3204 on anchor recall ↑ on the merged split. In addition, SpatialLM-style serialization represents yaw as a single location token and does not explicitly handle symmetries, e.g., nearly square objects where 0 and ± π / 2 may be visually equivalent. Future work should add yaw-symmetry classes, relation-aware losses, or render-based comparison objectives."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Output validity needs model-level constraints."
+  },
+  {
+    "tag": "p",
+    "id": "A9.SS0.SSS0.Px3.p1.1",
+    "text": "The sanitized protocol removes invalid labels, non-positive sizes, repeated IDs, and ID fallback cases before scoring. Although the new checkpoint improves substantially over ckpt5000 (Table 9 ), constrained decoding or a repair layer should still be added directly to the SFT inference path."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Light carriers and intensity remain incomplete."
+  },
+  {
+    "tag": "p",
+    "id": "A9.SS0.SSS0.Px4.p1.1",
+    "text": "Two light sources that may affect appearance are not fully covered by the current SFT target: SkyLight and near-camera strong lights whose source may be outside the visible set. IntrinsicHDR partially compensates for them, but this limits accuracy. Individual-light detection is also still weak (F1 ↑ 0.209 at 0.5 m), and intensity has a log-scale MAE ↓ of 0.431 , about a 2.7 × brightness error. Ceiling-light meshes and procedural ceilings also require better compatibility. Extending supervision to all lights whose influence regions intersect the view frustum, not only visible sources, and adding explicit log-intensity losses are direct next steps."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Large unbounded scenes still drift geometrically."
+  },
+  {
+    "tag": "p",
+    "id": "A9.SS0.SSS0.Px5.p1.1",
+    "text": "The outdoor split has Chamfer-L2 ↓ around 17 m, indicating that metric consistency in large unbounded spaces remains a front-end bottleneck. Joint camera and geometry calibration would improve both parsing and final assembly."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Engine generalization."
+  },
+  {
+    "tag": "p",
+    "id": "A9.SS0.SSS0.Px6.p1.1",
+    "text": "Lumera-2K and the data pipeline are implemented for UE5. Extending the extraction and adapter layer to Unity, Godot, and other engines is necessary to validate the representation beyond UE-style assets and lighting conventions."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Instructions for reporting errors"
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the methods listed below:"
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "Tip: You can select the relevant text first, to include it in your report."
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "Our team has already identified the following issues . We appreciate your time reviewing and reporting rendering errors we may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability should not be a barrier to accessing research. Thank you for your continued support in championing open access for all."
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion , and welcome developer contributions ."
+  }
+]

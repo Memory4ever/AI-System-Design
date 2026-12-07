@@ -2,66 +2,78 @@
 
 **规范：** V3
 **窗口：** 2026-09-26T09:00:00+08:00 ～ 2026-09-27T09:00:00+08:00
+**窗口说明：** 用户授权仅补既有日报漏项，原滚动窗、原候选日期、评分、链接及有效证据保留，旧归属不搬移。
+**补充窗口：** 2026-09-26 ～ 2026-09-26
+**冻结候选日期：** [补查前原档案](../_sources/daily-20260927/baseline-before-supplement-20261121.md)
 **状态：** 完成
 **Books：** 纳入本次
-**检查时间：** 2026-09-27T09:48:57+08:00
+**检查时间：** 2026-11-21T23:45:32+08:00
 
 ## 1. 结论
 
-本窗没有确认需要准入的新贡献家族，入选候选为0，必要证据审阅和 Books 修改为0。上一批 arXiv 论文与较早机构文章没有因周末被推荐或本次发现而重新入选。
+补充窗新增并完成证据审阅 **1 个家族：Qwen Code**。同一天的 nightly 和稳定版共享主要变更，只计一次。新增的 Managed Runtime v2 把执行、查状态和取消分开；worker 的调用日志只在进程内去重，会话日志可持久化也不能证明外部工具只执行一次。另有一处实际安全约束修正：多道必需准入检查应保留最严格的授权决定；已窄写 Ch72，独立写后与日级复核通过。其余机制不重复写入 Books。
 
-14个每日来源均处理到下表实际停止位置或精确外部限制。目录总条数是发现范围，不是当天论文数，也不是全文队列。Google Research、Meta及DeepSeek未恢复范围被隔离，不能据此宣称全网或所有机构绝无遗漏。今日未发现足以修改核心知识库的重要进展；这不是把未读的贡献候选归零。非作者日级语义验收已通过，来源、贡献判断及无必要Books改动均到安全终态。
+[原报告](../_sources/daily-20260927/baseline-before-supplement-20261121.md)的滚动窗为零候选，上一批 arXiv 论文不因周末推荐而重列。增量窗中，客户案例与科学应用不入选；此前 nightly 带过来的对账器也不作为本日增量。保留的目录和明确停止限制不支持“无遗漏”结论。
 
 ## 2. 来源覆盖
 
 | 来源 | 检查范围与依据 | 结果 | 缺口 |
 | --- | --- | --- | --- |
-| SRC-OPENAI | [Research Index](https://openai.com/research/index/)及官方News RSS最新八项日期；研究目录最新09/23 | 已检查 | RSS最近事件09/26 03:00+08早于起点，不搬到发现日 |
-| SRC-ANTHROPIC | [Research](https://www.anthropic.com/research)官方publishedOn/slug列表，仅核窗邻域；最近Nine Loops 09/25 16:58Z | 已检查 | 最近事件09/26 00:58+08早于起点 |
-| SRC-GOOGLE-AI | [DeepMind Blog](https://deepmind.google/blog/) 本页九张 September 卡逐项核日期至 August；[Publications](https://deepmind.google/research/publications/) 首列表最新09/01；[Google Blog](https://research.google/blog/) 可见最新09/24 | 受阻 | Google Research Publications仅年份；完整Blog时间序列未恢复，不支持零遗漏 |
+| SRC-OPENAI | [Research Index](https://openai.com/research/index/) 与 [News RSS](https://openai.com/news/rss.xml)；补窗 RSS 1421 项中 1 项：Proaction 09-26 03:00+08。另定点打开 OpenAI Math 作者题摘 | 已检查 | 客户使用结果与纯数学证明不入选，不移动原滚动窗归属，不扩扫 Math 仓库 |
+| SRC-ANTHROPIC | [Research](https://www.anthropic.com/research) 的 `publishedOn`/slug 日期邻域；Nine Loops 09-26 00:58+08，定点读正文和验证 | 已检查 | 任务领域与贡献边界不满足，不把既有方法的一次应用当通用 Agent 机制 |
+| SRC-GOOGLE-AI | [DeepMind RSS](https://deepmind.google/blog/rss.xml)、[Google Research Blog RSS](https://research.google/blog/rss/) 各 100 项均无补窗命中；复用原 DeepMind 9 卡至 August，另核 [Google Research Publications](https://research.google/pubs/) 年级排序 | 受阻 | Blog RSS 已恢复；独立 Publications 缺可定窗官方日级清单 |
 | SRC-META-AI | [Research](https://ai.meta.com/research/)、Blog、Publications 三官方入口；文本/HTTP fallback失败 | 受阻 | 需本窗官方可读目录或具体原文，未把空响应写成零 |
-| SRC-QWEN | 官网 research-list 静态60条和动态articles40条，最新09/20 20:00+08，其余更早 | 已检查 | 限所见合并研究目录，作者arXiv另核 |
-| SRC-DEEPSEEK | [News](https://www.deepseek.com/news/) 最新09/10；可见研究索引十项最新06/24 | 受阻 | 查看全部/API Docs News未恢复；可见条目均窗前，不证明全组织无更新 |
-| SRC-MOONSHOT | [Platform Blog](https://platform.kimi.com/blog)26条最新2025/11/07；官方新仓前十及kimi-code最近五个release，最新09/24 07:24Z | 已检查 | 本窗push不是重要发布；未枚举每仓每分支 |
-| SRC-TENCENT-HUNYUAN | [Research](https://hunyuan.tencent.com/research)对应官方publicList，page1,size100,total9/list9；最新display09/22、publicAt09/23；选定release有效空 | 已检查 | 目录已到末尾；普通push未变成审阅队列 |
+| SRC-QWEN | 官网研究静态 60 条、动态 40 条，最新 09-20；npm 两个日期命中回到 GitHub 原 release，按四个相邻版本的 PR 链接核差额 | 已检查 | 本日只纳入同一 Qwen Code 家族；旧 nightly 已发布的内容与 npm 转发不重复计 |
+| SRC-DEEPSEEK | [Research & News](https://deepseek.com/en/news/) 最新 News 09-10、可见研究十项最新 06-24；[API 官方更新史](https://api-docs.deepseek.com/updates)已恢复，日期锚 09-10 后接 10-17 | 受阻 | 研究索引“查看全部”缺可验证日级分页；API 更新史无补窗事件不证明全研究目录无更新 |
+| SRC-MOONSHOT | [Platform Blog](https://platform.kimi.com/blog)26条最新2025/11/07；官方新仓前十及 kimi-code 最近五个 release，最新09/24 07:24Z；本窗 npm 无版本命中 | 已检查 | 本窗 push 不是重要发布；未枚举每仓每分支 |
+| SRC-TENCENT-HUNYUAN | 原窗入口与有效结果见原档；本次执行明确停止，没有访问、复访、替代或镜像该来源 | 受阻 | 补窗没有新覆盖结论，保留停止限制 |
 | SRC-ZAI | [Research](https://www.zhipuai.cn/zh/research)全部区15条有序至2025/12，最新08/26；notes及ZCode release早于起点 | 已检查 | 只以有序窗前停点关闭本窗，不宣称全年全扫 |
-| SRC-BYTEDANCE-SEED | 官方US论文API首批18/242和Blog15/95，PublishDate最新08/18、08/05，next token20；首批全部窗前 | 已检查 | 不是请求20就收到20；UpdateTime不代公开日 |
+| SRC-BYTEDANCE-SEED | 官方 US 论文/Blog 首页实取 19/15 条，论文公开日相邻 09-28 与 09-25、Blog 10-13 与 08-04（UTC）；页 20 首条均早于补窗，停止 | 已检查 | `PublishDate` 无补窗命中；不把后录入时间、UpdateTime 或请求长度当新事件 |
 | SRC-BAIDU-ERNIE | [Blog](https://ernie.baidu.com/blog/zh/)第1页最新05/09至2025/11/21；ERNIE release窗前 | 已检查 | 停止在有序窗前第1页，不扫描普通Paddle提交 |
 | SRC-XIAOMI-MIMO | [MiMo](https://mimo.xiaomi.com/) Paper8、Blog14卡；无日期壳页逐项恢复官方header/iframe，最新V2.6为09/22；MiMo-Code release最新09/22 | 已检查 | 材料科学案例按当前范围排除，不用空卡片判零 |
 | SRC-MINIMAX | 英文Blog12、中文13最新08/13；官方llms.txt→techblog.md恢复1条05/13；选定release均窗前 | 已检查 | Agent导航壳已恢复；不把仓库push当新研究 |
-| SRC-ARXIV | 十二个合同主题分类/new列表均停在Friday 25 September；官方公告规则已重读 | 已检查 | 本窗无常规公告；旧批次不重筛；不排除其他原始渠道首发 |
+| SRC-ARXIV | [补窗官方 Catchup](https://arxiv.org/catchup?subject=cs.CL&date=2026-09-26)的十二类 New/Cross/Replacement 全零；原 `/new` 停在 Friday 25 September | 已检查 | 无常规公告；不重筛旧批次，也不排除其他原始渠道首发 |
 
-实际入口、分页及字段保存在[机构A](../_sources/daily-20260927/institution-a.md)和[机构B](../_sources/daily-20260927/institution-b.md)。两窗分开核实，复用相同且未变化的官方列表，不从另一天的零候选推出本日零候选。浏览器因电脑锁屏不可用；能由文本/官方API恢复的目录已恢复，没有绕过锁屏。此限制不代替真实访问结果。
+原入口、分页与当时的限制见[机构 A](../_sources/daily-20260927/institution-a.md)、[机构 B](../_sources/daily-20260927/institution-b.md)及[原 arXiv 窗口](../_sources/daily-20260927/arxiv-window-check.md)。补窗[初始发现](../_sources/daily-20260927/DISCOVERY_20261121.md)及[补查证据](../_sources/daily-20260927/SUPPLEMENT_20261121.md)分开记录；复用切过补窗边界的有效停止点，不以旧零候选推出新零候选。
 
-arXiv的[官方公告规则](https://info.arxiv.org/help/availability.html)与十二分类当前列表相符：本窗没有常规公告。09/25列表的常规公开批次在北京时间09/25 08:00，属于09/25日报，不属于本窗。[本窗核查](../_sources/daily-20260927/arxiv-window-check.md)记录实际请求与停止依据。只扫描每日来源；到期每周来源另在W39处理。
+09-25 的 arXiv 常规公开批次在北京时间 09-25 08:00，原件保留该日公告与旧报告对应关系。只查每日来源和 Qwen 真实版本变化触发的精确变更；未查周频/Live，也没有额外按需来源的明确触发。
 
 ## 3. 候选与判断
 
 | 材料 | 公开时间 | 项目贡献与评分 | 审阅结果 | Books决定 |
 | --- | --- | --- | --- | --- |
-
-无通过贡献准入的本窗候选，因此没有评分对象。目录访问限制不是零分论文；没有借“已有章节”或工作量删除待审候选。
+| [Qwen Code v0.24.6](https://github.com/QwenLM/qwen-code/releases/tag/v0.24.6) | 2026-09-26 | 原 worker 只有 attestation 入口；此发布增加明确的执行/只读查询/取消状态、区分调用与会话日志，并修正多项准入判断的权限合并。2 + 2 + 2 = 6 | 深入完成 | 整合：`PLATFORM-SECURITY` [Ch72：Canonical Action 与 Effect-time Authorization](../../../../books/part-06-ai-infrastructure/72-security.md#canonical-action-与-effect-time-authorization)，仅权限合并差额；调用和会话恢复已有覆盖 |
 
 ## 4. 证据与知识整合
 
-本窗只使用日期去重和范围/贡献判断，没有待采用的机制命题。Books Decision为无必要改动；未将窗外旧论文或仅有目录信息写入长期正文。
+### [Qwen Code v0.24.6](https://github.com/QwenLM/qwen-code/releases/tag/v0.24.6)
 
-没有新增或修改 Books；没有声称实验复现、代码验证或生产能力。前分母关闭不等于论文没有学术价值。
+GitHub release HTML 的公开时间：[nightly c3a4058a0c](https://github.com/QwenLM/qwen-code/releases/tag/v0.24.5-nightly.20260925.c3a4058a0c) 为 09-25 21:57:58Z，稳定版为 09-26 00:42:23Z，均落北京 09-26 补窗且早于原滚动窗起点。两者不重复计数；前一日 nightly 已包含 [#12655 的 UNKNOWN 对账](https://github.com/QwenLM/qwen-code/pull/12655)，本日只把它当上游语义。稳定版相对当日 nightly 唯一额外列出的 [#12688 Advisor](https://github.com/QwenLM/qwen-code/pull/12688) 体现主/子 Agent 共享咨询尝试预算，不提供质量或净成本的独立对照；不再单列家族。以 6 分标准审阅为底，仅针对安全与正确性实际变更深入。
+
+[v2 声明 #12630](https://github.com/QwenLM/qwen-code/pull/12630)与 [Java transport #12637](https://github.com/QwenLM/qwen-code/pull/12637)用原调用身份表达 execute、只读 status、cancel；找不到结算证据时可以留 unknown，而不是批准重执行。[worker 挂载 #12671](https://github.com/QwenLM/qwen-code/pull/12671)的同身份结果复用只由进程内调用日志支撑，重启进入新 generation；[#12693](https://api.github.com/repos/QwenLM/qwen-code/pulls/12693)的 durable Session 则有会话写者、checkpoint 和投影，作者对照是本地 JSONL/假 HTTP，不是同一个执行账本。组合不能证明 Java 存储、跨进程 Hosted 切换或外部工具副作用恰好一次。成本是多条状态链的身份验证、版本治理与对账；短无副作用路径可保留简单运行时。参见[逐项证据与环境](../_sources/daily-20260927/SUPPLEMENT_20261121.md#2-qwen-code版本实际增量与适用边界)；未复现或运行生产验证。
+
+Books 的恢复结论已有覆盖：`AGENT-WORKFLOW` [Ch81 重试与补偿](../../../../books/part-07-agent/81-workflow.md#retryidempotency-与-compensation)区分控制重放与外部效果，缺回执保留未知；`AGENT-PLATFORM` [Ch84 Event Log](../../../../books/part-07-agent/84-agent-platform.md#长任务恢复依赖-event-log而不是-transcript)已有 journal 写入/投影、旧写者拦截与恢复租约。新写的只有 [#12689](https://github.com/QwenLM/qwen-code/pull/12689) 支持的防御性决策合同：多道均须满足的检查对同一有效动作取最严格结论，独立备选授权、普通字段与实际执行端验证不混为一谈。作者组件测试不充当所有工具路径的安全证明；[Ch72 正文](../../../../books/part-06-ai-infrastructure/72-security.md#canonical-action-与-effect-time-authorization)和一条 Review note 已落盘。
+
 
 ## 5. 缺口与下一步
 
-下列外部范围只作为本窗终态保留项，不用于正面技术证据、Books或“无遗漏”断言：
+本窗终态保留项不用于正面证据、Books 或无遗漏断言。定点重开条件如下：
 
 - **Meta目录**：Research/Blog/Publications请求失败。接受本窗官方可读研究清单或有身份和可靠公开时间的原文；恢复后只补对应家族和时间段。
-- **Google Research时间序列**：Publications只给年份，Blog完整RSS/时间序列未恢复。需要本窗官方日期列表或具体原始发布；DeepMind九卡不替代Google Research全部论文。
-- **DeepSeek未恢复入口**：News和可见十项研究索引已核，查看全部/API Docs News未恢复。只在有官方窗口增量或具体原文时定点补查。
+- **Google Research Publications**：Blog RSS 已恢复并核补窗；Publications 只给年份，需要本窗官方日级列表或可定日具名原件。DeepMind 或 Blog 不能代替完整 Publications。
+- **DeepSeek Research**：News、可见研究十项和 API 版本日期史已核；“查看全部”的日级历史分页未恢复。只在有官方窗口增量或具体原文时定点补查。
+- **混元补窗覆盖**：明确停止限制下未访问任何入口。只有用户明确解除停止限制后，才能定点使用可读官方窗内清单或具名原文；原滚动窗记录不证明本次补查已覆盖。
 - 其他机构Github补检只覆盖所列新仓/重要release，不保证全部branch/commit；普通push不自动触发全文队列。没有据此扩大Daily范围。
 
-本窗没有普通待办、待审贡献候选或待写Books正文。以上是隔离的外部保留项，不是来源完整恢复或零遗漏保证。重开条件为上述具名来源取得本窗可核官方目录、日期字段或原文，只补对应家族与时间段。
+本窗候选逐项审阅、Books 写入及写后复核均已通过独立终审，普通待办为零。外部限制不用于 Books、技术或安全保证，也不支持全覆盖断言。
 
 ## 6. 复核
 
-复核者：独立执行单元 `weekly39_discovery`（未参与本日来源lane、报告或Books写作）。
+复核者：独立复核（非作者）
 结论：通过
 
-复核者检查本报告及两机构来源记录、arXiv窗口记录，逐项核14来源实际停点与访问限制、09:00窗口和公开字段；09/26两条机构事件及09/25旧公告不属于本窗。零贡献候选与无必要Books修改成立，Meta/Google/DeepSeek隔离边界成立；没有把宽目录数量当本日论文或全文队列。本报告V3格式与可判定一致性校验通过，机器结果不代替上述语义判断；没有运行实验或声称生产验收。
+独立核官方周六空批、两项 Qwen 精确 release 时间与前一晚已包含的修订；稳定版与同日 nightly 不双计。结算记录、进程日志与 durable Session 的证据边界不同，不能推生产切换和外部副作用恰好一次；Ch72 实际正文、相邻交接及末注只采用多路必需检查的保守授权合并。代表性客户案例与科学应用不满足贡献；受限来源未转为零命中。原滚动窗和零候选历史不改。
+
+作者自检：V3 格式与一致性校验通过；本日正文与来源材料 30 个本地链接及锚点均可解析；原档除经移动后修正相对链接外与补查前一致。限定 diff 空白检查通过，未 stage、commit 或 push；机器检查不代替语义复核。
+
+原滚动窗复核者：独立执行单元 `weekly39_discovery`。原结论通过，仅复用于原 09:00 窗。[原报告与验收范围](../_sources/daily-20260927/baseline-before-supplement-20261121.md#6-复核)保留该次检查的 14 个入口、访问限制、日期、零候选与无需 Books 修改，不代替本次补查复核。

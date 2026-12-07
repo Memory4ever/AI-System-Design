@@ -1,0 +1,4453 @@
+DINOde: Continuous Vision-Text Alignment for Open-Vocabulary Semantic Segmentation
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1
+Introduction
+2
+Related Work
+2.1
+VLM-Based Open-Vocabulary Segmentation
+Conditional Decoder Frameworks
+Decoder-Free VLM Alignment
+2.2
+Self-Supervised Visual Backbones
+2.3
+Continuous and Flow-Based Alignment
+3
+Method
+3.1
+Preliminaries
+Ordinary Differential Equations.
+Task Formulation.
+3.2
+DINOde
+Semantic Text Flow
+.
+Global Context Flow.
+Loss formulation.
+Inference.
+4
+Experiments
+4.1
+Experimental Settings
+Datasets.
+Evaluation Protocol and Metrics.
+Implementation Details.
+4.2
+Discussions
+Analysis of Progressive Manifold Transitions.
+Component Analysis.
+Ablation on Number of Steps.
+Generalization to Diverse Backbones.
+Geometric Diagnostics of Manifold Preservation.
+Comparison to state-of-the-art.
+5
+Conclusion
+References
+S1
+Additional Details
+S1.1
+Implementation Details
+S1.2
+Architectural Details
+S2
+Additional Discussion
+Computational Cost.
+Ablation Study on Pooling.
+Effect of Solver.
+Comparison with PEFT Methods.
+Generalization to Non-DINO Backbones.
+Additional Qualitative Results.
+License: arXiv.org perpetual non-exclusive license
+arXiv:2607.21371v1 [cs.CV] 23 Jul 2026
+DINOde: Continuous Vision-Text Alignment for
+Open-Vocabulary Semantic Segmentation
+Sung-Hoon Yoon
+†
+†
+thanks:
+Equal contribution.
+Affiliation:
+Multimodal Intelligence and Perception Lab., DGIST, Republic of Korea
+E-mail
+shyoon@dgist.ac.kr
+Hoyong Kwon
+†
+†
+footnotemark:
+Affiliation:
+Visual Intelligence Lab., KAIST, Republic of Korea
+E-mail
+{kwonhoyong3, changgyoon, kjyoon}@kaist.ac.kr
+Changgyoon Oh
+†
+†
+footnotemark:
+Affiliation:
+Visual Intelligence Lab., KAIST, Republic of Korea
+E-mail
+{kwonhoyong3, changgyoon, kjyoon}@kaist.ac.kr
+Kuk-Jin Yoon
+Affiliation:
+Visual Intelligence Lab., KAIST, Republic of Korea
+E-mail
+{kwonhoyong3, changgyoon, kjyoon}@kaist.ac.kr
+Abstract
+Open-vocabulary semantic segmentation (OVSS) leverages textual semantics to segment objects beyond predefined categories. While the self-supervised model DINOv3 provides strong structured visual representations, its lack of native textual alignment hinders direct application to OVSS. To bridge this gap, we propose DINOde, an ODE-based framework that continuously aligns CLIP text embeddings to the DINO visual manifold. Our approach employs two complementary components: (i)
+Semantic Text Flow
+(STF), which evolves text embeddings toward the DINO manifold through a continuous ODE trajectory, and (ii)
+Global Context Flow
+(GCF), which progressively refines the holistic image representation carried by DINO’s
+CLS
+token. To preserve the hyperspherical geometry of the feature space during this evolution, we further introduce
+Velocity Tangent Projection
+, which constrains the learned velocity field to the tangent space through projection. By modeling alignment as a continuous trajectory, DINOde avoids the manifold entanglement inherent in discrete MLP projections and yields more robust cross-modal alignment. Extensive experiments demonstrate that DINOde consistently outperforms existing methods and achieves state-of-the-art performance across multiple OVSS benchmarks.
+The code is available at
+https://github.com/yoon307/DINOde
+.
+Keywords:
+Open-Vocabulary Semantic Segmentation ODE
+1
+Introduction
+Semantic segmentation
+[
+76
+,
+62
+,
+49
+,
+15
+,
+12
+,
+54
+,
+55
+,
+26
+]
+has become a cornerstone task in computer vision, ranging from autonomous systems to medical image analysis.
+However, real-world deployment remains challenging due to the inherent open nature of the environment, where unseen categories frequently emerge. Consequently, recent research has pivoted toward open-vocabulary semantic segmentation (OVSS), which aims to segment unseen classes.
+The emergence of large-scale vision-language pretraining such as the Contrastive Language-Image Pre-training (CLIP
+[
+47
+]
+) model has significantly advanced this direction by providing a robust alignment between visual features and textual semantics.
+Early works such as LSeg
+[
+34
+]
+and TCL
+[
+9
+]
+employ static contrastive losses to establish direct pixel-text correspondences, while others like MaskCLIP
+[
+79
+]
+extract dense pseudo-masks directly from frozen encoders for training-free inference. More recently, frameworks have introduced hierarchical region-level grouping as seen in GroupViT
+[
+64
+]
+, or integrated specialized mask-adapted segmentation modules like OVSeg
+[
+35
+]
+and FC-CLIP
+[
+75
+]
+to enhance spatial precision.
+However, CLIP’s visual encoder is primarily optimized for global image-text alignment, often yielding coarse and spatially entangled representations that are suboptimal for dense prediction tasks.
+Figure 1
+:
+Overview of the DINOde framework for OVSS
+. We propose a continuous alignment strategy that bridges the gap between text embeddings and DINO visual features. The illustration depicts how a text embedding is progressively transformed into a DINO-aligned text embedding through an ODE-based trajectory on the unit sphere, resulting in step-by-step refinement of the semantic segmentation.
+Meanwhile, self-supervised Vision Transformers (ViT) trained purely on visual data, such as DINO
+[
+8
+]
+and DINOv2
+[
+46
+]
+, exhibit superior localization capabilities and have thus gained increasing attention in dense prediction tasks. Nevertheless, as these self-supervised models operate exclusively within the visual modality, their representation spaces remain unaligned with textual semantics, rendering them incapable of direct open-vocabulary reasoning.
+In line with this, the recent work
+dino.txt
+[
+24
+]
+aligns a frozen DINOv2 backbone with a newly trained text encoder for open-vocabulary segmentation via locked image-text alignment. However, it requires training a text encoder from scratch on large-scale paired data and demands extensive computational resources for vision-text alignment. Another concurrent work, Talk2DINO
+[
+3
+]
+, leverages DINOv2’s self-attention heads to selectively align the most relevant visual regions with textual concepts. While this approach aligns DINOv2 spatial tokens with CLIP text embeddings without fine-tuning the backbones, it simply bridges the two feature spaces using a non-linear mapping function.
+Recently, DINOv3
+[
+53
+]
+has enabled the preservation of high-quality spatially detailed features through its Gram anchoring regularizer. Notably, simply aligning DINOv3 with the CLIP text embedding space using an MLP provides a surprisingly strong baseline with competitive performance. While aligning two frozen modalities is efficient and straightforward to optimize, MLP-based schemes that attempt to approximate this complex cross-modal transformation through a single-step instantaneous mapping often fail to preserve the topological relationships (e.g., semantic proximity between ‘cat’ and ‘dog’) between the representation manifolds.
+We experimentally observe that MLP-based alignment leads to suboptimal performance, primarily because it adopts a manifold-agnostic Euclidean shortcut that disregards the intrinsic curvature of the data. This structural limitation induces semantic entanglement, wherein the neighborhood relationships from the original space are distorted within target space.
+To address these limitations, we introduce DINOde, a continuous ordinary differential equation (ODE)-based vision-text alignment framework. Instead of enforcing a rigid one-step projection, our model learns a smooth trajectory that gradually transforms the textual manifold into DINOv3’s representations, as shown in Fig.
+1
+.
+Furthermore, by incorporating tangent projection on the hypersphere, we ensure the learned velocity field strictly adheres to geometric constraints, enabling a smooth and manifold-preserving flow. Here, we align both text embeddings and DINOv3’s
+CLS
+token through separate ODE trajectories, maximizing global-local semantic coherence.
+As a result, DINOde demonstrates state-of-the-art OVSS performance with only image-text pairs.
+The contributions of our method can be summarized as follows:
+•
+We introduce
+DINOde
+, a novel ODE-based alignment framework that continuously transforms CLIP text embeddings toward DINOv3 features, ensuring a smooth and geometry-preserving vision-text mapping.
+•
+By progressively aligning both text embeddings and DINOv3
+CLS
+tokens through an ODE-based framework, the proposed DINOde effectively integrates both local and global information.
+•
+We introduce Velocity Tangent Projections to enable geometric-constrained and manifold-preserving ODE learning.
+•
+Extensive experiments across multiple benchmarks and unseen categories demonstrate the effectiveness and generalizability of our approach for open-vocabulary semantic segmentation.
+2
+Related Work
+2.1
+VLM-Based Open-Vocabulary Segmentation
+Foundational works in Open-Vocabulary Semantic Segmentation (OVSS) predominantly rely on VLMs, such as CLIP
+[
+47
+]
+, for both visual and textual feature extraction. These approaches generally fall into two categories: decoder-free alignments and conditional decoder frameworks.
+Conditional Decoder Frameworks
+To address the severe localization deficiency of VLM-only features, fully-supervised conditional frameworks
+[
+34
+,
+22
+,
+69
+,
+35
+,
+84
+,
+68
+,
+75
+,
+65
+,
+78
+]
+integrate the VLM with heavy segmentation decoders trained on base-class pixel annotations. For instance, LSeg
+[
+34
+]
+appends a dense prediction transformer to the visual encoder to establish direct per-pixel correspondence with textual embeddings, while OVSeg
+[
+35
+]
+fine-tunes a complex Mask2Former-based decoder to generate class-agnostic mask proposals that are subsequently classified by a mask-adapted CLIP
+[
+47
+]
+. This highlights an ongoing trade-off between fine-grained localization quality and annotation cost, motivating complementary research into more lightweight paradigms.
+Decoder-Free VLM Alignment
+To avoid heavy, task-specific decoders, researchers often extract dense predictions directly from the VLMs. The training-free scheme
+[
+79
+,
+51
+,
+5
+,
+60
+,
+32
+,
+57
+,
+41
+,
+25
+,
+33
+,
+56
+]
+leverages off-the-shelf VLMs without any additional training phase or parameter updates. For instance, MaskCLIP
+[
+79
+]
+alters the self-attention topology of the frozen CLIP
+[
+47
+]
+visual encoder to extract dense pixel-level features directly, while FreeDA
+[
+2
+]
+enhances training-free matching by generating diffusion-augmented visual prototypes to enrich semantic representations.
+Alternatively, similar to weakly-supervised semantic segmentation studies that avoid dense pixel annotations
+[
+28
+,
+72
+,
+73
+,
+30
+,
+16
+,
+29
+,
+67
+,
+63
+]
+, the weakly-supervised scheme in OVSS
+[
+64
+,
+40
+,
+9
+,
+35
+,
+44
+,
+70
+,
+7
+]
+relies solely on image-text pairs to align features without pixel-level annotations.
+Notably, GroupViT
+[
+64
+]
+learns hierarchical patch groupings by clustering visual tokens to form semantic regions guided by text, whereas TCL
+[
+9
+]
+leverages text supervision to generate dense pseudo-masks for cross-modal alignment. While these approaches offer an efficient alternative by alleviating reliance on dense masks, they remain fundamentally bottlenecked by the VLM’s visual encoder.
+2.2
+Self-Supervised Visual Backbones
+To compensate for the spatial limitations of VLM encoders, recent works have started utilizing Self-Supervised Vision Models (SSVMs). In particular, the DINO series
+[
+8
+,
+46
+,
+18
+,
+53
+]
+has shown that it can extract object-centric patch embeddings and maintain fine-grained spatial structures without relying on text supervision. Because of this, a common approach in OVSS is to directly align the spatial features of DINO with the semantic space of CLIP
+[
+47
+]
+.
+The effectiveness of SSVMs in dense prediction mainly comes from their emergent object-centric properties. As observed in previous studies
+[
+52
+,
+59
+]
+, the self-attention maps in these models naturally capture semantic boundaries and foreground objects without explicit labels. This localization capability allows SSVMs to act as a spatial anchor, which helps resolve the coarse resolution and grid artifacts commonly found in VLM outputs. Therefore, recent OVSS methods often adopt a dual-backbone strategy, using DINO for boundary refinement and CLIP
+[
+47
+]
+for zero-shot classification
+[
+61
+,
+31
+]
+. By combining global text-image alignment with local geometric priors, these frameworks produce much sharper mask boundaries than VLM-only baselines.
+2.3
+Continuous and Flow-Based Alignment
+Neural ODEs
+[
+13
+]
+introduced the idea of framing deep networks as continuous dynamic systems. Instead of a discrete sequence of layers, the network learns an ODE to transform the hidden features. This continuous-time formulation is now heavily used in generative modeling. Flow Matching
+[
+37
+,
+38
+]
+and Normalizing Flows
+[
+48
+]
+, for instance, rely on learning a vector field to map between data distributions.
+In representation learning, ODE networks also guarantee invertibility and stability for robust feature extraction
+[
+4
+,
+19
+]
+.
+Furthermore, because many feature spaces are non-Euclidean, researchers proposed Riemannian and manifold ODEs
+[
+42
+,
+39
+]
+. By forcing the features to move strictly along geometric manifolds like a hypersphere, these models keep the original topological structure intact.
+However, cross-modal alignment in OVSS still relies on discrete or static methods. Standard approaches simply use MLP layers or Optimal Transport
+[
+21
+]
+. These sudden mapping steps easily break the geometric curvature of the embeddings. While continuous flows naturally preserve this geometry, they are rarely used to align different modalities.
+Therefore, we introduce a manifold-constrained ODE flow that continuously maps the CLIP
+[
+47
+]
+text space to the DINOv3
+[
+53
+]
+visual space, achieving a smooth and geometry-aware alignment.
+3
+Method
+In this work, we introduce an ODE-based alignment framework that continuously transforms text embeddings into the visual space.
+Section
+3.1
+presents the fundamental formulation of the ODE used in our method and briefly describes the formulation of the DINOv3 vision encoder and the CLIP text encoder.
+Then, Section
+3.2
+details our proposed
+DINOde
+framework and its key components.
+3.1
+Preliminaries
+Ordinary Differential Equations.
+An ordinary differential equation (ODE) defines how a continuous variable evolves over time, governed by a vector field. Given a state
+z
+t
+∈
+ℝ
+d
+z_{t}\in\mathbb{R}^{d}
+and a time variable
+t
+∈
+[
+0
+,
+1
+]
+t\in[0,1]
+, a neural ODE parameterizes the rate of change using a learnable neural network
+v
+θ
+​
+(
+z
+t
+,
+t
+)
+v_{\theta}(z_{t},t)
+. The dynamics of
+z
+t
+z_{t}
+are described by the initial value problem:
+d
+​
+z
+t
+d
+​
+t
+=
+v
+θ
+​
+(
+z
+t
+,
+t
+)
+,
+z
+t
+=
+0
+=
+z
+0
+.
+\frac{dz_{t}}{dt}=v_{\theta}(z_{t},t),\quad z_{t=0}=z_{0}.
+(1)
+Integrating this ODE from time
+t
+=
+0
+t=0
+to
+t
+=
+1
+t=1
+yields a continuous transformation trajectory from the initial state to the final state:
+z
+1
+=
+z
+0
++
+∫
+0
+1
+v
+θ
+​
+(
+z
+t
+,
+t
+)
+​
+𝑑
+t
+.
+z_{1}=z_{0}+\int_{0}^{1}v_{\theta}(z_{t},t)\,dt.
+(2)
+In practice, this continuous integral is numerically approximated using discrete solvers such as the Euler method. For a step size
+Δ
+​
+t
+=
+1
+/
+N
+s
+​
+t
+​
+e
+​
+p
+\Delta t=1/N_{step}
+, the state is iteratively updated as:
+z
+t
++
+Δ
+​
+t
+=
+z
+t
++
+Δ
+​
+t
+⋅
+v
+θ
+​
+(
+z
+t
+,
+t
+)
+.
+z_{t+\Delta t}=z_{t}+\Delta t\cdot v_{\theta}(z_{t},t).
+(3)
+This iterative update can be viewed as the
+continuous-depth limit of a residual network
+, where each block performs an infinitesimal update along the time-dependent velocity field
+v
+θ
+v_{\theta}
+. Unlike discrete, single-step projections (e.g., MLPs), the ODE formulation provides a smooth, invertible, and stable trajectory for modeling complex feature transformations.
+Task Formulation.
+We build upon two complementary pre-trained models: DINOv3 for visual representation and CLIP for text embedding.
+Our goal is to bridge these two representations by learning a continuous transformation that evolves the CLIP semantic manifold toward DINOv3’s visual manifold for OVSS.
+Given an input image
+I
+∈
+ℝ
+3
+×
+H
+×
+W
+I\in\mathbb{R}^{3\times H\times W}
+,
+we denote the DINOv3 visual encoder as
+f
+v
+​
+i
+​
+s
+:
+ℝ
+3
+×
+H
+×
+W
+→
+ℝ
+(
+N
++
+1
+)
+×
+D
+f_{vis}:\mathbb{R}^{3\times H\times W}\rightarrow\mathbb{R}^{(N+1)\times D}
+.
+The backbone encodes the image into
+N
+N
+non-overlapping patch tokens together with a learnable
+[CLS]
+token:
+(
+𝐳
+c
+​
+l
+​
+s
+i
+​
+m
+​
+g
+,
+𝐙
+i
+​
+m
+​
+g
+)
+=
+f
+v
+​
+i
+​
+s
+​
+(
+I
+)
+,
+\left(\mathbf{z}^{img}_{cls},\mathbf{Z}^{img}\right)=f_{vis}(I),
+(4)
+where
+𝐙
+i
+​
+m
+​
+g
+∈
+ℝ
+N
+×
+D
+\mathbf{Z}^{img}\in\mathbb{R}^{N\times D}
+and
+𝐳
+c
+​
+l
+​
+s
+i
+​
+m
+​
+g
+∈
+ℝ
+D
+\mathbf{z}^{img}_{cls}\in\mathbb{R}^{D}
+,
+with
+D
+D
+denoting the embedding dimension of DINOv3.
+For a textual prompt
+T
+T
+, we denote the CLIP text encoder as
+f
+t
+​
+e
+​
+x
+​
+t
+f_{text}
+,
+and the resulting semantic embedding is:
+𝐳
+t
+​
+e
+​
+x
+​
+t
+=
+f
+t
+​
+e
+​
+x
+​
+t
+​
+(
+T
+)
+∈
+ℝ
+D
+t
+​
+e
+​
+x
+​
+t
+,
+\mathbf{z}^{text}=f_{text}(T)\in\mathbb{R}^{D_{text}},
+(5)
+where
+D
+t
+​
+e
+​
+x
+​
+t
+D_{text}
+is the CLIP embedding dimension.
+Figure 2
+:
+Overview of the proposed DINOde framework.
+Given an input image, a frozen DINOv3 encoder extracts patch tokens and a
+[CLS]
+token, while a CLIP text encoder produces a semantic text embedding.
+Semantic Text Flow (STF)
+continuously aligns the text embedding to the DINO visual manifold via an ODE-based transformation, while
+Global Context Flow (GCF)
+refines the global
+[CLS]
+representation. To preserve hyperspherical geometry,
+Velocity Tangent Projection (VTP)
+constrains the velocity to the tangent space. The aligned embeddings are used to compute patch–text similarity for open-vocabulary semantic segmentation.
+3.2
+DINOde
+In this work, we aim to exploit the potential of a self-supervised vision model for open-vocabulary semantic segmentation.
+We experimentally observe that the MLP-based method leads to suboptimal alignment, primarily because it employs a Euclidean shortcut that disregards the manifold of the feature space.
+To this end, we propose
+DINOde
+, an ODE-based image-text alignment framework that continuously transforms CLIP text space toward the visual space of DINO.
+DINOde consists of two complementary components:
+(
+i
+)
+Semantic Text Flow (STF)
+that gradually aligns the text manifold into the vision manifold, and
+(
+ii
+)
+Global Context Flow (GCF)
+that also progressively refines the DINO’s holistic
+[CLS]
+token, producing a globally aligned representation.
+Semantic Text Flow
+.
+As shown in Fig.
+2
+, to continuously align the text embedding with the visual manifold, we model the image-text alignment as an ODE as in Eq.
+1
+:
+d
+​
+𝐳
+t
+d
+​
+t
+=
+v
+θ
+​
+(
+𝐳
+t
+,
+t
+)
+\frac{d\mathbf{z}_{t}}{dt}=v_{\theta}(\mathbf{z}_{t},t)
+.
+To specify the initial state and the visual supervision target,
+we first map the text embedding to the DINO feature dimension via a learnable linear projection:
+𝐳
+0
+=
+Norm
+⁡
+(
+W
+​
+𝐳
+t
+​
+e
+​
+x
+​
+t
+)
+\mathbf{z}_{0}=\mathrm{Norm}(W\mathbf{z}^{text})
+, where
+W
+∈
+ℝ
+D
+×
+D
+t
+​
+e
+​
+x
+​
+t
+W\in\mathbb{R}^{D\times D_{text}}
+,
+and use
+𝐳
+0
+\mathbf{z}_{0}
+as the initial condition.
+Then, we obtain a pooled visual embedding
+𝐳
+i
+​
+m
+​
+g
+=
+Norm
+⁡
+(
+Pool
+⁡
+(
+𝐙
+i
+​
+m
+​
+g
+)
+)
+∈
+ℝ
+D
+,
+\mathbf{z}^{img}=\mathrm{Norm}(\mathrm{Pool}(\mathbf{Z}^{img}))\in\mathbb{R}^{D},
+(6)
+which serves as the target visual representation.
+Here,
+Norm
+⁡
+(
+𝐱
+)
+=
+𝐱
+/
+‖
+𝐱
+‖
+2
+\mathrm{Norm}(\mathbf{x})=\mathbf{x}/\|\mathbf{x}\|_{2}
+denotes
+ℓ
+2
+\ell_{2}
+normalization.
+For the
+Pool
+\mathrm{Pool}
+operation, we employ top-
+K
+K
+pooling as in
+[
+71
+]
+.
+To effectively inject temporal information into the velocity network
+ℱ
+θ
+\mathcal{F}_{\theta}
+,
+we realize time conditioning via a sinusoidal embedding
+γ
+⁡
+(
+t
+)
+\gamma(t)
+,
+which is incorporated through feature-wise modulation, i.e.,
+v
+θ
+​
+(
+𝐳
+,
+t
+)
+=
+ℱ
+θ
+​
+(
+𝐳
+,
+γ
+⁡
+(
+t
+)
+)
+v_{\theta}(\mathbf{z},t)=\mathcal{F}_{\theta}(\mathbf{z};\gamma(t))
+. The details about the velocity network are provided in the
+Supplementary Materials
+.
+To preserve the intrinsic geometry of the hyperspherical feature space,
+we propose
+Velocity Tangent Projection (VTP)
+that constrains the velocity to the tangent space at
+𝐳
+t
+\mathbf{z}_{t}
+:
+v
+~
+θ
+​
+(
+𝐳
+t
+,
+t
+)
+=
+v
+θ
+​
+(
+𝐳
+t
+,
+t
+)
+−
+⟨
+v
+θ
+​
+(
+𝐳
+t
+,
+t
+)
+,
+𝐳
+t
+⟩
+​
+𝐳
+t
+.
+\tilde{v}_{\theta}(\mathbf{z}_{t},t)=v_{\theta}(\mathbf{z}_{t},t)-\langle v_{\theta}(\mathbf{z}_{t},t),\mathbf{z}_{t}\rangle\mathbf{z}_{t}.
+(7)
+We then integrate the ODE forward from
+t
+=
+0
+t=0
+to
+t
+=
+1
+t=1
+to obtain the aligned embedding as in Eq.
+3
+:
+𝐳
+^
+t
+​
+e
+​
+x
+​
+t
+=
+𝐳
+1
+=
+Φ
+θ
+t
+​
+e
+​
+x
+​
+t
+​
+(
+𝐳
+0
+)
+,
+\hat{\mathbf{z}}^{text}=\mathbf{z}_{1}=\Phi_{\theta}^{text}(\mathbf{z}_{0}),
+(8)
+where
+Φ
+θ
+t
+​
+e
+​
+x
+​
+t
+\Phi_{\theta}^{text}
+denotes the numerical flow map obtained by integrating Eq.
+1
+with an explicit Euler solver (Eq.
+3
+),
+i.e., for
+N
+s
+​
+t
+​
+e
+​
+p
+N_{step}
+with
+Δ
+​
+t
+=
+1
+/
+N
+s
+​
+t
+​
+e
+​
+p
+\Delta t=1/N_{step}
+,
+𝐳
+t
+k
++
+1
+=
+Norm
+⁡
+(
+𝐳
+t
+k
++
+Δ
+​
+t
+​
+v
+~
+θ
+​
+(
+𝐳
+t
+k
+,
+t
+k
+)
+)
+,
+t
+k
+=
+k
+​
+Δ
+​
+t
+.
+\mathbf{z}_{t_{k+1}}=\mathrm{Norm}\big(\mathbf{z}_{t_{k}}+\Delta t\,\tilde{v}_{\theta}(\mathbf{z}_{t_{k}},t_{k})\big),\quad t_{k}=k\Delta t.
+(9)
+Global Context Flow.
+In addition to text alignment, we introduce
+Global Context Flow (GCF)
+to refine the holistic image representation carried by the
+[CLS]
+token.
+DINOv3 produces a global representation
+𝐳
+c
+​
+l
+​
+s
+i
+​
+m
+​
+g
+∈
+ℝ
+D
+\mathbf{z}^{img}_{cls}\in\mathbb{R}^{D}
+that summarizes the overall image context by aggregating information from all patch tokens.
+While the patch tokens
+𝐙
+i
+​
+m
+​
+g
+\mathbf{Z}^{img}
+capture fine-grained, part-level details, the
+[CLS]
+token provides holistic information of the given image.
+We leverage this property to align global semantics between the visual and textual spaces.
+Given the raw
+[CLS]
+token
+𝐳
+c
+​
+l
+​
+s
+i
+​
+m
+​
+g
+\mathbf{z}^{img}_{cls}
+from the frozen DINOv3 backbone, we first apply a lightweight projection head and
+ℓ
+2
+\ell_{2}
+normalization to obtain an initial state on the hypersphere:
+𝐜
+0
+=
+Norm
+⁡
+(
+W
+c
+​
+l
+​
+s
+​
+𝐳
+c
+​
+l
+​
+s
+i
+​
+m
+​
+g
+)
+∈
+ℝ
+D
+,
+\mathbf{c}_{0}=\mathrm{Norm}\big(W_{cls}\mathbf{z}^{img}_{cls}\big)\in\mathbb{R}^{D},
+(10)
+where
+W
+c
+​
+l
+​
+s
+∈
+ℝ
+D
+×
+D
+W_{cls}\in\mathbb{R}^{D\times D}
+.
+We then evolve
+𝐜
+0
+\mathbf{c}_{0}
+via an ODE as in STF:
+d
+​
+𝐜
+t
+d
+​
+t
+=
+u
+ϕ
+​
+(
+𝐜
+t
+,
+t
+)
+,
+\frac{d\mathbf{c}_{t}}{dt}=u_{\phi}(\mathbf{c}_{t},t),
+(11)
+where
+u
+ϕ
+u_{\phi}
+is a learnable velocity network.
+Similar to STF, time conditioning is realized using a sinusoidal embedding
+γ
+⁡
+(
+t
+)
+\gamma(t)
+injected via feature-wise modulation.
+Here, we also apply
+VTP
+to preserve the hyperspherical geometry:
+u
+~
+ϕ
+​
+(
+𝐜
+t
+,
+t
+)
+=
+u
+ϕ
+​
+(
+𝐜
+t
+,
+t
+)
+−
+⟨
+u
+ϕ
+​
+(
+𝐜
+t
+,
+t
+)
+,
+𝐜
+t
+⟩
+​
+𝐜
+t
+.
+\tilde{u}_{\phi}(\mathbf{c}_{t},t)=u_{\phi}(\mathbf{c}_{t},t)-\langle u_{\phi}(\mathbf{c}_{t},t),\mathbf{c}_{t}\rangle\mathbf{c}_{t}.
+(12)
+Finally, the globally refined representation is obtained by forward integration:
+𝐳
+^
+c
+​
+l
+​
+s
+i
+​
+m
+​
+g
+=
+𝐜
+1
+=
+Ψ
+ϕ
+​
+(
+𝐜
+0
+)
+,
+\hat{\mathbf{z}}^{img}_{cls}=\mathbf{c}_{1}=\Psi_{\phi}(\mathbf{c}_{0}),
+(13)
+where
+Ψ
+ϕ
+\Psi_{\phi}
+denotes the numerical flow map induced by Eq.
+11
+.
+Again, we use Euler solver with
+N
+s
+​
+t
+​
+e
+​
+p
+N_{step}
+and step size
+Δ
+​
+t
+=
+1
+/
+N
+s
+​
+t
+​
+e
+​
+p
+\Delta t=1/N_{step}
+as follows:
+𝐜
+t
+k
++
+1
+=
+Norm
+⁡
+(
+𝐜
+t
+k
++
+Δ
+​
+t
+​
+u
+~
+ϕ
+​
+(
+𝐜
+t
+k
+,
+t
+k
+)
+)
+,
+t
+k
+=
+k
+​
+Δ
+​
+t
+.
+\mathbf{c}_{t_{k+1}}=\mathrm{Norm}\big(\mathbf{c}_{t_{k}}+\Delta t\,\tilde{u}_{\phi}(\mathbf{c}_{t_{k}},t_{k})\big),\quad t_{k}=k\Delta t.
+(14)
+Loss formulation.
+In DINOde, we adopt a CLIP-style symmetric contrastive objective to train the velocity networks
+(
+v
+θ
+,
+u
+ϕ
+)
+(v_{\theta},u_{\phi})
+. Here, motivated by the prior work
+[
+24
+]
+,
+we construct a global image representation by concatenating the pooled patch descriptor
+𝐳
+i
+​
+m
+​
+g
+\mathbf{z}^{img}
+and the refined
+CLS
+token
+𝐳
+^
+c
+​
+l
+​
+s
+i
+​
+m
+​
+g
+\hat{\mathbf{z}}^{img}_{cls}
+obtained via GCF:
+𝐳
+|
+⁣
+|
+i
+​
+m
+​
+g
+=
+[
+𝐳
+i
+​
+m
+​
+g
+;
+𝐳
+^
+c
+​
+l
+​
+s
+i
+​
+m
+​
+g
+]
+∈
+ℝ
+2
+​
+D
+.
+\mathbf{z}^{img}_{||}=\Big[\mathbf{z}^{img}\,;\,\hat{\mathbf{z}}^{img}_{cls}\Big]\in\mathbb{R}^{2D}.
+(15)
+For each image-caption pair, we encode the caption with CLIP and produce a vision-aligned text feature
+𝐳
+^
+t
+​
+e
+​
+x
+​
+t
+∈
+ℝ
+D
+\hat{\mathbf{z}}^{text}\in\mathbb{R}^{D}
+obtained with STF (Eq.
+8
+).
+To match dimensionality with
+𝐳
+|
+⁣
+|
+i
+​
+m
+​
+g
+\mathbf{z}^{img}_{||}
+, we repeat the
+𝐳
+^
+t
+​
+e
+​
+x
+​
+t
+\hat{\mathbf{z}}^{text}
+to form
+𝐳
+|
+⁣
+|
+t
+​
+e
+​
+x
+​
+t
+∈
+ℝ
+2
+​
+D
+\mathbf{z}^{text}_{||}\in\mathbb{R}^{2D}
+.
+Given a minibatch of
+B
+B
+image-caption pairs, we compute the similarity matrix
+𝐒
+i
+​
+j
+=
+1
+τ
+(
+𝐳
+|
+|
+,
+i
+i
+​
+m
+​
+g
+)
+⊤
+𝐳
+|
+|
+,
+j
+t
+​
+e
+​
+x
+​
+t
+,
+\mathbf{S}_{ij}=\frac{1}{\tau}\,(\mathbf{z}^{img}_{||,i})^{\top}\mathbf{z}^{text}_{||,j},
+(16)
+where
+τ
+\tau
+is a temperature.
+The symmetric contrastive loss is then defined as
+ℒ
+N
+​
+C
+​
+E
+=
+1
+2
+​
+(
+CE
+⁡
+(
+𝐒
+,
+𝐲
+)
++
+CE
+⁡
+(
+𝐒
+⊤
+,
+𝐲
+)
+)
+,
+𝐲
+=
+[
+1
+,
+…
+,
+B
+]
+,
+\mathcal{L}_{NCE}=\frac{1}{2}\Big(\mathrm{CE}(\mathbf{S},\mathbf{y})+\mathrm{CE}(\mathbf{S}^{\top},\mathbf{y})\Big),\qquad\mathbf{y}=[1,\ldots,B],
+(17)
+where
+CE
+\mathrm{CE}
+and
+𝐲
+\mathbf{y}
+are cross-entropy loss and matching indices, respectively.
+Inference.
+As illustrated in Fig.
+2
+, the inference stage of DINOde utilizes the learned STF to generate semantic anchors for arbitrary categories and performs pixel-level segmentation by measuring their similarity with DINOv3 patch tokens. Specifically, for a given set of
+M
+M
+candidate categories
+{
+c
+m
+}
+m
+=
+1
+M
+\{c_{m}\}_{m=1}^{M}
+, we first extract their textual embeddings using a frozen CLIP text encoder and map them to the source state
+𝐳
+0
+∈
+ℝ
+D
+×
+M
+\mathbf{z}_{0}\in\mathbb{R}^{D\times M}
+via the learnable projection
+W
+W
+. We then perform forward integration from
+t
+=
+0
+t=0
+to
+t
+=
+1
+t=1
+by utilizing the learned velocity network
+v
+θ
+v_{\theta}
+as described in Eq.
+9
+. The resulting target state,
+𝐳
+^
+t
+​
+e
+​
+x
+​
+t
+=
+𝐳
+1
+∈
+ℝ
+D
+×
+M
+\hat{\mathbf{z}}^{text}=\mathbf{z}_{1}\in\mathbb{R}^{D\times M}
+, serves as a set of semantic anchors optimally aligned with the visual manifold of DINO. Finally, the dense segmentation map is generated by computing the cosine similarity between the DINO patch tokens and these aligned semantic anchors
+𝐳
+^
+t
+​
+e
+​
+x
+​
+t
+\hat{\mathbf{z}}^{text}
+.
+4
+Experiments
+4.1
+Experimental Settings
+Datasets.
+To evaluate the robustness and generalizability of our proposed method, we conduct extensive experiments on eight common OVSS benchmarks. Following the categorization in prior literature
+[
+9
+,
+2
+,
+61
+,
+3
+]
+, these datasets are divided into two groups based on the inclusion of a background (bg) class.
+The first group consists of three benchmarks with a background class:
+Pascal VOC 2012 (V21)
+[
+20
+]
+,
+Pascal Context (C60)
+[
+43
+]
+, and
+COCO Object (Object)
+[
+6
+]
+, containing 21, 60, and 81 classes, respectively.
+The second group includes five benchmarks without a background class. Specifically, we evaluate on
+COCO Stuff (Stuff)
+[
+6
+]
+,
+Cityscapes (City)
+[
+17
+]
+, and
+ADE20K (ADE)
+[
+80
+,
+81
+]
+, which comprise 171, 19, and 150 classes, respectively. Furthermore, we report performance on
+Pascal VOC 2012 (V20)
+[
+20
+]
+and
+Pascal Context (C59)
+[
+43
+]
+, both of which exclude the background class to provide a comprehensive comparison.
+Evaluation Protocol and Metrics.
+We follow the evaluation protocols established in previous works
+[
+64
+,
+9
+,
+61
+,
+3
+]
+. During inference, for a fair comparison with the state-of-the-art work
+[
+3
+]
+, input images are resized to a shorter-side length of 448 pixels and processed via sliding window inference with a
+448
+×
+448
+448\times 448
+resolution and a 224-pixel stride.
+Following prior works
+[
+3
+,
+56
+]
+, during inference, the textual embeddings are generated by averaging the encodings of standard prompt templates (
+e.g.
+, “
+a photo of a
+{
+class
+}”).
+The primary evaluation metric for every experiment is the mean-Intersection-over-Union (mIoU).
+Implementation Details.
+Throughout the experiments, we employ DINOv3 ViT-L/16 as our visual backbone and CLIP ViT-L/14 as the textual encoder.
+In contrast to conventional weakly-supervised OVSS methods
+[
+64
+,
+40
+,
+9
+,
+66
+,
+11
+]
+that rely on large-scale image-caption datasets such as CC3M
+[
+50
+]
+(
+∼
+\sim
+3.3M) or CC12M
+[
+10
+]
+(
+∼
+\sim
+12.4M), our DINO and ODE-based approach achieves efficient alignment with significantly less data, specifically training on the COCO 2017 Caption
+[
+36
+,
+14
+]
+train
+set (
+∼
+\sim
+118k images).
+We use the AdamW optimizer with a learning rate of
+1
+×
+10
+−
+4
+1\times 10^{-4}
+and a weight decay of
+0.01
+0.01
+. The model is trained for 20 epochs with a batch size of 256 on a
+single
+NVIDIA RTX 3090 GPU.
+Since we utilize frozen DINOv3 and CLIP encoders, we can leverage pre-cached embeddings, and the aligned text anchors are cached once per class set, allowing further computational efficiency.
+The entire training process, including the initial caching phase, is completed within 4 hours of wall-clock time.
+Consistent with
+[
+9
+,
+3
+]
+, we apply Pixel-Adaptive Mask Refinement (PAMR)
+[
+1
+]
+as a post-processing step to enhance the boundary adherence of the final semantic maps.
+The hyperparameters for our method are as follows: the number of ODE steps
+N
+s
+​
+t
+​
+e
+​
+p
+=
+10
+N_{step}=10
+,
+K
+=
+20
+K=20
+for top-
+K
+K
+pooling, the temperature
+τ
+=
+0.07
+\tau=0.07
+for NCE loss.
+4.2
+Discussions
+Figure 3
+:
+Analysis of Semantic Text Flow (STF) with varying numbers of ODE steps
+. Segmentation maps are obtained using the aligned text embedding
+𝐳
+t
+k
+\mathbf{z}_{t_{k}}
+at each step
+k
+∈
+{
+1
+,
+2
+,
+…
+,
+10
+}
+k\in\{1,2,\ldots,10\}
+.
+(Left) Average mIoU across eight benchmarks, showing the progressive performance improvement during the manifold transition. (Right) Qualitative results on Cityscapes across steps.
+Analysis of Progressive Manifold Transitions.
+To verify whether STF effectively learns the progressive manifold transition via ODE as intended, we perform quantitative and qualitative comparisons across varying numbers of ODE integration steps.
+The average mIoU across eight benchmarks for each step is illustrated in the graph of Fig.
+3
+(left). Notably, the performance exhibits a rapid increase from steps 1 to 8. This trend demonstrates that the velocity network is effectively trained to transport CLIP text embeddings toward the DINO visual manifold in a progressive and stable manner.
+Between steps 8 and 10, the mIoU curve shows a more gradual yet steady improvement. This suggests that once the embeddings reach the vicinity of the DINO manifold, the STF module performs fine-grained adjustments to converge toward the optimal semantic coordinates within the visual space.
+The qualitative results on the Cityscapes dataset, shown in Fig.
+3
+, consistently align with these quantitative observations. In the first 8 steps, we observe rapid improvements in global structure and semantic consistency.
+In the subsequent steps, the results exhibit further improvements in fine details.
+In conclusion, these results demonstrate that our STF successfully learns an optimal manifold transition trajectory, effectively bridging the modality gap between CLIP and DINO.
+Table 1
+:
+Component analysis of the proposed method.
+STF
+VTP
+GCF
+V20
+C59
+Stuff
+City
+ADE
+V21
+C60
+Object
+Avg
+(a)
+88.4
+43.2
+29.7
+42.5
+23.2
+68.0
+39.6
+46.7
+47.7
+(b)
+✓
+88.4
+43.0
+31.2
+44.7
+25.2
+66.6
+39.5
+47.1
+48.2
+(c)
+✓
+✓
+88.5
+43.4
+31.4
+45.4
+25.5
+67.3
+39.6
+47.2
+48.5
+(d)
+✓
+✓
+90.2
+44.3
+31.3
+45.6
+24.8
+69.5
+40.3
+47.2
+49.2
+(e)
+✓
+✓
+✓
+91.1
+44.5
+31.6
+45.4
+25.4
+69.2
+40.7
+48.0
+49.5
+Component Analysis.
+Table
+1
+presents an ablation study evaluating the individual contributions of our proposed Semantic Text Flow (STF) and Global Context Flow (GCF), as well as the impact of Velocity Tangent Projection (VTP).
+In this table, result (a) is the baseline where text-to-visual alignment is performed using a standard MLP with a parameter capacity
+comparable
+to that of the STF Velocity Network.
+A comparison between (a) and (b)–(e) demonstrates that the ODE-based progressive transition via STF achieves superior performance compared to simple static mapping. Notably, the steady improvement in average mIoU from (a) to (c) and (e) suggests that STF successfully learns an optimal transition trajectory for transferring CLIP text embeddings to the DINO visual manifold, surpassing the capabilities of mere feature alignment.
+To verify the role of VTP in preserving the intrinsic geometry of the hyper-spherical feature space, we compare (b) with (c) and (d) with (e); in both cases, VTP leads to meaningful performance improvements.
+This demonstrates that projecting velocity vectors onto the tangent space, thereby maintaining the feature norm during transition, plays an important role in ensuring the stability and accuracy of the progressive manifold transfer.
+Finally, we analyze the effect of GCF, which leverages the DINO
+[CLS]
+token to incorporate global contextual information. GCF ensures that the transition of text embeddings (STF) is not biased toward local visual features but instead accounts for the broader global context. Comparisons between (b) and (d), as well as (c) and (e), demonstrate that GCF yields consistent performance improvements. These results indicate that STF and GCF complementarily optimize the continuous alignment between manifolds.
+Table 2
+:
+Ablation study on the number of ODE steps (
+N
+s
+​
+t
+​
+e
+​
+p
+N_{step}
+).
+Align Method
+N
+s
+​
+t
+​
+e
+​
+p
+N_{step}
+V20
+C59
+Stuff
+City
+ADE
+V21
+C60
+Object
+Avg
+MLP-based
+-
+88.4
+43.2
+29.7
+42.5
+23.2
+68.0
+39.6
+46.7
+47.7
+ODE-based
+5
+89.7
+44.4
+31.7
+43.5
+25.2
+66.7
+40.4
+48.0
+48.7
+10
+91.1
+44.5
+31.6
+45.4
+25.4
+69.2
+40.7
+48.0
+49.5
+50
+91.0
+44.1
+31.9
+46.1
+25.4
+69.1
+40.2
+48.5
+49.6
+Ablation on Number of Steps.
+Table
+2
+analyzes the impact of the number of ODE steps (
+N
+s
+​
+t
+​
+e
+​
+p
+N_{step}
+) used during both the training and inference of the STF and GCF modules.
+We observe that even with
+N
+s
+​
+t
+​
+e
+​
+p
+=
+5
+N_{step}=5
+, our method outperforms the MLP-based discrete mapping, demonstrating the effectiveness of ODE-based transitions for cross-modal alignment.
+The improvement attained at
+N
+s
+​
+t
+​
+e
+​
+p
+=
+10
+N_{step}=10
+further suggests that a sufficient level of granularity enables the model to more successfully navigate the complex manifold gap between the disparate domains.
+For
+N
+s
+​
+t
+​
+e
+​
+p
+≥
+10
+N_{step}\geq 10
+, the average mIoU exhibits a subtle upward trend as the number of steps increases. This suggests that a higher number of steps facilitates a smoother transition trajectory, assisting the model in converging more closely to the optimal position on the target manifold. However, we also observe marginal performance drops in certain benchmarks. This can be attributed to the accumulation of minute errors during the numerical integration process over an excessive number of steps, which potentially causes the final embedding to ‘over-shoot’ its optimal target within the visual manifold.
+Considering the trade-off between performance gains and computational overhead, we select
+N
+s
+​
+t
+​
+e
+​
+p
+=
+10
+N_{step}=10
+as the optimal balance for our framework.
+Generalization to Diverse Backbones.
+Table 3
+:
+Generalization capability across various visual and textual backbones. We compare our proposed alignment (Ours) against the discrete projection baseline (MLP).
+DINOv3(Visual)
+CLIP(Textual)
+Alignment
+V20
+C59
+Stuff
+City
+ADE
+V21
+C60
+Object
+Avg
+ViT-L
+ViT-L
+MLP
+88.4
+43.2
+29.7
+42.5
+23.2
+68.0
+39.6
+46.7
+47.7
+Ours
+91.1
+44.5
+31.6
+45.4
+25.4
+69.2
+40.7
+48.0
+49.5
+ViT-B
+ViT-L
+MLP
+87.3
+39.2
+27.7
+38.1
+20.7
+62.4
+36.1
+41.8
+44.2
+Ours
+89.2
+41.6
+29.3
+37.7
+22.4
+66.2
+38.4
+43.8
+46.1
+ViT-S
+ViT-L
+MLP
+80.3
+34.8
+19.9
+25.8
+15.7
+54.2
+32.7
+31.6
+36.9
+Ours
+84.2
+36.1
+22.6
+29.4
+16.3
+55.6
+33.6
+32.9
+38.8
+ViT-L
+ViT-B
+MLP
+87.7
+43.1
+30.6
+43.8
+24.3
+67.3
+39.5
+46.3
+47.8
+Ours
+90.8
+42.8
+30.5
+42.8
+25.0
+69.8
+39.7
+48.1
+48.7
+To demonstrate the generalization capability of the DINOde, we conduct experiments with various visual and textual backbones, as shown in Table
+3
+.
+As the DINOv3 visual backbone scales down to ViT-B and ViT-S, our continuous flow-based alignment method consistently outperforms the baseline, MLP-based alignment. This suggests that, regardless of the granularity of visual representation, ODE-based trajectory modeling is inherently more effective at bridging the manifold gap between modalities than discrete projection methods.
+Furthermore, DINOde surpasses the MLP-based baseline even when the CLIP textual backbone is transitioned to ViT-B. This demonstrates that our method effectively guides the transition trajectory toward the target DINO visual manifold, even when the underlying composition of the text embedding space is altered.
+These results demonstrate that the DINOde possesses high generalization capability, flexibly accommodating diverse visual and textual manifolds without relying on a specific backbone.
+Table 4
+:
+Geometric diagnostics of manifold preservation. STF consistently
+outperforms the MLP baseline across all criteria.
+Geometric Criterion
+MLP
+STF(Ours)
+(i)
+Neighborhood preservation
+0.575
+0.601
+(ii)
+Angular / geodesic consistency
+0.693
+0.712
+(iii)
+Class-structure preservation
+0.843
+0.871
+(iv)
+Alignment-space compactness
+0.412
+0.423
+Geometric Diagnostics of Manifold Preservation.
+To directly verify that STF preserves the intrinsic geometry of the feature space, we report four geometric diagnostics in Table
+4
+.
+We measure (i) the
+top-10 nearest-neighbor overlap
+between the original CLIP class space and the aligned space,
+(ii) the
+local Pearson correlation of geodesic-distance vectors
+between neighboring classes,
+(iii) linear
+CKA between class-level Gram matrices
+to assess whether the overall semantic structure is preserved, and
+(iv) the
+mean cosine similarity
+between aligned text features and mask-aware DINO patch prototypes of the corresponding classes.
+Across all four criteria, STF consistently surpasses the MLP baseline, indicating that the continuous ODE-based transition better retains neighborhood structure, geodesic consistency, and class-level semantic organization during cross-modal alignment.
+Table 5
+:
+Quantitative comparison with state-of-the-art methods.
+Bold
+and
+Underline
+denote the best and second-best results, respectively.
+Model
+Visual Encoder
+V20
+C59
+Stuff
+City
+ADE
+V21
+C60
+Object
+Avg
+without Mask Refinement
+MaskCLIP
+[
+82
+]
+ECCV22
+CLIP
+29.4
+12.4
+8.8
+11.5
+7.2
+23.3
+11.7
+7.2
+13.9
+SCLIP
+[
+58
+]
+ECCV24
+CLIP
+70.6
+25.2
+17.6
+21.3
+10.9
+44.0
+22.3
+26.9
+29.9
+ClearCLIP
+[
+32
+]
+ECCV24
+CLIP
+80.0
+29.6
+19.9
+27.9
+15.0
+-
+-
+-
+-
+NACLIP
+[
+23
+]
+WACV25
+CLIP
+78.7
+32.1
+21.4
+31.4
+17.3
+52.2
+28.7
+29.9
+36.5
+dino.txt
+[
+24
+]
+CVPR25
+DINOv2(reg)
+62.1
+30.9
+20.9
+32.1
+20.6
+-
+-
+-
+-
+FreeDA
+[
+2
+]
+CVPR24
+DINOv2
+71.8
+35.4
+24.2
+32.3
+19.4
+44.9
+31.1
+24.6
+35.5
+FreeDA
+[
+2
+]
+CVPR24
+CLIP+DINOv2
+85.7
+39.7
+26.3
+33.6
+21.4
+44.1
+34.8
+33.9
+39.9
+ProxyCLIP
+[
+33
+]
+ECCV24
+CLIP+DINOv2(reg)
+85.2
+36.2
+24.6
+35.2
+21.6
+56.6
+33.0
+36.7
+41.1
+ProxyCLIP
+[
+33
+]
+ECCV24
+CLIP+DINO
+83.2
+37.7
+25.6
+40.1
+22.6
+60.6
+34.5
+39.2
+43.0
+CLIPer
+[
+56
+]
+ICCV25
+CLIP
+88.2
+39.8
+25.8
+-
+21.8
+61.2
+34.3
+39.6
+-
+Talk2DINO
+[
+3
+]
+ICCV25
+DINOv2(reg)
+87.1
+39.1
+27.0
+35.8
+21.1
+60.1
+34.2
+37.6
+42.8
+Talk2DINO*
+[
+3
+]
+ICCV25
+DINOv3
+87.7
+43.0
+32.6
+40.8
+24.2
+65.9
+37.9
+48.6
+47.6
+Ours
+DINOv3
+91.1
+44.5
+31.6
+45.4
+25.4
+69.2
+40.7
+48.0
+49.5
+with Mask Refinement
+SCLIP
+[
+58
+]
+ECCV24
+CLIP
+76.3
+27.4
+18.7
+23.9
+11.8
+47.8
+23.8
+26.9
+32.1
+NACLIP
+[
+23
+]
+WACV25
+CLIP
+84.5
+36.4
+24.6
+37.1
+19.6
+57.9
+36.4
+34.6
+41.4
+FreeDA
+[
+2
+]
+CVPR24
+DINOv2
+75.2
+39.0
+27.0
+33.1
+21.3
+45.3
+34.3
+26.7
+37.7
+FreeDA
+[
+2
+]
+CVPR24
+CLIP+DINOv2
+87.1
+42.4
+28.1
+33.8
+22.6
+55.4
+37.1
+36.1
+42.8
+ProxyCLIP
+[
+33
+]
+ECCV24
+CLIP+DINOv2(reg)
+85.8
+37.6
+25.6
+37.5
+22.5
+59.4
+34.6
+39.0
+42.8
+ProxyCLIP
+[
+33
+]
+ECCV24
+CLIP+DINO
+83.2
+38.0
+26.2
+41.0
+22.6
+60.7
+34.7
+39.4
+43.2
+CLIPer
+[
+56
+]
+ICCV25
+CLIP
+90.0
+43.6
+28.7
+-
+24.4
+69.8
+38.0
+43.3
+-
+Talk2DINO
+[
+3
+]
+ICCV25
+DINOv2(reg)
+89.8
+42.7
+29.6
+38.4
+22.9
+66.1
+37.3
+42.3
+46.1
+Talk2DINO*
+[
+3
+]
+ICCV25
+DINOv3
+88.2
+44.3
+33.8
+40.5
+24.8
+67.0
+39.2
+50.4
+48.5
+Ours
+DINOv3
+91.6
+45.3
+32.1
+46.2
+25.9
+69.8
+41.1
+48.4
+50.1
+Comparison to state-of-the-art.
+In Table
+5
+, we present a quantitative comparison between our proposed DINOde and state-of-the-art OVSS methods across eight benchmarks.
+Baseline methods are categorized into training-free OVSS approaches
+[
+82
+,
+51
+,
+5
+,
+58
+,
+32
+,
+57
+,
+41
+,
+23
+,
+2
+,
+33
+,
+56
+]
+and weakly-supervised OVSS methods
+[
+64
+,
+40
+,
+9
+,
+35
+,
+44
+,
+70
+,
+7
+,
+24
+,
+3
+]
+that leverage image-caption pairs.
+We conduct comprehensive comparisons with representative baselines and recent state-of-the-art approaches, particularly dino.txt
+[
+24
+]
+and Talk2DINO
+[
+3
+]
+, which also utilize image-caption pairs for training.
+To ensure a fair comparison, the results for Talk2DINO* in Table
+5
+and Fig.
+4
+were obtained using officially released checkpoints and source code integrated with a DINOv3 backbone.
+Specifically for benchmarks with a background, we conducted an exhaustive search for the optimal background threshold to ensure peak performance of Talk2DINO*.
+Our method outperforms existing state-of-the-art approaches on most benchmarks (6 out of 8), both with and without mask refinement.
+Notably, compared with Talk2DINO*, which employs the same DINOv3 visual encoder backbone, our approach achieves an average mIoU of 49.5% before mask refinement, yielding a 1.9%p improvement.
+Upon incorporating the final mask refinement step, our framework reaches a peak average mIoU of 50.1%, further consolidating its superior performance across most of the benchmarks.
+This result suggests that the gains are not merely due to the superior visual representations of the backbone.
+The superiority of our approach is further supported by the qualitative comparisons presented in Fig.
+4
+, which illustrates the results across three distinct benchmarks: Pascal VOC (V21), Cityscapes (City), and Pascal Context (C59).
+Notably, in the Cityscapes examples (Fig.
+4
+middle row), our method successfully captures small
+Bus
+and
+vegetation
+classes that the compared baselines fail to identify.
+Additional qualitative comparison results are provided in the
+Supplementary Materials.
+Our results exhibit noticeable improvements in fine details compared to other SOTA methods, demonstrating that the ODE-based transition effectively achieves optimal textual-visual manifold alignment.
+Figure 4
+:
+Qualitative comparison with the state-of-the-art methods. The result of Talk2DINO* is obtained using the DINOv3 backbone for a fair comparison.
+5
+Conclusion
+In this work, we propose DINOde, an ODE-based alignment framework that bridges the semantic gap between self-supervised visual representations and text representations for open-vocabulary semantic segmentation. Existing MLP-based projection methods approximate the complex relationship between heterogeneous representation manifolds through a single-step mapping, which often fails to preserve the intrinsic geometry of the feature space. To address this limitation, in DINOde, we propose Semantic Text Flow (STF) that gradually evolves text embeddings toward the DINO feature space along an ODE trajectory, enabling smooth cross-modal alignment. In addition, Global Context Flow (GCF) progressively refines the global image representation carried by the
+[CLS]
+token to better capture holistic visual semantics. To further preserve the hyperspherical geometry of the feature space, we introduce Velocity Tangent Projection (VTP), which constrains the velocity field to the tangent space and enables geometry-preserving alignment. Extensive experiments demonstrate that the proposed DINOde effectively improves cross-modal representation learning and consistently enhances performance on OVSS benchmarks.
+These results highlight the potential of flow-based alignment for bridging vision and language representations. As future work, since modern multimodal large language models map frozen visual features into the language space via a single MLP projector, which is analogous to the discrete baseline we revisit, we expect continuous ODE-based alignment to be a promising direction for improving fine-grained visual grounding in MLLMs.
+Acknowledgements
+This research was supported by the National Research Foundation (NRF) funded by the Korean government (MSIT) (No. RS-2026-25561904) and by the National Research Foundation of Korea(NRF) grant funded by the Korea government(MSIT) (RS-2026-25473963).
+References
+[1]
+N. Araslanov and S. Roth
+(2020)
+Single-stage semantic segmentation from image labels
+.
+In
+Proceedings of the IEEE/CVF conference on computer vision and pattern recognition
+,
+pp. 4253–4262
+.
+Cited by:
+§4.1
+.
+[2]
+L. Barsellotti, R. Amoroso, M. Cornia, L. Baraldi, and R. Cucchiara
+(2024)
+Training-free open-vocabulary segmentation with offline diffusion-augmented prototype generation
+.
+In
+Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition
+,
+pp. 3689–3698
+.
+Cited by:
+§2.1
+,
+§4.1
+,
+§4.2
+,
+Table 5
+,
+Table 5
+,
+Table 5
+,
+Table 5
+.
+[3]
+L. Barsellotti, L. Bianchi, N. Messina, F. Carrara, M. Cornia, L. Baraldi, F. Falchi, and R. Cucchiara
+(2025)
+Talking to dino: bridging self-supervised vision backbones with language for open-vocabulary segmentation
+.
+In
+Proceedings of the IEEE/CVF International Conference on Computer Vision
+,
+pp. 22025–22035
+.
+Cited by:
+§S1.1
+,
+§S1.1
+,
+§S1.1
+,
+§1
+,
+§S2
+,
+§4.1
+,
+§4.1
+,
+§4.1
+,
+§4.2
+,
+Table 5
+,
+Table 5
+,
+Table 5
+,
+Table 5
+.
+[4]
+J. Behrmann, W. Grathwohl, R. T. Chen, D. Duvenaud, and J. Jacobsen
+(2019)
+Invertible residual networks
+.
+In
+International conference on machine learning
+,
+pp. 573–582
+.
+Cited by:
+§2.3
+.
+[5]
+W. Bousselham, F. Petersen, V. Ferrari, and H. Kuehne
+(2024)
+Grounding everything: emerging localization properties in vision-language transformers
+.
+In
+Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition
+,
+pp. 3828–3837
+.
+Cited by:
+§2.1
+,
+§4.2
+.
+[6]
+H. Caesar, J. Uijlings, and V. Ferrari
+(2018)
+Coco-stuff: thing and stuff classes in context
+.
+In
+Proceedings of the IEEE conference on computer vision and pattern recognition
+,
+pp. 1209–1218
+.
+Cited by:
+§4.1
+.
+[7]
+K. Cai, P. Ren, Y. Zhu, H. Xu, J. Liu, C. Li, G. Wang, and X. Liang
+(2023)
+Mixreorg: cross-modal mixed patch reorganization is a good mask learner for open-world semantic segmentation
+.
+In
+Proceedings of the IEEE/CVF International Conference on Computer Vision
+,
+pp. 1196–1205
+.
+Cited by:
+§2.1
+,
+§4.2
+.
+[8]
+M. Caron, H. Touvron, I. Misra, H. Jégou, J. Mairal, P. Bojanowski, and A. Joulin
+(2021)
+Emerging properties in self-supervised vision transformers
+.
+In
+Proceedings of the IEEE/CVF international conference on computer vision
+,
+pp. 9650–9660
+.
+Cited by:
+§1
+,
+§2.2
+.
+[9]
+J. Cha, J. Mun, and B. Roh
+(2023)
+Learning to generate text-grounded mask for open-world semantic segmentation from only image-text pairs
+.
+In
+Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition
+,
+pp. 11165–11174
+.
+Cited by:
+§1
+,
+§2.1
+,
+§4.1
+,
+§4.1
+,
+§4.1
+,
+§4.2
+.
+[10]
+S. Changpinyo, P. Sharma, N. Ding, and R. Soricut
+(2021)
+Conceptual 12m: pushing web-scale image-text pre-training to recognize long-tail visual concepts
+.
+In
+Proceedings of the IEEE/CVF conference on computer vision and pattern recognition
+,
+pp. 3558–3568
+.
+Cited by:
+§4.1
+.
+[11]
+J. Chen, D. Zhu, G. Qian, B. Ghanem, Z. Yan, C. Zhu, F. Xiao, S. C. Culatana, and M. Elhoseiny
+(2023)
+Exploring open-vocabulary semantic segmentation from clip vision encoder distillation only
+.
+In
+Proceedings of the IEEE/CVF International Conference on Computer Vision
+,
+pp. 699–710
+.
+Cited by:
+§4.1
+.
+[12]
+L. Chen, Y. Zhu, G. Papandreou, F. Schroff, and H. Adam
+(2018)
+Encoder-decoder with atrous separable convolution for semantic image segmentation
+.
+In
+Proceedings of the European conference on computer vision (ECCV)
+,
+pp. 801–818
+.
+Cited by:
+§1
+.
+[13]
+R. T. Chen, Y. Rubanova, J. Bettencourt, and D. K. Duvenaud
+(2018)
+Neural ordinary differential equations
+.
+Advances in neural information processing systems
+31
+.
+Cited by:
+§2.3
+.
+[14]
+X. Chen, H. Fang, T. Lin, R. Vedantam, S. Gupta, P. Dollár, and C. L. Zitnick
+(2015)
+Microsoft coco captions: data collection and evaluation server
+.
+arXiv preprint arXiv:1504.00325
+.
+Cited by:
+§4.1
+.
+[15]
+B. Cheng, A. Schwing, and A. Kirillov
+(2021)
+Per-pixel classification is not all you need for semantic segmentation
+.
+Advances in neural information processing systems
+34
+,
+pp. 17864–17875
+.
+Cited by:
+§1
+.
+[16]
+H. Cho, S. Yoon, H. Kweon, and K. Yoon
+(2024)
+Finding meaning in points: weakly supervised semantic segmentation for event cameras
+.
+In
+European Conference on Computer Vision
+,
+pp. 266–286
+.
+Cited by:
+§2.1
+.
+[17]
+M. Cordts, M. Omran, S. Ramos, T. Rehfeld, M. Enzweiler, R. Benenson, U. Franke, S. Roth, and B. Schiele
+(2016)
+The cityscapes dataset for semantic urban scene understanding
+.
+In
+Proceedings of the IEEE conference on computer vision and pattern recognition
+,
+pp. 3213–3223
+.
+Cited by:
+§4.1
+.
+[18]
+T. Darcet, M. Oquab, J. Mairal, and P. Bojanowski
+(2023)
+Vision transformers need registers
+.
+arXiv preprint arXiv:2309.16588
+.
+Cited by:
+§2.2
+.
+[19]
+E. Dupont, A. Doucet, and Y. W. Teh
+(2019)
+Augmented neural odes
+.
+Advances in neural information processing systems
+32
+.
+Cited by:
+§2.3
+.
+[20]
+M. Everingham, L. Van Gool, C. K. Williams, J. Winn, and A. Zisserman
+(2010)
+The pascal visual object classes (voc) challenge
+.
+International journal of computer vision
+88
+(
+2
+),
+pp. 303–338
+.
+Cited by:
+§4.1
+.
+[21]
+A. Gandhamal, A. Sikdar, and S. Sundaram
+(2025)
+OV-coast: cost aggregation with optimal transport for open-vocabulary semantic segmentation
+.
+arXiv preprint arXiv:2506.03706
+.
+Cited by:
+§2.3
+.
+[22]
+G. Ghiasi, X. Gu, Y. Cui, and T. Lin
+(2022)
+Scaling open-vocabulary image segmentation with image-level labels
+.
+In
+European conference on computer vision
+,
+pp. 540–557
+.
+Cited by:
+§2.1
+.
+[23]
+S. Hajimiri, I. B. Ayed, and J. Dolz
+(2025)
+Pay attention to your neighbours: training-free open-vocabulary semantic segmentation
+.
+In
+2025 IEEE/CVF Winter Conference on Applications of Computer Vision (WACV)
+,
+pp. 5061–5071
+.
+Cited by:
+§4.2
+,
+Table 5
+,
+Table 5
+.
+[24]
+C. Jose, T. Moutakanni, D. Kang, F. Baldassarre, T. Darcet, H. Xu, D. Li, M. Szafraniec, M. Ramamonjisoa, M. Oquab,
+et al.
+(2025)
+Dinov2 meets text: a unified framework for image-and pixel-level vision-language alignment
+.
+In
+Proceedings of the Computer Vision and Pattern Recognition Conference
+,
+pp. 24905–24916
+.
+Cited by:
+§1
+,
+§3.2
+,
+§4.2
+,
+Table 5
+.
+[25]
+D. Kang and M. Cho
+(2024)
+In defense of lazy visual grounding for open-vocabulary semantic segmentation
+.
+In
+European Conference on Computer Vision
+,
+pp. 143–164
+.
+Cited by:
+§2.1
+.
+[26]
+J. Kim, H. Kwon, H. Kweon, and K. Yoon
+(2026)
+Bootstrapping video semantic segmentation model via distillation-assisted test-time adaptation
+.
+In
+Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition
+,
+pp. 10766–10777
+.
+Cited by:
+§1
+.
+[27]
+A. Kirillov, E. Mintun, N. Ravi, H. Mao, C. Rolland, L. Gustafson, T. Xiao, S. Whitehead, A. C. Berg, W. Lo,
+et al.
+(2023)
+Segment anything
+.
+In
+Proceedings of the IEEE/CVF international conference on computer vision
+,
+pp. 4015–4026
+.
+Cited by:
+§S2
+,
+Table 10
+.
+[28]
+H. Kweon, S. Yoon, H. Kim, D. Park, and K. Yoon
+(2021)
+Unlocking the potential of ordinary classifier: class-specific adversarial erasing framework for weakly supervised semantic segmentation
+.
+In
+Proceedings of the IEEE/CVF international conference on computer vision
+,
+pp. 6994–7003
+.
+Cited by:
+§2.1
+.
+[29]
+H. Kweon, S. Yoon, and K. Yoon
+(2023)
+Weakly supervised semantic segmentation via adversarial learning of classifier and reconstructor
+.
+In
+Proceedings of the IEEE/CVF conference on computer vision and pattern recognition
+,
+pp. 11329–11339
+.
+Cited by:
+§2.1
+.
+[30]
+H. Kwon, J. Jeong, S. Yoon, and K. Yoon
+(2024)
+Phase concentration and shortcut suppression for weakly supervised semantic segmentation
+.
+In
+European Conference on Computer Vision
+,
+pp. 293–312
+.
+Cited by:
+§2.1
+.
+[31]
+Z. Lai
+(2025)
+Exploring simple open-vocabulary semantic segmentation
+.
+In
+Proceedings of the Computer Vision and Pattern Recognition Conference
+,
+pp. 30221–30230
+.
+Cited by:
+§2.2
+.
+[32]
+M. Lan, C. Chen, Y. Ke, X. Wang, L. Feng, and W. Zhang
+(2024)
+Clearclip: decomposing clip representations for dense vision-language inference
+.
+In
+European Conference on Computer Vision
+,
+pp. 143–160
+.
+Cited by:
+§2.1
+,
+§4.2
+,
+Table 5
+.
+[33]
+M. Lan, C. Chen, Y. Ke, X. Wang, L. Feng, and W. Zhang
+(2024)
+Proxyclip: proxy attention improves clip for open-vocabulary segmentation
+.
+In
+European Conference on Computer Vision
+,
+pp. 70–88
+.
+Cited by:
+§2.1
+,
+§4.2
+,
+Table 5
+,
+Table 5
+,
+Table 5
+,
+Table 5
+.
+[34]
+B. Li, K. Q. Weinberger, S. Belongie, V. Koltun, and R. Ranftl
+(2022)
+Language-driven semantic segmentation
+.
+In
+International Conference on Learning Representations
+,
+External Links:
+Link
+Cited by:
+§1
+,
+§2.1
+.
+[35]
+F. Liang, B. Wu, X. Dai, K. Li, Y. Zhao, H. Zhang, P. Zhang, P. Vajda, and D. Marculescu
+(2023)
+Open-vocabulary semantic segmentation with mask-adapted clip
+.
+In
+Proceedings of the IEEE/CVF conference on computer vision and pattern recognition
+,
+pp. 7061–7070
+.
+Cited by:
+§1
+,
+§2.1
+,
+§2.1
+,
+§4.2
+.
+[36]
+T. Lin, M. Maire, S. Belongie, J. Hays, P. Perona, D. Ramanan, P. Dollár, and C. L. Zitnick
+(2014)
+Microsoft coco: common objects in context
+.
+In
+European conference on computer vision
+,
+pp. 740–755
+.
+Cited by:
+§4.1
+.
+[37]
+Y. Lipman, R. T. Chen, H. Ben-Hamu, M. Nickel, and M. Le
+(2022)
+Flow matching for generative modeling
+.
+arXiv preprint arXiv:2210.02747
+.
+Cited by:
+§2.3
+.
+[38]
+X. Liu, C. Gong, and Q. Liu
+(2022)
+Flow straight and fast: learning to generate and transfer data with rectified flow
+.
+arXiv preprint arXiv:2209.03003
+.
+Cited by:
+§2.3
+.
+[39]
+A. Lou, D. Lim, I. Katsman, L. Huang, Q. Jiang, S. N. Lim, and C. M. De Sa
+(2020)
+Neural manifold ordinary differential equations
+.
+Advances in Neural Information Processing Systems
+33
+,
+pp. 17548–17558
+.
+Cited by:
+§2.3
+.
+[40]
+H. Luo, J. Bao, Y. Wu, X. He, and T. Li
+(2023)
+Segclip: patch aggregation with learnable centers for open-vocabulary semantic segmentation
+.
+In
+International Conference on Machine Learning
+,
+pp. 23033–23044
+.
+Cited by:
+§2.1
+,
+§4.1
+,
+§4.2
+.
+[41]
+J. Luo, S. Khandelwal, L. Sigal, and B. Li
+(2024)
+Emergent open-vocabulary semantic segmentation from off-the-shelf vision-language models
+.
+In
+Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition
+,
+pp. 4029–4040
+.
+Cited by:
+§2.1
+,
+§4.2
+.
+[42]
+E. Mathieu and M. Nickel
+(2020)
+Riemannian continuous normalizing flows
+.
+Advances in neural information processing systems
+33
+,
+pp. 2503–2515
+.
+Cited by:
+§2.3
+.
+[43]
+R. Mottaghi, X. Chen, X. Liu, N. Cho, S. Lee, S. Fidler, R. Urtasun, and A. Yuille
+(2014)
+The role of context for object detection and semantic segmentation in the wild
+.
+In
+Proceedings of the IEEE conference on computer vision and pattern recognition
+,
+pp. 891–898
+.
+Cited by:
+§4.1
+.
+[44]
+J. Mukhoti, T. Lin, O. Poursaeed, R. Wang, A. Shah, P. H. Torr, and S. Lim
+(2023)
+Open vocabulary semantic segmentation with patch aligned contrastive learning
+.
+In
+Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition
+,
+pp. 19413–19423
+.
+Cited by:
+§2.1
+,
+§4.2
+.
+[45]
+L. Mur-Labadia, M. Muckley, A. Bar, M. Assran, K. Sinha, M. Rabbat, Y. LeCun, N. Ballas, and A. Bardes
+(2026)
+V-jepa 2.1: unlocking dense features in video self-supervised learning
+.
+arXiv preprint arXiv:2603.14482
+.
+Cited by:
+§S2
+,
+Table 10
+.
+[46]
+M. Oquab, T. Darcet, T. Moutakanni, H. Vo, M. Szafraniec, V. Khalidov, P. Fernandez, D. Haziza, F. Massa, A. El-Nouby,
+et al.
+(2023)
+Dinov2: learning robust visual features without supervision
+.
+arXiv preprint arXiv:2304.07193
+.
+Cited by:
+§1
+,
+§2.2
+.
+[47]
+A. Radford, J. W. Kim, C. Hallacy, A. Ramesh, G. Goh, S. Agarwal, G. Sastry, A. Askell, P. Mishkin, J. Clark,
+et al.
+(2021)
+Learning transferable visual models from natural language supervision
+.
+In
+International conference on machine learning
+,
+pp. 8748–8763
+.
+Cited by:
+§1
+,
+§2.1
+,
+§2.1
+,
+§2.1
+,
+§2.2
+,
+§2.2
+,
+§2.3
+.
+[48]
+D. Rezende and S. Mohamed
+(2015)
+Variational inference with normalizing flows
+.
+In
+International conference on machine learning
+,
+pp. 1530–1538
+.
+Cited by:
+§2.3
+.
+[49]
+O. Ronneberger, P. Fischer, and T. Brox
+(2015)
+U-net: convolutional networks for biomedical image segmentation
+.
+In
+International Conference on Medical image computing and computer-assisted intervention
+,
+pp. 234–241
+.
+Cited by:
+§1
+.
+[50]
+P. Sharma, N. Ding, S. Goodman, and R. Soricut
+(2018)
+Conceptual captions: a cleaned, hypernymed, image alt-text dataset for automatic image captioning
+.
+In
+Proceedings of the 56th Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers)
+,
+pp. 2556–2565
+.
+Cited by:
+§4.1
+.
+[51]
+G. Shin, W. Xie, and S. Albanie
+(2022)
+Reco: retrieve and co-segment for zero-shot transfer
+.
+Advances in Neural Information Processing Systems
+35
+,
+pp. 33754–33767
+.
+Cited by:
+§2.1
+,
+§4.2
+.
+[52]
+O. Siméoni, G. Puy, H. V. Vo, S. Roburin, S. Gidaris, A. Bursuc, P. Pérez, R. Marlet, and J. Ponce
+(2021)
+Localizing objects with self-supervised transformers and no labels
+.
+arXiv preprint arXiv:2109.14279
+.
+Cited by:
+§2.2
+.
+[53]
+O. Siméoni, H. V. Vo, M. Seitzer, F. Baldassarre, M. Oquab, C. Jose, V. Khalidov, M. Szafraniec, S. Yi, M. Ramamonjisoa,
+et al.
+(2025)
+Dinov3
+.
+arXiv preprint arXiv:2508.10104
+.
+Cited by:
+§1
+,
+§2.2
+,
+§2.3
+.
+[54]
+G. Sun, Y. Liu, H. Ding, T. Probst, and L. Van Gool
+(2022)
+Coarse-to-fine feature mining for video semantic segmentation
+.
+In
+proceedings of the IEEE/CVF conference on computer vision and pattern recognition
+,
+pp. 3126–3137
+.
+Cited by:
+§1
+.
+[55]
+G. Sun, Y. Liu, H. Ding, M. Wu, and L. Van Gool
+(2024)
+Learning local and global temporal contexts for video semantic segmentation
+.
+IEEE Transactions on Pattern Analysis and Machine Intelligence
+.
+Cited by:
+§1
+.
+[56]
+L. Sun, J. Cao, J. Xie, X. Jiang, and Y. Pang
+(2025)
+Cliper: hierarchically improving spatial representation of clip for open-vocabulary semantic segmentation
+.
+In
+Proceedings of the IEEE/CVF International Conference on Computer Vision
+,
+pp. 23199–23209
+.
+Cited by:
+§S1.1
+,
+§S1.1
+,
+§S1.1
+,
+Table 6
+,
+Table 6
+,
+§2.1
+,
+§4.1
+,
+§4.2
+,
+Table 5
+,
+Table 5
+.
+[57]
+S. Sun, R. Li, P. Torr, X. Gu, and S. Li
+(2024)
+Clip as rnn: segment countless visual concepts without training endeavor
+.
+In
+Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition
+,
+pp. 13171–13182
+.
+Cited by:
+§2.1
+,
+§4.2
+.
+[58]
+F. Wang, J. Mei, and A. Yuille
+(2024)
+Sclip: rethinking self-attention for dense vision-language inference
+.
+In
+European conference on computer vision
+,
+pp. 315–332
+.
+Cited by:
+§4.2
+,
+Table 5
+,
+Table 5
+.
+[59]
+Y. Wang, X. Shen, Y. Yuan, Y. Du, M. Li, S. X. Hu, J. L. Crowley, and D. Vaufreydaz
+(2023)
+Tokencut: segmenting objects in images and videos with self-supervised transformer and normalized cut
+.
+IEEE transactions on pattern analysis and machine intelligence
+45
+(
+12
+),
+pp. 15790–15801
+.
+Cited by:
+§2.2
+.
+[60]
+M. Wysoczańska, M. Ramamonjisoa, T. Trzciński, and O. Siméoni
+(2024)
+Clip-diy: clip dense inference yields open-vocabulary semantic segmentation for-free
+.
+In
+Proceedings of the IEEE/CVF Winter Conference on Applications of Computer Vision
+,
+pp. 1403–1413
+.
+Cited by:
+§2.1
+.
+[61]
+M. Wysoczańska, O. Siméoni, M. Ramamonjisoa, A. Bursuc, T. Trzciński, and P. Pérez
+(2024)
+Clip-dinoiser: teaching clip a few dino tricks for open-vocabulary semantic segmentation
+.
+In
+European Conference on Computer Vision
+,
+pp. 320–337
+.
+Cited by:
+§2.2
+,
+§4.1
+,
+§4.1
+.
+[62]
+E. Xie, W. Wang, Z. Yu, A. Anandkumar, J. M. Alvarez, and P. Luo
+(2021)
+SegFormer: simple and efficient design for semantic segmentation with transformers
+.
+Advances in neural information processing systems
+34
+,
+pp. 12077–12090
+.
+Cited by:
+§1
+.
+[63]
+J. Xie, X. Hou, K. Ye, and L. Shen
+(2022)
+Clims: cross language image matching for weakly supervised semantic segmentation
+.
+In
+Proceedings of the IEEE/CVF conference on computer vision and pattern recognition
+,
+pp. 4483–4492
+.
+Cited by:
+§2.1
+.
+[64]
+J. Xu, S. De Mello, S. Liu, W. Byeon, T. Breuel, J. Kautz, and X. Wang
+(2022)
+Groupvit: semantic segmentation emerges from text supervision
+.
+In
+Proceedings of the IEEE/CVF conference on computer vision and pattern recognition
+,
+pp. 18134–18144
+.
+Cited by:
+§1
+,
+§2.1
+,
+§4.1
+,
+§4.1
+,
+§4.2
+.
+[65]
+J. Xu, S. Liu, A. Vahdat, W. Byeon, X. Wang, and S. De Mello
+(2023)
+Open-vocabulary panoptic segmentation with text-to-image diffusion models
+.
+In
+Proceedings of the IEEE/CVF conference on computer vision and pattern recognition
+,
+pp. 2955–2966
+.
+Cited by:
+§2.1
+.
+[66]
+J. Xu, J. Hou, Y. Zhang, R. Feng, Y. Wang, Y. Qiao, and W. Xie
+(2023)
+Learning open-vocabulary semantic segmentation models from natural language supervision
+.
+In
+Proceedings of the IEEE/CVF conference on computer vision and pattern recognition
+,
+pp. 2935–2944
+.
+Cited by:
+§4.1
+.
+[67]
+L. Xu, W. Ouyang, M. Bennamoun, F. Boussaid, and D. Xu
+(2022)
+Multi-class token transformer for weakly supervised semantic segmentation
+.
+In
+Proceedings of the IEEE/CVF conference on computer vision and pattern recognition
+,
+pp. 4310–4319
+.
+Cited by:
+§2.1
+.
+[68]
+M. Xu, Z. Zhang, F. Wei, H. Hu, and X. Bai
+(2023)
+Side adapter network for open-vocabulary semantic segmentation
+.
+In
+Proceedings of the IEEE/CVF conference on computer vision and pattern recognition
+,
+pp. 2945–2954
+.
+Cited by:
+§2.1
+.
+[69]
+M. Xu, Z. Zhang, F. Wei, Y. Lin, Y. Cao, H. Hu, and X. Bai
+(2022)
+A simple baseline for open-vocabulary semantic segmentation with pre-trained vision-language model
+.
+In
+European conference on computer vision
+,
+pp. 736–753
+.
+Cited by:
+§2.1
+.
+[70]
+M. Yi, Q. Cui, H. Wu, C. Yang, O. Yoshie, and H. Lu
+(2023)
+A simple framework for text-supervised semantic segmentation
+.
+In
+Proceedings of the IEEE/CVF conference on computer vision and pattern recognition
+,
+pp. 7071–7080
+.
+Cited by:
+§2.1
+,
+§4.2
+.
+[71]
+S. Yoon, H. Kweon, J. Cho, S. Kim, and K. Yoon
+(2022)
+Adversarial erasing framework via triplet with gated pyramid pooling layer for weakly supervised semantic segmentation
+.
+In
+European conference on computer vision
+,
+pp. 326–344
+.
+Cited by:
+§S2
+,
+§3.2
+.
+[72]
+S. Yoon, H. Kwon, J. Jeong, D. Park, and K. Yoon
+(2024)
+Diffusion-guided weakly supervised semantic segmentation
+.
+In
+European Conference on Computer Vision
+,
+pp. 393–411
+.
+Cited by:
+§2.1
+.
+[73]
+S. Yoon, H. Kwon, H. Kim, and K. Yoon
+(2024)
+Class tokens infusion for weakly supervised semantic segmentation
+.
+In
+Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition
+,
+pp. 3595–3605
+.
+Cited by:
+§2.1
+.
+[74]
+L. Yu, P. Poirson, S. Yang, A. C. Berg, and T. L. Berg
+(2016)
+Modeling context in referring expressions
+.
+In
+European conference on computer vision
+,
+pp. 69–85
+.
+Cited by:
+Figure 8
+,
+Figure 8
+,
+§S2
+.
+[75]
+Q. Yu, J. He, X. Deng, X. Shen, and L. Chen
+(2023)
+Convolutions die hard: open-vocabulary segmentation with single frozen convolutional clip
+.
+Advances in Neural Information Processing Systems
+36
+,
+pp. 32215–32234
+.
+Cited by:
+§1
+,
+§2.1
+.
+[76]
+Y. Yuan, X. Chen, and J. Wang
+(2020)
+Object-contextual representations for semantic segmentation
+.
+In
+Computer Vision–ECCV 2020: 16th European Conference, Glasgow, UK, August 23–28, 2020, Proceedings, Part VI 16
+,
+pp. 173–190
+.
+Cited by:
+§1
+.
+[77]
+X. Zhai, B. Mustafa, A. Kolesnikov, and L. Beyer
+(2023)
+Sigmoid loss for language image pre-training
+.
+In
+Proceedings of the IEEE/CVF international conference on computer vision
+,
+pp. 11975–11986
+.
+Cited by:
+§S2
+,
+Table 10
+.
+[78]
+H. Zhang, F. Li, X. Zou, S. Liu, C. Li, J. Yang, and L. Zhang
+(2023)
+A simple framework for open-vocabulary segmentation and detection
+.
+In
+Proceedings of the IEEE/CVF International Conference on Computer Vision
+,
+pp. 1020–1031
+.
+Cited by:
+§2.1
+.
+[79]
+Z. T. Zheng Ding
+(2023)
+Open-vocabulary universal image segmentation with maskclip
+.
+In
+International Conference on Machine Learning
+,
+Cited by:
+§1
+,
+§2.1
+.
+[80]
+B. Zhou, H. Zhao, X. Puig, S. Fidler, A. Barriuso, and A. Torralba
+(2017)
+Scene parsing through ade20k dataset
+.
+In
+Proceedings of the IEEE conference on computer vision and pattern recognition
+,
+pp. 633–641
+.
+Cited by:
+§4.1
+.
+[81]
+B. Zhou, H. Zhao, X. Puig, T. Xiao, S. Fidler, A. Barriuso, and A. Torralba
+(2019)
+Semantic understanding of scenes through the ade20k dataset
+.
+International journal of computer vision
+127
+(
+3
+),
+pp. 302–321
+.
+Cited by:
+§4.1
+.
+[82]
+C. Zhou, C. C. Loy, and B. Dai
+(2022)
+Extract free dense labels from clip
+.
+In
+European conference on computer vision
+,
+pp. 696–712
+.
+Cited by:
+§4.2
+,
+Table 5
+.
+[83]
+J. Zhou, C. Wei, H. Wang, W. Shen, C. Xie, A. Yuille, and T. Kong
+(2021)
+Ibot: image bert pre-training with online tokenizer
+.
+arXiv preprint arXiv:2111.07832
+.
+Cited by:
+§S2
+,
+Table 10
+.
+[84]
+X. Zou, Z. Dou, J. Yang, Z. Gan, L. Li, C. Li, X. Dai, H. Behl, J. Wang, L. Yuan,
+et al.
+(2023)
+Generalized decoding for pixel, image, and language
+.
+In
+Proceedings of the IEEE/CVF conference on computer vision and pattern recognition
+,
+pp. 15116–15127
+.
+Cited by:
+§2.1
+.
+Supplementary Materials
+S1
+Additional Details
+S1.1
+Implementation Details
+We strictly adhere to the experimental protocols established in prior state-of-the-art works
+[
+56
+,
+3
+]
+regarding prompt templates, background handling, and mask refinement(PAMR) settings to ensure a fair and consistent comparison.
+Background Handling.
+The strategy for background management varies depending on the benchmark characteristics. For benchmarks without a dedicated background class (V20, C59, Stuff, City, and ADE), we restrict the model to predict only foreground classes, following Talk2DINO
+[
+3
+]
+. In these instances, the background annotations provided in the ground truth (GT) for Pascal VOC, Context, and ADE20K are treated as ignored regions.
+For benchmarks that include a background category (V21, C60, and Object), we follow CLIPer
+[
+56
+]
+. We incorporate the background into the prediction space and utilize background thresholding to reassign regions with confidence scores below a certain threshold to the background class. Following the strict implementation of CLIPer, we employ the benchmark-specific background classes listed in Table
+6
+. When a benchmark contains multiple background categories, the final background probability is computed as the maximum value among the predicted background class probabilities.
+Prompt Templates.
+For generating text embeddings via the CLIP text encoder, we adopt the specific prompt templates utilized in CLIPer
+[
+56
+]
+.
+Mask Refinement.
+For mask refinement, we adopt Pixel-Adaptive Mask Refinement (PAMR) following Talk2DINO
+[
+3
+]
+. Specifically, we apply local neighborhood kernels with dilation rates of
+{
+1
+,
+2
+,
+4
+,
+8
+,
+12
+,
+24
+}
+\{1,2,4,8,12,24\}
+and run 10 refinement iterations to refine the predicted mask.
+S1.2
+Architectural Details
+As shown in Fig.
+5
+, throughout the experiments, the MLP baseline and our velocity network are designed to be identical except for the time conditioning to ensure a fair comparison. To minimize the parameter increase introduced by the Time MLP and FiLM layers used only in the velocity network, we set
+d
+​
+i
+​
+m
+=
+1024
+dim=1024
+and
+d
+​
+i
+​
+m
+h
+​
+i
+​
+d
+​
+d
+​
+e
+​
+n
+dim_{hidden}
+=
+512
+=512
+for the velocity network. As a result, the MLP baseline has 8.4M parameters, while the velocity network in DINOde has 7.5M parameters (about 10%
+fewer
+than the MLP baseline).
+Table 6
+:
+Background categories used for each benchmark, following the CLIPer
+[
+56
+]
+.
+Benchmark
+Background Classes
+V21
+ground, land, grass, tree, building, wall, sky, lake, water, river, sea, railway, railroad,
+keyboard, helmet, cloud, house, mountain, ocean, road, rock, street, valley, bridge, sign
+Object
+ground, land, grass, tree, building, wall, sky, lake, water, river, sea, railway,
+railroad, helmet, cloud, house, mountain, ocean, road, rock, street, valley, bridge
+C60
+background
+Figure 5
+:
+Illustration of network architectures. (a) MLP baseline, (b) Velocity network of DINOde.
+S2
+Additional Discussion
+Computational Cost.
+Table
+7
+reports the inference time of the main
+components in our pipeline, including the visual backbone,
+the CLIP text encoder, and the visual-text alignment.
+All measurements are averaged across the VOC dataset.
+Here, we compare a discrete single-step projection (MLP) with the proposed Semantic Text Flow (STF) evaluated using different numbers of Euler integration steps (
+N
+step
+N_{\text{step}}
+).
+The standard MLP baseline requires 1.05 ms, whereas performing a single forward integration step of STF (
+N
+step
+=
+1
+N_{\text{step}}=1
+) takes 2.01 ms.
+Extending the continuous transformation trajectory to
+N
+step
+=
+10
+N_{\text{step}}=10
+results in an inference time of 17.70 ms.
+When compared with the computational cost of the visual backbone
+(45.75 ms) and the CLIP text encoder (354.49 ms),
+the additional overhead introduced by the 10-step numerical flow
+remains relatively small.
+Considering the performance improvement achieved by DINOde,
+this additional cost represents a modest trade-off between
+accuracy and computational overhead. Since the proposed DINOde is structurally almost similar to the MLP baseline, the GPU consumption remains relatively the same.
+For a fixed class set, this alignment cost is incurred only once and cached, so the per-image inference speed remains comparable to prior work: DINOde runs at 22.2 FPS versus 22.3 FPS for Talk2DINO
+[
+3
+]
+, with a one-time text-anchor setup of 381.7 ms versus 336.0 ms.
+Table 7:
+Inference time analysis evaluated on the Pascal VOC dataset.
+Method
+Time (ms)
+VRAM (MB)
+MLP
+1.05
+82.4
+STF (
+N
+s
+​
+t
+​
+e
+​
+p
+=
+1
+N_{step}=1
+)
+2.01
+93.8
+STF (
+N
+s
+​
+t
+​
+e
+​
+p
+=
+10
+N_{step}=10
+)
+17.70
+93.8
+Visual Backbone
+45.75
+1208.7
+Text Encoding
+354.49
+1693.4
+Figure 6
+:
+Ablation study on the pooling strategy and hyperparameter
+K
+K
+.
+Ablation Study on Pooling.
+Regarding the pooling function “
+Pool
+” introduced in Eq.
+6
+of the main paper, we conducted an ablation study to evaluate the impact of different pooling strategies and the hyperparameter
+K
+K
+in Min-Max Top-K pooling
+[
+71
+]
+, as illustrated in Fig.
+6
+. Performance is reported as the average mIoU across eight benchmarks.
+First, our ODE-based method consistently surpasses the MLP-based baseline regardless of the pooling strategy, the Global Average Pooling (GAP) or Min-Max Top-K Pooling (Top-K). This performance gap clearly demonstrates the superiority of our continuous flow-based alignment, which more effectively bridges the modality gap than the baseline.
+Next, we compared Top-K pooling with GAP. As illustrated in Fig.
+6
+, Top-K pooling consistently outperforms GAP across all
+K
+K
+configurations, irrespective of whether an MLP-based or the proposed ODE-based alignment is employed. This trend can be attributed to the architectural characteristics of DINOv3, which generates highly fine-grained and well-aligned patch-level features.
+While GAP suffers from information dilution by averaging all patch tokens, including ambiguous elements, Min-Max Top-K pooling is likely to facilitate a more robust manifold alignment by selectively aggregating discriminative representations.
+Lastly, we conducted experiments of ablation on
+K
+K
+, while performance remained relatively stable across the tested range.
+Although the peak performance was recorded at
+K
+=
+10
+K=10
+, we selected
+K
+=
+20
+K=20
+to prioritize overall training stability and the robustness of feature representation.
+Effect of Solver.
+Table
+8
+compares Euler integration, which is used in our default configuration, with the second-order Runge–Kutta (RK2)-Heun and RK2-Midpoint solvers and the fourth-order Runge–Kutta (RK4) solver.
+Interestingly, all solvers achieve nearly identical average mIoU of around 49.5% across the eight benchmark datasets, with only marginal variations on individual datasets.
+This suggests that the learned velocity field produces a sufficiently smooth trajectory, for which higher-order numerical integration does not provide a noticeable performance benefit.
+Considering both performance and computational efficiency, we adopt Euler integration as our default solver.
+Table 8
+:
+Quantitative comparison of Euler’s method, RK2 (Heun, Midpoint), and RK4 ODE solvers across eight benchmarks.
+ODE Integration
+V20
+C59
+Stuff
+City
+ADE
+V21
+C60
+Object
+Avg
+Euler’s Method
+91.1
+44.5
+31.6
+45.4
+25.4
+69.2
+40.7
+48.0
+49.5
+RK2-Heun
+91.0
+44.1
+31.9
+46.1
+25.4
+69.0
+40.3
+48.5
+49.5
+RK2-Midpoint
+91.0
+44.1
+31.9
+46.1
+25.4
+69.1
+40.2
+48.6
+49.5
+RK4
+90.9
+44.1
+31.9
+45.9
+25.3
+68.7
+40.1
+48.4
+49.5
+Comparison with PEFT Methods.
+Attaching a trainable projector on top of the frozen text encoder can be viewed as a form of parameter-efficient fine-tuning (PEFT). To examine whether the gains of DINOde stem from continuous alignment rather than parameter-efficient adaptation, we compare against LoRA, OFT, and COFT applied to the CLIP text encoder under a matched number of trainable parameters (Table
+9
+). While their per-dataset performance varies, the PEFT baselines achieve similar averaged mIoU. DINOde consistently outperforms all PEFT baselines as well as the MLP, confirming that the improvement originates from the ODE-based cross-modal alignment itself.
+Table 9
+:
+Comparison with PEFT-based baselines applied to the CLIP text
+encoder under a matched parameter budget.
+Method
+LoRA
+OFT
+COFT
+MLP
+Ours
+Avg. mIoU
+↑
+\uparrow
+46.13
+46.14
+46.12
+47.65
+49.50
+Generalization to Non-DINO Backbones.
+Beyond the DINOv3 backbone scaling studied in the main paper (Table 3), we further evaluate whether the continuous alignment generalizes to other visual backbones, including SAM
+[
+27
+]
+, SigLIP
+[
+77
+]
+, iBOT
+[
+83
+]
+, and V-JEPA 2.1
+[
+45
+]
+(Table
+10
+). DINOde surpasses the MLP baseline across all backbones. For SAM, whose representations are not optimized for
+class-level semantics, both methods yield low absolute performance, yet DINOde still improves over the MLP. These results indicate that the benefit of ODE-based alignment is not specific to DINO but holds across visual backbones with differing semantic structure.
+Table 10
+:
+Generalization to non-DINO visual backbones (Avg. mIoU).
+Align Method
+SAM
+[
+27
+]
+SigLIP
+[
+77
+]
+iBOT
+[
+83
+]
+V-JEPA 2.1
+[
+45
+]
+MLP
+7.0
+26.0
+33.1
+31.7
+Ours
+7.7
+26.9
+34.5
+34.7
+Additional Qualitative Results.
+To further demonstrate the effectiveness of the proposed DINOde, we present additional qualitative comparisons in Fig.
+7
+, complementing the qualitative results shown in the main paper. We compare FreeDA, a training-free approach, Talk2DINO* (w/ DINOv3 backbone), which similarly utilizes a self-supervised visual backbone, and the proposed method. Qualitative examples are collected from six datasets: V20, C59, City, ADE, V21, and C60.
+As illustrated in the figure, while previous state-of-the-art methods often fail to produce accurate segmentation masks, DINOde generates predictions that closely resemble the ground truth. This observation suggests that the proposed continuous alignment effectively aligns the self-supervised visual features with the text embeddings. Furthermore, as observed on City and ADE, where previous methods typically show relatively lower performance, DINOde still produces promising segmentation results, further demonstrating its effectiveness.
+To further probe behavior beyond fixed prompt templates, we evaluate DINOde on RefCOCO+
+[
+74
+]
+-style natural-language
+queries (Fig.
+8
+). DINOde successfully localizes the target regions described by free-form expressions, suggesting that the aligned manifold generalizes to richer language beyond fixed class names.
+Figure 7
+:
+Additional Qualitative comparison with the state-of-the-art methods. The result of Talk2DINO* is obtained using the DINOv3 backbone for a fair comparison.
+Figure 8
+:
+Qualitative results on RefCOCO+
+[
+74
+]
+-style natural-language queries.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+      methods listed below:
+Click the "Report Issue"
+(
+)
+button, located in the page header.
+Tip:
+You can select the relevant text first, to include it in your report.
+Our team has already identified
+the following issues
+. We appreciate your time reviewing and reporting rendering errors we
+      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+      should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+      all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a
+list of packages that need conversion
+, and welcome
+developer contributions
+.
+We gratefully acknowledge support from our
+major funders
+,
+member institutions
+,
+,
+        and all contributors.
+About
+·
+Help
+·
+Contact
+·
+Subscribe
+·
+Copyright
+·
+Privacy
+·
+Accessibility
+·
+Operational Status
+(opens in new tab)

@@ -1,0 +1,356 @@
+Source: https://arxiv.org/pdf/2611.08363v1
+Independent adopted-mechanism check, PDF pages4–6 only; no layout or full-PDF audit claim.
+WARN `--no-project` was provided, but no project was found
+PAGE 4
+StrataFlux: Memory-Hierarchy-Native Low-Bit LLM Inference
+0.0 0.5 1.0 1.5 2.0
+0
+50
+100MSE (%)
+Query/key/value
+0.0 0.5 1.0 1.5 2.0
+0
+50
+100
+Gate/up
+0.0 0.5 1.0 1.5 2.0
+s (blocks)
+0
+50
+100MSE (%)
+Query/key/value
+0.0 0.5 1.0 1.5 2.0
+s (blocks)
+0
+50
+100
+Gate/up
+0.0 0.5 1.0 1.5 2.0
+0.00
+0.01KL divergence
+Output
+0.0 0.5 1.0 1.5 2.0
+0.00
+0.02
+0.04
+0.06
+Down
+0.0 0.5 1.0 1.5 2.0
+s (blocks)
+0.00
+0.01
+0.02KL divergence
+Output
+0.0 0.5 1.0 1.5 2.0
+s (blocks)
+0.00
+0.02
+0.04
+Down
+Transformer block
+Fetch lead (s=0.5)|Refine
+Query/key/value
+Attention
+Output
+Gate/up
+SiLU(gate) ⊙ up
+Down
++
++
++
++
+Fetch lag (s=0.5)
+(a) Fetch lead and lag (b) Effectiveness of Fetch Lead
+YAQA 2-bit
+AWQ 3-bit
+(c) Effectiveness of Fetch Lag
+YAQA 2-bit
+AWQ 3-bit
+128 channels 256 channels 512 channels Fetch lag Never added
+Figure 4. Fetch lead/lag in Llama-3.1-8B-Instruct on WikiText-2. Shifts s are measured in Transformer blocks; s= 0 means no shift. (a)
+Gate/up fetch lead and attention-output fetch lag at s= 0.5. The dashed gold path shows early selection; the solid gold input arrow feeds
+the later refinement step. (b) Projection-output MSE reduction retained by fetch lead, relative to selection at the projection’s input (100%),
+using errors summed over tokens and blocks. (c) Fetch-lag refinement is applied to all input channels to isolate the effect of delayed
+addition. Only attention-output or down projections are quantized; KL to FP16 is averaged over predicted tokens across all sequences.
+tion and MLP projection, extending refinement beyond the
+execution window of a single projection (Figure 4(a)).
+We evaluate the shifts separately: fetch lead tests how well
+earlier activations predict which channels to refine, while
+fetch lag tests how delaying refinement addition affects
+model accuracy. Earlier selection can preserve most of the
+projection-output mean squared error (MSE) reduction at
+small shifts (Figure 4(b)); delayed additions continue to
+reduce KL divergence relative to omitting refinement (Fig-
+ure 4(c)). The benefit of refinement thus persists beyond
+the original projection’s execution window. In Section 3.3,
+StrataFlux combines fetch lead and lag across Transformer
+blocks to overlap refinement transfers and refinement com-
+putation with intervening model computation.
+An independent opportunity arises from repeated selections
+across consecutive decoding steps. Figure 5 shows that
+caching only a fraction of all weight channels or KV tokens
+can yield very high hit rates. Caching refinement bits for
+recurring selections avoids repeated transfers. Data arriving
+too late for one step can also serve subsequent selections.
+We exploit these two benefits to reduce transfers and waits
+for weight and KV refinement (Section 3.4).
+3 STRATAFLUX: SELECTIVEPRECISION
+STREAMING
+StrataFlux’s selective precision streaming expands the preci-
+sion available to inference beyond what fits in fast memory
+or can be fetched within a single projection. Figure 6 out-
+lines its weight and KV computation paths and their shared
+refinement-cache policy. We tailor refinement delivery to
+both dedicated-GPU and unified-memory platforms.
+0 50 100
+0
+50
+100
+Query/key/value
+0 50 100
+Output
+0 50 100
+Gate/up
+0 50 100
+Down
+0 5 10 15 20
+Cached KV tokens (%)
+0
+50
+100
+(a) Weight channel caching
+(b) KV token caching
+Hit rate (%)Hit rate (%)
+Cached weight channels (%)
+1/256 1/128 1/64 1/32 1/16
+Random caching (expected)
+Figure 5. Reuse across decoding steps in Llama-3.1-8B-Instruct
+on PG-19. Selections rank (a) weight channels by input activation
+magnitude and (b) KV tokens by attention weight (Equation 7);
+legend fractions give the share selected per step. Caches contain
+the union of selections from the preceding 1, 2, 4, 8, 16, 32, or 64
+steps. Axes show the cached share of all entries against hit rate,
+averaged over decoding steps and Transformer blocks. Dashed
+lines show expected hit rates under equally likely random caching.
+3.1 Distributing Precision Across the Memory
+Hierarchy
+On dedicated-GPU platforms, GPU memory holds quan-
+tized weights and a compact KV cache covering all tokens,
+while the GPU fetches refinement bits directly from pinned
+host RAM. On unified-memory platforms, the CPU and
+GPU share RAM holding these compact representations,
+while SSD stores refinement bits that we load into shared
+RAM for GPU access (Section 3.4). These relatively inex-
+PAGE 5
+StrataFlux: Memory-Hierarchy-Native Low-Bit LLM Inference
+StrataFlux: Selective Precision Streaming
+Previous block Next block
+GPU
+Refinement
+storage Base opsRefinement ops
+Down fetch lag (-1) Q/K/V fetch lead (+1)
+Q/K/V q  K̂ᵀ
+Select KV Rescore
+α  Vᵀ Output Gate/up Down+ ++ + + +
+Q/K/V fetch lead Refine Output fetch lag
+Gate/up fetch lead Refine Down fetch lag
+RAM cache
+Hit HitHit HitHit
+Miss MissMiss MissMiss
+SSD: Background reads of weight and KV refinement bits via CPU threads
+Retain for
+later steps
+Fill
+Base operations Linear projections Attention StrataFlux operations Weight refinement: fetch lead Weight refinement: fetch lag KV refinement
+Figure 6. StrataFlux's selective precision streaming in action. Fetch lead/lag overlaps weight refinement with model computation; KV
+refinement runs within attention. Labeled lines replace refinement boxes for previous (−1) and next (+1) Transformer blocks. In this
+unified-memory configuration, the GPU reads the RAM cache directly; misses retain resident low-bit precision while background SSD
+reads supply later decoding steps. Dedicated GPUs fetch directly from host RAM, without SSD. Some Transformer operations omitted.
+pensive backing tiers let StrataFlux use capacity that would
+otherwise remain underutilized during LLM inference.
+3.2 Designing Precision for Selective Refinement
+3.2.1 Weight Refinement
+StrataFlux retains the resident weight quantizer’s format and
+projection kernels. We store quantized weight-refinement
+columns as refinement bits; C is the corresponding matrix
+of dequantized values. For selected input-channel indices
+S(x), we add the selected columns’ contribution to the base
+quantized projection:
+y′ = cW x+ X
+i∈S(x)
+xiC:,i.(2)
+Channel selection.Following DecDEC (Park et al., 2025),
+we partition each projection’s input channels into chunks of
+1,024 and select k channels per chunk, targeting the largest
+|xi|. These indices form S(x); each selected column’s re-
+finement bits are fetched contiguously. Separate per-chunk
+budgets kqkv, ko, kgu, and kd govern four projection sets:
+query/key/value, attention-output, gate/up, and down, re-
+spectively. We encode refinement values as integers with
+separate scale factors, giving the refinement kernel a com-
+mon format independent of the resident weight quantizer.
+Fitting refinement values.DecDEC quantizes the weight
+residual R (Section 2.2). StrataFlux usesrefinement fitting
+to adjust refinement values so selected columns can com-
+pensate for omitted contributions. Let zk(x) zero all but
+the k largest-magnitude activations per input chunk. We
+minimize projection error while penalizing deviations from
+Rwith strengthλ:
+C ∗ k = arg min C Ex[∥Rx−Cz k(x)∥2 2] +λ∥C−R∥ 2 F .(3)
+The minimizer of Equation 3 solves Equation 4, where
+Mk = Ex[zk(x)zk(x)⊤], Gk = Ex[xzk(x)⊤], and I is the
+identity matrix. We estimate the expectations on a small
+RedPajama calibration set (Weber et al., 2024) and use the
+mean diagonal ofM k as the defaultλ:
+C ∗ k (Mk +λI) =RG k +λR.(4)
+We quantize the fitted matrix to 4 bits before inference,
+following DecDEC’s 4-bit encoding of weight residuals.
+Neuron-wise alternative.For input x, the quantized MLP
+combines gate and up outputs into neuron activationsh, then
+computes its unrefined outputy q:
+g= cWgatex, u= cWupx,
+h=ϕ(g)⊙u, y q= cWdownh. (5)
+Here ϕ is the gate’s activation function, ⊙ is elementwise
+multiplication, and hj is neuron j’s activation after gat-
+ing. Channel-wise refinement targets large input activations
+separately: x for gate/up and h for down. Neuron-wise
+refinement instead selects the kn neurons with largest |hj|
+in each chunk of 1,024 and refines their gate/up rows and
+down columns together. Each selected neuron’sMLP neu-
+ron bundleencodes gate/up refinement rows cg j , cu j , a down
+refinement column cd j , and a 4-bit copydj of the BF16 down
+column. For selected neuron indices N(h), we recompute
+hj from Equation 5 as h′ j. As in Equation 2, the resulting
+output refinement is added toy q:
+h′ j=ϕ(g j +c g j x)(uj +c u j x),
+y′=y q + X
+j∈N(h)
+
+dj(h′ j −h j) +cd j hj  . (6)
+Neither channel-wise nor neuron-wise MLP refinement con-
+sistently offers the better speed–accuracy tradeoff across
+models, quantizers, platforms, and speed budgets. We there-
+fore retain both options for StrataFlux.
+PAGE 6
+StrataFlux: Memory-Hierarchy-Native Low-Bit LLM Inference
+3.2.2 KV Refinement
+For KV refinement, we tailor nested reconstruction to the
+resident cache format. Our main KV implementation,
+StrataFlux-KV , adopts KVarN’s (Muller et al., 2026) quan-
+tization format for its balance of accuracy and memory
+footprint. We co-design its low-bit attention kernels and
+selective refinement. For adaptations of StrataFlux to other
+KV-cache formats, see Appendix E.
+Nested encoding.As illustrated in Figure 2(a), we sub-
+divide each KVarN code’s quantization interval into equal
+sub-intervals and store their indices as refinement bits in the
+backing tier. The resident code and fetched index identify a
+finer reconstruction, independently for keys and values.
+Token selection.We compute attention weights by applying
+softmax to scores between the current query and resident
+low-bit keys. A KV head stores keys and values shared
+by one or more query heads. Let αh,i denote the resulting
+attention weight assigned to token i by query head h, and
+let H(j) be the query heads sharing KV head j. For token i
+and KV headj, we define the selection score
+sj(i) = max h∈H(j) αh,i.(7)
+This score captures the strongest attention to the token
+among query heads sharing its keys and values. For each KV
+head, we select a configurable number of the highest-scoring
+tokens for refinement.
+Attention refinement.Combining fetched bits with resident
+codes reconstructs selected tokens’ higher-precision keys
+and values (Figure 6). For one query head, resident scores
+ℓi and values vi give output o and normalizer Z= P i eℓi.
+Refining tokensSgives scoresℓ ′ i, valuesv ′ i, and output
+o′ = Zo+ P i∈S   eℓ′ i v′ i −e ℓi vi  Z+ P i∈S   eℓ′ i −e ℓi  .(8)
+In practice, we group consecutive tokens within each KV
+head and pack each group’s nested refinement bits contigu-
+ously for larger reads. We score token groups using Equa-
+tion 7, with each query head’s attention weights summed
+over the group. Because token selection depends on the
+initial attention scores and the weighted sum depends on
+refined scores, KV refinement adds a region that cannot
+overlap the surrounding attention computation. We limit
+this overhead through contiguous fetches and fusion of value
+refinement into the weighted sum.
+Producing KV refinement bits.During prefill, we compute
+attention on uncompressed keys and values, then encode
+resident low-bit codes and offload refinement bits. During
+decoding, we encode completed blocks of new KV entries
+in the same format.
+3.3 Extending the Weight Delivery Interval
+The runtime uses fetch lead/lag to decouple refinement fetch-
+ing from its application, hiding latency through overlap with
+base operations (Section 2.3). Appendix G explains the
+CUDA stream and event scheduling.
+Fetch lead.For each query/key/value or gate/up projection,
+we apply its normalization to a residual-stream activation s
+Transformer blocks earlier, then select channels and initiate
+fetching. Once the projection’s input is available, the refine-
+ment kernel multiplies fetched columns by corresponding
+activations and adds the summed products to the quantized
+projection’s output (Figure 6).
+Fetch lag.We add attention-output and down refinements to
+the residual stream s Transformer blocks after their original
+addition point, overlapping their fetching and computation
+with intervening projections (Figure 6). Neuron-wise MLP
+refinement likewise supports fetch lag.
+Without fetch lead & lag (s = 0)
+QKV
+QKV
+O
+O
+GU
+GU
+D
+DBase ops
+Refine
+With fetch lead & lag (s = 1)
+GU
+D (-1)
+QKV (+1)
+R
+QKV
+O
+O
+GU (+1)
+R
+GU
+D
+D
+QKV (+2)
+R
+QKV
+O (+1)
+O
+GU (+2)
+R
+GU
+0 25 50 75 100 125
+Time (µs)
+Base ops
+Refine −30.7%
+Projection
+Fetch lead
+Attention
+Fetch lag
+Other operations
+Refinement without lead/lag
+Figure 7. Nsight Systems kernel traces comparing refinement with-
+out fetch lead/lag ( s= 0 ) and with fetch lead/lag ( s= 1 )
+on Llama-3.1-8B-Instruct (AWQ 3-bit, RTX 5090, k= 32 ).
+QKV/GU/O/D denote query/key/value, gate/up, output, and down
+projections; R denotes refinement after fetch lead. Refinement for
+the previous and next blocks are marked with an offset (-1 or +1).
+Dashed lines show fetch-lead’s early selection; solid lines show
+activation reads and writes for refinement.
+The Nsight Systems kernel traces of our runtime system in
+Figure 7 confirm the cross-block overlap illustrated in Fig-
+ure 6. With the projection-local schedule used by DecDEC
+(s= 0 ), the main stream waits for refinement after each
+projection, delaying subsequent operations in the Trans-
+former block’s computation graph. Fetch lead/lag at s= 1
+successfully overlaps refinement with computation across
+neighboring Transformer blocks, reducing these waits and
+shortening block execution at matched channel countk.

@@ -1,0 +1,1184 @@
+Sharpness-Aware Minimization and Muon:Robustness under the Spectral Norm
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Preliminaries
+2.1 A norm-agnostic template for SAM
+2.2 Orthogonalized matrix updates and Muon
+3 Exploring the use of spectral layerwise geometry in SAM
+3.1 Layerwise geometry
+3.2 Experimental variants
+4 Experiments
+4.1 ImageNet-1K results
+4.2 CIFAR-100 diagnostics
+5 Related Work
+6 Conclusion
+References
+A Experiment details
+A.1 Architectures
+A.2 Datasets and preprocessing
+A.3 Training protocol
+A.4 Optimizer routing and implementation
+A.5 Hyperparameter search
+Notation.
+A.6 Datasets, models, and licenses.
+A.7 Training recipe for ablation
+B Ablation experiments
+B.1 Ablation for non-matrix parameters perturbation
+B.2 Ablation for Layerwise perturbation
+C Additional experimental results on CIFAR-100
+C.1 Sharpness estimation
+C.2 Effective-rank diagnostics
+C.3 CIFAR-100 radius-sweep
+C.3.1 CIFAR-100 rank diagnostics
+C.3.2 CIFAR-100 sharpness diagnostics
+License: arXiv.org perpetual non-exclusive license
+arXiv:2607.26001v1 [cs.LG] 28 Jul 2026
+Sharpness-Aware Minimization and Muon:
+Robustness under the Spectral Norm
+Wenzhi Zhong
+Affiliation:  Department of Mathematical Sciences
+Affiliation:  University of Bath
+Email:  wz912@bath.ac.uk
+  
+Edward Milsom
+Affiliation:  Department of Computer Science
+Affiliation:  University of Bath
+Email:  em846@bath.ac.uk
+  
+Michael Murray
+Affiliation:  Department of Mathematical Sciences
+Affiliation:  University of Bath
+Email:  mjm253@bath.ac.uk
+Abstract
+Sharpness-Aware Minimization (SAM) aims to improve generalization by encouraging insensitivity to small, worst-case parameter perturbations. However, the notion of a “small” perturbation is inherently geometry-dependent: while existing SAM variants have explored a wide range of choices,
+a clear perspective on which geometries are most effective in practice remains elusive.
+Recent work on matrix-aware optimization, particularly the Muon optimizer, suggests that respecting the matrix structure of hidden-layer weights can lead to strong empirical performance. Motivated by this, we study matrix-aware geometry in both stages of SAM: we introduce a layerwise spectral inner perturbation for matrix-valued hidden-layer parameters and combine it with either AdamW/SGDW or Muon in the outer update. Across ImageNet-1K experiments on ViT-Small/16 and ResNet-50, we find that the combination of a spectral inner step with a Muon outer step performs consistently strongly, achieving the best validation accuracy on both models among the evaluated methods.
+ 
+ 
+A Preprint
+1 Introduction
+The flat minimum hypothesis proposes that neural network parameter settings in flat regions of the loss landscape yield better generalizing networks [ 18 ] . Inspired by this, Sharpness-Aware Minimization [ 13 , SAM;] is an optimization algorithm which encourages solutions in flat basins by minimizing the loss subject to a perturbation of the weights, therefore seeking neighbourhoods that have uniformly low loss. Concretely, the SAM algorithm uses a two-step procedure: we first perturb the weights in the uphill direction of the gradient (the inner step ), and then compute the descent direction from that perturbed point (the outer step ), applying the actual step to the original unperturbed parameters. This original formulation of SAM defines sharpness in terms of Euclidean geometry, i.e.,
+the inner perturbation step is taken within a fixed Euclidean norm radius, while the outer descent step traditionally uses SGD, whose update direction is the negative Euclidean gradient.
+Recently, a separate line of work has proposed that steepest descent under a spectral norm step-size penalty could be more appropriate for neural network optimization, since it takes into account the linear operator structure of weight matrices, instead of just treating them as flattened vectors of parameters [ 5 ] . This has led to a rise in popularity of matrix-aware optimizers, in particular Muon [ 19 ] , which is now an integral component of many frontier large language model training setups [ 21 , 14 , 34 , 10 ] . While various works have extended SAM to incorporate non-Euclidean geometry [ 20 , 38 , 24 , such as Fisher, Riemannian, and adaptive geometries,] , to our knowledge, no work has studied the effects of spectral geometry in either the inner or outer step of the SAM setting.
+In this work, we investigate the use of spectral geometry in the inner and/or outer step. In particular, in the outer step we consider a Muon update, while in the inner step we consider an orthogonalized gradient perturbation 1 1
+1
+This is similar to a Muon ascent step, but without momentum. . We test these modifications on two ImageNet training tasks (a vision transformer and a ResNet) and find the following:
+•
+Inner and outer geometry interact. Spectral sharpness helps most when the outer update is also spectral and least when it is Euclidean, whereas Euclidean sharpness is comparatively insensitive to the outer optimizer.
+•
+Spectral perturbations with Muon achieve the best validation accuracy on both ViT-S/16 and ResNet-50.
+2 Preliminaries
+2.1 A norm-agnostic template for SAM
+The flat minimum hypothesis suggests we should judge a parameter choice not only by its training loss, but also by its training loss under small perturbations . Following  [ 13 ] we focus on robustness under worst-case perturbations: let Θ ≅ ℝ p \Theta\cong\mathbb{R}^{p} denote the parameter space, ∥ ⋅ ∥ in \|\cdot\|_{\mathrm{in}} be a norm on Θ \Theta , and L : Θ → ℝ ≥ 0 L:\Theta\to\mathbb{R}_{\geq 0} be the training loss. For perturbation size ρ ≥ 0 \rho\geq 0 we define the robust loss associated with L L as
+L ρ ​ ( 𝜽 ) = sup ‖ 𝜺 ‖ in ≤ 1 L ⁡ ( 𝜽 + ρ ​ 𝜺 ) . L_{\rho}(\bm{\theta})=\sup_{\|\bm{\varepsilon}\|_{\mathrm{in}}\leq 1}L(\bm{\theta}+\rho\bm{\varepsilon}).
+(1)
+Our goal here is not to give an implementation-level description of SAM, involving batching etc., but rather to isolate a general first-order template common to SAM-type methods which allows their comparison. Since evaluating Eq. ( 1 ) is generally intractable, the approach taken in  [ 13 ] is to replace the inner maximization by its first-order linearization. In what follows, we formulate this linearization using the Fréchet differential, rather than immediately identifying it with a gradient vector. We do this in order to present a more general SAM framework in which the perturbation geometry can be determined by a possibly non-Euclidean norm ∥ ⋅ ∥ in \|\cdot\|_{\mathrm{in}} 2 2
+2
+If Θ ≅ ℝ p \Theta\cong\mathbb{R}^{p} is equipped with its standard Euclidean inner product, D ​ L ​ ( 𝜽 ) DL(\bm{\theta}) is typically represented by ∇ L ​ ( 𝜽 ) \nabla L(\bm{\theta}) . Assume L L is Fréchet differentiable at 𝜽 \bm{\theta} . We write D ​ L ​ ( 𝜽 ) ∈ Θ ∗ DL(\bm{\theta})\in\Theta^{*} (where Θ ∗ \Theta^{*} is the dual space of Θ \Theta ) for its differential, which recall in this case is the linear functional satisfying
+L ⁡ ( 𝜽 + 𝜺 ) = L ⁡ ( 𝜽 ) + D ​ L ​ ( 𝜽 ) ​ [ 𝜺 ] + o ⁡ ( ‖ 𝜺 ‖ in ) as  ​ 𝜺 → 0 . L(\bm{\theta}+\bm{\varepsilon})=L(\bm{\theta})+DL(\bm{\theta})[\bm{\varepsilon}]+o(\|\bm{\varepsilon}\|_{\mathrm{in}})\qquad\text{as }\bm{\varepsilon}\to 0.
+Thus, for small ρ \rho ,
+L ⁡ ( 𝜽 + ρ ​ 𝜺 ) = L ⁡ ( 𝜽 ) + ρ ​ D ​ L ​ ( 𝜽 ) ​ [ 𝜺 ] + o ⁡ ( ρ ) , ‖ 𝜺 ‖ in ≤ 1 . L(\bm{\theta}+\rho\bm{\varepsilon})=L(\bm{\theta})+\rho\,DL(\bm{\theta})[\bm{\varepsilon}]+o(\rho),\qquad\|\bm{\varepsilon}\|_{\mathrm{in}}\leq 1.
+The first-order adversarial perturbation is any steepest-ascent
+direction for the linear functional D ​ L ​ ( 𝜽 ) DL(\bm{\theta}) over the
+∥ ⋅ ∥ in \|\cdot\|_{\mathrm{in}} -unit ball,
+𝜺 ∗ ​ ( 𝜽 ) ∈ arg ​ max ‖ 𝜺 ‖ in ≤ 1 ⁡ DL ​ ( 𝜽 ) ​ [ 𝜺 ] . \bm{\varepsilon}^{*}(\bm{\theta})\in\argmax_{\|\bm{\varepsilon}\|_{\mathrm{in}}\leq 1}DL(\bm{\theta})[\bm{\varepsilon}].
+(2)
+Equivalently, using the canonical identification Θ ≅ Θ ∗ ⁣ ∗ \Theta\cong\Theta^{**} , 𝜺 ∗ ​ ( 𝜽 ) \bm{\varepsilon}^{*}(\bm{\theta}) is an element of the subdifferential of the dual norm, 𝜺 ∗ ​ ( 𝜽 ) ∈ ∂ ‖ D ​ L ​ ( 𝜽 ) ‖ in , ∗ \bm{\varepsilon}^{*}(\bm{\theta})\in\partial\|DL(\bm{\theta})\|_{\mathrm{in},*} .
+From the definition of the dual norm it therefore follows that
+3 3
+3
+Note also by Fréchet differentiability the remainder is uniform over the
+∥ ⋅ ∥ in \|\cdot\|_{\mathrm{in}} -unit ball
+L ρ ​ ( 𝜽 ) = L ⁡ ( 𝜽 ) + ρ ​ ‖ D ​ L ​ ( 𝜽 ) ‖ in , ∗ + o ⁡ ( ρ ) . L_{\rho}(\bm{\theta})=L(\bm{\theta})+\rho\,\|DL(\bm{\theta})\|_{\mathrm{in},*}+o(\rho).
+(3)
+This first-order calculation motivates the following SAM surrogate for the robust loss L ρ L_{\rho} , in which one simply evaluates the loss at the first-order adversarially perturbed point,
+𝜽 ↦ L ⁡ ( 𝜽 + ρ ​ 𝜺 ∗ ​ ( 𝜽 ) ) . \bm{\theta}\mapsto L(\bm{\theta}+\rho\bm{\varepsilon}^{*}(\bm{\theta})).
+(4)
+In particular, the surrogate given in Eq. ( 4 ) agrees with L ρ L_{\rho} up to first order in ρ \rho and is convenient to work with. If one is able to differentiate this surrogate exactly, then the dependence of 𝜺 ∗ ​ ( 𝜽 ) \bm{\varepsilon}^{*}(\bm{\theta}) on 𝜽 \bm{\theta} contributes an additional term:
+if L L is differentiable at 𝜽 + ρ ​ 𝜺 ∗ ​ ( 𝜽 ) \bm{\theta}+\rho\bm{\varepsilon}^{*}(\bm{\theta}) and a
+differentiable selection of 𝜺 ∗ \bm{\varepsilon}^{*} exists, then the chain rule gives
+D ⁡ ( L ⁡ ( 𝜽 + ρ ​ 𝜺 ∗ ​ ( 𝜽 ) ) ) ​ [ Δ ] = D ​ L ​ ( 𝜽 + ρ ​ 𝜺 ∗ ​ ( 𝜽 ) ) ​ [ Δ + ρ ​ D ​ 𝜺 ∗ ​ ( 𝜽 ) ​ [ Δ ] ] . D\big(L(\bm{\theta}+\rho\bm{\varepsilon}^{*}(\bm{\theta}))\big)[\Delta]=DL(\bm{\theta}+\rho\bm{\varepsilon}^{*}(\bm{\theta}))\big[\Delta+\rho\,D\bm{\varepsilon}^{*}(\bm{\theta})[\Delta]\big].
+However, in general, the maximizer map 𝜺 ∗ \bm{\varepsilon}^{*} may be non-unique or
+non-differentiable, as is the case for non-smooth norms (such as the spectral norm we consider shortly), and even
+when a differentiable selection exists, the term
+D ​ 𝜺 ∗ ​ ( 𝜽 ) D\bm{\varepsilon}^{*}(\bm{\theta}) involves second-order information about L L . This is typically too expensive to compute in large-scale training. Standard SAM therefore uses a stop-gradient approximation: it forms the perturbation 𝜺 ∗ ​ ( 𝜽 ) \bm{\varepsilon}^{*}(\bm{\theta}) , evaluates the loss at
+𝜽 + ρ ​ 𝜺 ∗ ​ ( 𝜽 ) \bm{\theta}+\rho\bm{\varepsilon}^{*}(\bm{\theta}) , and uses only the differential of L L at that perturbed point. We denote this stopped-gradient first-order signal by
+ϕ ρ ​ ( 𝜽 ) := D ​ L ​ ( 𝜽 + ρ ​ 𝜺 ∗ ​ ( 𝜽 ) ) ∈ Θ ∗ . \phi_{\rho}(\bm{\theta}):=DL(\bm{\theta}+\rho\bm{\varepsilon}^{*}(\bm{\theta}))\in\Theta^{*}.
+At this point, the SAM perturbation mechanism has produced a covector
+ϕ ρ ​ ( 𝜽 ) ∈ Θ ∗ \phi_{\rho}(\bm{\theta})\in\Theta^{*} (i.e. a perturbed-loss gradient). An outer algorithm (i.e. an optimizer) must turn this into a parameter-space update direction. We represent this operation by a possibly time and state dependent direction map
+𝒟 t : Θ ∗ → Θ , Δ t = 𝒟 t ​ ( ϕ ρ ​ ( 𝜽 t ) ) . \mathcal{D}_{t}:\Theta^{*}\to\Theta,\qquad\Delta_{t}=\mathcal{D}_{t}(\phi_{\rho}(\bm{\theta}_{t})).
+Algorithm 1 Abstract SAM Template
+1:
+Initial parameters 𝜽 0 \bm{\theta}_{0} ; inner norm ∥ ⋅ ∥ in \|\cdot\|_{\mathrm{in}} ;
+perturbation radii ( ρ t ) t ≥ 0 (\rho_{t})_{t\geq 0} ; step sizes ( η t ) t ≥ 0 (\eta_{t})_{t\geq 0} ;
+outer direction maps ( 𝒟 t ) t ≥ 0 (\mathcal{D}_{t})_{t\geq 0} .
+2:
+for t = 0 , 1 , … , T − 1 t=0,1,\dots,T-1 do
+3:
+  Compute an inner steepest ascent direction:
+𝜺 t ∈ ∂ ‖ D ​ L ​ ( 𝜽 t ) ‖ in , ∗ \bm{\varepsilon}_{t}\in\partial\|DL(\bm{\theta}_{t})\|_{\mathrm{in},*}
+4:
+  Form the perturbed first-order signal:
+ϕ t := D ​ L ​ ( 𝜽 t + ρ t ​ 𝜺 t ) \phi_{t}:=DL(\bm{\theta}_{t}+\rho_{t}\bm{\varepsilon}_{t}) .
+5:
+  Convert the perturbed signal into an update direction:
+Δ t = 𝒟 t ​ ( ϕ t ) \Delta_{t}=\mathcal{D}_{t}(\phi_{t}) .
+6:
+  Update the parameters: 𝜽 t + 1 = 𝜽 t + η t ​ Δ t \bm{\theta}_{t+1}=\bm{\theta}_{t}+\eta_{t}\Delta_{t} .
+7:
+end for
+8:
+return 𝜽 T \bm{\theta}_{T}
+The abstraction of SAM given in Algorithm  1 separates two ways in which SAM-type methods can vary. First, they may differ in the geometry used to define the inner adversarial perturbation: classical SAM  [ 13 ] uses the Euclidean norm, ASAM  [ 24 ] uses a parameter-dependent perturbation geometry which may be written as ‖ 𝜺 ‖ in , 𝜽 = ‖ T 𝜽 − 1 ​ 𝜺 ‖ 2 \|\bm{\varepsilon}\|_{\mathrm{in},\bm{\theta}}=\|T_{\bm{\theta}}^{-1}\bm{\varepsilon}\|_{2} with T 𝜽 T_{\bm{\theta}} diagonal, and Fisher / Functional SAM  [ 20 , 33 ] use a norm defined through the model Jacobian so that perturbations are measured by their functional effect on the network output. Second, SAM-type methods may differ in how they convert the perturbed
+first-order signal ϕ t \phi_{t} into an update direction. For vanilla SGD,
+𝒟 t \mathcal{D}_{t} is essentially the negative Euclidean gradient direction, up to scaling and mini-batch noise. Momentum, Adam  [ 22 ] , AdamW  [ 28 ] , and related optimizers instead apply state-dependent transformations to the same perturbed signal.
+2.2 Orthogonalized matrix updates and Muon
+A central operation in what follows is the orthogonalization of a matrix-valued update. Let 𝑴 ∈ ℝ m × n \bm{M}\in\mathbb{R}^{m\times n} and write its reduced singular value decomposition as 𝑴 = 𝑼 r ​ 𝚺 r ​ 𝑽 r ⊤ \bm{M}=\bm{U}_{r}\bm{\Sigma}_{r}\bm{V}_{r}^{\top} .
+We define its orthogonalization by
+Ortho ​ ( 𝑴 ) := 𝑼 r ​ 𝑽 r ⊤ . \text{Ortho}(\bm{M}):=\bm{U}_{r}\bm{V}_{r}^{\top}.
+Thus Ortho ​ ( 𝑴 ) \text{Ortho}(\bm{M}) preserves the left and right singular subspaces of 𝑴 \bm{M} while replacing all non-zero singular values by 1 1 . This operation admits a natural geometric interpretation: by the duality between the spectral and nuclear norms  [ 8 ] ,
+Ortho ​ ( 𝑴 ) ∈ arg ​ max ‖ Δ ‖ 2 → 2 ≤ 1 ⁡ ⟨ 𝐌 , Δ ⟩ , \text{Ortho}(\bm{M})\in\argmax_{\|\Delta\|_{2\to 2}\leq 1}\langle\bm{M},\Delta\rangle,
+(5)
+where ‖ Δ ‖ 2 → 2 \|\Delta\|_{2\to 2} denotes the spectral norm of Δ \Delta , i.e. its maximum singular value.
+Thus Ortho ​ ( 𝑴 ) \text{Ortho}(\bm{M}) is a steepest-ascent direction for the linear
+functional Δ ↦ ⟨ 𝑴 , Δ ⟩ \Delta\mapsto\langle\bm{M},\Delta\rangle under a spectral-norm
+constraint. An orthogonalized update changes the action of the layer by at most
+η \eta in spectral norm:
+‖ ( 𝑾 − η ​ Ortho ⁡ ( 𝑴 ) ) − 𝑾 ‖ 2 → 2 = η ​ ‖ Ortho ⁡ ( 𝑴 ) ‖ 2 → 2 ≤ η . \|(\bm{W}-\eta\operatorname{Ortho}(\bm{M}))-\bm{W}\|_{2\to 2}=\eta\|\operatorname{Ortho}(\bm{M})\|_{2\to 2}\leq\eta.
+Equivalently, for every 𝒙 ∈ ℝ n \bm{x}\in\mathbb{R}^{n} ,
+| ‖ ( 𝑾 − η ​ Ortho ⁡ ( 𝑴 ) ) ​ 𝒙 ‖ − ‖ 𝑾 ​ 𝒙 ‖ | ≤ η ​ ‖ 𝒙 ‖ . \bigl|\,\|(\bm{W}-\eta\operatorname{Ortho}(\bm{M}))\bm{x}\|-\|\bm{W}\bm{x}\|\,\bigr|\leq\eta\|\bm{x}\|.
+Orthogonalized updates therefore control the change in activations which in turn is widely thought to improve the stability of optimization for matrix-valued hidden-layer parameters. Muon  [ 19 ] , or MomentUm Orthogonalized by Newton-Schulz , is a practical optimizer built on this principle. Given a matrix-valued parameter 𝑾 t \bm{W}_{t} and gradient 𝑮 t = ∇ 𝑾 L ​ ( 𝑾 t ) \bm{G}_{t}=\nabla_{\bm{W}}L(\bm{W}_{t}) , Muon first forms a momentum matrix 𝑴 t + 1 \bm{M}_{t+1} , and then updates 𝑾 t \bm{W}_{t} using an approximate orthogonalization of 𝑴 t + 1 \bm{M}_{t+1} . In its idealized form the Muon update is
+𝑴 t + 1 = β ​ 𝑴 t + ( 1 − β ) ​ 𝑮 t , 𝑾 t + 1 = 𝑾 t − η t ​ Ortho ​ ( 𝑴 t + 1 ) . \bm{M}_{t+1}=\beta\bm{M}_{t}+(1-\beta)\bm{G}_{t},\qquad\bm{W}_{t+1}=\bm{W}_{t}-\eta_{t}\text{Ortho}(\bm{M}_{t+1}).
+In practice, computing a singular value decomposition at every iteration would be too expensive, so Muon approximates Ortho ⁡ ( 𝑴 t + 1 ) \operatorname{Ortho}(\bm{M}_{t+1}) using a small number of Newton–Schulz iterations. Later work has focused on making this approximation stable and efficient at scale, including choices of iteration coefficients, normalization, and mixed-precision behaviour [ 1 , 26 , e.g.] but the core idea of orthogonalizing the momentum matrix remains the same.
+3 Exploring the use of spectral layerwise geometry in SAM
+Rather than proposing a single modification to SAM, in this work we study a variety of SAM optimizers obtained by varying the geometry used in the inner perturbation step, the outer update step, or both. In particular, motivated by the recent empirical success of orthogonalized optimization methods such as Muon, we investigate the effect of introducing layerwise spectral geometry into the SAM pipeline. Concretely, we compare inner perturbations generated either by the Euclidean norm on a flattened vector space, as in standard SAM, versus a layerwise spectral norm which we describe in Section  3.1 . Concurrently, we also vary the outer step optimizer between AdamW, an elementwise optimizer commonly used in SAM’s outer step  [ 9 ] , and Muon. While the use of Muon in the outer step is a natural progression given that SAM is often paired successfully with the same broad classes of stochastic optimizers used for standard empirical risk minimization, it is not obvious that Muon should necessarily enjoy the same success when it comes to minimizing SAM’s robust loss surrogate. Finally, we emphasize that our aim is not to advocate a single algorithm, but rather to gain insight through experiments as to how these different geometric choices in the inner and outer step of SAM interact, and provide a practical reference for the effect of layerwise or matrix-aware optimization in SAM. We hope this will motivate and support further research in this direction.
+3.1 Layerwise geometry
+Instead of thinking of our parameters as a flattened vector Θ ≅ ℝ p \Theta\cong\mathbb{R}^{p} , we explicitly decompose the parameter space into layerwise blocks:
+Θ = ℝ m 1 × m 2 × ℝ m 2 × m 3 × ⋯ × ℝ m L − 1 × m L × ℝ q . \Theta=\mathbb{R}^{m_{1}\times m_{2}}\times\mathbb{R}^{m_{2}\times m_{3}}\times\cdots\times\mathbb{R}^{m_{L-1}\times m_{L}}\times\mathbb{R}^{q}.
+We write 𝜽 = ( 𝑾 ( 1 ) , … , 𝑾 ( L − 1 ) , 𝒗 ) ∈ Θ \bm{\theta}=(\bm{W}^{(1)},\dots,\bm{W}^{(L-1)},\bm{v})\in\Theta where each 𝑾 ( ℓ ) ∈ ℝ m ℓ × m ℓ + 1 \bm{W}^{(\ell)}\in\mathbb{R}^{m_{\ell}\times m_{\ell+1}} is a matrix-valued parameter and 𝒗 ∈ ℝ q \bm{v}\in\mathbb{R}^{q} collects all remaining non-matrix parameters, such as biases and normalization parameters. As is standard practice in Muon, convolutions are reshaped as local-patch-operator matrices [ 19 ] . Given norms ∥ ⋅ ∥ ( ℓ ) \|\cdot\|_{(\ell)} on the matrix-valued layers and a norm ∥ ⋅ ∥ ( L ) \|\cdot\|_{(L)} on ℝ q \mathbb{R}^{q} , we define, for perturbations
+𝜺 = ( 𝑬 ( 1 ) , … , 𝑬 ( L − 1 ) , 𝒆 ) ∈ Θ , \bm{\varepsilon}=(\bm{E}^{(1)},\dots,\bm{E}^{(L-1)},\bm{e})\in\Theta,
+the product norm ∥ ⋅ ∥ × , r \|\cdot\|_{\times,r} as the ℓ r \ell_{r} -norm, 1 ≤ r ≤ ∞ 1\leq r\leq\infty , over the norms of all blocks:
+‖ 𝜺 ‖ × , r = ‖ ( ‖ 𝑬 ( 1 ) ‖ ( 1 ) , … , ‖ 𝑬 ( L − 1 ) ‖ ( L − 1 ) , ‖ 𝒆 ‖ ( L ) ) ‖ r . \|\bm{\varepsilon}\|_{\times,r}=\left\|\bigl(\|\bm{E}^{(1)}\|_{(1)},\dots,\|\bm{E}^{(L-1)}\|_{(L-1)},\|\bm{e}\|_{(L)}\bigr)\right\|_{r}.
+(6)
+Equivalently, for 1 ≤ r < ∞ 1\leq r<\infty ,
+‖ 𝜺 ‖ × , r = ( ∑ ℓ = 1 L − 1 ‖ 𝑬 ( ℓ ) ‖ ( ℓ ) r + ‖ 𝒆 ‖ ( L ) r ) 1 / r , \|\bm{\varepsilon}\|_{\times,r}=\left(\sum_{\ell=1}^{L-1}\|\bm{E}^{(\ell)}\|_{(\ell)}^{r}+\|\bm{e}\|_{(L)}^{r}\right)^{1/r},
+while
+‖ 𝜺 ‖ × , ∞ = max ⁡ { ‖ 𝑬 ( 1 ) ‖ ( 1 ) , … , ‖ 𝑬 ( L − 1 ) ‖ ( L − 1 ) , ‖ 𝒆 ‖ ( L ) } . \|\bm{\varepsilon}\|_{\times,\infty}=\max\left\{\|\bm{E}^{(1)}\|_{(1)},\dots,\|\bm{E}^{(L-1)}\|_{(L-1)},\|\bm{e}\|_{(L)}\right\}.
+The block norms ∥ ⋅ ∥ ( ℓ ) \|\cdot\|_{(\ell)} determine how a perturbation’s magnitude is measured within each layer, while the outer ℓ r \ell_{r} -aggregation determines how perturbation budgets are distributed across layers.
+For notational ease we write 𝑮 ( ℓ ) ​ ( 𝜽 ) := ∇ 𝑾 ( ℓ ) L ​ ( 𝜽 ) \bm{G}^{(\ell)}(\bm{\theta}):=\nabla_{\bm{W}^{(\ell)}}L(\bm{\theta}) and 𝒈 ⁡ ( 𝜽 ) := ∇ 𝒗 L ​ ( 𝜽 ) \bm{g}(\bm{\theta}):=\nabla_{\bm{v}}L(\bm{\theta}) for the loss gradients of the blocks. We identify D ​ L ​ ( 𝜽 ) ∈ Θ ∗ DL(\bm{\theta})\in\Theta^{*} with the block gradients via the canonical Frobenius-Euclidean pairing: letting ⟨ 𝑨 , 𝑩 ⟩ F = Tr ​ ( 𝑨 T ​ 𝑩 ) \langle\bm{A},\bm{B}\rangle_{F}=\text{Tr}(\bm{A}^{T}\bm{B}) denote the Frobenius inner product, then
+D ​ L ​ ( 𝜽 ) ​ [ 𝜺 ] = ∑ ℓ = 1 L − 1 ⟨ 𝑮 ( ℓ ) ​ ( 𝜽 ) , 𝑬 ( ℓ ) ⟩ F + ⟨ 𝒈 ⁡ ( 𝜽 ) , 𝒆 ⟩ . DL(\bm{\theta})[\bm{\varepsilon}]=\sum_{\ell=1}^{L-1}\langle\bm{G}^{(\ell)}(\bm{\theta}),\bm{E}^{(\ell)}\rangle_{F}+\langle\bm{g}(\bm{\theta}),\bm{e}\rangle.
+Therefore, if r ∗ r^{*} is the Hölder conjugate of r r 4 4
+4
+Recall r ∗ r^{*} is the Hölder conjugate of r r iff 1 r + 1 r ∗ = 1 \tfrac{1}{r}+\tfrac{1}{r^{*}}=1 , with the conventions 1 ∗ = ∞ 1^{*}=\infty and ∞ ∗ = 1 \infty^{*}=1 , the dual product norm evaluated at the differential is
+‖ D ​ L ​ ( 𝜽 ) ‖ × , r , ∗ = ‖ ( ‖ 𝑮 ( 1 ) ​ ( 𝜽 ) ‖ ( 1 ) , ∗ , … , ‖ 𝑮 ( L − 1 ) ​ ( 𝜽 ) ‖ ( L − 1 ) , ∗ , ‖ 𝒈 ⁡ ( 𝜽 ) ‖ ( L ) , ∗ ) ‖ r ∗ . \|DL(\bm{\theta})\|_{\times,r,*}=\left\|\bigl(\|\bm{G}^{(1)}(\bm{\theta})\|_{(1),*},\dots,\|\bm{G}^{(L-1)}(\bm{\theta})\|_{(L-1),*},\|\bm{g}(\bm{\theta})\|_{(L),*}\bigr)\right\|_{r^{*}}.
+(7)
+Observe the flattened Euclidean norm used in classic SAM is recovered from ( 6 ) by using Frobenius norms ∥ ⋅ ∥ ( ℓ ) = ∥ ⋅ ∥ F \|\cdot\|_{(\ell)}=\|\cdot\|_{F} for ℓ ∈ [ L − 1 ] \ell\in[L-1] , the Euclidean norm, ∥ ⋅ ∥ ( L ) = ∥ ⋅ ∥ 2 \|\cdot\|_{(L)}=\|\cdot\|_{2} on the remaining flattened parameters, and the Euclidean aggregation norm r = 2 r=2 . Motivated by Muon, we pay particular attention to the ℓ ∞ \ell_{\infty} aggregation geometry.
+When r = ∞ r=\infty we have r ∗ = 1 r^{*}=1 , and therefore Eq. ( 7 ) becomes
+‖ D ​ L ​ ( 𝜽 ) ‖ × , ∞ , ∗ = ∑ ℓ = 1 L − 1 ‖ 𝑮 ( ℓ ) ​ ( 𝜽 ) ‖ ( ℓ ) , ∗ + ‖ 𝒈 ⁡ ( 𝜽 ) ‖ ( L ) , ∗ . \|DL(\bm{\theta})\|_{\times,\infty,*}=\sum_{\ell=1}^{L-1}\|\bm{G}^{(\ell)}(\bm{\theta})\|_{(\ell),*}+\|\bm{g}(\bm{\theta})\|_{(L),*}.
+Let ∂ ∥ ⋅ ∥ × , ∞ , ∗ ( D L ( 𝜽 ) ) \partial\|\cdot\|_{\times,\infty,*}(DL(\bm{\theta})) denote the subdifferential of the dual norm as a function on Θ ∗ \Theta^{*} , evaluated at the covector D ​ L ​ ( 𝜽 ) DL(\bm{\theta}) . Using the finite-dimensional identification ( Θ ∗ ) ∗ ≅ Θ (\Theta^{*})^{*}\cong\Theta , its elements are identified with perturbations in parameter space. Since the dual product norm is a sum of convex functions, each acting on a disjoint parameter block, the standard subdifferential rule for sums gives
+∂ ∥ ⋅ ∥ × , ∞ , ∗ ( D L ( 𝜽 ) ) = ∂ ∥ ⋅ ∥ ( 1 ) , ∗ ( 𝑮 ( 1 ) ( 𝜽 ) ) × ⋯ × ∂ ∥ ⋅ ∥ ( L − 1 ) , ∗ ( 𝑮 ( L − 1 ) ( 𝜽 ) ) × ∂ ∥ ⋅ ∥ ( L ) , ∗ ( 𝒈 ( 𝜽 ) ) . \partial\|\cdot\|_{\times,\infty,*}\bigl(DL(\bm{\theta})\bigr)=\partial\|\cdot\|_{(1),*}\bigl(\bm{G}^{(1)}(\bm{\theta})\bigr)\times\cdots\times\partial\|\cdot\|_{(L-1),*}\bigl(\bm{G}^{(L-1)}(\bm{\theta})\bigr)\times\partial\|\cdot\|_{(L),*}\bigl(\bm{g}(\bm{\theta})\bigr).
+Thus, under the r = ∞ r=\infty block-aggregation geometry, the steepest ascent perturbation may be computed independently for each layer by choosing a member of the subdifferential of the corresponding blockwise dual norm.
+Motivated by Muon, we specialize to the spectral norm, ∥ ⋅ ∥ ( ℓ ) = ∥ ⋅ ∥ 2 → 2 \|\cdot\|_{(\ell)}=\|\cdot\|_{2\to 2} for all ℓ ∈ [ L − 1 ] \ell\in[L-1] , and the Euclidean norm ∥ ⋅ ∥ ( L ) = ∥ ⋅ ∥ 2 \|\cdot\|_{(L)}=\|\cdot\|_{2} on the remaining parameters. Recall the dual norm of the spectral norm is the nuclear norm:
+the nuclear norm is differentiable at a matrix argument if and only if said matrix is full rank. Therefore, in general, the steepest direction need not be unique. As highlighted in Subsection  2.2 , a canonical choice of nuclear-norm subgradient is the polar factor Ortho ​ ( 𝑮 ( ℓ ) ​ ( 𝜽 ) ) \mathrm{Ortho}(\bm{G}^{(\ell)}(\bm{\theta})) .
+Therefore, for 𝒈 ⁡ ( 𝜽 ) ≠ 0 \bm{g}(\bm{\theta})\neq 0 , the idealized layerwise spectral unit perturbation is
+𝜺 ∗ ​ ( 𝜽 ) = ( Ortho ⁡ ( 𝑮 ( 1 ) ​ ( 𝜽 ) ) , … , Ortho ⁡ ( 𝑮 ( L − 1 ) ​ ( 𝜽 ) ) , 𝒈 ⁡ ( 𝜽 ) ‖ 𝒈 ⁡ ( 𝜽 ) ‖ 2 ) . \bm{\varepsilon}^{*}(\bm{\theta})=\left(\mathrm{Ortho}\!\bigl(\bm{G}^{(1)}(\bm{\theta})\bigr),\dots,\mathrm{Ortho}\!\bigl(\bm{G}^{(L-1)}(\bm{\theta})\bigr),\frac{\bm{g}(\bm{\theta})}{\|\bm{g}(\bm{\theta})\|_{2}}\right).
+(8)
+The spectral norm used for matrix blocks and the Euclidean norm used for non-matrix parameters measure perturbation size in different ”units”. In principle, this suggests using separate perturbation radii, or equivalently separate radius scaling factors, for matrix and non-matrix parameter groups.
+This leads to the practical spectral perturbation used in Section  4 :
+𝜺 ∗ ~ ​ ( 𝜽 ) = ( NS k ​ ( 𝑮 ( 1 ) ​ ( 𝜽 ) ) , … , NS k ​ ( 𝑮 ( L − 1 ) ​ ( 𝜽 ) ) , α g ​ 𝒈 ⁡ ( 𝜽 ) ‖ 𝒈 ⁡ ( 𝜽 ) ‖ 2 ) , \widetilde{\bm{\varepsilon}^{*}}(\bm{\theta})=\left(\mathrm{NS}_{k}\!\bigl(\bm{G}^{(1)}(\bm{\theta})\bigr),\dots,\mathrm{NS}_{k}\!\bigl(\bm{G}^{(L-1)}(\bm{\theta})\bigr),\alpha_{g}\frac{\bm{g}(\bm{\theta})}{\|\bm{g}(\bm{\theta})\|_{2}}\right),
+(9)
+where Ortho ⁡ ( ⋅ ) \mathrm{Ortho}(\cdot) is approximated by a k k -step Newton–Schulz
+iteration NS k \mathrm{NS}_{k} [ 19 ] , and α g ≥ 0 \alpha_{g}\geq 0 sets the
+perturbation budget of the Euclidean-measured non-matrix block relative to the
+spectral-measured matrix blocks.
+3.2 Experimental variants
+We now instantiate Algorithm  1 with concrete choices for the inner perturbation geometry and the outer update rule, with the specific goal of exploring how matrix-aware geometry [ 5 , in the sense of ] may be incorporated into SAM. The variants we explore are summarized in Table  1 , including their shortened names used for brevity throughout the paper.
+For the inner step, we consider two main choices. The first is standard Euclidean
+SAM under the global ℓ 2 \ell_{2} geometry on the full parameter vector, with inner
+perturbation ρ ​ 𝜺 t = ρ ​ 𝐠 t / ‖ 𝐠 t ‖ 2 \rho\bm{\varepsilon}_{t}=\rho\,\mathbf{g}_{t}/\|\mathbf{g}_{t}\|_{2} for the loss
+gradient 𝐠 t \mathbf{g}_{t} over all parameters. We refer to this variant by the prefix
+“ SAM- ”. The second is a layerwise variant that combines the r = ∞ r=\infty
+block aggregation with the spectral norm on each matrix-valued parameter block,
+giving the perturbation of Eq. ( 9 ).
+We refer to it by the prefix “ SpecSAM- ”. The spectral geometry applies
+only to matrix-valued blocks, with all remaining parameters perturbed under the
+Euclidean geometry. Note that this set of matrices is larger than the Muon group
+used in the outer step; see Appendix  A.4 for details.
+As an ablation, we additionally consider a “ LayerSAM- ” control that uses
+the same r = ∞ r=\infty layerwise aggregation as SpecSAM- but replaces the
+spectral block norm with the Frobenius norm. This isolates the effect of per-layer
+budgeting from that of the choice of block norm. We study it in
+Appendix  B.2 .
+For the outer step, we consider AdamW, SGDW, and Muon. AdamW is used for the
+vision transformer (ViT) and SGDW for the convolutional network (CNN); throughout,
+we write AdamW/SGDW for this architecture-dependent choice. In the
+AdamW/SGDW variants, the direction map 𝒟 t \mathcal{D}_{t} of
+Algorithm  1 is AdamW/SGDW applied to all parameters. In the
+Muon variants, we follow the usual hybrid routing, in which Muon updates
+only the matrix-valued hidden-layer parameters, 5 5
+5
+Some matrices are excluded
+from the Muon group and updated with AdamW; see Appendix  A.4 .
+while the remaining parameters are updated by AdamW/SGDW. With the prefixes
+introduced above, this yields four methods: SAM-AdamW/SGDW ,
+SAM-Muon , SpecSAM-AdamW/SGDW , and SpecSAM-Muon . Together
+with the two unperturbed baselines, these form the grid of
+Table  1 .
+Inner Step
+Outer Step
+AdamW/SGDW
+Muon
+None
+AdamW/SGDW 𝜽 t + 1 = AdamW / SGDW ⁡ ( 𝜽 t , 𝐠 t ) \begin{gathered}\textsc{AdamW/SGDW}\\
+\bm{\theta}_{t+1}=\mathrm{AdamW/SGDW}(\bm{\theta}_{t},\mathbf{g}_{t})\end{gathered}
+Muon 𝜽 t + 1 = Muon ⁡ ( 𝜽 t , 𝐠 t ) \begin{gathered}\textsc{Muon}\\
+\bm{\theta}_{t+1}=\mathrm{Muon}(\bm{\theta}_{t},\mathbf{g}_{t})\end{gathered}
+Euclidean
+SAM-AdamW/SGDW 𝜺 t = 𝐠 t / ‖ 𝐠 t ‖ 2 𝜽 t + 1 = AdamW / SGDW ⁡ ( 𝜽 t , ϕ ρ , t ) \begin{gathered}\textsc{SAM-AdamW/SGDW}\\
+\bm{\varepsilon}_{t}=\mathbf{g}_{t}/\|\mathbf{g}_{t}\|_{2}\\
+\bm{\theta}_{t+1}=\mathrm{AdamW/SGDW}(\bm{\theta}_{t},\phi_{\rho,t})\end{gathered}
+SAM-Muon 𝜺 t = 𝐠 t / ‖ 𝐠 t ‖ 2 𝜽 t + 1 = Muon ⁡ ( 𝜽 t , ϕ ρ , t ) \begin{gathered}\textsc{SAM-Muon}\\
+\bm{\varepsilon}_{t}=\mathbf{g}_{t}/\|\mathbf{g}_{t}\|_{2}\\
+\bm{\theta}_{t+1}=\mathrm{Muon}(\bm{\theta}_{t},\phi_{\rho,t})\end{gathered}
+Spectral
+SpecSAM-AdamW/SGDW 𝜺 t = 𝜺 ∗ ~ ​ ( 𝜽 t ) ​ from ​ ( 9 ) 𝜽 t + 1 = AdamW / SGDW ⁡ ( 𝜽 t , ϕ ρ , t ) \begin{gathered}\textsc{SpecSAM-AdamW/SGDW}\\
+\bm{\varepsilon}_{t}=\widetilde{\bm{\varepsilon}^{*}}(\bm{\theta}_{t})\ \text{from}\ \eqref{eq:practical-spectral-layer-perturbation}\\
+\bm{\theta}_{t+1}=\mathrm{AdamW/SGDW}(\bm{\theta}_{t},\phi_{\rho,t})\end{gathered}
+SpecSAM-Muon 𝜺 t = 𝜺 ∗ ~ ​ ( 𝜽 t ) ​ from ​ ( 9 ) 𝜽 t + 1 = Muon ⁡ ( 𝜽 t , ϕ ρ , t ) \begin{gathered}\textsc{SpecSAM-Muon}\\
+\bm{\varepsilon}_{t}=\widetilde{\bm{\varepsilon}^{*}}(\bm{\theta}_{t})\ \text{from}\ \eqref{eq:practical-spectral-layer-perturbation}\\
+\bm{\theta}_{t+1}=\mathrm{Muon}(\bm{\theta}_{t},\phi_{\rho,t})\end{gathered}
+Table 1:
+A summary of the experimental design space. Here 𝐠 t = ∇ L ​ ( 𝜽 t ) \mathbf{g}_{t}=\nabla L(\bm{\theta}_{t}) is the gradient and ϕ ρ , t = ∇ L ​ ( 𝜽 t + ρ ​ 𝜺 t ) \phi_{\rho,t}=\nabla L(\bm{\theta}_{t}+\rho\bm{\varepsilon}_{t}) the robust-loss gradient at step t t . AdamW , SGDW , and Muon denote the procedure that converts a (perturbed) gradient signal into a parameter update with the corresponding outer optimizer, i.e. the direction map 𝒟 t \mathcal{D}_{t} of Algorithm  1 followed by the parameter step.
+4 Experiments
+To evaluate the effect of matrix-aware geometry in the inner and outer steps, we evaluate the proposed SAM variants on two common SAM settings: ImageNet-1K [ 32 ] classification with a vision transformer and a convolutional neural network. Across both settings, we compare the SAM variants against their non-SAM baselines, AdamW/SGDW and Muon. Full experimental details are given in Appendix  A . In addition to ImageNet-1K Top-1 validation accuracy, we report the ”ReaL” accuracy for ImageNet [ 6 ] , which replaces the original labels with multi-label sets for each image, marking the model as correct if it predicts any label in the set (a framework designed to address label ambiguity). We also assess the Top-1 accuracy on ImageNet-R [ 17 ] , an out-of-distribution 30k image test set of artistic renditions of ImageNet images. We additionally perform diagnostic experiments on a small ViT trained on CIFAR-100 [ 23 ] , sweeping the SAM radius and analysing sharpness, effective rank, and generalization gap. The final vision transformer experiments as presented, including tuning and all algorithms, took roughly 4000 GPU-hours to run, while the ResNet experiments took 2000 GPU-hours. Models are trained on 8 H100 GPUs and we use the m-sharpness perturbation for SpecSAM and SAM, i.e. the parameter is perturbed independently on each GPU, and only the outer step gradient is accumulated  [ 13 ] . The entire project, including preliminary and diagnostic experiments, used about 10,000 hours of H100 96GB GPU compute. Experiments were conducted using the Isambard-AI National AI
+Research Resource  [ 29 ] .
+4.1 ImageNet-1K results
+We train ViT-Small/16 (see Table  3 for architectural details) for 300 300 epochs following Beyer et al. [7] , Chen et al. [9] , and ResNet-50 (Table  4 ) for 120 120 epochs following the timm resnet50 implementation [ 16 , 37 ] , using AdamW as the non-Muon outer optimizer for ViT-Small/16 and SGDW for ResNet-50. To isolate the effects of inner and outer step geometry from unrelated hyperparameter effects, we tune in two stages: first the learning rate and weight decay of the non-SAM AdamW/SGDW and Muon baselines, then the perturbation radius parameters for each SAM variant with the learning rate and weight decay fixed to that of its outer optimizer. Full configurations are given in Appendix  A.5 . Throughout the ImageNet-1K experiments, the number of Newton-Schulz iterations for the Muon outer step is 5 5 , while the spectral inner step uses 3 3 iterations.
+The first half of Table  2 contains the results for ViT-Small/16. Without an inner perturbation, Muon improves only modestly over AdamW ( 74.26 → 74.95 74.26\to 74.95 ). A Euclidean ( ℓ 2 \ell_{2} ) inner step then contributes almost the same gain regardless of the outer optimizer (roughly + 4.9 +4.9 for AdamW and + 5.0 +5.0 for Muon):
+here the inner and outer effects are essentially additive . The spectral inner step behaves differently: it amplifies the advantage of Muon. SpecSAM-AdamW is in fact the weakest SAM method ( 78.71 78.71 , below even SAM-AdamW ), whereas SpecSAM-Muon attains the best validation accuracy of all methods ( 80.23 80.23 ). The spectral perturbation improves validation accuracy by 5.28 percentage points with Muon, compared with 4.45 points with AdamW. This suggests that the spectral inner geometry is more effective when paired with a similarly motivated outer step. The out-of-distribution ImageNet-R results point in the same direction
+( 42.18 42.18 for SpecSAM-Muon ), though at three seeds the top three
+methods there are not significantly different under the reported test. Interestingly, both spectral inner step variants reach lower train accuracy than their Euclidean counterparts, perhaps implying that the spectral inner geometry more harshly penalizes memorizing the training data.
+Name
+Inner Step
+Outer Step
+Val Top-1
+Train Top-1
+ReaL
+ImageNet-R
+ViT-Small/16, 300 epochs
+SpecSAM-Muon
+Spectral
+Muon
+80.23 ± 0.06 \mathbf{80.23}_{\pm 0.06}
+89.84 ± 0.05 89.84_{\pm 0.05}
+86.26 ± 0.08 \mathbf{86.26}_{\pm 0.08}
+42.18 ± 0.24 \mathbf{42.18}_{\pm 0.24}
+SAM-Muon
+Euclidean
+Muon
+79.97 ± 0.06 79.97_{\pm 0.06}
+90.68 ± 0.08 90.68_{\pm 0.08}
+86.00 ± 0.03 86.00_{\pm 0.03}
+41.68 ± 0.56 \mathbf{41.68}_{\pm 0.56}
+SAM-AdamW
+Euclidean
+AdamW
+79.17 ± 0.35 79.17_{\pm 0.35}
+91.02 ± 0.52 91.02_{\pm 0.52}
+85.12 ± 0.23 85.12_{\pm 0.23}
+39.17 ± 1.41 \mathbf{39.17}_{\pm 1.41}
+SpecSAM-AdamW
+Spectral
+AdamW
+78.71 ± 0.08 78.71_{\pm 0.08}
+89.34 ± 0.23 89.34_{\pm 0.23}
+84.95 ± 0.15 84.95_{\pm 0.15}
+38.13 ± 0.53 38.13_{\pm 0.53}
+Muon
+None
+Muon
+74.95 ± 0.16 74.95_{\pm 0.16}
+93.38 ± 1.93 93.38_{\pm 1.93}
+80.79 ± 0.11 80.79_{\pm 0.11}
+34.35 ± 0.35 34.35_{\pm 0.35}
+AdamW
+None
+AdamW
+74.26 ± 0.09 74.26_{\pm 0.09}
+92.41 ± 0.61 92.41_{\pm 0.61}
+80.09 ± 0.06 80.09_{\pm 0.06}
+32.68 ± 0.19 32.68_{\pm 0.19}
+ResNet-50, 120 epochs
+SpecSAM-Muon
+Spectral
+Muon
+78.55 ± 0.06 \mathbf{78.55}_{\pm 0.06}
+93.67 ± 0.01 93.67_{\pm 0.01}
+84.76 ± 0.10 \mathbf{84.76}_{\pm 0.10}
+38.12 ± 0.45 \mathbf{38.12}_{\pm 0.45}
+SAM-SGDW
+Euclidean
+SGDW
+77.99 ± 0.14 77.99_{\pm 0.14}
+92.69 ± 0.08 92.69_{\pm 0.08}
+84.26 ± 0.07 84.26_{\pm 0.07}
+37.50 ± 0.34 \mathbf{37.50}_{\pm 0.34}
+SAM-Muon
+Euclidean
+Muon
+77.84 ± 0.03 77.84_{\pm 0.03}
+95.24 ± 0.15 95.24_{\pm 0.15}
+83.90 ± 0.05 83.90_{\pm 0.05}
+37.92 ± 0.23 \mathbf{37.92}_{\pm 0.23}
+SpecSAM-SGDW
+Spectral
+SGDW
+77.77 ± 0.15 77.77_{\pm 0.15}
+93.16 ± 0.02 93.16_{\pm 0.02}
+84.05 ± 0.06 84.05_{\pm 0.06}
+36.75 ± 0.13 36.75_{\pm 0.13}
+SGDW
+None
+SGDW
+77.35 ± 0.07 77.35_{\pm 0.07}
+93.33 ± 0.11 93.33_{\pm 0.11}
+83.55 ± 0.13 83.55_{\pm 0.13}
+36.04 ± 0.12 36.04_{\pm 0.12}
+Muon
+None
+Muon
+77.05 ± 0.07 77.05_{\pm 0.07}
+96.35 ± 0.01 96.35_{\pm 0.01}
+83.17 ± 0.12 83.17_{\pm 0.12}
+34.92 ± 0.24 34.92_{\pm 0.24}
+Table 2: ImageNet-1K results, reported as mean ± std {}_{\pm\text{std}} over three seeds and
+ordered within each panel by Val Top-1. In each column except Train Top-1, we bold the method with the
+highest mean together with methods for which a two-sided Welch
+t t -test does not reject equality with the highest-mean method at
+the 5 % 5\% level. Bold entries therefore indicate that no statistically
+significant difference from the highest-mean method was detected.
+Figure 1: Inner step geometry vs. outer optimizer on ImageNet-1K (left:
+ViT-Small/16, right: ResNet-50).
+The second half of Table  2 shows analogous results for ResNet-50. Without a SAM inner step, Muon slightly trails the standard SGDW baseline ( 77.05 77.05 vs 77.35 77.35 ). A Euclidean inner step again adds a roughly constant gain across outer optimizers ( + 0.64 +0.64 for SGDW, + 0.79 +0.79 for Muon), leaving SAM-SGDW ( 77.99 77.99 ) marginally ahead of SAM-Muon ( 77.84 77.84 ). The spectral inner step once more amplifies Muon’s advantage: it lifts Muon by 1.50 1.50 to 78.55 78.55 , the best result overall, but SGDW by only 0.42 0.42 to 77.77 77.77 , flipping the ordering so that the Muon pairing now clearly wins. SpecSAM-Muon also attains the highest ImageNet-ReaL accuracy, and
+leads on ImageNet-R as well, although as on ViT-Small/16 the ImageNet-R
+margins are within seed noise. Figure  1 summarizes this interaction across both
+architectures: the ℓ 2 \ell_{2} inner step shifts both outer optimizers by a
+near-constant amount, whereas the spectral inner step selectively benefits Muon.
+4.2 CIFAR-100 diagnostics
+The ImageNet tables compare a single tuned perturbation radius per method. To see the interaction across ρ \rho , we sweep ρ \rho for the four SAM variants on CIFAR-100 with ViT-Tiny/4 [ 7 ] trained for 120 120 epochs, with all four methods reusing one learning rate and weight decay selected by an AdamW grid search. Figure  2 summarizes validation top-1 sensitivity to ρ \rho , and the train-accuracy–generalization-gap relationship.
+Figure 2: Sensitivity to SAM training radius ρ \rho on CIFAR-100 with ViT-Tiny/4. Left: best validation top-1 vs. ρ \rho . Right: train top-1 vs. generalization gap, with ρ \rho as an implicit variable along each curve; dashed diagonals are constant val-top-1 contours since val = train − gap \mathrm{val}=\mathrm{train}-\mathrm{gap} . Stars mark the best-validation checkpoint per method.
+The left panel of Figure  2 shows that the Euclidean inner steps prefer a larger ρ \rho than the spectral inner steps.
+The right panel plots the relationship between train accuracy and the generalization gap (train minus validation top-1 accuracy) from the same set of results. Because validation top-1 equals train top-1 minus the gap, the dashed diagonals are constant-validation contours, and a method is ”better” when it reaches a higher contour at its optimal ρ \rho . This contour position reflects how efficiently a method converts loss minimization into a reduced generalization gap, which depends on two factors: how well the outer optimizer minimizes the robust loss, and how much regularization the inner perturbation delivers per unit of training accuracy given up. SpecSAM-AdamW fares worst, sacrificing too much training accuracy for too little regularization in return. SAM-Muon and SpecSAM-Muon both reach the highest contour, retaining substantial train accuracy while keeping the gap moderate, with SpecSAM-Muon handling the trade-off slightly better.
+Effective-rank diagnostics on the same sweep, reported in full in Appendix  C.3.1 , give further insights into how spectral geometry interacts with SAM: in particular, Muon outer updates maintain higher weight, gradient, and feature ranks across the radius range.
+Inner perturbations at large ρ \rho , by contrast, reduce all three rank quantities; this phenomenon was previously discussed by  Andriushchenko et al. [2] , who posit that SAM may lead to low rank features.
+5 Related Work
+Sharpness-Aware Minimization (SAM) was introduced by Foret et al. [13] as a two-step procedure for improving generalization by optimizing a local worst-case loss. Subsequent work has studied why SAM improves generalization [ 3 , 36 , e.g.] and proposed variants aimed at improving performance, reducing cost, or adapting SAM to particular settings [ 27 , 40 , 25 , 4 , e.g.] .
+Most relevant to our work are SAM variants that modify the geometry of the perturbation. ASAM [ 24 ] rescales the inner perturbation to reduce sensitivity to parameter rescaling; Fisher SAM [ 20 ] replaces Euclidean perturbation balls with Fisher-induced ellipsoids; and Riemannian SAM [ 38 ] formulates perturbations on Riemannian manifolds. Our work differs in two respects: we study spectral-norm geometry for matrix-valued parameters, and we vary both the inner perturbation geometry and the outer optimizer. Empirically, our strongest results arise when spectral inner perturbations are paired with a matrix-aware outer update. We also distinguish our method from Spectral-SAM [ 39 ] , which targets adversarial robustness by projecting weights onto spectral-norm balls, whereas we modify the geometry of the SAM perturbation and update.
+A separate line of work argues that hidden-layer weight matrices should be optimized using matrix-aware geometry rather than flattened Euclidean geometry [ 5 , 30 ] . This perspective motivates Muon [ 19 ] , which applies momentum followed by approximate orthogonalization and can be interpreted as a spectral-norm steepest-descent method for matrix parameters. Muon has recently been adopted in large-scale language-model training [ 21 , 14 ] . To our knowledge, however, this matrix-aware optimization perspective has not previously been studied in the SAM setting.
+6 Conclusion
+Summary. We studied Sharpness-Aware Minimization through a
+norm-agnostic template that separates the geometry of the inner
+perturbation from that of the outer update, and, motivated by
+matrix-aware optimization, introduced a layerwise spectral inner
+perturbation for matrix-valued parameters. Across ImageNet-1K
+experiments on ViT-Small/16 and ResNet-50, the two geometries interact: a Euclidean inner step shifts both outer optimizers by
+a near-constant amount, whereas the spectral inner step selectively
+amplifies Muon’s advantage. SpecSAM-Muon attains the best validation accuracy on both
+architectures ( 80.23 80.23 and 78.55 78.55 ) and the best ImageNet-ReaL accuracy,
+while the same perturbation paired with AdamW/SGDW is markedly less
+effective. The ordering on out-of-distribution ImageNet-R is the same,
+though at three seeds it is not statistically resolvable.
+Why the two geometries should interact this way is not settled by
+our experiments. One suggestive observation is that Muon sustains
+higher weight and feature effective rank across the CIFAR-100
+radius sweep, which may be what lets it absorb a spectral
+perturbation without losing representational capacity; a proper
+account is left to future work.
+Limitations. Compute constraints limited us to three seeds for
+the main ImageNet results, single runs for some diagnostics, and
+non-exhaustive hyperparameter searches. Our evidence is confined to
+image classification with two architectures; whether the same inner/outer
+interaction holds for language modelling, where Muon is most widely
+deployed, remains untested. Finally, like standard SAM, our methods require two
+backward passes per step, and the spectral variants add Newton–Schulz
+overhead in the inner step; we compare at equal epoch budgets rather
+than equal wall-clock time.
+Future work. Our results suggest that future SAM variants should consider using Muon for matrix-shaped parameters in the outer step, since it is a simple replacement for AdamW/SGDW and performed strongly in our experiments. Matrix-aware inner geometries also deserve further study, especially when paired with a matrix-aware outer optimizer. Beyond the fixed Euclidean and spectral choices studied here, preliminary experiments provided anecdotal evidence that scheduling or interpolating between inner geometries may be promising. Finally, more theoretical work is needed to understand precisely why certain inner geometries pair better with some optimizers than others.
+Acknowledgments
+The authors acknowledge the use of resources provided by the
+Isambard-AI National AI Research Resource (AIRR). Isambard-AI is
+operated by the University of Bristol and is funded by the UK
+Government’s Department for Science, Innovation and Technology
+(DSIT) via UK Research and Innovation; and the Science and
+Technology Facilities Council [ST/AIRR/I-A-I/1023].
+References
+[1]
+N. Amsel, D. Persson, C. Musco, and R. M. Gower (2026)
+The polar express: optimal matrix sign methods and their application to the Muon algorithm .
+In The Fourteenth International Conference on Learning Representations ,
+External Links: Link
+Cited by: §2.2 .
+[2]
+M. Andriushchenko, D. Bahri, H. Mobahi, and N. Flammarion (2023)
+Sharpness-aware minimization leads to low-rank features .
+In Advances in Neural Information Processing Systems , A. Oh, T. Naumann, A. Globerson, K. Saenko, M. Hardt, and S. Levine (Eds.) ,
+Vol. 36 , pp. 47032–47051 .
+External Links: Link
+Cited by: §4.2 .
+[3]
+M. Andriushchenko and N. Flammarion (2022)
+Towards understanding sharpness-aware minimization .
+External Links: 2206.06232 ,
+Link
+Cited by: §5 .
+[4]
+M. Becker, F. Altrock, and B. Risse (2025)
+Momentum-SAM: sharpness aware minimization without computational overhead .
+External Links: 2401.12033 ,
+Link
+Cited by: §5 .
+[5]
+J. Bernstein and L. Newhouse (2025)
+Modular duality in deep learning .
+In Proceedings of the 42nd International Conference on Machine Learning , A. Singh, M. Fazel, D. Hsu, S. Lacoste-Julien, F. Berkenkamp, T. Maharaj, K. Wagstaff, and J. Zhu (Eds.) ,
+Proceedings of Machine Learning Research , Vol. 267 , pp. 3920–3930 .
+External Links: Link
+Cited by: §1 ,
+§3.2 ,
+§5 .
+[6]
+L. Beyer, O. J. Hénaff, A. Kolesnikov, X. Zhai, and A. van den Oord (2020)
+Are we done with imagenet? .
+External Links: 2006.07159 ,
+Link
+Cited by: §A.2 ,
+§4 .
+[7]
+L. Beyer, X. Zhai, and A. Kolesnikov (2022)
+Better plain vit baselines for ImageNet-1K .
+External Links: 2205.01580 ,
+Link
+Cited by: §A.1 ,
+§A.3 ,
+§4.1 ,
+§4.2 .
+[8]
+R. Bhatia (1997)
+Matrix analysis .
+Vol. 169 , Springer .
+External Links: ISBN 0387948465
+Cited by: §2.2 .
+[9]
+X. Chen, C. Hsieh, and B. Gong (2022)
+When vision transformers outperform ResNets without pre-training or strong data augmentations .
+External Links: 2106.01548 ,
+Link
+Cited by: §A.2 ,
+§A.3 ,
+§3 ,
+§4.1 .
+[10]
+DeepSeek-AI (2026)
+DeepSeek-V4: towards highly efficient million-token context intelligence .
+Technical report
+DeepSeek-AI .
+External Links: Link
+Cited by: §1 .
+[11]
+A. Dosovitskiy, L. Beyer, A. Kolesnikov, D. Weissenborn, X. Zhai, T. Unterthiner, M. Dehghani, M. Minderer, G. Heigold, S. Gelly, et al. (2020)
+AN image is worth 16x16 words: transformers for image recognition at scale .
+arXiv preprint arXiv:2010.11929 .
+Cited by: §A.1 .
+[12]
+J. Du, H. Yan, J. Feng, J. T. Zhou, L. Zhen, R. S. M. Goh, and V. Tan (2022)
+Efficient sharpness-aware minimization for improved training of neural networks .
+In International Conference on Learning Representations ,
+External Links: Link
+Cited by: §A.2 .
+[13]
+P. Foret, A. Kleiner, H. Mobahi, and B. Neyshabur (2020)
+Sharpness-aware minimization for efficiently improving generalization .
+arXiv preprint arXiv:2010.01412 .
+Cited by: §1 ,
+§2.1 ,
+§2.1 ,
+§2.1 ,
+§4 ,
+§5 .
+[14]
+GLM-4.5 Team (2025)
+GLM-4.5: agentic, reasoning, and coding (arc) foundation models .
+External Links: 2508.06471 ,
+Link
+Cited by: §1 ,
+§5 .
+[15]
+A. Hassani, S. Walton, N. Shah, A. Abuduweili, J. Li, and H. Shi (2022)
+Escaping the big data paradigm with compact transformers .
+External Links: 2104.05704 ,
+Link
+Cited by: §A.7 .
+[16]
+K. He, X. Zhang, S. Ren, and J. Sun (2015)
+Deep residual learning for image recognition .
+External Links: 1512.03385 ,
+Link
+Cited by: §4.1 .
+[17]
+D. Hendrycks, S. Basart, N. Mu, S. Kadavath, F. Wang, E. Dorundo, R. Desai, T. Zhu, S. Parajuli, M. Guo, D. Song, J. Steinhardt, and J. Gilmer (2021)
+The many faces of robustness: a critical analysis of out-of-distribution generalization .
+External Links: 2006.16241 ,
+Link
+Cited by: §A.2 ,
+§4 .
+[18]
+S. Hochreiter and J. Schmidhuber (1997)
+Flat minima .
+Neural Comput. 9 ( 1 ), pp. 1–42 .
+External Links: ISSN 0899-7667 ,
+Link ,
+Document
+Cited by: §1 .
+[19]
+K. Jordan, Y. Jin, V. Boza, J. You, F. Cesista, L. Newhouse, and J. Bernstein (2024)
+Muon: an optimizer for hidden layers in neural networks .
+External Links: Link
+Cited by: §1 ,
+§2.2 ,
+§3.1 ,
+§3.1 ,
+§5 .
+[20]
+M. Kim, D. Li, S. X. Hu, and T. Hospedales (2022)
+Fisher SAM: information geometry and sharpness aware minimisation .
+In Proceedings of the 39th International Conference on Machine Learning , K. Chaudhuri, S. Jegelka, L. Song, C. Szepesvari, G. Niu, and S. Sabato (Eds.) ,
+Proceedings of Machine Learning Research , Vol. 162 , pp. 11148–11161 .
+External Links: Link
+Cited by: §1 ,
+§2.1 ,
+§5 .
+[21]
+Kimi Team (2025)
+Kimi K2: open agentic intelligence .
+External Links: 2507.20534 ,
+Link
+Cited by: §1 ,
+§5 .
+[22]
+D. P. Kingma and J. Ba (2015)
+Adam: a method for stochastic optimization. .
+In ICLR (Poster) , Y. Bengio and Y. LeCun (Eds.) ,
+External Links: Link
+Cited by: §2.1 .
+[23]
+A. Krizhevsky and G. Hinton (2009)
+Learning multiple layers of features from tiny images .
+Technical report
+Technical Report 0 , Technical report, University of Toronto , University of Toronto , Toronto, Ontario .
+External Links: Link
+Cited by: §A.2 ,
+§4 .
+[24]
+J. Kwon, J. Kim, H. Park, and I. K. Choi (2021)
+ASAM: adaptive sharpness-aware minimization for scale-invariant learning of deep neural networks .
+In Proceedings of the 38th International Conference on Machine Learning , M. Meila and T. Zhang (Eds.) ,
+Proceedings of Machine Learning Research , Vol. 139 , pp. 5905–5914 .
+External Links: Link
+Cited by: §1 ,
+§2.1 ,
+§5 .
+[25]
+T. Li, P. Zhou, Z. He, X. Cheng, and X. Huang (2024)
+Friendly sharpness-aware minimization .
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) ,
+pp. 5631–5640 .
+Cited by: §5 .
+[26]
+J. Liu, J. Su, X. Yao, Z. Jiang, G. Lai, Y. Du, Y. Qin, W. Xu, E. Lu, J. Yan, Y. Chen, H. Zheng, Y. Liu, S. Liu, B. Yin, W. He, H. Zhu, Y. Wang, J. Wang, M. Dong, Z. Zhang, Y. Kang, H. Zhang, X. Xu, Y. Zhang, Y. Wu, X. Zhou, and Z. Yang (2025)
+Muon is scalable for LLM training .
+External Links: 2502.16982 ,
+Link
+Cited by: §A.4 ,
+§2.2 .
+[27]
+Y. Liu, S. Mai, X. Chen, C. Hsieh, and Y. You (2022)
+Towards efficient and scalable sharpness-aware minimization .
+In 2022 IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR) ,
+Vol. , pp. 12350–12360 .
+External Links: Document
+Cited by: §5 .
+[28]
+I. Loshchilov and F. Hutter (2019)
+Decoupled weight decay regularization .
+In International Conference on Learning Representations ,
+External Links: Link
+Cited by: §2.1 .
+[29]
+S. McIntosh-Smith, S. R. Alam, and C. Woods (2024)
+Isambard-AI: a leadership class supercomputer optimised specifically for artificial intelligence .
+External Links: 2410.11199 ,
+Link
+Cited by: §4 .
+[30]
+T. Pethick, W. Xie, K. Antonakopoulos, Z. Zhu, A. Silveti-Falls, and V. Cevher (2025)
+Training deep learning models with norm-constrained LMOs .
+External Links: 2502.07529 ,
+Link
+Cited by: §5 .
+[31]
+O. Roy and M. Vetterli (2007)
+The effective rank: a measure of effective dimensionality .
+In 2007 15th European Signal Processing Conference ,
+Vol. , pp. 606–610 .
+External Links: Document
+Cited by: §C.2 .
+[32]
+O. Russakovsky, J. Deng, H. Su, J. Krause, S. Satheesh, S. Ma, Z. Huang, A. Karpathy, A. Khosla, M. Bernstein, A. C. Berg, and L. Fei-Fei (2015)
+ImageNet Large Scale Visual Recognition Challenge .
+International Journal of Computer Vision (IJCV) 115 ( 3 ), pp. 211–252 .
+External Links: Document
+Cited by: §A.2 ,
+§4 .
+[33]
+S. P. Singh, H. Mobahi, A. Agarwala, and Y. Dauphin (2025)
+Avoiding spurious sharpness minimization broadens applicability of SAM .
+In Proceedings of the 42nd International Conference on Machine Learning , A. Singh, M. Fazel, D. Hsu, S. Lacoste-Julien, F. Berkenkamp, T. Maharaj, K. Wagstaff, and J. Zhu (Eds.) ,
+Proceedings of Machine Learning Research , Vol. 267 , pp. 55702–55719 .
+External Links: Link
+Cited by: §2.1 .
+[34]
+V. Singh, L. Krauss, S. Jaghouar, M. Sirovatka, C. Goddard, F. Obied, J. M. Ong, J. Straube, Fern, A. Harley, C. Stewart, C. Kealty, M. Panahi, S. Kirsten, A. Deshpande, A. Vij, A. Bresnu, P. Veldurthi, R. Ravishankar, H. Bishnoi, D. Team, A. A. Team, P. I. Team, M. McQuade, J. Hagemann, and L. Atkins (2026)
+Arcee trinity large technical report .
+External Links: 2602.17004 ,
+Link
+Cited by: §1 .
+[35]
+C. Szegedy, V. Vanhoucke, S. Ioffe, J. Shlens, and Z. Wojna (2016)
+Rethinking the inception architecture for computer vision .
+In 2016 IEEE Conference on Computer Vision and Pattern Recognition (CVPR) ,
+Vol. , pp. 2818–2826 .
+External Links: Document
+Cited by: §A.2 .
+[36]
+K. Wen, T. Ma, and Z. Li (2023)
+How does sharpness-aware minimization minimize sharpness? .
+External Links: 2211.05729 ,
+Link
+Cited by: §5 .
+[37]
+R. Wightman (2019)
+PyTorch Image Models .
+GitHub .
+Note: https://github.com/huggingface/pytorch-image-models
+External Links: Document
+Cited by: §4.1 .
+[38]
+J. Yun and E. Yang (2023)
+Riemannian SAM: sharpness-aware minimization on riemannian manifolds .
+In Advances in Neural Information Processing Systems , A. Oh, T. Naumann, A. Globerson, K. Saenko, M. Hardt, and S. Levine (Eds.) ,
+Vol. 36 , pp. 65784–65800 .
+External Links: Link
+Cited by: §1 ,
+§5 .
+[39]
+A. Zagitov, R. Garaev, and B. Rasheed (2025)
+Sharpness-aware minimization meets spectral norm .
+Note: Poster at the NeurIPS 2025 Workshop on Constrained Optimization for Machine Learning
+External Links: Link
+Cited by: §5 .
+[40]
+J. Zhuang, B. Gong, L. Yuan, Y. Cui, H. Adam, N. C. Dvornek, S. Tatikonda, J. S. Duncan, and T. Liu (2022)
+Surrogate gap minimization improves sharpness-aware training .
+In International Conference on Learning Representations ,
+External Links: Link
+Cited by: §A.2 ,
+§5 .
+Appendix A Experiment details
+A.1 Architectures
+The main results in Table  2 are obtained by evaluating the methods listed in Table  1 on a vision transformer model and a convolutional neural network, both at 224 × 224 224\times 224 resolution. The transformer model is the ViT-Small/16 from the original ViT family  [ 11 ] with non-overlapping 16 × 16 16\times 16 patches, modified following Beyer et al. [7] with fixed two-dimensional sine–cosine positional embeddings, global average pooling over patch tokens rather than a class-token representation, and an MLP classification head. The convolutional baseline is the standard timm resnet50 model with no architectural modifications.
+The model used for the CIFAR-100 diagnostics is ViT-Tiny/4, which follows the same overall design as ViT-Small/16 but uses a smaller architectural configuration and is adapted to 32 × 32 32\times 32 CIFAR images. Tables  3 and  4 list the main numerical specifications for reference.
+Specification
+ViT-Small/16
+ViT-Tiny/4
+Input resolution
+224 × 224 224\times 224
+32 × 32 32\times 32
+Patch size
+16 × 16 16\times 16
+4 × 4 4\times 4
+Patch stride
+16
+4
+Number of patch tokens
+196
+64
+Embedding width
+384
+192
+Depth
+12
+12
+Attention heads
+6
+3
+Head dimension
+64
+64
+MLP ratio
+4
+4
+Hidden expansion
+1536
+768
+Classifier output dim
+1000
+100
+Table 3: Architecture specifications of ViT-Small/16 and ViT-Tiny/4.
+Specification
+ResNet-50
+Input resolution
+224 × 224 224\times 224
+Stem kernel size
+7
+Stem stride
+2
+Stem width
+64
+Total layers
+50
+Stage/block layout
+3/4/6/3
+Stage widths
+256/512/1024/2048
+Classifier output dim
+1000
+Table 4: Architecture specifications of ResNet-50.
+A.2 Datasets and preprocessing
+The main experiments use ImageNet-1K  [ 32 ] , with the official training split for optimization, the validation split for evaluation, and inception-style augmentation  [ 35 ] . As in other SAM works  [ 9 , 40 , 12 ] , we deliberately do not use Mixup, CutMix, RandAugment, so that the comparison reflects the optimization effect rather than the augmentation recipe. ImageNet-ReaL accuracy  [ 6 ] is computed on the same validation images using the multi-label ReaL annotations: a prediction is correct if it matches any label in the ReaL set. ImageNet-R  [ 17 ] is an out-of-distribution benchmark of approximately 30 ​ k 30\mathrm{k} rendition images covering 200 200 ImageNet classes, evaluated with the same preprocessing as the validation split. The diagnostic experiments use CIFAR-100  [ 23 ] with the standard 50 ​ k / 10 ​ k 50\mathrm{k}/10\mathrm{k} split, random cropping with 4 4 -pixel padding and horizontal flipping during training.
+A.3 Training protocol
+ViT-Small/16 follows the 300-epoch recipe of Beyer et al. [7] , Chen et al. [9] , using a cosine learning-rate schedule with linear warmup. ResNet-50 is trained for 120 epochs with the same family of schedules, matching the standard timm resnet50 reference setup. CIFAR-100 ViT-Tiny/4 runs use the same family of cosine-with-warmup schedules over 120 epochs. For ResNet-50 and ViT-Small/16, we use a batch size of 4096 4096 and 6000 warmup steps for ResNet and 10000 warmup steps for ViT, while for ViT-Tiny/4 we use a batch size of 512 512 and 1000 warmup steps.
+Following Chen et al. [9] , ViT experiments use binary cross-entropy loss with label smoothing, while ResNet-50 uses standard softmax cross-entropy.
+For all experiments, the model dropout rate is 0.1 and the loss label smoothing is 0.1. We do not apply drop path to the ViT models. AdamW uses ( β 1 , β 2 ) = ( 0.9 , 0.999 ) (\beta_{1},\beta_{2})=(0.9,0.999) , SGDW uses momentum 0.9 0.9 , and Muon uses momentum 0.95 0.95 . ViT-Small/16 and ResNet-50 are trained on 8 H100 GPUs, while ViT-Tiny/4 is trained on 1 H100 GPU. All reported metrics are evaluated at the best-validation checkpoint; training top-1 accuracy is evaluated using the same transform as the validation split, without training-time augmentation. The results reported in Table  2 are based on three random seeds.
+A.4 Optimizer routing and implementation
+The methods of Table  1 fix the inner perturbation geometry and the outer optimizer family but leave parameter routing implicit; we make these choices explicit here. For AdamW/SGDW and the *-AdamW/SGDW variants, all parameters are updated by AdamW / SGDW respectively. For Muon and the *-Muon variants, parameters are split into a Muon group containing the hidden-layer matrix-valued backbone parameters and an AdamW/SGDW group containing the rest. On ViT-Small/16, the classification head and the patch-embedding layer are excluded from the Muon group; on ResNet-50, convolutional kernels are reshaped to two-dimensional matrices and routed to Muon with the final classification head and the first convolutional layer again excluded. We use a Moonlight-style update scaling for Muon  [ 26 ] to match update RMS of AdamW, and Newton–Schulz iterations for the outer Muon orthogonalization are fixed at 5 5 . The SpecSAM inner step uses a strictly broader perturbation set than the outer Muon group: all matrix-valued parameters are perturbed, including those routed to AdamW/SGDW for the outer step (note that this includes embeddings, the classification layer, and the low-dimension convolutions), while non-matrix parameters use the Euclidean SAM variant with a separately tuned radius (see Appendix  A.5 ). The orthogonalization in the inner step is approximated by Newton–Schulz iterations, with 3 steps used in the main reported numbers for ImageNet experiments, and five steps for CIFAR-100 experiments. The spectral perturbation radii ρ \rho for the output layer of ViT-Tiny/4 are 1.92 \sqrt{1.92} times as large as those for the other parameters.
+A.5 Hyperparameter search
+We tune hyperparameters separately for each architecture using a two-stage grid search. To reduce the computational cost, all hyperparameter searches use half of the training budget of the final experiments, namely 150 epochs for ViT-Small/16 and 60 epochs for ResNet-50. We first tune the learning rate parameters and weight decay for the non-SAM baselines. For each sharpness-aware variant, we retain the learning rate and weight decay parameters selected for the corresponding outer optimizer and tune the perturbation radius parameters. This protocol prevents a SAM variant from benefiting solely from a learning-rate choice unavailable to its corresponding non-SAM baseline.
+Notation.
+Throughout this section, LR \mathrm{LR}
+and WD \mathrm{WD} denote the base learning rate and the weight decay, respectively, and ρ \rho
+denotes the perturbation radius of the sharpness-aware update. As described in Appendix  A.4 , when Muon is the outer optimizer the parameters are split into a matrix branch, updated by Muon, and a non-matrix branch, updated by AdamW/SGDW; these two branches use separate learning rates, which we denote by mLR \mathrm{mLR} and nLR \mathrm{nLR} respectively. Similarly, the spectral perturbation uses separate radii for the matrix and non-matrix parameter groups, which we denote by ρ m \rho_{m}
+and ρ n \rho_{n} , i.e., if ρ = ρ m \rho=\rho_{m} in Table  1 , ρ n = α g ​ ρ m \rho_{n}=\alpha_{g}\rho_{m} according to ( 9 ).
+Method
+Hyperparameter
+Search grid
+AdamW
+LR \mathrm{LR}
+10 − 3 ​ { 1 , 3 , 3 , 3 ​ 3 , 9 } 10^{-3}\{1,\sqrt{3},3,3\sqrt{3},9\}
+WD \mathrm{WD}
+10 − 1 ​ { 1 3 ,  1 ,  3 } 10^{-1}\{\tfrac{1}{3},\,1,\,3\}
+Muon
+mLR , nLR \mathrm{mLR},\mathrm{nLR}
+10 − 3 ​ { 1 , 3 , 3 , 3 ​ 3 , 9 } 10^{-3}\{1,\sqrt{3},3,3\sqrt{3},9\}
+WD \mathrm{WD}
+10 − 1 ​ { 1 3 ,  1 ,  3 } 10^{-1}\{\tfrac{1}{3},\,1,\,3\}
+SAM-AdamW
+ρ \rho
+10 − 1 ​ { 3 , 21 , 7 , 7 ​ 21 3 } 10^{-1}\{3,\sqrt{21},7,\tfrac{7\sqrt{21}}{3}\}
+SAM-Muon
+ρ \rho
+10 − 1 ​ { 3 , 21 , 7 , 7 ​ 21 3 } 10^{-1}\{3,\sqrt{21},7,\tfrac{7\sqrt{21}}{3}\}
+SpecSAM-AdamW
+ρ m \rho_{m}
+5.1 × 10 − 4 ​ { 9 ​ 21 49 , 9 7 , 3 ​ 21 7 , 3 } 5.1\times 10^{-4}\{\tfrac{9\sqrt{21}}{49},\tfrac{9}{7},\tfrac{3\sqrt{21}}{7},3\}
+ρ n \rho_{n}
+10 − 3 ​ { 0 , 0.1 , 0.1 ​ 10 , 1 , 10 , 10 } 10^{-3}\{0,0.1,0.1\sqrt{10},1,\sqrt{10},10\}
+SpecSAM-Muon
+ρ m \rho_{m}
+5.1 × 10 − 4 ​ { 9 ​ 21 49 , 9 7 , 3 ​ 21 7 , 3 } 5.1\times 10^{-4}\{\tfrac{9\sqrt{21}}{49},\tfrac{9}{7},\tfrac{3\sqrt{21}}{7},3\}
+ρ n \rho_{n}
+10 − 3 ​ { 0 , 0.1 , 0.1 ​ 10 , 1 , 10 , 10 } 10^{-3}\{0,0.1,0.1\sqrt{10},1,\sqrt{10},10\}
+Table 5: Hyperparameter search grids for ViT-Small/16. The sharpness-aware
+variants inherit the learning rate and weight decay selected for their base
+optimizer, so only the perturbation-radius grids are listed for them.
+Method
+Hyperparameter
+Search grid
+SGDW
+LR \mathrm{LR}
+1.6 ​ { 1 3 , 1 3 , 1 , 3 , 3 } 1.6\{\tfrac{1}{3},\tfrac{1}{\sqrt{3}},1,\sqrt{3},3\}
+WD \mathrm{WD}
+10 − 3 ​ { 1 3 , 1 , 3 } 10^{-3}\{\tfrac{1}{3},1,3\}
+Muon
+mLR , nLR \mathrm{mLR},\mathrm{nLR}
+10 − 2 ​ { 0.2 , 0.5 , 1 , 2 , 5 } 10^{-2}\{0.2,0.5,1,2,5\}
+WD \mathrm{WD}
+10 − 1 ​ { 1 3 , 1 , 3 } 10^{-1}\{\tfrac{1}{3},1,3\}
+SAM-SGDW
+ρ \rho
+10 − 1 ​ { 0.125 , 0.25 , 0.5 , 1 , 2 } 10^{-1}\{0.125,0.25,0.5,1,2\}
+SAM-Muon
+ρ \rho
+10 − 1 ​ { 0.5 , 1 , 2 , 4 , 8 } 10^{-1}\{0.5,1,2,4,8\}
+SpecSAM-SGDW
+ρ m \rho_{m}
+10 − 3 ​ { 0.2 , 0.5 , 1 , 2 , 5 } 10^{-3}\{0.2,0.5,1,2,5\}
+ρ n \rho_{n}
+10 − 3 ​ { 0 , 0.1 , 0.1 ​ 10 , 1 , 10 , 10 } 10^{-3}\{0,0.1,0.1\sqrt{10},1,\sqrt{10},10\}
+SpecSAM-Muon
+ρ m \rho_{m}
+10 − 2 ​ { 0.2 , 0.5 , 1 , 2 , 5 } 10^{-2}\{0.2,0.5,1,2,5\}
+ρ n \rho_{n}
+10 − 3 ​ { 0 , 0.1 , 0.1 ​ 10 , 1 , 10 , 10 } 10^{-3}\{0,0.1,0.1\sqrt{10},1,\sqrt{10},10\}
+LayerSAM-SGDW
+ρ m \rho_{m}
+10 − 2 ​ { 0.1 , 0.2 , 0.5 , 1 , 2 , 5 } 10^{-2}\{0.1,0.2,0.5,1,2,5\}
+ρ n \rho_{n}
+10 − 3 ​ { 0 , 0.1 , 0.1 ​ 10 , 1 , 10 , 10 } 10^{-3}\{0,0.1,0.1\sqrt{10},1,\sqrt{10},10\}
+LayerSAM-Muon
+ρ m \rho_{m}
+10 − 1 ​ { 0.1 , 0.2 , 0.5 , 1 , 2 , 5 } 10^{-1}\{0.1,0.2,0.5,1,2,5\}
+ρ n \rho_{n}
+10 − 4 ​ { 0 , 0.1 , 0.1 ​ 10 , 1 , 10 , 10 } 10^{-4}\{0,0.1,0.1\sqrt{10},1,\sqrt{10},10\}
+Table 6: Hyperparameter search grids for ResNet-50. As above, the sharpness-aware variants inherit the learning rate and weight decay from their base optimizer; only the additional perturbation-radius grids are listed for them.
+The full search grids for the two architectures are listed in Tables  5 and  6 . Final configurations are selected by validation Top-1 accuracy at the reduced training budgets and are reported in Tables  7 and  8 .
+Method
+LR/mLR
+nLR
+WD
+ρ , ρ m \rho,\rho_{m}
+ρ n \rho_{n}
+AdamW
+3 × 10 − 3 3\times 10^{-3}
+–
+3 × 10 − 1 3\times 10^{-1}
+–
+–
+Muon
+3 ​ 3 × 10 − 3 3\sqrt{3}\times 10^{-3}
+3 × 10 − 3 3\times 10^{-3}
+3 × 10 − 1 3\times 10^{-1}
+–
+–
+SAM-AdamW
+3 × 10 − 3 3\times 10^{-3}
+–
+3 × 10 − 1 3\times 10^{-1}
+21 × 10 − 1 \sqrt{21}\times 10^{-1}
+–
+SAM-Muon
+3 ​ 3 × 10 − 3 3\sqrt{3}\times 10^{-3}
+3 × 10 − 3 3\times 10^{-3}
+3 × 10 − 1 3\times 10^{-1}
+7 × 10 − 1 7\times 10^{-1}
+–
+SpecSAM-AdamW
+3 × 10 − 3 3\times 10^{-3}
+–
+3 × 10 − 1 3\times 10^{-1}
+9 7 × 5.1 × 10 − 4 \tfrac{9}{7}\times 5.1\times 10^{-4}
+0 0
+SpecSAM-Muon
+3 ​ 3 × 10 − 3 3\sqrt{3}\times 10^{-3}
+3 × 10 − 3 3\times 10^{-3}
+3 × 10 − 1 3\times 10^{-1}
+3 ​ 21 7 × 5.1 × 10 − 4 \tfrac{3\sqrt{21}}{7}\times 5.1\times 10^{-4}
+10 × 10 − 3 \sqrt{10}\times 10^{-3}
+Table 7: Selected hyperparameters for ViT-Small/16.
+Method
+LR/mLR
+nLR
+WD
+ρ \rho , ρ m \rho_{m}
+ρ n \rho_{n}
+SGDW
+1.6 1.6
+–
+10 − 3 10^{-3}
+–
+–
+Muon
+2 × 10 − 2 2\times 10^{-2}
+2 × 10 − 2 2\times 10^{-2}
+10 − 1 10^{-1}
+–
+–
+SAM-SGDW
+1.6 1.6
+–
+10 − 3 10^{-3}
+5 × 10 − 2 5\times 10^{-2}
+–
+SAM-Muon
+2 × 10 − 2 2\times 10^{-2}
+2 × 10 − 2 2\times 10^{-2}
+10 − 1 10^{-1}
+2 × 10 − 1 2\times 10^{-1}
+–
+SpecSAM-SGDW
+1.6 1.6
+–
+10 − 3 10^{-3}
+5 × 10 − 4 5\times 10^{-4}
+10 − 3 10^{-3}
+SpecSAM-Muon
+2 × 10 − 2 2\times 10^{-2}
+2 × 10 − 2 2\times 10^{-2}
+10 − 1 10^{-1}
+2 × 10 − 2 2\times 10^{-2}
+10 × 10 − 4 \sqrt{10}\times 10^{-4}
+LayerSAM-SGDW
+1.6 1.6
+–
+10 − 3 10^{-3}
+2 × 10 − 3 2\times 10^{-3}
+10 × 10 − 3 \sqrt{10}\times 10^{-3}
+LayerSAM-Muon
+2 × 10 − 2 2\times 10^{-2}
+2 × 10 − 2 2\times 10^{-2}
+10 − 1 10^{-1}
+2 × 10 − 2 2\times 10^{-2}
+10 − 5 10^{-5}
+Table 8: Selected hyperparameters for ResNet-50.
+For the ViT-Tiny/4 experiments in Appendix  C.3 , we perform a search over learning rates { 0.0005 , 0.001 } \{0.0005,0.001\} and weight decay values { 0.02 , 0.05 , 0.1 } \{0.02,0.05,0.1\} for AdamW . The selected learning rate and weight decay are 0.0005 0.0005 and 0.05 0.05 , respectively. We then use the same learning rate and weight decay for all methods when training ViT-Tiny/4.
+A.6 Datasets, models, and licenses.
+We use ImageNet-1K/ILSVRC2012 for training and validation under the ImageNet access terms, which restrict use to non-commercial research and educational purposes and note that ImageNet does not own the copyright to the underlying images. We evaluate ImageNet-ReaL annotations from the google-research/reassessed-imagenet repository, released under the Apache License 2.0, on the ImageNet validation images and therefore still subject to the ImageNet image terms. We evaluate ImageNet-R, whose repository is released under the MIT License. We use CIFAR-100 from the official Toronto dataset page; we could not identify a separate explicit dataset license, so we treat its license as not clearly specified. Our ViT-style backbone follows timm with modifications according to the Google ViT and big_vision references, whose code is released under the Apache License 2.0, and our ResNet-50 implementation follows timm , whose code is released under the Apache License 2.0. We train models from scratch and do not use third-party pretrained checkpoints.
+A.7 Training recipe for ablation
+Here we describe the setup for the ablation experiments in
+Appendix  B.1 . Inspired by
+Hassani et al. [15] , we use a lightweight
+CNN–Transformer hybrid model designed for 32 × 32 32\times 32 CIFAR images.
+The model first applies a three-layer convolutional stem, which
+downsamples the input by a factor of 4 4 and produces an 8 × 8 8\times 8
+grid of 64 64 tokens with embedding dimension 192 192 . Fixed
+two-dimensional sine–cosine positional embeddings are then added,
+followed by 4 4 pre-norm Transformer blocks with 2 2 attention heads
+and MLP ratio 6 6 . The final prediction is obtained by global average
+pooling followed by a two-layer MLP classification head.
+For training, we
+train for 150 150 epochs on CIFAR-100 with batch size 512 512 , 2910 2910
+warmup iterations, and the basic data augmentation described in
+Appendix  A.2 . For each outer optimizer, Muon or
+AdamW, we select the learning rate and weight decay by grid search and
+then keep them fixed when sweeping the perturbation radii. Specifically, for
+the Muon outer optimizer we use learning rate 0.009 0.009 and weight decay
+0.5 0.5 , while for the AdamW outer optimizer we use learning rate 0.006 0.006
+and weight decay 0.3 0.3 .
+Appendix B Ablation experiments
+B.1 Ablation for non-matrix parameters perturbation
+This appendix checks whether adding a separate perturbation radius for the non-matrix parameter group is useful in a smaller CIFAR-100 setting, details of the experiments are described in Appendix  A.7 . For these ablations, we split the inner perturbation radius into two parts: ρ m \rho_{m} for matrix-valued parameters and ρ n \rho_{n} for the remaining non-matrix parameters, corresponding to the 𝑾 ( ℓ ) \bm{W}^{(\ell)} and 𝒗 \bm{v} blocks in Section  3.1 . Tables  9 and  10 report the mean and standard deviation of validation top-1 accuracy. Overall, the results do not show a consistent improvement from taking ρ n > 0 \rho_{n}>0 .
+ρ m \rho_{m}
+ρ n = 0 \rho_{n}=0
+ρ n = 10 − 5 \rho_{n}=10^{-5}
+ρ n = 10 − 4 \rho_{n}=10^{-4}
+ρ n = 10 − 3 \rho_{n}=10^{-3}
+ρ n = 10 − 2 \rho_{n}=10^{-2}
+ρ n = ρ m \rho_{n}=\rho_{m}
+0.005 0.005
+73.39 ± 0.17 73.39\pm 0.17
+73.42 ± 0.30 73.42\pm 0.30
+73.20 ± 0.26 73.20\pm 0.26
+73.37 ± 0.09 73.37\pm 0.09
+73.34 ± 0.15 73.34\pm 0.15
+73.17 ± 0.20 73.17\pm 0.20
+0.02 0.02
+74.65 ± 0.24 74.65\pm 0.24
+74.64 ± 0.32 74.64\pm 0.32
+74.60 ± 0.32 74.60\pm 0.32
+74.68 ± 0.38 74.68\pm 0.38
+74.72 ± 0.43 74.72\pm 0.43
+74.70 ± 0.36 74.70\pm 0.36
+0.035 0.035
+74.87 ± 0.23 74.87\pm 0.23
+74.93 ± 0.06 74.93\pm 0.06
+74.94 ± 0.17 74.94\pm 0.17
+74.76 ± 0.12 74.76\pm 0.12
+74.80 ± 0.20 74.80\pm 0.20
+74.80 ± 0.04 74.80\pm 0.04
+Table 9: SpecSAM-Muon non-matrix perturbation ablation on CIFAR-100.
+ρ m \rho_{m} denotes the perturbation radius for matrix-valued parameters, while ρ n \rho_{n} denotes the perturbation radius for the remaining non-matrix parameters.
+Each entry reports mean validation top-1 accuracy ± \pm sample standard deviation over three random seeds.
+ρ m \rho_{m}
+ρ n = 0 \rho_{n}=0
+ρ n = 10 − 5 \rho_{n}=10^{-5}
+ρ n = 10 − 4 \rho_{n}=10^{-4}
+ρ n = 10 − 3 \rho_{n}=10^{-3}
+ρ n = 10 − 2 \rho_{n}=10^{-2}
+ρ n = ρ m \rho_{n}=\rho_{m}
+0.0005 0.0005
+70.62 ± 0.50 70.62\pm 0.50
+70.59 ± 0.67 70.59\pm 0.67
+70.84 ± 0.56 70.84\pm 0.56
+70.34 ± 0.32 70.34\pm 0.32
+70.48 ± 0.46 70.48\pm 0.46
+70.75 ± 0.59 70.75\pm 0.59
+0.001 0.001
+70.70 ± 0.30 70.70\pm 0.30
+71.00 ± 0.45 71.00\pm 0.45
+70.81 ± 0.26 70.81\pm 0.26
+70.70 ± 0.46 70.70\pm 0.46
+70.75 ± 0.72 70.75\pm 0.72
+–
+0.002 0.002
+70.94 ± 0.30 70.94\pm 0.30
+70.66 ± 0.43 70.66\pm 0.43
+70.92 ± 0.19 70.92\pm 0.19
+70.80 ± 0.27 70.80\pm 0.27
+70.87 ± 0.13 70.87\pm 0.13
+70.57 ± 0.13 70.57\pm 0.13
+Table 10: SpecSAM-AdamW non-matrix perturbation ablation on CIFAR-100.
+ρ m \rho_{m} denotes the perturbation radius for matrix-valued parameters, while ρ n \rho_{n} denotes the perturbation radius for the remaining non-matrix parameters.
+Each entry reports mean validation top-1 accuracy ± \pm sample standard deviation over three random seeds.
+B.2 Ablation for Layerwise perturbation
+The main experiments contrast a global Euclidean inner perturbation ( SAM ) with a layerwise spectral one ( SpecSAM ). These two choices differ in two respects at once: relative to standard SAM , SpecSAM both (i) allocates a separate perturbation budget to each matrix-valued layer, through the r = ∞ r=\infty block aggregation of Eq. ( 6 ), and (ii) measures each block with the spectral norm instead of the Frobenius norm. To disentangle these two effects, we introduce LayerSAM , an intermediate variant that keeps the layerwise ( r = ∞ r=\infty ) budgeting of SpecSAM but replaces the per-block spectral norm with the per-block Frobenius (Euclidean) norm, i.e. ∥ ⋅ ∥ ( ℓ ) = ∥ ⋅ ∥ F \|\cdot\|_{(\ell)}=\|\cdot\|_{F} for all ℓ ∈ [ L − 1 ] \ell\in[L-1] . Since the Frobenius norm is self-dual with subgradient 𝑮 ( ℓ ) / ‖ 𝑮 ( ℓ ) ‖ F \bm{G}^{(\ell)}/\|\bm{G}^{(\ell)}\|_{F} , the resulting inner perturbation normalizes each matrix block independently,
+𝜺 ∗ ​ ( 𝜽 ) = ( 𝑮 ( 1 ) ​ ( 𝜽 ) ‖ 𝑮 ( 1 ) ​ ( 𝜽 ) ‖ F , … , 𝑮 ( L − 1 ) ​ ( 𝜽 ) ‖ 𝑮 ( L − 1 ) ​ ( 𝜽 ) ‖ F , α g ​ 𝒈 ⁡ ( 𝜽 ) ‖ 𝒈 ⁡ ( 𝜽 ) ‖ 2 ) , \bm{\varepsilon}^{*}(\bm{\theta})=\left(\frac{\bm{G}^{(1)}(\bm{\theta})}{\|\bm{G}^{(1)}(\bm{\theta})\|_{F}},\dots,\frac{\bm{G}^{(L-1)}(\bm{\theta})}{\|\bm{G}^{(L-1)}(\bm{\theta})\|_{F}},\alpha_{g}\frac{\bm{g}(\bm{\theta})}{\|\bm{g}(\bm{\theta})\|_{2}}\right),
+(10)
+with the non-matrix block handled exactly as in our SpecSAM runs (a separate Euclidean radius ρ n \rho_{n} ; see Appendices  A.4 and  A.5 ). LayerSAM therefore isolates the effect of per-layer budgeting from that of spectral geometry : any gap between SAM and LayerSAM is attributable to layerwise normalization, while any further gap between LayerSAM and SpecSAM is attributable to the spectral norm itself.
+We evaluate both outer optimizers on ResNet-50/ImageNet-1K under the protocol of Section  4.1 , with search grids and selected radii reported in Appendix  A.5 . Table  11 places LayerSAM alongside the corresponding non-SAM baselines and the SAM / SpecSAM variants.
+Name
+Inner Step
+Outer Step
+Val Top-1
+SGDW
+None
+SGDW
+77.35 ± 0.07 77.35_{\pm 0.07}
+SAM-SGDW
+ℓ 2 \ell_{2} (global)
+SGDW
+77.99 ± 0.14 77.99_{\pm 0.14}
+LayerSAM-SGDW
+ℓ 2 \ell_{2} (layerwise)
+SGDW
+77.67 ± 0.06 77.67_{\pm 0.06}
+SpecSAM-SGDW
+Spectral (layerwise)
+SGDW
+77.77 ± 0.15 77.77_{\pm 0.15}
+Muon
+None
+Muon
+77.05 ± 0.07 77.05_{\pm 0.07}
+SAM-Muon
+ℓ 2 \ell_{2} (global)
+Muon
+77.84 ± 0.03 77.84_{\pm 0.03}
+LayerSAM-Muon
+ℓ 2 \ell_{2} (layerwise)
+Muon
+77.49 ± 0.04 77.49_{\pm 0.04}
+SpecSAM-Muon
+Spectral (layerwise)
+Muon
+78.55 ± 0.06 \mathbf{78.55}_{\pm 0.06}
+Table 11: LayerSAM ablation on ResNet-50/ImageNet-1K. Each block fixes the outer optimizer and varies only the inner-step geometry: no perturbation (None), a global ℓ 2 \ell_{2} ball ( SAM ), a layerwise ℓ 2 \ell_{2} /Frobenius ball ( LayerSAM , Eq. ( 10 )), and a layerwise spectral ball ( SpecSAM ). Validation Top-1 is reported as mean ± std {}_{\pm\text{std}} over 3 seeds; the non-LayerSAM rows are reproduced from Table  2 . Bolding follows the convention of Table  2
+Two observations stand out. First, moving from a global ℓ 2 \ell_{2} ball to a layerwise ℓ 2 \ell_{2} ball does not help: LayerSAM trails SAM with both outer optimizers ( 77.67 77.67 vs. 77.99 77.99 for SGDW, and 77.49 77.49 vs. 77.84 77.84 for Muon). Per-layer budget allocation on its own is therefore not the source of SpecSAM ’s gains. Second, the large SpecSAM-Muon result ( 78.55 78.55 ) is recovered only when the layerwise budgeting is combined with the spectral norm: replacing the spectral block norm by the Frobenius block norm ( LayerSAM-Muon ) erases the advantage, dropping the method back below even global SAM-Muon . With the SGDW outer step the three inner geometries remain within ≈ 0.3 \approx 0.3 of one another, consistent with the weaker inner/outer interaction observed for non-matrix-aware optimizers in the main text. Taken together, this ablation indicates that the benefit of SpecSAM-Muon comes specifically from the spectral geometry of the inner perturbation, rather than from layerwise normalization alone, and that it is realized only when paired with a matrix-aware outer step. This also points to a further design for matrix-aware perturbations: coupling the per-layer budgets through a finite aggregation exponent (e.g. r = 2 r=2 ) rather than the r = ∞ r=\infty aggregation used here, which we leave to future work.
+Appendix C Additional experimental results on CIFAR-100
+C.1 Sharpness estimation
+Top Hessian eigenvalues are a single scalar summary of curvature and do not
+distinguish between different geometric notions of sharpness. Following
+Section  2.1 , we measure sharpness with respect
+to the same perturbation sets that each method’s inner step probes.
+Fix a parameter 𝜽 ∈ Θ \bm{\theta}\in\Theta and a closed perturbation set
+𝒞 ρ ⊂ Θ \mathcal{C}_{\rho}\subset\Theta . Let S S be a fixed subset of the training
+set, drawn once and reused across all methods, and let L S L_{S} denote the
+empirical loss restricted to S S ; we take S S to be the full training set.
+We define
+𝒮 𝒞 ​ ( 𝜽 , ρ ) := max 𝜺 ∈ 𝒞 ρ ⁡ L S ​ ( 𝜽 + 𝜺 ) − L S ​ ( 𝜽 ) . \mathcal{S}_{\mathcal{C}}(\bm{\theta};\rho)\;:=\;\max_{\bm{\varepsilon}\in\mathcal{C}_{\rho}}L_{S}(\bm{\theta}+\bm{\varepsilon})-L_{S}(\bm{\theta}).
+We use two choices of 𝒞 ρ \mathcal{C}_{\rho} , matching the two inner-step
+geometries in Table  1 . ℓ 2 \ell_{2} sharpness uses the
+Euclidean ball { 𝜺 : ‖ 𝜺 ‖ 2 ≤ ρ } \{\bm{\varepsilon}:\|\bm{\varepsilon}\|_{2}\leq\rho\} on the flattened parameter
+vector. Spectral sharpness uses a simplified version of the layerwise spectral ball: every matrix block
+𝑬 ( ℓ ) \bm{E}^{(\ell)} has spectral norm at most ρ \rho , and the non-matrix block is
+set to zero. The radii are stated in
+Appendix  C.3.2 .
+The inner maximum is approximated by projected gradient ascent with three
+random restarts. For ℓ 2 \ell_{2} sharpness, the iterate is rescaled so its
+ℓ 2 \ell_{2} -norm does not exceed ρ \rho . For spectral sharpness, each matrix
+block is rescaled so its spectral norm does not exceed ρ \rho , with the
+spectral norm estimated by 8 8 steps of power iteration, and the non-matrix
+block is fixed at zero; the per-block ascent direction mirrors the (simplified)
+SpecSAM inner step, replacing each block gradient by its
+five-step Newton–Schulz approximation. These approximations introduce
+small errors, so the reported values should be read as a qualitative
+comparison rather than exact maxima.
+C.2 Effective-rank diagnostics
+For a non-zero matrix 𝑨 \bm{A} with non-zero singular values
+σ 1 ≥ ⋯ ≥ σ r > 0 \sigma_{1}\geq\cdots\geq\sigma_{r}>0 , let p i = σ i / ∑ j = 1 r σ j p_{i}=\sigma_{i}/\sum_{j=1}^{r}\sigma_{j} .
+We use the entropy-based effective rank of Roy and Vetterli [31] ,
+erank ( 𝑨 ) := exp ( − ∑ i = 1 r p i log p i ) , \operatorname{erank}(\bm{A})\;:=\;\exp\!\Bigl(-\sum_{i=1}^{r}p_{i}\log p_{i}\Bigr),
+with erank ⁡ ( 𝟎 ) = 0 \operatorname{erank}(\mathbf{0})=0 . It lies between 1 1 and
+rank ⁡ ( 𝑨 ) \mathrm{rank}(\bm{A}) , attaining the upper bound when the non-zero singular
+values are equal and decreasing as the spectrum concentrates. We apply this definition to three objects, all evaluated on the entire training dataset.
+The weight effective rank sums erank ⁡ ( 𝑾 ( ℓ ) ) \operatorname{erank}(\bm{W}^{(\ell)})
+over the four matrix-valued parameter blocks of a transformer block,
+corresponding to the QKV projection, the output projection, and the two MLP
+layers. The gradient effective
+rank replaces each 𝑾 ( ℓ ) \bm{W}^{(\ell)} by the corresponding block gradient
+𝑮 ( ℓ ) ​ ( 𝜽 ) = ∇ 𝑾 ( ℓ ) L S ​ ( 𝜽 ) \bm{G}^{(\ell)}(\bm{\theta})=\nabla_{\bm{W}^{(\ell)}}L_{S}(\bm{\theta}) and sums over the
+same blocks. The feature effective rank takes the matrix
+𝑯 ∈ ℝ | S | × d \bm{H}\in\mathbb{R}^{|S|\times d} of block-output token-pooled features (where d d is
+the embedding width and each row corresponds to one input in S S ),
+column-centers it to obtain 𝑯 ¯ \bar{\bm{H}} , and reports
+erank ⁡ ( 𝑯 ¯ ⊤ ​ 𝑯 ¯ / | S | ) \operatorname{erank}(\bar{\bm{H}}^{\top}\bar{\bm{H}}/|S|) ; since this matrix is
+symmetric positive semidefinite, its singular values coincide with its
+eigenvalues.
+For ViT-Tiny/4 we report each quantity at layers 4 4 and 9 9 out of 12 12 ,
+chosen as a representative early and late block, and S S is taken as the full training set; the qualitative ordering
+of the methods was consistent across other depths.
+C.3 CIFAR-100 radius-sweep
+The diagnostic experiments in Section  4.2 , the rank diagnostics in Appendix  C.3.1 , and the sharpness diagnostics in Appendix  C.3.2 all use a single CIFAR-100 setup, so that the rank and sharpness panels can be read together as different views of the same underlying sweep. The model and data augmentation used for the diagnostic experiments are described in Appendix  A.1 and Appendix  A.2 . Learning rate and weight decay are selected by an AdamW grid search and reused for all four SAM-type methods, so that the sweep isolates the effect of ρ \rho . For each run we record the best validation top-1 checkpoint and evaluate train top-1, the top-1 generalization gap, both sharpness measures, and the effective-rank diagnostics on that checkpoint.
+C.3.1 CIFAR-100 rank diagnostics
+We use the CIFAR-100 sweep to ask what changes inside the network as the inner and outer geometry varies, computing the effective rank of hidden weight matrices, of loss gradients with respect to them, and of block-output feature covariances at two depths, with definitions and aggregation given in Appendix  C.2 . The curves are shown in Figure  3 .
+Figure 3: Effective-rank diagnostics for the CIFAR-100 ViT-Tiny/4 radius sweep. Within each transformer block, weight and gradient ranks are summed over QKV, output projection, and the two MLP matrices; feature rank is the effective rank of the centered block-output covariance. Solid and dashed curves correspond to layer 9 / 12 9/12 and 4 / 12 4/12 . Stars mark the best-validation checkpoint per method.
+Muon-based outer updates keep the weight effective rank near the top of the range over much of the sweep and also maintain higher feature effective rank than the AdamW-based variants around the best-validation checkpoints. This may help explain why the Muon variants can profitably use larger radii: high-rank representations have more fitting capacity, which makes stronger regularization useful. However, when ρ \rho becomes too large, all three rank quantities fall and validation accuracy drops, suggesting a loss of representation capacity rather than improved generalization.
+C.3.2 CIFAR-100 sharpness diagnostics
+On the same CIFAR-100 sweep we measure finite-radius post-training sharpness with projected gradient ascent at measurement radius ρ = 0.25 \rho=0.25 for ℓ 2 \ell_{2} sharpness and ρ = 0.018 \rho=0.018 for spectral sharpness. Figure  4 plots the resulting sharpness values against the perturbation radii ρ \rho in the top row, and against the top-1 generalization gap in the second row.
+Figure 4: Post-training sharpness analysis on the CIFAR-100 ViT-Tiny/4 radius sweep. The “sharpness” labels are described in Appendix  C.1 . The left and right columns use ℓ 2 \ell_{2} and spectral sharpness, respectively. The top row plots measured sharpness against the training radius ρ \rho ; the second row shows the top-1 generalization gap against the measured sharpness. Stars mark the best-validation checkpoint per method.
+The top row confirms that increasing ρ \rho generally lowers both measured sharpness values, so along the sweep over ρ \rho , measured sharpness and the top-1 gap are tightly entangled: larger radii flatten the loss landscape under the measurement and reduce the gap, which is useful evidence that the perturbation acts as the regularizer it is designed to be but is not a sufficient explanation of which checkpoint generalizes best. It is worth noting that, for fixed generalization gap, the SpecSAM variants almost always find sharper minima in terms of both ℓ 2 \ell_{2} sharpness and spectral sharpness, which they penalize explicitly. The sharpness plots should also be read together with the rank plots of Appendix  C.3.1 : sharpness measures how much local sensitivity has been controlled, while rank measures how much representation capacity remains.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues . We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion , and welcome developer contributions .
+We gratefully acknowledge support from our major funders ,
+member institutions , ,
+and all contributors.
+About &middot;
+Help &middot;
+Contact &middot;
+Subscribe &middot;
+Copyright &middot;
+Privacy &middot;
+Accessibility &middot;
+Operational Status (opens in new tab)

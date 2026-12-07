@@ -1,0 +1,697 @@
+[
+  {
+    "tag": "h5",
+    "id": "modal-title",
+    "text": "Report GitHub Issue"
+  },
+  {
+    "tag": "p",
+    "id": "selectedTextModalDescription",
+    "text": "Content selection saved. Describe the issue below:"
+  },
+  {
+    "tag": "h1",
+    "id": null,
+    "text": "PhysCoRe: Physics-Corrected Residual World Models for Material-Aware Deformable Dynamics"
+  },
+  {
+    "tag": "p",
+    "id": "abstract1.1",
+    "text": "Predicting how deformable objects evolve under robotic manipulation is a longstanding challenge. Existing approaches typically rely on per-object optimization to fit material parameters, which can be slow and cannot generalize, while end-to-end learned alternatives extrapolate poorly and often violate basic physical structure. We present PhysCoRe, a physics-corrected residual world model that couples a differentiable Material Point Method (MPM) simulator with two feed-forward neural networks. A material refinement module, Material from Motion (MfM), infers per-particle elasticity from visual observations, grounding the simulator in object-specific physics. A residual correction module, Residual from Dynamics (RfD), learns the discrepancy and predicts corrections to the simulator’s internal dynamics, absorbing systematic biases that the analytical model cannot capture. This design also supports online material identification on novel objects. MfM adapts from limited interactions, and its predictive uncertainty steers further exploration toward the regions where its estimate is least confident. Experiments on real deformable-object manipulation sequences show that PhysCoRe outperforms state-of-the-art baselines in prediction accuracy, and that its predicted confidence forms a reliable distribution across the object’s geometry, providing a natural signal for future confidence-guided exploration."
+  },
+  {
+    "tag": "table",
+    "id": "p1.1",
+    "text": "|"
+  },
+  {
+    "tag": "p",
+    "id": "p2.1.1",
+    "text": "Keywords: Deformable Object Manipulation, World Model, Dynamics Modeling"
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "1 Introduction"
+  },
+  {
+    "tag": "p",
+    "id": "S1.p1.1",
+    "text": "To manipulate a deformable object with intent, a robot must anticipate how that object will move before committing to an action. Such anticipation relies on a dynamics model that maps a planned interaction to the resulting deformation, and its accuracy limits how good the plan can be. This requirement is particularly demanding for deformable objects. Their behavior is governed by underlying material properties, for example stiffness and plasticity. These properties differ from one object to the next and can vary even within a single body, and none of them is directly readable from an RGB-D observation. A useful dynamics model must therefore infer this latent material behavior from visual observations and remain accurate as the object evolves into configurations not encountered during training."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p2.1",
+    "text": "Recent years have seen rapid progress in modeling the dynamics of deformable objects, through physical simulators, data-driven predictors, and combinations of the two [ 21 , 31 , 59 , 54 , 80 , 10 ] . Even so, combining accuracy, physical consistency, and broad generalization within a single model remains challenging. Physics-based methods produce physically plausible motion, but they rely on material parameters that are hard to measure and must be recalibrated for each new object. Data-driven methods avoid this calibration, yet they are data-hungry and not guaranteed to respect physical law. As a result, no existing approach identifies material quickly enough to transfer across objects while keeping its predictions grounded in physics."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p3.1",
+    "text": "In this work, we propose PhysCoRe, a dynamics model that retains a differentiable MPM simulator at its core and augments it with two learned components. The first replaces per-object calibration with inference: from a short window of observed motion, it estimates the object’s material directly, in a single forward pass that transfers to objects never seen before. The second targets the residual error that any analytical simulator leaves behind, since coarse discretization and idealized material laws keep it from matching reality exactly. The material inference additionally outputs a per-particle confidence. We observe that this confidence varies coherently over the object’s shape, marking where its estimate is dependable, and it can later serve to direct confidence-guided exploration."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p4.1",
+    "text": "We evaluate PhysCoRe on real manipulation sequences spanning elastic and elastoplastic objects, where it predicts movement and deformation more accurately than state-of-the-art physics-based and learned baselines, and where the predicted confidence concentrates on the parts of the object that deform most, confirming that it meaningfully captures how well the material is identified."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p5.1",
+    "text": "In summary, our contributions are as follows:"
+  },
+  {
+    "tag": "p",
+    "id": "S1.I1.i1.p1.1",
+    "text": "Material from Motion (MfM): a feed-forward module that infers per-particle material parameters and an associated confidence directly from visual observations, grounding a differentiable MPM simulator in object-specific physics and generalizing to unseen objects."
+  },
+  {
+    "tag": "p",
+    "id": "S1.I1.i2.p1.1",
+    "text": "Residual from Dynamics (RfD): a feed-forward module that corrects the physics simulator’s internal dynamics within the MPM cycle, accounting for the systematic sim-to-real errors the simplified model introduces while preserving its physical structure."
+  },
+  {
+    "tag": "p",
+    "id": "S1.I1.i3.p1.1",
+    "text": "Confidence-guided active exploration: we demonstrate that the per-particle confidence from MfM aligns with the deformation each region undergoes, so it reveals where the material estimate holds and supplies the signal that future active exploration would rely on."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "2 Related Work"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "2.1 Material Identification and Dynamics Modeling for Deformable Objects"
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS1.p1.1",
+    "text": "Modeling deformable-object dynamics has been pursued along two largely separate lines: physics-based modeling and learning-based modeling. The first line represents the object with an analytical model, such as a spring-mass system [ 55 , 40 ] , the Finite Element Method (FEM) [ 17 , 63 ] , Position-Based Dynamics (PBD) [ 50 ] , or the Material Point Method (MPM) [ 65 , 30 , 21 ] , and recovers its material parameters from observed motion through differentiable simulation or gradient-free optimization. Recent methods instantiate this paradigm across 3D Gaussian representations [ 31 , 83 , 38 ] , neural constitutive laws [ 47 ] , and continuum materials [ 28 , 16 , 35 , 9 , 76 ] , while others instead infer material properties from learned priors [ 82 , 25 , 39 , 46 ] . These methods are interpretable and physically plausible, but identification is typically slow, object-specific, and constrained by the simulator’s discretization and constitutive assumptions. The second line, surveyed in [ 3 ] , learns dynamics directly from interaction data, from graph neural networks [ 6 , 36 , 54 , 59 ] to diverse architectures spanning plasticine, cloth, rope, and granular media [ 37 , 48 , 61 , 68 , 62 , 81 , 80 , 74 , 66 , 7 , 75 , 51 , 69 , 70 ] , with several adapting online from limited interaction [ 79 , 43 , 67 ] . Purely data-driven variants, however, require large datasets, generalize poorly out of distribution, and lack physical structure. Our work seeks to combine the strengths of both lines, retaining a physical simulator to advance the dynamics while delegating the unknown material properties to a feed-forward neural module that infers per-particle elasticity from visual observations, and thereby generalizes to previously unseen deformable objects from limited interaction."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "2.2 World Models for Object Dynamics"
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS2.p1.1",
+    "text": "World models predict how an object will evolve under a planned action and are distinguished by their state representation. Pixel-space video models predict future frames, while structured 3D approaches operate on particles or Gaussians [ 26 , 24 , 12 , 34 , 84 , 44 ] . Recent works pursue training from autonomous robot data [ 78 ] , scaling across embodiments [ 20 ] , fusing with scene reconstruction [ 13 ] or tactile sensing [ 4 ] , and guiding manipulation and planning at inference time [ 57 , 41 ] . These models predict future state by tracking 2D pixels or 3D points without an analytical physics simulator, which suffices for rigid objects but leaves deformable ones underdetermined, since the same initial observation and action sequence can reach substantially different configurations depending on material properties that observations do not reveal. This motivates embedding physical structure into the representation [ 31 , 1 , 10 , 2 , 52 ] , a direction our work follows by organizing the world model around a physics simulator grounded in inferred material properties, so that action-conditioned predictions remain physically consistent."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "2.3 Differentiable Physics Simulation for Deformable Objects"
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS3.p1.1",
+    "text": "Differentiable physics simulation has advanced rapidly for deformable objects, with MPM providing an effective discretization for continuum materials under large deformation, fracture, and contact [ 29 , 21 ] . Differentiable solvers serve as instruments for system identification and gradient-based control [ 22 , 60 , 64 , 49 ] as well as benchmarks for soft-body manipulation [ 27 ] . Dynamic scene reconstruction methods recover appearance and geometry of deformable objects from video [ 45 , 56 , 71 , 77 , 42 ] , and physics-grounded variants augment these representations with differentiable simulators that also predict the underlying dynamics [ 73 , 23 , 10 ] . However, an analytical simulator never matches reality exactly: coarse discretization, simplified constitutive laws, and unmodeled contact and friction leave a persistent sim-to-real gap. This observation motivates residual-physics methods, which train a learned module to predict a correction that compensates the simulator output. Such corrections have been applied to rigid robots [ 18 ] , planar pushing under uncertainty [ 5 ] , high degree of freedom soft robots [ 15 ] , and more recently to deformable objects [ 52 ] . Our work adopts this paradigm to close the residual gap of a differentiable MPM simulator, training a correction module on its internal dynamics to recover the behavior the analytical model fails to reproduce perfectly."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "3 Preliminary"
+  },
+  {
+    "tag": "p",
+    "id": "S3.p1.1",
+    "text": "We adopt the Moving Least Squares Material Point Method (MLS-MPM) [ 21 ] with Affine Particle-in-Cell (APIC) transfers [ 29 ] as our differentiable simulator, discretizing the object as N Lagrangian particles that exchange momentum with a fixed background grid [ 65 , 30 ] . The dynamics are integrated in explicit time substeps of size Δ ​ t indexed by h , with H substeps per camera frame. Each substep advances the particle state through the following four steps. The full constitutive and plasticity models, boundary conditions, and simulator parameters are described in Appendix A ."
+  },
+  {
+    "tag": "h5",
+    "id": null,
+    "text": "Particle to grid (P2G)."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS0.SSS0.Px1.p1.1",
+    "text": "Each particle p carries mass m p , velocity 𝐯 p , and an APIC affine matrix 𝐂 p ∈ ℝ 3 × 3 , and couples to its surrounding grid nodes through quadratic B-spline weights w p , i (with gradient ∇ w p , i ) and the offset 𝐝 p , i = 𝐱 i − 𝐱 p from particle position 𝐱 p to grid-node position 𝐱 i . The substep first scatters mass and momentum, together with the internal-force impulse from the Cauchy stress 𝝈 p , to grid node i ,"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E1",
+    "text": "| | m i = ∑ p w p , i m p , ( m 𝐯 ) i = ∑ p [ w p , i m p ( 𝐯 p h + 𝐂 p h 𝐝 p , i ) − Δ t V p 𝝈 p ∇ w p , i ] , | | (1)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS0.SSS0.Px1.p1.2",
+    "text": "where m i and ( m ​ 𝐯 ) i are the resulting grid mass and momentum, and V p is the particle volume. The stress 𝝈 p follows the Fixed Corotated Elasticity constitutive model, evaluated from the per-particle material ϕ p = ( log ⁡ E p , ν p ) . Our MfM module infers this material from visual observations and is introduced in Section 4.2.1 ."
+  },
+  {
+    "tag": "h5",
+    "id": null,
+    "text": "Grid update."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS0.SSS0.Px2.p1.1",
+    "text": "Each node recovers its velocity 𝐯 i from the scattered momentum, integrates gravity 𝐠 , and is damped by α ∈ ( 0 , 1 ] ,"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E2",
+    "text": "| | 𝐯 i = α ⁡ ( ( m ​ 𝐯 ) i m i + Δ ​ t ​ 𝐠 ) . | | (2)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS0.SSS0.Px2.p1.2",
+    "text": "Boundary conditions are then applied to 𝐯 i , with a gripper or finger tip prescribing the velocity of contacting cells and the ground enforcing frictional contact. Our proposed RfD module is designed to add a learned correction to node velocity before the G2P gather, as detailed in Section 4.2.2 ."
+  },
+  {
+    "tag": "h5",
+    "id": null,
+    "text": "Grid to particle (G2P)."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS0.SSS0.Px3.p1.1",
+    "text": "The updated grid velocity is gathered back to the new particle velocity and APIC matrix over the same stencil,"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E3",
+    "text": "| | 𝐯 p h + 1 = ∑ i w p , i ​ 𝐯 i , 𝐂 p h + 1 = 4 Δ ​ x 2 ​ ∑ i w p , i ​ 𝐯 i ⊗ 𝐝 p , i , | | (3)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS0.SSS0.Px3.p1.2",
+    "text": "where Δ ​ x is the grid cell size, 4 / Δ ​ x 2 is the APIC normalization for the quadratic kernel, and ⊗ denotes the outer product."
+  },
+  {
+    "tag": "h5",
+    "id": null,
+    "text": "Particle update."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS0.SSS0.Px4.p1.1",
+    "text": "Finally, the particle position advects and its deformation gradient 𝐅 p ∈ ℝ 3 × 3 is updated by the local velocity gradient, then the plasticity return map 𝒫 ⁡ ( ⋅ ) is applied,"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E4",
+    "text": "| | 𝐱 p h + 1 = 𝐱 p h + Δ ​ t ​ 𝐯 p h + 1 , 𝐅 p h + 1 = 𝒫 ⁡ ( ( 𝐈 + Δ ​ t ​ ∑ i 𝐯 i ⊗ ∇ w p , i ) ​ 𝐅 p h ) . | | (4)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS0.SSS0.Px4.p1.2",
+    "text": "𝒫 either leaves 𝐅 p unchanged (Fixed Corotated Elasticity) or projects it onto the von Mises Plasticity yield surface; MfM selects the branch per episode. The discrete action sequence 𝐚 0 : T − 1 , defined per camera frame, is temporally upsampled to the substep rate by Catmull-Rom spline [ 8 ] ."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "4 Method"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "4.1 Problem Formulation"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.p1.1",
+    "text": "Given an initial multi-view RGB-D observation 𝐎 0 of a deformable object and a proposed action sequence 𝐚 0 : T − 1 from a robot gripper or human hand, we learn a physics-based dynamics model that predicts the future particle configurations 𝐗 1 : T , where 𝐗 t = { 𝐱 p ( t ) } p = 1 N are the positions of the object’s N continuum particles at camera frame t . Since the governing material properties are not directly observable, the model infers them from the observations and parameterizes the simulator accordingly, so that action-conditioned predictions stay physically consistent."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "4.2 PhysCoRe Framework"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.p1.1",
+    "text": "We build on the differentiable MPM simulator of Section 3 , inheriting its particle-grid state, B-spline kernel, constitutive stress model, and plasticity return map, and couple it with two learned modules. Material from Motion (MfM) infers per-particle material parameters and a per-particle confidence from visual observations, together with a constitutive-model probability that selects between Fixed Corotated Elasticity and von Mises Plasticity. Residual from Dynamics (RfD) then reads features from the current grid state and MfM’s outputs and emits a bounded grid-velocity residual Δ ​ 𝐯 i , added to the analytical grid velocity before G2P to absorb discrepancies between the idealized simulator and the real dynamics."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "4.2.1 Material from Motion (MfM) Module"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.SSS1.p1.1",
+    "text": "MfM estimates an object’s material from a short window of observed motion. The canonical positions and the per-frame displacements of the tracked object and controller points are encoded via Fourier features. The encoded features feed a graph U-Net [ 14 ] that gives more weight to the tracked points and the particles near the controllers during message passing, since these particles are the most informative about the material. A temporal module then combines a depthwise one-dimensional convolution over the frames with gated recurrent unit (GRU) cells to produce a single per-particle latent. A shared MLP decodes this latent into the per-particle material ϕ p = ( log ⁡ E p , ν p ) , using a bounded sigmoid to keep Young’s modulus and Poisson’s ratio within their sampled ranges. It also predicts a per-particle confidence 𝐜 p , with one value for each of the two parameters. This confidence reweights the material loss during training (Section 4.2.4 ) and highlights the regions MfM is least sure of at inference. Separately, the per-particle latent is pooled across all particles and fed to a smaller two-layer MLP that outputs a per-episode probability π of elastic versus plastic behavior. We give the full architecture in Appendix B ."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "4.2.2 Residual from Dynamics (RfD) Module"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.SSS2.p1.1",
+    "text": "RfD closes the residual sim-to-real gap left by the analytical simulator. It acts inside the MLS-MPM cycle, between the grid update of Eq. ( 2 ) and the G2P gather of Eq. ( 3 ). For each active cell it builds a compact feature 𝐟 i that gathers the local grid state together with the MfM material estimate and the nearby contact geometry. A FiLM-conditioned [ 53 ] sparse 3D U-Net [ 11 , 19 ] then maps this feature to a grid-velocity residual,"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E5",
+    "text": "| | Δ ​ 𝐯 i = δ max ⋅ tanh ⁡ ( ℛ ψ ​ ( 𝐟 i , 𝐮 ) ) , | | (5)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.SSS2.p1.2",
+    "text": "where 𝐮 is a global context vector that summarizes the current simulation regime. The scaled tanh limits every component of Δ ​ 𝐯 i to a maximum magnitude δ max , so the learned correction stays small enough not to destabilize the rollout. We zero-initialize the network’s output layer, so the residual starts at exactly zero and RfD begins as an identity correction that leaves the analytical simulator unchanged. Because the correction is applied on the grid and carried to the particles by the same APIC transfer, it preserves the momentum and angular-momentum structure of MLS-MPM to first order. The corrected velocity 𝐯 i ′ = 𝐯 i + Δ ​ 𝐯 i then replaces the analytical 𝐯 i in the G2P gather of Eq. ( 3 ) and the particle update of Eq. ( 4 ). RfD is applied periodically rather than at every substep, which bounds the backpropagation graph while still exposing it to the error accumulated within each window. We give the full feature and network details in Appendix C ."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "4.2.3 Material Augmentation"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.SSS3.p1.1",
+    "text": "Supervised material data is scarce, since measuring the spatially varying stiffness and Poisson’s ratio of everyday objects is impractical at scale. We therefore generate this supervision synthetically, following LRM-Zero [ 72 ] . Starting from 14 real PhysTwin episodes [ 31 ] , this produces 1,260 augmented episodes. Each one keeps the geometry and controller motion of its source capture. Only the material changes, spanning both elastic and von Mises plastic regimes."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.SSS3.p2.1",
+    "text": "For each episode we draw a spatially correlated material field over the canonical particles 𝐗 0 from multi-octave Perlin noise and affinely map it to per-particle parameters through episode-level mean and scale statistics,"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E6",
+    "text": "| | log ⁡ E p = μ log ⁡ E + σ log ⁡ E ​ z p ( log ⁡ E ) , ν p = μ ν + σ ν ​ z p ( ν ) . | | (6)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.SSS3.p2.2",
+    "text": "We then roll the MPM simulator from 𝐗 0 under the capture’s real controller action trajectory, so the augmented motion is driven by the same boundary forcing as the original. During this rollout we record per-particle yield events into an episode-level plasticity label π ⋆ . Finally, we re-render the resulting rollout from the saved camera views to produce the per-frame point clouds 𝐘 ^ t and particle correspondences that supervise training in Section 4.2.4 . Sampling ranges and rendering details are provided in Appendix D ."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "4.2.4 Two-Stage Training"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.SSS4.p1.1",
+    "text": "We train the modules sequentially: MfM is pre-trained in simulation against ground-truth materials on the augmented dataset of Section 4.2.3 , then RfD is trained on real episodes with MfM frozen, supervising the rolled-out state against observations."
+  },
+  {
+    "tag": "h5",
+    "id": null,
+    "text": "MfM Pre-Training."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.SSS4.Px1.p1.1",
+    "text": "With ground-truth materials ϕ p ⋆ and label π ⋆ , the refinement loss is"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E7",
+    "text": "| | ℒ refine = 𝔼 ⁡ [ 1 N ​ ∑ p = 1 N ( 𝐜 p ⋅ SL1 ⁡ ( ϕ ¯ p , ϕ ¯ p ⋆ ) − λ ​ log ⁡ 𝐜 p ) ] + β ​ BCE ​ ( π , π ⋆ ) , | | (7)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.SSS4.Px1.p1.2",
+    "text": "where ϕ ¯ p and ϕ ¯ p ⋆ are the predicted and ground-truth materials normalized to [ 0 , 1 ] , and 𝐜 p is MfM’s per-particle confidence, which weights the per-axis Smooth-L1 error SL1 . The log-confidence regularizer keeps 𝐜 p from inflating to trivially shrink the error, and the cross-entropy is class-weighted for the elastic-heavy imbalance, as described in Appendix E ."
+  },
+  {
+    "tag": "h5",
+    "id": null,
+    "text": "RfD Training."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.SSS4.Px2.p1.1",
+    "text": "With MfM frozen, RfD is trained end-to-end across MPM substeps. Each episode is rolled out with the MPM simulator from the first observed frame, and we process this rollout in windows of K camera frames. At the start of each window MfM refreshes its predictions ( ϕ , 𝐜 , π ) , and RfD applies its correction every H r substeps. At each frame the loss compares the predicted configuration 𝐗 t to the observations, combining a one-sided Chamfer distance from the point cloud 𝐘 ^ t with a mean L 2 error on the visible tracked particles 𝒯 t ,"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E8",
+    "text": "| | ℒ corr ( t ) = w C ​ Chamfer ​ ( 𝐘 ^ t , 𝐗 t ) + w L2 ​ 1 | 𝒯 t | ​ ∑ p ∈ 𝒯 t ‖ 𝐱 p ( t ) − 𝐱 ^ p ( t ) ‖ 2 . | | (8)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.SSS4.Px2.p1.2",
+    "text": "We sum this per-frame loss over each window and backpropagate through the enclosed substeps. Further training details are given in Appendix E ."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "5 Experiments"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "5.1 Experimental Setup"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS1.p1.1",
+    "text": "Our real-world dataset consists of 12 episodes of deformable object manipulation by human hand. It covers elastic objects (a rope, a towel, and a plush toy bear) and elastoplastic objects (Play-Doh plasticines), manipulated through actions including lifting, pushing, stretching, and squeezing. These episodes drive our offline evaluations of future prediction and of material identification. For the online confidence-guided exploration of Section 5.5 , we use a KUKA arm with a Robotiq Hand-E gripper."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS1.p2.1",
+    "text": "Each episode is captured in RGB-D by three Intel RealSense D455 cameras. From every capture, CoTracker3 [ 32 ] provides tracked surface points and Grounded SAM2 [ 58 ] provides object masks."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS1.p3.1",
+    "text": "We compare against PhysTwin [ 31 ] and PGND [ 80 ] . Table 1 also lists EMPM [ 10 ] , whose code is unavailable for numerical comparison, and shows that only PhysCoRe spans all four capabilities."
+  },
+  {
+    "tag": "table",
+    "id": "S5.T1.2.1",
+    "text": "| Method | Simulation | Online Refinement | Feed-Forward | Generalization | PGND | × | × | ✓ | × | PhysTwin | ✓ | × | × | × | EMPM | ✓ | ✓ | × | × | PhysCoRe | ✓ | ✓ | ✓ | ✓"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "5.2 Future Prediction"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS2.p1.1",
+    "text": "Each method identifies its material from the first 50% of an episode (the identification window) and predicts the held-out remainder with it fixed, PhysCoRe feed-forward and the baselines by inference or optimization. We measure geometric accuracy with Chamfer distance (CD) and a tracking loss on the visible points, and visual quality with IoU, PSNR, SSIM, and LPIPS."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS2.p2.1",
+    "text": "As Table 2 shows, PhysCoRe attains the best overall accuracy. Against PhysTwin it reduces CD by 43.7% on elastic objects and 30.5% on elastoplastic objects, and tracking loss by 15.2% and 8.3%, showing that grounding MPM with MfM-inferred materials yields more accurate geometry and point-level motion. The gains are largest on elastoplastic objects, where the analytical simulator faces the widest sim-to-real gap. On elastic objects, PhysCoRe leads on geometry and stays competitive on visual quality, indicating that a single feed-forward inference can match per-object optimization even where the baseline is already strong. Figure 2 shows the same trend qualitatively, with the predicted object positions rendered by 3D Gaussian Splatting (3DGS) [ 33 ] . PhysCoRe’s rollouts stay closer to the observations as the horizon lengthens. Feed-forward inference is also far cheaper, identifying material in 11.4s against 930.0s for PhysTwin and 8280.0s for PGND (Table 4 ), which makes online adaptation to new objects practical."
+  },
+  {
+    "tag": "table",
+    "id": "S5.T2.2.1",
+    "text": "| Method | Elastic Objects | Elastoplastic Objects | CD ↓ | Track ↓ | IoU% ↑ | PSNR ↑ | SSIM ↑ | LPIPS ↓ | CD ↓ | Track ↓ | IoU% ↑ | PSNR ↑ | SSIM ↑ | LPIPS ↓ | PGND | 0.03420 | 0.13175 | 37.8 | 10.74 | 0.103 | 0.416 | 0.04311 | 0.13263 | 23.9 | 9.87 | 0.081 | 0.440 | PhysTwin | 0.01617 | 0.03016 | 70.5 | 14.15 | 0.309 | 0.199 | 0.00778 | 0.01821 | 63.1 | 14.16 | 0.285 | 0.154 | PhysCoRe | 0.00910 | 0.02557 | 68.2 | 14.47 | 0.302 | 0.194 | 0.00541 | 0.01670 | 66.1 | 15.02 | 0.286 | 0.130"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "5.3 Ablation: Effect of Residual Correction"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS3.p1.1",
+    "text": "Table 4 isolates RfD by comparing the MfM-only and full models. MfM alone is already a strong physics-grounded predictor, and adding RfD further reduces CD by 13.1% on elastic objects and 17.8% on elastoplastic objects. The larger elastoplastic gain confirms the intended division of labor: MfM identifies the object-specific material, while RfD absorbs the residual errors that simplified analytical MPM leaves from contact, friction, and irreversible deformation, without replacing it."
+  },
+  {
+    "tag": "table",
+    "id": "S5.T4.fig1.1",
+    "text": "| Method | Elastic Objects | Elastoplastic Objects | CD ↓ | Track ↓ | CD ↓ | Track ↓ | PhysCoRe (MfM) | 0.01047 | 0.02723 | 0.00658 | 0.01981 | PhysCoRe (MfM + RfD) | 0.00910 | 0.02557 | 0.00541 | 0.01670"
+  },
+  {
+    "tag": "table",
+    "id": "S5.T4.fig2.1",
+    "text": "| Time (s) | Id./Opt. | Testing | PhysTwin | 930.0 | 7.6 | PGND | 8280.0 | 1.9 | PhysCoRe (Ours) | 11.4 | 11.3"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "5.4 Confidence for Material Identification"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS4.p1.1",
+    "text": "In addition to predicting the material itself, MfM outputs a per-particle confidence. Figure 3 renders this confidence onto the object with 3DGS. As more of an object’s motion is observed, MfM grows more confident, and its high-confidence region concentrates on the parts that have actually deformed. The confidence therefore tracks how well each region’s material has been identified, and it emerges without any supervision beyond the log-regularized material loss of Eq. ( 7 )."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "5.5 Confidence-Guided Exploration"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS5.p1.1",
+    "text": "The same confidence supplies a signal for active exploration. We record a real-world setup in which a KUKA arm probes a rope, a towel, and a plush toy, with the resulting confidence maps shown in Figure 4 . Confidence starts low across each object and rises in a region only after the arm has actively deformed it, and stays low elsewhere. The map therefore points directly at where interaction is still needed, which is exactly the signal an active exploration policy would follow."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "6 Conclusion"
+  },
+  {
+    "tag": "p",
+    "id": "S6.p1.1",
+    "text": "We presented PhysCoRe, a dynamics model that couples a differentiable MPM simulator with two feed-forward modules: MfM, which infers per-particle material from visual observations, and RfD, which corrects the simulator’s internal dynamics. This design predicts deformable-object behavior accurately while retaining physical structure, and it transfers to unseen objects without per-object optimization. On real-world manipulation sequences, PhysCoRe outperforms state-of-the-art baselines in prediction accuracy, and its predicted confidence reliably reflects where the material estimate can be trusted, showing potential for confidence-guided exploration and active learning."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "7 Limitations"
+  },
+  {
+    "tag": "p",
+    "id": "S7.p1.1",
+    "text": "PhysCoRe currently focuses mainly on elastic and elastoplastic objects. While MPM provides a flexible physics backbone for deformable dynamics, the current implementation relies on a predefined set of material behaviors. As a result, it may not directly extend to objects or scenes whose dynamics involve other effects, such as tearing, cutting, adhesion, fluid-like motion, or highly complex contacts. In addition, although our real-world experiments demonstrate fast adaptation to new objects and manipulation interactions, the current evaluation is limited to in-category objects and does not test zero-shot category-level transfer. Lastly, the residual prediction module is currently trained on a limited set of deformable objects. The scalability to broader dynamics distributions remains unexplored."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "References"
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Appendix"
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Appendix A Simulator Details"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p1.1",
+    "text": "This appendix expands the MLS-MPM forward simulator of Section 3 ."
+  },
+  {
+    "tag": "h5",
+    "id": null,
+    "text": "Constitutive stress."
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS0.SSS0.Px1.p1.1",
+    "text": "The Cauchy stress 𝝈 p in Eq. ( 1 ) follows Fixed Corotated Elasticity. From the per-particle material ( log ⁡ E p , ν p ) we recover Young’s modulus E p = exp ⁡ ( log ⁡ E p ) and the Lamé parameters μ p = E p / ( 2 ​ ( 1 + ν p ) ) and λ p = E p ​ ν p / ( ( 1 + ν p ) ​ ( 1 − 2 ​ ν p ) ) . Writing the polar decomposition 𝐅 p = 𝐑 p ​ 𝐒 p via the SVD 𝐅 p = 𝐔 p ​ 𝚺 p ​ 𝐕 p ⊤ with 𝐑 p = 𝐔 p ​ 𝐕 p ⊤ and J p = det 𝐅 p ,"
+  },
+  {
+    "tag": "table",
+    "id": "A1.E9",
+    "text": "| | 𝝈 p = 2 ​ μ p ​ ( 𝐅 p − 𝐑 p ) ​ 𝐅 p ⊤ + λ p ​ J p ​ ( J p − 1 ) ​ 𝐈 . | | (9)"
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS0.SSS0.Px1.p1.2",
+    "text": "Particles tagged as kinematic (controller or rigid contact) have their stress zeroed so they move purely under the imposed velocity."
+  },
+  {
+    "tag": "h5",
+    "id": null,
+    "text": "Plasticity return map."
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS0.SSS0.Px2.p1.1",
+    "text": "The map 𝒫 ⁡ ( ⋅ ) in Eq. ( 4 ) is either the identity (elastic regime) or a von Mises Plasticity projection. The plastic branch takes the SVD of the trial deformation gradient, forms the deviatoric Hencky strain ϵ dev from log ⁡ 𝚺 p , and, when ‖ ϵ dev ‖ exceeds the yield threshold τ y / ( 2 ​ μ p ) , scales the singular values back onto the yield surface."
+  },
+  {
+    "tag": "h5",
+    "id": null,
+    "text": "Boundary conditions."
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS0.SSS0.Px3.p1.1",
+    "text": "Two velocity projections act on 𝐯 i after the grid update of Eq. ( 2 ). Kinematic handles and controller points splat a target velocity to nearby grid nodes and blend it in, injecting gripper or finger-tip motion. The ground uses a signed-distance Coulomb collider: for a node below the plane, the normal velocity is reflected with restitution e and the tangential velocity is capped by Coulomb friction with coefficient μ ."
+  },
+  {
+    "tag": "h5",
+    "id": null,
+    "text": "Default parameters."
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS0.SSS0.Px4.p1.1",
+    "text": "Table 5 lists the simulator settings used throughout."
+  },
+  {
+    "tag": "table",
+    "id": "A1.T5.4",
+    "text": "| Symbol | Meaning | Default | G | grid resolution ( Δ ​ x = 1 / G ) | 32 | Δ ​ t | substep size | 6.66 × 10 − 4 s | H | substeps per camera frame | 2 | 𝐠 | gravity | ( 0 , 0 , − 9.8 ) m/s 2 | α | velocity damping | 0.999 | ρ | density | 100 | | kernel | quadratic B-spline ( 3 3 stencil) | | transfer | APIC (MLS-MPM) | | ground contact | Coulomb, μ = 0.5 , e = 0 , height 0.02"
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Appendix B MfM Architecture and Hyperparameters"
+  },
+  {
+    "tag": "h5",
+    "id": null,
+    "text": "Input encoding."
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS0.SSS0.Px1.p1.1",
+    "text": "The three observable blocks of Section 4.2.1 are scaled and Fourier-encoded as in Table 6 . The displacement scales s trk = s ctrl = 33 ≈ 1 / Δ ​ x map centimeter-scale motion to unit scale, comparable to the [ − 1 , 1 ] Fourier features and the binary masks. Up to C = 4 controllers are encoded; real episodes use at most two. The per-frame blocks concatenate to d in = 173 and stack over the K = 10 frame window."
+  },
+  {
+    "tag": "table",
+    "id": "A2.T6.4",
+    "text": "| Block | Scale | Bands | Dim | Canonical positions 𝐱 p ( 0 ) (mean-centered) | — | B c = 4 | 24 | Tracked displacement Δ ​ 𝐱 p ( t ) | s trk = 33 | B t = 16 | 96 | Tracked visibility mask | — | — | 1 | Controller vector | — | B k = 1 | 24 | Controller displacement | s ctrl = 33 | B k = 1 | 24 | Controller visibility mask | — | — | 4"
+  },
+  {
+    "tag": "h5",
+    "id": null,
+    "text": "Backbone."
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS0.SSS0.Px2.p1.2",
+    "text": "The spatial backbone is a graph U-Net with hidden width d h = 128 , L = 4 message-passing layers, a k = 8 nearest-neighbor graph, and farthest-point-sampling pooling at ratios [ 1 , 0.5 , 0.25 ] . Each layer updates the per-particle feature from an evidence-weighted mean of its neighbor messages,"
+  },
+  {
+    "tag": "table",
+    "id": "A2.E10",
+    "text": "| | 𝐡 p ( ℓ + 1 ) | = η u ​ ( 𝐡 p ( ℓ ) , ∑ q ∈ 𝒩 ⁡ ( p ) e q ​ η m ​ ( 𝐡 q ( ℓ ) ) ∑ q ∈ 𝒩 ⁡ ( p ) e q ) , | | (10) | | e q | = 1 + a t m q trk + a c max c m c e − ∥ 𝐱 q − 𝐳 c ∥ / r c , |"
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS0.SSS0.Px2.p1.3",
+    "text": "where η m is a learned message MLP and η u a learned update MLP, e q is the neighbor evidence weight, 𝒩 ⁡ ( p ) is the neighbor set, m q trk and m c are visibility masks, and 𝐳 c is the c -th controller position. The evidence score uses a t = 8.0 , a c = 4.0 , and falloff radius r c = 0.04 m, and is pooled to coarse levels by max . Temporal fusion applies a depthwise 1D convolution of kernel size 9 across the frame axis, with a GRU cell on the upper half of the backbone ( ℓ ≥ L / 2 ). The recurrent state is threaded across windows within an episode and detached every four windows."
+  },
+  {
+    "tag": "h5",
+    "id": null,
+    "text": "Output heads."
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS0.SSS0.Px3.p1.1",
+    "text": "The per-particle latent 𝐡 p is decoded by a shared four-layer MLP into raw material and confidence outputs [ 𝐫 p ϕ , 𝐫 p c ] . A bounded sigmoid maps the material output into the sampled range,"
+  },
+  {
+    "tag": "table",
+    "id": "A2.E11",
+    "text": "| | ϕ p = ϕ min + ( ϕ max − ϕ min ) ⊙ σ ⁡ ( 𝐫 p ϕ ) , | | (11)"
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS0.SSS0.Px3.p1.2",
+    "text": "where ϕ min , ϕ max bound Young’s modulus and Poisson’s ratio at log ⁡ E ∈ [ 5 , 11 ] and ν ∈ [ 0.05 , 0.45 ] . The confidence output gives a per-axis 𝐜 p = 1 + exp ( 𝐫 p c ) ∈ [ 1 , ∞ ) 2 . A separate two-layer MLP η π with a sigmoid maps the max-pooled latent to the per-episode probability π = σ ⁡ ( η π ​ ( max p ⁡ 𝐡 p ) ) . The confidence and plasticity outputs are zero-initialized, giving 𝐜 p = 2 and π = 1 2 at the start of training, and π is thresholded at τ = 0.5 ."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Appendix C RfD Architecture and Hyperparameters"
+  },
+  {
+    "tag": "h5",
+    "id": null,
+    "text": "Per-cell features."
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS0.SSS0.Px1.p1.1",
+    "text": "For each active grid node i after P2G, RfD assembles the 19-dimensional feature"
+  },
+  {
+    "tag": "table",
+    "id": "A3.E12",
+    "text": "| | 𝐟 i = [ 𝐯 i , log ⁡ ( 1 + m i ) , sym ⁡ ( 𝝈 i ) , log ⁡ E ¯ i , ν ¯ i , 𝐜 ¯ i , 𝐯 ¯ i ( p ) , κ i , d i ground ] ∈ ℝ 19 . | | (12)"
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS0.SSS0.Px1.p1.2",
+    "text": "It concatenates the grid velocity 𝐯 i ( 3 ), log ⁡ ( 1 + m i ) ( 1 ), the symmetric Cauchy stress sym ⁡ ( 𝝈 i ) ( 6 independent components), the P2G-scattered MfM outputs log ⁡ E ¯ i , ν ¯ i , 𝐜 ¯ i ( 4 ), the scattered particle velocity 𝐯 ¯ i ( p ) ( 3 ), the contact indicator κ i marking cells under the gripper or finger tip ( 1 ), and the signed ground distance d i ground ( 1 ). Each per-particle quantity a p ∈ { 𝝈 p , log ⁡ E p , ν p , 𝐜 p , 𝐯 p } is carried to grid node i by the same mass-weighted P2G transfer used for momentum,"
+  },
+  {
+    "tag": "table",
+    "id": "A3.E13",
+    "text": "| | a ¯ i = 1 m i ​ ∑ p w p , i ​ m p ​ a p , | | (13)"
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS0.SSS0.Px1.p1.3",
+    "text": "so the scattered inputs occupy exactly the active cells of the simulator’s momentum scatter, avoiding any mismatch between the simulator and RfD."
+  },
+  {
+    "tag": "h5",
+    "id": null,
+    "text": "Backbone and conditioning."
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS0.SSS0.Px2.p1.2",
+    "text": "The backbone is a sparse 3D U-Net of submanifold sparse convolutions (which preserve the active set), with stride-2 sparse convolutions for downsampling and inverse sparse convolutions for upsampling. Every block applies its sparse convolution, modulates the result by a FiLM scale and shift, and passes it through a ReLU,"
+  },
+  {
+    "tag": "table",
+    "id": "A3.E14",
+    "text": "| | [ 𝜸 ( ℓ ) , 𝜷 ( ℓ ) ] | = 𝐖 f ( ℓ ) ​ 𝐮 + 𝐛 f ( ℓ ) , | | (14) | | 𝐡 i ( ℓ + 1 ) | = ReLU ⁡ ( 𝜸 ( ℓ ) ⊙ 𝒞 ( ℓ ) ​ ( 𝐡 i ( ℓ ) ) + 𝜷 ( ℓ ) ) , |"
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS0.SSS0.Px2.p1.3",
+    "text": "where 𝒞 ( ℓ ) is the submanifold sparse convolution at layer ℓ , and the FiLM scale and shift 𝜸 ( ℓ ) , 𝜷 ( ℓ ) are produced from a 16-dimensional global context 𝐮 by a per-layer affine map with weight 𝐖 f ( ℓ ) and bias 𝐛 f ( ℓ ) . The context 𝐮 aggregates controller-velocity statistics (mean and norm), per-frame MfM output statistics (mean and standard deviation of log ⁡ E and ν ), the normalized substep and frame phase via sinusoidal encoding, and the ground friction coefficient and height. A zero-initialized 1 × 1 × 1 sparse convolution produces the residual, bounded by δ max through the scaled tanh of Eq. ( 5 ), and RfD is applied every H r = 10 substeps."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Appendix D Material Augmentation Details"
+  },
+  {
+    "tag": "p",
+    "id": "A4.p1.1",
+    "text": "The material field of Eq. ( 6 ) is drawn from Perlin noise, a standard way to generate a smooth random field over space. Its value changes gradually from one point to the next, so nearby particles receive similar material rather than each being independently random. We add several higher-frequency octaves on top, so the field is heterogeneous at both coarse and fine scales."
+  },
+  {
+    "tag": "p",
+    "id": "A4.p2.1",
+    "text": "For each episode we draw one such field for log ⁡ E and an independent one for ν . Each field is standardized to zero mean and unit variance, which separates its spatial pattern from its overall level and spread. The per-episode statistics ( μ , σ ) then set that level and spread, and we draw them independently from fixed uniform ranges. This produces elastic episodes with moderately heterogeneous stiffness and plastic episodes governed by a von Mises yield model."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Appendix E Training Details"
+  },
+  {
+    "tag": "h5",
+    "id": null,
+    "text": "MfM pre-training."
+  },
+  {
+    "tag": "p",
+    "id": "A5.SS0.SSS0.Px1.p1.1",
+    "text": "MfM is pre-trained for 1000 epochs with batch size 4 , grouping episodes by source so each batch is homogeneous in particle count. The learning rate warms up over 3 epochs from 4 × 10 − 5 to 4 × 10 − 3 , then cosine-decays to 4 × 10 − 4 , with weight decay 0.01 . MfM is invoked every K = 10 frames, with backpropagation through time truncated every four windows. The confidence log-regularizer weight is λ and the plasticity term weight is β in Eq. ( 7 ). The plasticity term is also reweighted to balance the elastic-heavy dataset. For augmentation, each episode is randomly rotated about the gravity axis and mirror-flipped with probability 0.5 along an orthogonal horizontal axis, applied to the canonical positions and controller points so the ground plane stays fixed. Tracked displacements additionally receive 2 mm Gaussian jitter."
+  },
+  {
+    "tag": "h5",
+    "id": null,
+    "text": "RfD training."
+  },
+  {
+    "tag": "p",
+    "id": "A5.SS0.SSS0.Px2.p1.1",
+    "text": "RfD is optimized with truncated backpropagation through time. At each window boundary we detach the final MPM state, so gradients stay within a single window. The per-episode rotation and mirror flip above are also applied here, but to the full simulation state (positions, velocities 𝐯 p , and deformation tensors 𝐅 p , 𝐂 p ) because the RfD rollout evolves all of them."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Instructions for reporting errors"
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the methods listed below:"
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "Tip: You can select the relevant text first, to include it in your report."
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "Our team has already identified the following issues . We appreciate your time reviewing and reporting rendering errors we may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability should not be a barrier to accessing research. Thank you for your continued support in championing open access for all."
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion , and welcome developer contributions ."
+  }
+]

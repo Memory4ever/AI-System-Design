@@ -1,0 +1,567 @@
+Source: https://arxiv.org/html/2611.07783v1
+Extraction: HTML text before bibliography; figures omitted; section/table labels retained.
+PBPO: Prefix-Block Policy Optimization for Diffusion Language Models
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Preliminaries
+2.1 Masked Diffusion Language Models
+2.2 Reinforcement Learning for Large Language Models
+3 Methodology
+3.1 Prefix-Block States
+3.2 Block-Level Policy Optimization
+3.3 Prefix-Block Policy Optimization
+3.3.1 Diversified Conditioning via Per-Update Masking
+3.4 Why Token-Level Importance Weighting?
+4 Experiments
+4.1 Experimental Settings
+4.2 Main Results
+4.3 Ablation Study
+5 Related Works
+6 Conclusion
+References
+A Additional Experimental Details
+A.1 Datasets and Reward Functions
+GSM8K.
+MATH500.
+Countdown.
+Sudoku.
+Code generation.
+A.2 Training and Implementation Details
+Rollout generation.
+B Additional Empirical Results
+B.1 Training Dynamics with LLaDA-1.5
+B.2 Effective Sequence Length Across Benchmarks
+Reasoning benchmarks.
+Coding benchmarks.
+B.3 Robustness Across Various Evaluation Configurations
+Low-confidence selection with B l = 16 B_{l}=16 .
+Low-confidence selection with B l = 64 B_{l}=64 .
+Random selection with B l = 16 B_{l}=16 .
+Random selection with B l = 32 B_{l}=32 .
+Random selection with B l = 64 B_{l}=64 .
+C Proof for Theorem
+Assumptions.
+D Qualitative Examples
+D.1 MATH500 Examples
+D.2 MBPP Examples
+License: CC BY-NC-SA 4.0
+arXiv:2611.07783v1 [cs.LG] 05 Nov 2026
+PBPO: Prefix-Block Policy Optimization for Diffusion Language Models
+Katherine Tieu
+Affiliation: Meta
+Affiliation: University of Illinois Urbana-Champaign
+Work done at Meta
+Dongqi Fu
+Affiliation: Meta
+Si Zhang
+Affiliation: Meta
+Hanqing Zeng
+Affiliation: Meta
+Tianxin Wei
+Affiliation: Meta
+Chenglin Wei
+Affiliation: Meta
+Yinglong Xia
+Affiliation: Meta
+Hong Li
+Affiliation: Meta
+Jingrui He
+Affiliation: University of Illinois Urbana-Champaign
+Abstract
+Diffusion Large Language Models (dLLMs) commonly decode responses by proceeding autoregressively across blocks while
+iteratively denoising multiple tokens within each block. This structure makes
+block-level policy optimization a natural adaptation of autoregressive
+policy optimization. However, the exact likelihood of a completed block is
+intractable because it marginalizes over the intermediate states and reveal
+orders of the denoising process. To realize the block-level formulation, we
+construct a prefix-block state and use a single model evaluation to define a
+factorized one-step surrogate for the block likelihood. The resulting block
+surrogate ratio is a product of its token surrogate ratios, allowing variation
+at individual positions to propagate across the entire block before clipping.
+We therefore introduce Prefix-Block Policy Optimization (PBPO), which preserves
+block-level conditioning but applies surrogate importance weighting and
+clipping separately to each token. PBPO further diversifies repeated updates
+by resampling corrupted views of the prompt and revealed prefix, a design
+motivated by masked-dLLM pre-training. Under our analysis assumptions,
+block-product weighting amplifies the variance of gradient contributions
+relative to token-local weighting. Across two LLaDA-family initializations,
+six benchmarks, and three generation lengths, PBPO achieves competitive
+performance against existing dLLM RL methods.
+† † date: November 5, 2026
+1 Introduction
+Reinforcement learning with verifiable rewards has substantially improved the
+reasoning capabilities of autoregressive large language models
+(LLMs) ( Shao et al., 2024 ; DeepSeek-AI, 2025 ; Yu et al., 2025 ) . Masked
+diffusion language models (dLLMs) provide a complementary generation paradigm:
+rather than predicting strictly from left to right, they iteratively denoise
+masked positions and can update multiple tokens in parallel. Recent works such
+as LLaDA ( Nie et al., 2025 ) and LLaDA-1.5 ( Zhu et al., 2026a ) scale this paradigm to open-ended language generation and
+employ block-wise decoding, which combines autoregressive dependencies
+across blocks with parallel denoising within each
+block. Effectively adapting RL post-training
+to this decoding structure remains an important challenge, which lies in likelihood evaluation, as autoregressive policies admit a
+unique left-to-right factorization, so each generated token has a tractable
+conditional likelihood and importance sampling ratio. In contrast, for a dLLM,
+its response likelihood marginalizes over all denoising trajectories
+and is therefore intractable to evaluate, preventing a direct adaptation of
+autoregressive policy optimization objectives.
+Recent work addresses this challenge through different approximations and
+reformulations. d1 uses one-step token predictions under a mean-field
+approximation ( Zhao et al., 2025 ) , GDPO estimates a sequence-level diffusion
+lower bound ( Rojas et al., 2026 ) , wd1 removes explicit policy ratios in favor
+of reward-weighted likelihood optimization ( Tang et al., 2025 ) , and DMPO casts
+post-training as distribution matching to a reward-modified
+target ( Zhu et al., 2026b ) . These approaches primarily
+differ in how they approximate the intractable response likelihood or or reformulate the intractable objective. We
+study a complementary question induced by block-wise decoding: once a surrogate is chosen, at what granularity should policy change be
+measured and clipped?
+As block-wise generation proceeds autoregressively across blocks, the
+most direct adaptation is to treat each completed block as the optimization
+unit conditioned on the previously generated blocks. Its exact conditional
+likelihood remains intractable because the block itself is produced by
+multi-step denoising. We therefore define a prefix-block state that
+reveals the completed prefix blocks while masking the current and future
+blocks, and approximate the completed block with factorized one-step tokens
+denoising from this shared state. This construction yields a tractable surrogate for a
+direct block-level policy objective. However, the direct construction also exposes an optimization difficulty. The surrogate
+ratio of a block is the product of all token surrogate ratios within that
+block, and this single product weights the aggregate contribution of its
+tokens. Consequently, a large or small ratio at one position can affect every
+token update in the block, with within-block variation compounding before
+clipping. Our analysis characterizes this variance amplification under its
+stated assumptions, and we observe the corresponding instability when training
+the direct block-level formulation.
+We introduce Prefix-Block Policy Optimization (PBPO) , which evaluates every token in the current block conditioning on the same prefix-block state, but clips each token’s surrogate ratio independently. When a rollout batch is reused for multiple updates, PBPO also resamples corrupted views of the prompt and revealed prefix. Motivated by masked-dLLM pre-training, this per-update corruption diversifies the conditioning signal without requiring additional computational overhead on rollouts generation. Our main contributions are:
+•
+We formulate two policy optimization objectives for dLLMs: a direct block-level objective based on a factorized
+one-step likelihood surrogate, and PBPO, which retains prefix-block
+conditioning while applying clipped surrogate ratios at token level.
+•
+We analyze why multiplicative block-level ratios can amplify gradient
+variance under our assumptions and empirically demonstrate that PBPO
+provides more stable optimization than the direct block-level adaptation.
+•
+We evaluate PBPO across two LLaDA-family initializations and six
+benchmarks under varied generation lengths and denoising settings, where it
+achieves competitive performance compared to existing dLLM RL methods.
+2 Preliminaries
+2.1 Masked Diffusion Language Models
+Foundational masked diffusion models specialize discrete diffusion to an
+absorbing-state corruption process ( Shi et al., 2024 ; Sahoo et al., 2024 ; Ou et al., 2025 ) .
+Let 𝒱 \mathcal{V} denote the token vocabulary,
+x 0 = ( x 0 1 , … , x 0 L ) ∈ 𝒱 L x_{0}=(x_{0}^{1},\ldots,x_{0}^{L})\in\mathcal{V}^{L} a clean sequence of length L L , and
+[ 𝙼𝙰𝚂𝙺 ] \mathtt{[MASK]} the absorbing mask token. At diffusion time t ∈ [ 0 , 1 ] t\in[0,1] ,
+the forward process independently masks each token with probability
+1 − α t 1-\alpha_{t} , where the noise schedule α t ∈ [ 0 , 1 ] \alpha_{t}\in[0,1] decreases from
+α 0 = 1 \alpha_{0}=1 to α 1 = 0 \alpha_{1}=0 , producing a corrupted sequence x t x_{t} according to
+q t | 0 ( x t ∣ x 0 ) = ∏ k = 1 L ( α t 1 [ x t k = x 0 k ] + ( 1 − α t ) 1 [ x t k = [ 𝙼𝙰𝚂𝙺 ] ] ) q_{t|0}(x_{t}\mid x_{0})=\prod_{k=1}^{L}\left(\alpha_{t}\,\mathbf{1}[x_{t}^{k}=x_{0}^{k}]+(1-\alpha_{t})\,\mathbf{1}[x_{t}^{k}=\mathtt{[MASK]}]\right) .
+As t t increases, x t x_{t} therefore transitions from clean data to a fully
+masked sequence. The reverse process is parameterized by a bidirectional denoising model
+f θ f_{\theta} that predicts the clean token at every masked position. For
+absorbing diffusion, the negative evidence lower bound reduces to a weighted
+cross-entropy over these predictions ( Shi et al., 2024 ; Sahoo et al., 2024 ) . Modern dLLMs
+scale this formulation using large Transformer models, for instance,
+LLaDA ( Nie et al., 2025 ) adopts the linear schedule α t = 1 − t \alpha_{t}=1-t , yielding
+ℒ DCE ( θ ) = − 𝔼 x 0 ∼ p data , t ∼ 𝒰 [ 0 , 1 ] , x t ∼ q t | 0 ( ⋅ ∣ x 0 ) [ 1 t ∑ k = 1 L 𝟏 [ x t k = [ 𝙼𝙰𝚂𝙺 ] ] log f θ ( x 0 k ∣ x t ) ] , \mathcal{L}_{\mathrm{DCE}}(\theta)=-\mathbb{E}_{\begin{subarray}{c}x_{0}\sim p_{\mathrm{data}},\;t\sim\mathcal{U}[0,1],\\
+x_{t}\sim q_{t|0}(\cdot\mid x_{0})\end{subarray}}\left[\frac{1}{t}\sum_{k=1}^{L}\mathbf{1}[x_{t}^{k}=\mathtt{[MASK]}]\log f_{\theta}(x_{0}^{k}\mid x_{t})\right],
+(1)
+where p data p_{\mathrm{data}} is the distribution of clean sequences.
+Equation 1 is an upper bound on the negative log-likelihood
+of the induced generative distribution. For conditional language generation,
+let q q and o o denote the prompt and response, and let π θ ​ ( o ∣ q ) \pi_{\theta}(o\mid q)
+denote the conditional response distribution induced by the complete reverse process.
+Modern dLLMs apply the masking and denoising processes only to o o : the
+response begins fully masked and is iteratively revealed through denoising. Therefore,
+the conditional response likelihood is
+π θ ​ ( o ∣ q ) = 𝔼 σ ​ [ ∏ m = 1 L f θ ​ ( o σ m ∣ q , o σ < m ) ] \pi_{\theta}(o\mid q)=\mathbb{E}_{\sigma}\left[\prod_{m=1}^{L}f_{\theta}\left(o^{\sigma_{m}}\mid q,o^{\sigma_{<m}}\right)\right] ,
+where σ = ( σ 1 , … , σ L ) \sigma=(\sigma_{1},\ldots,\sigma_{L}) is a token-reveal order, and positions
+in σ < m \sigma_{<m} are revealed and all remaining response positions are masked. Thus,
+log ⁡ π θ ​ ( o ∣ q ) \log\pi_{\theta}(o\mid q) is the log of a marginal over reveal orders, making
+its exact evaluation intractable.
+2.2 Reinforcement Learning for Large Language Models
+Reinforcement learning with verifiable rewards (RLVR) improves LLM reasoning
+by optimizing sequence-level feedback
+( Ouyang et al., 2022 ; Shao et al., 2024 ; DeepSeek-AI, 2025 ) . PPO
+( Schulman et al., 2017 ) stabilizes policy updates through clipped
+importance ratios, while GRPO ( Shao et al., 2024 ) estimates advantages
+from a group of responses and avoids training a separate value model. To be more
+specific, given a prompt q ∼ 𝒟 q\sim\mathcal{D} , the behavior policy π old \pi_{\mathrm{old}}
+samples G G responses
+{ o i } i = 1 G ∼ i . i . d . π old ( ⋅ ∣ q ) \{o_{i}\}_{i=1}^{G}\overset{\mathrm{i.i.d.}}{\sim}\pi_{\mathrm{old}}(\cdot\mid q) , and each response receives a reward R ⁡ ( q , o i ) R(q,o_{i}) .
+Following prior work ( Liu et al., 2025 ; Zhao et al., 2025 ) , we use the
+unnormalized group-relative advantage
+A i = R ⁡ ( q , o i ) − 1 G ​ ∑ j = 1 G R ⁡ ( q , o j ) A_{i}=R(q,o_{i})-\frac{1}{G}\sum_{j=1}^{G}R(q,o_{j}) . An
+autoregressive policy admits the exact left-to-right factorization
+π θ ​ ( o i ∣ q ) = ∏ k = 1 | o i | π θ ​ ( o i k ∣ q , o i < k ) . \pi_{\theta}(o_{i}\mid q)=\prod_{k=1}^{|o_{i}|}\pi_{\theta}\left(o_{i}^{k}\mid q,o_{i}^{<k}\right).
+Each generated token therefore has a unique conditioning state
+( q , o i < k ) (q,o_{i}^{<k}) , and its importance sampling ratio is
+r i k ​ ( θ ) = π θ ​ ( o i k ∣ q , o i < k ) π old ​ ( o i k ∣ q , o i < k ) . r_{i}^{k}(\theta)=\frac{\pi_{\theta}\left(o_{i}^{k}\mid q,o_{i}^{<k}\right)}{\pi_{\mathrm{old}}\left(o_{i}^{k}\mid q,o_{i}^{<k}\right)}.
+The corresponding clipped objective is
+J RL ( θ ) = 𝔼 q ∼ 𝒟 , { o i } i = 1 G ∼ π old ( ⋅ ∣ q ) [ 1 G ∑ i = 1 G 1 | o i | ∑ k = 1 | o i | min ( r i k ( θ ) A i , clip ( r i k ( θ ) , 1 − ϵ l , 1 + ϵ r ) A i ) ] . J_{\mathrm{RL}}(\theta)=\mathbb{E}_{q\sim\mathcal{D},\\
+\{o_{i}\}_{i=1}^{G}\sim\pi_{\mathrm{old}}(\cdot\mid q)}\Bigg[\frac{1}{G}\sum_{i=1}^{G}\frac{1}{|o_{i}|}\sum_{k=1}^{|o_{i}|}\min\Big(r_{i}^{k}(\theta)A_{i},\operatorname{clip}\left(r_{i}^{k}(\theta),1-\epsilon_{l},1+\epsilon_{r}\right)A_{i}\Big)\Bigg].
+(2)
+Clipping limits the contribution of ratios outside the interval
+[ 1 − ϵ l , 1 + ϵ r ] [1-\epsilon_{l},1+\epsilon_{r}] . This notation includes symmetric clipping in
+PPO and GRPO as well as the asymmetric Clip-Higher rule introduced by
+DAPO ( Yu et al., 2025 ) .
+Policy optimization for masked dLLMs. As shown in Section 2.1 ,
+the conditional response likelihood π θ ​ ( o i ∣ q ) \pi_{\theta}(o_{i}\mid q) is intractable, resulting in
+policy optimization objectives involving π θ ​ ( o i ∣ q ) \pi_{\theta}(o_{i}\mid q) intractable. d1
+addresses this challenge using one-step token predictions with a mean-field
+approximation ( Zhao et al., 2025 ) . The next section addresses the same central
+challenge for block-wise generation by constructing a tractable
+block-likelihood approximation, which serves as the starting point for PBPO.
+3 Methodology
+We introduce Prefix-Block Policy Optimization (PBPO) , a policy
+optimization method for RL post-training of masked diffusion language models
+(dLLMs). PBPO is motivated by the block-wise decoding procedure used by
+modern dLLMs ( Nie et al., 2025 ; Zhu et al., 2026a ) . Specifically, the procedure
+proceeds autoregressively across blocks
+and iteratively denoise multiple positions within the current block. Therefore,
+the denoised response is therefore naturally
+viewed as a sequence of block-level actions, where each block is conditioned on
+the previously generated blocks. The most direct adaptation of autoregressive
+policy optimization is to replace its token-level action with this
+block-level action.
+However, realizing this block-level formulation requires evaluating the conditional
+likelihood of each completed block, which is intractable. Specifically, as a
+block is produced through multi-step
+denoising, obtaining its likelihood requires marginalizing over all possible
+intermediate masked states and token-reveal orders that can produce the same
+completed block. We therefore approximate the block likelihood with a single
+forward pass conditioned on a partially masked response, where the previously
+generated blocks are unveiled, and the current and future blocks remain
+masked. We refer to this conditioning input, as the prefix-block
+state , which is formalized in Section 3.1 .
+This approximation makes the direct block-level policy-optimization formulation
+tractable (Section 3.2 ).
+Although block-level policy optimization is the natural starting point, its
+importance ratio introduces a distinct optimization difficulty: the ratio for
+a block is the product of the ratios of all tokens within that block. In
+Section 3.4 , our analyses further show that this multiplicative
+structure can amplify the
+variance of policy-gradient estimates, and also result in
+unstable optimization in practice. Together, these findings motivate the final
+PBPO objective, which is elaborated in Section 3.3 .
+PBPO retains the prefix-block conditioning states used by the
+block-level formulation, but decomposes each
+block ratio and applies importance weighting and clipping separately to its
+tokens. It thereby preserves alignment with block-autoregressive generation
+while avoiding a single multiplicative importance weight for an entire block.
+3.1 Prefix-Block States
+As motivated above, approximating the likelihood of each block requires a
+conditioning input associated with the corresponding block boundary. Let
+π θ ′ ​ ( o k ∣ q , z ) \pi_{\theta^{\prime}}(o^{k}\mid q,z) denote the categorical probability assigned to
+the k k -th token by one forward pass of a masked dLLM with parameters
+θ ′ \theta^{\prime} , conditioned on prompt q q and a partially masked response z z . A
+masked position in z z is represented by the special token
+[MASK] . Let B l B_{l} denote the predefined block length.
+Given a response o i o_{i} , we divide
+it into B i = ⌈ | o i | B l ⌉ B_{i}=\left\lceil\frac{|o_{i}|}{B_{l}}\right\rceil
+consecutive blocks. The b b -th block spans token positions ( b − 1 ) ​ B l + 1 (b-1)B_{l}+1
+through min ⁡ ( b ​ B l , | o i | ) \min(bB_{l},|o_{i}|) . For each b ∈ { 1 , … , B i } b\in\{1,\ldots,B_{i}\} , we define the
+corresponding prefix-block state as
+z i < b = o i 1 : ( b − 1 ) ​ B l ⊕ [MASK] ​ … ​ [MASK] ⏟ | o i | − ( b − 1 ) ​ B l , z_{i}^{<b}=o_{i}^{1:(b-1)B_{l}}\oplus\underbrace{\texttt{[MASK]}\ldots\texttt{[MASK]}}_{|o_{i}|-(b-1)B_{l}},
+(3)
+where ⊕ \oplus denotes concatenation. The state z i < b z_{i}^{<b} reveals the
+previously generated ( b − 1 ) (b-1) blocks and masks every position in the current
+and future blocks. For the first block, no response tokens have yet been
+revealed, so its prefix-block state is fully masked:
+z i < 1 = [MASK] ​ … ​ [MASK] ⏟ | o i | . z_{i}^{<1}=\underbrace{\texttt{[MASK]}\ldots\texttt{[MASK]}}_{|o_{i}|}.
+The prefix-block state therefore represents the conditioning input immediately
+before block b b is denoised. Thus, the
+sequence of prefix-block states preserves the autoregressive dependency
+across blocks.
+3.2 Block-Level Policy Optimization
+Using the prefix-block state z i < b z_{i}^{<b} , we approximate the intractable
+conditional likelihood of the b b -th block with a single model
+forward pass. As a masked dLLM predicts all positions in the block in
+parallel, so we define the surrogate block probability as the factorized product as follows
+π ∗ ( o i ( b − 1 ) ​ B l + 1 : min ⁡ ( b ​ B l , | o i | ) ∣ q , z i < b ) = exp ( ∑ k = ( b − 1 ) ​ B l + 1 min ⁡ ( b ​ B l , | o i | ) log π ∗ ( o i k ∣ q , z i < b ) ) , \pi_{*}\left(o_{i}^{(b-1)B_{l}+1:\min(bB_{l},|o_{i}|)}\mid q,z_{i}^{<b}\right)=\exp\left(\sum_{k=(b-1)B_{l}+1}^{\min(bB_{l},|o_{i}|)}\log\pi_{*}\left(o_{i}^{k}\mid q,z_{i}^{<b}\right)\right),
+(4)
+where ∗ * denotes either the current policy π θ \pi_{\theta} or the behavior
+policy π old \pi_{\mathrm{old}} . The surrogate
+retains the block-autoregressive conditioning structure because each block is
+evaluated from its corresponding z i < b z_{i}^{<b} . Applying the same approximation
+to both policies gives the block-level surrogate ratio
+r i b \displaystyle r_{i}^{b}
+= π θ ( o i ( b − 1 ) ​ B l + 1 : min ⁡ ( b ​ B l , | o i | ) ∣ q , z i < b ) π old ( o i ( b − 1 ) ​ B l + 1 : min ⁡ ( b ​ B l , | o i | ) ∣ q , z i < b ) = ∏ k = ( b − 1 ) ​ B l + 1 min ⁡ ( b ​ B l , | o i | ) π θ ​ ( o i k ∣ q , z i < b ) π old ​ ( o i k ∣ q , z i < b ) . \displaystyle=\frac{\pi_{\theta}\left(o_{i}^{(b-1)B_{l}+1:\min(bB_{l},|o_{i}|)}\mid q,z_{i}^{<b}\right)}{\pi_{\mathrm{old}}\left(o_{i}^{(b-1)B_{l}+1:\min(bB_{l},|o_{i}|)}\mid q,z_{i}^{<b}\right)}=\prod_{k=(b-1)B_{l}+1}^{\min(bB_{l},|o_{i}|)}\frac{\pi_{\theta}\left(o_{i}^{k}\mid q,z_{i}^{<b}\right)}{\pi_{\mathrm{old}}\left(o_{i}^{k}\mid q,z_{i}^{<b}\right)}.
+(5)
+Using the group-relative sequence-level advantage
+A i = R ⁡ ( q , o i ) − 1 G ​ ∑ j = 1 G R ⁡ ( q , o j ) A_{i}=R(q,o_{i})-\frac{1}{G}\sum_{j=1}^{G}R(q,o_{j}) , where details for task-specific reward definitions used in our
+experiments are provided in Appendix A.1 ,
+the block-level PPO-style objective can be formulated as
+J block ( θ ) = 𝔼 q ∼ 𝒟 , { o i } i = 1 G ∼ π old ( ⋅ ∣ q ) [ 1 G ∑ i = 1 G 1 B i ∑ b = 1 B i min ( r i b A i , clip ( r i b , 1 − ϵ l , 1 + ϵ r ) A i ) ] . J_{\mathrm{block}}(\theta)=\mathbb{E}_{q\sim\mathcal{D},\{o_{i}\}_{i=1}^{G}\sim\pi_{\mathrm{old}}(\cdot\mid q)}\Bigg[\frac{1}{G}\sum_{i=1}^{G}\frac{1}{B_{i}}\sum_{b=1}^{B_{i}}\min\Big(r_{i}^{b}A_{i},\operatorname{clip}\left(r_{i}^{b},1-\epsilon_{l},1+\epsilon_{r}\right)A_{i}\Big)\Bigg].
+(6)
+The next subsection retains its prefix-block conditioning while
+revising the granularity of importance weighting.
+3.3 Prefix-Block Policy Optimization
+The block-level objective (Equation 6 ) follows the
+generation structure, but its product ratio couples the policy changes of all tokens
+within a block. PBPO removes
+this coupling while preserving the prefix-block conditioning introduced above.
+Specifically, all tokens within a block remain conditioned on the same
+z i < b z_{i}^{<b} , but each token receives its own importance ratio and clipping
+operation. PBPO therefore separates the conditioning granularity , which
+remains block-level, from the importance-weighting granularity , which is
+token-level.
+For the t t -th token of response o i o_{i} , let its block index be b i t = ⌈ t B l ⌉ b_{i}^{t}=\left\lceil\frac{t}{B_{l}}\right\rceil .
+PBPO defines the token-level surrogate ratio under the corresponding
+prefix-block state as
+r i t = π θ ​ ( o i t ∣ q , z i < b i t ) π old ​ ( o i t ∣ q , z i < b i t ) r_{i}^{t}=\frac{\pi_{\theta}\left(o_{i}^{t}\mid q,z_{i}^{<b_{i}^{t}}\right)}{\pi_{\mathrm{old}}\left(o_{i}^{t}\mid q,z_{i}^{<b_{i}^{t}}\right)}
+Thus, PBPO optimizes the
+following objective
+J PBPO ( θ ) = 𝔼 q ∼ 𝒟 { o i } i = 1 G ∼ π old ( ⋅ ∣ q ) [ 1 G ∑ i = 1 G 1 | o i | ∑ t = 1 | o i | min ( r i t A i , clip ( r i t , 1 − ϵ l , 1 + ϵ r ) A i ) ] . J_{\mathrm{PBPO}}(\theta)=\mathbb{E}_{q\sim\mathcal{D}\{o_{i}\}_{i=1}^{G}\sim\pi_{\mathrm{old}}(\cdot\mid q)}\Bigg[\frac{1}{G}\sum_{i=1}^{G}\frac{1}{|o_{i}|}\sum_{t=1}^{|o_{i}|}\min\Big(r_{i}^{t}A_{i},\operatorname{clip}\left(r_{i}^{t},1-\epsilon_{l},1+\epsilon_{r}\right)A_{i}\Big)\Bigg].
+(7)
+Equation 7 clips each
+r i t r_{i}^{t} independently, as a policy change at one position therefore affects that
+token’s surrogate term rather than being multiplied into a shared ratio for
+the entire block.
+PBPO remains distinct from autoregressive token-level policy optimization
+through its conditioning states. An autoregressive model evaluates token
+o i t o_{i}^{t} from the token prefix o i < t o_{i}^{<t} , whereas PBPO evaluates it from the
+prefix-block state z i < b i t z_{i}^{<b_{i}^{t}} . Tokens in the same block share this state,
+while tokens in different blocks condition on different revealed prefixes.
+Consequently, token-level importance weighting does not require token-by-token
+forward passes, as a single dLLM forward pass produces the probabilities for
+all tokens that share a prefix-block state.
+3.3.1 Diversified Conditioning via Per-Update Masking
+Masked dLLMs are pre-trained to predict clean tokens from randomly corrupted
+inputs. For example, LLaDA samples a noise level and constructs a corresponding
+partially masked sequence during pre-training ( Nie et al., 2025 ) . This
+training paradigm motivates exposing a fixed rollout through different
+corrupted conditioning views during policy optimization, with the goal of
+diversifying the training signal. We therefore resample the
+conditioning context at every update. Following d1 ( Zhao et al., 2025 ) , we
+independently resample a random prompt mask. We additionally sample one prefix
+masking pattern for each response;
+for block b b , we restrict this pattern to its ( b − 1 ) (b-1) previously generated
+blocks. To be more specific, let ℳ p ​ ( x ) \mathcal{M}_{p}(x) denote the resulting masked
+sequence of x x , in which each token is independently replaced with
+[MASK] with probability p p .
+Suppose { o i } i = 1 G ∼ π old ( ⋅ ∣ q ) \{o_{i}\}_{i=1}^{G}\sim\pi_{\mathrm{old}}(\cdot\mid q) has been
+collected and is reused for μ \mu policy-update iterations. We use p q p_{q} and
+p z p_{z} to denote the masking probabilities for the prompt and revealed prefix,
+respectively. For each response o i o_{i} and update iteration
+u ∈ { 1 , … , μ } u\in\{1,\ldots,\mu\} , each prompt token is independently masked with
+probability p q p_{q} , so the corrupted prompt is constructed as
+q ~ i ( u ) = ℳ p q ​ ( q ) \widetilde{q}_{i}^{(u)}=\mathcal{M}_{p_{q}}(q) .
+Then, we sample one response-wide masking pattern by selecting
+each response position independently with probability p z p_{z} . For obtaining
+token’s likelihood in block b b ,
+we apply only the portion of this pattern corresponding to the revealed prefix
+o i 1 : ( b − 1 ) ​ B l o_{i}^{1:(b-1)B_{l}} . The corrupted prefix-block state for block b b can be
+obtained as
+z ~ i < b , ( u ) = ( ℳ p z ( o i ) ) 1 : ( b − 1 ) ​ B l ⊕ [MASK] ​ … ​ [MASK] ⏟ | o i | − ( b − 1 ) ​ B l , \widetilde{z}_{i}^{<b,(u)}=\left(\mathcal{M}_{p_{z}}(o_{i})\right)^{1:(b-1)B_{l}}\oplus\underbrace{\texttt{[MASK]}\ldots\texttt{[MASK]}}_{|o_{i}|-(b-1)B_{l}},
+(8)
+which additionally corrupts only the revealed
+prefix; the current and future blocks remain fully masked as in the original
+prefix-block state z i < b z^{<b}_{i} . The resulting PBPO importance ratio at update
+iteration u u is
+r i t , ( u ) = π θ ​ ( o i t ∣ q ~ i ( u ) , z ~ i < b i t , ( u ) ) π old ​ ( o i t ∣ q ~ i ( u ) , z ~ i < b i t , ( u ) ) . r_{i}^{t,(u)}=\frac{\pi_{\theta}\left(o_{i}^{t}\mid\widetilde{q}_{i}^{(u)},\widetilde{z}_{i}^{<b_{i}^{t},(u)}\right)}{\pi_{\mathrm{old}}\left(o_{i}^{t}\mid\widetilde{q}_{i}^{(u)},\widetilde{z}_{i}^{<b_{i}^{t},(u)}\right)}.
+(9)
+Per-update masking therefore converts one rollout
+batch into multiple conditioning views without additional rollout generation.
+Empirically, only applying prompt masking and masking both prompt and prefix-block states consistently
+yield better results than clean prompt and clean prefix-block states, as reported in
+Table 2 in Section 4.3 .
+The complete algorithmic training procedure of PBPO is presented in Algorithm 1 .
+3.4 Why Token-Level Importance Weighting?
+The block-level objective (Equation 6 ) and PBPO use the same prefix-block conditioning but
+differ in the granularity of importance weighting. We now analyze how this
+distinction affects gradient variance. Theorem 1 formalizes
+the comparison (the full proof deferred to
+Appendix C ), showing that the multiplicative block ratio couples
+the contributions of all tokens in a block: an unusually large or small ratio
+at one position can influence the update contributed by the entire block. PBPO
+instead confines each importance weight to its corresponding token, avoiding
+this within-block propagation. Empirically, we observe the same behavior. In Figure 1 , under identical training
+configurations, the block-level formulation becomes unstable and collapses
+earlier during training, while PBPO demonstrates substantially more stable
+optimization.
+Theorem 1 (Blockwise Importance Weighting Produces Noisier Gradient Contributions) .
+Given a question q q , and a group of G G rollouts
+{ o i } i = 1 G ∼ π old ( ⋅ ∣ q ) \{o_{i}\}_{i=1}^{G}\sim\pi_{\mathrm{old}}(\cdot\mid q) .
+For any b b -th block of a rollout o i o_{i} , let the block-wise gradient contribution of the
+b b -th block of o i o_{i} , o i ( b − 1 ) ​ B l + 1 : b ​ B l o_{i}^{(b-1)B_{l}+1:bB_{l}} , in Equation 6 be
+g block = [ ∏ k = ( b − 1 ) ​ B l + 1 b ​ B l π θ ​ ( o i k ∣ q , z i < b ) π old ​ ( o i k ∣ q , z i < b ) ] ​ [ ∑ k = ( b − 1 ) ​ B l + 1 b ​ B l ∇ θ ​ log ​ π θ ​ ( o i k ∣ q , z i < b ) ] , g_{\mathrm{block}}=\left[\prod_{k=(b-1)B_{l}+1}^{bB_{l}}\frac{\pi_{\theta}(o_{i}^{k}\mid q,z_{i}^{<b})}{\pi_{\mathrm{old}}(o_{i}^{k}\mid q,z_{i}^{<b})}\right]\left[\sum_{k=(b-1)B_{l}+1}^{bB_{l}}\nabla_{\theta}\log\pi_{\theta}(o_{i}^{k}\mid q,z_{i}^{<b})\right],
+(10)
+and let the gradient contribution of the tokens o i ( b − 1 ) ​ B l + 1 : b ​ B l o_{i}^{(b-1)B_{l}+1:bB_{l}} in
+Equation 7 be
+g token = ∑ k = ( b − 1 ) ​ B l + 1 b ​ B l π θ ​ ( o i k ∣ q , z i < b ) π old ​ ( o i k ∣ q , z i < b ) ​ ∇ θ ​ log ⁡ π θ ​ ( o i k ∣ q , z i < b ) . g_{\mathrm{token}}=\sum_{k=(b-1)B_{l}+1}^{bB_{l}}\frac{\pi_{\theta}(o_{i}^{k}\mid q,z_{i}^{<b})}{\pi_{\mathrm{old}}(o_{i}^{k}\mid q,z_{i}^{<b})}\nabla_{\theta}\log\pi_{\theta}(o_{i}^{k}\mid q,z_{i}^{<b}).
+(11)
+Under the additional assumptions stated in
+Appendix C , we have
+Var ⁡ [ g block ] > Var ⁡ [ g token ] . \operatorname{Var}\left[g_{\mathrm{block}}\right]>\operatorname{Var}\left[g_{\mathrm{token}}\right].
+(12)
+Thus, block-wise importance weighting in Equation 6 induces noisier
+gradient contributions than the token-wise importance weighting used by PBPO.
+4 Experiments
+4.1 Experimental Settings
+Datasets and evaluation metrics.
+We evaluate PBPO on six benchmarks spanning mathematical reasoning, planning, and coding. For (1) mathematical reasoning,
+we train on the GSM8K’s training split and MATH dataset ( Hendrycks et al., 2021 ) (without the subset of 500 problems from MATH500 ( Lightman et al., 2023 ) ) and evaluate on the GSM8K test
+set ( Cobbe et al., 2021 ) and MATH500 ( Lightman et al., 2023 ) , respectively.
+For planning, we train on three-number TinyZero
+Countdown problems ( Pan et al., 2025 ) and a 4 × 4 4\times 4 Sudoku split, then
+evaluate on 256 256 held-out Countdown problems and a solution-disjoint Sudoku
+set ( Arel, 2025 ; Wang et al., 2025 ) . For coding, we train on
+KodCode-Light-RL-10K ( Xu et al., 2025 ) and evaluate on HumanEval’s 164 164
+problems ( Chen et al., 2021 ) and the 257 257 tasks in sanitized
+MBPP ( Austin et al., 2021 ) . We report accuracy using final-answer matching for
+GSM8K and MATH500, valid target-reaching expressions for Countdown, and
+complete-puzzle correctness for Sudoku; for HumanEval and MBPP, we report
+execution-based pass@1 . Further dataset, split, and training reward
+details are provided in Appendix A.1 .
+Base models and baselines.
+We initialize RL training from two masked diffusion language models,
+LLaDA-8B-Instruct ( Nie et al., 2025 ) and
+LLaDA-1.5 ( Zhu et al., 2026a ) . We compare PBPO against recent approaches for RL post-training of dLLMs,
+including d1 ( Zhao et al., 2025 ) , wd1 ( Tang et al., 2025 ) , GDPO ( Rojas et al., 2026 ) , and
+DMPO ( Zhu et al., 2026b ) .
+Training setup.
+We perform task-specific RL post-training and train a separate policy for
+each benchmark and initialization checkpoint. Following d1 ( Zhao et al., 2025 ) ,
+we use Low-Rank Adaptation (LoRA) ( Hu et al., 2022 ) for parameter-efficient
+optimization. Unless otherwise specified, all training runs share the same
+rollout generation process. We use
+confidence-based block-wise decoding proposed in LLaDA ( Nie et al., 2025 ) , which unmasks the two positions with
+the highest confidence within the current block at each
+denoising step. Complete training configurations, rollout generation details,
+and hyperparameters are provided in Appendix A.2 .
+Evaluation protocol.
+For each RL run, we evaluate the final saved checkpoint after the
+prescribed number of optimization steps, with GDPO as the only exception.
+As GDPO collapses early during training, we evaluate its last saved
+checkpoint immediately before the collapse. Following prior dLLM RL
+works ( Zhao et al., 2025 ; Tang et al., 2025 ) , we report results at maximum
+completion lengths of 128 128 , 256 256 , and 512 512 . For a maximum generation
+length of N N , we use N / 2 N/2 diffusion
+steps and block length B l = 32 B_{l}=32 ,
+utilizing LLaDA’s confidence-based unmasking strategy, as described above. During evaluation, we use temperature
+0.0 0.0 for deterministic decoding.
+4.2 Main Results
+PBPO achieves competitive performance.
+In Tables 1 , across all configurations, PBPO outperforms d1, wd1, GDPO, and DMPO in 27 27
+settings and ties the leading baseline in five more. In the other four
+settings, PBPO remains competitive, ranking second or third. This performance
+is consistent across both model initializations and task domains: PBPO leads
+or ties throughout GSM8K, MATH500, Sudoku, HumanEval, and MBPP, while remaining
+competitive on Countdown. Averaged across the three generation lengths, PBPO’s
+margins over the runner-up on GSM8K, MATH500, Sudoku, HumanEval, and MBPP are
+2.00 2.00 , 2.20 2.20 , 9.63 9.63 , 0.20 0.20 , and 3.11 3.11 percentage points, respectively,
+with LLaDA-8B-Instruct. With LLaDA-1.5, the corresponding margins are 3.08 3.08 ,
+2.60 2.60 , 12.06 12.06 , 2.44 2.44 , and 0.52 0.52 percentage points. Qualitative PBPO generations from both model initializations are provided
+in Appendix D .
+Training dynamics.
+Figures 2 and 4 show
+that PBPO improves steadily and maintains stable optimization throughout
+training with both model initializations. It finishes with the highest reward
+across all five
+training runs, complementing its competitive final evaluation performance in
+Table 1 .
+Effective utilization of the generation budget.
+Figures 3 and 5
+show that PBPO couples improving reward with effective use of the generation
+budget. Although PBPO converges to the highest completion-length regime
+alongside wd1 and GDPO on Sudoku, it achieves substantially higher reward and
+evaluation accuracy than both. Tables 5
+and 6 reinforce this efficiency at evaluation time:
+PBPO pairs strong accuracy with compact effective responses, ranking as the
+shortest or second-shortest method in 29 29 configurations. On the coding
+benchmarks, it produces the shortest responses in 11 11 of 12 12 settings and
+the second-shortest in the remaining one while attaining the highest
+pass@1 throughout. These results show that PBPO yields strong task
+performance with effective generation.
+Robustness across various denoising configurations.
+We further vary the block length B l B_{l} and evaluate both confidence-based and
+random token-selection strategies, which were proposed in
+LLaDA ( Nie et al., 2025 ) . Complete configuration details
+and empirical results are provided in
+Appendix B.3 .
+Across the 30 30 combinations of six benchmarks and five denoising
+configurations, PBPO achieves the best result in 20 20 , ties the leading
+baseline in two, ranks second in five, and ranks third in three.
+PBPO achieves the best result on GSM8K and Sudoku under every configuration,
+while the two confidence-based block-length variants nearly
+preserve its default mean accuracy across all six benchmarks ( 53.22 % 53.22\% versus
+53.68 % 53.68\% ). Under random token selection, PBPO ranks first or second in 17 17
+of 18 18 comparisons. Its effective sequence length also ranks first or second
+in 20 20 configurations, demonstrating robust task performance together with
+effective generation across various decoding configurations.
+4.3 Ablation Study
+We next examine the effect of the conditioning diversification strategy
+introduced in Section 3.3.1 . We compare three ablations:
+(1) PBPO with a clean prompt and clean prefix;
+(2) PBPO with per-update prompt masking but a clean prefix; and
+(3) PBPO with per-update masking of both the prompt and revealed prefix.
+For the masked variants, each eligible token is independently replaced by
+[MASK] with probability 0.15 0.15 . We conduct this ablation on MATH500 and Countdown using LLaDA-1.5 as the
+initialization checkpoint.
+As shown in Table 2 , introducing
+per-update corruption consistently improves over using a clean prompt and
+clean prefix across both benchmarks and all three generation lengths. This
+supports the motivation in Section 3.3.1 , as exposing the dLLM to
+multiple corrupted conditioning views provides a more effective way to reuse
+a fixed rollout batch during policy optimization. The effect of additionally masking the revealed prefix is task-dependent.
+On Countdown, prompt-and-prefix masking substantially outperforms prompt-only
+masking, improving accuracy by 9.76 9.76 , 11.33 11.33 , and 6.64 6.64 percentage
+points at generation lengths 128 128 , 256 256 , and 512 512 , respectively.
+On MATH500, prompt-only masking performs better than additionally masking the
+prefix, although both masked variants outperform the fully clean
+configuration. These results suggest that conditioning diversification is
+consistently beneficial, while the preferred amount of corruption in the
+revealed prefix can depend on the reasoning task.
+5 Related Works
+Masked diffusion language models.
+Masked diffusion language models specialize discrete diffusion to
+absorbing-state corruption, with training objectives that reduce to weighted
+denoising losses over masked
+positions ( Shi et al., 2024 ; Sahoo et al., 2024 ) . RADD further connects absorbing
+diffusion to clean-data conditional prediction and any-order autoregressive
+modeling ( Ou et al., 2025 ) . Building on these foundations, LLaDA and
+LLaDA-1.5 scale masked diffusion to large language models and use block-wise
+decoding to combine parallel denoising with dependencies across completed
+blocks ( Nie et al., 2025 ; Zhu et al., 2026a ) . PBPO focuses on RL post-training
+under this block-wise generation structure.
+Policy optimization for masked dLLMs.
+Because exact response likelihoods are intractable, existing methods adopt
+different optimization surrogates. d1 applies group-relative policy
+optimization using one-step token predictions under a mean-field
+approximation ( Zhao et al., 2025 ) . wd1 instead avoids explicit importance ratios
+and optimizes a reward-weighted token likelihood ( Tang et al., 2025 ) . GDPO
+constructs a sequence-level ratio from a diffusion evidence lower bound and
+uses structured estimation to manage its cost and
+variance ( Rojas et al., 2026 ) , whereas DMPO replaces clipped ratio optimization
+with matching to a reward-modified target distribution ( Zhu et al., 2026b ) . PBPO retains clipped surrogate ratios and addresses the
+distinct question of how these ratios should be assigned within the
+block-wise structure.
+6 Conclusion
+We propose Prefix-Block Policy Optimization (PBPO) for RL post-training of dLLMs. Starting from the block-level
+adaptation of autoregressive policy optimization, PBPO approximates
+intractable completed-block likelihoods with factorized one-step predictions
+from a prefix-block state. Whereas the block-level objective multiplies the
+token surrogate ratios into one shared weight, PBPO retains the same
+prefix-block conditioning while applying surrogate importance weighting and
+clipping separately to each token, yielding more stable training. Across two LLaDA-family initializations, six
+benchmarks, and varied denoising configurations, PBPO achieves competitive
+performance against existing dLLM RL methods while maintaining stable reward
+improvement. PBPO still relies on a one-step approximation to the exact
+multi-step denoising likelihood; extending the formulation to broader dLLM
+families and decoding procedures is therefore an important direction for
+future work.

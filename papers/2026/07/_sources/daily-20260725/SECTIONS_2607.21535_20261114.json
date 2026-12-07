@@ -1,0 +1,802 @@
+[
+  {
+    "tag": "h5",
+    "id": "modal-title",
+    "text": "Report GitHub Issue"
+  },
+  {
+    "tag": "p",
+    "id": "selectedTextModalDescription",
+    "text": "Content selection saved. Describe the issue below:"
+  },
+  {
+    "tag": "h1",
+    "id": null,
+    "text": "Windowed-MTP: Removing the Full-Context Draft-KV Tax at Million-Token Context"
+  },
+  {
+    "tag": "p",
+    "id": "abstract1.1",
+    "text": "Speculative decoding accelerates autoregressive generation by having a cheap draft propose tokens that a target verifies in parallel. Frontier models increasingly ship a built-in Multi-Token-Prediction (MTP /NEXTN) draft head, under the prevailing assumption that the draft is negligibly cheap. At million-token context this assumption breaks. Typically, an MTP draft head runs full attention over the entire KV cache at every draft step, so its read grows linearly with context and comes to dominate the draft cost—precisely in the long-context regime where speculation is most valuable. The effect compounds with draft length—on hard, low-acceptance workloads a deep native MTP draft can turn net-negative , slower than no speculation at all—and the shift to hybrid/linear-attention targets sharpens it: cheaper verification leaves the draft’s full-attention read exposed , so at long context it becomes a significant, no-longer-negligible share of each decode step. We apply a StreamingLLM-style sliding window plus attention sink to the draft’s attention only ( Windowed-MTP ), leaving full-attention verification intact. It is training-free, drop-in, and lossless by construction : the full-attention target still decides every accepted token, so windowing changes only which tokens are proposed , never which are accepted . It bounds the draft’s KV working set to a constant, dropping ∼ 99 % of KV entries from the draft’s read path at 1M. Across three architecture families (Qwen GDN-MoE 35B/122B and a Mamba2-hybrid NoPE 120B) at 1M context on a single GPU in SGLang [ Zheng et al., 2024 ] , windowing the MTP draft cuts the per-decode-step cost (one speculative iteration: γ draft forwards plus verify) over the shipping native MTP draft by +28% to +44% —an input-invariant margin that widens with context length . Because per-token latency is this per-decode-step cost divided by acceptance length, at matched acceptance, end-to-end decode latency improves by the same amount, and by more on workloads where windowing also lifts acceptance, while preserving the target’s verified output distribution (greedy-exact in exact arithmetic; § 4 ). Finally, because the windowed draft leaves all but W + sink of its KV cache unread, that cache—a measured 7.7–11% of total KV at 1M—is reclaimed via a compact ring buffer at no acceptance or quality cost, since it drops only entries the windowed draft provably never reads."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "1 Introduction"
+  },
+  {
+    "tag": "p",
+    "id": "S1.p1.1",
+    "text": "Speculative decoding (SD) [ Leviathan et al., 2023 , Chen et al., 2023a ] is a standard tool for reducing the per-token latency of autoregressive LLMs: a draft proposes γ candidate tokens and the target verifies them in one batched forward, accepting the longest correct prefix. Because the target decides acceptance, SD is exact —the output distribution is identical to standard decoding. Recent frontier models bake the draft into the target as a lightweight Multi-Token-Prediction (MTP) or NEXTN head [ DeepSeek-AI, 2024 , Qwen Team, 2025 ] , so no separate draft model is needed."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p2.1",
+    "text": "The standard cost model for SD treats the draft as free—true at short context, where a draft forward is a small fraction of a target verify, but it fails at long context, and model-design trends sharpen the failure. Frontier models increasingly move the target to hybrid or linear attention (GDN, Mamba2) to curb long-context KV cost, shrinking the verify step; yet their built-in MTP/NEXTN draft heads still ship with full (softmax/GQA) attention. Each draft forward reads 𝒪 ⁡ ( S ) of the KV cache, so as the verify gets cheaper the draft’s share of each decode step is exposed rather than amortized, and at S = 10 6 it dominates the draft phase t draft . The result is a long-context draft tax that erodes—and on hard, low-acceptance workloads inverts —the very speedup SD is meant to provide: at the d = 7 operating point the shipped native draft falls below the no-speculation dense baseline on hard 1M tasks ( 0.80 × on Qwen-122B code QA, 0.97 × on the hybrid Nemotron; Table 13 ), and deeper d = 9 drafts do not rescue it (§ 6 )."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p3.1",
+    "text": "Our observation is simple: the draft only needs to be a good enough guesser , and good local guesses do not require the full million-token history. We therefore apply a StreamingLLM-style sliding window plus attention sink [ Xiao et al., 2024 ] to the draft’s attention only , leaving verification at full attention. This bounds the draft’s KV working set to W + sink tokens (a 4K window is 0.4 % of 1M) and is lossless by construction : the full-attention target still decides every accepted token, so windowing changes only which tokens are proposed , never which are accepted —with no training, extra parameters, or distillation."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "Contributions."
+  },
+  {
+    "tag": "p",
+    "id": "S1.I1.i1.p1.1",
+    "text": "We identify and quantify the long-context draft-attention tax in built-in MTP heads—at 1M ( γ = 6 ) the draft phase alone adds + 92 % to + 138 % on top of the bare verify, nearly doubling the decode step—and give a per-decode-step latency model that predicts when a deep native draft’s speedup collapses to parity—or inverts into a net slowdown below dense (§ 3 )."
+  },
+  {
+    "tag": "p",
+    "id": "S1.I1.i2.p1.1",
+    "text": "We apply a simple, training-free window+sink to the draft attention ( Windowed-MTP 1 1 1 Reproduction package (SGLang patch, run/config scripts, seeded inputs): https://github.com/avalliappan-nvidia/windowed-mtp-b200 . )—a drop-in, lossless windowing of the draft: lossless because the full-attention target still verifies every accepted token, confirmed by an all-cell greedy output diff showing no divergence beyond the verifier’s pre-existing bf16 non-determinism (§ 4 )."
+  },
+  {
+    "tag": "p",
+    "id": "S1.I1.i3.p1.1",
+    "text": "We show the speedup generalizes across three architecture families and grows with context : an input-invariant +28% to +44% win/native reduction in the per-decode-step cost (one speculative iteration: γ draft forwards plus verify) at 1M (B=1), with magnitude tracking the windowable share of the draft cost (§ 6 )."
+  },
+  {
+    "tag": "p",
+    "id": "S1.I1.i4.p1.1",
+    "text": "We give a mechanistic account of acceptance : a window-size dose–response, a per-position conditional-acceptance decomposition, and a direct in-run decision-invariance probe show windowing preserves the acceptance profile—leaving the draft’s top-1 proposal unchanged 86 – 94 % of the time and tracking full-attention acceptance within confidence intervals across the sweep. The residual difference is small, second-order, and input- and depth-dependent in sign, always outweighed by the per-step speedup, so the end-to-end result never regresses (§ 5 )."
+  },
+  {
+    "tag": "p",
+    "id": "S1.I1.i5.p1.1",
+    "text": "We show the draft KV pool is a measured 7.7–11% of total KV at 1M across the three models; windowing renders all but W + sink of it dead and reclaims it as a compact ring buffer at zero quality or speed cost (§ 6 )."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "2 Background and related work"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "Speculative decoding and MTP heads."
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS0.SSS0.Px1.p1.1",
+    "text": "SD [ Leviathan et al., 2023 , Chen et al., 2023a ] pairs a draft with a target verifier. Draft designs range from a separate small model [ Leviathan et al., 2023 ] to self-drafting with extra prediction heads on the target itself [ Cai et al., 2024 ] to feature-level autoregression (EAGLE) [ Li et al., 2024a , Li et al., 2024b ] . Frontier models such as DeepSeek-V3 [ DeepSeek-AI, 2024 ] and Qwen3 [ Qwen Team, 2025 ] ship a built-in MTP / NEXTN head, which we target here. Acceptance length AL (mean tokens emitted per verify step) governs the speedup; prior work optimizes AL via better draft alignment or tree drafts [ Li et al., 2024b ] . Our work is orthogonal: we reduce the draft’s cost at long context without touching the verifier."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "Long-context SD."
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS0.SSS0.Px2.p1.1",
+    "text": "MagicDec [ Chen et al., 2024 ] observes that at long context and large batch the SD bottleneck shifts to KV loading, and uses a fixed-size KV draft to break the latency–throughput tradeoff. We share that diagnosis but focus on the built-in MTP draft head of shipping models, add a losslessness argument (the target verifies every accepted token) with an empirical output-equivalence check, and a mechanistic analysis of when acceptance is preserved or traded. Closest to us, LongSpec [ Yang et al., 2026 ] and SpecExtend [ Cha et al., 2026 ] also accelerate long-context SD: LongSpec trains a dedicated draft with a constant-size KV cache and hybrid tree attention (dense targets, ≤ 64 K), while SpecExtend is training-free and drop-in but relies on a separate draft model with a cross-model retrieval KV policy, evaluated at shorter long-context regimes than the 1M we target. We differ on three axes: (i) we window the read of the already-shipped MTP/NEXTN head rather than a separate or trained draft; (ii) we target hybrid-attention models at 1M tokens, where a cheap verifier exposes the draft’s O ⁡ ( S ) read; and (iii) we characterize the cost inside a production serving framework (continuous batching, paged/radix KV, CUDA-graph capture) rather than a single-request latency harness."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "Streaming attention and context extension."
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS0.SSS0.Px3.p1.1",
+    "text": "StreamingLLM [ Xiao et al., 2024 ] shows that retaining a few initial “sink” tokens plus a recent window preserves fluency under bounded attention. We repurpose this as a draft-only approximation. SpecExtend [ Cha et al., 2026 ] argues StreamingLLM-style windowing struggles on needle retrieval, but that is for a separate small draft that must itself retrieve the needle; our windowed draft is a proposal head whose every token is target-verified, so a missed far token costs at most a rejection (lower AL ), never a wrong answer. For the built-in MTP head at 1M long-context decode we find the acceptance loss is bounded (§ 5 ) and the systems gains dominate. Concurrent work [ Eldenk et al., 2026 ] independently reports drafter “attention drift” toward recent tokens (EAGLE-3 and MTP heads) and windows the draft at ≤ 32 K as an evaluation tool alongside a training-time post-norm fix; we make windowing a training-free 1M serving technique with draft-KV reclamation. RoPE [ Su et al., 2024 ] with position interpolation [ Chen et al., 2023b ] and YaRN [ Peng et al., 2023 ] enables the million-token contexts we study; to show the tax and its fix are not RoPE-specific, we also evaluate a Mamba2-hybrid [ Gu and Dao, 2023 , Dao and Gu, 2024 ] whose attention uses no position embedding (NoPE)."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "Serving systems."
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS0.SSS0.Px4.p1.1",
+    "text": "We build on paged-KV serving [ Kwon et al., 2023 ] and implement Windowed-MTP in SGLang [ Zheng et al., 2024 ] . The window is realized by reducing the draft’s per-request paged block table to sink + recent blocks, a graph-safe change requiring no new kernel that runs on both the FlashInfer and Triton draft backends. The existing --speculative-draft-window-size flag in SGLang [ SGLang contributors, 2026 ] is wired to only two draft paths—the DFLASH [ Chen et al., 2026 ] separately-trained drafter and Llama-family EAGLE-3 [ Li et al., 2025 ] drafts—and is a no-op for the built-in MTP/NEXTN heads we target; it also lacks an attention sink and KV reclamation, so it could not be reused for our setting. Windowed-MTP instead windows the built-in MTP/NEXTN (and EAGLE-style) heads generically at the canonical draft-decode index builder, and alongside that windowing adds a StreamingLLM sink and physical KV reclamation: the dead draft KV is compacted into an O ⁡ ( n sink + W + d ) ring buffer, freeing HBM for additional concurrency (§ 6 ). (The compact-ring reclaim currently requires the Triton draft backend for its index remap.)"
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "3 The long-context draft-attention tax"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "Per-step latency model."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS0.SSS0.Px1.p1.1",
+    "text": "A speculative decode step runs γ draft forward passes, proposing a chain of γ draft tokens; the target then verifies the chain in one forward and appends one bonus token, so a step emits between 1 and γ + 1 tokens—the theoretical maximum per step is γ + 1 . The mean emitted per step is the acceptance length AL ∈ [ 1 , γ + 1 ] . We index runs by this maximum, d ≡ γ + 1 (SGLang’s num_draft_tokens ), and sweep d ∈ { 3 , 5 , 7 } , i.e. γ ∈ { 2 , 4 , 6 } draft forward passes (the acceptance-free latency-fit decomposition of App. B instead uses a finer sweep restricted to a post-cliff linear regime, for reasons given there). 2 2 2 γ is the draft length in the sense of Leviathan et al. [2023] : the number of draft forward passes (equivalently, proposed tokens). We report by d = γ + 1 because it is the cap on AL and matches the engine’s num_draft_tokens knob."
+  },
+  {
+    "tag": "table",
+    "id": "S3.E1",
+    "text": "| | step = t verify + t draft , t draft = t draft ctx + γ ​ t draft fwd , TPOT = step AL , γ = d − 1 . | | (1)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS0.SSS0.Px1.p1.2",
+    "text": "A decode step splits into two measurable phases (validated kernel-by-kernel in App. B , where they sum exactly to the step): a part t verify that is identical across native and windowed , and the draft phase t draft , the only lever windowing touches. t verify ≡ t verify base + t verify ovh bundles the target’s verify and the fixed speculative bookkeeping; windowing leaves both untouched. The draft phase in turn splits into a once-per-decode-step 𝒪 ⁡ ( S ) KV-index/context build t draft ctx (the draft rebuilds and re-reads the cache) plus the γ per-token forwards γ ​ t draft fwd . The draft’s 𝒪 ⁡ ( S ) context cost thus enters in both sub-terms—the index/extend build t draft ctx , and again inside each forward whose softmax next- n head re-reads the cache, so t draft fwd scales with S too. All of t verify , t draft ctx , t draft fwd are acceptance-independent at fixed context : forward compute is content-free. 3 3 3 The target verify also grows with S , but windowing leaves the target path untouched, so it is not a lever here. Windowing bounds the draft’s KV working set to W + sink , shrinking both 𝒪 ⁡ ( S ) terms ( t draft ctx and the per-forward part of t draft fwd ) to 𝒪 ⁡ ( W ) ; the entire per-step saving is therefore in t draft , with t verify unchanged. That saving has two substantial components (App. B ). One is the once-per-step 𝒪 ⁡ ( S ) KV-index/context build t draft ctx ( ≈ 3.5 ms on Qwen-35B, well above the ≈ 0.3 ms bandwidth floor for the equivalent 1M read on a B200), which windowing essentially eliminates ( > 99 % ); this term is implementation-dependent (a leaner runtime would shrink the native cost too), so we deliberately do not rest the technique on it. The other is the γ per-forward draft attention, which windowing cuts from 𝒪 ⁡ ( S ) to 𝒪 ⁡ ( W ) : a durable, hardware-level reduction that scales with γ and context and survives any runtime—here the latency fit’s per-forward slope drops by 22 – 40 % across the three models (Qwen-35B 1.19 → 0.71 ms/forward). We keep both parts of the draft-phase reduction Δ explicit—the once-per-step t draft ctx term and the durable γ -scaling t draft fwd term:"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E2",
+    "text": "| | step win = step native − Δ , Δ = Δ ​ t draft = Δ ​ t draft ctx + γ ​ Δ ​ t draft fwd . | | (2)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS0.SSS0.Px1.p1.3",
+    "text": "The pure window-vs-native ratio at matched d is therefore"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E3",
+    "text": "| | win native = step native step win ⋅ AL win AL native . | | (3)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS0.SSS0.Px1.p1.4",
+    "text": "The first factor is input-invariant (forward compute is content-free); the second is the workload-dependent acceptance change (§ 5 )."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "Measured cost."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS0.SSS0.Px2.p1.1",
+    "text": "Table 1 reports the per-decode-step cost at 1M context, B=1 ( step = T iter = accept_len / throughput ; see Appendix B ). Because t verify is identical across native and windowed, the entire saving is the collapse of the draft phase, Δ = Δ ​ t draft , which is 7.3 – 8.1 ms—natively this draft phase (with the fixed speculative bookkeeping) adds + 92 % to + 138 % on top of the bare full-attention verify, nearly doubling the decode step, which Windowed-MTP cuts to + 45 % to + 72 % (App. B ). An acceptance-free fit of step = γ ​ t draft fwd + ( t verify + t draft ctx ) decomposes Δ ​ t draft into its two sub-terms (App. B ; on Qwen-122B/Nemotron we fit the post-cliff regime γ ∈ [ 4 , 7 ] to avoid a verify-kernel tiling step at d = 5 ). Both sub-terms are 𝒪 ⁡ ( S ) and grow with context : an index build t draft ctx and the durable, hardware-level per-forward term t draft fwd ( ≈ 1.9 – 2.9 ms here), the latter being the lever that matters most as hybrid/linear-attention targets make verification cheap (the full t draft ctx / t draft fwd split is in App. B ). The resulting matched-acceptance ratio step native / step win is + 28 % (Nemotron) to + 44 % (Qwen-35B), and is largest for the MoE-FFN Qwen drafts."
+  },
+  {
+    "tag": "table",
+    "id": "S3.T1.7",
+    "text": "| model | step nat (ms) | step win (ms) | Δ (ms) | win/nat | Qwen3.6-35B (GDN-MoE) | 26.4 | 18.3 | 8.1 | +44.3% | Qwen3.5-122B (GDN-MoE) | 34.5 | 26.5 | 8.0 | +30.2% | Nemotron-3-120B (Mamba2) | 33.1 | 25.8 | 7.3 | +28.3%"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "Why native-MTP’s speedup collapses at long context."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS0.SSS0.Px3.p1.1",
+    "text": "This is specifically a native -MTP failure: because its draft reads the full context, its draft-phase cost t draft grows with S (the 𝒪 ⁡ ( S ) term t draft ctx of Eq. 1 ) and deeper drafts add more forwards, while AL is capped by task difficulty. On hard tasks AL saturates well below d , so the numerator of Eq. 1 keeps rising with d and S while the denominator does not—eventually TPOT climbs back to, and past, the dense baseline, erasing and even reversing the speculative speedup. A framework artifact compounds this on the large models: a verify-kernel tiling step at d = 5 (App. B ) adds a one-time ≈ 6 ms to t verify , so native depths beyond d = 4 pay it for no acceptance gain once AL has plateaued. We observe the native draft dropping below dense already at the d = 7 operating point on the hardest inputs (to 0.80 × on Qwen-122B code QA and 0.97 × on Nemotron fwe; Table 13 ), and going deeper does not rescue it (§ 6 ). This is also why the tax is intrinsically long-context and largely invisible to prior short-context work: a single draft layer’s KV is only ≈ 1 – 2 KB/token ( 2 KB for the Qwen drafts, 1 KB for Nemotron), so the draft’s γ repeated full-KV reads per decode step have a working set of just ≈ 8 – 64 MB at 8 – 32 K context—resident in a ∼ 50 MB-class L2, hence effectively free re-reads—whereas at 1 M the ≈ 1 – 2 GB draft KV cannot cache at any level, exposing γ × HBM reads every step."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "4 Method: Windowed-MTP"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "Mechanism."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS0.SSS0.Px1.p1.1",
+    "text": "At each draft decode step we present the draft attention a reduced key set: the first n sink tokens (attention sink) plus the most recent W tokens. In a paged-KV serving system this is implemented by reducing the draft’s per-request block table to [ sink blocks ] ∥ [ recent W blocks ] with the corresponding sequence length, and disabling any additional causal window mask (the reduced table is the key set). Because RoPE is baked into the cached keys, the absolute position of a block in the reduced table does not change scores. The target verify is untouched and attends over the full context. No new kernel, parameter, or training is required; the change is a few lines in the draft’s KV-index construction and is graph-safe."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "Losslessness."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS0.SSS0.Px2.p1.1",
+    "text": "Let the target induce next-token distribution p ( ⋅ ∣ x < t ) over the full context. SD accepts a proposed token x ~ t with the standard rejection/greedy rule evaluated under p ; rejected positions are resampled from p . The draft distribution q influences which tokens are proposed and the acceptance probability , but every accepted or resampled token is drawn from the target’s p . Replacing q (full-attention draft) with q win (windowed draft) therefore leaves the output distribution exactly p ; only AL (hence speed) changes. Under greedy decoding and exact arithmetic this is a bit-exact statement. In practice bf16 SD is not bit-exact against dense: verifying d + 1 tokens in one batched forward reorders floating-point reductions, so occasional argmax near-ties flip and then compound. Crucially this perturbation is a property of the verification batch , not of windowing—it affects native and windowed drafts identically, just as it separates two native draft depths. The correct empirical test is therefore windowed-vs-native, and it passes: across every (model × input) cell we run and d ∈ { 3 , 5 , 7 } (§ 6 ), the windowed and native drafts stay within the same verify-noise envelope—where their greedy outputs differ it is the batched-verify reduction-order noise that equally separates native from dense (and one native depth from another), not a windowing effect. Windowing adds no divergence beyond this verifier noise."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "Memory."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS0.SSS0.Px3.p1.1",
+    "text": "The draft’s KV pool can be capped to a W + n sink ring buffer, freeing the remainder of what would otherwise be a full-length draft cache. Across our three models this draft pool is an architecturally-fixed 7.7–11.1% of total KV , recovered at zero quality or speed cost. That reclaimed budget converts directly into serving headroom—an extra resident request, or room for a deeper draft, at the same memory. Concretely, at 1M on a single B200 the ring buffer lets Qwen-35B ( d = 7 ) seat B eff = 6 concurrent requests at a 6.28 M-token KV pool that native MTP’s full-length draft cannot fit at the same memory—native OOMs at this batch where windowing serves it. The full throughput–latency trade-off across batch is in Fig. 4 (§ 6 )."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "5 Why windowing preserves acceptance"
+  },
+  {
+    "tag": "p",
+    "id": "S5.p1.1",
+    "text": "Eq. 3 shows the speedup has two factors: a cost factor ( step native / step win > 1 , always favorable) and an acceptance factor AL win / AL native . A naive expectation is that windowing can only lose acceptance (the draft sees less). In practice it does not: acceptance is preserved, and on some inputs even rises at depth."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "Dose–response."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS0.SSS0.Px1.p1.1",
+    "text": "Fixing d = 7 ( γ = 6 draft forwards) and sweeping the draft window W + sink on niah_multiquery_enum 1M (Qwen3.6-35B, same single build), acceptance peaks at the ∼ 4 K operating window —above the full-context draft—and per-token latency is minimized there, climbing back toward the full-context cost as the window is enlarged past it:"
+  },
+  {
+    "tag": "table",
+    "id": "S5.SS0.SSS0.Px1.p1.2",
+    "text": "| window | 1K | 2K | 4K | 8K | native (1M) | AL | 3.79 | 4.74 | 4.74 | 4.16 | 4.49 | TPOT (ms) | 4.89 | 3.85 | 3.85 | 4.50 | 6.04"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS0.SSS0.Px1.p1.3",
+    "text": "The ∼ 4 K hero window sits at the joint optimum: it raises acceptance over the full-context draft ( 4.49 → 4.74 ) while cutting per-token latency 1.57 × ( 6.04 → 3.85 ms). (The 2K and 4K points are statistically tied: at 1M the draft window is a negligible fraction of the target’s full-attention verify, so doubling it from 2K to 4K moves per-token latency by well under a microsecond.) Both directions away from it are worse—shrinking to 1K is too tight for retrieval and loses acceptance ( 4.74 → 3.79 ), while growing the window back toward full context pays the draft’s 𝒪 ⁡ ( S ) context tax for no accuracy gain (native is both slower and, here, slightly less accurate; the non-monotonic 8K point is within the run-to-run acceptance variance we measure for windowed drafts, not a trend). Sink size is held at 64 (StreamingLLM standard). This window-size sweep is on one input, but the pattern is general. Across the full d = 7 sweep (Table 13 ) windowing is faster than the native draft on every (model, input) cell (win/nat ≥ 1.04 × ); the acceptance factor AL win / AL native is a small second-order term whose sign is input- and model-dependent—sometimes a gain (e.g. Qwen-35B multi-needle, 4.49 → 4.74 ), sometimes a trade—but never enough to overturn the per-step cost win, so the end-to-end result never regresses. The per-position decomposition below (Fig. 2 ), the attention-mass analysis (Table 12 ), and a direct in-run decision-invariance probe (Table 11 ) explain why the windowed draft can spare far context: at depth it carries little acceptance-relevant mass, and windowing leaves the draft’s top-1 proposal unchanged 86 – 94 % of the time."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "Per-position decomposition."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS0.SSS0.Px2.p1.2",
+    "text": "We read SGLang’s per-request acceptance histogram H ⁡ [ n ] (number of verify steps that accepted exactly n draft tokens) and derive the conditional acceptance rate at draft position j ,"
+  },
+  {
+    "tag": "table",
+    "id": "S5.E4",
+    "text": "| | α j | = Pr ⁡ [ accept ​ j ∣ reached ​ j ] = ∑ n ≥ j H ⁡ [ n ] ∑ n ≥ j − 1 H ⁡ [ n ] , | | (4) | | AL | = 1 + ∑ j ≥ 1 ∏ k ≤ j α k . |"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS0.SSS0.Px2.p1.3",
+    "text": "Figure 2 shows α j ( d = 7 , γ = 6 , 1M) for native vs. windowed drafts across all three models on the retrieval hero input ( niah_multiquery_enum ). The windowed profile tracks the native one position-by-position, staying within the 95% Wilson intervals at essentially every j : α 1 (local prediction) is unchanged, and the deep, compounding positions decay together rather than the window collapsing early. Net acceptance is correspondingly close—Qwen-35B nudges up ( AL 4.50 → 4.76 , windowed α j at or above native at four of six positions), Nemotron matches ( 3.73 → 3.54 , within CI throughout), and Qwen-122B—the strongest drafter, whose full-context read genuinely helps multi-needle retrieval—gives back a little ( 5.58 → 4.73 ). This is the workload where far context is informative rather than dilutive; even so the window preserves the acceptance shape rather than truncating it, so the small acceptance cost is repaid many times over by the per-step speedup (Table 1 ). Across the inputs we test (Table 13 ) the residual acceptance change is small and input-dependent in sign; windowing does not systematically erode acceptance."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "The acceptance effect is depth-specific."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS0.SSS0.Px3.p1.1",
+    "text": "Whatever its sign, the acceptance difference between windowed and native is confined to the deep draft positions, as the per-position profile makes concrete (Fig. 2 ): α 1 —the shallow, local prediction—is unchanged by windowing, and the two profiles separate, if at all, only at the deep, compounding positions. A shallow draft ( d = 3 , γ = 2 ) exercises only those early positions and is therefore essentially windowing-invariant; the gap—small, and input- and model-dependent in sign—emerges only as d grows and the draft reaches the deep positions, where the native draft’s far read either dilutes (dilutive context) or genuinely helps (informative retrieval; Appendix C ). The cost factor (Eq. 3 ) is favorable at every depth; the acceptance factor is a second-order, depth- and input-dependent term on top."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "A partition-function view."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS0.SSS0.Px4.p1.1",
+    "text": "For a draft query attending over keys with logits z k , the softmax mass beyond the window, Z far / Z = ∑ k ​ far e z k / ∑ k e z k , is attention budget spent on context the local prediction does not need; under length-extended RoPE the far, low-frequency positions are also the least reliable. Windowing removes that mass. We measure Z far / Z directly on the native draft (Appendix C , Table 12 ): on the RoPE Qwen drafts the escaping mass is diffuse —spread over many low-weight keys—i.e. budget the local prediction does not need, consistent with windowing preserving acceptance. A task whose far mass were instead peaked on a few genuinely informative distant keys could lose acceptance under windowing; the largest such effect we observe is a small ( ≤ 15 % ) AL trade for Qwen-122B on multi-needle retrieval, always outweighed by the cost win. We treat the causal direction as an interpretation—a controlled far-context content-swap would further separate genuine dilution from position-extension degradation, which we leave to future work."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "6 Experiments"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "Setup."
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS0.SSS0.Px1.p1.1",
+    "text": "Unless noted, we evaluate on a single NVIDIA B200 GPU (tensor-parallel degree 1) with bf16 KV in SGLang [ Zheng et al., 2024 ] , using its built-in MTP/NEXTN speculative-decoding engine and CUDA graphs; the batch-concurrency study (Fig. 5 ) instead uses two B200s at TP2. Models (NVFP4 weights; exact checkpoints in App. A ): Qwen3.6-35B-A3B (GDN-MoE, MoE-FFN MTP), Qwen3.5-122B-A10B (GDN-MoE, MoE-FFN MTP), and Nemotron-3-Super-120B-A12B (Mamba2-hybrid, 8 GQA full-attn layers, MoE-FFN MTP, NoPE). Windowed-MTP uses W = 4032 , n sink = 64 . Benchmarks at a fixed 1.04M-token input span RULER [ Hsieh et al., 2024 ] (single/multi-value/multi-query needle retrieval, variable tracking, common-/frequent-word aggregation) as a controlled easy → hard difficulty axis; LongBench-v2 [ Bai et al., 2024 ] realistic long-context code-reasoning QA; and BABILong [ Kuratov et al., 2024 ] multi-fact reasoning QA. We report acceptance length, per-token latency (TPOT), and speedup vs. both the native MTP draft and the no-speculation dense baseline, and screen all generations for degenerate repetition. Concretely, “1M context” is a fixed 1,040,000 -token prompt for every benchmark; every task runs in QA mode (generation stops at EOS), timing the model’s actual answer capped at 512 new tokens. The ∼ 1 M-token input places decode in the long-context regime: every draft and verify step runs against a ∼ 1 M-token KV cache, and the short generation ( ≤ 512 tokens) leaves this length effectively fixed. This is the realistic long-prompt / short-completion serving setting, and it is precisely where the draft’s context cost—and thus windowing’s benefit—is exposed; the effect vanishes at short context by construction. The mechanism depends only on the KV length S the draft attends over, not on how it arises: the symmetric short-prompt/long-generation regime reaches the same S by accumulated decode, and windowing caps the draft’s per-step cost there identically."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "Reproducibility of the 1M inputs."
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS0.SSS0.Px2.p1.1",
+    "text": "No input is tiled or repeated to reach length. RULER uses its standard, published length-controlled construction (needles/queries embedded in a distractor haystack); LongBench-v2 and BABILong use real documents naturally longer than 1M tokens, tail-truncated to the exact window. All inputs are produced by seeded, in-repository generators and reproduce byte-for-byte. Positional validity at 1M is handled at the model level—YaRN for the Qwen models, native NoPE for Nemotron—and applied identically to the dense baseline and every speculative variant, so it does not affect the reported speedups."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "Cross-model speedup at 1M."
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS0.SSS0.Px3.p1.1",
+    "text": "Table 2 reports end-to-end speedups at d = 7 on the true-1M niah_multiquery_enum retrieval input. Windowed-MTP is + 11 % to + 53 % faster than native MTP and 1.58 – 2.55 × faster than dense (no speculation). The win-vs-native factor is the input-invariant cost-side reduction (Table 1 , + 28 – 44 % ) modulated by the per-input acceptance ratio AL win / AL native (Eq. 3 ): here acceptance is preserved within ≈ ± 10 % , so end-to-end tracks the cost-side—Qwen-35B exceeds it (windowing also nudges AL up, 4.49 → 4.74 ) while Qwen-122B falls below it (its native draft happens to accept more at d = 7 , 5.57 → 4.74 , shrinking the end-to-end gap). Even in that adverse case TPOT still drops ( 6.09 → 5.46 ms, Table 2 ): the per-step cost saving outweighs the acceptance loss, so the result is a net speedup rather than a regression. Cost-side, the saving scales with the draft’s windowable per-token KV read (Table 1 ): all three run MoE-FFN MTP heads with 2 GQA KV heads, but Nemotron’s attention is narrower ( head_dim = 128 vs. 256 , i.e. half the per-token KV read) and its MoE-FFN MTP is heavier (top-22 of 512 experts vs. top-8 of 256), so the windowable 𝒪 ⁡ ( S ) attention scan is a smaller fraction of its per-draft-step cost—giving a still-substantial + 28 % vs. the Qwen drafts’ + 30 – 44 % ."
+  },
+  {
+    "tag": "table",
+    "id": "S6.T2.8",
+    "text": "| model | win vs native | win vs dense | AL (nat → win) | TPOT ms (nat → win) | Qwen3.6-35B | +53% | 2.55 × | 4.49 → 4.74 | 5.94 → 3.89 | Qwen3.5-122B | +11% | 1.75 × | 5.57 → 4.74 | 6.09 → 5.46 | Nemotron-3-120B | +23% | 1.58 × | 3.75 → 3.61 | 8.77 → 7.15"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "The per-step cost saving grows with context."
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS0.SSS0.Px4.p1.1",
+    "text": "The windowing wedge widens as context grows because windowing removes the draft’s 𝒪 ⁡ ( S ) context cost while leaving the target’s full-attention verify (itself 𝒪 ⁡ ( S ) ) untouched: as S grows the native draft’s scan inflates the per-step cost, while the windowed draft’s stays near-fixed (4K is 1.6 % of 261K but 0.4 % of 1M). Sweeping the true-1M input ( niah_multiquery_enum , d = 7 , matched acceptance, Table 1 ) from 261K to 1M (Fig. 3 ), the cost-side ratio step nat / step win rises with context for all three models (Qwen-35B + 27 % → + 43 % , Qwen-122B + 24 % → + 30 % , Nemotron + 17 % → + 26 % ); the per-step saving Δ roughly doubles in each case ( 3.4 → 7.9 , 3.5 → 7.8 , 3.2 → 6.8 ms). The 1M endpoints reproduce Table 1 to within run-to-run noise ( ≤ 3 pts)."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "Windowing rescues the hard-task regime."
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS0.SSS0.Px5.p1.1",
+    "text": "Across RULER inputs (Qwen-35B, 1M, d = 7 ; Table 13 ), the end-to-end window edge is largest exactly where acceptance is scarce. Ordering by native draft acceptance, it grows monotonically with task difficulty: + 4 % on easy niah_multivalue ( AL nat ​ 5.9 ), + 17 % on medium vt ( 4.2 ), and + 38 % on hard cwe ( 2.8 )—where a deeper native d = 9 draft does not rescue the native arm (it stays below the dense baseline). Windowing keeps deep-draft speculation clearly net-positive."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "Best-depth baseline."
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS0.SSS0.Px6.p1.1",
+    "text": "A practitioner tunes draft depth per (model, task) and keeps the fastest, so the fair comparison is native at its best depth vs. windowed at its best depth. Table 3 reports the min-TPOT depth over d ∈ { 3 , 5 , 7 , 9 } . At each method’s own best depth, windowed-MTP is strictly faster than native on every (model, task) cell ( 1.22 – 1.58 × ); the floor is Qwen-122B on Code-QA ( 1.22 × ), so there is no throughput regression even in the worst cell, including code reasoning. Two effects drive this. First, native’s TPOT is non-monotonic in d : the full-context draft tax caps its usable depth (and d = 9 is infeasible at 1M for Qwen-122B/Nemotron—the full draft pool OOMs), whereas windowing removes that tax so the windowed draft keeps improving deeper. Second, because the windowed draft is cheap , its optimum can sit at a shallower depth (Qwen-122B picks d = 3 on cwe/Code-QA, Nemotron d = 3 on NIAH-mq) and still beat native on TPOT—so even where the shallower windowed optimum accepts slightly fewer tokens, the cheaper per-step draft more than pays for it."
+  },
+  {
+    "tag": "table",
+    "id": "S6.T3.5",
+    "text": "| model | task | native (d) | windowed (d) | win/nat | q35 | CWE | 8.28 (5) | 5.42 (5) | 1.53 × | Code-QA | 7.95 (5) | 5.03 (5) | 1.58 × | BABILong | 8.41 (5) | 6.26 (7) | 1.34 × | q122 | CWE | 9.01 (5) | 6.08 (3) | 1.48 × | Code-QA | 9.50 (5) | 7.77 (3) | 1.22 × | BABILong | 8.93 (7) | 6.92 (7) | 1.29 × | nem | NIAH-mq | 8.71 (7) | 5.98 (3) | 1.46 × | FWE | 11.24 (5) | 8.78 (5) | 1.28 ×"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "Memory."
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS0.SSS0.Px7.p1.1",
+    "text": "From SGLang’s KV-pool allocation logs at 1M, the draft (MTP) KV pool is a measured 7.7–11.1% of total KV (Qwen-122B 7.7 % , Qwen-35B 9.1 % , Nemotron 11.1 % ) — matching the architectural 1 / ( F + 1 ) share ( F = full-attention layers: 12 / 10 / 8 respectively). Both pools are sized to max_total_num_tokens — the KV budget SGLang reserves at startup from the mem-fraction setting to saturate HBM, i.e. the total batch × context budget, allocated up front independent of the running batch. The 7.7 – 11.1 % is thus a property of the model architecture and the saturated KV budget, not of a particular request; the fraction is invariant to GPU size and KV precision, while the absolute GB scales linearly with the budget. Windowing reads only min ⁡ ( seq , W + n sink ) base tokens per draft step (structurally guaranteed by the draft-KV index builder), so at 1M ( W + n sink = 4096 , ≤ 0.35 % of the pool) > 99 % of the draft pool is dead and reclaimable . Capping it to a W + n sink ring buffer therefore recovers batch/context headroom at no quality or speed cost. This ring buffer is implemented, not inferred : every Windowed-MTP result in this paper runs it (the draft KV pool is physically allocated to n sink + W + d slots per request, confirmed in the same allocation logs), and its realized payoff is the batch headroom in Fig. 4 —the compact draft pool is exactly what lets the window house an extra concurrent 1M-context request at the same memory, whereas native MTP’s full-length draft pool crowds the target KV and hits its OOM ceiling a batch earlier. That OOM ceiling is the before/after: same GPU, same context, higher feasible batch."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "Throughput–latency Pareto."
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS0.SSS0.Px8.p1.1",
+    "text": "Figure 4 sweeps batch size B at 1M context across all three models (rows) and both workloads (columns) on a single B200, over draft depths d ∈ { 3 , 5 , 7 } ; we walk through Qwen-35B (top row) here. Windowed-MTP Pareto-dominates both Dense and native MTP on both axes at every batch: at B = 1 it delivers 2.2 × the per-user decode speed of Dense (218 vs. 100 tok/s/user), and its peak system throughput (473 tok/s/GPU at B = 5 ) is 2.1 × Dense’s and 1.5 × native MTP’s. The dominance holds in five of the six panels; the exception is Nemotron+FWE, the lowest-acceptance workload in our set, where the frontier splits—windowing still wins the latency end but Dense wins peak throughput at high batch, the expected boundary where a low acceptance length makes speculation unprofitable once the batch is compute-bound."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "Tensor-parallel scaling and batch concurrency (TP2)."
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS0.SSS0.Px9.p1.1",
+    "text": "TP2’s primary purpose here is capacity : two B200s hold more concurrent 1M requests than one (it also cuts single-request latency at low batch). We sweep batch size B at TP2 (2 × B200, 1M, d = 7 , niah_multiquery_enum ) with the radix cache disabled (as for every batch sweep; each seated request carries a full, independent 1M KV). The sweep runs entirely at TP2, from B = 1 up to the largest batch that seats a full 1M KV per request ( B = 13 for Qwen-35B, B = 7 for Qwen-122B/Nemotron). Figure 5 plots the resulting throughput–latency Pareto frontier per model (per-user decode speed vs. per-physical-GPU throughput). Windowed-MTP Pareto-dominates both Dense and native MTP at every batch, for all three models : at B = 1 it is 1.4 – 2.5 × faster per user than Dense and 1.2 – 1.5 × faster than native, and as B grows its compact draft pool seats extra concurrent 1M requests, extending the achievable throughput ceiling ∼ 1.15 – 1.25 × above native and ∼ 1.7 – 2.3 × above Dense. We report the cost side (TPOT/throughput) rather than acceptance because AL is not bit-stable across TP degree (splitting attention heads reorders the bf16 reductions, § 6 ; the cost-side win is unaffected). On Nemotron the TP2 frontier shows more run-to-run variation—the cross-GPU reduction reordering occasionally shifts a decode step—but it remains windowed-dominated."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "Cross-hardware generality (H100)."
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS0.SSS0.Px10.p1.1",
+    "text": "The win is not specific to Blackwell memory bandwidth. We reproduce the single-GPU result on one NVIDIA H100-80GB using the public FP8 checkpoint ( RedHatAI/Qwen3.6-35B-A3B-FP8 ), B = 1 , 1M context, d = 7 , bf16 KV, on the same true-1M multi-query retrieval input as our headline ( niah_multiquery_enum ; Table 4 ). Windowed-MTP again Pareto-improves over both Dense ( 2.43 × ) and native MTP ( 1.48 × ), and raises acceptance ( 4.34 → 4.53 )—the cost-side windowing mechanism ports directly to non-Blackwell hardware."
+  },
+  {
+    "tag": "table",
+    "id": "S6.T4.8",
+    "text": "| method | AL | TPOT (ms) | speedup | Dense | 1.00 | 12.26 | 1.00 × | native | 4.34 | 7.48 | 1.64 × | windowed | 4.53 | 5.05 | 2.43 ×"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "The backend is not the confound."
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS0.SSS0.Px11.p1.1",
+    "text": "Native MTP runs on FlashInfer, while the compact-ring window requires the Triton draft backend for its index remap, so the win could in principle be a FlashInfer → Triton artifact rather than the window. It is not—if anything Triton is a handicap : at a matched point (Table 5 ) moving native to Triton makes its full-read draft-extend markedly slower, yet Windowed-MTP on Triton still beats native on FlashInfer—so the win is the reduced KV read, not the backend. The one caveat is Triton’s ragged draft-extend, whose cost grows with accept length (FlashInfer’s padded BatchPrefill does not), so at high acceptance it can eat part of the windowing win (Table 8 ). Since FlashInfer is generally faster than Triton, a native FlashInfer ring-buffer kernel would likely widen the win further; that implementation is more involved than the Triton index remap, so we leave it to future work and treat our Triton numbers as a conservative lower bound."
+  },
+  {
+    "tag": "table",
+    "id": "S6.T5.5",
+    "text": "| draft path | backend | TPOT (ms) | native | FlashInfer | 8.13 | native | Triton | 50.59 | Windowed-MTP (ring buffer) | Triton | 5.37"
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "7 Discussion and limitations"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "Relation to acceptance-optimizing SD."
+  },
+  {
+    "tag": "p",
+    "id": "S7.SS0.SSS0.Px1.p1.1",
+    "text": "Recent draft-quality work (e.g. EAGLE-style trees [ Li et al., 2024b ] and DeepSeek’s speculative stack [ DeepSeek-AI, 2025 ] ) targets short-to-medium context and raises AL . Windowed-MTP is orthogonal and complementary: it is a cost-side intervention for the long-context regime and composes with any draft that exposes an attention window."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "Choice of baseline."
+  },
+  {
+    "tag": "p",
+    "id": "S7.SS0.SSS0.Px2.p1.1",
+    "text": "We compare against the native full-context MTP head the target already ships, not against a separately trained draft such as EAGLE-3 [ Li et al., 2025 ] . This is deliberate. Our claim is about a training-free cost-side change to the draft’s attention, so the scientifically controlled baseline is the same head with its window disabled: it isolates the windowing effect with everything else (weights, verifier, tree shape) held fixed, and lets us verify losslessness by a direct windowed-vs-native output diff. A head-to-head against a trained EAGLE-3 head would instead conflate two independent axes—draft training quality vs. our attention cost —and would not test our hypothesis. Crucially, an EAGLE/EAGLE-3 head is itself a transformer layer that attends over the full KV cache, so it pays the same 𝒪 ⁡ ( S ) draft-attention tax at 1M and would benefit from the identical windowing; applying Windowed-MTP to a trained EAGLE-3 draft is natural future work, not a competing baseline. The same reasoning extends to the emerging class of (block-)diffusion drafters such as DFlash [ Chen et al., 2026 ] , whose 5–8 layer draft conditions on target hidden features injected as per-layer KV entries that grow one-per-token with context, incurring an even larger 𝒪 ⁡ ( d ⋅ S ) draft-KV tax at 1M; the identical windowing should therefore apply, though—because such drafters condition more heavily on that injected context than an MTP head—its effect on AL remains to be studied."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "Why not dynamic KV selection?"
+  },
+  {
+    "tag": "p",
+    "id": "S7.SS0.SSS0.Px3.p1.1",
+    "text": "An alternative to a static window is dynamic KV selection—e.g. per-draft-step top- k scoring as in Quest [ Tang et al., 2024 ] , or the cross-model retrieval of SpecExtend [ Cha et al., 2026 ] —which selects the most relevant keys from the full context rather than a fixed recent window. We deliberately do not pursue this for the draft, for three reasons. (i) It must keep the full KV in memory to select from, forfeiting the draft-pool reclamation that is a core benefit here. (ii) The extra scoring/retrieval and irregular gather add compute to the very draft forward we are trying to cheapen, eroding the latency win. (iii) A static sink+window already holds draft acceptance at or above native at depth (§ 5 ), so there is little acceptance headroom left for a more complex selector to recover. A fixed window is therefore both cheaper and, empirically, sufficient."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "When to window, and how to pick W ."
+  },
+  {
+    "tag": "p",
+    "id": "S7.SS0.SSS0.Px4.p1.1",
+    "text": "Windowing pays off exactly when the draft’s per-draft-step context scan is a non-trivial share of the draft forward, i.e. at long context. When S ≲ W the window already spans the whole sequence, so Windowed-MTP degenerates to native MTP with no change in cost or acceptance; there is thus never a correctness reason to disable it, but its upside simply vanishes at short context, and a server can gate it on a context-length threshold. The remaining knob is W , and empirically it is forgiving: on the retrieval hero input at 1M ( d = 7 , Table 10 ), the operating window ( W = 4032 ) is net-positive for all three models ( 1.11 – 1.57 × ) with acceptance held to within ∼ 15 % of native; away from it the sweep is non-monotonic, and a handful of mismatched windows dip slightly net-negative (Qwen-122B at 2 K, Nemotron at 2 K/ 8 K). W is therefore chosen by the draft-pool memory/cost budget rather than by acceptance tuning; we use a single W = 4032 , n sink = 64 everywhere."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "Adaptive draft depth."
+  },
+  {
+    "tag": "p",
+    "id": "S7.SS0.SSS0.Px5.p1.1",
+    "text": "Because windowing makes every draft step cheap—removing the 𝒪 ⁡ ( S ) per-step context read and collapsing the draft-cost slope in d from ∝ d ⋅ S to ∝ d ⋅ W (§ 3 )—the best draft depth is set mostly by acceptance rather than by a rising draft tax, and it varies by (model, task). The best-depth analysis (Table 3 ) bears this out: the windowed optimum is d = 7 on only two of eight cells and sits at d = 5 (Qwen-35B cwe/Code-QA, Nemotron FWE) or even d = 3 (Qwen-122B cwe/Code-QA, Nemotron NIAH-mq) on the rest, since the cheap windowed draft reaches its min-TPOT at a shallower depth. This makes an adaptive - d policy appealing and cheap under windowing: raise d while the marginal accepted length exceeds the (small, windowed) marginal draft cost, and back off where an input offers little acceptance headroom (§ 6 ). We leave an online controller to future work. Our headline numbers fix d = 7 so that native and windowed are contrasted at the same depth—the standard MTP setting, and the depth at which native’s long-context collapse is clearest—whereas Table 3 gives the complementary tuned-vs-tuned view with each method at its own best depth; windowing wins every reported cell in both, so adaptive- d only widens an already-positive margin."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "Compatibility with tree speculation."
+  },
+  {
+    "tag": "p",
+    "id": "S7.SS0.SSS0.Px6.p1.1",
+    "text": "We evaluate chain speculation ( eagle-topk = 1 ), but windowing is orthogonal to the speculation tree : the window changes only which KV the draft attends to, not the shape or width of the candidate tree, and the full-attention target still verifies every node. Windowed-MTP therefore composes with tree/multi-candidate speculation unchanged. The only bookkeeping change is the ring-buffer sizing: a chain reserves n sink + W + d draft-KV slots per request, while a tree of width k reserves n sink + W + d ⋅ k (the candidates share the sink+window prefix and diverge only over the last d positions), so the reclamation shrinks proportionally but remains a large fraction of a full-length draft pool at 1M. An empirical tree-speculation study is future work."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "Prefill sparsification and TTFT."
+  },
+  {
+    "tag": "p",
+    "id": "S7.SS0.SSS0.Px7.p1.1",
+    "text": "Our measured gains are decode-side, but windowing also exposes a prefill opportunity. To seed speculation, the built-in draft head builds its own KV over the prompt (a draft pass per prefill chunk). Since windowing makes all but the last W + n sink of that draft KV dead, the intermediate-chunk draft passes are unnecessary: the draft only needs the sink plus the final window, so its prefill work and one-time KV build can be pruned to O ⁡ ( W + n sink ) instead of O ⁡ ( S ) . On a 1M prompt this removes almost all of the draft’s prefill cost, lowering time-to-first-token (TTFT) on top of the per-token decode speedup. The target’s prefill is untouched, so this is lossless by the same argument. We leave a kernel-level implementation to future work."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "Robustness to KV-cache quantization."
+  },
+  {
+    "tag": "p",
+    "id": "S7.SS0.SSS0.Px8.p1.1",
+    "text": "As serving moves toward fp8 KV, a natural question is whether Windowed-MTP still helps. It does, and its relative benefit is largely precision-invariant: windowing reduces the number of KV entries the draft reads ( 𝒪 ⁡ ( S ) → 𝒪 ⁡ ( W + n sink ) , ∼ 99 % fewer at 1M), while the KV dtype only sets bytes per entry . The two compose, so under fp8 the draft still avoids ∼ 99 % of its KV bytes ; the absolute time saved scales with bytes/entry (benefit ∝ ctx × KV-bytes), so a lower-precision KV shrinks—but does not eliminate—the percentage gain to the extent decode is KV-bandwidth-bound. A matched-acceptance fp8-vs-bf16 KV sweep on niah_multiquery_enum bears this out (cost-side ratio step nat / step win , so acceptance cancels):"
+  },
+  {
+    "tag": "table",
+    "id": "S7.SS0.SSS0.Px8.p1.2",
+    "text": "| | 261K | 1M | model | bf16 | fp8 | bf16 | fp8 | Qwen-35B | 1.28 × | 1.20 × | 1.46 × | 1.22 × | Qwen-122B | 1.23 × | 1.14 × | 1.29 × | 1.15 × | Nemotron | 1.18 × | 1.16 × | 1.26 × | 1.26 ×"
+  },
+  {
+    "tag": "p",
+    "id": "S7.SS0.SSS0.Px8.p1.3",
+    "text": "Windowing wins every cell ( + 14 – 46 % ); at matched context fp8 shrinks the percentage for the Qwen drafts (Qwen-35B at 1M + 46 % → + 22 % , Qwen-122B + 29 % → + 15 % ), matching the ∝ KV-bytes prediction, while Nemotron’s narrower attention read leaves it near-flat ( + 26 % at 1M). Losslessness is unaffected—the target verify decides every accepted token at any KV precision—and the reclaimable draft-pool fraction 1 / ( F + 1 ) is unchanged (only the absolute GB scales). We report bf16-KV deltas as our primary numbers: the public checkpoints we use ship weight-quantized but not KV-quantized, and our stack’s fp8-KV path lacks a fused attention kernel (inflating absolute fp8 latency), so we treat the windowing delta , not the absolute fp8 time, as the quantity of interest."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "Limitations."
+  },
+  {
+    "tag": "p",
+    "id": "S7.SS0.SSS0.Px9.p1.1",
+    "text": "Several caveats bound our claims. (1) The cost-side gain scales with the windowable share of the draft’s per-step cost: drafts whose 𝒪 ⁡ ( S ) attention scan is a smaller fraction of that cost see a smaller (still substantial) gain— + 28 % for Nemotron vs. the Qwen MoE drafts’ + 30 – 44 % (matched acceptance, Table 1 ). (2) Our headline per-input numbers are B=1, TP1, single-GPU, but the advantage is not confined to that point: the single-GPU batch sweep to B = 6 (Fig. 4 ) and a full TP2 sweep ( B = 1 to B = 13 , Fig. 5 ) both show windowing holds the frontier and grows in system throughput. The exact percentages are, however, config-dependent—TP degree and the KV/compute balance shift them—so we do not claim they transfer verbatim across every regime. The magnitudes are also framework-relative : they are measured in SGLang, and the reported percentage is the ratio of a framework-specific draft context cost to a framework-specific per-decode-step time, so a stack with a more (or less) optimized draft path would show a smaller (or larger) gain—the O(S) mechanism and its direction are general, the exact percentages are not. (3) Losslessness is exact only in exact arithmetic; bf16 batched verification is not bit-exact against dense, but it perturbs native and windowed drafts identically (§ 4 , § 6 ), and under sampling the guarantee is distributional, not bit-identical samples. (4) The acceptance-improvement mechanism (§ 5 ) is strongest at d = 7 ( γ = 6 ) on natural-text/QA; a W × d × model sweep (Table 10 ) and a direct Z far / Z attention-mass measurement (Table 12 ) corroborate it—the far mass windowing drops is diffuse across our measured inputs, i.e. budget the local prediction does not need (Appendix C )."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "8 Conclusion"
+  },
+  {
+    "tag": "p",
+    "id": "S8.p1.1",
+    "text": "Built-in MTP draft heads silently pay a full-context draft KV tax at every draft step, a cost that dominates at million-token context and can make deep speculation slower than none. Windowed-MTP removes that cost with a training-free, target-distribution-preserving, drop-in window on the draft attention, delivering an input-invariant +28% to +44% per-decode-step cost reduction across three architectures at 1M—a margin that grows with context—while preserving the target’s output distribution and holding draft acceptance. At depth the residual acceptance change is small and input- and model-dependent in sign (sometimes rising, as windowing undoes far-context dilution), and is always outweighed by the per-step speedup, so the end-to-end result never regresses."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "References"
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Appendix A Reproducibility"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "Code and artifact."
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS0.SSS0.Px1.p1.1",
+    "text": "A self-contained B200 reproduction package—the SGLang speculative-decoding patch (Windowed-MTP + draft-KV ring buffer), the exact run/config scripts, the seeded RULER input generators, and end-to-end setup instructions—is released at https://github.com/avalliappan-nvidia/windowed-mtp-b200 . On a single B200 node it reproduces the headline native-vs-windowed and window-ablation results byte-for-byte; the flags and per-model settings referenced below ship in that repository."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "Models (exact checkpoints)."
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS0.SSS0.Px2.p1.1",
+    "text": "RedHatAI/Qwen3.6-35B-A3B-NVFP4 and nvidia/Qwen3.5-122B-A10B-NVFP4 (NVFP4 weights, with a YaRN rope_scaling factor of 4 applied to the config.json to reach 1M from the native 262,144 window) and nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-NVFP4 (NVFP4, native NoPE attention, no rope edit). All are weight-quantized; the checkpoints ship FP8 KV scales, which we override to standardize KV to bf16 ( kv_cache_dtype=bfloat16 )."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "Engine and flags."
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS0.SSS0.Px3.p1.1",
+    "text": "SGLang served from the nvcr.io/nvidia/sglang:26.06-py3 image plus our local speculative-decoding patch (Windowed-MTP + draft-KV ring buffer), released with the artifact. The serving-relevant settings are mem-fraction-static 0.85 for the single-request (headline) runs and 0.87 – 0.98 for the batch/Pareto sweeps (raised per-arm—the compact windowed draft pool frees KV, so the window arm runs at the high end; exact per-model values in the release). The frontier comparison therefore measures each method’s usable serving capacity under its own valid KV budget rather than an identical static allocation, since forcing the native arm’s larger draft pool onto the window arm would understate the capacity the window actually frees. Other settings: page-size 1 , target attention backend FlashInfer, CUDA graphs on, and NEXTN speculation with num-steps = γ = d − 1 , eagle-topk 1 . Native MTP uses the FlashInfer draft backend; Windowed-MTP uses the Triton draft backend (required for the ring-buffer index remap). The exact window/sink/ring flags, GDN/Mamba KV-pool knobs, and per-model settings ship in the released run configs."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "Measurement protocol."
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS0.SSS0.Px4.p1.1",
+    "text": "Input length is fixed at 1,040,000 tokens. Each run does one tiny warmup generation ( 64 -token prompt × B ) to trigger JIT/autotune, a cache flush, then one timed run = a full prefill plus the timed decode. TPOT is the steady-state per-output-token latency, computed from the per-step scheduler log (accepted tokens/s X i and accept length AL i , logged every step at decode-log-interval 1 ) over steps at #running-req = B eff (the largest concurrency sustained for ≥ 5 steps). We do not divide B by a median throughput: because the logged AL snaps to integers, a median-throughput estimator is biased near half-integer acceptance. Instead we form the per-iteration wall T i = AL i / X i (accept length cancels exactly within each interval), take the band-clipped median over steady steps, and normalize by the mean accept length: TPOT = med i ⁡ ( T i ) ​ B eff / AL ¯ . Aggregating over hundreds of steps makes each reported TPOT a low-variance within-run estimate. All reported runs use real-input QA mode : the model decodes the actual answer (stopping at EOS, capped at 512 new tokens). A single real record is thus B = 1 ; all batch/Pareto sweeps (single-GPU, Fig. 4 , and TP2, Fig. 5 ) replicate one record across the batch to reach B > 1 , with the radix/prefix cache disabled so the B identical prompts cannot collapse to a single shared KV: every seated request carries a full, independent 1M KV and concurrency is never inflated by prefix sharing. All inputs are produced by seeded, in-repository generators and reproduce byte-for-byte."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "Statistical protocol."
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS0.SSS0.Px5.p1.1",
+    "text": "Each cell is a single seeded run, but the reported quantities are aggregates over many within-run events, so we attach exact intervals rather than leaving bare point estimates. Conditional acceptance α j is a binomial proportion (accepted vs. reached at position j − 1 ); we report 95% Wilson score intervals over the per-position trial counts (Fig. 2 ), which widen at deep positions as the denominator shrinks. Acceptance length AL and TPOT are a mean and a robust median over the n steady steady-state decode steps of the run (typically 90 – 160 ; reported per point), making each a low-variance within-run estimate. Under greedy decoding the reported aggregates are stable across repeated runs at a fixed configuration, up to small residual differences that leave the target-verified output distribution unchanged; seed variability enters only under sampling. A full multi-seed sampling campaign is future work, though the input-invariance of the windowing win across eight very different workloads (§ 6 ) already bounds its practical effect."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "The windowing change (pseudocode)."
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS0.SSS0.Px6.p1.1",
+    "text": "Windowed-MTP is a few lines in the draft’s per-request KV-index construction; the target verify is untouched."
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS0.SSS0.Px6.p1.3",
+    "text": "RoPE is baked into cached keys, so a block’s absolute position is unchanged by the reduced table; no new kernel or mask is needed and the path is CUDA-graph-safe."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Appendix B Latency-model fit"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "Acceptance-free per-iteration time."
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS0.SSS0.Px1.p1.1",
+    "text": "We fit on the per- iteration time rather than TPOT, which removes acceptance as a confound. In steady state the scheduler reports, per iteration i , an accepted-token count AL i and throughput X i ; the iteration wall time is"
+  },
+  {
+    "tag": "table",
+    "id": "A2.Ex1",
+    "text": "| | T iter , i = AL i X i = AL i ⋅ TPOT i , |"
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS0.SSS0.Px1.p1.2",
+    "text": "because TPOT i = 1 / X i already counts accepted tokens, so AL cancels exactly. T iter is thus the acceptance-independent cost of one speculative iteration—set by hardware, not workload."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "Per-decode-step decomposition and fit."
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS0.SSS0.Px2.p1.1",
+    "text": "The draft phase itself splits into a once-per-decode-step 𝒪 ⁡ ( S ) index/context build t draft ctx and γ per-token forwards γ ​ t draft fwd ( t draft = t draft ctx + γ ​ t draft fwd ). Writing the whole iteration accordingly,"
+  },
+  {
+    "tag": "table",
+    "id": "A2.Ex2",
+    "text": "| | T iter ​ ( γ ) = γ ​ t draft fwd + c , c ≡ t verify + t draft ctx , |"
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS0.SSS0.Px2.p1.2",
+    "text": "we sweep the draft length finely and least-squares fit the line. On Qwen-122B and Nemotron a one-time verify-kernel tiling step at d = 5 ( γ : 3 → 4 , detailed below) breaks affinity across the low- γ range, so we fit only the post-cliff linear region γ ∈ [ 4 , 7 ] (i.e. d ∈ { 5 , … , 8 } )—the regime the reported d = 7 operating point occupies. The slope is one draft forward ( t draft fwd ); the intercept c bundles the two γ -independent terms—the verify t verify (full-attention verify + speculative bookkeeping) and the draft’s 𝒪 ⁡ ( S ) index build t draft ctx . Since windowing leaves t verify untouched, the intercept drop is entirely the index-build removal, Δ ​ c = Δ ​ t draft ctx . Table 6 reports the fit on niah_multiquery_enum (a true-1M retrieval input with a full depth sweep on both arms)."
+  },
+  {
+    "tag": "table",
+    "id": "A2.T6.6",
+    "text": "| | native | windowed | | | model | t draft fwd | c | t draft fwd | c | Δ ​ c | R 2 | q35 | 1.19 | 19.25 | 0.71 | 14.17 | − 5.08 | ≥ 0.98 | q122 | 1.16 | 27.62 | 0.85 | 21.49 | − 6.13 | ≥ 0.97 | nem | 1.45 | 24.63 | 1.13 | 19.12 | − 5.51 | ≥ 0.99"
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS0.SSS0.Px2.p2.1",
+    "text": "Two observations. (i) The post-cliff fit is tight ( R 2 ≥ 0.97 on both arms), confirming the linear-in- γ form once the tiling step is excluded. (ii) Windowing lowers both fit terms. The intercept drop ( Δ ​ c = Δ ​ t draft ctx ≈ 5.1 – 6.1 ms) is nearly identical across models: an nsys attribution ( γ = 6 ; Table 8 ) shows it is dominated by the draft’s once-per-decode-step 𝒪 ⁡ ( S ) KV- index construction— generate_draft_decode_kv_indices ( ≈ 3.5 ms/iter) plus a ≈ 1 ms create_flashinfer_kv_indices call, both O(S) index builders that collapse to near-zero under windowing. The per-forward slope drops as well, Δ ​ t draft fwd ≈ 0.3 – 0.5 ms/forward—a durable, hardware-level reduction in the draft’s attention read that scales with γ ( ≈ 1.9 – 2.9 ms at γ = 6 ). The two combine to the ≈ 7 – 8 ms per-step win of Table 1 . The intercept part is implementation-dependent—a leaner index kernel would shrink it—but the per-forward slope reduction is intrinsic to reading a bounded window instead of the full context, and persists on any backend."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "Why the fit is restricted post-cliff: a verify-kernel tiling step at d = 5 ( γ : 3 → 4 )."
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS0.SSS0.Px3.p1.1",
+    "text": "The affine form T iter = γ ​ t draft fwd + c is broken by a one-time step on Qwen-122B and Nemotron: the finer γ = 1 ​ … ​ 8 sweep shows native T iter jumping super-linearly at γ : 3 → 4 (Qwen-122B 24.8 → 32.2 ms; Nemotron 24.5 → 30.7 ), with an nsys attribution placing ≈ 90 % of the jump in the verify attention. The verify forward’s query length is draft_tokens = γ + 1 ; crossing 4 → 5 query rows trips flashinfer’s paged-prefill kernel past a query-tile/CTA boundary, roughly doubling its per-call cost ( 593 → 1133 ​ μ s)—an ≈ + 6 ms cost incurred once , in t verify (hence in the intercept c ). It is not a change in t draft fwd (the per-forward slope is preserved on both sides) and it is common to native and windowed (both verify over the full KV), so it cancels in Δ ​ c . Fitting only the post-cliff region (Table 6 ) simply keeps all points—and the reported d = 7 operating point—on one side of the step, avoiding the straddle bias a whole-range fit would otherwise carry."
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS0.SSS0.Px3.p2.1",
+    "text": "A direct wall-clock decomposition of the decode iteration confirms the fit without extrapolation. Splitting each iteration at framework-kernel boundaries into the canonical phases of Eq. 1 (which sum exactly to the measured iteration time; Table 7 ) confirms the fit: t verify is identical across native and windowed, and the entire per-iteration speedup ( 1.2 – 1.4 × ) is the collapse of the draft phase t draft . Read another way, the table isolates the price of speculation itself : on top of the bare full-attention verify t verify base (the cost the target pays regardless), enabling a γ = 6 draft adds t draft + t verify ovh — + 92 % to + 138 % natively, so the draft phase alone nearly doubles the decode step, exactly where speculation is supposed to be cheap. Windowed-MTP cuts this speculation overhead to + 45 % to + 72 % , without touching the target’s verified output."
+  },
+  {
+    "tag": "table",
+    "id": "A2.T7.6",
+    "text": "| model | t verify base | t verify ovh | t draft | Iteration | | (ms/iter, native → windowed) | q35 | 12.5 → 12.4 | 4.6 → 4.6 | 12.7 → 4.3 | 29.7 → 21.3 | q122 | 19.5 → 19.6 | 4.3 → 4.2 | 13.6 → 7.3 | 37.4 → 31.1 | nem | 19.0 → 19.0 | 5.8 → 4.6 | 11.6 → 4.0 | 36.5 → 27.6"
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS0.SSS0.Px3.p3.1",
+    "text": "Table 8 breaks the largest t draft kernels out of the same trace, making the collapse concrete. (These GPU-busy sums run below the wall t draft because they omit idle and CPU-side bookkeeping.)"
+  },
+  {
+    "tag": "table",
+    "id": "A2.T8.5",
+    "text": "| draft kernel ( μ s/iter) | q35 | q122 | nem | native (FlashInfer draft, full pool) | generate_draft_decode_kv_indices | 3588 | 3655 | 2891 | create_flashinfer_kv_indices (draft) | 1047 | 1068 | 1032 | draft-decode attn ( × 6 ) | 1608 | 1598 | 853 | draft-extend attn | 423 | 818 | 404 | windowed+ring (Triton draft, compact pool) | generate_draft_decode_kv_indices | 3.0 | 3.1 | 3.1 | ring index kernel | 2.0 | 2.2 | 2.0 | draft-decode attn ( × 6 ) | 348 | 976 | 149 | draft-extend attn | 550 | 2908 | 143"
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Appendix C Per-position and dose–response details"
+  },
+  {
+    "tag": "p",
+    "id": "A3.p1.1",
+    "text": "Table 9 gives the conditional acceptance α j at d = 7 ( γ = 6 ) on the retrieval hero input ( niah_multiquery_enum at 1M) for all three models, native vs. windowed—the numeric companion to Fig. 2 . The pattern: the windowed profile tracks the native one across positions, staying within the 95% Wilson intervals throughout; α 1 (local prediction) is essentially unchanged and the deep positions are matched rather than sacrificed. Each α j is a binomial proportion over the decode steps that reached position j − 1 , so the deepest bins carry the widest intervals; Nemotron’s shorter windowed draft (AL ≈ 3.5 ) never reaches j = 6 , hence the empty cell. Per-position Wilson intervals are drawn in Fig. 2 ."
+  },
+  {
+    "tag": "table",
+    "id": "A3.T9.7",
+    "text": "| model | draft | α 1 | α 2 | α 3 | α 4 | α 5 | α 6 | q35 | native | 0.84 | 0.91 | 0.84 | 0.89 | 0.78 | 0.53 | window | 0.90 | 0.87 | 0.86 | 0.94 | 0.78 | 0.60 | q122 | native | 0.95 | 0.92 | 0.90 | 0.92 | 0.91 | 0.93 | window | 0.94 | 0.79 | 0.86 | 0.83 | 0.86 | 0.96 | nem | native | 0.89 | 0.90 | 0.77 | 0.50 | 0.29 | 0.20 | window | 0.86 | 0.89 | 0.79 | 0.40 | 0.33 | –"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "Window-size dose–response."
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS0.SSS0.Px1.p1.1",
+    "text": "Table 10 sweeps the window W at fixed d = 7 on the retrieval hero input ( niah_multiquery_enum , 1M), reporting acceptance length and the net TPOT speedup over the native full-context draft. At the operating window we use throughout ( W = 4032 ) windowing is net-positive for all three models ( 1.11 – 1.57 × ): acceptance is preserved to within ∼ 15 % of native (Qwen-35B 4.49 → 4.74 , a small gain; Nemotron 3.75 → 3.59 ; Qwen-122B 5.57 → 4.74 , a trade), and where AL trades down the per-step speedup more than repays it (Qwen-122B is still 1.11 × ). Off the operating point the sweep is non-monotonic rather than smoothly peaked: on this retrieval input the needles lie far outside both the 4K and 8K windows, so enlarging W past 4K adds only far context the local prediction does not need—acceptance does not improve, and a few mismatched windows dip slightly net-negative (Qwen-122B at 2 K, Nemotron at 2 K/ 8 K). We therefore do not read a monotonic trend into the sweep; the robust fact is that the fixed operating point W = 4032 is net-positive across all three models, so we use a single W = 4032 without per-workload tuning (§ 7 )."
+  },
+  {
+    "tag": "table",
+    "id": "A3.T10.7",
+    "text": "| model | | native | W = 960 | W = 1984 | 𝐖 = 𝟒𝟎𝟑𝟐 | W = 8128 | q35 | AL | 4.49 | 3.79 | 4.74 | 4.74 | 4.16 | net | 1.00 × | 1.24 × | 1.57 × | 1.57 × | 1.34 × | q122 | AL | 5.57 | 4.38 | 4.20 | 4.74 | 4.66 | net | 1.00 × | 1.02 × | 0.97 × | 1.11 × | 1.08 × | nem | AL | 3.75 | 3.64 | 2.89 | 3.59 | 2.89 | net | 1.00 × | 1.23 × | 0.95 × | 1.21 × | 0.95 ×"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "Direct decision-invariance probe."
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS0.SSS0.Px2.p1.1",
+    "text": "The analyses above bound the read-out perturbation ; what governs acceptance is whether that perturbation changes the draft’s decision . We measure this directly with an in-run A/B probe on the native (full-context) draft: at each long-context decode step ( 1 M, d = 7 , niah_multiquery_enum ) we run the draft head, then immediately re-run it on the identical hidden state, position, and RNG with the draft KV sliced to sink + window, and compare the two top-1 proposals—so the only difference is the windowed read. Over 275 – 512 decode steps (Table 11 ) windowing leaves the draft’s top-1 token unchanged 86 – 94 % of the time, and the disagreements are diagnostic. For the Qwen-35B and Nemotron drafts the flips sit at low-confidence near-ties—the full-model top1–top2 logit gap at the flipped positions ( ≈ 0.5 ) is several-fold smaller than its all-step average ( 3 – 5 ). Crucially, decision change is not a simple function of perturbation size: under windowing the Nemotron draft reselects about half of its MoE experts (router-overlap Jaccard ≈ 0.5 )—a large internal perturbation—yet its top-1 holds 86 % of the time. The exception is Qwen-122B, whose flips fall at confident positions (flip-margin 6.8 ≈ its 7.2 average): the strongest drafter genuinely uses far context to disambiguate multiple needles. This is the mechanism behind the single acceptance trade we report (Qwen-122B NIAH-mq, AL ​ 5.57 → 4.74 , Table 13 ); every accepted token is still target-verified, so the trade costs latency, never correctness. The probe is a per-step counterfactual on the native trajectory; the compounded end-to-end effect is measured directly by the window-only runs in Table 13 ."
+  },
+  {
+    "tag": "table",
+    "id": "A3.T11.9",
+    "text": "| model | steps | agree | flip | margin (all) | margin (flips) | q35 | 512 | 0.94 | 0.06 | 5.16 | 0.49 | q122 | 465 | 0.87 | 0.13 | 7.18 | 6.80 | nem | 275 | 0.86 | 0.14 | 3.02 | 0.54"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "Why the decision holds."
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS0.SSS0.Px3.p1.1",
+    "text": "Both draft families sit on recurrent-hybrid bases (Qwen: Gated-DeltaNet, Nemotron: Mamba2, each with a few full-context GQA attention layers), so the long-range dependencies the prediction needs are carried by the recurrent path and the draft’s softmax attention re-reading far context is largely redundant (consistent with concurrent attention-drift findings [ Eldenk et al., 2026 ] ). The drafts differ only in how far that attention reaches, set by its positional encoding: the Qwen heads use length-extended RoPE, so the softmax mass concentrates locally ( ≈ 75 – 80 % in-window, Table 12 ) and windowing barely moves the read-out ( ∼ 15 % ); the Nemotron head uses NoPE, so attention spreads globally (only ≈ 16 % in-window) and windowing perturbs the read-out by more than 100 % —yet the Mamba2 state already encodes that far context, so the re-read is confirmatory (residual share ∥ W o ​ o ∥ / ∥ h t ∥ ≈ 0.5 ). Either way windowing removes redundancy, not signal, and it is the decision , not the magnitude, that we verify directly (Table 11 )."
+  },
+  {
+    "tag": "table",
+    "id": "A3.T12.7",
+    "text": "| model | in-win mass | win ​ _ ​ perturb | tail out-frac | q35 | 0.748 | 0.139 | 0.246 | q122 | 0.805 | 0.169 | 0.184 | nem | 0.160 | 1.059 | 0.822"
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Appendix D Full results tables"
+  },
+  {
+    "tag": "table",
+    "id": "A4.T13.10",
+    "text": "| | | Dense | native MTP ( d = 7 ) | Windowed-MTP ( d = 7 ) | win/nat | Model | Input | TPOT | AL | TPOT | spd | AL | TPOT | spd | (TPOT) | Qwen3.6-35B | NIAH-s | 9.81 | 5.40 | 4.90 | 2.00 × | 5.28 | 3.55 | 2.77 × | 1.38 × | NIAH-mv | 9.92 | 5.89 | 4.52 | 2.20 × | 4.30 | 4.33 | 2.29 × | 1.04 × | NIAH-mq | 9.90 | 4.49 | 5.94 | 1.67 × | 4.74 | 3.89 | 2.55 × | 1.53 × | VT | 9.70 | 4.20 | 6.38 | 1.52 × | 3.37 | 5.46 | 1.78 × | 1.17 × | CWE | 9.30 | 2.77 | 8.88 | 1.05 × | 2.72 | 6.41 | 1.45 × | 1.38 × | FWE | 9.51 | 2.94 | 8.43 | 1.13 × | 2.57 | 6.87 | 1.38 × | 1.23 × | Code-QA | 9.93 | 3.16 | 8.31 | 1.19 × | 3.10 | 5.95 | 1.67 × | 1.40 × | BABILong | 9.55 | 2.78 | 9.22 | 1.04 × | 2.86 | 6.31 | 1.52 × | 1.46 × | Qwen3.5-122B | NIAH-s | 9.60 | 4.06 | 8.33 | 1.15 × | 3.74 | 7.16 | 1.34 × | 1.16 × | NIAH-mv | 9.51 | 4.00 | 8.71 | 1.09 × | 4.38 | 6.07 | 1.57 × | 1.43 × | NIAH-mq | 9.56 | 5.57 | 6.09 | 1.57 × | 4.74 | 5.46 | 1.75 × | 1.11 × | VT | 9.45 | 4.34 | 7.89 | 1.20 × | 3.66 | 7.41 | 1.28 × | 1.07 × | CWE | 8.77 | 3.18 | 9.98 | 0.88 × | 3.10 | 8.00 | 1.10 × | 1.25 × | FWE | 9.03 | 3.68 | 8.79 | 1.03 × | 3.24 | 7.79 | 1.16 × | 1.13 × | Code-QA | 9.52 | 2.91 | 11.90 | 0.80 × | 2.93 | 9.09 | 1.05 × | 1.31 × | BABILong | 9.32 | 3.79 | 8.92 | 1.05 × | 3.79 | 6.92 | 1.35 × | 1.29 × | Nemotron-3-120B | NIAH-mq | 11.27 | 3.75 | 8.77 | 1.28 × | 3.61 | 7.15 | 1.58 × | 1.23 × | FWE | 11.03 | 2.62 | 11.38 | 0.97 × | 2.54 | 9.36 | 1.18 × | 1.22 ×"
+  },
+  {
+    "tag": "p",
+    "id": "A4.p1.1",
+    "text": "Table 13 is the complete headline sweep; all cells share one build, so the Dense baseline is identical across rows. Windowed-MTP is faster than native MTP on every reported cell by + 4 % to + 53 % , and on several inputs also improves AL . Native MTP itself dips below Dense at d = 7 on the hardest inputs (q122/Code-QA 0.80 × , q122/CWE 0.88 × , nem/fwe 0.97 × )—the long-context draft tax—which Windowed-MTP restores in each case."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Instructions for reporting errors"
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the methods listed below:"
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "Tip: You can select the relevant text first, to include it in your report."
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "Our team has already identified the following issues . We appreciate your time reviewing and reporting rendering errors we may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability should not be a barrier to accessing research. Thank you for your continued support in championing open access for all."
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion , and welcome developer contributions ."
+  }
+]

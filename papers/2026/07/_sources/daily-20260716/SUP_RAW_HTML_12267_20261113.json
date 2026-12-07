@@ -1,0 +1,1127 @@
+{
+  "name": "HTML_12267",
+  "url": "https://arxiv.org/html/2607.12267v1",
+  "checked_at": "2026-11-14T00:46:36.265744+08:00",
+  "status": 200,
+  "final_url": "https://arxiv.org/html/2607.12267v1",
+  "bytes": 338813,
+  "body": "Track, Rank, Crack: Epistemic Working Memory Scales Multi-Hop Reasoning in Language Agents \nSkip to main content \nReport GitHub Issue \n× \nTitle: \nContent selection saved. Describe the issue below: \nDescription: \nSubmit without GitHub \nSubmit in GitHub \nWhy HTML? \nReport Issue \nBack to Abstract \nDownload PDF \nContents \nReading mode \nColour theme \nAbstract \n1 \nIntroduction \n2 \nRelated Work \nAgent Reasoning and Multi-Hop Retrieval. \nMemory and State Management for Agents. \nTest-Time Compute and Stopping Criteria. \n3 \nSLEUTH: Structured Epistemic Working Memory \n3.1 \nWorking Memory Structure \nConfirmed Facts \nActive Hypotheses \nOpen Questions \n3.2 \nUpdate Protocol \n3.3 \nCommitment Mechanism \n3.4 \nImplementation \n4 \nExperimental Setup \nDatasets. \nBaselines. \nWorking-memory ablations. \nModels and configuration. \n5 \nResults \n5.1 \nMain Results \nWhat drives the gain. \n5.2 \nScaling with Reasoning Difficulty \n5.3 \nThe Evidence Sufficiency Problem and Commitment Mechanism \nIs the nudge sufficient without working memory? \n5.4 \nCross-Model Generalization \n5.5 \nProtocol Adherence \nError analysis. \nRetrieval sensitivity. \nTwo failure modes, two mechanisms. \n6 \nDiscussion \nEpistemic state management as a design principle. \nThe evidence sufficiency problem. \nLimitations. \n7 \nConclusion \nReferences \nA \nDataset Statistics \nB \nF1 Scores \nC \nToken Efficiency \nD \nThe Commitment Mechanism: Supporting Analyses \nD.1 \nTimeout Decomposition \nD.2 \nNudge Ablation Visualization \nContrast with easy questions. \nD.3 \nConvergence Analysis \nD.4 \nNudge Isolation \nConnection to exploration-exploitation theory. \nImplications for agent design. \nD.5 \nAlternative Stopping Strategies \nWhy structural completion fails. \nWhy forward-only commitment fails. \nWhy contrastive elimination fails. \nWhy late verification fails. \nThe time-based nudge succeeds \nE \nWorking Memory Dynamics \nF \nRobustness Analysis \nTurn budget. \nRetrieval breadth. \nG \nStatistical Significance \nH \nHead-to-Head Analysis \nI \nWorking Memory Schema Sensitivity \nJ \nError Decomposition \nK \nSystem Prompts \nL \nExample Trace \nM \nDesign Rationale \nRetrieval implementation. \nEnforcement fairness and budget accounting. \nMonotonicity and fact entrenchment. \nNudge threshold generality. \nRelationship to graph-structured and controller-driven approaches. \nLicense: CC BY 4.0 \narXiv:2607.12267v1 [cs.LG] 14 Jul 2026 \nTrack, Rank, Crack: Epistemic Working Memory Scales Multi-Hop Reasoning in Language Agents \nNing Liu \nAffiliation: \nIndependent Researcher \nEmail: \nningliu@umich.edu \nAbstract \nLanguage agents that interleave reasoning and tool use degrade sharply as reasoning chains lengthen, even when each individual step is easy. We trace this to \ncontext dilution \n: an agent’s investigative state (what it has confirmed, what it suspects, and what it still needs) lives only implicitly in a growing context window, where early discoveries are buried under later retrievals. We introduce SLEUTH, which makes this state explicit and actionable through a structured epistemic working memory: the agent maintains Confirmed Facts grounded to sources, Active Hypotheses ranked by evidence, and Open Questions that directly drive its next action. Across five multi-hop benchmarks and five established baselines, SLEUTH’s advantage grows with difficulty, from +5 points on HotpotQA to +11 on 4-hop chains, surpassing Reflexion without multiple episodes. Analyzing where the remaining gap lies, we identify the \nevidence sufficiency problem \n: agents often find the answer but fail to commit, exhausting their budget on needless verification. A lightweight commitment trigger fixes this, but only when the agent already maintains structured state: the identical trigger applied to an unstructured agent yields no improvement, isolating organized epistemic state as the necessary condition for effective commitment. Finally, enforcing protocol adherence on a weaker model recovers up to +19 points on the hardest problems, showing that \nhow \nan agent organizes its reasoning, not raw model capability, is the active ingredient for scaling multi-hop reasoning. \n1 \nIntroduction \nEffective reasoning requires not only the ability to draw inferences but also the ability to manage what is known, what is uncertain, and what remains to be determined \n( \nBaddeley, 1992 \n; \nBaddeley, 2000 \n; \nNewell and Simon, 1972 \n) \n. Language model agents that interleave reasoning with tool use \n( \nYao et al., 2023b \n; \nSchick et al., 2023 \n) \nhave made striking progress on multi-hop question answering \n( \nYang et al., 2018 \n; \nTrivedi et al., 2022 \n; \nHo et al., 2020 \n) \n, yet they exhibit a characteristic failure as reasoning chains grow: agents that reliably answer 2-hop questions degrade sharply on 3- and 4-hop problems, even when the constituent sub-questions are individually straightforward. Why does composing more reasoning steps cause such disproportionate difficulty? \nWe argue that the root cause is \ncontext dilution \n—the progressive burial of decision-relevant information under accumulating tool outputs. While retrieval-augmented generation \n( \nLewis et al., 2020 \n; \nAsai et al., 2024 \n) \nhas made single-hop retrieval effective, multi-hop problems compound the challenge: a ReAct agent \n( \nYao et al., 2023b \n) \nmust attend over dozens of retrieved paragraphs while simultaneously tracking which sub-questions are resolved, which hypotheses remain viable, and what to investigate next. This investigative state is never made explicit; it exists only implicitly in the growing context window, where early discoveries compete for attention with later retrievals. The longer the chain, the more severe the dilution. \nHuman investigators—detectives, diagnosticians, scientists—solve precisely this problem by maintaining structured working notes that separate \nwhat is known \nfrom \nwhat is hypothesized \nfrom \nwhat remains to be determined \n. This tripartite organization serves a dual purpose: it compresses the investigation state into a decision-relevant summary, and it directly determines the next action (investigate the highest-priority open question). We operationalize this insight for language agents. \nWe introduce \nSLEUTH \n( \nS \ntructured \nL \nayered \nE \nvidence- \nU \npdated \nT \nracking of \nH \nypotheses), a working memory framework, implemented entirely through prompting, in which the agent maintains three typed components after every action: \nConfirmed Facts \ngrounded to specific sources, \nActive Hypotheses \nranked by evidentiary support, and \nOpen Questions \nthat drive action selection. By outputting and updating this structure on every turn, the agent carries an explicit epistemic state across the trajectory rather than leaving it implicit in the context window. This sets SLEUTH apart from memory systems that accumulate experience \nacross \nepisodes \n( \nShinn et al., 2023 \n; \nMajumder et al., 2023 \n; \nZhao et al., 2024 \n) \nand from methods that scale test-time compute by searching \nmore \ntrajectories \n( \nYao et al., 2023a \n; \nZhou et al., 2024 \n; \nSnell et al., 2025 \n) \n: SLEUTH instead organizes information \nwithin \na single trajectory, requiring no extra episodes, search, or training. Our key contributions are: \n• \nWe introduce SLEUTH, which makes an agent’s epistemic state \nexplicit and actionable \n: confirmed facts, ranked hypotheses, and open questions that directly drive the next action. Unlike approaches that externalize state through code execution, symbolic controllers, or training, SLEUTH requires only prompting. \n• \nWe show that this structured state yields gains that \nscale with reasoning difficulty \n—widening from +4.7 points on HotpotQA to +10.9 on 4-hop chains over five established baselines across five benchmarks—and surpasses Reflexion without multiple episodes. \n• \nWe identify the \nevidence sufficiency problem \n: agents gather enough evidence but fail to commit under bounded computation. Our commitment mechanism resolves it, but only when coupled with structured state—the identical trigger that lifts SLEUTH by double digits leaves an unstructured agent unchanged, isolating organized epistemic state as the necessary condition. \n• \nWe establish that \nprotocol adherence \n, not model capability, is the active ingredient: enforcing consistent working-memory maintenance on a weaker model (GLM-5) recovers up to +19 points on the hardest problems. \n2 \nRelated Work \nAgent Reasoning and Multi-Hop Retrieval. \nReAct \n( \nYao et al., 2023b \n) \nestablished the interleaved thought-action paradigm, but leaves the agent’s epistemic state implicit in the growing context. Chain-of-Thought \n( \nWei et al., 2022 \n) \nand its variants \n( \nWang et al., 2023 \n; \nKhot et al., 2023 \n; \nZhou et al., 2023 \n) \nimprove single-turn reasoning but do not track beliefs across turns. Self-Ask \n( \nPress et al., 2023 \n) \ndecomposes questions sequentially without persistent state; IRCoT \n( \nTrivedi et al., 2023 \n) \ninterleaves retrieval with chain-of-thought but represents neither what is established nor what remains open. Recent work trains iterative retrieval-reasoning policies \n( \nWang et al., 2025 \n; \nLi et al., 2025a \n; \nJin et al., 2025 \n) \nor adds multi-agent backtracking \n( \nZhao et al., 2025 \n) \n, improving retrieval integration without an explicit epistemic state. Reflexion \n( \nShinn et al., 2023 \n) \nadds post-episode self-reflection but requires multiple episodes; Tree of Thoughts \n( \nYao et al., 2023a \n) \nand LATS \n( \nZhou et al., 2024 \n) \nscale test-time compute through trajectory search. SLEUTH is complementary, improving reasoning quality within a single trajectory. \nMemory and State Management for Agents. \nCoALA \n( \nSumers et al., 2024 \n) \nprovides cognitive-architecture scaffolding with modular memory types; MemGPT \n( \nPacker et al., 2023 \n) \nmanages context through OS-inspired paging. CLIN \n( \nMajumder et al., 2023 \n) \n, ExpeL \n( \nZhao et al., 2024 \n) \n, and A-Mem \n( \nXu et al., 2025 \n) \nlearn or evolve \ncross-episode \nknowledge, whereas SLEUTH maintains \nprospective \nwithin-episode state. HiAgent \n( \nHu et al., 2025 \n) \ncompresses subgoal-level information; \nWang et al. (2024) \nadd neurosymbolic working memory for deductive reasoning; CAT \n( \nLiu et al., 2025b \n) \nexposes context maintenance as a callable tool. Programmatic and graph-structured controllers \n( \nBesta et al., 2025 \n) \nexternalize state with stronger guarantees but require code execution, training, or auxiliary infrastructure. SLEUTH achieves substantial gains at the lightest design point—prompting alone—distinguished by its tripartite \nepistemic \nstructure and the direct coupling between open questions and action selection. \nTest-Time Compute and Stopping Criteria. \nAdaptively allocating inference-time computation can match or exceed scaling model parameters \n( \nSnell et al., 2025 \n; \nMuennighoff et al., 2025 \n; \nDeepSeek-AI et al., 2025 \n) \n, but these approaches operate on single-turn reasoning; the analogous multi-turn challenge is allocating a fixed \naction budget \nacross evidence gathering and commitment. RL-based methods \n( \nJin et al., 2025 \n; \nShi et al., 2025 \n) \ntrain models to decide \nwhen \nto search but not how to organize gathered evidence. Our nudge addresses the complementary exploration-exploitation tradeoff at the trajectory level, triggering commitment after a principled fraction (70%) of the turn budget. Crucially, SLEUTH requires no reinforcement learning or fine-tuning—it is implemented entirely through prompting and a lightweight runtime check, making it immediately applicable to any instruction-following model. \n3 \nSLEUTH: Structured Epistemic Working Memory \nSLEUTH augments a language agent with an explicit \nepistemic working memory \n—a structured scratchpad \n( \nNye et al., 2021 \n) \nthat the agent reads and updates on every turn, organized as a tripartite epistemic structure that separates established knowledge from hypotheses and open uncertainties. The framework requires no fine-tuning or architectural modification; it is implemented entirely through prompting. We describe the working memory structure (§ \n3.1 \n), the update protocol (§ \n3.2 \n), and the commitment mechanism that addresses the evidence sufficiency problem (§ \n3.3 \n). Figure \n1 \nillustrates the framework on a multi-hop question. \nFigure 1: \nOverview of the SLEUTH framework on a 3-hop question (shown at turn 3 of 20). The agent observes retrieved paragraphs, updates its tripartite working memory \nW \nt \n= \n( \nℱ \nt \n, \nℋ \nt \n, \n𝒬 \nt \n) \nW_{t}=(\\mathcal{F}_{t},\\mathcal{H}_{t},\\mathcal{Q}_{t}) \n, and selects its next action based on the highest-priority open question. The commitment mechanism (nudge) triggers at turn \nα \n​ \nT \n\\alpha T \nto force exploitation of accumulated evidence. The timeline below shows the exploration–exploitation tradeoff across the turn budget. \n3.1 \nWorking Memory Structure \nAt each turn \nt \nt \n, the agent maintains a working memory state \nW \nt \nW_{t} \ncomprising three typed components: \nConfirmed Facts \nℱ \nt \n= \n{ \nf \n1 \n, \n… \n, \nf \nn \n} \n\\mathcal{F}_{t}=\\{f_{1},\\ldots,f_{n}\\} \nare verified statements extracted from tool outputs, each grounded to a specific source. Entry format: \n[F \ni \ni \n] \n⟨ \n\\langle \nstatement \n⟩ \n\\rangle \n(source: \n⟨ \n\\langle \ntitle \n⟩ \n\\rangle \n) \n. Facts are monotonically accumulated—once confirmed, they are never retracted within an episode. This monotonicity ensures that evidence is preserved rather than lost to context dilution. \nActive Hypotheses \nℋ \nt \n= \n{ \nh \n1 \n, \n… \n, \nh \nm \n} \n\\mathcal{H}_{t}=\\{h_{1},\\ldots,h_{m}\\} \nare candidate answers ranked by evidentiary support. Each hypothesis is linked to the confirmed facts that support or contradict it, with an explicit confidence level (high/medium/low). Entry format: \n[H \nj \nj \n] \n⟨ \n\\langle \nhypothesis \n⟩ \n\\rangle \n| confidence: \n⟨ \n\\langle \nlevel \n⟩ \n\\rangle \n| supports: \n⟨ \n\\langle \nfact IDs \n⟩ \n\\rangle \n| contradicts: \n⟨ \n\\langle \nfact IDs \n⟩ \n\\rangle \n. Rankings change as new evidence arrives: hypotheses gain confidence when supporting facts accumulate and lose confidence when contradicted. \nOpen Questions \n𝒬 \nt \n= \n{ \nq \n1 \n, \n… \n, \nq \nl \n} \n\\mathcal{Q}_{t}=\\{q_{1},\\ldots,q_{l}\\} \nare uncertainties whose resolution would most change the hypothesis rankings, each with a proposed action. Entry format: \n[Q \nk \nk \n] \n⟨ \n\\langle \nquestion \n⟩ \n\\rangle \n| action: \n⟨ \n\\langle \nproposed query \n⟩ \n\\rangle \n| priority: \n⟨ \n\\langle \nlevel \n⟩ \n\\rangle \n. The highest-priority open question directly determines the agent’s next tool call, creating a tight coupling between epistemic state and action selection. When \n𝒬 \nt \n= \n∅ \n\\mathcal{Q}_{t}=\\emptyset \nand some \nh \nj \nh_{j} \nhas high confidence, the agent commits to an answer. \nThe complete state \nW \nt \n= \n( \nℱ \nt \n, \nℋ \nt \n, \n𝒬 \nt \n) \nW_{t}=(\\mathcal{F}_{t},\\mathcal{H}_{t},\\mathcal{Q}_{t}) \nis output in full on every turn, creating an explicit chain of epistemic states that constitutes the agent’s reasoning trace. \n3.2 \nUpdate Protocol \nAfter every tool call, the agent performs a structured update \nW \nt \n− \n1 \n→ \nW \nt \nW_{t-1}\\rightarrow W_{t} \n: \n1. \nExtract facts. \nParse the tool output for new verifiable information. Add each as a confirmed fact with a source pointer: \nℱ \nt \n⊇ \nℱ \nt \n− \n1 \n\\mathcal{F}_{t}\\supseteq\\mathcal{F}_{t-1} \n. \n2. \nUpdate hypotheses. \nFor each \nh \nj \n∈ \nℋ \nt \n− \n1 \nh_{j}\\in\\mathcal{H}_{t-1} \n, determine whether new facts support, contradict, or are irrelevant to it. Adjust confidence accordingly. Generate new hypotheses if evidence suggests explanations not yet considered. \n3. \nUpdate questions. \nRemove questions answered by the new observation. Generate new questions targeting remaining uncertainty—specifically, questions whose answers would most change hypothesis rankings. \n4. \nSelect action. \nExecute the highest-priority question’s proposed action. If \n𝒬 \nt \n= \n∅ \n\\mathcal{Q}_{t}=\\emptyset \nand some hypothesis has high confidence, call \nfinish(answer) \n. \nThis protocol enforces two key properties. First, \nevidence monotonicity \n: confirmed facts never disappear, preventing the context dilution that degrades standard agents. Second, \naction grounding \n: every tool call is justified by an explicit open question, eliminating redundant or unfocused searches. Empirically, facts accumulate from \n∼ \n2 \n{\\sim}2 \nto \n∼ \n4 \n{\\sim}4 \nwhile open questions decrease from \n∼ \n1.5 \n{\\sim}1.5 \nto \n∼ \n1.1 \n{\\sim}1.1 \nacross a typical 4-hop trajectory (Appendix \nE \n). The working memory is enforced at runtime: the agent’s response must contain all three sections in prescribed notation before a tool call is executed. \n3.3 \nCommitment Mechanism \nA structured working memory improves evidence organization but introduces a new failure mode: \nover-verification \n. The hypothesis-confidence framework, while useful for ranking alternatives, provides no clear stopping criterion. We observe empirically that agents maintaining high standards for “sufficient evidence” continue gathering confirmatory evidence even after the answer is determinable, exhausting their turn budget on questions that have already been effectively resolved. \nWe address this with a \nnudge \nmechanism—a commitment trigger that fires when two conditions are jointly satisfied: (1) the agent has consumed at least fraction \nα \n\\alpha \nof its turn budget \nT \nT \n(i.e., turn \nt \n≥ \nα \n​ \nT \nt\\geq\\alpha T \n), and (2) the agent has accumulated at least \nτ \n\\tau \nconfirmed facts ( \n| \nℱ \nt \n| \n≥ \nτ \n|\\mathcal{F}_{t}|\\geq\\tau \n), ensuring there is enough evidence to synthesize from. We set \nτ \n= \n2 \n\\tau{=}2 \n, which we find works well empirically: it is the minimum needed to compose a multi-hop answer while still gating out premature commitment when the agent has barely begun gathering evidence. The trigger is deliberately independent of the agent’s open-question state: in multi-hop problems, resolving one sub-question surfaces the next link in the chain, so \n𝒬 \nt \n\\mathcal{Q}_{t} \nis legitimately non-empty until the reasoning chain completes—conditioning on \n𝒬 \nt \n= \n∅ \n\\mathcal{Q}_{t}=\\emptyset \ncosts \n∼ \n{\\sim} \n4 EM points as the nudge effectively never fires. When triggered, the agent receives a synthesis message instructing it to construct an answer from its confirmed facts and active hypotheses without further search. This transforms the open-ended investigation into a commitment decision, forcing the agent to exploit its accumulated evidence rather than continuing to explore. The threshold \nα \n\\alpha \ncontrols an exploration-exploitation tradeoff: too small (e.g., \nα \n= \n0.3 \n\\alpha{=}0.3 \n) cuts off investigation before sufficient evidence is gathered; too large (e.g., \nα \n= \n0.8 \n\\alpha{=}0.8 \n) leaves insufficient margin for synthesis. We find \nα \n= \n0.7 \n\\alpha{=}0.7 \noptimal empirically (§ \n5.3 \n). \n3.4 \nImplementation \nSLEUTH is implemented as a system prompt that instructs the agent to maintain the working memory structure described above. The agent is given three tools: \nsearch(query) \n, which returns the top- \nk \nk \nmost relevant paragraphs from the question’s context; \nlookup(title) \n, which returns the full text of a specific paragraph; and \nfinish(answer) \n, which terminates the episode with a final answer. The same tool interface is used across all baselines; only the system prompt differs. \nFor models with weaker instruction-following, working memory adherence can be enforced through two mechanisms: (1) prompt adaptation with explicit structural delimiters that make the format unambiguous, and (2) a runtime check that rejects responses missing proper notation and re-prompts the agent. Together, these raise adherence from \n∼ \n{\\sim} \n15% to \n∼ \n{\\sim} \n99% of turns on GLM-5, recovering over 19 points on the hardest problems (§ \n5.5 \n). Sonnet requires neither mechanism—it maintains the protocol through instruction-following alone. \n4 \nExperimental Setup \nWe evaluate SLEUTH against five established baselines, together with a set of working-memory ablations, on five multi-hop reasoning benchmarks spanning 2- to 4-hop reasoning chains, using two model families. \nDatasets. \nWe evaluate on three multi-hop QA benchmarks: HotpotQA \n( \nYang et al., 2018 \n) \n( \nN \n= \n7,405 \nN{=}7{,}405 \n, 2-hop, distractor setting with 10 paragraphs per question), MuSiQue \n( \nTrivedi et al., 2022 \n) \n(2/3/4-hop answerable splits with \nN \n= \n1,252 \n/ \n760 \n/ \n405 \nN{=}1{,}252/760/405 \nand 20 paragraphs, enabling controlled difficulty analysis), and 2WikiMultiHopQA \n( \nHo et al., 2020 \n) \n( \nN \n= \n12,576 \nN{=}12{,}576 \n, comparison and bridge reasoning). All use the validation split with full paragraph context provided to the retrieval toolkit. Full dataset statistics are in Appendix \nA \n. \nBaselines. \nWe compare against five established agent reasoning paradigms: \nReAct \n( \nYao et al., 2023b \n) \ninterleaves reasoning and acting with no persistent state; \nReAct-CoT \naugments ReAct with explicit chain-of-thought before each action; \nSelf-Ask \n( \nPress et al., 2023 \n) \ndecomposes questions into sub-questions answered sequentially; \nIRCoT \n( \nTrivedi et al., 2023 \n) \ninterleaves retrieval with chain-of-thought; and \nReflexion \n( \nShinn et al., 2023 \n) \nadds post-episode self-reflection over 2 episodes. \nWorking-memory ablations. \nTo isolate the contribution of each working-memory component, we additionally evaluate variants of SLEUTH itself. \nNotes \naugments ReAct with an unstructured scratchpad, testing whether \nany \npersistent state helps. \nFacts-Only \nmaintains structured fact extraction without hypotheses or questions; \nFacts+Hyp. \nadds ranked hypotheses; and \nFacts+Q. \ninstead adds open questions (omitting hypotheses). SLEUTH completes the tripartite structure with both. These two-component variants test whether either added component alone suffices (schema sensitivity, § \nI \n). All methods share the same tool interface; only the system prompt differs. \nModels and configuration. \nPrimary experiments use Claude Sonnet 4.6; cross-model experiments use GLM-5. All agents operate with a 20-turn budget and search top- \nk \n= \n3 \nk{=}3 \nparagraphs. We report Exact Match (EM) after standard normalization (lowercasing, article removal, whitespace). For analysis, we decompose EM into \nconditional accuracy \n(EM among questions answered within the turn budget) and \ntimeout rate \n(fraction exhausting all turns without calling \nfinish \n). F1 scores are reported in Appendix \nB \n. \n5 \nResults \n5.1 \nMain Results \nTable \n1 \npresents exact match scores across all five benchmarks. SLEUTH achieves the highest score on every dataset, with improvements over external baselines that scale with difficulty. On HotpotQA (2-hop), SLEUTH achieves 66.1% EM, surpassing Reflexion (61.4%) by 4.7 points \nwithout requiring multiple episodes \n. The advantage grows on MuSiQue: +11.9 points on 2-hop, +10.4 on 3-hop, and +10.9 on 4-hop over the strongest external baseline. On 2WikiMultiHopQA, SLEUTH achieves 76.4%, a 2.8-point improvement over Reflexion. \nWhat drives the gain. \nThe middle block isolates each working-memory component, all sharing SLEUTH’s commitment and verbatim-extraction rules. Maintaining sourced facts alone (Facts-Only) already recovers most of the advantage—49.9% on 4-hop, +7.9 over ReAct—confirming that preventing context dilution is the dominant effect. Adding hypotheses \nor \nopen questions in isolation does not help further (Facts+Hyp. 48.9%, Facts+Q. 47.7% on 4-hop); only the full tripartite structure adds a further +3.2 points, because open questions become actionable only once ranked hypotheses give them candidates to discriminate (§ \nI \n). Notes—an unstructured scratchpad—provides inconsistent benefit, confirming that \nstructured \nstate, not merely persistent state, is the active ingredient. \nTable 1: \nExact match (%) across five multi-hop reasoning benchmarks. Best result in \nbold \n. The top block lists established baselines; the middle block lists working-memory ablations of SLEUTH (§ \nI \n). All methods use Claude Sonnet 4.6 with 20-turn budget and top- \nk \n= \n3 \nk{=}3 \nretrieval. \nΔ \n\\Delta \nshows improvement over the strongest \nexternal \nbaseline per dataset. \nMethod \nHotpotQA \n2-hop \n3-hop \n4-hop \n2Wiki \nReAct \n60.2 \n54.6 \n52.0 \n42.0 \n73.1 \nReAct-CoT \n57.7 \n53.4 \n51.7 \n42.2 \n71.8 \nSelf-Ask \n58.8 \n51.8 \n48.7 \n38.5 \n72.0 \nIRCoT \n56.8 \n52.6 \n50.4 \n39.0 \n70.8 \nReflexion \n61.4 \n54.2 \n53.3 \n42.2 \n73.6 \nNotes \n57.6 \n54.5 \n53.0 \n41.7 \n71.8 \nFacts-Only \n62.3 \n61.6 \n60.5 \n49.9 \n74.5 \nFacts+Q. \n60.9 \n61.3 \n59.1 \n47.7 \n74.0 \nFacts+Hyp. \n62.6 \n61.3 \n60.1 \n48.9 \n75.0 \nSLEUTH \n66.1 \n66.5 \n63.7 \n53.1 \n76.4 \nΔ \n\\Delta \nvs. best ext. baseline \n+4.7 \n+11.9 \n+10.4 \n+10.9 \n+2.8 \n5.2 \nScaling with Reasoning Difficulty \nFigure 2: \n(a) Exact match vs. reasoning depth on MuSiQue. SLEUTH’s advantage over ReAct is consistent across both Sonnet (+11.1 to +11.9) and GLM-5 (+4.6 to +11.1), with gains largest on 4-hop where unstructured agents suffer high timeout rates. Deltas computed from unrounded scores. (b) Effect of protocol adherence on GLM-5 across MuSiQue splits: ensuring adherence through prompt adaptation and runtime validation recovers +8.9 to +19.0 points, scaling with difficulty. \nThe MuSiQue splits enable controlled comparison across reasoning depth. Figure \n2 \n(a) plots EM against hop count for both model families. All agents degrade as chains lengthen, but SLEUTH degrades more gracefully: its margin over ReAct holds near +11 points across 2-, 3-, and 4-hop on Sonnet, and widens to +11.1 on 4-hop with GLM-5. The advantage is largest precisely where implicit state tracking breaks down—on the longest chains, where unstructured agents lose track of intermediate findings and exhaust their budget (timeout dynamics analyzed in § \n5.3 \n). Structured working memory becomes more valuable as the reasoning it must support grows harder. All SLEUTH–ReAct gaps are significant at \np \n< \n0.001 \np<0.001 \nby a paired bootstrap, and the scaling trend is robust: even the lower bound of the 4-hop confidence interval exceeds the HotpotQA point estimate (Appendix \nG \n). \n5.3 \nThe Evidence Sufficiency Problem and Commitment Mechanism \nWhy does SLEUTH still fall short on 4-hop questions? We decompose EM into \nconditional accuracy \n(accuracy given an answer is produced) and \ntimeout rate \n(fraction exhausting the 20-turn budget without committing). The decomposition is revealing: SLEUTH without the commitment mechanism reasons far better than ReAct (conditional accuracy 64.6% vs. 51.1%) yet squanders this on a 24.7% timeout rate, and 92% of those timed-out episodes contain the gold answer in their history. The agent \nfinds \nthe answer but fails to \ncommit \n. We term this the \nevidence sufficiency problem \n: the hypothesis-confidence framework that improves reasoning provides no principled stopping criterion, so the agent’s evidence standard recedes continually and it over-verifies even when the answer is effectively determined. \nWe characterize the resulting exploration–exploitation tradeoff by sweeping the commitment trigger across the turn budget (Table \n2 \n). EM peaks and plateaus in the 50–70% range, indicating robustness to exact timing. The two extremes show the tension directly: early nudges (Nudge@6) force premature commitment and depress conditional accuracy, while no nudge attains the highest conditional accuracy (64.6%) but bleeds it away to timeouts. Nudge@14 ( \nα \n= \n0.7 \n\\alpha{=}0.7 \n) is the sweet spot—it converts SLEUTH’s superior reasoning into superior task performance, lifting EM from 49.1% to 53.1%. Accuracy-at-turn curves (Appendix \nD.3 \n) confirm the mechanism: SLEUTH and ReAct track closely through turns 12–14, diverging sharply only once the nudge fires. \nTable 2: \nEffect of commitment timing on 4-hop MuSiQue. \nNudge@ \nN \nN \ntriggers commitment at turn \nN \nN \nof 20. Conditional accuracy (Cond. Acc.) measures reasoning quality independent of timeout; timeout rate measures exploration cost. \nTrigger \nEM (%) \nTimeout (%) \nCond. Acc. (%) \nNudge@6 (30%) \n48.1 \n1.7 \n49.0 \nNudge@8 (40%) \n51.4 \n2.7 \n52.8 \nNudge@10 (50%) \n52.8 \n4.2 \n55.2 \nNudge@12 (60%) \n52.1 \n8.4 \n56.9 \nNudge@14 (70%) \n53.1 \n11.1 \n58.9 \nNudge@16 (80%) \n51.4 \n14.8 \n59.7 \nNo nudge \n49.1 \n24.7 \n64.6 \nReAct (no working memory) \n42.0 \n17.8 \n51.1 \nIs the nudge sufficient without working memory? \nA natural objection is that SLEUTH’s gains come from the nudge alone, not the structured state. We test this by applying the identical commitment trigger to ReAct (same message at turn 14, no working memory). ReAct+nudge achieves 42.2% ( \n+ \n+ \n0.2 vs. vanilla ReAct)—effectively unchanged—while SLEUTH+nudge achieves 53.1% ( \n+ \n+ \n4.0 over no-nudge SLEUTH). The nudge alone provides no benefit without organized evidence to synthesize from; SLEUTH’s structured facts and ranked hypotheses provide the substrate that makes commitment effective. The working memory is the necessary condition—the nudge merely exploits it (full analysis in Appendix \nD.4 \n). \n5.4 \nCross-Model Generalization \nTo test whether SLEUTH’s advantage reflects the structured protocol rather than model-specific behavior, we replicate key experiments with GLM-5, a model from a different family (Table \n3 \n). SLEUTH uses runtime enforcement to ensure protocol adherence on GLM-5 (analyzed in § \n5.5 \n). \nTable 3: \nCross-model generalization with GLM-5 (EM, %). SLEUTH uses runtime working memory enforcement (§ \n5.5 \n). Best result in \nbold \nper dataset. \nMethod \nHotpotQA \n2-hop \n3-hop \n4-hop \n2Wiki \nReAct \n64.6 \n55.4 \n49.7 \n37.8 \n69.6 \nReAct-CoT \n64.3 \n55.6 \n48.8 \n37.0 \n71.2 \nSelf-Ask \n63.9 \n53.8 \n43.9 \n34.1 \n68.4 \nIRCoT \n56.0 \n43.6 \n36.2 \n23.5 \n59.6 \nReflexion \n60.1 \n46.2 \n38.2 \n23.7 \n67.0 \nSLEUTH \n65.6 \n61.5 \n54.3 \n48.9 \n72.3 \nΔ \n\\Delta \nvs. best baseline \n+1.0 \n+5.9 \n+4.6 \n+11.1 \n+1.1 \nSLEUTH with GLM-5 follows the same pattern as with Sonnet: gains grow with difficulty, from +1.0 on HotpotQA to +11.1 on 4-hop. The non-linear jump tracks timeout dynamics—without structured memory, GLM-5’s timeout rate climbs from 17% (2-hop) to 35% (4-hop), while SLEUTH holds it below 12% throughout. The modest HotpotQA gain is itself informative: GLM-5’s ReAct agent averages 4.3 searches per question (vs. 3.0 for Sonnet), brute-forcing easy problems through thoroughness where structure is not yet needed. Notably, Reflexion underperforms ReAct on every multi-hop split, indicating that post-episode reflection without structured within-episode state is insufficient as chains lengthen. \n5.5 \nProtocol Adherence \nThe component ablation (§ \n5.2 \n) shows that the \ncontent \nof the working memory matters; here we ask whether \nconsistent maintenance \nis necessary. We compare GLM-5 under two configurations: (1) the general SLEUTH prompt (identical to Sonnet’s) with no additional enforcement, and (2) a model-adapted prompt with explicit structural delimiters and a runtime check that rejects malformed responses. Together, these ensure near-complete protocol adherence ( \n∼ \n{\\sim} \n99% of turns). \nTable 4: \nEffect of protocol adherence on GLM-5 (EM, %). Without enforcement, the model follows the working memory protocol on only \n∼ \n{\\sim} \n15% of turns. With prompt adaptation and runtime validation, adherence rises to \n∼ \n{\\sim} \n99%. The benefit scales with difficulty. \nEnforcement \nHotpotQA \n2-hop \n3-hop \n4-hop \nGeneral prompt ( \n∼ \n{\\sim} \n15% adherence) \n64.4 \n52.6 \n42.6 \n29.9 \nAdapted + enforced ( \n∼ \n{\\sim} \n99%) \n65.6 \n61.5 \n54.3 \n48.9 \nΔ \n\\Delta \n+1.1 \n+8.9 \n+11.7 \n+19.0 \nGiven the same prompt as Sonnet, GLM-5 maintains the protocol on only \n∼ \n{\\sim} \n15% of turns, drifting into unstructured reasoning for the rest; prompt adaptation and the runtime check raise this to \n∼ \n{\\sim} \n99%. The payoff scales steeply with difficulty—+8.9 on 2-hop, +11.7 on 3-hop, +19.0 on 4-hop. This provides the clearest evidence that \nhow \nan agent organizes its reasoning, not raw model capability, is the active ingredient: a fixed model gains up to 19 points on the hardest problems purely from being held to the structure it was already told to maintain. The working memory must be live and continuously updated—merely seeing the prompt is not enough. \nError analysis. \nWe decompose SLEUTH’s remaining errors on 4-hop MuSiQue into three categories: \nreasoning errors \n(32.1%)—incorrect inferences from relevant evidence; \ntimeouts \n(11.1%)—budget exhaustion without committing; and \nverbose answers \n(4.4%)—the gold answer is present but includes extraneous context. The primary bottleneck is \ninference quality over correctly-retrieved evidence \n, not retrieval or state management. In head-to-head comparison, SLEUTH wins 59 questions that ReAct misses while losing only 14, a net advantage of 45 (full decomposition in Appendix \nJ \n). \nRetrieval sensitivity. \nOur default uses top- \nk \n= \n3 \nk{=}3 \nparagraphs per search. To test whether SLEUTH’s advantage depends on this setting, we vary \nk \n∈ \n{ \n1 \n, \n3 \n, \n5 \n} \nk\\in\\{1,3,5\\} \non 4-hop MuSiQue. The advantage holds across all three: +10.1 points at top- \nk \n= \n1 \nk{=}1 \n, +11.1 at the default \nk \n= \n3 \nk{=}3 \n, and +10.9 at top- \nk \n= \n5 \nk{=}5 \n(Appendix \nF \n). The mechanism cuts both ways: under sparse retrieval, fact-tracking preserves a relevant paragraph that might otherwise be buried under later turns, while under noisy retrieval, separating confirmed facts from unverified content helps the agent ignore irrelevant paragraphs. \nTwo failure modes, two mechanisms. \nOur results trace SLEUTH’s advantage to addressing two distinct failure modes of implicit state management, each dominant at a different difficulty. \nInformation loss \n—confirmed evidence getting buried under accumulating context—is addressed by structured fact-tracking and accounts for most of the gain on 2- and 3-hop problems, where agents find the evidence but lose it. \nInformation paralysis \n—knowing the answer but failing to commit under bounded computation—is addressed by the commitment mechanism and accounts for most of the gain on 4-hop, where timeouts dominate (cf. the 24.7% no-nudge timeout rate, § \n5.3 \n). Standard agents suffer both; SLEUTH’s structure is what makes each remedy possible—the same organized state that prevents loss is also the substrate the commitment trigger exploits (Appendix \nD.4 \n). \n6 \nDiscussion \nEpistemic state management as a design principle. \nSLEUTH achieves substantial improvements through structured state management alone—no additional training, parameters, or trajectory search. This suggests that as agents tackle increasingly complex tasks, the bottleneck shifts from \nreasoning capability \nto \nreasoning organization \n( \nBesta et al., 2025 \n) \n. The cross-model results make this strikingly concrete: on 4-hop problems, GLM-5 with enforced structure (48.9%) \noutperforms \nthe stronger Sonnet running unstructured ReAct (42.0%)—organization on a weaker model beats raw capability without it. Because the working memory is output in natural language on every turn, SLEUTH’s reasoning is also inherently more interpretable than that of black-box agents: each step’s epistemic state is externalized, enabling human oversight and debugging. As instruction-following improves, we expect structured protocols to become effective without runtime enforcement, extending the benefit to any agentic workflow where state accumulates. \nThe evidence sufficiency problem. \nOur nudge ablation identifies a general tension for agents with rich internal state: the richer the uncertainty model, the harder it becomes to commit under bounded computation. This “certainty trap” is not unique to SLEUTH—it arises in any agent framework that makes evidence quality explicit, from autonomous research agents \n( \nNakano et al., 2022 \n) \nto diagnostic systems. We address it here via a simple time-based nudge; principled alternatives may draw on optimal stopping theory, conformal or coverage-calibrated stopping rules that offer formal guarantees, learned value functions over epistemic states \n( \nChen et al., 2023 \n) \n, or RL-trained stop/continue policies \n( \nJin et al., 2025 \n) \n. A natural common substrate is SLEUTH’s structured state features—fact count, hypothesis confidence, question resolution rate—over which any of these criteria could be calibrated, connecting language agent design to classical decision theory. \nLimitations. \nSLEUTH’s working memory adds token overhead, though it is smaller on the harder problems where the framework helps most (1.33 \n× \n\\times \nthe API cost of ReAct on 4-hop vs. 1.50 \n× \n\\times \non HotpotQA; Appendix \nC \n) and benefits most from budgets allowing at least \n∼ \n2.5 \n× \n{\\sim}2.5\\times \nthe reasoning depth, while remaining advantageous even at tighter budgets (Appendix \nF \n). The commitment threshold (70% of budget) was tuned on our benchmarks and may need re-tuning for very different task structures, and the monotonic fact policy can entrench early reasoning errors when a confirmed fact is contextually misleading (Appendix \nM \n). Finally, our closed-context setting does not capture contradictory or time-sensitive open-domain sources. \n7 \nConclusion \nWe introduce SLEUTH, a structured working memory framework that decomposes an agent’s epistemic state into confirmed facts, ranked hypotheses, and prioritized open questions. SLEUTH’s advantage scales with reasoning difficulty, and our analysis isolates two failure modes of implicit state management—information loss and evidence-sufficiency paralysis—each addressed by a distinct component: structured fact-tracking prevents the first, while a commitment mechanism resolves the second, but only when it has organized state to exploit. The central lesson is that \nhow \nan agent organizes its reasoning can matter more than \nhow well \nit reasons: a weaker model held to the structure outperforms a stronger one without it. Because these gains require no training, search, or auxiliary infrastructure—only prompting—epistemic state management emerges as a design dimension for language agents complementary to scaling model size or test-time compute. \nReproducibility Statement \nSLEUTH is implemented entirely through prompting—no fine-tuning, custom architectures, or additional training is required. Complete system prompts for SLEUTH and all baselines and ablations appear in Appendix \nK \n, and the retrieval implementation (lexical/sparse scoring over the per-question paragraph collection) is detailed in Appendix \nM \n. All experiments use publicly available datasets (HotpotQA, MuSiQue, 2WikiMultiHopQA) from the HuggingFace Hub, with statistics and splits in Appendix \nA \n. Unless otherwise noted, all runs use a 20-turn budget, top- \nk \n= \n3 \nk{=}3 \nretrieval, the EM normalization described in § \n4 \n, and greedy decoding (temperature 0); GLM-5 additionally uses the runtime enforcement specified in § \n5.5 \nand Appendix \nM \n. We fix random seeds for dataset loading and report the model versions used (Claude Sonnet 4.6, GLM-5). As with any hosted model, exact outputs may shift across provider-side model updates; we therefore document all prompts, configurations, and decoding settings needed to reproduce our protocol independent of a specific endpoint. \nReferences \nAsai \net al. \n(2024) \nA. Asai, Z. Wu, Y. Wang, A. Sil, and H. Hajishirzi \nSelf-RAG: learning to retrieve, generate, and critique through self-reflection \n. \nIn \nInternational Conference on Learning Representations \n, \nCited by: \n§1 \n. \nBaddeley (1992) \nA. Baddeley \nWorking memory \n. \nScience \n255 \n( \n5044 \n), \npp. 556–559 \n. \nCited by: \n§1 \n. \nBaddeley (2000) \nA. Baddeley \nThe episodic buffer: a new component of working memory? \n. \nTrends in Cognitive Sciences \n4 \n( \n11 \n), \npp. 417–423 \n. \nCited by: \n§1 \n. \nBesta \net al. \n(2025) \nM. Besta, F. Memedi, Z. Zhang, R. Muntean, and T. Hoefler \nDemystifying chains, trees, and graphs of thoughts \n. \nIEEE Transactions on Pattern Analysis and Machine Intelligence \n. \nCited by: \nAppendix M \n, \n§2 \n, \n§6 \n. \nChen \net al. \n(2023) \nB. Chen, C. Shu, E. Shareghi, N. Collier, K. Narasimhan, and S. Yao \nFireAct: toward language agent fine-tuning \n. \nIn \narXiv preprint arXiv:2310.05915 \n, \nCited by: \n§6 \n. \nDeepSeek-AI \net al. \n(2025) \nDeepSeek-AI, D. Guo, D. Yang, H. Zhang, J. Song, R. Zhang, R. Xu, Q. Zhu, S. Ma, P. Wang, X. Bi, \net al. \nDeepSeek-R1: incentivizing reasoning capability in LLMs via reinforcement learning \n. \narXiv preprint arXiv:2501.12948 \n. \nCited by: \n§2 \n. \nHo \net al. \n(2020) \nX. Ho, A. D. Nguyen, S. Sugawara, and A. Aizawa \nConstructing a multi-hop QA dataset for comprehensive evaluation of reasoning steps \n. \nIn \nProceedings of the 28th International Conference on Computational Linguistics \n, \nCited by: \n§1 \n, \n§4 \n. \nHu \net al. \n(2025) \nM. Hu, T. Chen, Q. Chen, Y. Mu, W. Shao, and Y. Qiao \nHiAgent: hierarchical working memory management for solving long-horizon agent tasks with large language models \n. \nIn \nProceedings of the 63rd Annual Meeting of the Association for Computational Linguistics \n, \nCited by: \n§2 \n. \nJiang \net al. \n(2025) \nJ. Jiang, J. Chen, J. Li, R. Ren, S. Wang, W. X. Zhao, Y. Yang, and J. Wen \nRAG-Star: enhancing deliberative reasoning with retrieval augmented verification and refinement \n. \nIn \nProceedings of the 2025 Conference of the North American Chapter of the Association for Computational Linguistics \n, \nCited by: \nAppendix J \n. \nJin \net al. \n(2025) \nB. Jin, H. Zeng, Z. Yue, J. Yoon, S. Arik, and D. Wang \nSearch-R1: training LLMs to reason and leverage search engines with reinforcement learning \n. \narXiv preprint arXiv:2503.09516 \n. \nCited by: \n§2 \n, \n§2 \n, \n§6 \n. \nKhot \net al. \n(2023) \nT. Khot, H. Trivedi, M. Finlayson, Y. Fu, K. Richardson, P. Clark, and A. Sabharwal \nDecomposed prompting: a modular approach for solving complex tasks \n. \nIn \nInternational Conference on Learning Representations \n, \nCited by: \n§2 \n. \nLewis \net al. \n(2020) \nP. Lewis, E. Perez, A. Piktus, F. Petroni, V. Karpukhin, N. Goyal, H. Küttler, M. Lewis, W. Yih, T. Rocktäschel, S. Riedel, and D. Kiela \nRetrieval-augmented generation for knowledge-intensive NLP tasks \n. \nIn \nAdvances in Neural Information Processing Systems \n, \nCited by: \n§1 \n. \nLi \net al. \n(2025a) \nX. Li, G. Dong, J. Jin, Y. Zhang, Y. Song, Z. Zhou, Y. Zhu, H. Li, and X. Zhu \nSearch-o1: agentic search-enhanced large reasoning models \n. \nIn \nProceedings of the 2025 Conference on Empirical Methods in Natural Language Processing \n, \nCited by: \n§2 \n. \nLi \net al. \n(2025b) \nY. Li, J. Gu, D. Wu, and K. Chang \nBRIEF: bridging retrieval and inference for multi-hop reasoning via compression \n. \nFindings of the Association for Computational Linguistics: NAACL 2025 \n. \nCited by: \nAppendix J \n. \nLiu \net al. \n(2025a) \nH. Liu, Z. Wang, X. Chen, Z. Li, and F. Xiong \nHopRAG: multi-hop reasoning for logic-aware retrieval-augmented generation \n. \nIn \nFindings of the Association for Computational Linguistics: ACL 2025 \n, \nCited by: \nAppendix J \n. \nLiu \net al. \n(2025b) \nS. Liu, J. Yang, B. Jiang, Y. Li, J. Guo, X. Liu, and B. Dai \nContext as a tool: context management for long-horizon SWE-agents \n. \narXiv preprint arXiv:2512.22087 \n. \nCited by: \n§2 \n. \nMajumder \net al. \n(2023) \nB. P. Majumder, B. Dalvi Mishra, P. Jansen, O. Tafjord, N. Tandon, L. Zhang, C. Callison-Burch, and P. Clark \nCLIN: a continually learning language agent for rapid task adaptation and generalization \n. \nIn \nAdvances in Neural Information Processing Systems \n, \nCited by: \n§1 \n, \n§2 \n. \nMuennighoff \net al. \n(2025) \nN. Muennighoff, Z. Yang, W. Shi, X. L. Li, L. Fei-Fei, H. Hajishirzi, L. Zettlemoyer, and P. Liang \nS1: simple test-time scaling \n. \nIn \nProceedings of the 2025 Conference on Empirical Methods in Natural Language Processing \n, \nCited by: \n§2 \n. \nNakano \net al. \n(2022) \nR. Nakano, J. Hilton, S. Balaji, J. Wu, L. Ouyang, C. Kim, C. Hesse, S. Jain, V. Kosaraju, W. Saunders, X. Jiang, K. Cobbe, T. Eloundou, G. Krueger, K. Button, M. Knight, B. Chess, and J. Schulman \nWebGPT: browser-assisted question-answering with human feedback \n. \nIn \narXiv preprint arXiv:2112.09332 \n, \nCited by: \n§6 \n. \nNewell and Simon (1972) \nA. Newell and H. A. Simon \nHuman problem solving \n. \nCited by: \n§1 \n. \nNye \net al. \n(2021) \nM. Nye, A. J. Andreassen, G. Gur-Ari, H. Michalewski, J. Austin, D. Biber, D. Dohan, A. Lewkowycz, M. Bosma, D. Luan, C. Sutton, and A. Odena \nShow your work: scratchpads for intermediate computation with language models \n. \narXiv preprint arXiv:2112.00114 \n. \nCited by: \n§3 \n. \nPacker \net al. \n(2023) \nC. Packer, S. Wooders, K. Lin, V. Fang, S. G. Patil, I. Stoica, and J. E. Gonzalez \nMemGPT: towards LLMs as operating systems \n. \narXiv preprint arXiv:2310.08560 \n. \nCited by: \n§2 \n. \nPress \net al. \n(2023) \nO. Press, M. Zhang, S. Min, L. Schmidt, N. A. Smith, and M. Lewis \nMeasuring and narrowing the compositionality gap in language models \n. \nIn \nFindings of the Association for Computational Linguistics: EMNLP 2023 \n, \nCited by: \n§2 \n, \n§4 \n. \nSchick \net al. \n(2023) \nT. Schick, J. Dwivedi-Yu, R. Dessì, R. Raileanu, M. Lomeli, E. Hambro, L. Zettlemoyer, N. Cancedda, and T. Scialom \nToolformer: language models can teach themselves to use tools \n. \nIn \nAdvances in Neural Information Processing Systems \n, \nCited by: \n§1 \n. \nShi \net al. \n(2025) \nY. Shi, S. Li, C. Wu, Z. Liu, J. Fang, H. Cai, A. Zhang, and X. Wang \nSearch and refine during think: facilitating knowledge refinement for improved retrieval-augmented reasoning \n. \nIn \nAdvances in Neural Information Processing Systems \n, \nCited by: \n§2 \n. \nShinn \net al. \n(2023) \nN. Shinn, F. Cassano, E. Berman, A. Gopinath, K. Narasimhan, and S. Yao \nReflexion: language agents with verbal reinforcement learning \n. \nIn \nAdvances in Neural Information Processing Systems \n, \nCited by: \n§1 \n, \n§2 \n, \n§4 \n. \nSnell \net al. \n(2025) \nC. Snell, J. Lee, K. Xu, and A. Kumar \nScaling LLM test-time compute optimally can be more effective than scaling model parameters \n. \nIn \nInternational Conference on Learning Representations \n, \nCited by: \n§1 \n, \n§2 \n. \nSumers \net al. \n(2024) \nT. R. Sumers, S. Yao, K. Narasimhan, and T. L. Griffiths \nCognitive architectures for language agents \n. \nTransactions on Machine Learning Research \n. \nCited by: \n§2 \n. \nTrivedi \net al. \n(2022) \nH. Trivedi, N. Balasubramanian, T. Khot, and A. Sabharwal \nMuSiQue: multihop questions via single-hop question composition \n. \nTransactions of the Association for Computational Linguistics \n10 \n, \npp. 539–554 \n. \nCited by: \n§1 \n, \n§4 \n. \nTrivedi \net al. \n(2023) \nH. Trivedi, N. Balasubramanian, T. Khot, and A. Sabharwal \nInterleaving retrieval with chain-of-thought reasoning for knowledge-intensive multi-step questions \n. \nIn \nProceedings of the 61st Annual Meeting of the Association for Computational Linguistics \n, \nCited by: \n§2 \n, \n§4 \n. \nWang \net al. \n(2025) \nL. Wang, H. Chen, N. Yang, X. Huang, Z. Dou, and F. Wei \nChain-of-retrieval augmented generation \n. \nIn \nAdvances in Neural Information Processing Systems \n, \nCited by: \n§2 \n. \nWang \net al. \n(2024) \nS. Wang, Z. Wei, Y. Choi, and X. Ren \nSymbolic working memory enhances language models for complex rule application \n. \nIn \nProceedings of the 2024 Conference on Empirical Methods in Natural Language Processing \n, \nCited by: \n§2 \n. \nWang \net al. \n(2023) \nX. Wang, J. Wei, D. Schuurmans, Q. Le, E. Chi, S. Narang, A. Chowdhery, and D. Zhou \nSelf-consistency improves chain of thought reasoning in language models \n. \nIn \nInternational Conference on Learning Representations \n, \nCited by: \n§2 \n. \nWei \net al. \n(2022) \nJ. Wei, X. Wang, D. Schuurmans, M. Bosma, B. Ichter, F. Xia, E. Chi, Q. Le, and D. Zhou \nChain-of-thought prompting elicits reasoning in large language models \n. \nIn \nAdvances in Neural Information Processing Systems \n, \nCited by: \n§2 \n. \nXu \net al. \n(2025) \nW. Xu, Z. Liang, K. Mei, H. Gao, J. Tan, and Y. Zhang \nA-Mem: agentic memory for LLM agents \n. \nIn \nAdvances in Neural Information Processing Systems \n, \nCited by: \n§2 \n. \nYang \net al. \n(2018) \nZ. Yang, P. Qi, S. Zhang, Y. Bengio, W. W. Cohen, R. Salakhutdinov, and C. D. Manning \nHotpotQA: a dataset for diverse, explainable multi-hop question answering \n. \nIn \nProceedings of the 2018 Conference on Empirical Methods in Natural Language Processing \n, \nCited by: \n§1 \n, \n§4 \n. \nYao \net al. \n(2023a) \nS. Yao, D. Yu, J. Zhao, I. Shafran, T. L. Griffiths, Y. Cao, and K. Narasimhan \nTree of thoughts: deliberate problem solving with large language models \n. \nIn \nAdvances in Neural Information Processing Systems \n, \nCited by: \n§1 \n, \n§2 \n. \nYao \net al. \n(2023b) \nS. Yao, J. Zhao, D. Yu, N. Du, I. Shafran, K. Narasimhan, and Y. Cao \nReAct: synergizing reasoning and acting in language models \n. \nIn \nInternational Conference on Learning Representations \n, \nCited by: \n§1 \n, \n§1 \n, \n§2 \n, \n§4 \n. \nZhao \net al. \n(2024) \nA. Zhao, D. Huang, Q. Xu, M. Lin, Y. Liu, and G. Huang \nExpeL: LLM agents are experiential learners \n. \nIn \nProceedings of the AAAI Conference on Artificial Intelligence \n, \nCited by: \n§1 \n, \n§2 \n. \nZhao \net al. \n(2025) \nX. Zhao, F. Gao, X. Song, Y. Chen, and R. Yang \nReAgent: reversible multi-agent reasoning for knowledge-enhanced multi-hop QA \n. \nProceedings of the 2025 Conference on Empirical Methods in Natural Language Processing \n. \nCited by: \n§2 \n. \nZhou \net al. \n(2024) \nA. Zhou, K. Yan, M. Shlapentokh-Rothman, H. Wang, and Y. Wang \nLanguage agent tree search unifies reasoning acting and planning in language models \n. \nIn \nInternational Conference on Machine Learning \n, \nCited by: \n§1 \n, \n§2 \n. \nZhou \net al. \n(2023) \nD. Zhou, N. Schärli, L. Hou, J. Wei, N. Scales, X. Wang, D. Schuurmans, C. Cui, O. Bousquet, Q. Le, and E. Chi \nLeast-to-most prompting enables complex reasoning in large language models \n. \nIn \nInternational Conference on Learning Representations \n, \nCited by: \n§2 \n. \nAppendix A \nDataset Statistics \nTable \n5 \nsummarizes the benchmarks used in our evaluation. All datasets use the distractor setting, where gold supporting paragraphs are mixed with distractors to create a realistic retrieval challenge. Question and answer lengths are measured in tokens. MuSiQue’s controlled hop structure enables our difficulty-scaling analysis (§ \n5.2 \n). \nTable 5: \nDataset statistics. All use the distractor setting with gold + distractor paragraphs per question. \nDataset \nN \nN \nHops \nAvg. Q len \nAvg. A len \nParagraphs \nHotpotQA \n7,405 \n2 \n15.7 \n2.5 \n10 \nMuSiQue 2-hop \n1,252 \n2 \n13.9 \n2.8 \n20 \nMuSiQue 3-hop \n760 \n3 \n20.9 \n2.9 \n20 \nMuSiQue 4-hop \n405 \n4 \n25.8 \n2.6 \n20 \n2WikiMultiHop \n12,576 \n2 \n12.0 \n2.4 \n10 \nAppendix B \nF1 Scores \nTable \n6 \nreports token-level F1 scores corresponding to the main results in Table \n1 \n. SLEUTH attains the highest F1 on every benchmark, and its lead widens with difficulty (e.g., 62.2 vs. 50.3 for ReAct on 4-hop, a +11.9-point gap that mirrors the EM result). The component ablations track their EM ordering, confirming that the F1 picture reflects genuinely more correct answers rather than merely longer or shorter outputs; the source-faithful extraction rule, which copies answer phrasing verbatim from confirmed facts, keeps SLEUTH’s exact-match rate close to its token-overlap rate. \nTable 6: \nF1 scores (%) across five multi-hop reasoning benchmarks (Claude Sonnet 4.6). \nMethod \nHotpotQA \n2-hop \n3-hop \n4-hop \n2Wiki \nReAct \n76.9 \n70.2 \n65.6 \n50.3 \n82.9 \nReAct-CoT \n75.1 \n68.9 \n66.0 \n51.2 \n82.4 \nSelf-Ask \n76.0 \n67.7 \n63.6 \n47.4 \n82.1 \nIRCoT \n74.1 \n68.3 \n64.7 \n48.3 \n81.8 \nReflexion \n77.8 \n68.1 \n66.7 \n50.4 \n83.0 \nNotes \n75.2 \n70.0 \n67.8 \n50.8 \n82.2 \nFacts-Only \n78.2 \n73.6 \n71.7 \n58.8 \n83.5 \nFacts+Q. \n76.9 \n73.1 \n71.0 \n56.7 \n83.0 \nFacts+Hyp. \n78.2 \n73.1 \n71.7 \n56.6 \n83.6 \nSLEUTH \n80.6 \n76.8 \n73.6 \n62.2 \n84.5 \nAppendix C \nToken Efficiency \nTable \n7 \nreports average token usage per question. SLEUTH’s working memory output increases token usage modestly on easy tasks (42% on HotpotQA) and minimally on hard tasks (29% on 4-hop), while using comparable or fewer tool calls. \nTable 7: \nAverage tokens and tool calls per question (Claude Sonnet 4.6). Cost column shows relative API cost vs. ReAct (price-weighted, since output tokens are billed higher than input). SLEUTH’s raw token overhead shrinks from 42% on HotpotQA to 29% on 4-hop (from the Tokens columns) as all agents use more tokens on harder problems; the price-weighted Cost is correspondingly 1.50 \n× \n\\times \nand 1.33 \n× \n\\times \n. \nHotpotQA \n4-hop \nMethod \nTokens \nTurns \nCost \nTokens \nTurns \nCost \nReAct \n6,049 \n3.0 \n1.0 \n× \n\\times \n50,786 \n10.3 \n1.0 \n× \n\\times \nReAct-CoT \n6,268 \n3.0 \n1.07 \n× \n\\times \n51,347 \n9.7 \n1.04 \n× \n\\times \nSelf-Ask \n6,352 \n3.1 \n1.05 \n× \n\\times \n50,976 \n10.9 \n1.00 \n× \n\\times \nIRCoT \n6,521 \n3.0 \n1.13 \n× \n\\times \n55,952 \n10.5 \n1.17 \n× \n\\times \nReflexion \n20,519 \n12.1 \n3.39 \n× \n\\times \n100,961 \n32.6 \n2.00 \n× \n\\times \nNotes \n6,332 \n2.9 \n1.11 \n× \n\\times \n61,604 \n9.8 \n1.29 \n× \n\\times \nFacts-Only \n6,879 \n3.1 \n1.17 \n× \n\\times \n52,751 \n10.6 \n1.06 \n× \n\\times \nFacts+Hyp. \n6,710 \n3.0 \n1.16 \n× \n\\times \n56,272 \n10.7 \n1.12 \n× \n\\times \nSLEUTH \n8,565 \n3.0 \n1.50 \n× \n\\times \n65,751 \n10.7 \n1.33 \n× \n\\times \nAppendix D \nThe Commitment Mechanism: Supporting Analyses \nThis appendix collects the analyses underpinning the evidence sufficiency problem and the nudge mechanism (§ \n5.3 \n): the timeout/conditional-accuracy decomposition that defines the problem, the commitment-timing sweep, accuracy-at-turn convergence, the nudge-isolation control showing structure is necessary, and a comparison against alternative stopping strategies. \nD.1 \nTimeout Decomposition \nTable \n8 \ndecomposes EM into conditional accuracy (accuracy among answered questions) and timeout rate (fraction of questions where the agent exhausts its 20-turn budget). A key insight: on 4-hop, SLEUTH achieves both higher conditional accuracy (58.9% vs. 51.1%) \nand \nlower timeout rate (11.1% vs. 17.8%). The 11.1-point EM gap reflects improvements on both dimensions: the structured working memory enables better reasoning, while the commitment mechanism ensures that reasoning translates into answers. \nTable 8: \nTimeout decomposition (Claude Sonnet 4.6). Cond. Acc. = EM among answered questions; Timeout = fraction of budget-exhausting episodes. \nDataset \nMethod \nEM (%) \nTimeout (%) \nCond. Acc. (%) \nHotpotQA \nReAct \n60.2 \n0.3 \n60.4 \nSLEUTH \n66.1 \n0.2 \n66.2 \n2-hop \nReAct \n54.6 \n2.8 \n56.2 \nSLEUTH \n66.5 \n2.2 \n67.8 \n3-hop \nReAct \n52.0 \n3.8 \n54.0 \nSLEUTH \n63.7 \n4.1 \n66.0 \n4-hop \nReAct \n42.0 \n17.8 \n51.1 \nSLEUTH \n53.1 \n11.1 \n58.9 \nD.2 \nNudge Ablation Visualization \nFigure \n3 \nvisualizes the exploration-exploitation tradeoff from Table \n2 \n. EM plateaus in the 50–70% range while timeout rate increases monotonically with later nudges. \nContrast with easy questions. \nOn HotpotQA (2-hop) with GLM-5, the same nudge sweep yields a total spread of only 0.55pp (EM ranges from 64.9 to 65.4 across thresholds \nα \n∈ \n[ \n0.2 \n, \n0.8 \n] \n\\alpha\\in[0.2,0.8] \n), confirming that the commitment mechanism’s value is concentrated on hard problems where the evidence sufficiency problem is acute. On easy questions, most episodes terminate naturally before any nudge fires. \nFigure 3: \nCommitment timing ablation on 4-hop MuSiQue. Blue bars show EM (left axis); orange line shows timeout rate (right axis). Performance plateaus in the 50–70% range, with all configurations outperforming ReAct (dashed red line). We use 70% as the default. \nD.3 \nConvergence Analysis \nFigure \n4 \nshows \naccuracy at turn \nt \nt \n: the EM that would result if all agents were forced to stop at turn \nt \nt \n(episodes not yet terminated count as incorrect). This reveals how quickly each method converts evidence into correct answers. \nFigure 4: \nAccuracy at turn \nt \nt \nacross four benchmarks. On HotpotQA, both methods converge by turn 5, but SLEUTH reaches a higher final accuracy. On multi-hop problems, the two methods track closely during exploration; SLEUTH pulls ahead after the commitment mechanism fires (dotted line at turn 14), converting accumulated evidence into answers while ReAct plateaus due to timeouts. \nTwo patterns emerge. On HotpotQA (easy 2-hop), both methods converge by turn 5, but SLEUTH reaches a higher plateau—the working memory enables more accurate answers even without the nudge, because the structured decomposition prevents redundant searches and aids inference. On harder problems (3- and 4-hop), the curves are nearly identical through turn 12–14, then diverge sharply. This confirms that SLEUTH’s advantage on hard problems comes primarily from the commitment mechanism converting potential timeouts into answers, while its advantage on easy problems comes from better reasoning quality via structured state tracking. \nD.4 \nNudge Isolation \nA natural question arises from the convergence analysis (§ \nD.3 \n): if SLEUTH and ReAct perform similarly before turn 14, does the nudge alone explain SLEUTH’s advantage? We test this by applying the same commitment trigger to ReAct—identical nudge message at turn 14, without any working memory structure. \nTable 9: \nNudge isolation on 4-hop MuSiQue (EM, %). The commitment trigger has no effect on ReAct but helps SLEUTH by +4.0pp, demonstrating that structured working memory is necessary for effective commitment. \nMethod \nEM (%) \nEffect of nudge \nReAct \n42.0 \n— \nReAct + nudge@14 \n42.2 \n+0.2 \nSLEUTH (no nudge) \n49.1 \n— \nSLEUTH + nudge@14 \n53.1 \n+4.0 \nThe nudge has no effect on ReAct ( \n+ \n+ \n0.2pp, within noise): forced to commit at turn 14, ReAct’s performance is unchanged because its conversation history is a flat sequence of searches and thoughts with no organized state to synthesize from—the nudge simply triggers whatever the agent would have guessed anyway. In contrast, SLEUTH gains +4.0pp from the nudge because its working memory provides structured facts and ranked hypotheses ready for synthesis. This result establishes that the working memory is the \nnecessary condition \nfor effective commitment. The nudge is not independently beneficial—it is a mechanism that \nexploits \nthe organized epistemic state that SLEUTH maintains. The same argument applies to other baselines (IRCoT, Self-Ask): none maintain persistent organized state across turns, so a commitment trigger would find no structured evidence to synthesize from. \nConnection to exploration-exploitation theory. \nThe nudge isolation result can be understood through the lens of the exploration-exploitation tradeoff in sequential decision-making. In bandit settings, forced exploitation (greedy action selection) is harmful when the agent’s estimate of reward is noisy—it exploits an unreliable signal. The analogous situation here: ReAct’s implicit state after 14 turns is a noisy, unorganized signal—the agent has encountered the relevant facts but has no structured representation of what they collectively imply. Forcing commitment exploits noise. \nSLEUTH’s working memory acts as a \nsufficient statistic \nfor the evidence gathered: the confirmed facts and ranked hypotheses compress the full trajectory into a decision-relevant representation. When the nudge fires, the agent synthesizes from this compressed state rather than the raw conversation history. The quality of the commitment depends on the quality of this compression—which is precisely what structured working memory provides. \nImplications for agent design. \nThis decomposition—working memory as state compression, nudge as exploitation trigger—suggests a general design principle for bounded-computation agents: before adding commitment mechanisms, ensure the agent maintains state in a form suitable for commitment. Concretely, any agent framework that (a) maintains structured intermediate state and (b) provides a principled exploitation trigger should achieve the same synergy. The working memory need not follow SLEUTH’s exact tripartite format; what matters is that it separates signal (confirmed evidence) from noise (raw observations) and rankings (hypotheses) from uncertainties (open questions), enabling a single synthesis step to produce a coherent answer. \nD.5 \nAlternative Stopping Strategies \nThe commitment mechanism (nudge at \nα \n= \n0.7 \n\\alpha{=}0.7 \n) is one solution to the evidence sufficiency problem. We evaluated four alternative strategies on 4-hop MuSiQue, each embodying a different principled answer to “when should an agent commit?” \nTable 10: \nAlternative stopping strategies on 4-hop MuSiQue (Claude Sonnet 4.6). All use the same working memory structure; only the commitment strategy differs. \nVariant \nStrategy \nEM (%) \nTimeout (%) \nCond. Acc. (%) \nNo commitment \nOpen-ended (baseline) \n49.1 \n24.7 \n64.6 \nStructural completion \nCommit when all sub-Qs resolved \n47.2 \n18.8 \n57.8 \nForward-only \nLinear progression, no re-opening \n45.7 \n16.8 \n54.6 \nContrastive elimination \nSearch to distinguish hypotheses \n47.2 \n19.0 \n57.9 \nLate verification \nFree search + chain check at end \n42.5 \n29.9 \n59.5 \nNudge ( \nα \n= \n0.7 \n\\alpha{=}0.7 \n) \nTime-based commitment trigger \n53.1 \n11.1 \n58.9 \nThe time-based nudge outperforms all structural alternatives by a wide margin (+5.9 to +10.6 EM). We analyze why each structural strategy fails: \nWhy structural completion fails. \nThis strategy requires the agent to decompose the question into sub-questions upfront and commit when all are marked “resolved.” The failure mode is twofold: (1) the agent’s initial decomposition may be incomplete or poorly scoped—a 4-hop question might be decomposed into 3 sub-questions, causing premature commitment; and (2) the “resolved” criterion is itself ambiguous—the agent may mark a sub-question resolved based on weak evidence to satisfy the structural requirement. Timeout rate drops modestly (18.8% vs. 24.7%) but conditional accuracy falls 6.8pp, indicating that the commitment criterion triggers at the wrong time. \nWhy forward-only commitment fails. \nBy preventing the agent from revisiting earlier conclusions, this strategy eliminates over-verification but also eliminates \nbeneficial \nre-evaluation. On 4-hop chains, early errors propagate: if the agent incorrectly identifies an intermediate entity (e.g., the wrong birth state), the forward-only constraint prevents correction even when contradicting evidence appears later. The lowest conditional accuracy (54.6%) among the structural strategies confirms that irreversibility is too strong a constraint. \nWhy contrastive elimination fails. \nSearching for evidence that \ndistinguishes \nhypotheses is in principle more efficient than confirmatory search, but in practice the agent struggles to formulate effective contrastive queries. Multi-hop questions often have only one viable hypothesis by mid-trajectory; the contrastive protocol then generates artificial alternatives to “eliminate,” wasting turns on searches for non-existent distinctions. The 19.0% timeout rate reflects this wasted effort. \nWhy late verification fails. \nThis strategy separates search (free-form) from verification (chain check before answering). The intent is to impose structure only at decision time, avoiding per-turn overhead. However, without continuous state tracking, the free-form search phase suffers from the same context dilution as ReAct—by the time verification occurs, the agent cannot reliably reconstruct the full chain from its unorganized history. The worst EM (42.5%) and highest timeout (29.9%) confirm that structure imposed only at the end cannot compensate for the lack of ongoing state management. \nThe time-based nudge succeeds \nbecause it does not constrain \nhow \nthe agent reasons or \nwhat criteria \ndefine sufficiency—it simply bounds the exploration phase. The agent retains full freedom during the first 70% of its budget and receives one intervention that triggers synthesis from existing structured state. This separates the commitment \ndecision \n(which the model makes) from the commitment \ntrigger \n(which the mechanism provides), exploiting rather than overriding the model’s reasoning. \nAppendix E \nWorking Memory Dynamics \nFigure \n5 \nvisualizes how the working memory evolves across turns on 4-hop MuSiQue ( \nn \n= \n405 \nn{=}405 \n), restricted to episodes lasting \n≥ \n14 \n{\\geq}14 \nturns to avoid survivorship bias. Panel (a) shows evidence monotonicity in practice: confirmed facts accumulate steadily across the trajectory, reflecting continuous evidence extraction. Active hypotheses remain stable ( \n∼ \n2 \n{\\sim}2 \nthroughout), reflecting the agent’s ability to maintain and rank competing explanations without proliferation. Open questions decrease gradually, reflecting progressive uncertainty resolution. Panel (b) shows that \n∼ \n{\\sim} \n66% of episodes terminate naturally before the nudge at turn 14 (the agent finds sufficient evidence and calls \nfinish \nwithout intervention). The commitment mechanism fires only in the remaining \n∼ \n{\\sim} \n34% of episodes—the fixed cohort plotted in panel (a)—precisely those that would otherwise risk timeout. \nFigure 5: \nWorking memory dynamics on 4-hop MuSiQue. (a) Average component counts per turn (95% CIs, fixed cohort of episodes \n≥ \n14 \n{\\geq}14 \nturns). Facts accumulate monotonically while open questions decrease, demonstrating progressive uncertainty resolution. (b) Cumulative fraction of episodes that terminate naturally (agent calls \nfinish \n) by each turn. About two-thirds of episodes complete before the nudge fires (dashed red, turn 14); the nudge intervenes only in the remaining \n∼ \n{\\sim} \n34% that would otherwise risk timeout. \nAppendix F \nRobustness Analysis \nWe test SLEUTH’s sensitivity to two key hyperparameters: turn budget and retrieval breadth. \nTurn budget. \nTable \n11 \nvaries the maximum number of turns on 4-hop MuSiQue. For each budget, we sweep the nudge timing and report the best configuration (turn 6, 10, and 14 for budgets 10, 15, and 20 respectively—all near \nα \n= \n0.7 \n\\alpha{=}0.7 \n). \nTable 11: \nEffect of turn budget on 4-hop MuSiQue (EM, %). For each budget, SLEUTH uses the best nudge timing from a sweep ( \nα \n≈ \n0.7 \n\\alpha\\approx 0.7 \n). SLEUTH dominates ReAct at every budget level, with a \n∼ \n{\\sim} \n9–11pp advantage. \nBudget \nSLEUTH \nReAct \nΔ \n\\Delta \n10 turns \n42.7 \n34.1 \n+8.6 \n15 turns \n52.1 \n40.7 \n+11.4 \n20 turns \n53.1 \n42.0 \n+11.1 \nSLEUTH’s advantage is robust across budgets (+8.6 to +11.4pp), demonstrating that the structured working memory provides consistent benefit regardless of computational constraints. Notably, SLEUTH saturates at budget=15 (52.1%), nearly matching its budget=20 performance (53.1%)—the commitment mechanism at \nα \n= \n0.7 \n\\alpha{=}0.7 \neffectively resolves all questions that are resolvable within the evidence space. ReAct continues to improve with additional budget (34.1 \n→ \n\\to \n40.7 \n→ \n\\to \n42.0) but never closes the gap, confirming that SLEUTH’s advantage comes from \norganizing \nevidence rather than merely having more time. This confirms that the \n∼ \n{\\sim} \n2.5 \n× \n\\times \nhops guideline noted in § \n6 \nis not a hard constraint but a soft one: SLEUTH benefits at any budget where at least one full reasoning chain can be completed. \nRetrieval breadth. \nTable \n12 \nvaries the number of paragraphs returned per search query on 4-hop MuSiQue. SLEUTH’s advantage is substantial under sparse (top- \nk \n= \n1 \nk{=}1 \n: +10.1pp), default (top- \nk \n= \n3 \nk{=}3 \n: +11.1pp), and noisy (top- \nk \n= \n5 \nk{=}5 \n: +10.9pp) retrieval. With sparse retrieval, the working memory’s fact-tracking prevents information loss when relevant paragraphs are found only once across multiple searches. With noisy retrieval, the structured fact/hypothesis separation helps the agent distinguish signal from irrelevant context. The consistent \n∼ \n{\\sim} \n10–11pp advantage across all retrieval settings confirms that SLEUTH’s benefit is robust to retrieval quality. \nTable 12: \nEffect of retrieval breadth (top- \nk \nk \n) on 4-hop MuSiQue (EM, %). SLEUTH’s advantage grows under both sparse and noisy retrieval conditions. \ntop- \nk \nk \nSLEUTH \nReAct \nΔ \n\\Delta \n1 \n46.9 \n36.8 \n+10.1 \n3 (default) \n53.1 \n42.0 \n+11.1 \n5 \n53.6 \n42.7 \n+10.9 \nAppendix G \nStatistical Significance \nWe report bootstrap confidence intervals (10,000 resamples, paired by question) for the key comparison: SLEUTH vs. ReAct with Claude Sonnet 4.6. All differences are significant at \np \n< \n0.001 \np<0.001 \n. Note that confidence intervals widen with difficulty (from \n± \n\\pm \n0.7 on HotpotQA to \n± \n\\pm \n4.0 on 4-hop) due to decreasing sample size ( \nN \n= \n7405 \n→ \n405 \nN{=}7405\\to 405 \n), yet even the lower bound of the 4-hop CI (+7.2) exceeds the HotpotQA point estimate, confirming that the scaling-with-difficulty finding is robust. \nTable 13: \nBootstrap 95% confidence intervals for SLEUTH \n− \n- \nReAct EM difference. \nDataset \nMean \nΔ \n\\Delta \n95% CI \np \np \n-value \nHotpotQA \n+5.8 \n[+5.2, +6.6] \n< \n< \n0.0001 \nMuSiQue 2-hop \n+11.8 \n[+9.7, +14.0] \n< \n< \n0.0001 \nMuSiQue 3-hop \n+11.7 \n[+8.9, +14.5] \n< \n< \n0.0001 \nMuSiQue 4-hop \n+11.1 \n[+7.2, +15.3] \n< \n< \n0.0001 \nAppendix H \nHead-to-Head Analysis \nTable \n14 \nshows per-question win/loss counts between SLEUTH and ReAct. SLEUTH’s advantage is broad-based: it wins approximately 4–6 \n× \n\\times \nmore questions than it loses on every dataset. The “both wrong” category is largest on 4-hop (176/405 = 43%), indicating substantial headroom—these are questions where better retrieval or inference could help both methods, and where complementary approaches (e.g., deliberative verification) would add value orthogonally to SLEUTH’s state management contribution. \nTable 14: \nPer-question outcomes: SLEUTH vs. ReAct (Claude Sonnet 4.6). “SLEUTH wins” = SLEUTH correct, ReAct wrong; “ReAct wins” = vice versa. \nDataset \nSLEUTH wins \nReAct wins \nBoth correct \nBoth wrong \nRatio \nHotpotQA \n571 \n138 \n4,321 \n2,375 \n4.1 \n× \n\\times \n2-hop \n179 \n31 \n653 \n389 \n5.8 \n× \n\\times \n3-hop \n110 \n21 \n374 \n255 \n5.2 \n× \n\\times \n4-hop \n59 \n14 \n156 \n176 \n4.2 \n× \n\\times \n2Wiki \n581 \n163 \n9,027 \n2,805 \n3.6 \n× \n\\times \nAppendix I \nWorking Memory Schema Sensitivity \nThe ablation block of Table \n1 \nincludes three two-component variants—Facts-Only (F), Facts+Questions (F+Q), and Facts+Hypotheses (F+H)—that each maintain a different subset of SLEUTH’s working memory while sharing the identical commitment mechanism (nudge at \nα \n= \n0.7 \n\\alpha{=}0.7 \n) and source-faithful extraction. This isolates the effect of \nwhich \nstructural components are maintained, and answers whether SLEUTH’s full tripartite schema is over-specified: could a single added component (hypotheses \nor \nquestions, but not both) recover the full gain? \nTwo observations emerge. First, the three two-component variants cluster tightly—within \n∼ \n{\\sim} \n2pp of each other on every split (e.g., 47.7–49.9 on 4-hop)—and none approaches full SLEUTH, which leads the best two-component variant by 3.2–4.9 points on HotpotQA and MuSiQue (and a smaller +1.4 on the easier 2Wiki, consistent with structure mattering most as difficulty grows). Second, open questions are \nnot \nindependently beneficial when added to facts alone: Facts+Questions is the weakest of the three subsets on \nevery \nsplit, consistently \nbelow \nFacts-Only. This indicates that open questions do not help by themselves—they require ranked hypotheses to anchor what each question is trying to resolve. The full tripartite structure is thus synergistic rather than additive: hypotheses give the agent candidate answers to discriminate between, and open questions turn that discrimination into directed action. Removing either collapses the benefit, confirming that each component earns its place only in the presence of the others. \nAppendix J \nError Decomposition \nTable \n15 \ndecomposes failures into three categories: \ntimeouts \n(agent exhausts turn budget without answering), \nreasoning errors \n(agent retrieves relevant evidence but produces an incorrect answer), and \nverbose answers \n(prediction contains the gold answer but includes extraneous context that causes exact-match failure). The “Other” column captures remaining partial-match failures where the gold is \nnot \ncontained in the prediction (e.g., wrong entity from a related passage). \nTable 15: \nError decomposition (% of total questions) for SLEUTH and ReAct across MuSiQue splits (Claude Sonnet 4.6). SLEUTH reduces timeouts and reasoning errors at every difficulty level while maintaining comparable verbose answer rates. \nSplit \nMethod \nEM (%) \nTimeout \nReasoning \nVerbose \nOther \n2-hop \nSLEUTH \n66.5 \n2.2 \n23.3 \n8.1 \n0.0 \nReAct \n54.6 \n2.8 \n29.3 \n13.3 \n0.0 \n3-hop \nSLEUTH \n63.7 \n4.1 \n25.4 \n7.2 \n0.0 \nReAct \n52.0 \n3.8 \n33.2 \n11.1 \n0.0 \n4-hop \nSLEUTH \n53.1 \n11.1 \n32.1 \n4.4 \n0.0 \nReAct \n42.0 \n17.8 \n35.8 \n4.4 \n0.0 \nThree findings emerge. First, SLEUTH’s timeout rate scales much more gracefully: 2.2% \n→ \n\\to \n4.1% \n→ \n\\to \n11.1% versus ReAct’s 2.8% \n→ \n\\to \n3.8% \n→ \n\\to \n17.8%. The commitment mechanism effectively addresses the evidence sufficiency problem—without it, SLEUTH’s timeout rate on 4-hop is 24.7% (§ \n5.3 \n). Second, SLEUTH achieves lower reasoning error rates at every difficulty level ( \n− \n- \n6.0pp on 2-hop, \n− \n- \n7.8pp on 3-hop, \n− \n- \n3.7pp on 4-hop), confirming that the structured working memory helps the model draw correct inferences. On 4-hop, SLEUTH’s EM is 11 points higher because its lower timeout rate (11.1% vs. 17.8%) and lower reasoning error rate combine to produce substantially more correct answers. Third, SLEUTH achieves substantially lower verbose answer rates (4.4–8.1% vs. 4.4–13.3% for ReAct), as the source-faithful extraction rule successfully reduces paraphrasing errors by anchoring answers to confirmed facts. \nThis per-split decomposition substantiates the two-failure-mode account in § \n5.5 \n: SLEUTH’s reasoning-error reduction (information loss prevented by fact-tracking) dominates the gain on 2- and 3-hop, while its timeout reduction (information paralysis prevented by the commitment mechanism) dominates on 4-hop. Among SLEUTH’s remaining reasoning errors on 4-hop, the primary bottleneck is \ninference quality over correctly-retrieved evidence \n—the model draws wrong conclusions from the right facts. This bottleneck is orthogonal to SLEUTH’s contribution (state organization) and would benefit from complementary approaches such as deliberative verification \n( \nJiang et al., 2025 \n) \n, context compression \n( \nLi et al., 2025b \n) \n, or logic-aware retrieval \n( \nLiu et al., 2025a \n) \n. \nAppendix K \nSystem Prompts \nAll methods share identical tool interfaces ( \nsearch \n, \nlookup \n, \nfinish \n) and a basic answer format instruction (brief factual answer, no explanation). SLEUTH additionally includes a source-faithful extraction rule that instructs the agent to copy answers verbatim from its confirmed facts—this leverages the structured working memory’s sourced citations to eliminate paraphrasing errors. This instruction is architecturally motivated: it references SLEUTH’s typed \n[F] \nentries with source citations, which only exist within the working memory structure; an equivalent “use exact source wording” instruction is already included in the shared format for all agents but lacks a structured target to reference. Below we show the \nreasoning protocol \nportion of each prompt—the only component that differs between methods. \nAblation variants. \nThe structural ablations (Notes, Facts-Only, Facts+Hyp.) use prompts of comparable length to SLEUTH, differing only in which working memory components are included. Notes uses an unstructured scratchpad; Facts-Only maintains only the Confirmed Facts section; Facts+Hyp. adds ranked hypotheses but omits Open Questions. All include the same shared answer format and tool instructions above. \nAppendix L \nExample Trace \nFigure \n6 \nshows a comparative trace on a real 4-hop MuSiQue question where SLEUTH succeeds in 11 turns and ReAct times out at 20. Both agents achieve 100% supporting paragraph recall—demonstrating that the failure is not retrieval but \nstate management \n. The reasoning chain requires: album \n→ \n\\to \nperformer \n→ \n\\to \nbirth state \n→ \n\\to \nlargest city \n→ \n\\to \nrace winner. \nQuestion: \n“Who won the Indy Car Race in the largest populated city of the state where the performer of Mingus Plays Piano is from?” \nGold answer: \nMario Andretti \nGold paragraphs: \nMingus Plays Piano, Charles Mingus, Tucson Arizona, Desert Diamond West Valley Phoenix Grand Prix \nSLEUTH (succeeds in 11 turns, 15 tool calls): \nTurn 1: Decomposes into [Q1] Who performed Mingus Plays Piano? [Q2] What state are they from? [Q3] Largest city in that state? [Q4] IndyCar race winner there? \nTurn 2: [F1] “Mingus Plays Piano” is by Charles Mingus (source: Mingus Plays Piano). [Q1] resolved. \nTurn 4: [F2] Charles Mingus born in Nogales, Arizona (source: Charles Mingus). [Q2] resolved. \nTurn 6: [F3] Largest city in Arizona is Phoenix (source: Tucson, Arizona). [Q3] resolved. \nTurn 8: Searches “IndyCar race Phoenix” \n→ \n\\to \nfinds Desert Diamond West Valley Phoenix Grand Prix. \nTurn 11: [F4] Mario Andretti won (source: Desert Diamond GP). All Qs resolved \n→ \n\\to \nfinish(‘‘Mario Andretti’’) \n. \nReAct (times out at turn 20, 22 tool calls): \nTurns 1–3: Correctly finds Charles Mingus performed the album, born in Arizona. \nTurns 4–8: Searches for “IndyCar Arizona” but retrieves irrelevant races. Does not track that Phoenix is the target city. \nTurns 9–14: Re-searches Charles Mingus biography and “largest city Arizona” (already established). \nTurns 15–20: Repeatedly retrieves Desert Diamond GP article but fails to extract the winner, searching instead for “Phoenix Grand Prix winner” and “IndyCar Phoenix results.” Times out. \nFigure 6: \nReal 4-hop trace comparison (MuSiQue ID: 4hop1__802394). Both agents retrieve all 4 gold paragraphs (recall = 1.0). SLEUTH’s working memory tracks resolved sub-questions, preventing redundant searches and enabling systematic chain completion. ReAct revisits resolved questions (turns 9–14) and fails to connect its findings into the final answer. \nAppendix M \nDesign Rationale \nWe address several design questions that arise from SLEUTH’s architecture. \nRetrieval implementation. \nThe \nsearch(query) \ntool uses lexical (sparse) scoring over the paragraph collection provided with each question (10 paragraphs for HotpotQA/2Wiki, 20 for MuSiQue): each paragraph is ranked by token overlap with the query (a Jaccard-style overlap over word tokens). The query is the agent’s free-form search string; the top- \nk \nk \nparagraphs by this score are returned verbatim. The \nlookup(title) \ntool returns the full text of a named paragraph if it exists in the collection. Both tools are identical across all methods—no method-specific retrieval tuning is applied. Supporting paragraph recall (fraction of gold paragraphs retrieved at least once) exceeds 90% for all methods on 4-hop MuSiQue, confirming that retrieval quality is not the bottleneck; the difference lies in how agents \norganize and act on \nretrieved evidence. \nEnforcement fairness and budget accounting. \nA natural concern is whether the protocol adherence mechanism (§ \n5.5 \n) introduces an asymmetric advantage. Enforcement consists of two components: (1) a model-adapted prompt with explicit structural delimiters that raises adherence from \n∼ \n{\\sim} \n15% to \n∼ \n{\\sim} \n90%, and (2) a runtime check that rejects responses missing proper notation and re-prompts the agent, raising adherence to \n∼ \n{\\sim} \n99%. Rejected turns do \nnot \ncount against the 20-turn budget; the mechanism allows up to 5 reminders per episode. This combined enforcement is only applied in the cross-model experiments with GLM-5 (Table \n3 \nand Table \n4 \n). The primary Sonnet results in Table \n1 \nuse \nno runtime enforcement and no prompt adaptation \n—the model maintains the working memory structure through instruction-following alone with the general prompt. Baselines do not receive equivalent format checks because they have no structured format to validate: ReAct, Self-Ask, etc. produce free-form reasoning text, so a format checker would have nothing to enforce beyond the shared answer-format instruction that all methods already receive. One might still ask whether a lightweight answer-structure validator (e.g., rejecting verbose answers and re-prompting for a short span) could help baselines. We argue it cannot close the gap, for two reasons grounded in our analysis. First, baseline errors on hard problems are dominated by \ntimeouts and reasoning errors \n, not answer-formatting: on 4-hop, ReAct’s verbose-answer rate is only 4.4% (Table \n15 \n), so even perfect answer extraction would recover at most \n∼ \n{\\sim} \n4 points, far short of the \n∼ \n{\\sim} \n11-point gap. Second, the source-faithful extraction rule that addresses verbose answers is \nalready included in the shared answer format \ngiven to every method (Appendix \nK \n); SLEUTH’s advantage comes from having structured \n[F] \nentries to copy from, not from the instruction itself. The enforcement is thus best understood not as an external aid but as a mechanism to surface the cost of protocol drift—it answers the question “what if the model consistently followed the protocol it was given?” and demonstrates that the protocol itself (not model capability) is the active ingredient. Regarding token cost: re-prompts add \n∼ \n{\\sim} \n50 tokens per occurrence and occur on average 1.2 times per episode for GLM-5; this overhead ( \n< \n< \n0.5% of total tokens) is included in the reported token counts for Table \n7 \n. \nMonotonicity and fact entrenchment. \nSLEUTH’s confirmed facts are monotonically accumulated—once confirmed, they are never retracted within an episode. This design choice prioritizes evidence preservation over revision: in multi-turn episodes, the primary failure mode we observe is \nevidence loss \n(facts getting buried under subsequent context) rather than \nevidence error \n(facts being wrong). Our error analysis supports this: among SLEUTH’s errors on 4-hop MuSiQue, 96% of wrong answers occur despite the agent correctly retrieving \n≥ \n\\geq \n75% of supporting paragraphs. The bottleneck is inference over correctly-retrieved evidence, not fact extraction accuracy. \nHowever, monotonicity can entrench early reasoning errors. We observe a characteristic failure mode: the agent confirms a fact that is \ntechnically correct but contextually misleading \n. For example, on the question “What city shares a border with the city where a person went to work during the gold rush in the state where the Shakespeare Bridge is located?” (gold: Rio Linda), the agent confirms [F2] “Samuel Brannan worked in San Francisco during the California Gold Rush”—a true statement—and proceeds to search for cities bordering San Francisco (arriving at “Daly City”). The correct reasoning chain requires recognizing that Brannan \nfounded Sacramento \nduring the gold rush, making Sacramento the target city, with Rio Linda as its neighbor. Once San Francisco was confirmed as a fact, the alternative interpretation was never explored. \nIn open-domain settings with potentially contradictory sources, monotonicity poses greater risk. We identify three extensions that could address this without sacrificing evidence preservation: (1) a \nconfidence level per fact \n(not just per hypothesis) that degrades when contradicting evidence appears; (2) a \ncontradiction-detection step \nthat flags when a new extraction conflicts with an existing fact, triggering explicit disambiguation rather than silent overwriting; and (3) \ntemporal grounding \nthat preferentially trusts more recent sources when temporal conflicts arise. These extensions are orthogonal to SLEUTH’s core contribution and represent promising directions for open-domain deployment. \nNudge threshold generality. \nThe commitment threshold \nα \n= \n0.7 \n\\alpha{=}0.7 \nwas characterized primarily on 4-hop MuSiQue, raising the question of whether it generalizes. Two pieces of evidence suggest robustness. First, on easy tasks (GLM-5 HotpotQA), sweeping \nα \n∈ \n[ \n0.2 \n, \n1.0 \n] \n\\alpha\\in[0.2,1.0] \nproduces only 1.4pp total spread in EM—the threshold is effectively irrelevant when most questions are answered naturally before the nudge fires. Second, the 70% threshold has a structural interpretation: it reserves 30% of the budget ( \n∼ \n6 \n{\\sim}6 \nturns) for synthesis and answer construction, which empirically provides sufficient margin for answer construction even on 4-hop problems. This suggests that 70% is a reasonable default for any bounded-horizon task where synthesis requires fewer turns than exploration. \nThat said, tasks with very different exploration-to-exploitation ratios (e.g., tasks requiring extensive tool use but trivial synthesis, or tasks requiring deliberative multi-step synthesis) may benefit from re-tuning. An adaptive threshold—based on state features such as hypothesis confidence entropy, the ratio of open questions to confirmed facts, or the rate of new fact discovery—could offer broader robustness. We leave principled adaptive mechanisms as future work, noting that our fixed threshold achieves strong results across all five benchmarks without per-dataset tuning. \nRelationship to graph-structured and controller-driven approaches. \nSLEUTH occupies a deliberate design point: lightweight (prompt-only, no symbolic controller), portable (works with any instruction-following model), and interpretable (state is natural language). Graph-structured approaches that maintain explicit evidence graphs or employ external controllers \n( \nBesta et al., 2025 \n) \noffer stronger guarantees about information flow but require additional infrastructure. Verification-oriented pipelines that decouple search from synthesis address similar bottlenecks to our evidence sufficiency analysis but typically require multi-agent coordination. SLEUTH’s results suggest that substantial gains are achievable at the lightest end of this spectrum—structured prompting with a single agent—and that more complex architectures may be most valuable for the residual errors (inference quality over correctly-retrieved evidence) that SLEUTH does not address. \nExperimental support, please \nview the build logs \nfor errors. Generated by \nL \nA \nT \nE \nxml \n. \nInstructions for reporting errors \nWe are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile\n      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the\n      methods listed below: \nClick the \"Report Issue\" \n( \n) \nbutton, located in the page header. \nTip: \nYou can select the relevant text first, to include it in your report. \nOur team has already identified \nthe following issues \n. We appreciate your time reviewing and reporting rendering errors we\n      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability\n      should not be a barrier to accessing research. Thank you for your continued support in championing open access for\n      all. \nHave a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a \nlist of packages that need conversion \n, and welcome \ndeveloper contributions \n. \nWe gratefully acknowledge support from our \nmajor funders \n, \nmember institutions \n, \n,\n        and all contributors. \nAbout \n· \nHelp \n· \nContact \n· \nSubscribe \n· \nCopyright \n· \nPrivacy \n· \nAccessibility \n· \nOperational Status \n(opens in new tab)",
+  "links": [
+    {
+      "text": "Skip to main content ",
+      "href": "#infobox"
+    },
+    {
+      "text": "",
+      "href": "https://arxiv.org/IgnoreMe"
+    },
+    {
+      "text": "",
+      "href": "https://arxiv.org/"
+    },
+    {
+      "text": "Why HTML? ",
+      "href": "https://info.arxiv.org/about/accessible_HTML.html"
+    },
+    {
+      "text": "Back to Abstract ",
+      "href": "/abs/2607.12267v1"
+    },
+    {
+      "text": "Download PDF ",
+      "href": "/pdf/2607.12267v1"
+    },
+    {
+      "text": "Abstract ",
+      "href": "#abstract1"
+    },
+    {
+      "text": "1 Introduction ",
+      "href": "#S1"
+    },
+    {
+      "text": "2 Related Work ",
+      "href": "#S2"
+    },
+    {
+      "text": "Agent Reasoning and Multi-Hop Retrieval. ",
+      "href": "#S2.SS0.SSS0.Px1"
+    },
+    {
+      "text": "Memory and State Management for Agents. ",
+      "href": "#S2.SS0.SSS0.Px2"
+    },
+    {
+      "text": "Test-Time Compute and Stopping Criteria. ",
+      "href": "#S2.SS0.SSS0.Px3"
+    },
+    {
+      "text": "3 SLEUTH: Structured Epistemic Working Memory ",
+      "href": "#S3"
+    },
+    {
+      "text": "3.1 Working Memory Structure ",
+      "href": "#S3.SS1"
+    },
+    {
+      "text": "Confirmed Facts ",
+      "href": "#S3.SS1.SSS0.Px1"
+    },
+    {
+      "text": "Active Hypotheses ",
+      "href": "#S3.SS1.SSS0.Px2"
+    },
+    {
+      "text": "Open Questions ",
+      "href": "#S3.SS1.SSS0.Px3"
+    },
+    {
+      "text": "3.2 Update Protocol ",
+      "href": "#S3.SS2"
+    },
+    {
+      "text": "3.3 Commitment Mechanism ",
+      "href": "#S3.SS3"
+    },
+    {
+      "text": "3.4 Implementation ",
+      "href": "#S3.SS4"
+    },
+    {
+      "text": "4 Experimental Setup ",
+      "href": "#S4"
+    },
+    {
+      "text": "Datasets. ",
+      "href": "#S4.SS0.SSS0.Px1"
+    },
+    {
+      "text": "Baselines. ",
+      "href": "#S4.SS0.SSS0.Px2"
+    },
+    {
+      "text": "Working-memory ablations. ",
+      "href": "#S4.SS0.SSS0.Px3"
+    },
+    {
+      "text": "Models and configuration. ",
+      "href": "#S4.SS0.SSS0.Px4"
+    },
+    {
+      "text": "5 Results ",
+      "href": "#S5"
+    },
+    {
+      "text": "5.1 Main Results ",
+      "href": "#S5.SS1"
+    },
+    {
+      "text": "What drives the gain. ",
+      "href": "#S5.SS1.SSS0.Px1"
+    },
+    {
+      "text": "5.2 Scaling with Reasoning Difficulty ",
+      "href": "#S5.SS2"
+    },
+    {
+      "text": "5.3 The Evidence Sufficiency Problem and Commitment Mechanism ",
+      "href": "#S5.SS3"
+    },
+    {
+      "text": "Is the nudge sufficient without working memory? ",
+      "href": "#S5.SS3.SSS0.Px1"
+    },
+    {
+      "text": "5.4 Cross-Model Generalization ",
+      "href": "#S5.SS4"
+    },
+    {
+      "text": "5.5 Protocol Adherence ",
+      "href": "#S5.SS5"
+    },
+    {
+      "text": "Error analysis. ",
+      "href": "#S5.SS5.SSS0.Px1"
+    },
+    {
+      "text": "Retrieval sensitivity. ",
+      "href": "#S5.SS5.SSS0.Px2"
+    },
+    {
+      "text": "Two failure modes, two mechanisms. ",
+      "href": "#S5.SS5.SSS0.Px3"
+    },
+    {
+      "text": "6 Discussion ",
+      "href": "#S6"
+    },
+    {
+      "text": "Epistemic state management as a design principle. ",
+      "href": "#S6.SS0.SSS0.Px1"
+    },
+    {
+      "text": "The evidence sufficiency problem. ",
+      "href": "#S6.SS0.SSS0.Px2"
+    },
+    {
+      "text": "Limitations. ",
+      "href": "#S6.SS0.SSS0.Px3"
+    },
+    {
+      "text": "7 Conclusion ",
+      "href": "#S7"
+    },
+    {
+      "text": "References ",
+      "href": "#bib"
+    },
+    {
+      "text": "A Dataset Statistics ",
+      "href": "#A1"
+    },
+    {
+      "text": "B F1 Scores ",
+      "href": "#A2"
+    },
+    {
+      "text": "C Token Efficiency ",
+      "href": "#A3"
+    },
+    {
+      "text": "D The Commitment Mechanism: Supporting Analyses ",
+      "href": "#A4"
+    },
+    {
+      "text": "D.1 Timeout Decomposition ",
+      "href": "#A4.SS1"
+    },
+    {
+      "text": "D.2 Nudge Ablation Visualization ",
+      "href": "#A4.SS2"
+    },
+    {
+      "text": "Contrast with easy questions. ",
+      "href": "#A4.SS2.SSS0.Px1"
+    },
+    {
+      "text": "D.3 Convergence Analysis ",
+      "href": "#A4.SS3"
+    },
+    {
+      "text": "D.4 Nudge Isolation ",
+      "href": "#A4.SS4"
+    },
+    {
+      "text": "Connection to exploration-exploitation theory. ",
+      "href": "#A4.SS4.SSS0.Px1"
+    },
+    {
+      "text": "Implications for agent design. ",
+      "href": "#A4.SS4.SSS0.Px2"
+    },
+    {
+      "text": "D.5 Alternative Stopping Strategies ",
+      "href": "#A4.SS5"
+    },
+    {
+      "text": "Why structural completion fails. ",
+      "href": "#A4.SS5.SSS0.Px1"
+    },
+    {
+      "text": "Why forward-only commitment fails. ",
+      "href": "#A4.SS5.SSS0.Px2"
+    },
+    {
+      "text": "Why contrastive elimination fails. ",
+      "href": "#A4.SS5.SSS0.Px3"
+    },
+    {
+      "text": "Why late verification fails. ",
+      "href": "#A4.SS5.SSS0.Px4"
+    },
+    {
+      "text": "The time-based nudge succeeds ",
+      "href": "#A4.SS5.SSS0.Px5"
+    },
+    {
+      "text": "E Working Memory Dynamics ",
+      "href": "#A5"
+    },
+    {
+      "text": "F Robustness Analysis ",
+      "href": "#A6"
+    },
+    {
+      "text": "Turn budget. ",
+      "href": "#A6.SS0.SSS0.Px1"
+    },
+    {
+      "text": "Retrieval breadth. ",
+      "href": "#A6.SS0.SSS0.Px2"
+    },
+    {
+      "text": "G Statistical Significance ",
+      "href": "#A7"
+    },
+    {
+      "text": "H Head-to-Head Analysis ",
+      "href": "#A8"
+    },
+    {
+      "text": "I Working Memory Schema Sensitivity ",
+      "href": "#A9"
+    },
+    {
+      "text": "J Error Decomposition ",
+      "href": "#A10"
+    },
+    {
+      "text": "K System Prompts ",
+      "href": "#A11"
+    },
+    {
+      "text": "L Example Trace ",
+      "href": "#A12"
+    },
+    {
+      "text": "M Design Rationale ",
+      "href": "#A13"
+    },
+    {
+      "text": "Retrieval implementation. ",
+      "href": "#A13.SS0.SSS0.Px1"
+    },
+    {
+      "text": "Enforcement fairness and budget accounting. ",
+      "href": "#A13.SS0.SSS0.Px2"
+    },
+    {
+      "text": "Monotonicity and fact entrenchment. ",
+      "href": "#A13.SS0.SSS0.Px3"
+    },
+    {
+      "text": "Nudge threshold generality. ",
+      "href": "#A13.SS0.SSS0.Px4"
+    },
+    {
+      "text": "Relationship to graph-structured and controller-driven approaches. ",
+      "href": "#A13.SS0.SSS0.Px5"
+    },
+    {
+      "text": "License: CC BY 4.0 ",
+      "href": "https://info.arxiv.org/help/license/index.html#licenses-available"
+    },
+    {
+      "text": "ningliu@umich.edu ",
+      "href": "mailto:"
+    },
+    {
+      "text": "Baddeley, 1992 ",
+      "href": "#bib.bib15"
+    },
+    {
+      "text": "Baddeley, 2000 ",
+      "href": "#bib.bib16"
+    },
+    {
+      "text": "Newell and Simon, 1972 ",
+      "href": "#bib.bib20"
+    },
+    {
+      "text": "Yao et al., 2023b ",
+      "href": "#bib.bib2"
+    },
+    {
+      "text": "Schick et al., 2023 ",
+      "href": "#bib.bib25"
+    },
+    {
+      "text": "Yang et al., 2018 ",
+      "href": "#bib.bib7"
+    },
+    {
+      "text": "Trivedi et al., 2022 ",
+      "href": "#bib.bib8"
+    },
+    {
+      "text": "Ho et al., 2020 ",
+      "href": "#bib.bib9"
+    },
+    {
+      "text": "Lewis et al., 2020 ",
+      "href": "#bib.bib26"
+    },
+    {
+      "text": "Asai et al., 2024 ",
+      "href": "#bib.bib28"
+    },
+    {
+      "text": "Yao et al., 2023b ",
+      "href": "#bib.bib2"
+    },
+    {
+      "text": "Shinn et al., 2023 ",
+      "href": "#bib.bib3"
+    },
+    {
+      "text": "Majumder et al., 2023 ",
+      "href": "#bib.bib13"
+    },
+    {
+      "text": "Zhao et al., 2024 ",
+      "href": "#bib.bib17"
+    },
+    {
+      "text": "Yao et al., 2023a ",
+      "href": "#bib.bib4"
+    },
+    {
+      "text": "Zhou et al., 2024 ",
+      "href": "#bib.bib10"
+    },
+    {
+      "text": "Snell et al., 2025 ",
+      "href": "#bib.bib14"
+    },
+    {
+      "text": "Yao et al., 2023b ",
+      "href": "#bib.bib2"
+    },
+    {
+      "text": "Wei et al., 2022 ",
+      "href": "#bib.bib1"
+    },
+    {
+      "text": "Wang et al., 2023 ",
+      "href": "#bib.bib18"
+    },
+    {
+      "text": "Khot et al., 2023 ",
+      "href": "#bib.bib19"
+    },
+    {
+      "text": "Zhou et al., 2023 ",
+      "href": "#bib.bib24"
+    },
+    {
+      "text": "Press et al., 2023 ",
+      "href": "#bib.bib6"
+    },
+    {
+      "text": "Trivedi et al., 2023 ",
+      "href": "#bib.bib5"
+    },
+    {
+      "text": "Wang et al., 2025 ",
+      "href": "#bib.bib32"
+    },
+    {
+      "text": "Li et al., 2025a ",
+      "href": "#bib.bib33"
+    },
+    {
+      "text": "Jin et al., 2025 ",
+      "href": "#bib.bib37"
+    },
+    {
+      "text": "Zhao et al., 2025 ",
+      "href": "#bib.bib41"
+    },
+    {
+      "text": "Shinn et al., 2023 ",
+      "href": "#bib.bib3"
+    },
+    {
+      "text": "Yao et al., 2023a ",
+      "href": "#bib.bib4"
+    },
+    {
+      "text": "Zhou et al., 2024 ",
+      "href": "#bib.bib10"
+    },
+    {
+      "text": "Sumers et al., 2024 ",
+      "href": "#bib.bib11"
+    },
+    {
+      "text": "Packer et al., 2023 ",
+      "href": "#bib.bib12"
+    },
+    {
+      "text": "Majumder et al., 2023 ",
+      "href": "#bib.bib13"
+    },
+    {
+      "text": "Zhao et al., 2024 ",
+      "href": "#bib.bib17"
+    },
+    {
+      "text": "Xu et al., 2025 ",
+      "href": "#bib.bib31"
+    },
+    {
+      "text": "Hu et al., 2025 ",
+      "href": "#bib.bib22"
+    },
+    {
+      "text": "Wang et al. (2024) ",
+      "href": "#bib.bib23"
+    },
+    {
+      "text": "Liu et al., 2025b ",
+      "href": "#bib.bib21"
+    },
+    {
+      "text": "Besta et al., 2025 ",
+      "href": "#bib.bib39"
+    },
+    {
+      "text": "Snell et al., 2025 ",
+      "href": "#bib.bib14"
+    },
+    {
+      "text": "Muennighoff et al., 2025 ",
+      "href": "#bib.bib34"
+    },
+    {
+      "text": "DeepSeek-AI et al., 2025 ",
+      "href": "#bib.bib30"
+    },
+    {
+      "text": "Jin et al., 2025 ",
+      "href": "#bib.bib37"
+    },
+    {
+      "text": "Shi et al., 2025 ",
+      "href": "#bib.bib35"
+    },
+    {
+      "text": "Nye et al., 2021 ",
+      "href": "#bib.bib29"
+    },
+    {
+      "text": "3.1 ",
+      "href": "#S3.SS1"
+    },
+    {
+      "text": "3.2 ",
+      "href": "#S3.SS2"
+    },
+    {
+      "text": "3.3 ",
+      "href": "#S3.SS3"
+    },
+    {
+      "text": "1 ",
+      "href": "#S3.F1"
+    },
+    {
+      "text": "E ",
+      "href": "#A5"
+    },
+    {
+      "text": "5.3 ",
+      "href": "#S5.SS3"
+    },
+    {
+      "text": "5.5 ",
+      "href": "#S5.SS5"
+    },
+    {
+      "text": "Yang et al., 2018 ",
+      "href": "#bib.bib7"
+    },
+    {
+      "text": "Trivedi et al., 2022 ",
+      "href": "#bib.bib8"
+    },
+    {
+      "text": "Ho et al., 2020 ",
+      "href": "#bib.bib9"
+    },
+    {
+      "text": "A ",
+      "href": "#A1"
+    },
+    {
+      "text": "Yao et al., 2023b ",
+      "href": "#bib.bib2"
+    },
+    {
+      "text": "Press et al., 2023 ",
+      "href": "#bib.bib6"
+    },
+    {
+      "text": "Trivedi et al., 2023 ",
+      "href": "#bib.bib5"
+    },
+    {
+      "text": "Shinn et al., 2023 ",
+      "href": "#bib.bib3"
+    },
+    {
+      "text": "I ",
+      "href": "#A9"
+    },
+    {
+      "text": "B ",
+      "href": "#A2"
+    },
+    {
+      "text": "1 ",
+      "href": "#S5.T1"
+    },
+    {
+      "text": "I ",
+      "href": "#A9"
+    },
+    {
+      "text": "I ",
+      "href": "#A9"
+    },
+    {
+      "text": "2 ",
+      "href": "#S5.F2"
+    },
+    {
+      "text": "5.3 ",
+      "href": "#S5.SS3"
+    },
+    {
+      "text": "G ",
+      "href": "#A7"
+    },
+    {
+      "text": "2 ",
+      "href": "#S5.T2"
+    },
+    {
+      "text": "D.3 ",
+      "href": "#A4.SS3"
+    },
+    {
+      "text": "D.4 ",
+      "href": "#A4.SS4"
+    },
+    {
+      "text": "3 ",
+      "href": "#S5.T3"
+    },
+    {
+      "text": "5.5 ",
+      "href": "#S5.SS5"
+    },
+    {
+      "text": "5.5 ",
+      "href": "#S5.SS5"
+    },
+    {
+      "text": "5.2 ",
+      "href": "#S5.SS2"
+    },
+    {
+      "text": "J ",
+      "href": "#A10"
+    },
+    {
+      "text": "F ",
+      "href": "#A6"
+    },
+    {
+      "text": "5.3 ",
+      "href": "#S5.SS3"
+    },
+    {
+      "text": "D.4 ",
+      "href": "#A4.SS4"
+    },
+    {
+      "text": "Besta et al., 2025 ",
+      "href": "#bib.bib39"
+    },
+    {
+      "text": "Nakano et al., 2022 ",
+      "href": "#bib.bib27"
+    },
+    {
+      "text": "Chen et al., 2023 ",
+      "href": "#bib.bib40"
+    },
+    {
+      "text": "Jin et al., 2025 ",
+      "href": "#bib.bib37"
+    },
+    {
+      "text": "C ",
+      "href": "#A3"
+    },
+    {
+      "text": "F ",
+      "href": "#A6"
+    },
+    {
+      "text": "M ",
+      "href": "#A13"
+    },
+    {
+      "text": "K ",
+      "href": "#A11"
+    },
+    {
+      "text": "M ",
+      "href": "#A13"
+    },
+    {
+      "text": "A ",
+      "href": "#A1"
+    },
+    {
+      "text": "4 ",
+      "href": "#S4"
+    },
+    {
+      "text": "5.5 ",
+      "href": "#S5.SS5"
+    },
+    {
+      "text": "M ",
+      "href": "#A13"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p2.1"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "Appendix M ",
+      "href": "#A13.SS0.SSS0.Px5.p1.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.SS0.SSS0.Px2.p1.1"
+    },
+    {
+      "text": "§6 ",
+      "href": "#S6.SS0.SSS0.Px1.p1.1"
+    },
+    {
+      "text": "§6 ",
+      "href": "#S6.SS0.SSS0.Px2.p1.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.SS0.SSS0.Px3.p1.1"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "§4 ",
+      "href": "#S4.SS0.SSS0.Px1.p1.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.SS0.SSS0.Px2.p1.1"
+    },
+    {
+      "text": "Appendix J ",
+      "href": "#A10.p3.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.SS0.SSS0.Px1.p1.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.SS0.SSS0.Px3.p1.1"
+    },
+    {
+      "text": "§6 ",
+      "href": "#S6.SS0.SSS0.Px2.p1.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.SS0.SSS0.Px1.p1.1"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p2.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.SS0.SSS0.Px1.p1.1"
+    },
+    {
+      "text": "Appendix J ",
+      "href": "#A10.p3.1"
+    },
+    {
+      "text": "Appendix J ",
+      "href": "#A10.p3.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.SS0.SSS0.Px2.p1.1"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p4.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.SS0.SSS0.Px2.p1.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.SS0.SSS0.Px3.p1.1"
+    },
+    {
+      "text": "§6 ",
+      "href": "#S6.SS0.SSS0.Px2.p1.1"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "§3 ",
+      "href": "#S3.p1.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.SS0.SSS0.Px2.p1.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.SS0.SSS0.Px1.p1.1"
+    },
+    {
+      "text": "§4 ",
+      "href": "#S4.SS0.SSS0.Px2.p1.1"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.SS0.SSS0.Px3.p1.1"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p4.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.SS0.SSS0.Px1.p1.1"
+    },
+    {
+      "text": "§4 ",
+      "href": "#S4.SS0.SSS0.Px2.p1.1"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p4.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.SS0.SSS0.Px3.p1.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.SS0.SSS0.Px2.p1.1"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "§4 ",
+      "href": "#S4.SS0.SSS0.Px1.p1.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.SS0.SSS0.Px1.p1.1"
+    },
+    {
+      "text": "§4 ",
+      "href": "#S4.SS0.SSS0.Px2.p1.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.SS0.SSS0.Px1.p1.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.SS0.SSS0.Px2.p1.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.SS0.SSS0.Px1.p1.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.SS0.SSS0.Px1.p1.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.SS0.SSS0.Px2.p1.1"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "§4 ",
+      "href": "#S4.SS0.SSS0.Px1.p1.1"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p4.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.SS0.SSS0.Px1.p1.1"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p2.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.SS0.SSS0.Px1.p1.1"
+    },
+    {
+      "text": "§4 ",
+      "href": "#S4.SS0.SSS0.Px2.p1.1"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p4.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.SS0.SSS0.Px2.p1.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.SS0.SSS0.Px1.p1.1"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p4.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.SS0.SSS0.Px1.p1.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.SS0.SSS0.Px1.p1.1"
+    },
+    {
+      "text": "5 ",
+      "href": "#A1.T5"
+    },
+    {
+      "text": "5.2 ",
+      "href": "#S5.SS2"
+    },
+    {
+      "text": "6 ",
+      "href": "#A2.T6"
+    },
+    {
+      "text": "1 ",
+      "href": "#S5.T1"
+    },
+    {
+      "text": "7 ",
+      "href": "#A3.T7"
+    },
+    {
+      "text": "5.3 ",
+      "href": "#S5.SS3"
+    },
+    {
+      "text": "8 ",
+      "href": "#A4.T8"
+    },
+    {
+      "text": "3 ",
+      "href": "#A4.F3"
+    },
+    {
+      "text": "2 ",
+      "href": "#S5.T2"
+    },
+    {
+      "text": "4 ",
+      "href": "#A4.F4"
+    },
+    {
+      "text": "D.3 ",
+      "href": "#A4.SS3"
+    },
+    {
+      "text": "5 ",
+      "href": "#A5.F5"
+    },
+    {
+      "text": "11 ",
+      "href": "#A6.T11"
+    },
+    {
+      "text": "6 ",
+      "href": "#S6"
+    },
+    {
+      "text": "12 ",
+      "href": "#A6.T12"
+    },
+    {
+      "text": "14 ",
+      "href": "#A8.T14"
+    },
+    {
+      "text": "1 ",
+      "href": "#S5.T1"
+    },
+    {
+      "text": "15 ",
+      "href": "#A10.T15"
+    },
+    {
+      "text": "5.3 ",
+      "href": "#S5.SS3"
+    },
+    {
+      "text": "5.5 ",
+      "href": "#S5.SS5.SSS0.Px2"
+    },
+    {
+      "text": "Jiang et al., 2025 ",
+      "href": "#bib.bib36"
+    },
+    {
+      "text": "Li et al., 2025b ",
+      "href": "#bib.bib38"
+    },
+    {
+      "text": "Liu et al., 2025a ",
+      "href": "#bib.bib42"
+    },
+    {
+      "text": "6 ",
+      "href": "#A12.F6"
+    },
+    {
+      "text": "5.5 ",
+      "href": "#S5.SS5"
+    },
+    {
+      "text": "3 ",
+      "href": "#S5.T3"
+    },
+    {
+      "text": "4 ",
+      "href": "#S5.T4"
+    },
+    {
+      "text": "1 ",
+      "href": "#S5.T1"
+    },
+    {
+      "text": "15 ",
+      "href": "#A10.T15"
+    },
+    {
+      "text": "K ",
+      "href": "#A11"
+    },
+    {
+      "text": "7 ",
+      "href": "#A3.T7"
+    },
+    {
+      "text": "Besta et al., 2025 ",
+      "href": "#bib.bib39"
+    },
+    {
+      "text": "view the build logs ",
+      "href": "./2607.12267v1/__stdout.txt"
+    },
+    {
+      "text": "L A T E xml ",
+      "href": "https://math.nist.gov/~BMiller/LaTeXML/"
+    },
+    {
+      "text": "the following issues ",
+      "href": "https://github.com/arXiv/html_feedback/issues"
+    },
+    {
+      "text": "list of packages that need conversion ",
+      "href": "https://github.com/brucemiller/LaTeXML/wiki/Porting-LaTeX-packages-for-LaTeXML"
+    },
+    {
+      "text": "developer contributions ",
+      "href": "https://github.com/brucemiller/LaTeXML/issues"
+    },
+    {
+      "text": "major funders ",
+      "href": "https://info.arxiv.org/about/major_funders.html"
+    },
+    {
+      "text": "member institutions ",
+      "href": "https://info.arxiv.org/about/ourmembers.html"
+    },
+    {
+      "text": "About ",
+      "href": "https://info.arxiv.org/about"
+    },
+    {
+      "text": "Help ",
+      "href": "https://info.arxiv.org/help"
+    },
+    {
+      "text": "Contact ",
+      "href": "https://info.arxiv.org/help/contact.html"
+    },
+    {
+      "text": "Subscribe ",
+      "href": "https://info.arxiv.org/help/subscribe.html"
+    },
+    {
+      "text": "Copyright ",
+      "href": "https://info.arxiv.org/help/license/index.html"
+    },
+    {
+      "text": "Privacy ",
+      "href": "https://info.arxiv.org/help/policies/privacy_policy.html"
+    },
+    {
+      "text": "Accessibility ",
+      "href": "https://info.arxiv.org/help/web_accessibility.html"
+    },
+    {
+      "text": "Operational Status (opens in new tab) ",
+      "href": "https://status.arxiv.org/"
+    },
+    {
+      "text": "",
+      "href": "javascript:toggleReadingMode();"
+    }
+  ]
+}

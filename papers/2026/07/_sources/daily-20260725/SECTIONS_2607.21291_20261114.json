@@ -1,0 +1,467 @@
+[
+  {
+    "tag": "h5",
+    "id": "modal-title",
+    "text": "Report GitHub Issue"
+  },
+  {
+    "tag": "p",
+    "id": "selectedTextModalDescription",
+    "text": "Content selection saved. Describe the issue below:"
+  },
+  {
+    "tag": "h1",
+    "id": null,
+    "text": "Adaptive Depth Sparse Framework: Similarity-Driven Resource Allocation for Pre-Trained LLMs"
+  },
+  {
+    "tag": "p",
+    "id": "abstract1.1",
+    "text": "Large language models (LLMs) achieve strong generation and reasoning performance, but the Transformer architecture incurs high inference cost. Existing acceleration methods often rely on task-specific fine-tuning or training from scratch, increasing adaptation cost and limiting cross-task usability. We present an Adaptive Depth Sparse Framework (AdaDSF) that converts off-the-shelf pre-trained LLMs into depth-sparse models without full retraining. Our key insight is that layers contribute unequally to representation transformation, characterized by the cosine similarity between layer input and output hidden states. Based on this, AdaDSF assigns layer-wise token retention ratios from similarity statistics, uses a lightweight router to select informative tokens at each layer, and introduces a feature-preserving alignment objective to match intermediate and final representations between sparse and dense models. On GPT-NeoX and Qwen2.5 over language modeling and commonsense reasoning, AdaDSF substantially reduces inference FLOPs while preserving performance close to dense counterparts. Under comparable sparsity, AdaDSF consistently yields smaller accuracy degradation than strong baselines including MoD, D-LLM, and DLO."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "1 Introduction"
+  },
+  {
+    "tag": "p",
+    "id": "S1.p1.1",
+    "text": "Large language models (LLMs) [ 26 , 24 , 2 ] have become the foundation of modern language understanding and generation, with applications now extending to autonomous structured-action settings such as agentic Text-to-SQL pipelines [ 21 ] . Yet deploying LLMs in real-world settings remains challenging because Transformer inference scales linearly with depth and quadratically with sequence length, leading to high computational cost."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p2.1",
+    "text": "Existing efficient-inference work spans quantization [ 3 , 17 , 8 ] , knowledge distillation [ 11 , 29 ] , and lightweight attention or architectural redesign [ 12 ] . More recently, depth-sparse methods such as Mixture-of-Depths (MoD) [ 18 ] , D-LLM [ 10 ] , and DLO [ 22 ] reduce computation by executing full blocks only for selected tokens or layers, demonstrating that token contributions are highly non-uniform and that conditional depth execution can significantly reduce FLOPs."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p3.1",
+    "text": "Despite these advances, current depth-sparse approaches still face practical limitations: many depend on task-specific tuning or specialized training pipelines, weakening the portability of pre-trained checkpoints; fixed or heuristic token-retention schedules may misallocate computation across layers with different transformation roles; and methods requiring substantial architectural intervention increase implementation complexity and reduce reproducibility in off-the-shelf deployment."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p4.1",
+    "text": "To address these issues, we propose Adaptive Depth Sparse Framework: Similarity-Driven Resource Allocation for Pre-Trained LLMs (AdaDSF), an adaptive depth-sparse framework that converts pre-trained LLMs into sparse variants with minimal architectural change. Our key observation is that layers contribute unevenly to representation transformation, measured via cosine similarity between layer input and output hidden states. AdaDSF assigns layer-wise token retention ratios from this signal, applies a lightweight router to select informative tokens, and introduces a feature-preserving alignment objective to match sparse and dense representations."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p5.1",
+    "text": "Our contributions: (i) similarity-driven depth allocation , deriving token retention ratios from hidden-state similarity statistics so that more compute goes to layers with stronger representation transformation; (ii) lightweight routing via an MLP-based token router for dynamic per-layer selection without redesigning the Transformer backbone; (iii) a feature-preserving alignment objective that preserves intermediate and final dense-teacher representations under sparse inference; and (iv) empirical validation on GPT-NeoX and Qwen2.5, achieving better accuracy–efficiency trade-offs than strong depth-sparse baselines under comparable sparsity."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "2 Related Work"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "2.1 Sparse Conditional Computation in LLMs"
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS1.p1.1",
+    "text": "Sparse conditional computation has become a major direction for efficiency. Mixture-of-Experts (MoE) methods activate only a subset of experts per token, increasing capacity without proportional compute growth. Switch Transformer [ 7 ] simplifies expert routing for stable large-scale sparse training, and GShard [ 13 ] combines conditional execution with scalable sharding. These works show that conditional activation can preserve performance with reduced effective computation, but they sparsify the expert dimension rather than depth-sparse token flow in standard dense backbones. A complementary line beyond expert sparsity has shown that representation-level supervision — aligning intermediate features rather than only final outputs — can substantially improve downstream performance under reduced computation [ 28 ] , providing a broader principle for the alignment objective we develop later."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "2.2 Depth-sparse Sparsification and Token Routing"
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS2.p1.1",
+    "text": "Orthogonal to expert sparsity, depth-sparse methods reduce redundant computation along Transformer layers. MoD [ 18 ] executes full blocks only on selected tokens under a fixed budget, forwarding the rest through residual paths; D-LLM [ 10 ] adds dynamic layer-level execution with reduced KV-cache usage; DLO [ 22 ] combines skipping and expansion. Token pruning in vision transformers [ 23 , 20 , 6 ] provides further evidence that uniform token computation is inefficient. Beyond direct depth-sparse work, analogous dynamic-gating principles appear in adjacent settings, where regime-aware gating adapts feature importance to changing contexts [ 27 ] and graph-structured state-space models exploit instance-specific dynamics for structured prediction [ 15 ] — supporting input-dependent compute allocation over static schedules."
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS2.p2.1",
+    "text": "Different from prior approaches relying on fixed or heuristic schedules, AdaDSF derives layer-wise retention from representation-transformation statistics — a data-driven compute allocation principle. Unlike prior adaptive depth approaches, our method requires no modifications to internal attention or layer expansion; the similarity-based retention strategy applies to existing Transformers without structural change. Feature-preserving alignment further improves robustness with only minimal modification to off-the-shelf models."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "3 Methods"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "3.1 Preliminary: Decoder-only Transformer"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS1.p1.1",
+    "text": "We briefly review a standard decoder-only Transformer layer. Given hidden states H in , self-attention is"
+  },
+  {
+    "tag": "table",
+    "id": "S3.EGx1",
+    "text": "| | Attention ⁡ ( Q , K , V ) = softmax ⁡ ( Q ​ K ⊤ d k ) ​ V , | | (1)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS1.p1.2",
+    "text": "the feed-forward network is"
+  },
+  {
+    "tag": "table",
+    "id": "S3.EGx2",
+    "text": "| | FFN ⁡ ( x ) = W 2 ​ ( σ ⁡ ( W 1 ​ x + b 1 ) ) + b 2 , | | (2)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS1.p1.3",
+    "text": "and the layer output is"
+  },
+  {
+    "tag": "table",
+    "id": "S3.EGx3",
+    "text": "| | H out = LayerNorm ⁡ ( H in + FFN ⁡ ( Attention ⁡ ( H in ) ) ) . | | (3)"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "3.2 Problem Formulation and Framework Overview"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS2.p1.1",
+    "text": "Given a pre-trained dense LLM with L decoder layers, our goal is a depth-sparse variant that reduces inference FLOPs while preserving the dense teacher’s behavior. Different dense layers contribute unequally to representation transformation; we quantify this via cosine similarity between layer input and output hidden states and use it to assign layer-specific token retention ratios ."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS2.p2.1",
+    "text": "As shown in Fig. 1 , Adaptive Depth Sparse Framework: Similarity-Driven Resource Allocation for Pre-Trained LLMs has three components: (i) similarity-driven layer-wise token retention computes retention ratios from dense-layer similarity statistics; (ii) a sparse module with lightweight token router where each sparse layer contains a router and a Transformer layer, with the router selecting Top- K informative tokens per the assigned ratio; and (iii) feature-preserving alignment training that aligns intermediate and final outputs between sparse and dense models. The design enables direct conversion of off-the-shelf checkpoints with minimal architectural changes."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "3.3 Similarity-Driven Layer-wise Token Retention"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS3.p1.1",
+    "text": "For the i -th dense layer, let x in ( i ) and x out ( i ) be its input/output representations. We define"
+  },
+  {
+    "tag": "table",
+    "id": "S3.EGx4",
+    "text": "| | s i = CosSim ⁡ ( x in ( i ) , x out ( i ) ) = x in ( i ) ⋅ x out ( i ) ‖ x in ( i ) ‖ ​ ‖ x out ( i ) ‖ . | | (4)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS3.p1.2",
+    "text": "Using a calibration subset, we obtain similarity vector s = [ s 1 , … , s L ] ."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS3.p2.1",
+    "text": "Step 1: Temperature-normalized weighting."
+  },
+  {
+    "tag": "table",
+    "id": "S3.EGx5",
+    "text": "| | w ~ i = exp ⁡ ( s i − max ⁡ ( s ) τ ) , w i = w ~ i ∑ j = 1 L w ~ j . | | (5)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS3.p3.1",
+    "text": "Step 2: Deviation scaling."
+  },
+  {
+    "tag": "table",
+    "id": "S3.EGx6",
+    "text": "| | z i = β ⁡ ( 1 L ​ ∑ j = 1 L w j − w i ) , | | (6)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS3.p3.2",
+    "text": "where β > 0 controls deviation magnitude (we set β = 10 )."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS3.p4.1",
+    "text": "Step 3: Sigmoid mapping to bounded ratio."
+  },
+  {
+    "tag": "table",
+    "id": "S3.EGx7",
+    "text": "| | r i ′ = 0.05 + 0.9 ⋅ 1 1 + exp ⁡ ( − z i ) . | | (7)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS3.p5.1",
+    "text": "Step 4: Global budget correction. Given target average retention t , we rescale"
+  },
+  {
+    "tag": "table",
+    "id": "S3.EGx8",
+    "text": "| | r i = t ​ L ∑ j = 1 L r j ′ ​ r i ′ , s.t. ​ ∑ i = 1 L r i = t ​ L , | | (8)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS3.p5.2",
+    "text": "so layers with larger estimated transformation receive more compute under a fixed global budget."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "3.4 Sparse Module with Lightweight Token Router"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS4.p1.1",
+    "text": "Each sparse layer is a trainable module composed of a lightweight MLP router and one Transformer layer. For hidden states x ( i ) ∈ ℝ b × s × d , the router predicts token importance scores and selects Top- K i tokens, with K i = ⌊ r i ⋅ s ⌋ , yielding a binary mask m ( i ) ∈ ℝ b × s × 1 and selected tokens x ^ ( i ) = x ( i ) ⊙ m ( i ) . Selected tokens are processed by the Transformer layer; unselected tokens bypass computation through the residual path. The router-score pathway is kept differentiable during training to enable end-to-end optimization."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "3.5 Feature-Preserving Alignment Training"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS5.p1.1",
+    "text": "Depth sparsification introduces representation shift because some tokens skip full computation. We therefore align sparse and dense trajectories at both intermediate and output levels. This echoes recent work on instance-aware representation alignment, where per-instance correspondences capture fine-grained variation more effectively than coarse global matching [ 9 ] ; in our setting, each token plays the role of an instance whose sparse-model representation must align to its dense-model counterpart."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS5.p2.1",
+    "text": "(1) Hidden-state alignment. For layer l :"
+  },
+  {
+    "tag": "table",
+    "id": "S3.EGx9",
+    "text": "| | ℒ hid ( l ) = ‖ Softmax ⁡ ( h sparse ( l ) ) − Softmax ⁡ ( h dense ( l ) ) ‖ 2 . | | (9)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS5.p3.1",
+    "text": "(2) Output distribution alignment."
+  },
+  {
+    "tag": "table",
+    "id": "S3.EGx10",
+    "text": "| | ℒ align = ∑ c = 1 C P dense ​ ( c | x ) ​ log ⁡ P dense ​ ( c | x ) P sparse ​ ( c | x ) . | | (10)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS5.p4.1",
+    "text": "Overall objective."
+  },
+  {
+    "tag": "table",
+    "id": "S3.EGx11",
+    "text": "| | ℒ = ℒ align + 1 L ​ ∑ l = 1 L ℒ hid ( l ) . | | (11)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS5.p4.2",
+    "text": "This objective preserves dense behavior while enabling efficient sparse inference."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "4 Experiments"
+  },
+  {
+    "tag": "p",
+    "id": "S4.p1.1",
+    "text": "This section provides an empirical evaluation of AdaDSF covering settings, protocols, and analysis."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "4.1 Experimental Setup"
+  },
+  {
+    "tag": "h5",
+    "id": null,
+    "text": "Models."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.SSS0.Px1.p1.1",
+    "text": "AdaDSF is evaluated on three representative models: GPT-NeoX-130M, Qwen2.5-0.5B, and Qwen2.5-1.5B."
+  },
+  {
+    "tag": "h5",
+    "id": null,
+    "text": "Datasets."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.SSS0.Px2.p1.1",
+    "text": "Two regimes are considered. GPT-NeoX is trained on Wikitext103, representing a pretraining scenario. Qwen2.5 models are trained on instruction-tuning data — GenQA [ 4 ] , InfinityInstruct [ 14 ] , and OpenHermes2.5 [ 25 ] — to simulate settings without pretraining resources."
+  },
+  {
+    "tag": "h5",
+    "id": null,
+    "text": "Evaluation Tasks."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.SSS0.Px3.p1.1",
+    "text": "We evaluate on language modeling (Wikitext103 test set) and six commonsense reasoning benchmarks: ARC-Challenge (AC), ARC-Easy (AE) [ 5 ] , HellaSwag (HS) [ 30 ] , PIQA (PI) [ 1 ] , WinoGrande (WG) [ 19 ] , and OpenBookQA (OB) [ 16 ] ."
+  },
+  {
+    "tag": "h5",
+    "id": null,
+    "text": "Metrics."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.SSS0.Px4.p1.1",
+    "text": "Token retention ratio gives the proportion of tokens preserved at inference; computational cost is measured by normalized FLOPs (sparse over dense). For reasoning, we report accuracy with average score (Avg) and degradation relative to dense (Diff)."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "4.2 Overall Performance"
+  },
+  {
+    "tag": "table",
+    "id": "S4.T1.st1.3",
+    "text": "| Model | Accuracy (%) | FLOPs ( ↓ ) | AC | AE | HS | PI | WG | OB | Avg ( ↑ ) | Diff ( ↑ ) | Qwen2.5-0.5B | 32.3 | 64.6 | 52.1 | 70.2 | 56.3 | 35.2 | 51.7 | 0 | 1 | MoD | 30.5 | 52.1 | 40.5 | 63.3 | 52.5 | 27.8 | 44.4 | -7.3 | 0.784 | DLO | 29.8 | 62.5 | 45.3 | 68.5 | 53.7 | 30.4 | 48.3 | -3.4 | 0.973 | AdaDSF (Ours) | 30.6 | 63.2 | 44.8 | 67.5 | 55.1 | 33.4 | 49.1 | -2.6 | 0.785 | Qwen2.5-1.5B | 44.9 | 75.3 | 67.7 | 75.5 | 63.2 | 40.8 | 61.2 | 0 | 1 | MoD | 32.8 | 56.2 | 48.9 | 66.0 | 52.5 | 29.2 | 47.6 | -13.6 | 0.901 | DLO | 40.5 | 70.6 | 54.2 | 74.5 | 60.3 | 40.0 | 56.6 | -4.6 | 0.984 | AdaDSF (Ours) | 39.4 | 73.5 | 58.6 | 73.1 | 61.6 | 38.2 | 57.4 | -3.8 | 0.901"
+  },
+  {
+    "tag": "table",
+    "id": "S4.T1.st2.3",
+    "text": "| Ratio | Model | Accuracy (%) | FLOPs ( ↓ ) | AC | AE | HS | PI | WG | OB | Avg ( ↑ ) | Diff ( ↑ ) | 100% | Qwen2.5-0.5B | 32.3 | 64.6 | 52.1 | 70.2 | 56.3 | 35.2 | 51.7 | 0 | 1 | 90% | MoD | 32.5 | 53.4 | 45.1 | 65.7 | 53.8 | 31.0 | 46.9 | -4.8 | 0.889 | DLO | 31.8 | 65.7 | 44.3 | 67.5 | 54.2 | 33.4 | 49.5 | -2.2 | 1.110 | AdaDSF (Ours) | 31.6 | 64.2 | 45.7 | 68.1 | 54.8 | 32.0 | 49.4 | -2.3 | 0.889 | 80% | MoD | 30.5 | 52.1 | 40.5 | 63.3 | 52.5 | 27.8 | 44.4 | -7.3 | 0.784 | DLO | 29.8 | 62.5 | 45.3 | 68.5 | 53.7 | 30.4 | 48.3 | -3.4 | 0.973 | AdaDSF (Ours) | 30.6 | 63.2 | 44.8 | 67.5 | 55.1 | 33.4 | 49.1 | -2.6 | 0.785 | 70% | MoD | 26.6 | 47.4 | 39.9 | 63.3 | 49.2 | 27.0 | 42.2 | -9.5 | 0.684 | DLO | 28.4 | 58.3 | 40.6 | 64.4 | 53.5 | 32.7 | 46.3 | -5.4 | 0.840 | AdaDSF (Ours) | 29.7 | 61.7 | 42.3 | 67.6 | 53.9 | 31.2 | 47.7 | -4.0 | 0.684"
+  },
+  {
+    "tag": "table",
+    "id": "S4.T2.3",
+    "text": "| Ratio | Model | Wikitext103 PPL ( ↓ ) | FLOPs ( ↓ ) | 100% | GPT-Neox | 17.9 | 1.000 | 90% | MoD | 19.9 | 0.885 | D-LLM | 1955.3 | 1.020 | DLO | 18.3 | 1.110 | AdaDSF (Ours) | 18.5 | 0.886 | 80% | MoD | 21.6 | 0.778 | D-LLM | 2019.0 | 0.886 | DLO | 19.6 | 0.964 | AdaDSF (Ours) | 18.9 | 0.787 | 70% | MoD | 24.0 | 0.678 | D-LLM | 2078.0 | 0.759 | DLO | 21.3 | 0.827 | AdaDSF (Ours) | 19.9 | 0.680"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Experiments on Qwen2.5"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.SSSx1.p1.1",
+    "text": "Table 1 reports performance of different depth-sparse frameworks on Qwen2.5-0.5B and Qwen2.5-1.5B. All test-task samples are excluded from training; since D-LLM is not applicable, comparisons cover MoD and DLO. The proposed method consistently outperforms both on either model, with average performance closer to the dense baseline — indicating stronger generalization. The advantage remains stable across token retention ratios (Table 1(b) )."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Experiments on GPT-Neox"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.SSSx2.p1.1",
+    "text": "We evaluate AdaDSF against MoD, D-LLM, and DLO on Wikitext103 with GPT-NeoX-130M at retention ratios of 90%, 80%, and 70%. Table 2 shows AdaDSF achieves the lowest PPL among sparse methods at every compression level while maintaining the lowest or near-lowest normalized FLOPs. At 80%, AdaDSF reaches PPL 18.9 vs. 21.6 (MoD), 2019 (D-LLM), 19.6 (DLO), using only 0.787 × the FLOPs of dense. The severe degradation of D-LLM indicates it is not suitable for standard autoregressive pretraining; AdaDSF’s PPL stays close to the dense baseline (17.9), demonstrating stable, efficient sparsification under substantial token reduction."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "4.3 Ablation Studies"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS3.p1.1",
+    "text": "We conducted ablations on GPT-NeoX-130M and Qwen2.5 across Wikitext103 and the commonsense reasoning tasks."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Similarity-Based Token Retention Ratio Allocation."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS3.SSSx1.p1.1",
+    "text": "Table 3 reports the effect of similarity-driven allocation: without it, PPL is 19.69; with it, the optimal PPL drops to 18.91. Variance of the retention ratio is controlled by τ — smaller τ yields higher variance and improved performance."
+  },
+  {
+    "tag": "table",
+    "id": "S4.T3.3",
+    "text": "| Model | Metric/PPL ( ↓ ) | GPT-Neox-AdaDSF (w/o τ ) | 19.69 | GPT-Neox-AdaDSF ( τ =0.25) | 19.37 | GPT-Neox-AdaDSF ( τ =0.1) | 19.15 | GPT-Neox-AdaDSF ( τ =0.05) | 18.91"
+  },
+  {
+    "tag": "table",
+    "id": "S4.T4.3",
+    "text": "| Loss function | Metric/PPL ( ↓ ) | L causal | 20.14 | Ours | 18.91"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Intermediate Layer Output Alignment."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS3.SSSx2.p1.1",
+    "text": "The joint training strategy aligns intermediate representations between dense and sparse models, allowing the router to dynamically select informative tokens while reducing skip-induced perturbation. Table 4 shows that this loss significantly improves AdaDSF."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "4.4 Discussion"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS4.p1.1",
+    "text": "The 0.8%–4.7% average improvement is achieved without modifying the internal architecture of the model. Compared to approaches that require structural changes, our strategy is simple, lightweight, and easy to integrate into existing pipelines — a favorable efficiency–complexity trade-off that highlights the contribution’s practical value in deployment-oriented scenarios."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "4.5 Future Work"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS5.p1.1",
+    "text": "Although our experiments are limited to models up to 1.5B parameters, the proposed method is inherently scalable. We plan to extend evaluation to larger LLMs (7B+) in future work to further validate generality and robustness."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "5 Conclusion"
+  },
+  {
+    "tag": "p",
+    "id": "S5.p1.1",
+    "text": "We presented Adaptive Depth Sparse Framework: Similarity-Driven Resource Allocation for Pre-Trained LLMs (AdaDSF), an adaptive depth-sparse framework that converts off-the-shelf pre-trained LLMs into efficient sparse variants with minimal architectural change. The core idea is to allocate layer-wise compute by hidden-state similarity, route tokens dynamically with a lightweight MLP, and preserve dense behavior via feature-level alignment. On commonsense reasoning, AdaDSF consistently yields smaller performance degradation than existing depth-sparse baselines under matched sparsity, offering a better efficiency–accuracy trade-off and a practical path for adapting pre-trained dense models to resource-constrained deployment without retraining from scratch."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Acknowledgement"
+  },
+  {
+    "tag": "p",
+    "id": "Sx1.p1.1",
+    "text": "This study was supported by the National Key Research and Development Program of China (2023YFC2415400); the National Natural Science Foundation of China (T2422012); the Guangdong Basic and Applied Basic Research (2024B1515020088); the High Level of Special Funds (G030230001, G03034K003); the Guangdong Key Research and Development Program (2025B1111080001); the SUSTech Fang Keng Faculty Award."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "References"
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Instructions for reporting errors"
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the methods listed below:"
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "Tip: You can select the relevant text first, to include it in your report."
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "Our team has already identified the following issues . We appreciate your time reviewing and reporting rendering errors we may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability should not be a barrier to accessing research. Thank you for your continued support in championing open access for all."
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion , and welcome developer contributions ."
+  }
+]

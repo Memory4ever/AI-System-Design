@@ -1,0 +1,259 @@
+Source: https://arxiv.org/html/2611.07543v1
+Extraction: HTML text before bibliography; figures omitted.
+OptIMerge: Optimization-Based Merging of Diffusion Models
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Related Work
+3 Methodology: The OptIMerge Framework
+3.1 The Inadequacy of Scalar Interpolation
+3.2 Diffusion Model Merging with OptIMerge
+3.2.1 Parameterizing Attention Modules
+3.2.2 Parameterizing Convolutional Modules
+4 Experiments
+4.1 Experimental Setup
+4.2 Results: Multi-Task Image Restoration
+4.2.1 Baselines and OptIMerge Variants
+4.3 Merging Personalized T2I Models
+5 Conclusion
+References
+A Implementation Details
+A.1 Image Restoration tasks
+A.2 Text-to-Image Subject-Style Personalization Tasks
+B Additional Ablations and Experiments for OptIMerge
+B.1 Ablation on parametrization of Attention Module
+B.2 Ablation over low rank r r in Attention Modules and Conv Modules
+B.3 Generalizing to three component model merge
+C Additional Qualitative Results for OptIMerge
+License: CC BY 4.0
+arXiv:2611.07543v1 [cs.CV] 05 Nov 2026
+OptIMerge: Optimization-Based Merging of Diffusion Models
+Viraj Shah
+† † thanks: Equal contribution.
+Ashwini Pokle 1 1 footnotemark:
+1
+Peyman Milanfar
+Mauricio Delbracio
+Hossein Talebi
+Affiliation: [0.5ex]
+Google
+Affiliation: [0.5ex]
+{virajshah, apokle, milanfar, mdelbra, htalebi}@google.com
+Abstract
+The arithmetic merging of weights from multiple task-specific models fine-tuned from a shared base model, commonly known as model souping, has emerged as a popular strategy for multi-task learning without the computational overhead of joint retraining.
+However, naive scalar weight averaging frequently leads to severe performance degradation when the constituent models learn structurally divergent feature representations, leading to destructive parameter interference.
+We study this problem in a largely unexplored setting: merging image-to-image (I2I) diffusion models fine-tuned for dense, pixel-accurate tasks such as image restoration. Unlike the large language models (LLMs) and text-to-image (T2I) diffusion models for which most merging methods were developed, I2I experts encode conflicting spatial priors ( e.g. , anisotropic motion-blur vs. isotropic defocus-blur) in their convolutional filters, where both naive soup and LLM-style element-wise merging introduce visible artifacts.
+We introduce OptIMerge , a gradient-based optimization framework: instead of relying on heuristic scalars, OptIMerge learns highly expressive, yet parameter-efficient merger coefficients by minimizing a multi-task diffusion loss over a small set of 100 ​ – ​ 500 100\text{--}500 images.
+OptIMerge parameterizes the merge with architecture-aware transformations: for attention layers, a structured low-rank feature alignment with explicit channel biases; for convolutional layers, per-kernel merger coefficients, and a low-rank Cayley transform that aligns channels by orthogonal rotation without distorting the filters.
+By keeping the experts frozen and optimizing only these lightweight merger parameters (equivalent to < 0.4 % <0.4\% of the network footprint), OptIMerge achieves simultaneous multi-task capabilities that rival computationally expensive joint training and decisively outperform zero-shot model soups.
+1 Introduction
+Large-scale image diffusion models have become widely adopted for high-quality visual synthesis such as generating photorealistic images from open-ended text prompts ( Dhariwal and Nichol, 2021 ; Ho et al., 2020 ; Song et al., 2021 ; Rombach et al., 2022 ) .
+Beyond standalone generation, the rich structural and semantic representations embedded within these networks function as powerful generative priors.
+Consequently, to harness these priors for specific downstream applications, a single pre-trained base model is frequently fine-tuned to master specific downstream domains,yielding specialized expert models tailored to distinct tasks.
+While these individual experts achieve excellent single-task performance, deploying a separate multi-gigabyte backbone, such as a U-Net, for every distinct capability incurs a prohibitive memory and computational footprint.
+Model merging ( Wortsman et al., 2022 ; Ilharco et al., 2023 ) presents a practical solution to this inefficiency, allowing the unification of weights from multiple fine-tuned experts into a single, multi-task architecture without the extensive overhead of joint retraining.
+While model merging has seen significant success in standard text-to-image (T2I) generation ( Biggs et al., 2024 ) , its application to dense image-to-image (I2I) translation tasks, such as image restoration, remains relatively under-explored.
+To adapt a base T2I model for I2I applications,
+the input image is incorporated as an additional conditioning signal to the base model
+( Rombach et al., 2022 ; Brooks et al., 2023 ; Lin et al., 2024 ) which is then independently fine-tuned to resolve distinct physical degradations. This process yields specialized restoration experts—such as one model tailored for anisotropic motion deblurring, and another for isotropic defocus deblurring.
+One of the prevailing methods for unifying such experts is zero-shot weight averaging ( Wortsman et al., 2022 ; Biggs et al., 2024 ) , also known as souping (Fig. 1 (a)), which interpolates the constituent network weights using a single, heuristically chosen global scalar (e.g., α = 0.5 \alpha=0.5 ). Such uniform scalar approach rests on two assumptions: all layers contribute equally to the merged multi-task objective, and the experts’ features are aligned. However, diffusion U-Net is a deeply heterogeneous architecture: attention modules govern global semantics and cross-channel interactions, while convolutional filters dictate continuous spatial geometry and high-frequency edge detection ( Tumanyan et al., 2023 ; Zhang et al., 2023 ; Frenkel et al., 2024 ) .
+Secondly, I2I experts are obtained by independent, full-parameter fine-tuning of the entire U-Net, which can misalign their representations throughout the network and store physically conflicting spatial priors ( e.g. , anisotropic motion-blur versus isotropic defocus kernels) in the same convolutional filters. Uniformly averaging such experts therefore causes severe destructive interference. Merging methods from other domains do not resolve this: LLM merging algorithms ( Yadav et al., 2023 ; Yu et al., 2024 ) rely on element-wise pruning, or random dropout that fracture the spatial filters, while T2I merging methods ( Shah et al., 2024 ; Shenaj et al., 2025 ; Wu et al., 2024 ) compose concept-specific LoRAs that typically modify only the attention layers. Consequently, there is critical need to transition from manually guessing a single heuristic scalar to systematically learning
+expressive, architecture-aware merging parameters.
+Motivated by this need for structural granularity, we introduce OptIMerge , an optimization-based model merging framework tailored specifically for I2I diffusion models.
+By utilizing a small calibration dataset ( 100 ​ – ​ 500 100\text{--}500 images) and keeping the constituent expert networks strictly frozen, OptIMerge optimizes highly expressive multi-task merger parameters via standard gradient descent ( Figure 1 (c)).
+To ensure that this merging process remains lightweight, stable, and expressive, we propose architecture-aware parameterizations that update less than 0.4 % 0.4\% of the network footprint.
+As attention and convolutional layers have distinct functional roles, we parameterize their merging distinctly (Fig. 1 (b,d)). For attention layers, we propose a modified low-rank parameterization, which we refer to as biased LoRA , to smoothly blend semantic features. For convolutional layers, preserving spatial integrity requires a kernel-centric approach that merges filters as indivisible units. However, because this dense filter-level fusion incurs a prohibitive parameter overhead, we introduce a novel low-rank Cayley transform to efficiently align divergent feature spaces prior to interpolation.
+We comprehensively evaluate OptIMerge with a primary focus on complex, structurally conflicting I2I restoration tasks (e.g., reconciling Motion and Defocus deblurring, and Super-Resolution).
+Our empirical evaluations demonstrate that learning structured, geometry-aware coefficients successfully resolves clashing spatial priors to achieve Pareto-optimal multi-task retention, vastly outperforming heuristic souping. Finally, as a proof of concept beyond our primary I2I setting, we show that OptIMerge can also be applied to merge subject- and style-personalized T2I models such that both concepts are retained in resulting merged model.
+2 Related Work
+LLM Task Arithmetic and Model Merging. Wortsman et al. (2022) introduced “model souping” via uniform weight averaging ( α = 0.5 \alpha=0.5 ), which Ilharco et al. (2023) and Ortiz-Jimenez et al. (2023) extended to task arithmetic, and Diffusion Soup ( Biggs et al., 2024 ) adapted for zero-shot style mixing in text-to-image generation. While model merging has matured rapidly for Large Language Models (LLMs)—producing numerous zero-shot routing, weighting, and pruning algorithms ( Matena and Raffel, 2022 ; Yadav et al., 2023 ; Yu et al., 2024 ) —merging strategies for dense Image-to-Image (I2I) diffusion models remain significantly under-explored. Unlike text generation, I2I tasks ingest concatenated high-dimensional image latents and rely heavily on the continuous 2D spatial geometry of convolutional filters to reconstruct high-fidelity pixels. Consequently, adapting state-of-the-art LLM merging algorithms presents fundamental architectural roadblocks. Leading LLM methods such as TIES-Merging ( Yadav et al., 2023 ) and DARE ( Yu et al., 2024 ) rely on aggressive element-wise operations: magnitude thresholding, sign-consensus voting, and unconstrained random parameter dropout (e.g., p = 0.9 p=0.9 ). While effective for massively redundant 1D linear layers in Transformers, these operations are fundamentally incompatible with physical K × K K\times K spatial filters. Applying unconstrained element-wise pruning or random dropout to a 4D vision U-Net tensor treats a 3 × 3 3\times 3 convolutional kernel as an unorganized bag of independent scalars, destroying the continuous 2D geometry required to represent visual features like edge detectors or directional blurs and inducing severe high-frequency artifacts. Recent methods for concept composition, such as MoLE ( Wu et al., 2024 ) , ZipLoRA ( Shah et al., 2024 ) , and LoRA.rar ( Shenaj et al., 2025 ) explore the T2I tasks focusing specifically on merging Low-Rank Adaptations (LoRAs). Because LoRA fine-tuning in diffusion models is conventionally applied only to attention layers, these merging techniques naturally do not account for spatial convolutions, and cannot address the clashing 2D priors in I2I mergers.
+Feature Alignment and Optimization-Based Merging. Computer vision alignment algorithms such as Git Re-Basin ( Ainsworth et al., 2023 ) and ZipIt! ( Stoica et al., 2024 ) attempt to resolve interference by matching unaligned channels, but introduce severe architectural and computational bottlenecks for diffusion models. Designed primarily for discriminative classification networks preserving lower-dimensional decision boundaries, they fail to preserve the sensitive, continuous spatial image manifold of generative models. Specifically, ZipIt! merges unaligned channels by altering intermediate layer dimensionalities, natively breaking the strict symmetrical channel-matching required by the dense skip-connections of a U-Net, whereas Git Re-Basin relies on discrete bipartite matching and optimal transport that are prohibitively expensive to scale to an 890 ​ M 890\text{M} -parameter generative U-Net. Meanwhile, existing optimization-based merging frameworks such as AdaMerging ( Yang et al., 2024 ) and evolutionary recipe search ( Akiba et al., 2025 ) optimize coarse layer- or block-wise scalars, struggling to scale to high-dimensional matrices. In contrast, OptIMerge directly parameterizes structured low-rank channel routing and exact orthogonal rotations (via the Cayley transform) within a fast, differentiable gradient-descent loop to dynamically align and merge diverging feature spaces.
+3 Methodology: The OptIMerge Framework
+Let W A W_{A} and W B W_{B} represent the frozen parameter tensors of two expert diffusion models, independently fine-tuned for Task A and Task B.
+Our objective is to construct a unified weight tensor, W merge W_{\text{merge}} , that achieves high performance on both tasks without the overhead of joint retraining.
+To achieve this, we introduce a set of learnable parameters θ \theta that formulate a dense merger coefficient matrix M θ ∈ [ 0 , 1 ] M_{\theta}\in[0,1] . The merged weights are computed via an element-wise convex combination:
+W merge ​ ( θ ) = M θ ⊙ W A + ( 𝟏 − M θ ) ⊙ W B W_{\text{merge}}(\theta)=M_{\theta}\odot W_{A}+(\mathbf{1}-M_{\theta})\odot W_{B}
+(1)
+where ⊙ \odot denotes the Hadamard product.
+We optimize the parameters θ \theta by minimizing the standard conditional diffusion denoising loss over a combined calibration
+dataset 𝒟 = 𝒟 A ∪ 𝒟 B \mathcal{D}=\mathcal{D}_{A}\cup\mathcal{D}_{B} .
+Keeping the base expert weights strictly frozen, the optimization objective is defined as:
+min θ ⁡ 𝔼 z , c ∼ D , ϵ ∼ 𝒩 ⁡ ( 𝟎 , 𝐈 ) , t ​ [ ‖ ϵ − ϵ ϕ ​ ( z t , t , c , W m ​ e ​ r ​ g ​ e ​ ( θ ) ) ‖ 2 2 ] \min_{\theta}\mathbb{E}_{z,c\sim D,\,\epsilon\sim\mathcal{N}(\mathbf{0},\mathbf{I}),\,t}\left[\left\|\epsilon-\epsilon_{\phi}\left(z_{t},t,c;W_{merge}(\theta)\right)\right\|_{2}^{2}\right]
+(2)
+where z t z_{t} is the noisy latent at timestep t t , c c represents the task-specific conditioning (e.g., text prompts or conditioning images), and ϵ ϕ \epsilon_{\phi} is the denoising network parameterized by the dynamically merged weights W m ​ e ​ r ​ g ​ e ​ ( θ ) W_{merge}(\theta) .
+Here, 𝒟 A \mathcal{D}_{A} and 𝒟 B \mathcal{D}_{B} represent small, held-out
+in-domain datasets (e.g., ∼ \sim 100-500 samples)
+for Task A and Task B, respectively.
+To provide a stable optimization landscape and ground our method against standard task arithmetic baselines, we carefully initialize θ \theta such that M θ = 0.5 ⋅ 𝟏 M_{\theta}=0.5\cdot\mathbf{1} . Consequently, the optimization trajectory begins exactly at the naive arithmetic model soup, allowing the network to learn continuous, structure-aware deviations from the uniform average.
+3.1 The Inadequacy of Scalar Interpolation
+The most constrained formulation of the merging objective limits M θ M_{\theta} to a single global scalar, functionally equivalent to optimizing the interpolation coefficient in standard task arithmetic.
+Relaxing this constraint to intermediate dimensionalities, such as learning a distinct scalar per architectural block (e.g., U-Net down-blocks, mid-block, and up-blocks) or a distinct scalar per layer, expands the hypothesis space but fundamentally restricts the routing mechanism to uniform interpolation across all feature channels simultaneously.
+Empirically, we observe that optimizing such low-dimensional scalar coefficients yields a highly constrained optimization landscape. Gradient descent frequently drives these scalar parameters to binary extremes ( 0 0 or 1 1 ), effectively inducing a hard routing between experts rather than discovering a complementary blend.
+More critically, scalar interpolation implicitly assumes that the learned feature manifolds of both models are perfectly aligned and independently composable.
+It inherently lacks the representational capacity to resolve permutation drift or facilitate complex cross-channel feature compositions.
+These limitations necessitated a shift from uniform scalar routing to structured, high-dimensional matrix parameterizations.
+To effectively route information across a latent diffusion U-Net, we must recognize that the architecture relies on two fundamentally different mathematical topologies: dense attention projections and localized spatial convolutions.
+Applying a uniform matrix parameterization across both layer types is suboptimal and prone to failure.
+•
+Attention modules (e.g. W Q , W K , W V W_{Q},W_{K},W_{V} projections) govern global context and cross-channel feature interactions. Because they lack a physical spatial dimension, they are highly sensitive to representation misalignment and permutation symmetries.
+Therefore, they demand parameterizations that can explicitly shift global channel distributions and apply unconstrained low-rank projections to reconcile misaligned feature spaces.
+•
+Convolutional modules (e.g. K × K K\times K spatial filters) govern the physical geometry, edges, and localized textures of the generated image. Applying unconstrained alignments here risks compounding magnitude scaling and fracturing the physical shape of the kernels. Therefore, they strictly require parameterizations that treat spatial filters as atomic units and leverage (orthogonal) transformations to align feature spaces without distorting weight magnitudes.
+Motivated by these two distinct requirements, we introduce tailored matrix parameterizations for attention and convolutional modules in the next section.
+3.2 Diffusion Model Merging with OptIMerge
+3.2.1 Parameterizing Attention Modules
+Attention modules ( W Q , W K , W V , W O ∈ ℝ d o ​ u ​ t × d i ​ n W_{Q},W_{K},W_{V},W_{O}\in\mathbb{R}^{d_{out}\times d_{in}} ) represent dense, high-dimensional parameter spaces that require fine-grained routing.
+While a standard Low-Rank Adaptation (LoRA) formulation, M θ = σ ⁡ ( U m ​ i ​ x ​ V m ​ i ​ x T ) M_{\theta}=\sigma(U_{mix}V_{mix}^{T}) , offers parameter efficiency, it is topologically restrictive for model merging.
+Optimal merger matrices are rarely strictly low-rank; they typically require a global baseline shift (e.g., anchoring near 0.5 0.5 ) coupled with high-frequency, localized cross-channel perturbations. Forcing a strictly low-rank factorization to simultaneously encapsulate both the global shift and the local interactions is mathematically inefficient and empirically smears the routing coefficients.
+To decouple these objectives, we introduce a biased LoRA strategy for the mixing mask:
+M θ = σ ⁡ ( c + 𝐚𝟏 T + 𝟏 ​ 𝐛 T + U m ​ i ​ x ​ V m ​ i ​ x T ) M_{\theta}=\sigma(c+\mathbf{a}\mathbf{1}^{T}+\mathbf{1}\mathbf{b}^{T}+U_{mix}V_{mix}^{T})
+(3)
+where c ∈ ℝ c\in\mathbb{R} is a global scalar, 𝐚 ∈ ℝ d o ​ u ​ t \mathbf{a}\in\mathbb{R}^{d_{out}} is a row bias vector, 𝐛 ∈ ℝ d i ​ n \mathbf{b}\in\mathbb{R}^{d_{in}} is a column bias vector, and U m ​ i ​ x ∈ ℝ d o ​ u ​ t × r , V m ​ i ​ x ∈ ℝ d i ​ n × r U_{mix}\in\mathbb{R}^{d_{out}\times r},V_{mix}\in\mathbb{R}^{d_{in}\times r} are trainable low-rank matrices. The sigmoid function σ \sigma bounds the elements to [ 0 , 1 ] [0,1] .
+The explicit bias vectors 𝐚 \mathbf{a} and 𝐛 \mathbf{b} act as a powerful architectural inductive bias, enabling the optimizer to independently shift or scale entire feature channels, thereby reserving the capacity of U m ​ i ​ x ​ V m ​ i ​ x T U_{mix}V_{mix}^{T} exclusively for modeling complex cross-channel interactions.
+Furthermore, independent fine-tuning often induces representation misalignment, rendering element-wise blending of unaligned attention spaces fundamentally flawed.
+To correct this prior to interpolation, we introduce an unconstrained low-rank projection adapter to dynamically align Model B’s feature space to Model A:
+W B , a ​ l ​ i ​ g ​ n ​ e ​ d = W B ​ ( I + U a ​ l ​ i ​ g ​ n ​ V a ​ l ​ i ​ g ​ n T ) W_{B,aligned}=W_{B}(I+U_{align}V_{align}^{T})
+(4)
+where U a ​ l ​ i ​ g ​ n U_{align} and V a ​ l ​ i ​ g ​ n V_{align} are trainable low-rank matrices.
+By learning this adapter simultaneously, the network can smoothly reconcile misaligned representations before mixing. The final merged attention weights are thus computed as:
+W m ​ e ​ r ​ g ​ e = M θ ⊙ W A + ( 𝟏 − M θ ) ⊙ W B , a ​ l ​ i ​ g ​ n ​ e ​ d W_{merge}=M_{\theta}\odot W_{A}+(\mathbf{1}-M_{\theta})\odot W_{B,aligned}
+(5)
+3.2.2 Parameterizing Convolutional Modules
+The core representational capacity of an Unet in LDM lies in its 4D convolutional tensors W ∈ ℝ K × K × C i ​ n × C o ​ u ​ t W\in\mathbb{R}^{K\times K\times C_{in}\times C_{out}} .
+Applying unconstrained element-wise mixing destroys the structural integrity of the K × K K\times K spatial filters and fractures the useful anisotropic and isotropic priors.
+We propose two geometry-aware strategies to resolve this:
+Kernel-Centric Merging (Spatial Broadcasting).
+To construct a spatial routing mechanism that preserves the integrity of the filters, we enforce a single learnable coefficient per input-output channel path.
+Treating the K × K K\times K kernel as an atomic unit, we learn a matrix P ∈ ℝ C i ​ n × C o ​ u ​ t P\in\mathbb{R}^{C_{in}\times C_{out}} , apply the sigmoid to obtain M = σ ⁡ ( P ) M=\sigma(P) , and reshape it to ( 1 , 1 , C i ​ n , C o ​ u ​ t ) (1,1,C_{in},C_{out}) . We then broadcast it across the spatial dimensions:
+W m ​ e ​ r ​ g ​ e = M ⊙ W A + ( 𝟏 − M ) ⊙ W B W_{merge}=M\odot W_{A}+(\mathbf{1}-M)\odot W_{B}
+(6)
+By treating the kernel as an indivisible structural unit, the optimizer can seamlessly scale entire directional or radial filters without fracturing them.
+However, while empirically effective, this dense parameterization incurs a massive memory overhead of 𝒪 ⁡ ( C i ​ n ​ C o ​ u ​ t ) \mathcal{O}(C_{in}C_{out}) for the convolutional layers.
+Low-Rank Cayley Transform (Orthogonal Alignment).
+To achieve feature alignment with high parameter efficiency, we transition from dense scalar routing to structural basis alignment.
+Independent fine-tuning of models often induces permutation drift, where models learn to store similar visual features (e.g., edge detectors) in unaligned channels.
+Standard weight matching algorithms treat this as a discrete permutation problem, requiring non-differentiable and computationally expensive bipartite matching heuristics.
+Because permutation matrices are a discrete subgroup of orthogonal matrices, we propose a continuous, differentiable relaxation: dynamically rotating Model B’s feature space into alignment with Model A using an orthogonal rotation matrix R ∈ ℝ C o ​ u ​ t × C o ​ u ​ t R\in\mathbb{R}^{C_{out}\times C_{out}} .
+To learn R R without parameter explosion ( O ⁡ ( C o ​ u ​ t 2 ) O(C_{out}^{2}) ), we parameterize the Cayley Transform via a low-rank bottleneck.
+We learn two matrices A , B ∈ ℝ C o ​ u ​ t × r A,B\in\mathbb{R}^{C_{out}\times r} to construct a skew-symmetric matrix S = A ​ B T − B ​ A T S=AB^{T}-BA^{T} .
+The exact orthogonal rotation matrix is computed as:
+R = ( I − S ) ​ ( I + S ) − 1 R=(I-S)(I+S)^{-1}
+(7)
+Model B’s filters are orthogonally rotated along the output channel dimension. For a filter tensor W B ∈ ℝ K × K × C i ​ n × C o ​ u ​ t W_{B}\in\mathbb{R}^{K\times K\times C_{in}\times C_{out}} , the rotated weights are computed as:
+( W B , r ​ o ​ t ​ a ​ t ​ e ​ d ) x , y , c , i = ∑ j = 1 C o ​ u ​ t ( W B ) x , y , c , j ​ R j , i (W_{B,rotated})_{x,y,c,i}=\sum_{j=1}^{C_{out}}(W_{B})_{x,y,c,j}R_{j,i}
+(8)
+where x , y x,y are spatial indices, c c is the input channel, and i , j i,j index the output channels.
+Finally, we blend the aligned weights using a layer-wise interpolation coefficient α \alpha . To ensure α \alpha remains strictly bounded within ( 0 , 1 ) (0,1) during unconstrained gradient descent, we parameterize it as α = σ ⁡ ( p ) \alpha=\sigma(p) , where p ∈ ℝ p\in\mathbb{R} is a learnable scalar parameter for that specific layer (initialized to 0 0 such that α = 0.5 \alpha=0.5 ), and σ \sigma is the sigmoid function:
+W m ​ e ​ r ​ g ​ e = α ​ W A + ( 1 − α ) ​ W B , r ​ o ​ t ​ a ​ t ​ e ​ d W_{merge}=\alpha W_{A}+(1-\alpha)W_{B,rotated}
+(9)
+This mathematically guarantees an isometric transformation, perfectly preserving the L 2 L_{2} norm and spatial geometry of the filters while smoothly swapping misaligned channels.
+By aligning the feature channels directly rather than relying on dense matrix parameterization, this approach reduces the convolutional parameter footprint from ∼ 109 \sim 109 M down to roughly ∼ 2.4 \sim 2.4 M.
+We initialize the low-rank matrices A A and B B near zero. Consequently, the skew-symmetric matrix S S initializes at the zero matrix, yielding R = I R=I .
+The optimization trajectory begins without any feature rotation, defaulting exactly to the naive arithmetic blend.
+The optimizer only deviates from the identity matrix if an orthogonal rotation minimizes the multi-task objective, ensuring that the transformation resolves representation misalignment without scrambling already aligned features.
+Auxiliary Layers. To maximize parameter efficiency, OptIMerge parameterizes only the high-impact components of the U-Net: the attention projections ( W Q , W K , W V , W O W_{Q},W_{K},W_{V},W_{O} ) and the 4D spatial convolutions. Auxiliary parameters (e.g. normalization layers, time embeddings) are interpolated using a uniform scalar average ( α = 0.5 \alpha=0.5 ).
+4 Experiments
+4.1 Experimental Setup
+Task & Datasets. We evaluate OptIMerge on pairs of image restoration tasks whose experts learn conflicting spatial priors: (1) super-resolution (DF2K dataset ( Lim et al., 2017 ; Agustsson and Timofte, 2017 ; Zhou et al., 2025 ) ) paired with motion deblurring (Open Images Dataset (OID) with motion deblurring, ( Kuznetsova et al., 2020 ) ); (2) super-resolution (DF2K) paired with defocus deblurring (DPDD dataset ( Abuolaim and Brown, 2020 ) ); and (3) motion deblurring (OID) paired with defocus deblurring (DPDD). The first two pairs test merging a shared anchor task against two different degradation physics, while the third is the most challenging setting for our spatial parameterizations: the merged network must reconcile strictly anisotropic (directional) motion-blur filters with strictly isotropic (radial) defocus filters. We also report a proof-of-concept experiment on T2I personalization in Section 4.3 .
+Optimization. For the restoration tasks, we construct unseen held-out validation sets of 100-500 images per task. To mitigate gradient and loss imbalance (e.g., heavy motion blur loss vastly eclipsing defocus blur loss), we dynamically compute loss normalizing factors calculated over the first 30 steps (e.g., OID: 0.70, DPDD: 0.55). We optimize for ∼ \sim 10k steps.
+Architecture. For the image restoration case, we build our framework upon a large-scale Image-Conditioned Latent Diffusion Model (LDM) ( Rombach et al., 2022 ) parameterized for v v -prediction ( Salimans and Ho, 2022 ) .
+The base Text-to-Image (T2I) diffusion model is adapted into Image-to-Image (I2I) expert models by modifying the first convolutional layer to accept concatenated conditioning latents (expanding input channels to C i ​ n = 16 C_{in}=16 and output channels to C o ​ u ​ t = 8 C_{out}=8 ).
+All expert models operate at a high-fidelity 1024 × 1024 1024\times 1024 spatial resolution, which is compressed into 128 × 128 128\times 128 latent representations by the variational autoencoder.
+Inference and Evaluation.
+During inference on the held-out validation sets, we utilize a DDIM sampler ( Song et al., 2021 ) executed over 32 inference steps. For checkpoint selection, we evaluate models periodically during their respective training or optimization phases.
+For the Single-Task Experts, we select the checkpoint that achieves peak performance on its corresponding task-specific validation set.
+For all OptIMerge configurations, we select the checkpoint that achieves the best simultaneous multi-task performance on a validation sets of each of the tasks.
+We report standard pixel-wise and perceptual metrics: Peak Signal-to-Noise Ratio (PSNR), Structural Similarity Index Measure (SSIM), and Learned Perceptual Image Patch Similarity (LPIPS) on 300 test images for image restoration tasks.
+4.2 Results: Multi-Task Image Restoration
+4.2.1 Baselines and OptIMerge Variants
+To isolate the efficacy of our proposed parameterizations, we benchmark against three standard training paradigms:
+•
+Single-Task Experts: The original independently fine-tuned models. This serves as the reference for single-task performance.
+•
+Joint Multi-Task Training: A model fine-tuned on a unified dataset ( 𝒟 A ∪ 𝒟 B \mathcal{D}_{A}\cup\mathcal{D}_{B} ), updating all 890M parameters. This is the traditional, computationally expensive target bound for multi-task learning.
+•
+Naive Arithmetic Soup: The baseline W m ​ e ​ r ​ g ​ e = 0.5 ​ W A + 0.5 ​ W B W_{merge}=0.5W_{A}+0.5W_{B} configuration, requiring zero trainable parameters.
+To ablate the specific contributions of our geometric and semantic alignment strategies, we evaluate three distinct OptIMerge configurations.
+•
+OptIMerge Attn \text{{OptIMerge}}_{\textbf{Attn}} : Applies biased LoRA strategy to the attention modules, utilizing both the unconstrained feature alignment projection ( Equation 4 ) and the biased LoRA routing mask ( Equation 3 ).
+All convolutional modules are left at a uniform α = 0.5 \alpha=0.5 average.
+•
+OptIMerge Conv-KC \text{{OptIMerge}}_{\textbf{Conv-KC}} : Applies Kernel-Centric spatial broadcasting to the convolutional modules.
+For the attention modules, it applies the base biased LoRA routing mask ( Equation 3 ) but omits the unconstrained feature alignment projection ( Equation 4 ).
+•
+OptIMerge Conv-Cayley \text{{OptIMerge}}_{\textbf{Conv-Cayley}} : Applies the Low-Rank Cayley Transform for orthogonal alignment to the convolutional modules.
+For the attention modules, it applies the base biased LoRA routing mask but strictly omits the unconstrained feature alignment projection.
+•
+OptIMerge (Ours) : The complete framework.
+Simultaneously applies the Cayley Transform to orthogonally align convolutional modules, and the full biased LoRA ( Equation 5 ) to attention modules.
+Our quantitative findings, assessed via the standard metrics such as LPIPS, PSNR, and SSIM (Table 1 ), indicate that the naive arithmetic soup strategy generally has subpar performance.
+As hypothesized, a rigid global scalar significantly degrades the performance of both restoration tasks due to severe interference in the convolutional filters and unaligned attention bases. We provide additional ablations and experiments in Appendix B .
+By applying OptIMerge, we observe improvements in representation fidelity.
+The explicit preservation of spatial geometries via rotational alignment (Cayley Transforms) combined with cross-channel semantic routing (Biased LoRA) effectively mitigates the destructive interference inherent to naive weight averaging.
+Notably, in the highly constrained OID + DPDD stress test, OptIMerge successfully reconciles the conflicting isotropic and anisotropic spatial priors without fracturing the underlying features.
+Across all evaluated pairs, our merged model consistently recovers most of the gap between the naive soup and the
+single-task experts, and matches or exceeds joint multi-task training on the majority of metrics, while
+optimizing < 0.4 % <0.4\% of the parameters.
+4.3 Merging Personalized T2I Models
+While OptIMerge is designed for I2I experts, as a proof of concept, we also extend it to T2I subject/style personalization models fine-tuned from Stable Diffusion v1.5. Specifically, a subject expert is fine-tuned on 4–5 images of a specific subject (e.g. coorgi dog) using a trigger prompt “A [V 1 ] dog” (where [V 1 ] is unique token) ( Ruiz et al., 2023 ) . The style expert is fine-tuned on a single reference image of a style (e.g. watercolor painting) using the trigger prompt “Image in < < style description > > style” ( Sohn et al., 2023 ) . Because only a handful of images is available, we run OptIMerge on the experts’ own training images for 100 steps, using with rank r = 4 r=4 . For more details, see Section A.2 .
+Mirroring the multi-task restoration setting, the goal of this experiment is concept retention : after merging, a single model should reproduce each concept as faithfully as its dedicated expert when prompted with that concept’s trigger prompt, i.e., “A [V 1 ] dog” or a style prompt such as “A bear in < < style description > > style”. As shown in Figure 3 , the naive soup dilutes both concepts: the subject loses its identity and the style is washed out. OptIMerge retains both. In Table 2 , it raises subject alignment from 0.578 to 0.817 and style alignment from 0.537 to 0.780, close to the single-task experts (0.825 and 0.798).
+Method / Strategy
+Trainable
+Params
+Subject
+Style
+alignment ↑ \uparrow
+alignment ↑ \uparrow
+Single-Task Experts
+—
+0.8245
+0.7983
+Naive Soup ( α = 0.5 \alpha=0.5 )
+0 (0%)
+0.5781
+0.5374
+OptIMerge Attn \text{OptIMerge}_{\text{Attn}}
+∼ \sim 1.9M
+0.6721
+0.6434
+OptIMerge Conv-KC \text{OptIMerge}_{\text{Conv-KC}}
+∼ \sim 109.2M
+0.7384
+0.7256
+OptIMerge Conv-Cayley \text{OptIMerge}_{\text{Conv-Cayley}}
+∼ \sim 2.4M
+0.7520
+0.7186
+OptIMerge ( Ours )
+∼ \sim 3.2M
+0.8174
+0.7801
+5 Conclusion
+In this work, we introduced OptIMerge , a parameter-efficient framework that formalizes diffusion model merging as a optimization-based alignment problem rather than a static, heuristic averaging process.
+We demonstrated that naive arithmetic model soups systematically fail on dense pixel-prediction and synthesis tasks due to severe representation misalignment and the fracturing of clashing spatial geometries (e.g., isotropic versus anisotropic physical filters).
+To overcome these limitations without incurring the massive computational cost of joint multi-task training, OptIMerge introduces parameterizations tailored to the distinct roles of the U-Net architecture. For attention modules, we proposed Biased LoRA parameterization, which effectively decouples feature space alignment from highly expressive, factored merging masks.
+For spatial convolutions, we introduced Kernel-Centric Merging and the Low-Rank Cayley Transform .
+By learning an orthogonal rotation matrix, the Cayley formulation allows an isometric transformation that resolves representation clashing while preserving weight norms. Empirically, our evaluations on pairwise mergers of restoration experts confirm that OptIMerge mitigates destructive interference, and a proof-of-concept experiment shows that the same framework also retains both concepts when merging personalized T2I models.
+Limitations and Future Work. While our method extends to three experts (Appendix B ), the residual gap to the experts grows with the number of tasks, and scaling to large ensembles introduces combinatorial complexity in the alignment pathways. Future work will explore adapting the Cayley parameterization to the emerging class of Diffusion Transformers (DiTs).
+Ultimately, OptIMerge provides a highly scalable and mathematically grounded foundation for consolidating specialized generative experts into unified, versatile foundation models.
+AI use statement
+In this work, we used generative AI tools to design and provide feedback on research methodology or experiments, and we used coding agents to implement and verify methods.
+We have not used generative AI tools to support qualitative and thematic data analysis, interpret results.
+Additional tasks that require disclosure such as generation of synthetic data sets, cleaning and reformatting the datasets, formulation and proving of mathematical claims, and assistance in writing proofs are not applicable to this work as this is empirical work.
+Additionally, we used generative AI tools to draft parts of this research paper. We have reviewed all AI-assisted work. We have carefully verified LLM-generated code for correctness. We have also proofread this work to ensure its correctness. We take responsibility for the final content of this work, including text, claims or artifacts produced with the aid of generative AI.
+Acknowledgments
+We thank Jack Paparian and Mojtaba Ardakani, our colleagues at Google, for insightful discussions, valuable feedback, and manuscript review.

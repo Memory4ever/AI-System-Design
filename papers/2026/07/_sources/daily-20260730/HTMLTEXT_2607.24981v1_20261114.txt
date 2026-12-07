@@ -1,0 +1,1110 @@
+Enabling Fully Integer-Only Inference for Lightweight Detection Transformers 
+ Skip to main content 
+ Report GitHub Issue
+ × 
+ Title: 
+ Content selection saved. Describe the issue below:
+ Description: 
+ Submit without GitHub 
+ Submit in GitHub 
+ Why HTML? 
+ Report Issue 
+ Back to Abstract 
+ Download PDF 
+ Contents 
+ Reading mode 
+ Colour theme 
+ Abstract 
+ 1 Introduction 
+ 2 Related Work 
+ 2.1 DETR-Based Object Detection 
+ 2.2 Integer Quantization of Vision Transformers 
+ 2.3 Quantization of DETR Models 
+ 3 Methodology 
+ 3.1 Quantization-Ready Adaptation of LW-DETR 
+ 3.1.1 Integer-Compatible Deformable Attention Sampling 
+ 3.1.2 Learnable Positional Query Generation 
+ 3.2 Integer Quantization of Linear Operations 
+ 3.2.1 Standard Linear Operators 
+ 3.2.2 Scale-Preserving Split Convolution 
+ 3.3 Integer Approximation of Nonlinear Operations 
+ 3.3.1 Sign-Dependent ShiftGELU 
+ 3.3.2 Constrained Shiftmax 
+ 4 Experimental Setup 
+ 4.1 Datasets and Evaluation Metrics 
+ 4.2 Computational Cost Metrics 
+ 4.3 Model Variants 
+ 4.4 Training and Quantization Protocol 
+ 5 Results 
+ 5.1 Evaluation of the Proposed Quantization Pipeline 
+ 5.2 Comparison with Existing Quantized DETR Models 
+ 6 Ablation studies 
+ 6.1 Component-wise quantization 
+ 6.2 Cumulative contribution analysis 
+ 6.3 Split Convolution 
+ 6.4 GELU Integer Approximation Methods 
+ 6.5 Constrained Shiftmax 
+ 7 Discussion: Hardware Compatibility 
+ 8 Conclusions 
+ A Pseudo-code of the proposed methods 
+ References 
+ License: arXiv.org perpetual non-exclusive license
+arXiv:2607.24981v1 [cs.CV] 27 Jul 2026
+ Enabling Fully Integer-Only Inference for Lightweight Detection Transformers
+ Journal:  Nuclear Physics B 
+ Thanh Cong Le
+ Email:  Thanh-Cong.LE@cea.fr 
+ Affiliation:  Université Paris-Saclay, CEA, List, Palaiseau, F-91120, France
+    
+ Michal Szczepanski
+ Email:  michal.szczepanski@cea.fr 
+ Affiliation:  Université Paris-Saclay, CEA, List, Palaiseau, F-91120, France
+    
+ Martyna Poreba
+ Email:  martyna.poreba@cea.fr 
+ Affiliation:  Université Paris-Saclay, CEA, List, Palaiseau, F-91120, France
+ Abstract
+ Vision Transformer detectors now approach the accuracy of CNNs but remain difficult to deploy on NPUs and microcontrollers because key components, including deformable attention, feature fusion, and nonlinear activation functions, are not natively compatible with integer arithmetic. Existing quantized detectors either retain operators such as Softmax, GELU, and LayerNorm or focus on heavyweight backbones, leaving lightweight detection transformers without an end-to-end integer implementation. We address this gap with I-LW-DETR, the first fully integer-only lightweight DETR, in which every operation in the forward pass, including transformer nonlinearities, is executed in integer arithmetic. I-LW-DETR is built upon three key components: a scale-preserving split convolution that assigns independent activation scale to each branch of the multi-scale projector; SD-ShiftGELU, a sign-dependent GELU approximation that preserves element-wise behavior while avoiding the accuracy degradation; and a constrained Shiftmax that maintains stable Softmax normalization. Experimental results demonstrate that the proposed quantization pipeline consistently produces efficient fully integer-only models across different model scales. Across all model scales, the proposed pipeline incurs only a moderate accuracy degradation while reducing the model size by approximately 3.6 × 3.6\times and the computational cost by more than one order of magnitude. Code will be available at github.com/ltc286648/I-LW-DETR 
+ Keywords: 
+ViT, Object Detection, DETR, Quantization, Integer.
+ 1 Introduction
+ Convolutional object detectors, particularly the YOLO family [ 1 , 2 , 3 , 4 ] , remain the dominant choice for real-time vision because of their excellent speed-accuracy trade-off. In parallel, transformer-based detectors have emerged as an alternative paradigm by formulating object detection as an end-to-end set prediction problem. Build upon Vision Transformers (ViTs)  [ 5 ] , the DETR family  [ 6 ] formulates detection as direct set prediction, eliminating hand-crafted components such as anchor generation and non-maximum suppression. Subsequent research further improved deployment efficiency, with lightweight variants such as LW-DETR  [ 7 ] substantially narrowing the throughput and parameter gap with convolutional detectors. Despite these advances, key transformer operators including attention, multi-scale feature projection and nonlinear activation functions, still rely on floating-point arithmetic, limiting efficient deployment on integer-only edge accelerators. Consequently, deploying accurate transformer detectors on resource-constrained edge hardware remains a major challenge.
+ Although quantization is the standard approach for efficient inference, an important distinction is often overlooked. Most existing transformer quantization methods primarily target linear layers while leaving operations such as Softmax, GELU, and LayerNorm in floating-point [ 8 , 9 , 10 ] . In contrast, truly integer-only inference requires every operation, including the transformer non-linearities, to be implemented in integer arithmetic. Prior work has demonstrated this for transformer encoders in image classification, where I-BERT  [ 11 ] and I-ViT  [ 12 ] replace floating-point exponentials and divisions with shift-based integer approximations. More recently, I-Segmenter [ 13 ] extended this paradigm to semantic segmentation, becoming the first fully integer-only ViT for dense prediction. Achieving fully integer-only inference for modern detection transformers is considerably more challenging because many architectures rely on deformable attention, multi-scale feature projectors with heterogeneous activation ranges, and non-linearities whose integer approximations degrade sharply under outlier activations. Existing DETR quantization methods either rely on partial integer execution  [ 14 , 15 , 16 ] or achieve fully integer-only inference only on heavyweight detector architectures  [ 17 ] . Fully integer-only inference for lightweight deformable DETRs therefore remains largely unexplored.
+ We address this gap with I-LW-DETR. Rather than applying a generic quantization pipeline to an existing detector, we jointly redesign the architecture and its integer approximations so that the entire network executes in integer arithmetic. Certain operations are inherently incompatible with integer-only hardware and therefore require architectural redesign rather than numerical approximation alone.
+The remaining challenges arise from numerical precision. Straightforward integer quantization reduces projector activation resolution and degrades the accuracy of transformer non-linearities under outlier activations. Together, these architectural and numerical improvements enable I-LW-DETR to preserve detection accuracy under fully integer-only inference while substantially reducing model size and computational cost compared with existing integer DETR detectors.
+ Our contributions are threefold:
+ 1. 
+ We present I-LW-DETR, a fully integer-only lightweight detection transformer that extends integer-only inference to deformable-attention-based architectures.
+ 2. 
+ We introduce three integer approximation blocks that resolve the main architectural and numerical obstacles to integer-only transformer detection while preserving detection accuracy.
+ 3. 
+ We validate the proposed framework under both PTQ and QAT, demonstrating state-of-the-art performance while substantially reducing model size and computational cost.
+ This paper is organized as follows. Section  2 reviews related work on object detection and the quantization of DETR-based object detectors. We then introduce, in Section  3 , I-LW-DETR and its integer-only quantization pipeline. Experimental settings and results, and ablation studies are presented in Sections  4 , 5 , and  6 , respectively. Section  7 discusses the hardware mappability of the proposed operators to integer edge accelerators. Finally, Section  8 concludes the paper.
+ 2 Related Work
+ 2.1 DETR-Based Object Detection
+ DETR [ 6 ] reformulates object detection as direct set prediction, pairing a transformer encoder-decoder together with bipartite Hungarian matching. This end-to-end formulation eliminates hand-crafted components such as anchor boxes and non-maximum suppression while simplifying the detection pipeline. However, these advantages come at the cost of slow convergence and a substantial computational footprint. Subsequent work targeted these limitations. Deformable DETR [ 18 ] replaced dense global attention with deformable attention, in which each query attends only to a few sampled locations around a reference point, accelerating convergence and reducing cost. DINO [ 19 ] improved query initialization and denoising training, and RT-DETR [ 20 , 21 ] introduced a hybrid encoder and uncertainty-aware query selection for real-time inference. More recent work such as D-FINE  [ 22 ] further improves the accuracy–efficiency trade-off by reformulating bounding-box regression as fine-grained distribution refinement. LW-DETR  [ 7 ] pursues a lightweight design built on a plain ViT encoder that jointly performs feature extraction and interaction, combining global, window, and deformable attention to balance accuracy and efficiency. Building on this design, RF-DETR  [ 23 ] integrates neural architecture search to identify more efficient model configurations.
+ 2.2 Integer Quantization of Vision Transformers
+ Compared with convolutional networks, transformers are considerably more difficult to quantize because LayerNorm, Softmax, and GELU exhibit highly non-uniform activation distributions that are poorly suited to low-precision integer arithmetic. Most post-training quantization (PTQ) methods address these challenges through operator-specific approximations. PSAQ-ViT [ 24 ] enables data-free quantization by synthesizing calibration samples through a patch-similarity metric. FQ-ViT [ 25 ] introduces a power-of-two factor for the inter-channel variation of LayerNorm inputs and a log-int-softmax that quantizes attention with bit-shift arithmetic. RepQ-ViT [ 26 ] reparameterizes quantization scales to make the LayerNorm and Softmax distributions more amenable to low-bit inference. Another line of research addresses activation outliers directly. For instance, SPIQ [ 27 ] assigns a separate quantization scale to each input channel when different features exhibit different activation ranges. More recently, ORQ-ViT [ 28 ] introduced an outlier-resilient strategy based on outlier decomposition, reducing the adverse effect of extreme activation values while retaining the efficiency of PTQ.
+ A second research direction focuses on end-to-end integer-only inference. I-BERT [ 11 ] approximates transformer non-linearities entirely in integer arithmetic for NLP, and I-ViT [ 12 ] extends this to ViTs with the bit-shift-based ShiftExp, Shiftmax, and ShiftGELU operators over a dyadic integer pipeline. More recently, I-Segmenter [ 13 ] realizes the first fully integer-only ViT for semantic segmentation, introducing a λ \lambda -ShiftGELU activation for the long-tailed distributions that destabilize quantized dense prediction. However, none of these methods tackles the additional architectural and numerical challenges posed by lightweight DETR-based object detection.
+ 2.3 Quantization of DETR Models
+ A smaller body of work focuses specifically on DETR detectors. Q-DETR [ 14 ] proposes the first quantization-aware training framework for DETR, identifying query information distortion as the main source of accuracy loss and correcting it through a distribution-rectification knowledge-distillation scheme. AQ-DETR [ 15 ] introduces auxiliary queries with a layer-by-layer distillation strategy to preserve the representational capacity of quantized queries, enabling stable low-bit (down to 4-bit) detection. QRT-DETR [ 16 ] develops a post-training quantization pipeline for the real-time RT-DETR, combining an EMA-MSE quantizer with reconstruction-aware optimization to mitigate the severe accuracy degradation observed at low bit widths. However, these methods reduce the precision of weights and activations while leaving transformer non-linearities in floating-point, preventing fully integer-only inference. EIQ-DETR [ 17 ] achieves fully integer-only DETR inference by extending integer approximation to all non-linear layers, including Sigmoid, Softmax, LayerNorm, and GELU, but relies on a comparatively large Swin-T backbone, several times the size and computational cost of the lightweight regime.
+ 3 Methodology
+ I-LW-DETR is a fully integer-only realization of LW-DETR  [ 7 ] . Rather than directly quantizing the original architecture, we redesign selected components to eliminate floating-point operations while preserving the lightweight architecture. The proposed framework combines quantization-ready architectural adaptations with dedicated integer formulations of transformer non-linearities, resulting in a fully integer-only inference pipeline.
+ Figure 1 : Overview of the proposed quantized I-LW-DETR pipeline. 
+ Figure  1 summarizes the proposed framework. Blue blocks denote integer operators adopted from I-ViT [ 12 ] . The green blocks correspond to the architectural adaptations required for integrer-only execution, while yellow blocks highlight the new quantization optimizations introduced in this work.
+ 3.1 Quantization-Ready Adaptation of LW-DETR
+ We first construct QR-LW-DETR, a quantization-ready floating-point variant of LW-DETR. It keeps the main architecture unchanged, but replaces two components that are not naturally compatible with integer-only inference: bilinear interpolation in deformable attention, which relies on fractional interpolation weights, and the sinusoidal encoding of reference boxes used for positional query generation, which requires trigonometric functions. QR-LW-DETR then serves as the floating-point baseline from which the final integer-only I-LW-DETR models are quantized.
+ 3.1.1 Integer-Compatible Deformable Attention Sampling
+ The decoder of LW-DETR employs deformable attention for cross-attention between object queries and image features. Instead of attending to all spatial tokens, each query attends only to a small set of sampled feature locations around a reference point. These sampling locations are predicted by the model and are generally continuous rather than aligned with the discrete feature-map grid. Consequently, the corresponding feature values are estimated by bilinear interpolation from the four neighboring grid points. The interpolation weights depend on the relative position of the sampling point. Although bilinear interpolation provides sub-pixel sampling accuracy, it relies on fractional interpolation weights and multiple floating-point multiply-accumulate operations, making efficient integer-only implementation difficult.
+ To simplify this component, bilinear interpolation is replaced by nearest-neighbor sampling. Instead of computing a weighted combination of neighboring pixels, the sampled feature is taken directly from the nearest grid point. This removes the interpolation coefficients and the associated floating-point computations while leaving the overall deformable attention mechanism.
+ 3.1.2 Learnable Positional Query Generation
+ LW-DETR adopts a two-stage detection pipeline in which the encoder first selects the top- K K reference boxes. These reference boxes are then converted into positional queries through sinusoidal positional encoding before being processed by the decoder. While effective in floating-point inference, sinusoidal positional encoding relies on trigonometric functions that are inefficient for integer-only hardware and typically require dedicated approximations or lookup tables.
+ Inspired by learnable positional representations, we replace the sine/cosine reference-box encoding with a learnable projection module. Instead of computing trigonometric functions from the reference box coordinates, the module learns to transform these coordinates into positional object-query features using linear layers. These layers can be quantized using the same integer matrix-multiplication pipeline as the other linear layers.
+ 3.2 Integer Quantization of Linear Operations
+ 3.2.1 Standard Linear Operators
+ The linear operators of I-LW-DETR (projections, convolutions, and the attention matrix multiplications) follow the standard integer-only formulation of I-ViT  [ 12 ] . Under symmetric quantization an activation and weight tensor are represented as :
+ X ≈ S x ​ I x , W ≈ S w ​ I w , X\approx S_{x}I_{x},\qquad W\approx S_{w}I_{w}, 
+ where I x I_{x} and I w I_{w} denote the integer tensors and S x S_{x} and S w S_{w} their corresponding scaling factors. A linear layer :
+ Y = X ​ W + b Y=XW+b 
+ is therefore approximated as
+ Y ≈ S x ​ S w ​ ( I x ​ I w ) + b , Y\approx S_{x}S_{w}\,(I_{x}I_{w})+b, 
+ (1) 
+ where the multiply-accumulate operation is performed entirely in the integer domain and the scaling factors are applied after accumulation. Weights use symmetric per-channel quantization, whereas activations use symmetric per-tensor quantization, providing a good trade-off between numerical precision and implementation simplicity.
+ 3.2.2 Scale-Preserving Split Convolution
+ A limitation of this quantization scheme appears in the projector of LW-DETR. The projector receives multiple feature maps from different stages of the ViT encoder, which typically exhibit markedly different activation ranges. Under the I-ViT quantization framework, however, all concatenated feature maps share a single activation scale. As a result, the scale is determined by the largest activation values, reducing the effective quantization resolution of feature maps with smaller dynamic ranges, as illustrated in Figure  2 (a).
+ ((a)) 
+ ((b)) 
+ Figure 2 : Projector implementation before and after the proposed reformulation. 
+ To address this issue, we reformulate the projector convolution into multiple independent convolution branches, allowing each encoder output to retain its own activation scale while remaining compatible with the I-ViT quantization framework, as illustrated in Figure  2 (b). Because the branches use different activation scales, their partial integer outputs cannot be accumulated directly. Before accumulation, each branch is therefore rescaled to a common output scale. We choose this scale as the maximum of the calibrated per-branch scales. Since the scale ratios are fixed after calibration, the rescaling reduces to a constant affine transformation that is implemented as an integer dyadic multiply-and-shift during inference, fully consistent with the I-ViT pipeline. Consequently, the accumulation remains entirely in the integer domain.
+ 3.3 Integer Approximation of Nonlinear Operations
+ Integer implementations of transformer non-linearities have previously been introduced in I-ViT. We adopt its LayerNorm formulation, in which the variance is normalized through an integer square root computed by Newton’s method. To improve the numerical stability of the decoder, whose activations span a wider dynamic range than the encoder, we increase the number of Newton iterations from 10 to 20. The remaining nonlinear operators require additional adaptations for I-LW-DETR. In the following subsections, we introduce modified integer formulations of Softmax, GELU, and SiLU that improve robustness to the wider activation distributions encountered during object detection.
+ 3.3.1 Sign-Dependent ShiftGELU
+ GELU is used in the feed-forward blocks of the ViT encoder. Following I-ViT  [ 12 ] , it is approximated by
+ GELU ⁡ ( x ) ≈ x ​ σ ​ ( 1.702 ​ x ) , \mathrm{GELU}(x)\approx x\,\sigma(1.702x), 
+ (2) 
+ where the factor 1.702 1.702 is implemented using additions and bit shifts. Let x ≈ S x ​ I in x\approx S_{x}I_{\mathrm{in}} denote the quantized input. The corresponding integer sigmoid argument is
+ I p = I in + ( I in ≫ 1 ) + ( I in ≫ 3 ) + ( I in ≫ 4 ) , I_{p}=I_{\mathrm{in}}+(I_{\mathrm{in}}\gg 1)+(I_{\mathrm{in}}\gg 3)+(I_{\mathrm{in}}\gg 4), 
+ (3) 
+ The exponential term in the sigmoid approximation is evaluated using the ShiftExp operator introduced in I-ViT. For a quantized input x ≈ S ​ I x\approx SI , we write this operation as
+ S exp ​ I exp = ShiftExp ⁡ ( S , I ) ≈ exp ⁡ ( S ​ I ) , S_{\exp}I_{\exp}=\operatorname{ShiftExp}(S,I)\approx\exp(SI), 
+ (4) 
+ where I exp I_{\exp} is the integer output and S exp S_{\exp} is its associated scaling factor. ShiftExp makes the exponential compatible with integer-only inference by approximating it with integer additions, floor operations, and bit shifts.
+ To make the input to ShiftExp is non-positive, the ShiftGELU implementation from I-ViT applies a vector-wise maximum subtraction before the exponential approximation:
+ I Δ = I p − max ⁡ ( I p ) . I_{\Delta}=I_{p}-\max(I_{p}). 
+ (5) 
+ However, this operation introduces a dependency between elements of the same vector. If one element has a large positive value, it becomes the maximum and shifts all other elements toward more negative values.
+ This behavior is problematic because ShiftExp is sensitive to large negative inputs. As shown in Figure  3 , ShiftExp follows the floating-point exponential on negative inputs, but its relative approximation error increases as the input becomes more negative. Therefore, the vector-wise maximum subtraction can push many activations into a high-error region of ShiftExp, degrading the GELU approximation.
+ ((a)) 
+ ((b)) 
+ Figure 3 : Numerical behavior of the ShiftExp approximation on negative inputs. 
+ To address this limitation,
+we propose Sign-Dependent ShiftGELU (SD-ShiftGELU). Instead of relying on a vector-wise maximum subtraction, the sigmoid function is reformulated as
+ σ ⁡ ( z ) = { 1 1 + exp ⁡ ( − z ) , z ≥ 0 , exp ⁡ ( z ) 1 + exp ⁡ ( z ) , z < 0 . \sigma(z)=\begin{cases}\dfrac{1}{1+\exp(-z)},&z\geq 0,\\[6.0pt]
+\dfrac{\exp(z)}{1+\exp(z)},&z<0.\end{cases} 
+ (6) 
+ Figure 4 : Overview of the ShiftGELU variants. The green block corresponds to the original I-ViT formulation, while the yellow block corresponds to the proposed sign-dependent formulation used in our method. 
+ The two expressions are mathematically equivalent while ensuring that the exponential input remains non-positive in both cases.
+ Each activation is processed independently according to its sign, eliminating the need for a global maximum operation (Figure  4 ). The corresponding integer input to ShiftExp becomes
+ I Δ = I p − ReLU ⁡ ( I p ) , I_{\Delta}=I_{p}-\mathrm{ReLU}(I_{p}), 
+ (7) 
+ which guarantees I Δ ≤ 0 I_{\Delta}\leq 0 for every element independently.
+ Unlike the original ShiftGELU, the proposed formulation preserves the element-wise behavior of GELU while avoiding unnecessary shifts toward the high-error region of ShiftExp.
+ 3.3.2 Constrained Shiftmax
+ I-ViT Shiftmax performs integer Softmax normalization using a fixed precision parameter M M .
+In I-LW-DETR, however, the accumulated exponential sum can vary significantly across attention layers and may exceed the effective precision supported by 32-bit integer arithmetic. As a result, the normalization factor becomes too coarse and may even collapse to zero.
+ To address this limitation, we introduce an adaptive Constrained Shiftmax that calibrates a denominator shift s d s_{d} for each Shiftmax block.
+ Let I exp i I_{\exp_{i}} denote the integer exponential value produced by ShiftExp for the i i -th attention score. The original I-ViT Shiftmax computes the integer Softmax output as
+ I out i = ( ⌊ 2 M − 1 ∑ j = 1 d I exp j ⌋ ​ I exp i ) ≫ ( M − ( k out − 1 ) ) , I_{\mathrm{out}_{i}}=\left(\left\lfloor\frac{2^{M}-1}{\sum_{j=1}^{d}I_{\exp_{j}}}\right\rfloor I_{\exp_{i}}\right)\gg\left(M-(k_{\mathrm{out}}-1)\right), 
+ (8) 
+ where k out k_{\mathrm{out}} is the output bit-width and M M is the integer-division precision. Since values above 31 exceed the native precision of 32-bit integer arithmetic, we fix M = M hw = 31 M=M_{\mathrm{hw}}=31 .
+ Formally, the accumulated exponential sum is defined as
+ S sum = ∑ j = 1 d I exp j . S_{\mathrm{sum}}=\sum_{j=1}^{d}I_{\exp_{j}}. 
+ (9) 
+ For large values of S sum S_{\mathrm{sum}} , the normalization factor cannot be represented accurately within the fixed hardware precision and may collapse to zero.
+ The shifted normalization is expressed as
+ I out i = ( ⌊ 2 M − 1 ∑ j ( I exp j ≫ s d ) ⌋ ⋅ ( I exp i ≫ s d ) ) ≫ ( M − ( k out − 1 ) ) . I_{\mathrm{out}_{i}}=\left(\left\lfloor\frac{2^{M}-1}{\sum_{j}(I_{\exp_{j}}\gg s_{d})}\right\rfloor\cdot\left(I_{\exp_{i}}\gg s_{d}\right)\right)\gg\left(M-(k_{\mathrm{out}}-1)\right). 
+ (10) 
+ The denominator shift adaptively reduces the dynamic range of the accumulated exponential sum, allowing the normalization to remain representable within the fixed hardware precision.
+ The choice of s d s_{d} controls the trade-off between division precision and information preservation. If s d s_{d} is too small, the normalization factor remains poorly represented and may even collapse to zero. Conversely, an excessively large shift discards small exponential values I exp i I_{\exp_{i}} and weak attention contributions. Since the exponential-sum distribution varies across Shiftmax blocks, a fixed denominator shift is suboptimal.
+ To select s d s_{d} automatically, we observe the exponential-sum statistics of each Shiftmax block during the calibration process. The required precision is estimated as
+ M req = ⌈ log 2 ⁡ ( S sum ) ⌉ , M target = M req + m p , M_{\mathrm{req}}=\left\lceil\log_{2}\left(S_{\mathrm{sum}}\right)\right\rceil,\qquad M_{\mathrm{target}}=M_{\mathrm{req}}+m_{p}, 
+ (11) 
+ where m p m_{p} is an additional precision margin for the integer division. The denominator shift is then computed as
+ s d = max ⁡ ( M target − M hw , 0 ) . s_{d}=\max\left(M_{\mathrm{target}}-M_{\mathrm{hw}},0\right). 
+ (12) 
+ In this work, m p = 4 m_{p}=4 is used as a fixed safety margin to improve normalization precision, and the same value is applied to all Shiftmax blocks and model sizes.
+ A naive implementation of the shifted denominator would compute
+ S R naive = ∑ i ( I exp i ≫ s d ) , S_{R}^{\mathrm{naive}}=\sum_{i}\left(I_{\exp_{i}}\gg s_{d}\right), 
+ (13) 
+ which discards the remainder of each exponential term. To reduce this loss, each exponential value is decomposed into quotient and remainder:
+ I exp i = Q i ​ 2 s d + r i , Q i = ⌊ I exp i 2 s d ⌋ . I_{\exp_{i}}=Q_{i}2^{s_{d}}+r_{i},\qquad Q_{i}=\left\lfloor\frac{I_{\exp_{i}}}{2^{s_{d}}}\right\rfloor. 
+ (14) 
+ The reduced denominator is then computed as
+ S R = ∑ i Q i + ⌊ ∑ i r i 2 s d ⌋ = ⌊ S sum 2 s d ⌋ . S_{R}=\sum_{i}Q_{i}+\left\lfloor\frac{\sum_{i}r_{i}}{2^{s_{d}}}\right\rfloor=\left\lfloor\frac{S_{\mathrm{sum}}}{2^{s_{d}}}\right\rfloor. 
+ (15) 
+ This quotient-remainder accumulation recovers the exact shifted sum, instead of summing individually rounded terms.
+ Finally, the shifted denominator is constrained to the 32-bit range and used to compute the normalization factor:
+ S R = clamp ⁡ ( S R , 1 , 2 31 − 1 ) , F = ⌊ 2 31 − 1 S R ⌋ . S_{R}=\mathrm{clamp}\left(S_{R},1,2^{31}-1\right),\qquad F=\left\lfloor\frac{2^{31}-1}{S_{R}}\right\rfloor. 
+ (16) 
+ The integer Softmax output is obtained as
+ I out i = ⌊ I exp i ​ F ⌋ ≫ ( 31 − k out + 1 + s d ) I_{\mathrm{out}_{i}}=\left\lfloor I_{\exp_{i}}F\right\rfloor\gg(31-k_{\mathrm{out}}+1+s_{d}) 
+ (17) 
+ 4 Experimental Setup
+ 4.1 Datasets and Evaluation Metrics
+ COCO   [ 29 ] is the primary benchmark used in this work. It contains 80 object categories, and all models are evaluated following the standard COCO evaluation protocol. The primary metric is mean Average Precision (mAP), averaged over ten IoU thresholds from 0.50 to 0.95 with a step size of 0.05. We additionally report AP S \mathrm{AP}_{S} , AP M \mathrm{AP}_{M} , and AP L \mathrm{AP}_{L} to assess detection performance on small, medium, and large objects, respectively. As a more challenging evaluation, we consider VisDrone  [ 30 ] , an aerial object detection benchmark characterized by numerous small, densely packed, and partially occluded objects. We use the official training and test-dev splits, and follow the standard COCO evaluation protocol using the same metrics. Unless otherwise stated, all input images are resized to 640 × 640 640\times 640 .
+ 4.2 Computational Cost Metrics
+ In addition to detection accuracy, we report model size and bit-operations (BOPs). Model size in MB quantifies the memory required to store the model parameters, while BOPs provide a hardware-independent estimate of arithmetic complexity by accounting for both the number of operations and the numerical precision. Following the formulation of Bayesian Bits  [ 31 ] , BOPs are computed as
+ BOPs = ∑ l Ops l × b a , l × b w , l , \mathrm{BOPs}=\sum_{l}\mathrm{Ops}_{l}\times b_{\mathrm{a},l}\times b_{\mathrm{w},l}, 
+ (18) 
+ where Ops l \mathrm{Ops}_{l} is the operation count of layer l l , and b a , l b_{\mathrm{a},l} and b w , l b_{\mathrm{w},l} are the corresponding activation and weight bit-widths. All BOPs are reported in TBOPs. For FP32 models, both bit-widths are set to 32.
+ 4.3 Model Variants
+ Table  1 summarizes the three QR-LW-DETR variants (Section  3.1 ); they share the same general architecture but differ in encoder width, depth, query count, and computational cost.
+ Table 1 : QR-LW-DETR model variants used in the experiments. 
+ Model 
+ ViT Encoder 
+ Projector 
+ DETR Decoder 
+ Layers 
+ Dim 
+ Global 
+ Attn. 
+ Window 
+ Attn. 
+ Output 
+ Layers 
+ Blocks 
+ Dim 
+ Scales 
+ Layers 
+ Queries 
+ Tiny 
+ 6 
+ 192 
+ 3 
+ 3 
+ 1, 3, 5 
+ 1 
+ 256 
+ 1 / 16 1/16 
+ 3 
+ 100 
+ Small 
+ 10 
+ 192 
+ 4 
+ 6 
+ 2, 4, 5, 9 
+ 1 
+ 256 
+ 1 / 16 1/16 
+ 3 
+ 300 
+ Medium 
+ 10 
+ 384 
+ 4 
+ 6 
+ 2, 4, 5, 9 
+ 1 
+ 256 
+ 1 / 16 1/16 
+ 3 
+ 300 
+ 4.4 Training and Quantization Protocol
+ All quantized models use an 8 / 8 / 16 8/8/16 quantization configuration, corresponding to 8-bit weights, 8-bit activations, and 16-bit intermediate precision for selected non-linear operations. To evaluate the proposed integer-only formulation, we consider both post-training quantization (PTQ) and quantization-aware training (QAT). All quantized models use symmetric quantization for weights and activations, where floating-point values are represented by signed integers and scaling factors without an explicit zero-point.
+ For COCO, we use the original pretrained LW-DETR checkpoints as the floating-point baselines. For VisDrone, the corresponding COCO-pretrained checkpoint is adapted by replacing the classification head and fine-tuning the model on VisDrone before quantization. The new head is first trained for 5 epochs with the remaining parameters frozen. The full model is then fine-tuned for 200 epochs using a delayed cosine learning-rate schedule, where the learning rate is kept at 10 − 4 10^{-4} until epoch 40 and then gradually decayed to 10 − 6 10^{-6} . After obtaining the floating-point baseline for each dataset, the quantization-ready architectural modifications are applied to obtain QR-LW-DETR.
+ For PTQ, the pretrained FP32 weights remain fixed, and the original modules are replaced with their quantized counterparts. The calibration stage also initializes the parameters required by the proposed integer approximations, including the denominator shift s d s_{d} of each Shiftmax module. Activation quantization ranges are calibrated using 500 batches (batch size 1) with moving-average statistics and percentile-based range estimation. Unless otherwise specified, the component-wise ablation experiments are conducted under the PTQ setting by quantizing one operator type at a time.
+ For QAT, training starts from the calibrated PTQ model, with fake-quantization modules enabled during the forward pass. The backward pass is performed in floating-point, while gradients through rounding and flooring operations are approximated using the straight-through estimator. The calibrated model is fine-tuned for 15 epochs using a learning rate of 5 × 10 − 7 5\times 10^{-7} . The activation observers remain frozen during QAT because the quantization ranges have already been determined during PTQ calibration. All experiments are implemented in PyTorch and conducted on four NVIDIA A100 GPUs, each with 80 GB of memory.
+ 5 Results
+ 5.1 Evaluation of the Proposed Quantization Pipeline
+ Table  2 evaluates the proposed quantization pipeline across the Tiny, Small, and Medium variants. Replacing the original floating-point operators with their quantization-ready counterparts introduces only a limited accuracy degradation, ranging from 0.6 to 1.7 mAP, while leaving both model size and BOPs essentially unchanged. This indicates that the architectural modifications required for integer-only inference preserve most of the original detector performance before quantization.
+ Table 2 : I-LW-DETR across the pipeline on COCO: floating-point baseline, quantization-ready version, and final integer models under PTQ and QAT. 
+ Model 
+ Setting 
+ Prec. 
+ Int-only 
+ Size(MB) 
+ BOPs(T) 
+ mAP 
+ AP S 
+ AP M 
+ AP L 
+ LW-DETR 
+ FP32 
+ ✗ 
+ 45.98 
+ 11.52 
+ 42.6 
+ 22.7 
+ 47.4 
+ 60.0 
+ QR-LW-DETR 
+ FP32 
+ ✗ 
+ 46.49 
+ 11.54 
+ 42.0 
+ 22.1 
+ 46.5 
+ 58.8 
+ PTQ 
+ 8/8/16 
+ ✓ 
+ 12.85 
+ 0.89 
+ 36.0 
+ 17.7 
+ 40.5 
+ 51.5 
+ Tiny 
+ QAT 
+ 8/8/16 
+ ✓ 
+ 12.85 
+ 0.89 
+ 37.9 
+ 19 
+ 42.1 
+ 54.5 
+ LW-DETR 
+ FP32 
+ ✗ 
+ 55.54 
+ 17.06 
+ 48.0 
+ 26.8 
+ 52.5 
+ 65.6 
+ QR-LW-DETR 
+ FP32 
+ ✗ 
+ 56.05 
+ 17.10 
+ 46.4 
+ 25.3 
+ 50.8 
+ 64.0 
+ PTQ 
+ 8/8/16 
+ ✓ 
+ 17.21 
+ 1.32 
+ 41.6 
+ 21.7 
+ 46.5 
+ 57.4 
+ Small 
+ QAT 
+ 8/8/16 
+ ✓ 
+ 17.21 
+ 1.32 
+ 43.7 
+ 23.6 
+ 47.8 
+ 60.1 
+ LW-DETR 
+ FP32 
+ ✗ 
+ 107.73 
+ 43.84 
+ 52.5 
+ 32.7 
+ 57.6 
+ 70.6 
+ QR-LW-DETR 
+ FP32 
+ ✗ 
+ 108.23 
+ 43.88 
+ 50.8 
+ 30.2 
+ 55.5 
+ 68.8 
+ PTQ 
+ 8/8/16 
+ ✓ 
+ 30.44 
+ 3.04 
+ 44 
+ 24.9 
+ 48.4 
+ 60.6 
+ Medium 
+ QAT 
+ 8/8/16 
+ ✓ 
+ 30.44 
+ 3.04 
+ 47.1 
+ 26.5 
+ 51.5 
+ 64.6 
+ Applying PTQ drastically reduces the deployment cost, decreasing the model size by approximately 3.6 × 3.6\times and the BOPs by more than one order of magnitude for all three model variants. This substantial reduction is accompanied by a corresponding loss in detection accuracy, highlighting the challenge of fully integer-only inference without retraining.
+QAT effectively compensates for this degradation without increasing the deployment cost, consistently recovering between 1.9 and 3.1 mAP across the three model variants. These results demonstrate that fine-tuning under simulated quantization substantially improves the robustness of the integer-only models while preserving the efficiency gains achieved by PTQ.
+A consistent trend across all experiments is that quantization robustness improves with model capacity. While all three variants benefit from QAT, the Medium model retains the largest fraction of its floating-point performance. Its accuracy improves from 44 mAP after PTQ to 47.1 mAP after QAT, compared with a floating-point baseline of 50.8 mAP. These results indicate that larger models are more resilient to integer quantization, consistently preserving a larger fraction of their floating-point accuracy after QAT.
+Overall, these results demonstrate that the proposed quantization pipeline effectively transforms LW-DETR into fully integer-only models while maintaining a favorable trade-off between accuracy and deployment efficiency across different model scales. Figure  5 provides qualitative examples illustrating
+the effect of PTQ and QAT on the detection outputs.
+ Table 3 : Transfer to aerial imagery: I-LW-DETR on VisDrone. 
+ Model 
+ Setting 
+ Prec. 
+ Int-only 
+ Size(MB) 
+ BOPs(T) 
+ mAP 
+ AP S 
+ AP M 
+ AP L 
+ LW-DETR 
+ FP32 
+ ✗ 
+ 44.89 
+ 11.48 
+ 15.7 
+ 6.9 
+ 24.6 
+ 40.5 
+ QR-LW-DETR 
+ FP32 
+ ✗ 
+ 45.39 
+ 11.49 
+ 15.0 
+ 6.6 
+ 23.5 
+ 42.2 
+ PTQ 
+ 8/8/16 
+ ✓ 
+ 12.57 
+ 0.92 
+ 7.8 
+ 2.3 
+ 13.4 
+ 27.3 
+ Tiny 
+ QAT 
+ 8/8/16 
+ ✓ 
+ 12.57 
+ 0.92 
+ 10.9 
+ 4.1 
+ 17.6 
+ 31.9 
+ LW-DETR 
+ FP32 
+ ✗ 
+ 54.44 
+ 17.0 
+ 18.2 
+ 8.1 
+ 28.6 
+ 48.1 
+ QR-LW-DETR 
+ FP32 
+ ✗ 
+ 54.95 
+ 17.04 
+ 17.2 
+ 7.7 
+ 27.2 
+ 47.3 
+ PTQ 
+ 8/8/16 
+ ✓ 
+ 16.93 
+ 1.36 
+ 13.3 
+ 5.5 
+ 21.5 
+ 40.8 
+ Small 
+ QAT 
+ 8/8/16 
+ ✓ 
+ 16.93 
+ 1.36 
+ 15.6 
+ 6.6 
+ 25.0 
+ 43.3 
+ LW-DETR 
+ FP32 
+ ✗ 
+ 106.63 
+ 43.78 
+ 19.3 
+ 8.9 
+ 30 
+ 49.3 
+ QR-LW-DETR 
+ FP32 
+ ✗ 
+ 107.14 
+ 43.82 
+ 19 
+ 8.8 
+ 29.6 
+ 49.5 
+ PTQ 
+ 8/8/16 
+ ✓ 
+ 30.16 
+ 3.07 
+ 11.4 
+ 4.2 
+ 19.6 
+ 37.1 
+ Medium 
+ QAT 
+ 8/8/16 
+ ✓ 
+ 30.16 
+ 3.07 
+ 15 
+ 6.1 
+ 24.2 
+ 44.4 
+ Figure 5 : Qualitative detection results on the COCO dataset using Small backbone. From left to right: ground truth, QR-LW-DETR, PTQ I-LW-DETR, and QAT I-LW-DETR. 
+ Table  3 evaluates the transferability of the proposed quantization pipeline on VisDrone. Replacing the floating-point operators with their quantization-ready counterparts results in only a minor accuracy degradation before quantization, indicating that the architectural modifications remain effective beyond the COCO benchmark. Applying PTQ preserves the same reduction in model size and computational cost as on COCO but results in a substantially larger accuracy degradation, reflecting the higher sensitivity of aerial small-object detection to integer quantization. This degradation is particularly pronounced for small objects, where AP S exhibits the largest drop from the QR baseline to PTQ across all model variants. QAT consistently recovers a significant portion of the lost accuracy without increasing the deployment cost, although the recovery remains more limited for small objects than for medium and large ones. Figure  6 provides qualitative examples illustrating that, in these dense scenes, small and closely spaced objects remain more frequently missed or confused. One possible contributing factor is the replacement of bilinear interpolation with nearest-neighbor sampling in deformable attention, which may reduce the localization precision required for very small objects.
+Overall, these results demonstrate that the proposed integer-only pipeline generalizes well to aerial imagery, while highlighting that aggressive quantization remains considerably more challenging for small-object detection than for natural-image benchmarks such as COCO.
+ Figure 6 : Qualitative detection results on the VisDrone dataset after fine-tuning, using Small backbone. From left to right: ground truth, QR-LW-DETR, PTQ I-LW-DETR, and QAT I-LW-DETR. 
+ 5.2 Comparison with Existing Quantized DETR Models
+ Table  4 compares I-LW-DETR with existing quantized DETR methods on COCO. Since these methods use different detector architectures and backbones, the comparison should be interpreted as contextual rather than strictly one-to-one. Among them, EIQ-DETR is the closest reference because it is the only previous fully integer-only DETR method reported in the table.
+ Table 4 : Comparison with existing quantized DETR methods on COCO. 
+ Model 
+ Setting 
+ Precision 
+ Int-only 
+ Size(MB) 
+ BOPs(T) 
+ mAP 
+ Q-DETR 
+ QAT 
+ 4/4/8 
+ ✗ 
+ 19.9 
+ – 
+ 39.4 
+ AQ-DETR 
+ QAT 
+ 4/4/4 
+ ✗ 
+ 24.9 
+ – 
+ 44.1 
+ QRT-DETR 
+ PTQ 
+ 8/8/8 
+ ✗ 
+ 20.25 
+ – 
+ 46.3 
+ EIQ-DETR 
+ QAT 
+ 8/8/8 
+ ✓ 
+ 43.49 
+ 5.90 
+ 44.1 
+ I-LW-DETR-Tiny 
+ QAT 
+ 8/8/16 
+ ✓ 
+ 12.85 
+ 0.89 
+ 37.9 
+ I-LW-DETR-Small 
+ QAT 
+ 8/8/16 
+ ✓ 
+ 17.21 
+ 1.32 
+ 43.7 
+ I-LW-DETR-Medium 
+ QAT 
+ 8/8/16 
+ ✓ 
+ 30.44 
+ 3.04 
+ 47.1 
+ Compared with EIQ-DETR, I-LW-DETR-Medium achieves higher accuracy, reaching 47.1 mAP compared with 44.1 mAP, while also reducing both model size and estimated computational cost. Specifically, I-LW-DETR-Medium uses 30.44 MB and 3.04 TBOPs, compared with 43.49 MB and 5.90 TBOPs for EIQ-DETR. This corresponds to approximately 1.4 × 1.4\times smaller model size and 1.9 × 1.9\times lower estimated computational cost. Although Q-DETR, AQ-DETR, and QRT-DETR report competitive results, they retain floating-point operations in critical components and therefore do not provide fully integer-only inference. In contrast, I-LW-DETR performs inference entirely with integer arithmetic while maintaining a favorable accuracy–efficiency trade-off.
+ 6 Ablation studies
+ 6.1 Component-wise quantization
+ To assess whether existing integer operators generalize to DETR-based object detection, we individually replace each floating-point operation by its I-ViT integer counterpart while keeping the remainder of the network in floating-point precision. Table  5 shows that several integer operators originally proposed for ViT image classification do not generalize well to LW-DETR.
+ Table 5 : Component-wise PTQ ablation study based on the I-ViT quantization method. Each row quantizes one operation while keeping the rest of the model in floating-point precision. The symbol ⋆ indicates sensitive components. 
+ Component 
+ Operation 
+ Quantized module 
+ Tiny 
+ Small 
+ Medium 
+ QR-LW-DETR FP32 
+ – 
+ – 
+ 42.0 
+ 46.4 
+ 50.8 
+ ViT encoder 
+ Softmax ⋆ 
+ Shiftmax ⋆ 
+ 6.3 
+ 42.3 
+ 44.0 
+ GELU ⋆ 
+ ShiftGELU ⋆ 
+ 0.0 
+ 8.2 
+ 2.1 
+ Linear 
+ QuantLinear 
+ 41.8 
+ 46.0 
+ 50.6 
+ Conv2d 
+ QuantConv2d 
+ 41.9 
+ 46.4 
+ 50.8 
+ MatMul 
+ QuantMatMul 
+ 41.9 
+ 46.2 
+ 50.7 
+ LayerNorm 
+ I-LayerNorm 
+ 42.0 
+ 46.4 
+ 50.8 
+ Projector 
+ Conv2d ⋆ 
+ QuantConv2d ⋆ 
+ 41.5 
+ 41.7 
+ 37.6 
+ SiLU 
+ ShiftSiLU 
+ 41.3 
+ 45.1 
+ 49.5 
+ LayerNorm 
+ I-LayerNorm 
+ 41.3 
+ 45.5 
+ 49.0 
+ Transformer decoder 
+ Linear 
+ QuantLinear 
+ 41.2 
+ 45.2 
+ 48.6 
+ MatMul 
+ QuantMatMul 
+ 41.7 
+ 46.4 
+ 50.6 
+ Softmax 
+ Shiftmax 
+ 41.7 
+ 46.3 
+ 50.4 
+ LayerNorm 
+ I-LayerNorm 
+ 41.3 
+ 46.0 
+ 49.4 
+ Exponential 
+ ShiftExp 
+ 41.8 
+ 46.3 
+ 50.6 
+ Detection head 
+ Linear 
+ QuantLinear 
+ 41.1 
+ 46.2 
+ 50.3 
+ Exponential 
+ ShiftExp 
+ 39.0 
+ 44.6 
+ 48.5 
+ Most linear transformations, matrix multiplications, and normalization layers remain highly robust, exhibiting less than 1 mAP degradation compared with the FP32 baseline across all three model variants. In contrast, the I-ViT ShiftGELU causes severe accuracy degradation, reducing the detection performance to 0.0, 8.2, and 2.1 mAP for the Tiny, Small, and Medium models, respectively. Similarly, the Shiftmax reduces the Tiny model from 42.0 to 6.3 mAP, while quantizing the projector Conv2d lowers the Medium model from 50.8 to 37.6 mAP. These observations indicate that the original I-ViT quantization scheme, developed for ViT image classification, cannot be directly transferred to DETR-based object detection without architectural adaptations, thereby motivating the proposed projector convolution, SD-ShiftGELU, and Constrained Shiftmax presented in the following subsections.
+ 6.2 Cumulative contribution analysis
+ While the previous experiment isolates the effect of each individual operation, Table  6 evaluates the incremental contribution of the proposed components under a fully integer-only setting. Starting from a fully quantized LW-DETR using the original I-ViT quantization scheme, the proposed components are introduced sequentially, with each row accumulating the modifications introduced in the previous rows.
+ Table 6 : Incremental PTQ ablation. Starting from the naive I-ViT quantization scheme, the proposed components are introduced sequentially. Each row accumulates the modifications from the previous rows while all remaining operations remain quantized. 
+ Configuration 
+ Tiny 
+ Small 
+ Medium 
+ QR-LW-DETR FP32 upper bound 
+ 42.0 
+ 46.4 
+ 50.8 
+ Naive I-ViT, all quantized 
+ 0.0 
+ 1.3 
+ 3.6 
+ + SD-ShiftGELU 
+ 3.9 
+ 31.2 
+ 24.3 
+      + Constrained Shiftmax 
+ 36.0 
+ 36.7 
+ 32.2 
+       + Split Conv2d 
+ 36.0 
+ 41.6 
+ 44.0 
+ The first row highlights the limitation of directly applying the I-ViT quantization scheme to QR-LW-DETR. Under PTQ, the detection accuracy drops dramatically from 42.0, 46.4, and 50.8 mAP to only 0.0, 1.3, and 3.6 mAP for the Tiny, Small, and Medium models, respectively. Replacing the original ShiftGELU with the proposed SD-ShiftGELU substantially restores the performance of the Small and Medium models, increasing their accuracy from 1.3 to 31.2 mAP and from 3.6 to 24.3 mAP, respectively. In contrast, only a limited improvement is observed for the Tiny model (0.0 to 3.9 mAP), indicating that additional quantization bottlenecks remain dominant in this configuration. Introducing the proposed Constrained Shiftmax provides another substantial performance gain, particularly for the Tiny model, highlighting the importance of accurate integer Softmax normalization. Finally, the proposed split convolution delivers further improvements, especially for the Small and Medium models, yielding the final PTQ performance of 36.0, 41.6, and 44 mAP for the Tiny, Small, and Medium variants, respectively, corresponding to the complete I-LW-DETR PTQ model reported in Section  5 .
+ 6.3 Split Convolution
+ Table 7 : Effect of scale-aware split convolution in the projector. 
+ Model 
+ Concat → \rightarrow Conv2d 
+ Split Conv2d 
+ Tiny 
+ 41.5 
+ 41.5 
+ Small 
+ 41.7 
+ 45.9 
+ Medium 
+ 37.6 
+ 49.1 
+ ((a)) 
+ ((b)) 
+ Figure 7 : Activation distributions before and after feature concatenation. 
+ Table  7 isolates the proposed split convolution in the projector. The benefit is negligible for the Tiny model but becomes increasingly significant for the larger variants, with the Medium model improving from 37.6 to 49.1 mAP. This trend suggests that projector quantization becomes increasingly sensitive to scale mismatch as the feature dimensionality grows.
+Figure  7 visualizes the cause. After feature concatenation, all channels are quantized using a single activation scale determined by the largest-range feature group. Consequently, feature groups with smaller dynamic ranges lose quantization resolution. The proposed split convolution avoids this issue by preserving an independent activation scale for each feature group.
+ 6.4 GELU Integer Approximation Methods
+ As shown in Table 5 , GELU is one of the most quantization-sensitive operations in QR-LW-DETR.
+Table  8 therefore compares the proposed SD-ShiftGELU with three existing integer GELU approximations from I-ViT, I-Segmenter, and EIQ-DETR.
+ SD-ShiftGELU consistently achieves the highest detection accuracy across all model sizes. While the original I-ViT approximation causes catastrophic performance degradation, SD-ShiftGELU consistently outperforms the more recent I-Segmenter and EIQ-DETR approximations, suggesting that the proposed sign-dependent formulation more faithfully reproduces the floating-point GELU under integer arithmetic.
+ Table 8 : Detection performance when only GELU is quantized. 
+ Model size 
+ GELU approximation 
+ I-ViT 
+ I-Segmenter 
+ EIQ-DETR 
+ SD-ShiftGELU 
+ Tiny 
+ 0.0 
+ 37.0 
+ 41.0 
+ 41.3 
+ Small 
+ 8.2 
+ 42.0 
+ 45.0 
+ 45.6 
+ Medium 
+ 2.1 
+ 44.5 
+ 49.3 
+ 50.1 
+ 6.5 Constrained Shiftmax
+ Table 9 : Effect of the proposed Constrained Shiftmax on detection performance when only Softmax is quantized. 
+ Method 
+ Tiny 
+ Small 
+ Medium 
+ I-ViT Shiftmax 
+ 5.5 
+ 42.2 
+ 44.4 
+ Contrained Shiftmax 
+ 41.8 
+ 45.9 
+ 50.3 
+ Table  9 isolates the proposed Constrained Shiftmax by quantizing only the Softmax operation. The original I-ViT Shiftmax causes severe performance degradation, particularly for the Tiny model, where the detection accuracy drops to 5.5 mAP. This behavior occurs because the accumulated exponential sum may exceed the fixed integer precision M M in some attention blocks, causing the normalization factor to collapse toward zero. The proposed Constrained Shiftmax restores high detection accuracy across all model sizes by calibrating the denominator shift s d s_{d} for each attention block. These results demonstrate that adapting the normalization range is essential for accurate integer Softmax in LW-DETR.
+ 7 Discussion: Hardware Compatibility
+ A fully integer-only computational graph is necessary for deployment on
+integer edge accelerators, but it is not sufficient. The operators composing
+the graph must also correspond to primitives commonly exposed by the target
+hardware. To assess this compatibility, we compare the operators required by
+I-LW-DETR with the published integer operator set of the Arm Ethos-U85 1 1 
+ 1 
+ https://developer.arm.com/documentation/102684/0000 . 
+and the corresponding Vela compiler documentation 2 2 
+ 2 
+ https://gitlab.arm.com/artificial-intelligence/ethos-u/ethos-u-vela . ,
+used here as a representative modern integer edge accelerator. This analysis
+evaluates operator compatibility only; it does not constitute a deployment
+study, and no compilation or on-device measurements are reported.
+ As summarized in Table  10 , the I-LW-DETR that account for essentially all of the arithmetic operators map directly to standard integer primitives available on modern NPUs, including convolutions, fully connected layers, and matrix multiplication. Transformer non-linearities remain the main compatibility challenge, as dedicated GELU and Softmax primitives are generally unavailable on integer accelerators. Consequently, their implementation relies only on standard integer arithmetic, while hardware-specific primitives, when available (e.g., LOGISTIC or SOFTMAX on the Ethos-U85), may serve as optional implementation alternatives.
+ Some operations, including ShiftExp, I-LayerNorm, and deformable sampling, involve data-dependent computations or indexing. Although their mapping to hardware resources may depend on the compiler implementation, they remain entirely expressible using integer arithmetic and standard integer operations.
+ Table 10 : Representative correspondence between I-LW-DETR operators and integer primitives supported by the Arm Ethos-U85. The table illustrates operator compatibility only and does not imply compiler placement or hardware deployment. 
+ I-LW-DETR operator 
+ Representative Ethos-U85 primitive(s) 
+ Patch embedding / projections 
+ CONV_2D , FULLY_CONNECTED , ADD 
+ Attention 
+ MATMUL 
+ Scale-preserving split convolution 
+ CONV_2D × N \times N , ADD 
+ Positional projection 
+ FULLY_CONNECTED 
+ SD-ShiftGELU 
+ Integer arithmetic / LOGISTIC (optional) 
+ Calibrated Shiftmax 
+ Integer arithmetic / SOFTMAX (optional) 
+ I-LayerNorm 
+ MEAN , integer arithmetic 
+ Deformable sampling 
+ GATHER 
+ 8 Conclusions
+ We introduced I-LW-DETR, a fully integer-only realization of LW-DETR for efficient object detection. By jointly redesigning the architecture and its numerical operators, we showed that competitive detection accuracy can be maintained under both PTQ and QAT despite eliminating all floating-point computations. The proposed SD-ShiftGELU and calibrated Shiftmax address the main numerical limitations of previous integer transformer approximations. The ablation studies confirm that these components effectively eliminate the principal quantization bottlenecks while preserving detection performance.
+ The experimental results demonstrate that I-LW-DETR achieves a favorable accuracy-efficiency trade-off among fully integer-only DETR models.
+After QAT, the proposed pipeline incurs only a 4.3–5.4 mAP degradation with respect to floating-point LW-DETR across all model scales, while reducing the model size by approximately 3.6 × 3.6\times and the computational cost by 12.9 12.9 – 14.4 × 14.4\times . Experiments on VisDrone further demonstrate that the proposed methodology generalizes to the challenging task of small-object detection. Future work will investigate deployment on representative edge AI accelerators and evaluate runtime performance on real hardware.
+ Appendix A Pseudo-code of the proposed methods
+ Algorithm 1 SD-ShiftGELU 
+ // This algorithm implements integer-only SD-ShiftGELU. It first computes
+the integer exponential approximation using ShiftExp, then applies a
+sign-dependent stabilization before integer division to compute the GELU output. 
+ Input: 
+ I x I_{x} : Integer input 
+ S x S_{x} : Input scaling factor 
+ k o ​ u ​ t k_{out} : Output bit-precision 
+ k i ​ n ​ t ​ e ​ r k_{inter} : Intermediate bit-precision 
+ Function ShiftExp( I , S , k i ​ n ​ t ​ e ​ r I,S,k_{inter} ) : 
+         I e ← I + ( I ≫ 1 ) − ( I ≫ 4 ) I_{e}\leftarrow I+(I\gg 1)-(I\gg 4) 
+ ⊳ \triangleright I ⋅ log 2 ⁡ e I\cdot\log_{2}e 
+         I 0 ← ⌊ 1 / S ⌉ I_{0}\leftarrow\lfloor 1/S\rceil 
+         I e ← clamp_min ​ ( I e , k i ​ n ​ t ​ e ​ r ⋅ ( − I 0 ) ) I_{e}\leftarrow\texttt{clamp\_min}(I_{e},k_{inter}\cdot(-I_{0})) 
+ ⊳ \triangleright Lower-bound clipping 
+         q ← ⌊ I e / ( − I 0 ) ⌋ q\leftarrow\lfloor I_{e}/(-I_{0})\rfloor 
+ ⊳ \triangleright Integer part 
+         r ← − ( I e − q ⋅ ( − I 0 ) ) r\leftarrow-(I_{e}-q\cdot(-I_{0})) 
+ ⊳ \triangleright Decimal part 
+         I b ← ( ( − r ) ≫ 1 ) + I 0 I_{b}\leftarrow((-r)\gg 1)+I_{0} 
+         I e ​ x ​ p ← I b ≪ ( k i ​ n ​ t ​ e ​ r − q ) I_{exp}\leftarrow I_{b}\ll(k_{inter}-q) 
+ ⊳ \triangleright Integer exponential approximation 
+         S e ​ x ​ p ← S / ( 2 k i ​ n ​ t ​ e ​ r ) S_{exp}\leftarrow S/(2^{k_{inter}}) 
+         return ( I e ​ x ​ p , S e ​ x ​ p ) (I_{exp},S_{exp}) 
+ ⊳ \triangleright S e ​ x ​ p ⋅ I e ​ x ​ p ≈ e S ⋅ I S_{exp}\cdot I_{exp}\approx e^{S\cdot I} 
+ Function SD-ShiftGELU( I x , S x , k o ​ u ​ t , k i ​ n ​ t ​ e ​ r I_{x},S_{x},k_{out},k_{inter} ) : 
+         I p ← I x + ( I x ≫ 1 ) + ( I x ≫ 3 ) + ( I x ≫ 4 ) I_{p}\leftarrow I_{x}+(I_{x}\gg 1)+(I_{x}\gg 3)+(I_{x}\gg 4) 
+ ⊳ \triangleright 1.702 ​ I x 1.702I_{x} 
+         I shift ← ReLU ​ ( I p ) I_{\mathrm{shift}}\leftarrow\texttt{ReLU}(I_{p}) 
+ ⊳ \triangleright Sign-dependent shift 
+         I Δ ← I p − I shift I_{\Delta}\leftarrow I_{p}-I_{\mathrm{shift}} 
+ ⊳ \triangleright I Δ ≤ 0 I_{\Delta}\leq 0 
+         ( I e ​ x ​ p , S e ​ x ​ p ) ← ShiftExp ​ ( I Δ , S x , k i ​ n ​ t ​ e ​ r ) (I_{exp},S_{exp})\leftarrow\texttt{ShiftExp}(I_{\Delta},S_{x},k_{inter}) 
+         ( I e ​ x ​ p ′ , S e ​ x ​ p ′ ) ← ShiftExp ​ ( − I shift , S x , k i ​ n ​ t ​ e ​ r ) (I_{exp}^{\prime},S_{exp}^{\prime})\leftarrow\texttt{ShiftExp}(-I_{\mathrm{shift}},S_{x},k_{inter}) 
+         ( I d ​ i ​ v , S d ​ i ​ v ) ← IntDiv ​ ( I e ​ x ​ p , I e ​ x ​ p + I e ​ x ​ p ′ , k o ​ u ​ t ) (I_{div},S_{div})\leftarrow\texttt{IntDiv}(I_{exp},I_{exp}+I_{exp}^{\prime},k_{out}) 
+ ⊳ \triangleright Sigmoid approximation 
+         ( I o ​ u ​ t , S o ​ u ​ t ) ← ( I x ⋅ I d ​ i ​ v , S x ⋅ S d ​ i ​ v ) (I_{out},S_{out})\leftarrow(I_{x}\cdot I_{div},\,S_{x}\cdot S_{div}) 
+         return ( I o ​ u ​ t , S o ​ u ​ t ) (I_{out},S_{out}) 
+ ⊳ \triangleright I o ​ u ​ t ⋅ S o ​ u ​ t ≈ GELU ​ ( I x ⋅ S x ) I_{out}\cdot S_{out}\approx\text{GELU}(I_{x}\cdot S_{x}) 
+ Algorithm 2 Constrained Shiftmax 
+ // This algorithm implements constrained integer-only Shiftmax. It uses ShiftExp to approximate the exponential values, calibrates a denominator
+shift to keep the normalization within 32-bit integer precision, and uses
+quotient-remainder accumulation to preserve the exact shifted exponential sum. 
+ Input: 
+ I x I_{x} : Integer attention-score vector 
+ S x S_{x} : Attention-score scaling factor 
+ k o ​ u ​ t k_{out} : Output bit-precision 
+ k i ​ n ​ t ​ e ​ r k_{inter} : Intermediate bit-precision 
+ m p m_{p} : Precision margin 
+ M h ​ w M_{hw} : Hardware-supported division precision, fixed to 31 31 
+ Function CalibrateShift( S s ​ u ​ m , m p , M h ​ w S_{sum},m_{p},M_{hw} ) : 
+         M r ​ e ​ q ← ⌈ log 2 ⁡ ( S s ​ u ​ m ) ⌉ M_{req}\leftarrow\left\lceil\log_{2}(S_{sum})\right\rceil 
+ ⊳ \triangleright Required denominator precision 
+         M t ​ a ​ r ​ g ​ e ​ t ← M r ​ e ​ q + m p M_{target}\leftarrow M_{req}+m_{p} 
+ ⊳ \triangleright Add precision margin 
+         s d ← max ⁡ ( M t ​ a ​ r ​ g ​ e ​ t − M h ​ w , 0 ) s_{d}\leftarrow\max(M_{target}-M_{hw},0) 
+         return s d s_{d} 
+ Function ConstrainedShiftmax( I x , S x , k o ​ u ​ t , k i ​ n ​ t ​ e ​ r , m p , M h ​ w I_{x},S_{x},k_{out},k_{inter},m_{p},M_{hw} ) : 
+         I m ​ a ​ x ← max ⁡ ( I x ) I_{max}\leftarrow\max(I_{x}) 
+         I Δ i ← I x i − I m ​ a ​ x I_{\Delta_{i}}\leftarrow I_{x_{i}}-I_{max} 
+ ⊳ \triangleright Ensure I Δ i ≤ 0 I_{\Delta_{i}}\leq 0 
+         ( I e ​ x ​ p i , S e ​ x ​ p ) ← ShiftExp ​ ( I Δ i , S x , k i ​ n ​ t ​ e ​ r ) (I_{exp_{i}},S_{exp})\leftarrow\texttt{ShiftExp}(I_{\Delta_{i}},S_{x},k_{inter}) 
+         S s ​ u ​ m ← ∑ i I e ​ x ​ p i S_{sum}\leftarrow\sum_{i}I_{exp_{i}} 
+ ⊳ \triangleright Accumulated exponential sum 
+         s d ← CalibrateShift ​ ( S s ​ u ​ m , m p , M h ​ w ) s_{d}\leftarrow\texttt{CalibrateShift}(S_{sum},m_{p},M_{hw}) 
+         Q i ← I e ​ x ​ p i ≫ s d Q_{i}\leftarrow I_{exp_{i}}\gg s_{d} 
+ ⊳ \triangleright Quotient of each exponential value 
+         r i ← I e ​ x ​ p i − ( Q i ≪ s d ) r_{i}\leftarrow I_{exp_{i}}-(Q_{i}\ll s_{d}) 
+ ⊳ \triangleright Remainder of each exponential value 
+         S R ← ∑ i Q i + ( ∑ i r i ≫ s d ) S_{R}\leftarrow\sum_{i}Q_{i}+\left(\sum_{i}r_{i}\gg s_{d}\right) 
+ ⊳ \triangleright Exact shifted denominator 
+         S R ← clamp ​ ( S R , 1 , 2 31 − 1 ) S_{R}\leftarrow\texttt{clamp}(S_{R},1,2^{31}-1) 
+         F ← ⌊ 2 31 − 1 S R ⌋ F\leftarrow\left\lfloor\dfrac{2^{31}-1}{S_{R}}\right\rfloor 
+ ⊳ \triangleright 32-bit normalization factor 
+         I o ​ u ​ t i ← ( I e ​ x ​ p i ⋅ F ) ≫ ( 31 − k o ​ u ​ t + 1 + s d ) I_{out_{i}}\leftarrow(I_{exp_{i}}\cdot F)\gg(31-k_{out}+1+s_{d}) 
+ ⊳ \triangleright Convert to k o ​ u ​ t k_{out} -bit output 
+         S o ​ u ​ t ← 2 − ( k o ​ u ​ t − 1 ) S_{out}\leftarrow 2^{-(k_{out}-1)} 
+ ⊳ \triangleright Fixed-point Softmax scale 
+         return ( I o ​ u ​ t , S o ​ u ​ t ) (I_{out},S_{out}) 
+ ⊳ \triangleright S o ​ u ​ t ​ I o ​ u ​ t i ≈ Softmax ​ ( S x ​ I x ) i S_{out}I_{out_{i}}\approx\mathrm{Softmax}(S_{x}I_{x})_{i} 
+ References
+ [1] 
+J. Redmon, S. Divvala, R. Girshick, A. Farhadi, You only look once: Unified,
+real-time object detection, in: Proceedings of the IEEE Conference on
+Computer Vision and Pattern Recognition, IEEE, 2016, pp. 779–788.
+ doi:10.1109/CVPR.2016.91 .
+ [2] 
+A. Wang, H. Chen, L. Liu, K. Chen, Z. Lin, J. Han, G. Ding, Yolov10: Real-time
+end-to-end object detection, in: A. Globerson, L. Mackey, D. Belgrave,
+A. Fan, U. Paquet, J. Tomczak, C. Zhang (Eds.), Advances in Neural
+Information Processing Systems, Vol. 37, Curran Associates, Inc., 2024, pp.
+107984–108011.
+ doi:10.52202/079017-3429 .
+ [3] 
+Y. Tian, Q. Ye, D. DOERMANN,
+ Yolov12:
+Attention-centric real-time object detectors , in: D. Belgrave, C. Zhang,
+H. Lin, R. Pascanu, P. Koniusz, M. Ghassemi, N. Chen (Eds.), Advances in
+Neural Information Processing Systems, Vol. 38, Curran Associates, Inc.,
+2025, pp. 78433–78457.
+ URL https://proceedings.neurips.cc/paper_files/paper/2025/file/7103444259031cc58051f8c9a4868533-Paper-Conference.pdf 
+ [4] 
+Y. Zhao, Q. Zhao, C. Tu,
+ Yolo-fb:
+Lightweight small-object detection via enhanced features and sparse
+attention , Journal of Systems Architecture 176 (2026) 103777.
+ doi:https://doi.org/10.1016/j.sysarc.2026.103777 .
+ URL https://www.sciencedirect.com/science/article/pii/S1383762126000950 
+ [5] 
+A. Dosovitskiy, L. Beyer, A. Kolesnikov, D. Weissenborn, X. Zhai,
+T. Unterthiner, M. Dehghani, M. Minderer, G. Heigold, S. Gelly, J. Uszkoreit,
+N. Houlsby,
+ An
+image is worth 16x16 words: Transformers for image recognition at scale , in:
+International Conference on Learning Representations, 2021.
+ URL https://www.bibsonomy.org/bibtex/2242f2231f90af37d7169530db3da4375/andolab 
+ [6] 
+N. Carion, F. Massa, G. Synnaeve, N. Usunier, A. Kirillov, S. Zagoruyko,
+End-to-end object detection with transformers, in: Computer Vision – ECCV
+2020, Vol. 12346 of Lecture Notes in Computer Science, Springer, 2020, pp.
+213–229.
+ doi:10.1007/978-3-030-58452-8_13 .
+ [7] 
+Q. Chen, X. Su, X. Zhang, J. Wang, J. Chen, Y. Shen, C. Han, Z. Chen, W. Xu,
+F. Li, S. Zhang, K. Yao, E. Ding, G. Zhang, J. Wang,
+ Lw-detr: A transformer replacement to
+yolo for real-time detection (2024).
+ arXiv:2406.03459 .
+ URL https://arxiv.org/abs/2406.03459 
+ [8] 
+Z. Yuan, C. Xue, Y. Chen, Q. Wu, G. Sun, Ptq4vit: Post-training quantization
+for vision transformers with twin uniform quantization, in: Computer Vision
+– ECCV 2022, Vol. 13672 of Lecture Notes in Computer Science, Springer,
+2022, pp. 191–207.
+ doi:10.1007/978-3-031-19775-8_12 .
+ [9] 
+O. Zafrir, G. Boudoukh, P. Izsak, M. Wasserblat, Q8bert: Quantized 8bit bert,
+in: Proceedings of the 2019 Fifth Workshop on Energy Efficient Machine
+Learning and Cognitive Computing – NeurIPS Edition (EMC2-NIPS), IEEE, 2019,
+pp. 36–39.
+ doi:10.1109/EMC2-NIPS53020.2019.00016 .
+ [10] 
+G. Kim, J. Lee, H. Kim, Iptq-vit: Post-training quantization of non-linear
+functions for integer-only vision transformers, in: Proceedings of the
+IEEE/CVF Winter Conference on Applications of Computer Vision (WACV), 2026,
+pp. 7366–7375.
+ doi:10.1109/WACV61042.2026.00711 .
+ [11] 
+S. Kim, A. Gholami, Z. Yao, M. W. Mahoney, K. Keutzer,
+ I-bert: Integer-only
+bert quantization , in: M. Meila, T. Zhang (Eds.), Proceedings of the 38th
+International Conference on Machine Learning, Vol. 139 of Proceedings of
+Machine Learning Research, PMLR, 2021, pp. 5506–5518.
+ URL https://proceedings.mlr.press/v139/kim21d.html 
+ [12] 
+Z. Li, Q. Gu,
+ I-ViT:
+Integer-only quantization for efficient vision transformer inference , in:
+Proceedings of the IEEE/CVF International Conference on Computer Vision,
+2023, pp. 17065–17075.
+ URL https://openaccess.thecvf.com/content/ICCV2023/papers/Li_I-ViT_Integer-only_Quantization_for_Efficient_Vision_Transformer_Inference_ICCV_2023_paper.pdf 
+ [13] 
+J. Sassoon, M. Szczepanski, M. Poreba, I-Segmenter: Integer-only vision
+transformer for efficient semantic segmentation, Journal of Systems
+Architecture 178 (2026) 103888.
+ doi:10.1016/j.sysarc.2026.103888 .
+ [14] 
+S. Xu, Y. Li, M. Lin, P. Gao, G. Guo, J. Lü, B. Zhang,
+ Q-detr:
+An efficient low-bit quantized detection transformer , in: Proceedings of the
+IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR), 2023,
+pp. 3842–3851.
+ URL https://openaccess.thecvf.com/content/CVPR2023/html/Xu_Q-DETR_An_Efficient_Low-Bit_Quantized_Detection_Transformer_CVPR_2023_paper.html 
+ [15] 
+R. Wang, H. Sun, L. Yang, S. Lin, C. Liu, Y. Gao, Y. Hu, B. Zhang, AQ-DETR:
+Low-bit quantized detection transformer with auxiliary queries, in:
+Proceedings of the AAAI Conference on Artificial Intelligence, Vol. 38, 2024,
+pp. 15598–15606.
+ doi:10.1609/aaai.v38i14.29487 .
+ [16] 
+Y. Huo, T. Wu, Y. Shen, X. Li, Z. Tao, D. Yang, QRT-DETR: Post-training
+quantization for real-time detection transformer, Neurocomputing 661 (2026)
+131957.
+ doi:10.1016/j.neucom.2025.131957 .
+ [17] 
+P. Liu, C. Li, N. Zhang, J. Yang, L. Wang, Efficient integer quantization for
+compressed DETR models, Entropy 27 (4) (2025) 422.
+ doi:10.3390/e27040422 .
+ [18] 
+X. Zhu, W. Su, L. Lu, B. Li, X. Wang, J. Dai,
+ Deformable detr:
+Deformable transformers for end-to-end object detection , in: International
+Conference on Learning Representations (ICLR), 2021.
+ URL https://openreview.net/forum?id=gZ9hCDWe6ke 
+ [19] 
+H. Zhang, F. Li, S. Liu, L. Zhang, H. Su, J. Zhu, L. M. Ni, H.-Y. Shum,
+ DINO: DETR with
+improved denoising anchor boxes for end-to-end object detection , in:
+International Conference on Learning Representations, 2023.
+ URL https://openreview.net/forum?id=3mRwyG5one 
+ [20] 
+Y. Zhao, W. Lv, S. Xu, J. Wei, G. Wang, Q. Dang, Y. Liu, J. Chen,
+ DETRs
+beat YOLOs on real-time object detection , in: Proceedings of the IEEE/CVF
+Conference on Computer Vision and Pattern Recognition, 2024, pp.
+16965–16974.
+ doi:10.1109/CVPR52733.2024.01605 .
+ URL https://openaccess.thecvf.com/content/CVPR2024/html/Zhao_DETRs_Beat_YOLOs_on_Real-time_Object_Detection_CVPR_2024_paper.html 
+ [21] 
+W. Lv, Y. Zhao, Q. Chang, K. Huang, G. Wang, Y. Liu,
+ RT-DETRv2: Improved baseline with
+bag-of-freebies for real-time detection transformer (2024).
+ arXiv:2407.17140 ,
+ doi:10.48550/arXiv.2407.17140 .
+ URL https://arxiv.org/abs/2407.17140 
+ [22] 
+Y. Peng, H. Li, P. Wu, Y. Zhang, X. Sun, F. Wu,
+ D-FINE: Redefine
+regression task of DETRs as fine-grained distribution refinement , in: The
+Thirteenth International Conference on Learning Representations, 2025, pp.
+1–18.
+ URL https://openreview.net/forum?id=MFZjrTFE7h 
+ [23] 
+I. Robinson, P. Robicheaux, M. Popov, D. Ramanan, N. Peri, RF-DETR: Neural
+architecture search for real-time detection transformers, in: International
+Conference on Learning Representations, 2026, pp. 1–14.
+ [24] 
+Z. Li, M. Chen, J. Xiao, Q. Gu, Psaq-vit v2: Toward accurate and general
+data-free quantization for vision transformers, IEEE Transactions on Neural
+Networks and Learning Systems 35 (12) (2024) 17227–17238.
+ doi:10.1109/TNNLS.2023.3301007 .
+ [25] 
+Y. Lin, T. Zhang, P. Sun, Z. Li, S. Zhou, Fq-vit: Post-training quantization
+for fully quantized vision transformer, in: L. D. Raedt (Ed.), Proceedings of
+the Thirty-First International Joint Conference on Artificial Intelligence,
+IJCAI-22, International Joint Conferences on Artificial Intelligence
+Organization, 2022, pp. 1173–1179, main Track.
+ doi:10.24963/ijcai.2022/164 .
+ [26] 
+Z. Li, J. Xiao, L. Yang, Q. Gu, Repq-vit: Scale reparameterization for
+post-training quantization of vision transformers, in: 2023 IEEE/CVF
+International Conference on Computer Vision (ICCV), 2023, pp. 17181–17190.
+ doi:10.1109/ICCV51070.2023.01580 .
+ [27] 
+E. Yvinec, A. Dapogny, M. Cord, K. Bailly,
+ SPIQ:
+Data-free per-channel static input quantization , in: Proceedings of the
+IEEE/CVF Winter Conference on Applications of Computer Vision, 2023, pp.
+3869–3878.
+ URL https://openaccess.thecvf.com/content/WACV2023/html/Yvinec_SPIQ_Data-Free_Per-Channel_Static_Input_Quantization_WACV_2023_paper.html 
+ [28] 
+X. He, Y. Lu, H. Liu, C. Gong, W. He,
+ Orq-vit:
+Outlier resilient post training quantization for vision transformers via
+outlier decomposition , Journal of Systems Architecture 168 (2025) 103530.
+ doi:https://doi.org/10.1016/j.sysarc.2025.103530 .
+ URL https://www.sciencedirect.com/science/article/pii/S1383762125002024 
+ [29] 
+T.-Y. Lin, M. Maire, S. Belongie, J. Hays, P. Perona, D. Ramanan,
+P. Dollár, C. L. Zitnick, Microsoft COCO: Common objects in context,
+in: Computer Vision – ECCV 2014, Vol. 8693 of Lecture Notes in Computer
+Science, Springer, 2014, pp. 740–755.
+ doi:10.1007/978-3-319-10602-1_48 .
+ [30] 
+P. Zhu, L. Wen, D. Du, X. Bian, H. Fan, Q. Hu, H. Ling, Detection and tracking
+meet drones challenge, IEEE Transactions on Pattern Analysis and Machine
+Intelligence 44 (11) (2022) 7380–7399.
+ doi:10.1109/TPAMI.2021.3119563 .
+ [31] 
+M. van Baalen, C. Louizos, M. Nagel, R. A. Amjad, Y. Wang, T. Blankevoort,
+M. Welling,
+ Bayesian
+bits: Unifying quantization and pruning , in: H. Larochelle, M. Ranzato,
+R. Hadsell, M. Balcan, H. Lin (Eds.), Advances in Neural Information
+Processing Systems, Vol. 33, Curran Associates, Inc., 2020, pp. 5741–5752.
+ URL https://proceedings.neurips.cc/paper_files/paper/2020/file/3f13cf4ddf6fc50c0d39a1d5aeb57dd8-Paper.pdf 
+ Experimental support, please
+ view the build logs 
+ for errors. Generated by
+ L
+ A 
+ T
+ E 
+ xml 
+ .
+ Instructions for reporting errors
+ We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+ support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+ methods listed below:
+ Click the "Report Issue" ( 
+ ) button, located in the page header.
+ Tip: You can select the relevant text first, to include it in your report.
+ Our team has already identified the following issues . We appreciate your time reviewing and reporting rendering errors we
+ may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+ should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+ all.
+ Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion , and welcome developer contributions .
+ We gratefully acknowledge support from our major funders ,
+ member institutions , ,
+ and all contributors.
+ About &middot; 
+ Help &middot; 
+ Contact &middot; 
+ Subscribe &middot; 
+ Copyright &middot; 
+ Privacy &middot; 
+ Accessibility &middot; 
+ Operational Status (opens in new tab)

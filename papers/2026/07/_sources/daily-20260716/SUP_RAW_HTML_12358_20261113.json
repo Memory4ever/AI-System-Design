@@ -1,0 +1,575 @@
+{
+  "name": "HTML_12358",
+  "url": "https://arxiv.org/html/2607.12358v1",
+  "checked_at": "2026-11-13T20:57:07.743725+08:00",
+  "status": 200,
+  "final_url": "https://arxiv.org/html/2607.12358v1",
+  "bytes": 402229,
+  "body": "ACID: Adaptive Caching for vIDeo generation \nSkip to main content \nReport GitHub Issue \n× \nTitle: \nContent selection saved. Describe the issue below: \nDescription: \nSubmit without GitHub \nSubmit in GitHub \nWhy HTML? \nReport Issue \nBack to Abstract \nDownload PDF \nContents \nReading mode \nColour theme \nAbstract \n1 \nIntroduction \n2 \nRelated Work \nDiffusion Models. \nDiffusion Model Acceleration. \nCaching-based feature reuse strategies. \nThe Fixed Threshold of Dynamic Feature Caching Methods. \nTeaCache. \nEasyCache. \nDiCache. \n3 \nACID \n3.1 \nPreliminaries \nDenoising Diffusion Models. \n3.2 \nAnalysis \nAnalyzing Caching Metrics. \n3.3 \nAdaptive Threshold Caching \n4 \nExperiments \n4.1 \nExperimental Setup \nBase models. \nCompared methods. \nEvaluation metrics. \nImplementation details. \n4.2 \nMain Results \nTeaCache. \nEasyCache. \nDiCache. \n5 \nConclusion \nReferences \nA \nPareto Frontier Plots \nB \nDetailed Per-Combo Results \nLicense: arXiv.org perpetual non-exclusive license \narXiv:2607.12358v1 [cs.CV] 14 Jul 2026 \nACID \n: Adaptive Caching for vIDeo generation \nOm Agrawal \nAffiliation: \nUT Austin \nSaurabh Agarwal \nAffiliation: \nUT Austin \nAditya Akella \nAffiliation: \nUT Austin \nAbstract \nVideo diffusion models produce high-quality generations but remain slow at inference due to their sequential denoising procedure. Caching-based acceleration methods address this by reusing intermediate model outputs: leading dynamic approaches such as TeaCache, EasyCache, and DiCache accumulate a drift signal and skip expensive model evaluations when accumulated drift stays below a fixed threshold \nτ \n\\tau \n. This threshold controls an apparent tradeoff—raising it yields faster generation at the cost of visual quality, while lowering it preserves quality but sacrifices speed. We show this tradeoff is not fundamental; it is an artifact of holding \nτ \n\\tau \nconstant throughout denoising. We identify the existence of \ncritical steps \n—timesteps where the drift signal changes rapidly—and show that applying a low threshold selectively at these steps while caching aggressively elsewhere recovers most of the quality of conservative caching at substantially higher inference speeds. Building on this insight, we propose \nACID \n, a lightweight, training-free wrapper that monitors the rate of change of each method’s existing drift signal to dynamically switch between a low and a high threshold. \nACID \nis signal-agnostic and modular: it requires no retraining and plugs directly into existing dynamic caching methods without modifying their core mechanisms. Evaluated across three caching methods (TeaCache, EasyCache, DiCache) and three open-source video diffusion models (HunyuanVideo, Wan 2.1, CogVideoX), \nACID \nconsistently expands the Pareto frontier of visual quality versus inference speed beyond what any fixed threshold achieves. In particular, on TeaCache and HunyuanVideo, \nACID \nachieves up to \n2.16 \n× \n2.16\\times \nspeedup over the no-caching baseline, and up to \n38 \n% \n38\\% \nadditional speedup over the conservative fixed-threshold baseline with negligible ( \n< \n0.3 \n<0.3 \ndB PSNR, \n< \n0.01 \n<0.01 \nSSIM, \n< \n0.01 \n<0.01 \nLPIPS) quality degradation. \n1 \nIntroduction \nVideo generation models \n[ \n29 \n, \n30 \n, \n31 \n, \n32 \n, \n33 \n, \n37 \n] \nare becoming increasingly powerful in generating realistic videos \n[ \n36 \n] \n; however, their slow inference speed and high compute requirements (3 to 23 minutes for \n∼ \n{\\sim} \n5-second videos on a single A100 GPU) pose an impediment to their wide adoption \n[ \n38 \n] \n.\nAs these models scale to generate even higher resolutions, the challenges associated with slow inference speed and high computation requirements will be further exacerbated.\nThe primary reason for these slow inference speeds and high computation needs is the\ncore inference loop of these video generation models \n[ \n29 \n, \n30 \n, \n31 \n, \n32 \n, \n33 \n, \n37 \n] \n: a computationally expensive diffusion backbone that runs a sequential denoising procedure, dominating generation time. \nTo alleviate this bottleneck, several approaches have been proposed \n[ \n17 \n, \n11 \n, \n26 \n] \n.\nThese generation-accelerating approaches can be classified into two categories: \ntraining-based \n[ \n14 \n, \n15 \n, \n16 \n, \n39 \n, \n40 \n, \n11 \n] \nand \ntraining-free \n[ \n41 \n, \n12 \n, \n13 \n, \n17 \n, \n26 \n] \nacceleration strategies.\nDue to the significant overhead \n[ \n28 \n, \n27 \n, \n26 \n] \nassociated with training-based approaches, which generally entail substantial compute, data, and cost, training-free acceleration methods have become particularly appealing. Among training-free methods, caching methods, due to their lightweight computation requirements, are being rapidly deployed. Caching methods leverage similarity between intermediate states and reuse them to reduce computational redundancy. Caching strategies have rapidly evolved from early uniform caching strategies that used fixed intervals to sophisticated methods \n[ \n23 \n, \n26 \n, \n27 \n, \n42 \n, \n28 \n] \nwhich determine their caching strategy based on the similarity predicted at each step, thus adapting caching to the behavior of the diffusion process. \nAll of the dynamic caching strategies—such as TeaCache \n[ \n26 \n] \n, EasyCache \n[ \n27 \n] \n, and DiCache \n[ \n28 \n] \n—share a common structure: they use an accumulated drift metric that\nestimates the change in model output. If this\naccumulated drift is below a user-provided threshold, they skip the expensive model run and reuse the previous output with some correction. If the accumulated drift exceeds the threshold, they run the full model and reset the accumulated drift to zero. \nChoosing this threshold presents a seemingly inherent tradeoff between output quality and inference latency. A high threshold caches more aggressively, yielding faster generation but lower quality. A low threshold caches conservatively, preserving quality but sacrificing speed. \nThis raises a fundamental question: \nis this tradeoff between output quality and inference latency actually fundamental? \nIn this work, we show that it is not. It is instead an artifact of using a fixed threshold throughout the sequential denoising procedure. When the threshold is chosen adaptively, the quality-latency tradeoff can be improved relative to any fixed-threshold dynamic caching method. Figure \n1 \nshows that a dynamic threshold method can push the Pareto frontier beyond that of any fixed-threshold method. \nFigure 1 \n: \nDiCache on Wan 2.1. Our adaptive thresholding expands the Pareto frontier beyond any fixed-threshold configuration, achieving better quality at the same or lower latency. \nWe attribute the power of adaptive threshold schemes to the existence of critical steps in the sequential denoising procedure. By avoiding aggressive caching during these critical steps, our method mitigates the quality loss that fixed-threshold dynamic caching methods typically exhibit. This means one can design an adaptive scheme that identifies critical steps and adjusts the threshold accordingly.\nBased on these findings, we propose \nACID \n, a simple but powerful adaptive threshold caching mechanism that generalizes across different dynamic caching methods and models, while imposing low computational overhead. \nACID \nexamines the rate of change of the respective method’s metric to detect critical steps and adjust thresholds dynamically, improving performance without sacrificing output quality. \nOur experiments show that \nACID \nachieves reduced inference latency while maintaining output quality on video generation tasks. In particular, on TeaCache and HunyuanVideo, \nACID \nachieves up to \n2.16 \n× \n2.16\\times \nspeedup over the no-caching baseline, and up to \n38 \n% \n38\\% \nadditional speedup over the conservative fixed-threshold baseline with negligible ( \n< \n0.3 \n<0.3 \ndB PSNR, \n< \n0.01 \n<0.01 \nSSIM, \n< \n0.01 \n<0.01 \nLPIPS) quality degradation. \nWe summarize our contributions below: \n• \nWe identify the existence of critical steps in the sequential denoising procedure and show that video generation caching methods must account for them. \n• \nWe design \nACID \n, an adaptive threshold dynamic caching mechanism that switches between low and high thresholds based on the second derivative of each method’s metric. This signals critical steps in the denoising process, enabling significant performance improvements without sacrificing output quality. \n• \nWe provide empirical evaluation across several dynamic caching methods (TeaCache, EasyCache, DiCache) and several diffusion models (HunyuanVideo, Wan 2.1, CogVideoX). \n2 \nRelated Work \nDiffusion Models. \nWhile U-Net-based diffusion models like Stable Diffusion \n[ \n1 \n] \nand SDXL \n[ \n2 \n] \nsuccessfully catalyzed high-quality image and video generation \n[ \n3 \n, \n4 \n, \n5 \n] \n, their limited architectural capacity bottlenecks the training and deployment of massive models. To eliminate this constraint, recent frameworks have rapidly shifted toward the Diffusion Transformer (DiT) backbone, exploiting its structural flexibility to support next-generation foundation models \n[ \n6 \n, \n7 \n, \n8 \n, \n9 \n] \n. However, despite their theoretical promise, scaling these DiT backbones introduces substantial computational overhead. \nDiffusion Model Acceleration. \nAs DiT backbones scale in capacity and complexity, their runtime increases proportionately, exacerbating the notoriously slow inference speeds of diffusion models and impeding real-world deployment. To alleviate this latency bottleneck, several acceleration paradigms have emerged. Recent work has extensively explored efficient attention \n[ \n10 \n, \n11 \n] \n, sparse attention \n[ \n12 \n, \n13 \n] \n, distillation \n[ \n14 \n, \n15 \n, \n16 \n] \n, quantization \n[ \n11 \n] \n, and improved SDE/ODE solvers \n[ \n17 \n] \n. Alongside these methods, caching-based feature reuse strategies offer a particularly compelling, orthogonal path forward, which we detail next. \nCaching-based feature reuse strategies. \nCaching methods have gained attention recently due to their lightweight nature. DeepCache \n[ \n18 \n] \nand Faster Diffusion \n[ \n19 \n] \nreuse U-Net features across timesteps to reduce computational redundancy. FORA \n[ \n20 \n] \nand \nΔ \n\\Delta \n-DiT \n[ \n21 \n] \nextend this idea to transformer-based architectures. PAB \n[ \n22 \n] \nbroadcasts attention features to later timesteps in a pyramid-style method based on various block characteristics. AdaCache \n[ \n23 \n] \nmodifies residual reuse methods based on content complexity. FasterCache \n[ \n24 \n] \nproposes to cache for both the conditional and unconditional branch of Classifier Free Guidance \n[ \n25 \n] \n. TeaCache \n[ \n26 \n] \n, EasyCache \n[ \n27 \n] \n, and DiCache \n[ \n28 \n] \nrepresent the most recent state-of-the-art dynamic caching approaches; we examine their shared structure and its key limitation in the paragraphs below. \nThe Fixed Threshold of Dynamic Feature Caching Methods. \nMany recent dynamic caching-based feature reuse strategies make caching decisions based on the diffusion process’s state at runtime. Methods like TeaCache, EasyCache, and DiCache share a common algorithmic skeleton: a running accumulated drift variable is initialized to zero, an estimate of output change is added at each step, and this accumulated value is compared against a fixed threshold \nτ \n\\tau \n. When the accumulated drift is below \nτ \n\\tau \n, the expensive model forward pass is skipped and the previous output is reused with some correction. When the accumulated drift exceeds \nτ \n\\tau \n, the full model is run and the accumulator is reset. The methods differ in how they estimate drift and how they reconstruct the output on skipped steps, which we delve into below. \nTeaCache. \nTeaCache estimates drift using the L1 distance between consecutive values of the Timestep Embedding Modulated Noisy Input (TEMNI), a combination of the text embedding, timestep embedding, and current noisy input. Rather than measuring how much the model output changed, which would require running the model, TeaCache measures how much the model’s inputs changed, exploiting the empirical observation that large input changes correlate with large output changes. On skipped steps, TeaCache reuses the previous output with a stored residual correction. \nEasyCache. \nEasyCache estimates drift using the model’s transformation rate \nk \nk \n, defined as the ratio of output change to input change at the most recently computed step. The authors observe that \nk \nk \nis unstable early in the denoising process but quickly stabilizes, reflecting the model settling into a roughly linear input-output regime. Under this regime, EasyCache estimates the current step’s output change as \nk \n× \nΔ \n​ \ninput \n/ \n‖ \nv \nt \n− \n1 \n‖ \nk\\times\\Delta\\text{input}/\\|v_{t-1}\\| \n, where \nΔ \n​ \ninput \n\\Delta\\text{input} \nis the current input change, \n‖ \nv \nt \n− \n1 \n‖ \n\\|v_{t-1}\\| \nis the magnitude of the previous output, and \nk \nk \nis the transformation rate of the last fully computed step. This normalized estimate is accumulated against \nτ \n\\tau \n. On skipped steps, EasyCache reconstructs the output as the current input plus the offset \nΔ \n= \noutput \n− \ninput \n\\Delta=\\text{output}-\\text{input} \nfrom the last fully computed step, which is justified because a stable \nk \nk \nimplies the model’s additive contribution is approximately constant. \nDiCache. \nDiCache replaces the input-level proxy used by TeaCache and EasyCache with a feature-level proxy. At each step, DiCache runs only the first few transformer blocks of the model as a shallow probe and measures how much those features changed. Because these early layers are cheap to compute, this provides a direct estimate of whether the full model’s output would change significantly, without paying the cost of a full forward pass. On skipped steps, DiCache uses the trajectory of shallow probe features across multiple recent steps to interpolate a better estimate of the current deep output. \nDespite these differences, all three methods share a critical limitation: the fixed user-provided threshold is held constant throughout the entire denoising process. This means the caching schedule cannot respond to the diffusion process’s varying dynamics. Our work identifies this fixed threshold as the source of the quality-latency tradeoff observed in prior methods, and proposes an adaptive and modular threshold mechanism on top of methods like TeaCache, EasyCache, and DiCache that modulates \nτ \n\\tau \nbased on the local rate of change of each method’s metric, enabling more aggressive caching in stable regions and more conservative caching at critical steps. \n3 \nACID \nIn this section, we introduce \nACID \n, a method for adaptively varying caching frequency. \n3.1 \nPreliminaries \nDenoising Diffusion Models. \nAt inference time, diffusion models generate content through several sequential denoising steps. The core idea is to start with random noise and iteratively refine it until it approximates a sample from the target distribution. During training (the forward diffusion process), Gaussian noise is incrementally added over \nT \nT \nsteps to a sample datapoint \nx \n0 \nx_{0} \nfrom a data distribution: \nx \nt \n= \nα \nt \nx \nt \n− \n1 \n+ \n1 \n− \nα \nt \nz \nt \n, \nt \n= \n1 \n, \n… \n, \nT \nx_{t}=\\sqrt{\\alpha_{t}}\\,x_{t-1}+\\sqrt{1-\\alpha_{t}}\\,z_{t},\\quad t=1,\\ldots,T \n(1) \nwhere \nα \nt \n∈ \n[ \n0 \n, \n1 \n] \n\\alpha_{t}\\in[0,1] \ngoverns the noise level and \nz \nt \n∼ \n𝒩 \n⁡ \n( \n0 \n, \nI \n) \nz_{t}\\sim\\mathscr{N}(0,I) \nrepresents Gaussian noise. As \nt \nt \nincreases, \nx \nt \nx_{t} \nbecomes progressively noisier, ultimately approaching a standard normal distribution at \nt \n= \nT \nt=T \n. The reverse diffusion process, which is what we perform at inference time, is designed to reconstruct the original sample from the noise: \np \nθ \n​ \n( \nx \nt \n− \n1 \n∣ \nx \nt \n) \n= \n𝒩 \n⁡ \n( \nx \nt \n− \n1 \n, \nμ \nθ \n​ \n( \nx \nt \n, \nt \n) \n, \nΣ \nθ \n​ \n( \nx \nt \n, \nt \n) \n) \np_{\\theta}(x_{t-1}\\mid x_{t})=\\mathscr{N}\\!\\left(x_{t-1};\\,\\mu_{\\theta}(x_{t},t),\\,\\Sigma_{\\theta}(x_{t},t)\\right) \n(2) \nwhere \nμ \nθ \n\\mu_{\\theta} \nand \nΣ \nθ \n\\Sigma_{\\theta} \nare learned parameters defining the mean and covariance. \n3.2 \nAnalysis \nAnalyzing Caching Metrics. \nTo understand the limitations of fixed-threshold caching, we analyze how caching signals evolve throughout the denoising process. We begin with TeaCache’s \nΔ \n\\Delta \nTEMNI as a representative signal, since TeaCache is one of the earliest dynamic caching methods for video diffusion models and thus a natural starting point for analysis. We find that these structural properties generalize across other caching signals, motivating the general adaptive framework we propose. \nPreliminary analysis of the \nΔ \n\\Delta \nTEMNI metric from TeaCache reveals two empirical properties of caching signals. First, these metrics remain relatively consistent across diverse prompts, as illustrated in Figure \n2 \n. Second, the structural behavior of these signals is model-dependent, as shown in Figure \n3 \n; specifically, HunyuanVideo and Wan 2.1 exhibit a characteristic U-shaped pattern, whereas CogVideoX demonstrates a distinctly different distribution. Based on these observations, we evaluate our proposed solution across three models (HunyuanVideo, Wan 2.1, and CogVideoX), which together cover both signal pattern types and ensure robustness against their varying behaviors. \nAs Figures \n2 \nand \n3 \nshow, there are certain parts of the diffusion process where \nΔ \n\\Delta \noutput and \nΔ \n\\Delta \nTEMNI are relatively high, and other parts where \nΔ \n\\Delta \nTEMNI is low. Dynamic feature caching methods already take this into account: when the predicted \nΔ \n\\Delta \noutput is greater, they cache less often (because they hit the fixed threshold more often), and when the predicted \nΔ \n\\Delta \noutput is smaller, they cache more often (they hit the fixed threshold less often). But while dynamic caching methods do find a better speed–quality tradeoff than the no-caching baseline, we find that this tradeoff is not optimal: the degree to which they cache more in stable zones or cache less in unstable zones is suboptimal—a limitation imposed by the single fixed threshold. We find that using different thresholds for different parts of the diffusion process—such as low thresholds for unstable regions and high thresholds for stable regions—leads to a better speed–quality tradeoff. \nWe could attribute the gains from adaptive thresholding to a suboptimal metric for TeaCache, but we importantly find the same gains from adaptive thresholding for EasyCache and DiCache as well, which use entirely different caching signals. This suggests the limitation is structural: any method that applies a single fixed threshold throughout the denoising process will face this suboptimality, regardless of the signal it uses. \nFigure 2 \n: \nComparison of caching metric consistency across diverse prompts. \nPrompt 1: \n“Two anthropomorphic cats in comfy boxing gear and bright gloves fight intensely on a spotlighted stage.” \nPrompt 2: \n“Static black and white shot of a single bare tree against an overcast sky, no movement, high contrast, minimalist composition.” \nFigure 3 \n: \nAnalysis of structural patterns in caching signals across different models. \nTo find a method with a better speed–quality tradeoff than any fixed-threshold approach, we ran a small experiment. Using TeaCache on HunyuanVideo, we compared a low fixed threshold, a high fixed threshold, and a range of two-threshold configurations in which we varied the transition point between the low and high threshold. We repeated this across two additional open-source models: Wan 2.1 and CogVideoX. Figure \n4 \nshows the \nΔ \n\\Delta \nTEMNI signal throughout the denoising process for each model, with dashed lines marking the transition points at which a dual-threshold configuration had a better speed–quality tradeoff than both fixed-threshold baselines. \nWe then asked: what signal determines where these optimal transition points fall? Examining the second derivative of the TEMNI signal (Figure \n5 \n), we found that the optimal transition points coincide with the step at which the second derivative stabilizes—transitioning from a variable regime to a stable one. This suggests that the rate of change of the caching signal is a natural indicator of when to switch thresholds. \nFigure 4 \n: \nΔ \n\\Delta \nTEMNI signal across all three models throughout the denoising process. Vertical dashed lines mark the optimal threshold-transition points identified in the multi-threshold experiment. \nFigure 5 \n: \nSecond derivative of the \nΔ \n\\Delta \nTEMNI signal across all three models, with the same threshold-transition markers. The transition points align with where the second derivative stabilizes, motivating its use as a signal for adaptive threshold switching. \n3.3 \nAdaptive Threshold Caching \nACID \nextends the single-threshold framework of methods like TeaCache, EasyCache, and DiCache with a dual-threshold strategy. Rather than applying a single fixed threshold \nτ \n\\tau \n, we maintain two thresholds: a high threshold \nτ \nhigh \n\\tau_{\\text{high}} \nand a low threshold \nτ \nlow \n\\tau_{\\text{low}} \n. The active threshold is selected based on the rate of change of the underlying signal of the dynamic caching method ( \nΔ \n\\Delta \nTEMNI for TeaCache, \nk \n× \nΔ \n​ \ninput \n/ \n‖ \nv \nt \n− \n1 \n‖ \nk\\times\\Delta\\text{input}/\\|v_{t-1}\\| \nfor EasyCache, and \nΔ \n\\Delta \nprobe features for DiCache). \nWhen the rate of change is within [ \n− \nδ \n-\\delta \n, \nδ \n\\delta \n], indicating a stable phase of the diffusion process, we apply \nτ \nhigh \n\\tau_{\\text{high}} \n, permitting more aggressive caching. When the rate of change escapes this [ \n− \nδ \n-\\delta \n, \nδ \n\\delta \n] safe zone, indicating a more dynamic and quality-critical phase, we apply \nτ \nlow \n\\tau_{\\text{low}} \n, restricting caching to preserve output fidelity. \nThis reflects the key observation that certain parts of the diffusion process are more important to preserve than others, and that the diffusion process cannot be treated as uniform throughout. \nAlgorithm 1 \nAdaptive Threshold Caching \n1: \nSampling steps \nT \nT \n, base method \nℳ \n\\mathscr{M} \n, low threshold \nτ \nlow \n\\tau_{\\text{low}} \n, high threshold \nτ \nhigh \n\\tau_{\\text{high}} \n, stability bound \nδ \n\\delta \n2: \nInitialize accumulated drift \nΣ \n← \n0 \n\\Sigma\\leftarrow 0 \n, previous signal \ns \nprev \n← \nNone \ns_{\\text{prev}}\\leftarrow\\text{None} \n3: \nfor \nt \n= \nT \nt=T \nto \n0 \n0 \ndo \n4: \nif \nℳ \n. \nwarmup \n​ \n( \nt \n) \n\\mathscr{M}.\\text{warmup}(t) \nthen \n5: \ny \nt \n← \nf \nθ \n​ \n( \nx \nt \n, \nt \n, \nc \n) \ny_{t}\\leftarrow f_{\\theta}(x_{t},t,c) \n; \nℳ \n. \nupdate \n​ \n( \ny \nt \n) \n\\mathscr{M}.\\text{update}(y_{t}) \n// run full model during warmup \n6: \nelse \n7: \ns \nt \n← \nℳ \n. \nsignal \n​ \n( \nx \nt \n, \nt \n, \nc \n) \ns_{t}\\leftarrow\\mathscr{M}.\\text{signal}(x_{t},t,c) \n// compute drift signal via \nℳ \n\\mathscr{M} \n8: \nΣ \n← \nΣ \n+ \ns \nt \n\\Sigma\\leftarrow\\Sigma+s_{t} \n9: \nif \ns \nprev \n≠ \nNone \ns_{\\text{prev}}\\neq\\text{None} \nand \n| \ns \nt \n− \ns \nprev \n| \n≤ \nδ \n|s_{t}-s_{\\text{prev}}|\\leq\\delta \nthen \n10: \nτ \n← \nτ \nhigh \n\\tau\\leftarrow\\tau_{\\text{high}} \n// stable phase: cache aggressively \n11: \nelse \n12: \nτ \n← \nτ \nlow \n\\tau\\leftarrow\\tau_{\\text{low}} \n// dynamic phase: cache conservatively \n13: \nend \nif \n14: \nif \nΣ \n≤ \nτ \n\\Sigma\\leq\\tau \nthen \n15: \ny \nt \n← \nℳ \n. \nreuse \n​ \n( \nx \nt \n, \nt \n) \ny_{t}\\leftarrow\\mathscr{M}.\\text{reuse}(x_{t},t) \n// skip full model; reconstruct via \nℳ \n\\mathscr{M} \n16: \nelse \n17: \ny \nt \n← \nf \nθ \n​ \n( \nx \nt \n, \nt \n, \nc \n) \ny_{t}\\leftarrow f_{\\theta}(x_{t},t,c) \n; \nℳ \n. \nupdate \n​ \n( \ny \nt \n) \n\\mathscr{M}.\\text{update}(y_{t}) \n; \nΣ \n← \n0 \n\\Sigma\\leftarrow 0 \n// run full model, reset \n18: \nend \nif \n19: \ns \nprev \n← \ns \nt \ns_{\\text{prev}}\\leftarrow s_{t} \n20: \nend \nif \n21: \nend \nfor \n4 \nExperiments \n4.1 \nExperimental Setup \nBase models. \nWe evaluate on three open-source video generation diffusion models: HunyuanVideo T2V 720P \n[ \n37 \n] \n, Wan 2.1 T2V 1.3B \n[ \n32 \n] \n, and CogVideoX 1.5-5B \n[ \n34 \n] \n. \nCompared methods. \nWe apply our adaptive threshold framework on top of three base caching methods: TeaCache (evaluated on HunyuanVideo, Wan 2.1, CogVideoX), EasyCache (evaluated on HunyuanVideo, Wan 2.1), and DiCache (evaluated on HunyuanVideo, Wan 2.1). EasyCache and DiCache are not evaluated on CogVideoX because neither method provides an official implementation for that model; we restrict our evaluation to officially supported configurations to avoid confounding results from self-implemented ports. For each method–model combination, we compare a no-caching baseline, the fixed-threshold method with several threshold values spanning a low-to-high range, and our adaptive dual-threshold variant \nACID \nwith several low/high threshold values. \nEvaluation metrics. \nFollowing TeaCache, we evaluate along two dimensions: inference efficiency and visual quality. For inference efficiency, we report inference latency and speedup, defined as the ratio of the no-caching baseline latency to the method latency for the same model. For visual quality, we use LPIPS, PSNR, and SSIM, computed by comparing cached-method outputs against the no-caching baseline. \nImplementation details. \nAll experiments were carried out on NVIDIA A100 80GB PCIe GPUs with PyTorch. We selected 33 prompts from VBench’s \n[ \n35 \n] \nprompt set: 3 prompts per group across 11 groups, where each group corresponds to one or more VBench evaluation dimensions, together spanning all 16 VBench dimensions. For each method–model combination, we generated 33 videos per configuration (one per prompt) across all evaluated threshold settings, using a fixed seed throughout. \n4.2 \nMain Results \nTable 1: \nQuantitative evaluation of caching methods across video generation models. For each method and model, rows show: baseline (no caching), fixed low threshold, fixed high threshold, and our adaptive method (best Pareto-optimal configuration). The fixed thresholds shown correspond to the low/high thresholds used by the adaptive mode. Fidelity metrics (PSNR, SSIM, LPIPS) are computed against the uncached baseline; “—” entries indicate the self-referential baseline. \n↑ \n\\uparrow \n= higher is better; \n↓ \n\\downarrow \n= lower is better. \nMethod \nModel \nMode \nLatency \nSpeedup \nPSNR \n↑ \n\\uparrow \nSSIM \n↑ \n\\uparrow \nLPIPS \n↓ \n\\downarrow \nTeaCache \nHunyuanVideo \nBaseline \n1359s \n1.00 \n× \n\\times \n— \n— \n— \nFixed (lo, 0.1) \n864s \n1.57 \n× \n\\times \n24.69 \n0.819 \n0.187 \nFixed (hi, 0.3) \n424s \n3.20 \n× \n\\times \n19.98 \n0.693 \n0.353 \nAdaptive \n628s \n2.16 \n× \n\\times \n24.41 \n0.813 \n0.196 \nWan 2.1 \nBaseline \n212s \n1.00 \n× \n\\times \n— \n— \n— \nFixed (lo, 0.05) \n150s \n1.42 \n× \n\\times \n24.93 \n0.845 \n0.083 \nFixed (hi, 0.2) \n74s \n2.86 \n× \n\\times \n17.10 \n0.538 \n0.335 \nAdaptive \n108s \n1.96 \n× \n\\times \n22.10 \n0.757 \n0.150 \nCogVideoX 1.5 \nBaseline \n1019s \n1.00 \n× \n\\times \n— \n— \n— \nFixed (lo, 0.1) \n723s \n1.41 \n× \n\\times \n37.32 \n0.958 \n0.029 \nFixed (hi, 0.3) \n465s \n2.19 \n× \n\\times \n16.35 \n0.580 \n0.463 \nAdaptive \n545s \n1.87 \n× \n\\times \n32.02 \n0.930 \n0.058 \nEasyCache \nHunyuanVideo \nBaseline \n1357s \n1.00 \n× \n\\times \n— \n— \n— \nFixed (lo, 0.025) \n659s \n2.06 \n× \n\\times \n33.51 \n0.926 \n0.058 \nFixed (hi, 0.045) \n531s \n2.55 \n× \n\\times \n28.99 \n0.851 \n0.153 \nAdaptive \n568s \n2.39 \n× \n\\times \n30.62 \n0.894 \n0.094 \nWan 2.1 \nBaseline \n216s \n1.00 \n× \n\\times \n— \n— \n— \nFixed (lo, 0.020) \n125s \n1.73 \n× \n\\times \n25.58 \n0.852 \n0.087 \nFixed (hi, 0.040) \n102s \n2.12 \n× \n\\times \n22.02 \n0.750 \n0.148 \nAdaptive \n113s \n1.92 \n× \n\\times \n24.90 \n0.833 \n0.100 \nDiCache \nHunyuanVideo \nBaseline \n1265s \n1.00 \n× \n\\times \n— \n— \n— \nFixed (lo, 0.05) \n659s \n1.92 \n× \n\\times \n30.96 \n0.904 \n0.088 \nFixed (hi, 0.10) \n419s \n3.02 \n× \n\\times \n20.15 \n0.720 \n0.328 \nAdaptive \n620s \n2.04 \n× \n\\times \n29.42 \n0.888 \n0.105 \nWan 2.1 \nBaseline \n224s \n1.00 \n× \n\\times \n— \n— \n— \nFixed (lo, 0.07) \n99s \n2.27 \n× \n\\times \n13.41 \n0.356 \n0.508 \nFixed (hi, 0.225) \n56s \n3.97 \n× \n\\times \n11.79 \n0.282 \n0.644 \nAdaptive \n82s \n2.73 \n× \n\\times \n13.29 \n0.355 \n0.541 \nThe Pareto plots in Appendix \nA \nshow the efficiency and visual quality tradeoff offered by fixed-threshold methods, and how our adaptive dual-threshold method consistently expands the fixed-threshold Pareto frontier for each of the seven caching method and diffusion model combinations. \nTable \n1 \nshows the efficiency and visual quality of notable adaptive mode points for each feature caching method and diffusion model combination, comparing them to the baseline mode, the fixed-threshold mode using the low threshold of the adaptive mode, and the fixed-threshold mode using the high threshold of the adaptive mode. \nTeaCache. \nFor TeaCache and HunyuanVideo, the adaptive mode achieves a 2.16 \n× \n\\times \nspeedup, between the low-threshold fixed mode’s speedup of 1.57 \n× \n\\times \nand the high-threshold fixed mode’s speedup of 3.20 \n× \n\\times \n, while offering fidelity scores very similar to those of the low-threshold mode. \nFor TeaCache and Wan 2.1, the adaptive mode achieves a speedup of 1.96 \n× \n\\times \n, between the low-threshold fixed mode’s speedup of 1.42 \n× \n\\times \nand the high-threshold fixed mode’s speedup of 2.86 \n× \n\\times \n, while retaining quality far closer to the low-threshold mode than to the high-threshold mode. \nFor TeaCache and CogVideoX, the adaptive mode achieves a speedup of 1.87 \n× \n\\times \n, between the low-threshold fixed mode’s speedup of 1.41 \n× \n\\times \nand the high-threshold fixed mode’s speedup of 2.19 \n× \n\\times \n, again retaining quality far closer to the low-threshold mode than to the high-threshold mode. \nFigure \n6 \nshows how \nACID \n’s adaptive modes surpass the Pareto frontier curves for all three diffusion models when used with TeaCache. \nEasyCache. \nFor EasyCache and HunyuanVideo, our adaptive mode achieves a speedup of 2.39 \n× \n\\times \n, much closer to the high-threshold fixed mode’s speedup of 2.55 \n× \n\\times \nthan to the low-threshold fixed mode’s speedup of 2.06 \n× \n\\times \n, with quality metrics falling between those of the two fixed modes. \nFor EasyCache and Wan 2.1, our adaptive mode achieves a speedup of 1.92 \n× \n\\times \n, falling between the low- and high-threshold fixed mode speedups of 1.73 \n× \n\\times \nand 2.12 \n× \n\\times \n, while retaining quality far closer to the low-threshold mode than to the high-threshold mode. \nFigure \n7 \nshows how several of \nACID \n’s adaptive threshold modes surpass the Pareto frontier curves for both diffusion models when used with EasyCache. \nWe also note that EasyCache, by running the full model for the first few diffusion steps, already supports our main idea: varying the threshold across the diffusion process—in this case using a threshold of 0 (full computation) at the beginning and a higher threshold later—leads to a better quality–efficiency tradeoff. \nDiCache. \nFor DiCache and HunyuanVideo, the adaptive mode achieves a speedup of 2.04 \n× \n\\times \n, falling between the low- and high-threshold speedups of 1.92 \n× \n\\times \nand 3.02 \n× \n\\times \n, while achieving visual quality very close to the low-threshold mode and much better than the high-threshold mode. \nFor DiCache and Wan 2.1, the adaptive mode achieves a speedup of 2.73 \n× \n\\times \n, falling between the low- and high-threshold speedups of 2.27 \n× \n\\times \nand 3.97 \n× \n\\times \n, while achieving visual quality very close to the low-threshold mode and much better than the high-threshold mode. \nFigure \n8 \nin Appendix \nA \nshows how several of \nACID \n’s adaptive modes surpass the Pareto frontier curve for both diffusion models when used with DiCache. \n5 \nConclusion \nWe proposed \nACID \n, a dynamic dual-threshold caching method for accelerating video diffusion model inference. By applying a high caching threshold during stable phases of the diffusion process and a low threshold during quality-critical phases, identified via the rate of change of each method’s caching signal, our method improves the Pareto frontier in the video quality vs. generation speed space over any fixed-threshold dynamic caching method. Experiments across three open-source video generation models and three caching methods confirm that \nACID \nachieves near-low-threshold visual quality with substantially higher inference speedup. \nReferences \n[1] \nRobin Rombach, Andreas Blattmann, Dominik Lorenz, Patrick Esser, and Björn Ommer. \nHigh-resolution image synthesis with latent diffusion models. \nIn \nProceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition \n, pp. 10684–10695, 2022. \n[2] \nDustin Podell, Zion English, Kyle Lacey, Andreas Blattmann, Tim Dockhorn, Jonas Müller, Joe Penna, and Robin Rombach. \nSdxl: Improving latent diffusion models for high-resolution image synthesis. \narXiv preprint arXiv:2307.01952 \n, 2023. \n[3] \nYuwei Guo, Ceyuan Yang, Anyi Rao, Zhengyang Liang, Yaohui Wang, Yu Qiao, Maneesh Agrawala, Dahua Lin, and Bo Dai. \nAnimatediff: Animate your personalized text-to-image diffusion models without specific tuning. \narXiv preprint arXiv:2307.04725 \n, 2023. \n[4] \nHaoxin Chen, Yong Zhang, Xiaodong Cun, Menghan Xia, Xintao Wang, Chao Weng, and Ying Shan. \nVideocrafter2: Overcoming data limitations for high-quality video diffusion models. \nIn \nProceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition \n, pp. 7310–7320, 2024. \n[5] \nAndreas Blattmann, Tim Dockhorn, Sumith Kulal, Daniel Mendelevitch, Maciej Kilian, Dominik Lorenz, Yam Levi, Zion English, Vikram Voleti, Adam Letts, et al. \nStable video diffusion: Scaling latent video diffusion models to large datasets. \narXiv preprint arXiv:2311.15127 \n, 2023. \n[6] \nPatrick Esser, Sumith Kulal, Andreas Blattmann, Rahim Entezari, Jonas Müller, Harry Saini, Yam Levi, Dominik Lorenz, Axel Sauer, Frederic Boesel, et al. \nScaling rectified flow transformers for high-resolution image synthesis. \nIn \nForty-first International Conference on Machine Learning \n, 2024. \n[7] \nBlack Forest Labs. \nFlux. \nhttps://github.com/black-forest-labs/flux \n, 2024. \n[8] \nJunsong Chen, Jincheng Yu, Chongjian Ge, Lewei Yao, Enze Xie, Yue Wu, Zhongdao Wang, James Kwok, Ping Luo, Huchuan Lu, et al. \nPixart- \nα \n\\alpha \n: Fast training of diffusion transformer for photorealistic text-to-image synthesis. \narXiv preprint arXiv:2310.00426 \n, 2023. \n[9] \nWilliam Peebles and Saining Xie. \nScalable diffusion models with transformers. \nIn \nProceedings of the IEEE/CVF International Conference on Computer Vision \n, pp. 4195–4205, 2023. \n[10] \nTri Dao, Dan Fu, Stefano Ermon, Atri Rudra, and Christopher Ré. \nFlashattention: Fast and memory-efficient exact attention with io-awareness. \nAdvances in Neural Information Processing Systems \n, 35:16344–16359, 2022. \n[11] \nMuyang Li, Yujun Lin, Zhekai Zhang, Tianle Cai, Xiuyu Li, Junxian Guo, Enze Xie, Chenlin Meng, Jun-Yan Zhu, and Song Han. \nSvdquant: Absorbing outliers by low-rank components for 4-bit diffusion models. \narXiv preprint arXiv:2411.05007 \n, 2024. \n[12] \nHaocheng Xi, Shuo Yang, Yilong Zhao, Chenfeng Xu, Muyang Li, Xiuyu Li, Yujun Lin, Han Cai, Jintao Zhang, Dacheng Li, et al. \nSparse videogen: Accelerating video diffusion transformers with spatial-temporal sparsity. \narXiv preprint arXiv:2502.01776 \n, 2025. \n[13] \nSucheng Ren, Qihang Yu, Ju He, Alan Yuille, and Liang-Chieh Chen. \nGrouping first, attending smartly: Training-free acceleration for diffusion transformers. \narXiv preprint arXiv:2505.14687 \n, 2025. \n[14] \nChenlin Meng, Robin Rombach, Ruiqi Gao, Diederik Kingma, Stefano Ermon, Jonathan Ho, and Tim Salimans. \nOn distillation of guided diffusion models. \nIn \nProceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition \n, pp. 14297–14306, 2023. \n[15] \nAxel Sauer, Dominik Lorenz, Andreas Blattmann, and Robin Rombach. \nAdversarial diffusion distillation. \nIn \nEuropean Conference on Computer Vision \n, pp. 87–103. Springer, 2024. \n[16] \nXiang Wang, Shiwei Zhang, Han Zhang, Yu Liu, Yingya Zhang, Changxin Gao, and Nong Sang. \nVideolcm: Video latent consistency model. \narXiv preprint arXiv:2312.09109 \n, 2023. \n[17] \nCheng Lu, Yuhao Zhou, Fan Bao, Jianfei Chen, Chongxuan Li, and Jun Zhu. \nDpm-solver: A fast ode solver for diffusion probabilistic model sampling in around 10 steps. \nAdvances in Neural Information Processing Systems \n, 35:5775–5787, 2022. \n[18] \nXinyin Ma, Gongfan Fang, and Xinchao Wang. \nDeepcache: Accelerating diffusion models for free. \nIn \nProceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition \n, pp. 15762–15772, 2024. \n[19] \nSenmao Li, Taihang Hu, Fahad Shahbaz Khan, Linxuan Li, Shiqi Yang, Yaxing Wang, Ming-Ming Cheng, and Jian Yang. \nFaster diffusion: Rethinking the role of unet encoder in diffusion models. \nCoRR \n, 2023. \n[20] \nPratheba Selvaraju, Tianyu Ding, Tianyi Chen, Ilya Zharkov, and Luming Liang. \nFora: Fast-forward caching in diffusion transformer acceleration. \narXiv preprint arXiv:2407.01425 \n, 2024. \n[21] \nPengtao Chen, Mingzhu Shen, Peng Ye, Jianjian Cao, Chongjun Tu, Christos-Savvas Bouganis, Yiren Zhao, and Tao Chen. \nΔ \n\\Delta \n-dit: A training-free acceleration method tailored for diffusion transformers. \narXiv preprint arXiv:2406.01125 \n, 2024. \n[22] \nXuanlei Zhao, Xiaolong Jin, Kai Wang, and Yang You. \nReal-time video generation with pyramid attention broadcast. \narXiv preprint arXiv:2408.12588 \n, 2024. \n[23] \nKumara Kahatapitiya, Haozhe Liu, Sen He, Ding Liu, Menglin Jia, Chenyang Zhang, Michael S. Ryoo, and Tian Xie. \nAdaptive caching for faster video generation with diffusion transformers. \narXiv preprint arXiv:2411.02397 \n, 2024. \n[24] \nZhengyao Lv, Chenyang Si, Junhao Song, Zhenyu Yang, Yu Qiao, Ziwei Liu, and Kwan-Yee K. Wong. \nFastercache: Training-free video diffusion model acceleration with high quality. \narXiv preprint arXiv:2410.19355 \n, 2024. \n[25] \nJonathan Ho and Tim Salimans. \nClassifier-free diffusion guidance. \narXiv preprint arXiv:2207.12598 \n, 2022. \n[26] \nFeng Liu, Shiwei Zhang, Xiaofeng Wang, Yujie Wei, Haonan Qiu, Yuzhong Zhao, Yingya Zhang, Qixiang Ye, and Fang Wan. \nTimestep embedding tells: It’s time to cache for video diffusion model. \nIn \nProceedings of the Computer Vision and Pattern Recognition Conference \n, pp. 7353–7363, 2025. \n[27] \nXin Zhou, Dingkang Liang, Kaijin Chen, Tianrui Feng, Xiwu Chen, Hongkai Lin, Yikang Ding, Feiyang Tan, Hengshuang Zhao, and Xiang Bai. \nLess is enough: Training-free video diffusion acceleration via runtime-adaptive caching. \narXiv preprint arXiv:2507.02860 \n, 2025. \n[28] \nJ. Bu, P. Ling, Y. Zhou, Y. Wang, Y. Zang, D. Lin, and J. Wang. \nDicache: Let diffusion model determine its own cache. \narXiv preprint arXiv:2508.17356 \n, 2025. \n[29] \nZangwei Zheng, Xiangyu Peng, Tianji Yang, Chenhui Shen, Shenggui Li, Hongxin Liu, Yukun Zhou, Tianyi Li, and Yang You. \nOpen-sora: Democratizing efficient video production for all. \narXiv preprint arXiv:2412.20404 \n, 2024. \n[30] \nXin Ma, Yaohui Wang, Gengyun Jia, Xinyuan Chen, Ziwei Liu, Yuan-Fang Li, Cunjian Chen, and Yu Qiao. \nLatte: Latent diffusion transformer for video generation. \nTransactions on Machine Learning Research \n, 2024. \n[31] \nTim Brooks et al. \nVideo generation models as world simulators. \nOpenAI Blog \n, 1:8, 2024. \n[32] \nAng Wang et al. \nWan: Open and advanced large-scale video generative models. \narXiv preprint arXiv:2503.20314 \n, 2025. \n[33] \nWenyi Hong, Ming Ding, Wendi Zheng, Xinghao Liu, and Jie Tang. \nCogvideo: Large-scale pretraining for text-to-video generation via transformers. \nIn \nProceedings of the International Conference on Learning Representations \n, 2023. \n[34] \nZhuoyi Yang, Jiayan Teng, Wendi Zheng, Ming Ding, Shiyu Huang, Jiazheng Xu, Yuanming Yang, Wenyi Hong, Xiaohan Zhang, Guanyu Feng, et al. \nCogvideox: Text-to-video diffusion models with an expert transformer. \narXiv preprint arXiv:2408.06072 \n, 2024. \n[35] \nZiqi Huang, Yinan He, Jiashuo Yu, Fan Zhang, Chenyang Si, Yuming Jiang, Yuanhan Zhang, Tianxing Wu, Qingyang Jin, Nattapol Chanpaisit, et al. \nVbench: Comprehensive benchmark suite for video generative models. \nIn \nProceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition \n, pp. 21807–21818, 2024. \n[36] \nDian Zheng, Ziqi Huang, Hongbo Liu, Kai Zou, Yinan He, Fan Zhang, Lulu Gu, Yuanhan Zhang, Jingwen He, Wei-Shi Zheng, Yu Qiao, and Ziwei Liu. \nVbench-2.0: Advancing video generation benchmark suite for intrinsic faithfulness. \narXiv preprint arXiv:2503.21755 \n, 2025. \n[37] \nWeijie Kong et al. \nHunyuanvideo: A systematic framework for large video generative models. \narXiv preprint arXiv:2412.03603 \n, 2024. \n[38] \nYanyu Li, Huan Wang, Qing Jin, Ju Hu, Pavlo Chemerys, Yun Fu, Yanzhi Wang, Sergey Tulyakov, and Jian Ren. \nSnapfusion: Text-to-image diffusion model on mobile devices within two seconds. \nAdvances in Neural Information Processing Systems \n, 36, 2024. \n[39] \nLei Chen, Yuan Meng, Chen Tang, Xinzhu Ma, Jingyan Jiang, Xin Wang, Zhi Wang, and Wenwu Zhu. \nQ-dit: Accurate post-training quantization for diffusion transformers. \nIn \nProceedings of the Computer Vision and Pattern Recognition Conference \n, pp. 28306–28315, 2025. \n[40] \nXinyin Ma, Gongfan Fang, Michael Bi Mi, and Xinchao Wang. \nLearning-to-cache: Accelerating diffusion transformer via layer caching. \nAdvances in Neural Information Processing Systems \n, 37:133282–133304, 2024. \n[41] \nJintao Zhang, Chendong Xiang, Haofeng Huang, Jia Wei, Haocheng Xi, Jun Zhu, and Jianfei Chen. \nSpargeattn: Accurate sparse attention accelerating any model inference. \narXiv preprint arXiv:2502.18137 \n, 2025. \n[42] \nJiacheng Liu, Chang Zou, Yuanhuiyi Lyu, Junjie Chen, and Linfeng Zhang. \nFrom reusing to forecasting: Accelerating diffusion models with taylorseers. \narXiv preprint arXiv:2503.06923 \n, 2025. \nAppendix A \nPareto Frontier Plots \nFigures \n6 \n– \n8 \nshow Pareto frontier plots for all evaluated method–model combinations. Each plot compares fixed-threshold configurations across a range of thresholds against our adaptive dual-threshold variants. In each case, adaptive points expand the frontier beyond what any fixed threshold achieves. \n(a) \nHunyuanVideo \n(b) \nWan 2.1 \n(c) \nCogVideoX 1.5 \nFigure 6 \n: \nTeaCache Pareto frontiers across all three models. Adaptive modes (colored markers) expand the frontier beyond any fixed-threshold configuration (gray markers). \n(a) \nHunyuanVideo \n(b) \nWan 2.1 \nFigure 7 \n: \nEasyCache Pareto frontiers. Adaptive modes expand the frontier beyond any fixed-threshold configuration. \n(a) \nHunyuanVideo \n(b) \nWan 2.1 \nFigure 8 \n: \nDiCache Pareto frontiers. Adaptive modes expand the frontier beyond any fixed-threshold configuration. \nAppendix B \nDetailed Per-Combo Results \nAll configurations evaluated for each method \n× \n\\times \nmodel combination are listed\nbelow, sorted by increasing speedup. \nBold \nrows are adaptive modes.\nFidelity metrics (PSNR, SSIM, LPIPS) are computed against the uncached baseline. \nτ \n\\tau \ndenotes the caching threshold for all methods (cache-reuse residual for\nTeaCache/EasyCache; feature-difference score for DiCache).\nSubscripts \nℓ \n\\ell \n/ \nh \nh \nmark the low/high threshold in adaptive modes.\nAdaptive rows that share the same threshold pair differ in the stability bound \nδ \n\\delta \n. \nTable 2: \nTeaCache on HunyuanVideo: all evaluated configurations \nMode \nLatency \nSpeedup \nPSNR \n↑ \n\\uparrow \nSSIM \n↑ \n\\uparrow \nLPIPS \n↓ \n\\downarrow \nFixed ( \nτ \n= \n0.1 \n\\tau=0.1 \n) \n864s \n1.57 \n× \n\\times \n24.69 \n0.819 \n0.187 \nAdaptive ( \nτ \nℓ \n= \n0.1 \n\\tau_{\\ell}=0.1 \n, \nτ \nh \n= \n0.25 \n\\tau_{h}=0.25 \n) \n654s \n2.08 \n× \n\\times \n24.47 \n0.814 \n0.194 \nAdaptive ( \nτ \nℓ \n= \n0.1 \n\\tau_{\\ell}=0.1 \n, \nτ \nh \n= \n0.2 \n\\tau_{h}=0.2 \n) \n652s \n2.09 \n× \n\\times \n23.85 \n0.796 \n0.215 \nAdaptive ( \nτ \nℓ \n= \n0.1 \n\\tau_{\\ell}=0.1 \n, \nτ \nh \n= \n0.3 \n\\tau_{h}=0.3 \n) \n628s \n2.16 \n× \n\\times \n24.41 \n0.813 \n0.196 \nAdaptive ( \nτ \nℓ \n= \n0.15 \n\\tau_{\\ell}=0.15 \n, \nτ \nh \n= \n0.3 \n\\tau_{h}=0.3 \n) \n554s \n2.45 \n× \n\\times \n24.04 \n0.802 \n0.209 \nFixed ( \nτ \n= \n0.2 \n\\tau=0.2 \n) \n542s \n2.51 \n× \n\\times \n21.71 \n0.755 \n0.276 \nAdaptive ( \nτ \nℓ \n= \n0.2 \n\\tau_{\\ell}=0.2 \n, \nτ \nh \n= \n0.3 \n\\tau_{h}=0.3 \n) \n483s \n2.81 \n× \n\\times \n21.66 \n0.754 \n0.281 \nFixed ( \nτ \n= \n0.3 \n\\tau=0.3 \n) \n424s \n3.20 \n× \n\\times \n19.98 \n0.693 \n0.353 \nTable 3: \nTeaCache on Wan 2.1: all evaluated configurations \nMode \nLatency \nSpeedup \nPSNR \n↑ \n\\uparrow \nSSIM \n↑ \n\\uparrow \nLPIPS \n↓ \n\\downarrow \nFixed ( \nτ \n= \n0.05 \n\\tau=0.05 \n) \n150s \n1.42 \n× \n\\times \n24.93 \n0.845 \n0.083 \nFixed ( \nτ \n= \n0.1 \n\\tau=0.1 \n) \n113s \n1.88 \n× \n\\times \n19.92 \n0.678 \n0.197 \nAdaptive ( \nτ \nℓ \n= \n0.05 \n\\tau_{\\ell}=0.05 \n, \nτ \nh \n= \n0.2 \n\\tau_{h}=0.2 \n) \n108s \n1.96 \n× \n\\times \n22.10 \n0.757 \n0.150 \nAdaptive ( \nτ \nℓ \n= \n0.05 \n\\tau_{\\ell}=0.05 \n, \nτ \nh \n= \n0.25 \n\\tau_{h}=0.25 \n) \n105s \n2.03 \n× \n\\times \n21.69 \n0.739 \n0.164 \nAdaptive ( \nτ \nℓ \n= \n0.1 \n\\tau_{\\ell}=0.1 \n, \nτ \nh \n= \n0.2 \n\\tau_{h}=0.2 \n) \n94s \n2.26 \n× \n\\times \n19.56 \n0.657 \n0.222 \nFixed ( \nτ \n= \n0.15 \n\\tau=0.15 \n) \n89s \n2.38 \n× \n\\times \n18.42 \n0.609 \n0.262 \nFixed ( \nτ \n= \n0.2 \n\\tau=0.2 \n) \n74s \n2.86 \n× \n\\times \n17.10 \n0.538 \n0.335 \nFixed ( \nτ \n= \n0.25 \n\\tau=0.25 \n) \n70s \n3.02 \n× \n\\times \n16.94 \n0.527 \n0.354 \nTable 4: \nTeaCache on CogVideoX 1.5: all evaluated configurations \nMode \nLatency \nSpeedup \nPSNR \n↑ \n\\uparrow \nSSIM \n↑ \n\\uparrow \nLPIPS \n↓ \n\\downarrow \nFixed ( \nτ \n= \n0.1 \n\\tau=0.1 \n) \n723s \n1.41 \n× \n\\times \n37.32 \n0.958 \n0.029 \nFixed ( \nτ \n= \n0.2 \n\\tau=0.2 \n) \n582s \n1.75 \n× \n\\times \n34.35 \n0.945 \n0.042 \nFixed ( \nτ \n= \n0.22 \n\\tau=0.22 \n) \n579s \n1.76 \n× \n\\times \n25.28 \n0.845 \n0.152 \nAdaptive ( \nτ \nℓ \n= \n0.1 \n\\tau_{\\ell}=0.1 \n, \nτ \nh \n= \n0.3 \n\\tau_{h}=0.3 \n) \n545s \n1.87 \n× \n\\times \n32.02 \n0.930 \n0.058 \nFixed ( \nτ \n= \n0.25 \n\\tau=0.25 \n) \n536s \n1.90 \n× \n\\times \n25.03 \n0.843 \n0.154 \nAdaptive ( \nτ \nℓ \n= \n0.1 \n\\tau_{\\ell}=0.1 \n, \nτ \nh \n= \n0.3 \n\\tau_{h}=0.3 \n) \n525s \n1.94 \n× \n\\times \n31.74 \n0.929 \n0.059 \nFixed ( \nτ \n= \n0.3 \n\\tau=0.3 \n) \n465s \n2.19 \n× \n\\times \n16.35 \n0.580 \n0.463 \nAdaptive ( \nτ \nℓ \n= \n0.30 \n\\tau_{\\ell}=0.30 \n, \nτ \nh \n= \n0.35 \n\\tau_{h}=0.35 \n) \n441s \n2.31 \n× \n\\times \n16.18 \n0.572 \n0.472 \nAdaptive ( \nτ \nℓ \n= \n0.30 \n\\tau_{\\ell}=0.30 \n, \nτ \nh \n= \n0.40 \n\\tau_{h}=0.40 \n) \n441s \n2.31 \n× \n\\times \n16.08 \n0.568 \n0.479 \nTable 5 \n: \nEasyCache on HunyuanVideo: all evaluated configurations \nMode \nLatency \nSpeedup \nPSNR \n↑ \n\\uparrow \nSSIM \n↑ \n\\uparrow \nLPIPS \n↓ \n\\downarrow \nFixed ( \nτ \n= \n0.025 \n\\tau=0.025 \n) \n659s \n2.06 \n× \n\\times \n33.51 \n0.926 \n0.058 \nAdaptive ( \nτ \nℓ \n= \n0.010 \n\\tau_{\\ell}=0.010 \n, \nτ \nh \n= \n0.050 \n\\tau_{h}=0.050 \n) \n626s \n2.17 \n× \n\\times \n31.18 \n0.905 \n0.085 \nAdaptive ( \nτ \nℓ \n= \n0.010 \n\\tau_{\\ell}=0.010 \n, \nτ \nh \n= \n0.120 \n\\tau_{h}=0.120 \n) \n616s \n2.20 \n× \n\\times \n28.43 \n0.837 \n0.179 \nAdaptive ( \nτ \nℓ \n= \n0.010 \n\\tau_{\\ell}=0.010 \n, \nτ \nh \n= \n0.075 \n\\tau_{h}=0.075 \n) \n596s \n2.28 \n× \n\\times \n29.72 \n0.884 \n0.112 \nAdaptive ( \nτ \nℓ \n= \n0.010 \n\\tau_{\\ell}=0.010 \n, \nτ \nh \n= \n0.100 \n\\tau_{h}=0.100 \n) \n584s \n2.32 \n× \n\\times \n28.67 \n0.859 \n0.141 \nAdaptive ( \nτ \nℓ \n= \n0.025 \n\\tau_{\\ell}=0.025 \n, \nτ \nh \n= \n0.075 \n\\tau_{h}=0.075 \n) \n569s \n2.38 \n× \n\\times \n30.49 \n0.890 \n0.101 \nAdaptive ( \nτ \nℓ \n= \n0.025 \n\\tau_{\\ell}=0.025 \n, \nτ \nh \n= \n0.090 \n\\tau_{h}=0.090 \n) \n569s \n2.38 \n× \n\\times \n29.27 \n0.855 \n0.151 \nAdaptive ( \nτ \nℓ \n= \n0.025 \n\\tau_{\\ell}=0.025 \n, \nτ \nh \n= \n0.045 \n\\tau_{h}=0.045 \n) \n568s \n2.39 \n× \n\\times \n30.62 \n0.894 \n0.094 \nFixed ( \nτ \n= \n0.0375 \n\\tau=0.0375 \n) \n561s \n2.42 \n× \n\\times \n30.67 \n0.883 \n0.106 \nAdaptive ( \nτ \nℓ \n= \n0.025 \n\\tau_{\\ell}=0.025 \n, \nτ \nh \n= \n0.050 \n\\tau_{h}=0.050 \n) \n561s \n2.42 \n× \n\\times \n30.43 \n0.888 \n0.101 \nAdaptive ( \nτ \nℓ \n= \n0.025 \n\\tau_{\\ell}=0.025 \n, \nτ \nh \n= \n0.050 \n\\tau_{h}=0.050 \n) \n557s \n2.44 \n× \n\\times \n30.08 \n0.887 \n0.102 \nAdaptive ( \nτ \nℓ \n= \n0.025 \n\\tau_{\\ell}=0.025 \n, \nτ \nh \n= \n0.150 \n\\tau_{h}=0.150 \n) \n552s \n2.46 \n× \n\\times \n27.69 \n0.811 \n0.225 \nFixed ( \nτ \n= \n0.040 \n\\tau=0.040 \n) \n549s \n2.47 \n× \n\\times \n29.98 \n0.872 \n0.122 \nAdaptive ( \nτ \nℓ \n= \n0.030 \n\\tau_{\\ell}=0.030 \n, \nτ \nh \n= \n0.050 \n\\tau_{h}=0.050 \n) \n542s \n2.51 \n× \n\\times \n29.63 \n0.876 \n0.113 \nAdaptive ( \nτ \nℓ \n= \n0.0375 \n\\tau_{\\ell}=0.0375 \n, \nτ \nh \n= \n0.050 \n\\tau_{h}=0.050 \n) \n537s \n2.53 \n× \n\\times \n29.50 \n0.863 \n0.134 \nAdaptive ( \nτ \nℓ \n= \n0.025 \n\\tau_{\\ell}=0.025 \n, \nτ \nh \n= \n0.075 \n\\tau_{h}=0.075 \n) \n533s \n2.55 \n× \n\\times \n29.08 \n0.865 \n0.132 \nFixed ( \nτ \n= \n0.045 \n\\tau=0.045 \n) \n531s \n2.55 \n× \n\\times \n28.99 \n0.851 \n0.153 \nAdaptive ( \nτ \nℓ \n= \n0.030 \n\\tau_{\\ell}=0.030 \n, \nτ \nh \n= \n0.060 \n\\tau_{h}=0.060 \n) \n522s \n2.60 \n× \n\\times \n28.95 \n0.866 \n0.126 \nFixed ( \nτ \n= \n0.050 \n\\tau=0.050 \n) \n503s \n2.70 \n× \n\\times \n28.17 \n0.833 \n0.183 \nAdaptive ( \nτ \nℓ \n= \n0.035 \n\\tau_{\\ell}=0.035 \n, \nτ \nh \n= \n0.065 \n\\tau_{h}=0.065 \n) \n499s \n2.72 \n× \n\\times \n28.37 \n0.853 \n0.144 \nAdaptive ( \nτ \nℓ \n= \n0.050 \n\\tau_{\\ell}=0.050 \n, \nτ \nh \n= \n0.120 \n\\tau_{h}=0.120 \n) \n478s \n2.84 \n× \n\\times \n27.08 \n0.803 \n0.243 \nFixed ( \nτ \n= \n0.060 \n\\tau=0.060 \n) \n473s \n2.87 \n× \n\\times \n27.20 \n0.807 \n0.232 \nFixed ( \nτ \n= \n0.075 \n\\tau=0.075 \n) \n436s \n3.12 \n× \n\\times \n25.62 \n0.755 \n0.336 \nTable 6 \n: \nEasyCache on Wan 2.1: all evaluated configurations \nMode \nLatency \nSpeedup \nPSNR \n↑ \n\\uparrow \nSSIM \n↑ \n\\uparrow \nLPIPS \n↓ \n\\downarrow \nFixed ( \nτ \n= \n0.020 \n\\tau=0.020 \n) \n125s \n1.73 \n× \n\\times \n25.58 \n0.852 \n0.087 \nFixed ( \nτ \n= \n0.025 \n\\tau=0.025 \n) \n116s \n1.86 \n× \n\\times \n24.42 \n0.822 \n0.105 \nAdaptive ( \nτ \nℓ \n= \n0.020 \n\\tau_{\\ell}=0.020 \n, \nτ \nh \n= \n0.040 \n\\tau_{h}=0.040 \n) \n112s \n1.92 \n× \n\\times \n24.90 \n0.833 \n0.100 \nAdaptive ( \nτ \nℓ \n= \n0.025 \n\\tau_{\\ell}=0.025 \n, \nτ \nh \n= \n0.050 \n\\tau_{h}=0.050 \n) \n103s \n2.10 \n× \n\\times \n23.62 \n0.795 \n0.123 \nFixed ( \nτ \n= \n0.040 \n\\tau=0.040 \n) \n102s \n2.12 \n× \n\\times \n22.02 \n0.750 \n0.148 \nFixed ( \nτ \n= \n0.050 \n\\tau=0.050 \n) \n95s \n2.28 \n× \n\\times \n21.16 \n0.709 \n0.173 \nFixed ( \nτ \n= \n0.060 \n\\tau=0.060 \n) \n90s \n2.40 \n× \n\\times \n20.55 \n0.686 \n0.189 \nAdaptive ( \nτ \nℓ \n= \n0.020 \n\\tau_{\\ell}=0.020 \n, \nτ \nh \n= \n0.025 \n\\tau_{h}=0.025 \n) \n88s \n2.45 \n× \n\\times \n20.80 \n0.682 \n0.197 \nFixed ( \nτ \n= \n0.070 \n\\tau=0.070 \n) \n87s \n2.49 \n× \n\\times \n20.04 \n0.665 \n0.207 \nFixed ( \nτ \n= \n0.080 \n\\tau=0.080 \n) \n84s \n2.57 \n× \n\\times \n19.85 \n0.656 \n0.216 \nFixed ( \nτ \n= \n0.090 \n\\tau=0.090 \n) \n82s \n2.62 \n× \n\\times \n19.64 \n0.642 \n0.223 \nAdaptive ( \nτ \nℓ \n= \n0.020 \n\\tau_{\\ell}=0.020 \n, \nτ \nh \n= \n0.050 \n\\tau_{h}=0.050 \n) \n81s \n2.68 \n× \n\\times \n19.88 \n0.645 \n0.224 \nAdaptive ( \nτ \nℓ \n= \n0.020 \n\\tau_{\\ell}=0.020 \n, \nτ \nh \n= \n0.075 \n\\tau_{h}=0.075 \n) \n76s \n2.86 \n× \n\\times \n19.31 \n0.617 \n0.248 \nFixed ( \nτ \n= \n0.125 \n\\tau=0.125 \n) \n75s \n2.89 \n× \n\\times \n19.11 \n0.610 \n0.253 \nAdaptive ( \nτ \nℓ \n= \n0.020 \n\\tau_{\\ell}=0.020 \n, \nτ \nh \n= \n0.1 \n\\tau_{h}=0.1 \n) \n74s \n2.93 \n× \n\\times \n19.13 \n0.605 \n0.257 \nFixed ( \nτ \n= \n0.150 \n\\tau=0.150 \n) \n72s \n2.98 \n× \n\\times \n18.83 \n0.589 \n0.269 \nFixed ( \nτ \n= \n0.175 \n\\tau=0.175 \n) \n70s \n3.09 \n× \n\\times \n18.70 \n0.581 \n0.280 \nFixed ( \nτ \n= \n0.200 \n\\tau=0.200 \n) \n69s \n3.15 \n× \n\\times \n18.45 \n0.568 \n0.293 \nFixed ( \nτ \n= \n0.225 \n\\tau=0.225 \n) \n66s \n3.25 \n× \n\\times \n18.29 \n0.550 \n0.306 \nFixed ( \nτ \n= \n0.250 \n\\tau=0.250 \n) \n66s \n3.28 \n× \n\\times \n18.26 \n0.548 \n0.310 \nTable 7 \n: \nDiCache on HunyuanVideo: all evaluated configurations \nMode \nLatency \nSpeedup \nPSNR \n↑ \n\\uparrow \nSSIM \n↑ \n\\uparrow \nLPIPS \n↓ \n\\downarrow \nFixed ( \nτ \n= \n0.05 \n\\tau=0.05 \n) \n659s \n1.92 \n× \n\\times \n30.96 \n0.904 \n0.088 \nFixed ( \nτ \n= \n0.07 \n\\tau=0.07 \n) \n626s \n2.02 \n× \n\\times \n27.95 \n0.858 \n0.140 \nAdaptive ( \nτ \nℓ \n= \n0.05 \n\\tau_{\\ell}=0.05 \n, \nτ \nh \n= \n0.10 \n\\tau_{h}=0.10 \n) \n620s \n2.04 \n× \n\\times \n29.42 \n0.888 \n0.105 \nFixed ( \nτ \n= \n0.08 \n\\tau=0.08 \n) \n570s \n2.22 \n× \n\\times \n20.21 \n0.729 \n0.322 \nAdaptive ( \nτ \nℓ \n= \n0.05 \n\\tau_{\\ell}=0.05 \n, \nτ \nh \n= \n0.15 \n\\tau_{h}=0.15 \n) \n567s \n2.23 \n× \n\\times \n28.19 \n0.874 \n0.123 \nAdaptive ( \nτ \nℓ \n= \n0.05 \n\\tau_{\\ell}=0.05 \n, \nτ \nh \n= \n0.25 \n\\tau_{h}=0.25 \n) \n529s \n2.39 \n× \n\\times \n26.66 \n0.852 \n0.155 \nAdaptive ( \nτ \nℓ \n= \n0.05 \n\\tau_{\\ell}=0.05 \n, \nτ \nh \n= \n0.30 \n\\tau_{h}=0.30 \n) \n529s \n2.39 \n× \n\\times \n26.15 \n0.844 \n0.169 \nAdaptive ( \nτ \nℓ \n= \n0.05 \n\\tau_{\\ell}=0.05 \n, \nτ \nh \n= \n0.35 \n\\tau_{h}=0.35 \n) \n506s \n2.50 \n× \n\\times \n25.55 \n0.832 \n0.195 \nAdaptive ( \nτ \nℓ \n= \n0.05 \n\\tau_{\\ell}=0.05 \n, \nτ \nh \n= \n0.40 \n\\tau_{h}=0.40 \n) \n502s \n2.52 \n× \n\\times \n25.20 \n0.824 \n0.206 \nAdaptive ( \nτ \nℓ \n= \n0.05 \n\\tau_{\\ell}=0.05 \n, \nτ \nh \n= \n0.20 \n\\tau_{h}=0.20 \n) \n465s \n2.72 \n× \n\\times \n27.08 \n0.859 \n0.144 \nFixed ( \nτ \n= \n0.10 \n\\tau=0.10 \n) \n419s \n3.02 \n× \n\\times \n20.15 \n0.720 \n0.328 \nFixed ( \nτ \n= \n0.15 \n\\tau=0.15 \n) \n347s \n3.65 \n× \n\\times \n20.18 \n0.719 \n0.330 \nAdaptive ( \nτ \nℓ \n= \n0.10 \n\\tau_{\\ell}=0.10 \n, \nτ \nh \n= \n0.30 \n\\tau_{h}=0.30 \n) \n327s \n3.87 \n× \n\\times \n20.23 \n0.724 \n0.338 \nFixed ( \nτ \n= \n0.20 \n\\tau=0.20 \n) \n286s \n4.42 \n× \n\\times \n20.11 \n0.716 \n0.340 \nAdaptive ( \nτ \nℓ \n= \n0.15 \n\\tau_{\\ell}=0.15 \n, \nτ \nh \n= \n0.40 \n\\tau_{h}=0.40 \n) \n275s \n4.60 \n× \n\\times \n19.83 \n0.707 \n0.380 \nFixed ( \nτ \n= \n0.25 \n\\tau=0.25 \n) \n250s \n5.05 \n× \n\\times \n19.79 \n0.704 \n0.364 \nFixed ( \nτ \n= \n0.30 \n\\tau=0.30 \n) \n226s \n5.59 \n× \n\\times \n18.97 \n0.686 \n0.410 \nFixed ( \nτ \n= \n0.35 \n\\tau=0.35 \n) \n202s \n6.25 \n× \n\\times \n18.73 \n0.680 \n0.431 \nFixed ( \nτ \n= \n0.40 \n\\tau=0.40 \n) \n186s \n6.79 \n× \n\\times \n17.85 \n0.660 \n0.488 \nFixed ( \nτ \n= \n0.60 \n\\tau=0.60 \n) \n164s \n7.69 \n× \n\\times \n16.30 \n0.620 \n0.641 \nTable 8 \n: \nDiCache on Wan 2.1: all evaluated configurations \nMode \nLatency \nSpeedup \nPSNR \n↑ \n\\uparrow \nSSIM \n↑ \n\\uparrow \nLPIPS \n↓ \n\\downarrow \nFixed ( \nτ \n= \n0.05 \n\\tau=0.05 \n) \n126s \n1.78 \n× \n\\times \n13.83 \n0.380 \n0.479 \nFixed ( \nτ \n= \n0.07 \n\\tau=0.07 \n) \n99s \n2.27 \n× \n\\times \n13.41 \n0.356 \n0.508 \nAdaptive ( \nτ \nℓ \n= \n0.05 \n\\tau_{\\ell}=0.05 \n, \nτ \nh \n= \n0.225 \n\\tau_{h}=0.225 \n) \n98s \n2.28 \n× \n\\times \n13.45 \n0.371 \n0.508 \nAdaptive ( \nτ \nℓ \n= \n0.05 \n\\tau_{\\ell}=0.05 \n, \nτ \nh \n= \n0.25 \n\\tau_{h}=0.25 \n) \n98s \n2.29 \n× \n\\times \n13.38 \n0.369 \n0.520 \nFixed ( \nτ \n= \n0.08 \n\\tau=0.08 \n) \n92s \n2.44 \n× \n\\times \n12.91 \n0.333 \n0.538 \nFixed ( \nτ \n= \n0.10 \n\\tau=0.10 \n) \n87s \n2.58 \n× \n\\times \n12.55 \n0.313 \n0.556 \nAdaptive ( \nτ \nℓ \n= \n0.07 \n\\tau_{\\ell}=0.07 \n, \nτ \nh \n= \n0.225 \n\\tau_{h}=0.225 \n) \n82s \n2.73 \n× \n\\times \n13.29 \n0.355 \n0.541 \nAdaptive ( \nτ \nℓ \n= \n0.07 \n\\tau_{\\ell}=0.07 \n, \nτ \nh \n= \n0.25 \n\\tau_{h}=0.25 \n) \n81s \n2.76 \n× \n\\times \n13.30 \n0.356 \n0.546 \nAdaptive ( \nτ \nℓ \n= \n0.10 \n\\tau_{\\ell}=0.10 \n, \nτ \nh \n= \n0.225 \n\\tau_{h}=0.225 \n) \n78s \n2.89 \n× \n\\times \n12.59 \n0.316 \n0.581 \nAdaptive ( \nτ \nℓ \n= \n0.10 \n\\tau_{\\ell}=0.10 \n, \nτ \nh \n= \n0.25 \n\\tau_{h}=0.25 \n) \n76s \n2.94 \n× \n\\times \n12.54 \n0.314 \n0.593 \nFixed ( \nτ \n= \n0.15 \n\\tau=0.15 \n) \n71s \n3.16 \n× \n\\times \n12.16 \n0.293 \n0.583 \nAdaptive ( \nτ \nℓ \n= \n0.15 \n\\tau_{\\ell}=0.15 \n, \nτ \nh \n= \n0.225 \n\\tau_{h}=0.225 \n) \n67s \n3.33 \n× \n\\times \n12.20 \n0.294 \n0.599 \nAdaptive ( \nτ \nℓ \n= \n0.15 \n\\tau_{\\ell}=0.15 \n, \nτ \nh \n= \n0.25 \n\\tau_{h}=0.25 \n) \n66s \n3.39 \n× \n\\times \n12.22 \n0.293 \n0.605 \nFixed ( \nτ \n= \n0.20 \n\\tau=0.20 \n) \n61s \n3.66 \n× \n\\times \n11.75 \n0.282 \n0.636 \nFixed ( \nτ \n= \n0.225 \n\\tau=0.225 \n) \n56s \n3.97 \n× \n\\times \n11.79 \n0.282 \n0.644 \nFixed ( \nτ \n= \n0.25 \n\\tau=0.25 \n) \n56s \n4.03 \n× \n\\times \n11.70 \n0.284 \n0.658 \nExperimental support, please \nview the build logs \nfor errors. Generated by \nL \nA \nT \nE \nxml \n. \nInstructions for reporting errors \nWe are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile\n      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the\n      methods listed below: \nClick the \"Report Issue\" \n( \n) \nbutton, located in the page header. \nTip: \nYou can select the relevant text first, to include it in your report. \nOur team has already identified \nthe following issues \n. We appreciate your time reviewing and reporting rendering errors we\n      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability\n      should not be a barrier to accessing research. Thank you for your continued support in championing open access for\n      all. \nHave a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a \nlist of packages that need conversion \n, and welcome \ndeveloper contributions \n. \nWe gratefully acknowledge support from our \nmajor funders \n, \nmember institutions \n, \n,\n        and all contributors. \nAbout \n· \nHelp \n· \nContact \n· \nSubscribe \n· \nCopyright \n· \nPrivacy \n· \nAccessibility \n· \nOperational Status \n(opens in new tab)",
+  "links": [
+    {
+      "text": "Skip to main content ",
+      "href": "#infobox"
+    },
+    {
+      "text": "",
+      "href": "https://arxiv.org/IgnoreMe"
+    },
+    {
+      "text": "",
+      "href": "https://arxiv.org/"
+    },
+    {
+      "text": "Why HTML? ",
+      "href": "https://info.arxiv.org/about/accessible_HTML.html"
+    },
+    {
+      "text": "Back to Abstract ",
+      "href": "/abs/2607.12358v1"
+    },
+    {
+      "text": "Download PDF ",
+      "href": "/pdf/2607.12358v1"
+    },
+    {
+      "text": "Abstract ",
+      "href": "#abstract1"
+    },
+    {
+      "text": "1 Introduction ",
+      "href": "#S1"
+    },
+    {
+      "text": "2 Related Work ",
+      "href": "#S2"
+    },
+    {
+      "text": "Diffusion Models. ",
+      "href": "#S2.SS0.SSS0.Px1"
+    },
+    {
+      "text": "Diffusion Model Acceleration. ",
+      "href": "#S2.SS0.SSS0.Px2"
+    },
+    {
+      "text": "Caching-based feature reuse strategies. ",
+      "href": "#S2.SS0.SSS0.Px3"
+    },
+    {
+      "text": "The Fixed Threshold of Dynamic Feature Caching Methods. ",
+      "href": "#S2.SS0.SSS0.Px4"
+    },
+    {
+      "text": "TeaCache. ",
+      "href": "#S2.SS0.SSS0.Px5"
+    },
+    {
+      "text": "EasyCache. ",
+      "href": "#S2.SS0.SSS0.Px6"
+    },
+    {
+      "text": "DiCache. ",
+      "href": "#S2.SS0.SSS0.Px7"
+    },
+    {
+      "text": "3 ACID ",
+      "href": "#S3"
+    },
+    {
+      "text": "3.1 Preliminaries ",
+      "href": "#S3.SS1"
+    },
+    {
+      "text": "Denoising Diffusion Models. ",
+      "href": "#S3.SS1.SSS0.Px1"
+    },
+    {
+      "text": "3.2 Analysis ",
+      "href": "#S3.SS2"
+    },
+    {
+      "text": "Analyzing Caching Metrics. ",
+      "href": "#S3.SS2.SSS0.Px1"
+    },
+    {
+      "text": "3.3 Adaptive Threshold Caching ",
+      "href": "#S3.SS3"
+    },
+    {
+      "text": "4 Experiments ",
+      "href": "#S4"
+    },
+    {
+      "text": "4.1 Experimental Setup ",
+      "href": "#S4.SS1"
+    },
+    {
+      "text": "Base models. ",
+      "href": "#S4.SS1.SSS0.Px1"
+    },
+    {
+      "text": "Compared methods. ",
+      "href": "#S4.SS1.SSS0.Px2"
+    },
+    {
+      "text": "Evaluation metrics. ",
+      "href": "#S4.SS1.SSS0.Px3"
+    },
+    {
+      "text": "Implementation details. ",
+      "href": "#S4.SS1.SSS0.Px4"
+    },
+    {
+      "text": "4.2 Main Results ",
+      "href": "#S4.SS2"
+    },
+    {
+      "text": "TeaCache. ",
+      "href": "#S4.SS2.SSS0.Px1"
+    },
+    {
+      "text": "EasyCache. ",
+      "href": "#S4.SS2.SSS0.Px2"
+    },
+    {
+      "text": "DiCache. ",
+      "href": "#S4.SS2.SSS0.Px3"
+    },
+    {
+      "text": "5 Conclusion ",
+      "href": "#S5"
+    },
+    {
+      "text": "References ",
+      "href": "#bib"
+    },
+    {
+      "text": "A Pareto Frontier Plots ",
+      "href": "#A1"
+    },
+    {
+      "text": "B Detailed Per-Combo Results ",
+      "href": "#A2"
+    },
+    {
+      "text": "License: arXiv.org perpetual non-exclusive license ",
+      "href": "https://info.arxiv.org/help/license/index.html#licenses-available"
+    },
+    {
+      "text": "29 ",
+      "href": "#bib.bib29"
+    },
+    {
+      "text": "30 ",
+      "href": "#bib.bib30"
+    },
+    {
+      "text": "31 ",
+      "href": "#bib.bib31"
+    },
+    {
+      "text": "32 ",
+      "href": "#bib.bib32"
+    },
+    {
+      "text": "33 ",
+      "href": "#bib.bib33"
+    },
+    {
+      "text": "37 ",
+      "href": "#bib.bib37"
+    },
+    {
+      "text": "36 ",
+      "href": "#bib.bib36"
+    },
+    {
+      "text": "38 ",
+      "href": "#bib.bib38"
+    },
+    {
+      "text": "29 ",
+      "href": "#bib.bib29"
+    },
+    {
+      "text": "30 ",
+      "href": "#bib.bib30"
+    },
+    {
+      "text": "31 ",
+      "href": "#bib.bib31"
+    },
+    {
+      "text": "32 ",
+      "href": "#bib.bib32"
+    },
+    {
+      "text": "33 ",
+      "href": "#bib.bib33"
+    },
+    {
+      "text": "37 ",
+      "href": "#bib.bib37"
+    },
+    {
+      "text": "17 ",
+      "href": "#bib.bib17"
+    },
+    {
+      "text": "11 ",
+      "href": "#bib.bib11"
+    },
+    {
+      "text": "26 ",
+      "href": "#bib.bib26"
+    },
+    {
+      "text": "14 ",
+      "href": "#bib.bib14"
+    },
+    {
+      "text": "15 ",
+      "href": "#bib.bib15"
+    },
+    {
+      "text": "16 ",
+      "href": "#bib.bib16"
+    },
+    {
+      "text": "39 ",
+      "href": "#bib.bib39"
+    },
+    {
+      "text": "40 ",
+      "href": "#bib.bib40"
+    },
+    {
+      "text": "11 ",
+      "href": "#bib.bib11"
+    },
+    {
+      "text": "41 ",
+      "href": "#bib.bib41"
+    },
+    {
+      "text": "12 ",
+      "href": "#bib.bib12"
+    },
+    {
+      "text": "13 ",
+      "href": "#bib.bib13"
+    },
+    {
+      "text": "17 ",
+      "href": "#bib.bib17"
+    },
+    {
+      "text": "26 ",
+      "href": "#bib.bib26"
+    },
+    {
+      "text": "28 ",
+      "href": "#bib.bib28"
+    },
+    {
+      "text": "27 ",
+      "href": "#bib.bib27"
+    },
+    {
+      "text": "26 ",
+      "href": "#bib.bib26"
+    },
+    {
+      "text": "23 ",
+      "href": "#bib.bib23"
+    },
+    {
+      "text": "26 ",
+      "href": "#bib.bib26"
+    },
+    {
+      "text": "27 ",
+      "href": "#bib.bib27"
+    },
+    {
+      "text": "42 ",
+      "href": "#bib.bib42"
+    },
+    {
+      "text": "28 ",
+      "href": "#bib.bib28"
+    },
+    {
+      "text": "26 ",
+      "href": "#bib.bib26"
+    },
+    {
+      "text": "27 ",
+      "href": "#bib.bib27"
+    },
+    {
+      "text": "28 ",
+      "href": "#bib.bib28"
+    },
+    {
+      "text": "1 ",
+      "href": "#S1.F1"
+    },
+    {
+      "text": "1 ",
+      "href": "#bib.bib1"
+    },
+    {
+      "text": "2 ",
+      "href": "#bib.bib2"
+    },
+    {
+      "text": "3 ",
+      "href": "#bib.bib3"
+    },
+    {
+      "text": "4 ",
+      "href": "#bib.bib4"
+    },
+    {
+      "text": "5 ",
+      "href": "#bib.bib5"
+    },
+    {
+      "text": "6 ",
+      "href": "#bib.bib6"
+    },
+    {
+      "text": "7 ",
+      "href": "#bib.bib7"
+    },
+    {
+      "text": "8 ",
+      "href": "#bib.bib8"
+    },
+    {
+      "text": "9 ",
+      "href": "#bib.bib9"
+    },
+    {
+      "text": "10 ",
+      "href": "#bib.bib10"
+    },
+    {
+      "text": "11 ",
+      "href": "#bib.bib11"
+    },
+    {
+      "text": "12 ",
+      "href": "#bib.bib12"
+    },
+    {
+      "text": "13 ",
+      "href": "#bib.bib13"
+    },
+    {
+      "text": "14 ",
+      "href": "#bib.bib14"
+    },
+    {
+      "text": "15 ",
+      "href": "#bib.bib15"
+    },
+    {
+      "text": "16 ",
+      "href": "#bib.bib16"
+    },
+    {
+      "text": "11 ",
+      "href": "#bib.bib11"
+    },
+    {
+      "text": "17 ",
+      "href": "#bib.bib17"
+    },
+    {
+      "text": "18 ",
+      "href": "#bib.bib18"
+    },
+    {
+      "text": "19 ",
+      "href": "#bib.bib19"
+    },
+    {
+      "text": "20 ",
+      "href": "#bib.bib20"
+    },
+    {
+      "text": "21 ",
+      "href": "#bib.bib21"
+    },
+    {
+      "text": "22 ",
+      "href": "#bib.bib22"
+    },
+    {
+      "text": "23 ",
+      "href": "#bib.bib23"
+    },
+    {
+      "text": "24 ",
+      "href": "#bib.bib24"
+    },
+    {
+      "text": "25 ",
+      "href": "#bib.bib25"
+    },
+    {
+      "text": "26 ",
+      "href": "#bib.bib26"
+    },
+    {
+      "text": "27 ",
+      "href": "#bib.bib27"
+    },
+    {
+      "text": "28 ",
+      "href": "#bib.bib28"
+    },
+    {
+      "text": "2 ",
+      "href": "#S3.F2"
+    },
+    {
+      "text": "3 ",
+      "href": "#S3.F3"
+    },
+    {
+      "text": "2 ",
+      "href": "#S3.F2"
+    },
+    {
+      "text": "3 ",
+      "href": "#S3.F3"
+    },
+    {
+      "text": "4 ",
+      "href": "#S3.F4"
+    },
+    {
+      "text": "5 ",
+      "href": "#S3.F5"
+    },
+    {
+      "text": "37 ",
+      "href": "#bib.bib37"
+    },
+    {
+      "text": "32 ",
+      "href": "#bib.bib32"
+    },
+    {
+      "text": "34 ",
+      "href": "#bib.bib34"
+    },
+    {
+      "text": "35 ",
+      "href": "#bib.bib35"
+    },
+    {
+      "text": "A ",
+      "href": "#A1"
+    },
+    {
+      "text": "1 ",
+      "href": "#S4.T1"
+    },
+    {
+      "text": "6 ",
+      "href": "#A1.F6"
+    },
+    {
+      "text": "7 ",
+      "href": "#A1.F7"
+    },
+    {
+      "text": "8 ",
+      "href": "#A1.F8"
+    },
+    {
+      "text": "A ",
+      "href": "#A1"
+    },
+    {
+      "text": "https://github.com/black-forest-labs/flux ",
+      "href": "https://github.com/black-forest-labs/flux"
+    },
+    {
+      "text": "6 ",
+      "href": "#A1.F6"
+    },
+    {
+      "text": "8 ",
+      "href": "#A1.F8"
+    },
+    {
+      "text": "view the build logs ",
+      "href": "./2607.12358v1/__stdout.txt"
+    },
+    {
+      "text": "L A T E xml ",
+      "href": "https://math.nist.gov/~BMiller/LaTeXML/"
+    },
+    {
+      "text": "the following issues ",
+      "href": "https://github.com/arXiv/html_feedback/issues"
+    },
+    {
+      "text": "list of packages that need conversion ",
+      "href": "https://github.com/brucemiller/LaTeXML/wiki/Porting-LaTeX-packages-for-LaTeXML"
+    },
+    {
+      "text": "developer contributions ",
+      "href": "https://github.com/brucemiller/LaTeXML/issues"
+    },
+    {
+      "text": "major funders ",
+      "href": "https://info.arxiv.org/about/major_funders.html"
+    },
+    {
+      "text": "member institutions ",
+      "href": "https://info.arxiv.org/about/ourmembers.html"
+    },
+    {
+      "text": "About ",
+      "href": "https://info.arxiv.org/about"
+    },
+    {
+      "text": "Help ",
+      "href": "https://info.arxiv.org/help"
+    },
+    {
+      "text": "Contact ",
+      "href": "https://info.arxiv.org/help/contact.html"
+    },
+    {
+      "text": "Subscribe ",
+      "href": "https://info.arxiv.org/help/subscribe.html"
+    },
+    {
+      "text": "Copyright ",
+      "href": "https://info.arxiv.org/help/license/index.html"
+    },
+    {
+      "text": "Privacy ",
+      "href": "https://info.arxiv.org/help/policies/privacy_policy.html"
+    },
+    {
+      "text": "Accessibility ",
+      "href": "https://info.arxiv.org/help/web_accessibility.html"
+    },
+    {
+      "text": "Operational Status (opens in new tab) ",
+      "href": "https://status.arxiv.org/"
+    },
+    {
+      "text": "",
+      "href": "javascript:toggleReadingMode();"
+    }
+  ]
+}

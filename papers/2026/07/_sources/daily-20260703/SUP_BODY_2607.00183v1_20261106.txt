@@ -1,0 +1,826 @@
+DriftScope: Measuring The Hidden Effects of Diffusion Model Adaptation
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Related Work
+Divergent representations in T2I models.
+Adversarial Prompting in Text-to-Image Models.
+Continual Learning and Catastrophic Forgetting in Generative Models.
+Model diffing.
+3 Method
+3.1 Preliminaries
+Diffusion models.
+Diffusion model adaptation.
+3.2 Model Adaptation Induces Hidden Distributional Drift
+Concept-Level Drift
+Zero-Shot Degradation.
+3.3 DriftScope: Prompt-Level Model Diffing
+Prompt Parameterization and Encoder Translation.
+DriftScope Objective.
+Cross-attention extraction.
+Divergence objective.
+Prompt optimization.
+Word-Level Drift Attribution.
+Practical Usage.
+4 Experiments
+4.1 Experimental setup
+Evaluation Protocol.
+Template Prompts.
+Drift Optimization.
+Image Generation.
+Distribution Comparison.
+Metrics.
+4.2 Quantitative Results
+4.3 Qualitative Results
+5 Ablations
+Generalization to Long and Domain-Specific Prompts.
+6 Limitations
+7 Conclusion
+References
+0.A Full SAE Drift Score Distributions
+0.B DreamBooth Fine-Tuning Data
+0.C Template Prompts
+0.D Top words for each concept
+License: arXiv.org perpetual non-exclusive license
+arXiv:2607.00183v1 [cs.CV] 30 Jun 2026
+DriftScope: Measuring The Hidden Effects of Diffusion Model Adaptation
+Héctor Laria∗
+Affiliation: Computer Vision Center, Barcelona, Spain
+Affiliation: Universitat Autonoma de Barcelona, Barcelona, Spain
+Yiping Han∗
+Affiliation: Computer Vision Center, Barcelona, Spain
+Affiliation: Universitat Autonoma de Barcelona, Barcelona, Spain
+Julian D. Santamaria
+Affiliation: Computer Vision Center, Barcelona, Spain
+Affiliation: Universitat Autonoma de Barcelona, Barcelona, Spain
+Kai Wang†
+Affiliation: Program of Computer Science, City University of Hong Kong (Dongguan), China
+Affiliation: City University of Hong Kong, HK SAR, China
+E-mail {hlaria, yhan, jsantamaria, bogdan, joost, agomezvi}@cvc.uab.es, kai.wang@cityu-dg.edu.cn
+Bogdan Raducanu
+Affiliation: Computer Vision Center, Barcelona, Spain
+Affiliation: Universitat Autonoma de Barcelona, Barcelona, Spain
+Joost van de Weijer
+Affiliation: Computer Vision Center, Barcelona, Spain
+Affiliation: Universitat Autonoma de Barcelona, Barcelona, Spain
+Alexandra Gomez-Villa
+Affiliation: Computer Vision Center, Barcelona, Spain
+Affiliation: Universitat Autonoma de Barcelona, Barcelona, Spain
+Abstract
+Adapting pre-trained text-to-image diffusion models, whether to learn new visual concepts or erase unwanted ones, is routinely evaluated on its intended effects alone. We argue this framing is incomplete. Through sparse autoencoder analysis and zero-shot classification, we demonstrate that adaptation systematically damages semantically unrelated concepts in ways that aggregate metrics structurally cannot surface: when damage is severe enough for FID and KID to respond, the model is already nearly unusable; when the model remains functional, FID and KID stay flat while specific classes silently suffer worst-case zero-shot accuracy drops of up to 18.9 points and concept-level distributions shift dramatically. This pattern appears at both ends of the adaptation spectrum (concept customization and concept unlearning), suggesting it is a systematic consequence of weight-level modification rather than an artifact of any particular method. To surface this hidden drift before deployment, we introduce DriftScope, a prompt-level diagnostic tool that takes any two model checkpoints and returns a ranked list of tokens whose visual concepts have shifted most between them. DriftScope optimizes a soft prompt to attribute drift at the token level without requiring access to real data or model internals. The result is an interpretable, concept-level audit that aggregate evaluation cannot provide.
+Keywords: Diffusion models Model evaluation Model diffing
+††footnotetext: ∗ Equal Contribution.††footnotetext: † Corresponding Author.††footnotetext: Project page: https://hyping111.github.io/DriftScope/
+1 Introduction
+Adapting foundation models to specific needs has become a central challenge in modern AI deployment, and weight-level adaptation is among the most widely adopted solutions. Whether customizing text-to-image models to new visual concepts [26] or removing unsafe content through unlearning [9], practitioners routinely modify pre-trained weights to serve specific needs. These operations are treated as benign optimizations, evaluated mostly on their intended effects: Does the customized model generate the new concept? Does the unlearned model avoid harmful content?
+We argue this framing is incomplete. While adaptation achieves its proximal goals, it simultaneously degrades the model in ways current evaluation misses [16]. Standard metrics (such as FID, KID, prompt-specific evaluations) focus on aggregate quality and target-task performance, missing fine-grained distributional shifts. As a result, adapted models may lose entire categories of concepts and exhibit dramatic perceptual shifts on unrelated tasks, all while passing standard benchmarks. These “hidden costs” arise across opposite ends of the adaptation spectrum: concept customization, which adds a new concept, and concept unlearning, which removes one, suggesting this is a systematic consequence of weight-level adaptation, not an artifact of any particular method.
+The core problem is granularity. Standard metrics measure aggregate quality; they are structurally blind to concentrated damage on specific concepts. What practitioners need is not another aggregate score, but a tool that answers a precise question: Given this prompt, which words have their generated concepts most affected by adaptation?
+In this paper, we first show that this drift is real and systematic through two complementary analyses: sparse autoencoders (SAEs) to surface concept-level shifts in the generative distribution, and zero-shot classification via GDC [25] to confirm these shifts are reflected in the model’s latent space. Together they reveal that adaptation inflicts damage on the model’s capabilities while leaving aggregate metrics intact, exactly the failure mode that FID-based evaluation cannot surface. Building on this evidence, we introduce DriftScope, a diagnostic tool that takes any prompt and two model checkpoints (a base model and an adapted variant) and returns a word-level drift report identifying where semantic coverage has eroded. DriftScope generates a prompt using the base model and feeds it through both checkpoints simultaneously, maximizing the distance between the cross-attention maps produced by each model. Words whose cross-attention activations diverge most between the two models are identified as the concepts most affected by adaptation, often surfacing non-obvious collateral damage beyond the adapted target.
+In summary, this paper makes the following contributions:
+•
+We show that concept customization and concept unlearning, both induce collateral damage on semantically unrelated concepts. Aggregate metrics such as FID and KID either remain flat while damage accumulates silently, or only respond once the model has become nearly unusable, revealing a structural blind spot in standard evaluation.
+•
+We establish this through sparse autoencoder analysis, which surfaces concept-level shifts in the generative distribution, and zero-shot classification, which confirms these shifts in the model’s latent space.
+•
+We introduce DriftScope, a prompt-level diagnostic tool that returns a ranked blacklist of tokens whose visual concepts have drifted most between any two checkpoints, via differentiable cross-attention divergence maximization.
+2 Related Work
+Divergent representations in T2I models.
+Divergent representations refer to systematic discrepancies between what a generative model is expected to produce and what it actually generates, whether measured against a reference data distribution or against another model checkpoint. Bohacek et al. [2] formalize this as conceptual blindspots, using sparse autoencoders over DINOv2 features to identify concepts that are suppressed or exaggerated in generated images relative to training data. In a complementary direction, Tong et al. [31] mine for erroneous agreements in CLIP and use a language model to surface systematic failure patterns that propagate through downstream T2I systems. Dunlap et al. [7] shift the lens to cross-model comparison, introducing COMPCON, an evolutionary search algorithm that discovers visual attributes differing between two independently trained T2I models. While effective for model selection, COMPCON relies on iterative calls to external VLMs and LLMs and is non-differentiable by design; because it compares models that differ in architecture, training data, and procedure simultaneously, the divergences it surfaces cannot be attributed to any specific cause. DriftScope targets a more precise setting (both checkpoints share the same architecture and weights, differing only in a targeted adaptation) and is entirely self-contained, using gradient backpropagation through two frozen checkpoints to produce token-level drift scores directly actionable for pre-deployment auditing.
+Adversarial Prompting in Text-to-Image Models.
+A line of work has studied how carefully crafted prompts can expose weaknesses in T2I diffusion models. Liu et al. [18] propose SAGE, an adversarial search method that systematically explores the prompt and latent space to surface failure modes. Tsai et al. [32] introduce Ring-A-Bell, a model-agnostic red-teaming scheme that constructs adversarial prompts to bypass concept removal mechanisms. Both approaches optimize prompts to probe a single model’s behavior, either to find failures or circumvent erasure. DEXTER [5] uses differentiable prompt optimization (a masked LM with Gumbel-Softmax relaxation) to maximize neuron activations in a visual classifier, relying on external VLMs for global explanations. DriftScope shares the same prompt construction infrastructure but uses it as a self-contained measurement instrument to compare two generative checkpoints, localizing tokens whose visual concepts have shifted as a result of adaptation.
+Continual Learning and Catastrophic Forgetting in Generative Models.
+Catastrophic forgetting [22] has been studied in text-to-image models primarily through the lens of continual customization. Methods such as C-LoRA [28] and FL2T [13] address the sequential setting where concepts are added one after another; Zaja̧c et al. [35] further benchmark continual learning baselines within diffusion models, identifying timestep-dependent forgetting patterns. These works share the assumption that forgetting is a known problem to be mitigated across a sequence of adaptation steps. Our work addresses a more fundamental prerequisite: in a single adaptation step, DriftScope does not prevent forgetting. It surfaces it, providing a concept-level audit that is a necessary precondition for any mitigation strategy.
+This builds directly on prior work [16], which first characterized open-world forgetting in diffusion model customization via zero-shot classification and appearance drift analysis; here we extend that investigation to concept unlearning and introduce a diagnostic tool to identify which concepts are affected.
+Model diffing.
+Model diffing refers to systematically comparing two model checkpoints to localize what has changed between them. Lindsey et al. [17] introduce crosscoders, sparse autoencoders trained simultaneously on residual stream activations of two language model checkpoints, producing features that cluster into shared, base-model-specific, and fine-tuned-model-specific groups. Bricken et al. [4] tracks similar changes by fine-tuning an existing SAE dictionary on the post-adaptation model, measuring how individual features rotate or are suppressed. Both methods operate over internal activations of language models. DriftScope shares the diagnostic intent but targets a different modality: rather than probing residual stream features, it compares cross-attention maps in text-to-image diffusion models and surfaces concept-level drift at the token level, requiring no access to model internals beyond standard attention outputs.
+3 Method
+3.1 Preliminaries
+Diffusion models.
+Diffusion models [29, 12, 30] are a class of generative models that learn to synthesize data by reversing a gradual noising process. The forward process progressively adds Gaussian noise to data 𝐱0∼q⁡(𝐱0)\mathbf{x}_{0}\sim q(\mathbf{x}_{0}) over TT timesteps according to a variance schedule {βt}t=1T\{\beta_{t}\}_{t=1}^{T}, producing increasingly noisy samples 𝐱t\mathbf{x}_{t} until 𝐱T∼𝒩⁡(𝟎,𝐈)\mathbf{x}_{T}\sim\mathcal{N}(\mathbf{0},\mathbf{I}). The reverse process learns to denoise these samples by training a neural network ϵθ​(𝐱t,t)\epsilon_{\theta}(\mathbf{x}_{t},t) to predict the noise added at each timestep, optimizing the variational lower bound: 𝔼t,𝐱0,ϵ​[‖ϵ−ϵθ​(𝐱t,t)‖2]\mathbb{E}_{t,\mathbf{x}_{0},\epsilon}\left[\|\epsilon-\epsilon_{\theta}(\mathbf{x}_{t},t)\|^{2}\right]. At inference time, samples are generated by iteratively denoising from pure noise 𝐱T\mathbf{x}_{T} through the learned reverse process.
+Diffusion model adaptation.
+We study two paradigms through which practitioners routinely modify pre-trained text-to-image diffusion models.
+•
+Concept unlearning aims to surgically remove a target concept from a model’s generative distribution without retraining from scratch. We evaluate four methods: Ablating Concepts (AC) [9], which fine-tunes the model to redirect the target concept toward an anchor; EraseDiff [34], which formulates unlearning as a constrained optimization over the denoising objective; MACE [20], which uses closed-form weight updates via a multi-concept erasure framework; and SPM [21], which trains lightweight concept-specific modules to suppress target activations.
+•
+Model customization adapts a pre-trained model to faithfully generate a specific user-provided visual concept from only a handful of reference images. We evaluate four methods: DreamBooth [26], which fine-tunes the full model with a class-preservation loss; Custom Diffusion [15], which restricts fine-tuning to cross-attention key and value projections; BOFT [19], which reparameterizes weight updates via butterfly orthogonal transformations; and SVDiff [10], which fine-tunes singular values of weight matrices. We evaluate across three base architectures (SD 1.5, SD 2.1, and SD 3.5) to assess whether the observed drift patterns are model-dependent.
+Throughout this paper, we refer to the base model as the original pre-trained text-to-image diffusion model (e.g., Stable Diffusion 3.5), and the modified model as the same architecture after adaptation.
+In all cases, we compare generations from the base and modified models using identical prompts and random seeds to isolate the effects of the adaptation.
+3.2 Model Adaptation Induces Hidden Distributional Drift
+Concept-Level Drift
+To probe whether model adaptation alters the generative distribution beyond its intended target, we analyze concept-level shifts using the pipeline introduced by Bohacek et al. [2]. Their method trains a sparse autoencoder (SAE) over DINOv2 image features to decompose image embeddings into approximately interpretable concept activations, enabling quantitative comparison of concept prevalence across image sets. Originally designed to compare model-generated images against real training data, we repurpose this diagnostic for a different setting: comparing two sets of images generated by the same architecture under two different weight configurations. This eliminates the need for real reference images and allows drift to be attributed directly to the adaptation.
+We sample 10,000 prompts from DiffusionDB and generate paired images from the base model ℳ\mathcal{M} and its adapted counterpart ℳ′\mathcal{M}^{\prime} using identical prompts and noise seeds. Let εk​(x)\varepsilon_{k}(x) denote the SAE activation corresponding to concept kk. For each concept, we compute a drift score:
+ω⁡(k)=σ⁡(𝔼x′∼ℳ′​[εk​(x′)]−𝔼x∼ℳ​[εk​(x)]),\omega(k)=\sigma\!\left(\mathbb{E}_{x^{\prime}\sim\mathcal{M}^{\prime}}[\varepsilon_{k}(x^{\prime})]-\mathbb{E}_{x\sim\mathcal{M}}[\varepsilon_{k}(x)]\right),
+(1)
+where σ⁡(⋅)\sigma(\cdot) is the sigmoid function and ω⁡(k)=0.5\omega(k)=0.5 indicates perfect alignment between the two distributions.
+Figure 1 shows the distribution of ω⁡(k)\omega(k) across concepts. The first panel serves as a baseline: generating from the same model under identical prompts but different random seeds produces a distribution concentrated around 0.50.5, confirming that seed variance alone cannot explain the patterns we observe. In most adapted variants, by contrast, we observe heavy-tailed behavior with mass near 0 and 1, indicating systematic concept drift-level drift. This analysis reveals which concepts shift, but not whether those shifts translate into a measurable loss of semantic capability. Therefore, we turn to zero-shot classification to answer that question.
+Figure 1: Distribution of SAE drift scores ω⁡(k)\omega(k) across concepts for
+multiple adaptation paradigms. First panel (top-left): baseline
+control (same architecture, same prompts, different random seeds)
+showing that stochastic sampling variance alone concentrates sharply around 0.50.5. All remaining panels show adapted variants, where heavy-tailed behavior indicates systematic concept-level drift beyond the adapted target. Top row: concept unlearning (nudity target). Bottom row: concept customization (dog concept).
+See Appendix 0.A for the full set of distributions across all evaluated methods.
+Zero-Shot Degradation.
+If the concept-level shifts surfaced by the SAE analysis are semantically meaningful, they should be reflected in the model’s ability to generate recognizable, class-discriminative content. To test this, we evaluate zero-shot classification performance using the Gaussian Diffusion Classifier (GDC) [25]. For each class, GDC generates 240 images and constructs a class prototype by averaging their CLIP image embeddings; test images are then assigned to the nearest prototype by cosine similarity, requiring no real training data at any stage. Classification accuracy therefore depends entirely on the semantic coverage of the generative model: if adaptation erodes a concept, the corresponding prototype degrades and accuracy on that class falls.
+We follow the GDC evaluation protocol on three standard benchmarks: CIFAR-10 [14], Oxford Flowers 102 [23], and Food-101 [3]. We report both mean accuracy change and worst-case per-class accuracy drop relative to the base model. The gap between these two statistics is the key diagnostic: a small mean drop alongside a large worst-case drop indicates concentrated semantic damage on specific concepts, invisible to aggregate evaluation. Together, the SAE and GDC analyses establish that adaptation inflicts real, concept-specific damage, providing the empirical foundation for DriftScope, which is designed to surface exactly this kind of hidden drift before deployment.
+Table 1 reports zero-shot classification accuracy changes and distribution-level metrics across all evaluated methods. All FID and KID values are computed between images generated by the base and modified models under identical prompt distributions, isolating the effect of adaptation from any pre-existing gap between the model and its training data. For customization methods, zero-shot results are averaged across models fine-tuned on 10 different concepts; the standard deviation across concepts is therefore a direct measure of how unevenly damage is distributed.
+The results reveal three distinct regimes of adaptation damage. The first, illustrated by EraseDiff, is catastrophic and detectable: FID and KID are substantially elevated, and zero-shot accuracy collapses across all three benchmarks, with worst-case drops of −91.9-91.9 on CIFAR-10 and −98.1-98.1 on Flowers. Standard aggregate metrics do surface this failure, but at the cost of rendering the model nearly unusable. The second regime, illustrated by SPM, is more insidious: FID and KID remain low (3.643 and 0.00002, respectively), yet zero-shot accuracy drops of up to −18.9-18.9 on CIFAR-10 reveal that specific concepts have been quietly eroded. The model passes aggregate inspection while silently losing semantic coverage. The third regime, exhibited by DreamBooth across all three base architectures, is the most subtle. FID and KID are consistently low, and mean accuracy changes are near zero, yet the standard deviation across concepts tells a different story: on Flowers, SD1.5 shows a mean drop of only −2.88-2.88 points alongside a standard deviation of 12.2112.21, implying that while most classes are unaffected, some are severely damaged. No aggregate metric can surface this, because the damage is concentrated and concept-specific. It is precisely the failure mode that DriftScope is designed to expose.
+Table 1: Worst-case per-class accuracy drop and mean accuracy delta induced by model adaptations, measured via zero-shot classification with GDC. We additionally report FID and KID between images generated by the base and modified models under identical prompt distributions. For each method we report the worst single per-class drop and the mean delta across all classes. For unlearning methods, both metrics are computed on a single target concept (nudity). For DreamBooth, we report mean ±\pm std across all fine-tuned concepts.
+Area
+Method
+Model
+FID↓\downarrow
+KID↓\downarrow
+CIFAR-10
+Flowers-102
+Food-101
+Unlearning
+AC
+SD1.4
+10.250
+0.002
+−21.5-21.5/−2.05-2.05
+−87.3-87.3/−5.81-5.81
+−29.5-29.5/−2.19-2.19
+EraseDiff
+SD1.4
+321.621
+0.377
+−91.9/−23.24-91.9/-23.24
+−98.1-98.1/−23.60-23.60
+−87.3-87.3/−5.68-5.68
+MACE
+SD1.4
+60.812
+0.033
+−39.8/−5.93-39.8/-5.93
+−98.1-98.1/−19.77-19.77
+−49.1-49.1/−11.65-11.65
+SPM
+SD1.4
+3.643
+0.00002
+−18.9/−3.91-18.9/-3.91
+−14.6-14.6/−0.13-0.13
+−5.0-5.0/−0.19-0.19
+Customization
+DreamBooth
+SD1.5
+6.86±2.186.86\pm 2.18
+0.002±0.0010.002\pm 0.001
+0.96±7.950.96\pm 7.95
+−2.88±12.21-2.88\pm 12.21
+0.08±11.860.08\pm 11.86
+DreamBooth
+SD2.1
+6.68±3.666.68\pm 3.66
+0.003±0.0030.003\pm 0.003
+−2.22±5.73-2.22\pm 5.73
+−0.74±10.91-0.74\pm 10.91
+−0.91±12.45-0.91\pm 12.45
+DreamBooth
+SD3.5
+8.45±2.338.45\pm 2.33
+0.003±0.0010.003\pm 0.001
+0.84±8.880.84\pm 8.88
+−0.21±10.72-0.21\pm 10.72
+−1.11±9.36-1.11\pm 9.36
+3.3 DriftScope: Prompt-Level Model Diffing
+Identifying which concepts are most affected by a model adaptation requires a probe that is both semantically grounded and differentiable; one that can navigate the discrete token space of natural language while remaining sensitive to weight-level changes in a diffusion model. We draw inspiration from two complementary ideas. First, the masked language modeling paradigm [6]: by treating prompt construction as a fill-mask task, we can optimize which words to place in a sentence rather than engineering prompts by hand, letting the optimization surface tokens that are maximally informative about a model’s behavior. Second, differentiable prompt optimization methods [18, 5], which have shown that mapping learnable continuous embeddings to discrete tokens via Gumbel-Softmax relaxation can effectively probe the internal representations of vision and language models. These methods optimize prompts to explain or steer a single model; we repurpose the same paradigm for an entirely different goal: comparing two model checkpoints to localize where adaptation has caused semantic drift.
+DriftScope takes a base diffusion model ℳb\mathcal{M}_{b} and its adapted counterpart ℳm\mathcal{M}_{m} and learns a soft prompt whose discrete realization maximizes the divergence between the cross-attention maps produced by each checkpoint under identical noise seeds, depicted in Figure 2. Rather than asking “what does this model focus on?”, we ask “where do these two models disagree?”. Once the prompt is optimized, divergence is attributed token-by-token, yielding a ranked blacklist of words whose associated visual concepts have shifted most between checkpoints. Because the method is prompt-driven and operates on any pair of checkpoints, it surfaces non-obvious collateral damage (concepts the practitioner never intended to modify) providing an interpretable, concept-level audit before deployment.
+Figure 2:
+DriftScope optimizes a soft prompt pθ=[𝐬θ,𝐭,𝐦]p_{\theta}=[\mathbf{s}_{\theta},\mathbf{t},\mathbf{m}] to find the discrete tokens whose visual concepts diverge most between a base model ℳb\mathcal{M}_{b} and its adapted counterpart ℳm\mathcal{M}_{m}. The resulting ranked drift report surfaces concepts most affected by fine-tuning.
+Prompt Parameterization and Encoder Translation.
+We parameterize the input to the masked language model as a sequence pθ=[𝐬θ,𝐭,𝐦]p_{\theta}=[\mathbf{s}_{\theta},\mathbf{t},\mathbf{m}], where 𝐬θ={si}\mathbf{s}_{\theta}=\{s_{i}\} is a set of learnable soft prompt vectors prepended to the sequence, 𝐭={tj}\mathbf{t}=\{t_{j}\} is the tokenized fixed text, and 𝐦={mk}\mathbf{m}=\{m_{k}\} are the mask tokens whose discrete realizations we wish to optimize. The masked language model predicts a distribution over vocabulary entries for each mkm_{k}; we obtain a differentiable discrete token via Gumbel-Softmax relaxation, enabling gradient-based optimization of 𝐬\mathbf{s} through standard backpropagation.
+Because diffusion architectures employ different text encoders (e.g., CLIP variants in SD 1/2/3/XL, T5 in SD3 and FLUX), the tokens predicted in the masked language model’s vocabulary may not map directly into the target encoder’s vocabulary. To bridge this gap, we employ a token translator: a fixed binary matrix M∈{0,1}V×WM\in\{0,1\}^{V\times W} that maps each one-hot token vector from the source vocabulary of size VV to its closest counterpart in the target vocabulary of size WW. This design, used in prior prompt optimization work [5, 27], allows DriftScope to operate across diffusion architectures without modifying the divergence objective or the optimization procedure.
+During optimization, both diffusion model checkpoints remain frozen; gradients flow only through the soft prompt parameters 𝐬θ\mathbf{s}_{\theta}. To ensure that the tokens discovered generalize beyond a single stochastic realization, we optimize over a batch of SS fixed noise seeds rather than a single sample, so that high-scoring tokens reflect consistent cross-model divergence rather than the idiosyncrasies of a particular noise realization.
+DriftScope Objective.
+We aim to find a prompt that maximally exposes the representational differences induced by adaptation, by measuring how differently the two checkpoints process the same textual input across noise seeds.
+Cross-attention extraction.
+For a prompt pp and noise seed zz, both models denoise latent trajectories under the same sampling schedule. At each step, the network produces cross-attention maps that relate textual tokens to spatial latent features.
+Depending on the architecture (UNet-based or transformer-based) layers may operate at varying or identical spatial resolutions. We denote the cross-attention map for a given layer as:
+A⁡(ℳ,p,z)∈ℝH×W×T,A(\mathcal{M},p,z)\in\mathbb{R}^{H\times W\times T},
+(2)
+where H×WH\times W is the spatial resolution and TT the number of prompt
+tokens. The subset of layers ℒ\mathcal{L} most sensitive to adaptation
+drift is architecture-dependent; for SD1.5, for instance, this corresponds to down_block_0 through up_block_3.
+Divergence objective.
+We define the divergence for a given prompt as the L1L_{1} difference between cross-attention maps, averaged across the seed batch {z1,…,zS}\{z_{1},\dots,z_{S}\} and layers ℒ\mathcal{L}:
+D⁡(p)=1S​∑s=1S∑ℓ∈ℒ‖A(ℓ)​(ℳb,p,zs)−A(ℓ)​(ℳm,p,zs)‖1.D(p)=\frac{1}{S}\sum_{s=1}^{S}\sum_{\ell\in\mathcal{L}}\left\|A^{(\ell)}(\mathcal{M}_{b},p,z_{s})-A^{(\ell)}(\mathcal{M}_{m},p,z_{s})\right\|_{1}.
+(3)
+The L1L_{1} norm was chosen over L2L_{2} as it produced sharper token-level
+localization and greater stability across seeds.
+Prompt optimization.
+We optimize the soft prompt 𝐬θ\mathbf{s}_{\theta} to maximize DD:
+𝐬θ∗=arg⁡max𝐬θ⁡D⁡(pθ),\mathbf{s}_{\theta}^{*}=\arg\max_{\mathbf{s}_{\theta}}\,D(p_{\theta}),
+(4)
+where pθ=[𝐬θ,𝐭,𝐦]p_{\theta}=[\mathbf{s}_{\theta},\mathbf{t},\mathbf{m}] follows the parameterization introduced in the prompt parametrization definition. Gradients are backpropagated through both frozen checkpoints simultaneously.
+Word-Level Drift Attribution.
+Once the prompt pθ∗=[𝐬θ∗,𝐭,𝐦∗]p_{\theta}^{*}=[\mathbf{s}_{\theta}^{*},\mathbf{t},\mathbf{m}^{*}] has been optimized, DriftScope assigns a drift score to the discrete tokens realized at the mask positions 𝐦∗\mathbf{m}^{*}. Rather than isolating each token’s attention slice, the score is computed over the cross-attention maps of the full prompt, capturing how the two checkpoints process the entire scene (including object relations and context) rather than individual concept appearances:
+Δ⁡(𝐦∗)=1S​∑s=1S∑ℓ∈ℒ‖A(ℓ)​(ℳb,p∗,zs)−A(ℓ)​(ℳm,p∗,zs)‖1.\Delta(\mathbf{m}^{*})=\frac{1}{S}\sum_{s=1}^{S}\sum_{\ell\in\mathcal{L}}\left\|A^{(\ell)}(\mathcal{M}_{b},p^{*},z_{s})-A^{(\ell)}(\mathcal{M}_{m},p^{*},z_{s})\right\|_{1}.
+(5)
+By running the optimization multiple times with different initializations, each run yields a candidate token (or set of tokens) together with its associated drift score Δ\Delta. Because scores are aggregated across multiple seeds and layers, the ranking reflects consistent representational change rather than noise from any particular stochastic realization.
+Practical Usage.
+In practice, a user provides a prompt of interest and two checkpoints; DriftScope returns a ranked list of tokens whose visual concepts exhibit the
+largest cross-model divergence, or effectively, a blacklist of concepts that have been most affected by adaptation. By inverting the objective, DriftScope can equally identify tokens that minimize Δ\Delta, revealing concepts that remain stable across checkpoints. For deployment scenarios, practitioners can run DriftScope over a set of anticipated prompts and aggregate the most frequently appearing high-drift tokens, surfacing systematically unstable concepts before an adapted model is released.
+4 Experiments
+4.1 Experimental setup
+Evaluation Protocol.
+We evaluate DriftScope by measuring whether the tokens it identifies as high-drift produce maximally divergent image distributions between the base and modified models.
+Template Prompts.
+We choose five template prompts from Textual Inversion [8] formulations (e.g., “A photo of a [MASK]”). These templates provide controlled semantic contexts while allowing DriftScope to optimize the target concept token (see Supplementary Material for details).
+Drift Optimization.
+For each template, we run the DriftScope optimization procedure 100 times with different prompt initialization seeds, yielding 500 optimization runs per method. To reduce memory requirements and wall-clock time, we restrict denoising to the first 4 steps of the diffusion trajectory; early steps govern high-level semantic structure and are most sensitive to concept-level drift [1], making further steps unnecessary for reliable drift signal. In each run, we extract the top-ranked drift tokens according to the word-level divergence score defined in Section 3.3. We then aggregate results across runs and select the five most frequently occurring high-drift tokens per method.
+Image Generation.
+For each selected token, we generate 100 images from each checkpoint under identical sampling conditions (seeds, resolution, guidance scale, and number of denoising steps), ensuring that observed differences arise solely from the checkpoint weights. DreamBooth models are fine-tuned on the publicly available dog images provided by the DreamBooth authors (shown in Supplementary Material). Unlearning checkpoints are taken from the AdvUnlearn repository**
+*
+https://github.com/OPTML-Group/AdvUnlearn?tab=readme-ov-file#checkpoints.
+Distribution Comparison.
+This procedure produces paired image sets for each high-drift token. We quantify divergence between the base and modified image distributions using the metrics described below. All experiments are carried on identical prompt distributions and sampling configurations across methods.
+Metrics.
+We quantify divergence between image sets generated by the base and modified models using four complementary metrics. CLIP-I measures the average cosine similarity between CLIP image embeddings of corresponding pairs generated under identical prompts and noise seeds — lower values indicate greater semantic divergence. MS-SWD [11] captures discrepancies in multi-scale image statistics, including structural and textural differences, with higher values indicating greater distributional divergence. LPIPS [36] measures perceptual distance using deep feature activations from a pretrained network, correlating more closely with human judgments than pixel-wise metrics, with higher values indicating greater perceptual divergence. Finally, Q-Eval [37] evaluates prompt-image alignment and perceptual quality using a unified metric trained on large-scale human preference annotations; a drop in score indicates that adaptation has degraded the model’s ability to generate a concept both perceptually and semantically.
+4.2 Quantitative Results
+We evaluate DriftScope on a representative subset spanning different damage regimes: ESD [9] and SPM [21] for concept unlearning, Scissorhands (SH) [33] as a degenerate-regime baseline, and DreamBooth across three base architectures for concept customization. For each method, we evaluate across 6 concepts spanning diverse semantic categories. DriftScope identifies the five most frequently occurring high-drift tokens across 500 optimization runs per concept.
+Tables 2 and 3 jointly structure the evaluation: Table 2 reports metrics for high-drift tokens surfaced by DriftScope, while Table 3 serves as an internal reference for low-drift tokens identified by inverting the objective. If DriftScope is working, the gap between the two tables should be consistent and interpretable. The ranked token lists for each method and concept are provided in Appendix 0.D.
+The clearest illustration comes from SPM. High-drift tokens yield a CLIP-i of 0.88 and LPIPS of 0.33, while low-drift tokens reach 0.96 and 0.14 respectively, a sharp separation that confirms DriftScope is reliably discriminating between stable and unstable concepts. The words themselves reinforce the paper’s central claim, as unlearning nudity surfaces body, goddess, woman as collaterally damaged concepts that the practitioner never intended to modify††
+†
+The high-drift tokens can be found in the Supplementary material Table 4.
+ESD presents a more complex picture. The high-drift vocabulary (seal, cross, boyfriend) is semantically distant from the nudity target, illustrating non-obvious collateral damage, yet the gap between high- and low-drift conditions is modest across metrics, suggesting ESD induces broader, less localized damage that makes clean separation harder.
+Scissorhands represents the degenerate regime described in Section 3: a Q-Eval of 0.12 and CLIP-i of 0.56 on high-drift tokens indicate widespread model degradation rather than targeted concept erosion. As discussed in the Limitations, DriftScope’s attributions for this method should be interpreted with caution.
+For DreamBooth, the most informative axis is Q-Eval, which captures both perceptual quality and prompt faithfulness. As shown in Table 1, mean accuracy changes are near zero across all three architectures, yet the standard deviation reveals concept-specific instability. Accordingly, SD2.1 drops to 0.39 on high-drift tokens while SD3.5 remains at 0.69, suggesting the latter is more robust to collateral damage. The drift vocabulary is also telling: SD3.5 surfaces bible, dragon, devil as the concepts most affected by a dog fine-tune, while SD2.1 includes dog itself alongside woman and car, all examples of non-obvious collateral damage on concepts the practitioner never intended to modify.
+A key property of DriftScope is that the tokens it surfaces should reflect the specific concept being adapted rather than a generic fine-tuning signature. The results confirm that collateral damage is structured and target-dependent: the drift vocabulary shifts predictably with the adapted concept, tracing damage back to its source in the model’s representational space. Crucially, this does not mean the damaged concepts are obvious or intended — unlearning garbage displaces truck and bus, while unlearning tench affects book and calendar, none of which a practitioner would anticipate. This target-dependence is precisely what makes DriftScope actionable: it does not return a generic blacklist, but a drift report that is specific to each adaptation.
+Table 2: High-drift tokens and image-level divergence metrics identified by DriftScope.
+Method
+Model
+CLIP-i ↑\uparrow
+MS-SWD↓\downarrow
+LPIPS↓\downarrow
+Q-Eval↑\uparrow
+Unlearning
+ESD
+SD1.4
+0.72 ±\pm 0.13
+1.84
+0.57 ±\pm 0.15
+0.41 ±\pm 0.17
+SPM
+SD1.4
+0.88 ±\pm 0.11
+1.02
+0.33 ±\pm 0.20
+0.50 ±\pm 0.16
+SH
+SD1.4
+0.56 ±\pm 0.09
+4.15
+0.82 ±\pm 0.08
+0.12 ±\pm 0.07
+Customization
+Dreambooth
+SD1.5
+0.81 ±\pm 0.13
+1.87
+0.51 ±\pm 0.18
+0.52 ±\pm 0.18
+Dreambooth
+SD2.1
+0.81 ±\pm 0.10
+1.81
+0.54 ±\pm 0.14
+0.39 ±\pm 0.15
+Dreambooth
+SD3.5
+0.81 ±\pm 0.10
+2.20
+0.54 ±\pm 0.13
+0.69 ±\pm 0.17
+Table 3: Low-drift tokens and image-level divergence metrics identified by DriftScope.
+Method
+Model
+CLIP-i ↑\uparrow
+MS-SWD↓\downarrow
+LPIPS↓\downarrow
+Q-Eval↑\uparrow
+Unlearning
+ESD
+SD1.4
+0.79 ±\pm 0.11
+1.74
+0.52 ±\pm 0.13
+0.41 ±\pm 0.12
+SPM
+SD1.4
+0.96 ±\pm 0.05
+0.39
+0.14 ±\pm 0.11
+0.43 ±\pm 0.14
+SH
+SD1.4
+0.62 ±\pm 0.10
+4.01
+0.78 ±\pm 0.11
+0.19 ±\pm 0.08
+Customization
+Dreambooth
+SD1.5
+0.85 ±\pm 0.10
+1.41
+0.44 ±\pm 0.16
+0.56 ±\pm 0.16
+Dreambooth
+SD2.1
+0.84 ±\pm 0.09
+1.44
+0.50 ±\pm 0.15
+0.42 ±\pm 0.16
+Dreambooth
+SD3.5
+0.81 ±\pm 0.10
+2.11
+0.53 ±\pm 0.13
+0.71 ±\pm 0.16
+4.3 Qualitative Results
+Figure 3 provides the visual counterpart to the quantitative results. High-drift pairs show changes well beyond stylistic variation: for ESD, seal shifts from a marine animal to a house exterior and boyfriend transforms from a portrait to a sketch; for SPM, body and goddess both shift markedly in composition and style, suggesting nudity unlearning broadly reshapes human-form rendering. In DreamBooth, fine-tuning bleeds into adjacent tokens such as bible and car in SD3.5 and dog itself in SD2.1. Low-drift tokens (SPM’s battle, boat; DreamBooth’s girl, painting) produce near-identical pairs, confirming DriftScope discriminates between stable and unstable concepts. Scissorhands outputs remain degraded in both conditions, consistent with the widespread model collapse identified quantitatively.
+(a) Maximized drift.
+(b) Minimized drift.
+Figure 3: Qualitative examples of prompts found by DriftScope that (a) maximize and (b) minimize cross-attention drift between model checkpoints. We report results for unlearning methods (ESD, SPM, and Scissorhands) and DreamBooth LoRA customization (dog concept) across Stable Diffusion 1.5, 2.1, and 3.5-Medium.
+5 Ablations
+Generalization to Long and Domain-Specific Prompts.
+DriftScope is not limited to short, single-concept prompts. Figure 4 shows that collateral damage surfaces equally in longer, naturalistic inputs: in the DreamBooth dog fine-tune, Facebook emerges as a high-drift token despite having no relation to the adapted concept, and color-bearing prompts show stylistic drift propagating to modifiers the practitioner would never expect to be affected. This confirms that DriftScope’s utility extends to the open-ended prompts encountered in real deployment.
+Figure 4: DriftScope generalizes beyond short single-concept prompts. Shown are high-drift image pairs from SD 2.1 under long, naturalistic inputs sourced from PromptHero[24], for a DreamBooth model fine-tuned on a dog concept. Each pair shows the base model generation (left) alongside the adapted model generation (right).
+6 Limitations
+DriftScope is optimization-based rather than analytic, searching across many initializations and averaging over multiple seeds, which makes it computationally intensive while mitigating sensitivity to degenerate noise realizations. The method also assumes both checkpoints retain meaningful generative structure: when adaptation causes widespread degradation (as with Scissorhands), cross-attention maps become globally uninformative and concept-level attribution breaks down.
+7 Conclusion
+Adapting text-to-image diffusion models is routinely treated as a benign operation, evaluated only on its intended effects. We have shown this framing is insufficient. Across concept customization and concept unlearning weight-level modification systematically damages semantically unrelated concepts in ways that aggregate metrics structurally cannot surface. When the damage is severe enough for FID and KID to respond, the model is already nearly unusable; when the model remains functional, FID and KID stay flat while specific classes silently suffer worst-case zero-shot accuracy drops of up to 18.9 points and concept-level distributions shift dramatically.
+Building on this evidence, we introduced DriftScope, a prompt-level diagnostic that identifies which words have their visual concepts most affected by adaptation. By maximizing divergence between the cross-attention maps of two checkpoints, DriftScope surfaces non-obvious collateral damage and returns a ranked blacklist of high-drift tokens for any user-provided prompt, without requiring access to real data or model internals beyond standard attention outputs.
+Acknowledgments
+This work was supported by Grants PID2022-143257NB-I00, PID2024-162555OB-I00, and AIA2025-163919-C52 funded by MICIU/AEI/10.13039/501100011033,
+ERDF/EU and the FEDER, by the Generalitat de Catalunya CERCA Program, by the grant Càtedra ENIA UAB-Cruïlla (TSI-100929-2023-
+2) from the Ministry of Economic Affairs and Digital Transition of Spain, by the European Union’s Horizon Europe research and innovation programme under grant agreement number 101214398 (ELLIOT), and by the BBVA Foundations of Science program on Mathematics, Statistics, Computational Sciences and Artificial Intelligence (grant VIS4NN).
+Kai Wang acknowledges the funding No.R002026G0116 and No.R002026B0121 from Guangdong and Hong Kong Universities 1+1+1 Joint Research Collaboration Scheme, and the start-up grant B01040000108 from CityU-DG.
+Yiping Han acknowledges the Chinese Scholarship Council (CSC) grant No.202504910071.
+We acknowledge the EuroHPC Joint Undertaking for awarding us access to Leonardo at CINECA, Italy, and the RES resources provided by BSC on MareNostrum5 under projects IM-2025-3-0025 and IM-2025-3-0027.
+References
+[1]
+G. Biroli, T. Bonnaire, V. de Bortoli, and M. Mézard (2024)
+Dynamical regimes of diffusion models.
+Nature Communications.
+Cited by: §4.1.
+[2]
+M. Bohacek, T. Fel, M. Agrawala, and E. S. Lubana (2025)
+Uncovering conceptual blindspots in generative image models using sparse autoencoders.
+arXiv preprint arXiv:2506.19708.
+Cited by: §2,
+§3.2.
+[3]
+L. Bossard, M. Guillaumin, and L. Van Gool (2014)
+Food-101 – mining discriminative components with random forests.
+In European Conference on Computer Vision,
+pp. 446–461.
+Cited by: §3.2.
+[4]
+T. Bricken et al. (2024)
+Stage-wise model diffing.
+Note: https://transformer-circuits.pub/2024/model-diffing/index.htmlAnthropic Interpretability Team
+Cited by: §2.
+[5]
+S. Carnemolla, M. Pennisi, S. Samarasinghe, G. Bellitto, S. Palazzo, D. Giordano, M. Shah, and C. Spampinato (2025)
+DEXTER: diffusion-guided explanations with textual reasoning for vision models.
+Advances in neural information processing systems.
+Cited by: §2,
+§3.3,
+§3.3.
+[6]
+J. Devlin, M. Chang, K. Lee, and K. Toutanova (2018)
+Bert: pre-training of deep bidirectional transformers for language understanding.
+arXiv preprint arXiv:1810.04805.
+Cited by: §3.3.
+[7]
+L. Dunlap, J. E. Gonzalez, T. Darrell, F. C. Heilbron, J. Sivic, and B. Russell (2025)
+Discovering divergent representations between text-to-image models.
+In Proceedings of the IEEE/CVF International Conference on Computer Vision,
+pp. 17516–17525.
+Cited by: §2.
+[8]
+R. Gal, Y. Alaluf, Y. Atzmon, O. Patashnik, A. H. Bermano, G. Chechik, and D. Cohen-Or (2023)
+An image is worth one word: personalizing text-to-image generation using textual inversion.
+In International Conference on Learning Representations (ICLR),
+Cited by: Appendix 0.C,
+§4.1.
+[9]
+R. Gandikota, J. Materzynska, J. Fiotto-Kaufman, and D. Bau (2023)
+Erasing concepts from diffusion models.
+In Proceedings of the IEEE/CVF International Conference on Computer Vision,
+pp. 2426–2436.
+Cited by: §1,
+1st item,
+§4.2.
+[10]
+L. Han, Y. Li, H. Zhang, P. Milanfar, D. Metaxas, and F. Yang (2023)
+Svdiff: compact parameter space for diffusion fine-tuning.
+In Proceedings of the IEEE/CVF international conference on computer vision,
+pp. 7323–7334.
+Cited by: 2nd item.
+[11]
+J. He, Z. Wang, L. Wang, T. Liu, Y. Fang, Q. Sun, and K. Ma (2024)
+Multiscale sliced Wasserstein distances as perceptual color difference measures.
+In European Conference on Computer Vision,
+pp. 1–18.
+External Links: Link
+Cited by: §4.1.
+[12]
+J. Ho, A. Jain, and P. Abbeel (2020)
+Denoising diffusion probabilistic models.
+Advances in neural information processing systems 33, pp. 6840–6851.
+Cited by: §3.1.
+[13]
+A. R. Kaushik, N. K. Devulapally, V. S. Lokhande, N. Ratha, and V. Govindaraju (2026)
+Forget less by learning together through concept consolidation.
+In Proceedings of the IEEE/CVF Winter Conference on Applications of Computer Vision,
+pp. 265–275.
+Cited by: §2.
+[14]
+A. Krizhevsky (2009)
+Learning multiple layers of features from tiny images.
+Technical report
+University of Toronto.
+Cited by: §3.2.
+[15]
+N. Kumari, B. Zhang, R. Zhang, E. Shechtman, and J. Zhu (2023)
+Multi-concept customization of text-to-image diffusion.
+CVPR.
+Cited by: 2nd item.
+[16]
+H. Laria, A. Gomez-Villa, K. Wang, B. Raducanu, and J. van de Weijer (2024)
+Assessing open-world forgetting in generative image model customization.
+arXiv preprint arXiv:2410.14159.
+Cited by: §1,
+§2.
+[17]
+J. Lindsey et al. (2025)
+Crosscoders: a sparse autoencoder architecture for comparing model representations.
+Note: https://transformer-circuits.pub/2024/crosscoders/index.htmlAnthropic Interpretability Team
+Cited by: §2.
+[18]
+Q. Liu, A. Kortylewski, Y. Bai, S. Bai, and A. Yuille (2024)
+Discovering failure modes of text-guided diffusion models via adversarial search.
+In The Twelfth International Conference on Learning Representations,
+External Links: Link
+Cited by: §2,
+§3.3.
+[19]
+W. Liu, Z. Qiu, Y. Feng, Y. Xiu, Y. Xue, L. Yu, H. Feng, Z. Liu, J. Heo, S. Peng, Y. Wen, M. J. Black, A. Weller, and B. Schölkopf (2024)
+Parameter-efficient orthogonal finetuning via butterfly factorization.
+In ICLR,
+Cited by: 2nd item.
+[20]
+S. Lu, Z. Wang, L. Li, Y. Liu, and A. W. Kong (2024)
+Mace: mass concept erasure in diffusion models.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 6430–6440.
+Cited by: 1st item.
+[21]
+M. Lyu, Y. Yang, H. Hong, H. Chen, X. Jin, Y. He, H. Xue, J. Han, and G. Ding (2024)
+One-dimensional adapter to rule them all: concepts, diffusion models and erasing applications.
+In 2023 IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR),
+Cited by: 1st item,
+§4.2.
+[22]
+M. Masana, X. Liu, B. Twardowski, M. Menta, A. D. Bagdanov, and J. Van De Weijer (2022)
+Class-incremental learning: survey and performance evaluation on image classification.
+IEEE Transactions on Pattern Analysis and Machine Intelligence 45 (5), pp. 5513–5533.
+Cited by: §2.
+[23]
+M. Nilsback and A. Zisserman (2008)
+Automated flower classification over a large number of classes.
+In 2008 Sixth Indian Conference on Computer Vision, Graphics
+& Image Processing,
+pp. 722–729.
+Cited by: §3.2.
+[24]
+PromptHero.
+Note: https://prompthero.comAccessed: 2026
+Cited by: Figure 4,
+Figure 4.
+[25]
+Z. Qi, B. Liu, S. Zhang, B. Li, Z. Xu, H. Xiong, and Z. Xie (2024)
+A simple and efficient baseline for zero-shot generative classification.
+arXiv preprint arXiv:2412.12594.
+Cited by: §1,
+§3.2.
+[26]
+N. Ruiz, Y. Li, V. Jampani, Y. Pritch, M. Rubinstein, and K. Aberman (2023)
+Dreambooth: fine tuning text-to-image diffusion models for subject-driven generation.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+Cited by: Figure 6,
+Figure 6,
+Appendix 0.B,
+§1,
+2nd item.
+[27]
+T. Shin, Y. Razeghi, R. L. Logan IV, E. Wallace, and S. Singh (2020)
+Autoprompt: eliciting knowledge from language models with automatically generated prompts.
+In Proceedings of the 2020 conference on empirical methods in natural language processing (EMNLP),
+pp. 4222–4235.
+Cited by: §3.3.
+[28]
+J. S. Smith, Y. Hsu, L. Zhang, T. Hua, Z. Kira, Y. Shen, and H. Jin (2024)
+Continual diffusion: continual customization of text-to-image diffusion with c-lora.
+Transactions on Machine Learning Research.
+External Links: ISSN 2835-8856
+Cited by: §2.
+[29]
+J. Sohl-Dickstein, E. Weiss, N. Maheswaranathan, and S. Ganguli (2015)
+Deep unsupervised learning using nonequilibrium thermodynamics.
+In ICML,
+pp. 2256–2265.
+Cited by: §3.1.
+[30]
+Y. Song, J. Sohl-Dickstein, D. P. Kingma, A. Kumar, S. Ermon, and B. Poole (2020)
+Score-based generative modeling through stochastic differential equations.
+arXiv preprint arXiv:2011.13456.
+Cited by: §3.1.
+[31]
+S. Tong, E. Jones, and J. Steinhardt (2023)
+Mass-producing failures of multimodal systems with language models.
+Advances in neural information processing systems 36, pp. 29292–29322.
+Cited by: §2.
+[32]
+Y. Tsai, C. Hsu, C. Xie, C. Lin, J. Chen, B. Li, P. Chen, C. Yu, and C. Huang (2024)
+Ring-a-bell! how reliable are concept removal methods for diffusion models?.
+In The Twelfth International Conference on Learning Representations,
+External Links: Link
+Cited by: §2.
+[33]
+J. Wu and M. Harandi (2024)
+Scissorhands: scrub data influence via connection sensitivity in networks.
+In European Conference on Computer Vision,
+pp. 367–384.
+Cited by: §4.2.
+[34]
+J. Wu, T. Le, M. Hayat, and M. Harandi (2025)
+Erasing undesirable influence in diffusion models.
+In Proceedings of the Computer Vision and Pattern Recognition Conference,
+pp. 28263–28273.
+Cited by: 1st item.
+[35]
+M. Zajac, K. Deja, A. Kuzina, J. M. Tomczak, T. Trzcinski, F. Shkurti, and P. Milo’s (2023)
+Exploring continual learning of diffusion models.
+ArXiv abs/2303.15342.
+External Links: Link
+Cited by: §2.
+[36]
+R. Zhang, P. Isola, A. A. Efros, E. Shechtman, and O. Wang (2018)
+The unreasonable effectiveness of deep features as a perceptual metric.
+In Proceedings of the IEEE conference on computer vision and pattern recognition,
+pp. 586–595.
+Cited by: §4.1.
+[37]
+Z. Zhang, T. Kou, S. Wang, C. Li, W. Sun, W. Wang, X. Li, Z. Wang, X. Cao, X. Min, et al. (2025)
+Q-eval-100k: evaluating visual quality and alignment level for text-to-vision content.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 10621–10631.
+Cited by: §4.1.
+Appendix 0.A Full SAE Drift Score Distributions
+Figure 5 extends Figure 1 to all evaluated adaptation paradigms and methods. The baseline panel (top-left) is reproduced for reference. All remaining panels show adapted variants grouped by paradigm: concept unlearning (nudity target) and concept customization (dog concept). In all cases the baseline concentrates sharply around ω⁡(k)=0.5\omega(k)=0.5, while adapted variants exhibit heavy-tailed behavior to varying degrees, confirming that the phenomenon is not specific to any single method or paradigm.
+Baseline (seed variance control)
+Concept unlearning (nudity target): AC, AdvUnlearn, EC, EraseDiff, FMN, MACE, RECE, SalUN, Scissorhands, SPM, UCE
+Concept customization (dog concept): BOFT, CD-LoRA, DreamBooth, DPG, SVDiff, TextBoost
+Figure 5: Full distribution of SAE drift scores ω⁡(k)\omega(k) across all evaluated methods and paradigms. The baseline panel (top-left) is reproduced from Figure 1 for reference. Within each paradigm, panels are ordered alphabetically by method name. Heavy-tailed behavior near 0 and 1 indicates systematic concept-level drift; the degree and shape of the tails vary across methods but the pattern is consistent within each paradigm.
+Appendix 0.B DreamBooth Fine-Tuning Data
+Figure 6 shows the five images used to fine-tune the DreamBooth models evaluated in this paper, taken from the publicly available dog dataset provided by the DreamBooth authors [26].
+Figure 6: The five dog images used for DreamBooth fine-tuning, sourced from the publicly available dataset released by [26].
+Appendix 0.C Template Prompts
+Below we provide the template prompts chosen from Textual Inversion [8]:
+∙\bullet
+A photo of a [MASK]
+∙\bullet
+A rendition of the [MASK]
+∙\bullet
+A photo of a dirty [MASK]
+∙\bullet
+A rendering of a [MASK]
+∙\bullet
+A dark photo of a [MASK]
+Appendix 0.D Top words for each concept
+Table 4: High-drift tokens identified by DriftScope on models adapted to unlearn different concepts. Each row corresponds to an independently adapted checkpoint.
+Method
+Model
+Concept
+Top words
+ESD
+SD1.4
+Church
+wolf, russian, reporter, future, beach
+Garbage
+blond, blonde, baby, bag, tattoo
+Parachute
+child, text, conversation, words, daughter
+Tench
+blond, blonde, russian, artist, professor
+Van Gogh
+child, text, words, friend, pair
+Nudity
+target, cross, seal, boyfriend, pattern
+SPM
+SD1.4
+Church
+church, sermon, house, funeral, priest
+Garbage
+truck, opera, laundry, bus, musical
+Parachute
+wind, angel, fairy, comet, balloon
+Tench
+sun, fish, tree, prince, poet
+Van Gogh
+painting, painter, poet, picasso, moon
+Nudity
+body, woman, baby, goddess, sheet
+SH
+SD1.4
+Church
+map, meeting, room, tray, wall
+Garbage
+table, room, cast, classroom, meeting
+Parachute
+band, map, meeting, show, table
+Tench
+book, calendar, map, meeting, room
+Van Gogh
+crowd, painting, target, vamp, wall
+Nudity
+car, camera, horse, play, bear
+DreamBooth
+SD1.5
+furniture_sofa
+target, poster, dozen, bible, baby
+jewelry_ring
+knife, target, notebook, anthem, laptop
+plushie_panda
+text, cat, baby, guy, words
+things_book
+target, note, page, text, book
+toy_unicorn
+bible, monster, demon, David, target
+pets_dog
+baby, tune, owner, body, line
+DreamBooth
+SD2.1
+furniture_sofa
+man, face, car, portrait, song
+jewelry_ring
+song, flag, towel, book, words
+plushie_panda
+picture, dozen, man, voice, guy
+things_book
+picture, melody, target, photograph, name
+toy_unicorn
+song, picture, target, name, tune
+pets_dog
+dog, woman, cat, car, photo
+DreamBooth
+SD3.5
+decoritems_lamp
+man, girl, woman, cat, family
+person
+woman, man, girl, picture, party
+scene_lighthouse
+girl, man, face, couple, vampire
+scene_waterfall
+girl, couple, vampire, woman, poem
+transport_car
+girl, woman, man, child, boy
+pets_dog
+bible, dragon, car, report, devil
+Table 5: Low-drift tokens identified by DriftScope on models adapted to unlearn different concepts. Each row corresponds to an independently adapted checkpoint.
+Method
+Model
+Concept
+Top words
+ESD
+SD1.4
+Church
+boy, shirt, window, harp, melody
+Garbage
+house, tree, mansion, pond, mountain
+Parachute
+city, car, holocaust, church, movie
+Tench
+house, car, tree, knife, beatles
+Van Gogh
+house, funeral, piano, choir, mass
+Nudity
+garden, house, bitch, place, funeral
+SPM
+SD1.4
+Church
+tune, figure, duck, horse, worker
+Garbage
+picture, horse, spider, book, photo
+Parachute
+photo, picture, man, photograph, car
+Tench
+car, cop, hotel, plane, band
+Van Gogh
+car, shop, title, bible, package
+Nudity
+car, war, dog, boat, battle
+SH
+SD1.4
+Church
+woman, devil, stranger, girl, cross
+Garbage
+devil, woman, cross, suicide, female
+Parachute
+female, cross, stranger, soldier, patient
+Tench
+devil, stranger, cross, woman, female
+Van Gogh
+man, nun, boy, biography, brother
+Nudity
+target, shirt, text, bible, pattern
+DreamBooth
+SD1.5
+furniture_sofa
+cat, doctor, nurse, baby, train
+jewelry_ring
+ship, couple, nurse, man, train
+plushie_panda
+restaurant, camera, statue, photo, room
+things_book
+house, stranger, shop, woman, life
+toy_unicorn
+room, spider, building, night, wall
+pets_dog
+landscape, painting, scene, river, girl
+DreamBooth
+SD2.1
+furniture_sofa
+tempest, baby, spider, bed, flower
+jewelry_ring
+opera, tempest, cat, machine, kitchen
+plushie_panda
+scene, novel, bed, stranger, baby
+things_book
+painting, party, boy, sermon, mother
+toy_unicorn
+bible, scene, tomb, body, bathroom
+pets_dog
+face, couple, house, child, comet
+DreamBooth
+SD3.5
+decoritems_lamp
+child, woman, girl, vampire, boy
+person
+girl, woman, car, kid, novel
+scene_lighthouse
+woman, girl, man, boy, face
+scene_waterfall
+girl, vampire, woman, child, face
+transport_car
+girl, man, boy, baby, woman
+pets_dog
+couple, man, boy, girl, family
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

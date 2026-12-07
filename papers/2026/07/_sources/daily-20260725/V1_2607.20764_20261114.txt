@@ -1,0 +1,1688 @@
+ArbiGraph:Arbitrarily Scalable Verifiable Task Graphsfor Evaluating Context Management
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1
+Introduction
+2
+The
+ArbiGraph
+Benchmark Generator
+2.1
+Task Node
+2.2
+Task Composition
+2.3
+Adapters
+2.4
+Task Categories
+2.4.1
+Math tasks
+2.4.2
+Python tracing tasks
+2.4.3
+GSM-Symbolic tasks
+2.5
+Measuring Context Management with
+ArbiGraph
+3
+Methodology
+3.1
+Dataset Generation
+Baseline datasets:
+Forgetting datasets:
+Chain datasets:
+Multichain datasets:
+3.2
+Agent Evaluation
+3.3
+Answer Collection and Repair Protocol
+Tool call repair:
+Output repair:
+Cutoff repair:
+3.4
+Metrics
+3.5
+Models and Inference Settings
+4
+Evaluation
+4.1
+Final-task accuracy
+4.2
+Process metrics
+4.3
+Takeaways
+5
+Related Work
+5.1
+Long-context, memory, and context-management evaluation
+5.2
+Compositional, verifiable, and task-level evaluation
+6
+Limitations and Future Work
+7
+Conclusion
+References
+A
+Experimental Setup Details
+License: arXiv.org perpetual non-exclusive license
+arXiv:2607.20764v1 [cs.AI] 22 Jul 2026
+ArbiGraph
+:
+Arbitrarily Scalable Verifiable Task Graphs
+for Evaluating Context Management
+Pavel Golikov
+1,2
+,
+Evgenii Opryshko
+1,2
+,
+Gennady Pekhimenko
+1,2
+,
+Mark C. Jeffrey
+1
+Affiliation:
+1
+University of Toronto,
+2
+Vector Institute
+Abstract
+We introduce
+ArbiGraph
+, a benchmark generator for evaluating whether
+tool-assisted language agents can retain, update, compose, and discard task-relevant context across
+extended reasoning workflows.
+ArbiGraph
+represents each task as a natural-language problem with an executable Python solver,
+and composes tasks through typed intermediate states, instantiated here as scalar and list values.
+This design enables controllable task graphs whose length, dependency structure, distractor count,
+and value type can be varied while preserving exact automatic verification.
+We instantiate
+ArbiGraph
+with math, GSM-style word-problems, and Python-tracing task categories, and
+evaluate a Qwen3.5-27B tool-assisted agent across four topologies.
+The results show high accuracy on isolated tasks but substantial degradation on more complex dependent tasks: accuracy
+drops by up to 33.3% on branching chains of dependent math tasks.
+This shows that
+ArbiGraph
+exposes failures that are not visible from single-task evaluation alone.
+Our code, generated datasets, and evaluation results are available at
+https://github.com/pavelgolikov/ArbiGraph.git
+1
+Introduction
+Language-model agents equipped with tools now solve increasingly complex tasks.
+However,
+as these systems are applied to longer and more interleaved workflows,
+success depends not only on local problem-solving ability,
+but also on context management:
+retaining useful information,
+updating intermediate state, and discarding irrelevant or stale information.
+Recent benchmarks have made these context failures visible.
+Long-context, multi-turn, and memory evaluations show that models struggle under distractors,
+position shifts, and extended histories
+(
+Liu et al., 2024
+;
+Hsieh et al., 2024
+;
+Bai et al., 2024b
+;
+Bai et al., 2024a
+;
+Maharana et al., 2024
+)
+.
+These failures are not always failures of knowledge or local reasoning; often, they are failures to
+maintain, update, or discard state induced by prior context.
+Existing evaluations usually study this problem through large documents, conversations, or memory histories.
+Even when prior work composes tasks, it usually fixes the composition pattern, such as packed
+independent problems, instruction sequences, dependency chains, or typed operators, rather than
+treating dependency topology itself as a controlled variable for testing whether agents preserve,
+propagate, summarize, or discard intermediate task state.
+A benchmark for this problem should therefore vary context length, dependency structure, and value type independently,
+support user-specified task-graph topologies without hand authoring each instance, and distinguish local task
+failure from failures of state propagation, selective forgetting, or cross-task interference.
+We present
+ArbiGraph
+, a framework that takes a user-specified task graph (dependency topology),
+instantiates its nodes with compatible executable natural-language tasks,
+and renders the result as a single prompt for the agent.
+In the resulting prompt, nodes appear as plain-English subproblems and edges appear as explicit
+dependencies between subproblems, while executable code provides the ground-truth answer used for scoring.
+For a task to be used in
+ArbiGraph
+, its template must specify a machine-readable
+input-output contract, a parameterized prompt generator, a parameterized answer generator,
+and optional adapters that convert between graph-level intermediate data types and task-specific arguments.
+In this paper, we instantiate this interface with scalar- and list-valued intermediate data types
+and three task categories: math, GSM-style word problems, and Python tracing.
+These categories cover different local reasoning styles.
+Math tasks are exactly computable scalar- and list-valued operators drawn from linear algebra,
+polynomial arithmetic, discrete transforms, combinatorics, geometry, and number theory.
+GSM-style tasks are short natural-language arithmetic word problems, while Python-tracing tasks ask
+the agent to trace concrete Python functions taken from LeetCode Dataset
+(
+Xia et al., 2025
+)
+.
+Figure 1:
+ArbiGraph
+generator abstraction and concrete generated instance.
+Top: the generator combines a task graph with typed executable task templates to produce an
+auto-generated, auto-verified dataset of single-prompt benchmark instances.
+Bottom: an example chain prompt excerpt, shown as the agent sees it.
+Color marks the prompt roles: blue text tracks inputs, orange describes preprocessing
+adapters, green is the task-specific computation, and magenta tracks outputs.
+To evaluate context management, we compare performance across four topologies.
+As a baseline, the agent is presented with only the target task.
+In the
+forgetting
+topology, unrelated tasks precede the target,
+so success requires forgetting irrelevant earlier computations and preventing it from interfering with the current task.
+In
+chain
+and
+multichain
+topologies, the final task depends on intermediate outputs produced by earlier tasks, so
+success requires correct state propagation across the graph.
+Even though we evaluate on these four topologies, our framework is arbitrarily scalable and allows controlled
+investigation of how context-management performance degrades under increasing graph complexity and context length.
+In our reported Qwen3.5-27B evaluation, baseline accuracy is high across all three task categories,
+but accuracy degrades as
+ArbiGraph
+increases the context pressure.
+The drop is largest for math chains and multichains, while Python tracing remains comparatively
+robust and GSM-style arithmetic remains strong in the evaluated topologies.
+This initial result supports the intended use of
+ArbiGraph
+: the same agent that solves isolated tasks
+can fail when it must preserve, update, or ignore typed computational state across a longer prompt.
+The contributions of this work are as follows:
+•
+We formalize context management as typed task-to-task state propagation, separating it from generic
+long-context retrieval and single-task reasoning.
+•
+We introduce
+ArbiGraph
+, a benchmark generator that composes
+parameterized, executable natural-language tasks into verifiable dataflow graphs with user-defined topologies.
+•
+We instantiate
+ArbiGraph
+with math, GSM-style word-problem, and Python-tracing task categories,
+enabling controlled evaluation across heterogeneous reasoning domains.
+2
+The
+ArbiGraph
+Benchmark Generator
+An
+ArbiGraph
+instance is a natural-language prompt rendered from a user-specified dependency graph.
+In this graph, nodes are parameterized task templates exposed as natural language subproblems, and edges bind
+outputs from earlier nodes to parameters of later nodes.
+A task is chainable when it exposes a parameterized prompt constructor, a machine-readable input-output contract,
+and an executable solver or verifier.
+The graph generator uses the contract to decide which edges are valid and uses the verifier to keep evaluation exact.
+Our experiments instantiate this abstract interface with scalars and numeric lists because these
+types are easy to generate, adapt, bound, compose, and score exactly.
+2.1
+Task Node
+A task node is a tuple
+T
+i
+=
+(
+x
+i
+,
+a
+i
+,
+p
+i
+,
+b
+i
+,
+y
+i
+,
+s
+i
+)
+\displaystyle T_{i}=(x_{i},a_{i},p_{i},b_{i},y_{i},s_{i})
+where
+x
+i
+x_{i}
+is the input,
+a
+i
+a_{i}
+is pre-processing adapter,
+p
+i
+p_{i}
+is the natural-language prompt,
+b
+i
+b_{i}
+is the post-processing adapter,
+y
+i
+y_{i}
+is the output, and
+s
+i
+s_{i}
+is the executable solver.
+The agent never sees
+s
+i
+s_{i}
+, but
+s
+i
+s_{i}
+is used by the benchmark generator to compute the ground-truth output.
+For this paper, the scalar/list contract is expressive enough to compose arithmetic,
+word-problem, and code-tracing tasks, while remaining simple enough to generate and verify at scale.
+Each node consumes named input variables and produces a named output variable written as
+task_i_out
+.
+2.2
+Task Composition
+When task
+T
+i
+T_{i}
+depends on another task
+T
+j
+T_{j}
+, its prompt refers to a named output variable of
+T
+j
+T_{j}
+.
+This explicit naming makes dependencies visible to the agent but does not reveal the answer.
+The generator stores both the final answer and all intermediate ground-truth outputs.
+The primary score is computed on the last task, but intermediate outputs allow us to further analyze the agent
+under context pressure.
+Task graphs are constructed by matching output and input types.
+An edge
+T
+i
+→
+T
+j
+T_{i}\rightarrow T_{j}
+is valid when the output type of
+T
+i
+T_{i}
+is compatible with the input type of
+T
+j
+T_{j}
+.
+Our implementation accepts custom DAGs specified as NetworkX node-link JSON
+(
+Hagberg et al., 2008
+)
+and provides a Graphviz-based visualization for inspecting the resulting graph
+topology
+(
+Ellson et al., 2004
+)
+. Because
+ArbiGraph
+accepts user-specified DAGs,
+the user can scale context pressure by varying the number of tasks and their arrangement.
+2.3
+Adapters
+Pre-processing and post-processing adapters convert incoming/outgoing data from benchmark space
+(list or scalar) into task-specific formats and back.
+For example, a list-valued input can be truncated or padded to a fixed length, reduced modulo a
+magnitude bound, coerced to integers, or reshaped into a matrix.
+This adapter layer is important for two reasons.
+First, it separates local task semantics from global composability;
+a task may internally involve various operators, but the data passed between tasks is always a scalar or list.
+Second,
+it allows
+ArbiGraph
+to control complexity of individual tasks in the middle of the graph,
+which prevents complexity explosion in large graphs.
+In our experiments we use these adapters to bound list length up to 10 and scalar magnitude up to 100.
+An example of two chained math tasks is shown in the lower panel of Fig.
+1
+.
+Figure 2:
+ArbiGraph
+evaluation layouts.
+The baseline topology contains a single target task.
+The forgetting topology places 3 independent distractor tasks before the target.
+The chain topology passes outputs through a linear dependency path of 3 tasks.
+The multichain topology introduces a branched dependency graph in which intermediate states
+split, evolve independently, and recombine before the final target.
+Green nodes denote evaluated targets, and arrows denote data dependencies.
+2.4
+Task Categories
+ArbiGraph
+currently uses two primary task categories, math and Python tracing, plus a smaller
+GSM-style category that adds natural-language arithmetic variation.
+Each task category is a collection of executable templates: the same template can be used with arbitrary
+generated inputs, including those produced by earlier tasks in a chain.
+2.4.1
+Math tasks
+The math category consists of 40 hand-selected operators.
+They were selected to cover all four type signatures supported by
+ArbiGraph
+: 10 list-to-list tasks,
+10 list-to-scalar tasks, 10 scalar-to-scalar tasks, and 10 scalar-to-list tasks.
+The tasks are drawn from areas that are algorithmically concrete and exactly computable: linear
+algebra, polynomial arithmetic, discrete transforms, combinatorics, geometry, and number theory.
+The selection criteria were mathematical diversity and controlled output behavior.
+Many natural mathematical functions are unsuitable for chains because their outputs can explode in
+magnitude, collapse to trivial constants, or produce repetitive lists.
+Our selected operators
+both
+have Python/SymPy solvers
+and
+can be described precisely in natural language.
+2.4.2
+Python tracing tasks
+The Python tracing category is built from 80 algorithms taken from the LeetCode Dataset
+(
+Xia et al., 2025
+)
+.
+The agent is not asked to write a program; it is asked to trace a concrete function on concrete inputs.
+Each candidate problem retains its original LeetCode problem identifier and difficulty label.
+These functions include array and list processing, sorting and searching, stack and greedy algorithms,
+dynamic programming, simulation, and arithmetic routines.
+For each candidate, the generator parses the Python abstract syntax tree to identify input and output types
+and parameter names.
+When a Python task is inserted into a chain, one compatible parameter receives the chained input,
+while remaining parameters are filled with generated static values.
+The function is executed to obtain ground truth, then rewritten into a task-specific trace prompt
+with renamed input and output variables.
+2.4.3
+GSM-Symbolic tasks
+GSM-style word problems form a supporting scalar-to-scalar category built from GSM-Symbolic
+templates, excluding questions that were poorly chainable.
+It adds natural-language arithmetic and entity-based descriptions to the generated prompts.
+In
+ArbiGraph
+, GSM-style tasks are useful as linguistic arithmetic nodes and distractors: they make the
+context look less like a uniform sequence of algebraic operators while still preserving exact
+executable ground truth.
+2.5
+Measuring Context Management with
+ArbiGraph
+The central design choice in
+ArbiGraph
+is to make context into typed computational state.
+Long prompts are not long because they contain more documents; they are long because they contain
+more prior operations, intermediate values, and possible sources of interference.
+This creates evaluation cases in which the agent must decide which earlier outputs are live, which
+are local to an independent block, and which should be ignored.
+Fig.
+2
+shows our
+four evaluation topologies that measure context management at the most basic level.
+Baseline
+accuracy estimates whether the agent can solve the target task at all.
+Forgetting
+accuracy measures whether that ability survives when the context contains irrelevant
+computations that are explicitly out of scope for the target and need to be discarded.
+Chain
+accuracy measures whether that ability survives when the target input must be produced by earlier tasks.
+Multichain
+accuracy measures whether that ability survives when the graph structure becomes more complex, e.g.
+introduces branches and reconvergence.
+The gap between these topologies is the context-management signal that
+ArbiGraph
+is designed to expose.
+During evaluation, we further separate this signal from mechanical trajectory failures such as
+malformed tool calls, missing boxed answers, and generation cutoffs; this repair protocol is
+described in Section
+3
+.
+ArbiGraph
+is designed from the ground up to be arbitrarily scalable and this introduces another dimension to
+context management evaluation.
+If an agent performs well on an instance of the benchmark, it is possible to further scale the evaluation by increasing the
+number of distractor and/or dependent tasks or complicating the graph structure to further increase context pressure.
+3
+Methodology
+3.1
+Dataset Generation
+We generate datasets from a pool of executable task categories.
+Each category, such as math or Python tracing, exposes the same interface: candidate task types,
+accepted input types, output type, a natural-language prompt constructor, and a Python solver.
+For each generated instance, the generator samples a target task, samples concrete inputs and
+task-specific parameters, executes the solver, and stores the prompt, metadata, intermediate
+outputs, and final ground truth.
+Baseline datasets:
+In the baseline topology, each sample contains one target task with a fresh random input
+to determine the model’s baseline competence at the task.
+Forgetting datasets:
+In the forgetting topology, the prompt contains multiple independent tasks.
+The last task is the target task and all tasks before are independent distractors.
+Chain datasets:
+In the chain topology, the first task receives a fresh random input and
+every later task receives the previous task’s output. The target is placed at the final position.
+Multichain datasets:
+For branched contexts, we construct a restricted directed acyclic graph.
+A list-output task expands into several scalar branch inputs; each branch gets its own input and is processed independently;
+the scalar branch outputs are then recombined into a list that feeds the next task, which must be a scalar-input task.
+This layout preserves exact verification while introducing multiple active dependency threads.
+As with linear chains, the evaluation target is the last task’s output.
+In the reported evaluation, baseline instances contain one target task,
+forgetting and chain instances contain four tasks,
+and multichain instances contain eight tasks.
+Forgetting instances use three independent distractor tasks followed by the target, chain instances
+use a four-task linear dependency path, and multichain instances use the branched layout in
+Fig.
+2
+.
+We generate 16 samples per target task, covering 40 math tasks, 80 Python-tracing tasks, and
+41 GSM-style tasks.
+Pure GSM-style multichain instances are omitted because GSM-style tasks only produce scalar outputs
+and therefore cannot instantiate the branching layout.
+The datasets used in this evaluation were generated with random seed
+0
+0
+.
+Generated instances are rejected and resampled when the solver output is degenerate or likely to admit shallow shortcut.
+We filter non-finite values, extremely large values, scalar outputs such as
+0
+0
+,
+1
+1
+, and
+−
+1
+-1
+, empty or singleton lists, lists dominated by repeated entries, and simple sequential lists.
+3.2
+Agent Evaluation
+Each sample is presented as a single prompt containing initial conditions followed by task blocks.
+The system prompt instructs the agent to reason step by step, use the calculator tool for
+arithmetic, and place every requested answer in a separate box using the exact variable name, in the form
+\boxed{task_N_out = value}
+.
+We evaluate a language-model agent with access to a calculator tool and a multi-turn interaction loop.
+The calculator tool evaluates simple arithmetic expressions supplied by the agent; it does not solve benchmark tasks.
+3.3
+Answer Collection and Repair Protocol
+Long multi-task prompts introduce several mechanical failure modes that are not themselves context-management failures.
+An agent may omit a required boxed answer, place the label outside the box, or be cutoff due to max token limit.
+To reduce these confounds, our agentic evaluation uses targeted repair prompts, which handle three cases.
+Tool call repair:
+If the initial response contains no valid calculator call, the harness
+issues a short repair prompt asking for exactly one complete calculator call.
+Output repair:
+If the response does not contain all requested boxed outputs, the harness asks for
+the missing outputs.
+Cutoff repair:
+If an agent reaches the maximum output-token limit per turn before
+producing the answers, the harness asks the agent to continue from where it stopped.
+In the reported evaluation, the repair budgets are fixed by topology: baseline uses 5 initial-tool
+repairs, 3 final-answer repairs, and 3 cutoff repairs; forgetting and chain use 5, 12, and 12;
+and multichain uses 5, 24, and 24.
+These repairs only make the interaction gradeable by enforcing tool use and syntax, answer format, and
+continuation after cutoff.
+The evaluator extracts only complete boxed answers whose task label appears inside the box.
+Labels outside boxes do not count, tool-call payloads are masked before extraction, and later boxed
+answers replace earlier answers for the same task.
+The final requested output is synthesized from the collected answer map and passed to the grader.
+Values are parsed as Python literals when possible; lists must have the correct length, integer
+targets and integer list elements require exact equality, and floating-point values use an absolute
+tolerance of
+10
+−
+3
+10^{-3}
+. The grader uses symbolic verification when applicable.
+3.4
+Metrics
+Final-task accuracy is the primary metric.
+For each dataset target task, we evaluate on 16 generated samples with zero-shot prompting.
+Wilson 95% confidence intervals are computed over generated instances for final-task accuracy.
+Intermediate outputs are collected and stored for analysis and repair, but they are not graded by
+the primary metric; only the final requested output determines correctness.
+Terminal failures such as missing requested answers, timeouts, context-length exceedance, or other
+non-success statuses remain in the denominator and are counted as incorrect.
+We additionally record average token count, average number of turns, average tool calls,
+repair status, and context-length-exceeded rate.
+These auxiliary metrics help separate reasoning and context-management failures from failures caused
+by serving limits or ungradeable trajectories.
+3.5
+Models and Inference Settings
+We evaluate
+Qwen3.5-27B
+(
+Qwen Team, 2026
+)
+in a tool-assisted agent configuration.
+We use temperature of
+0
+0
+for deterministic decoding, 16384 as max tokens for regular turns and
+32768 as max tokens for repair turns and up to 512K as max context for the agent.
+The reported evaluation used approximately
+105
+105
+wall-clock inference hours.
+4
+Evaluation
+We report evaluation of
+Qwen3.5-27B
+with the calculator-tool agent harness
+described in Section
+3
+.
+We evaluate the four
+ArbiGraph
+topologies described in Section
+2
+: baseline, forgetting,
+chain, and multichain.
+This is a preliminary one-model evaluation intended to validate the benchmark signal, not a
+comprehensive comparison of model families or agent designs. The current evaluation contains 640 math
+runs, 1280 Python-tracing runs, and 656 GSM-style runs per evaluated topology.
+4.1
+Final-task accuracy
+Figure
+3
+shows final-task accuracy by topology and task category.
+Baseline accuracy is high for all categories: 94.5% for math, 96.8% for Python tracing, and
+100.0% for GSM-style arithmetic. This suggests that most targets are locally solvable by the evaluated agent.
+Adding irrelevant preceding tasks produces a smaller but consistent degradation for the two primary
+categories.
+Math accuracy falls from 94.5% to 89.2%, and Python tracing falls from 96.8% to 92.5%.
+GSM-style arithmetic remains at 100.0% in the forgetting topology.
+The forgetting result indicates that distractor-heavy context can reduce accuracy even when the
+target task itself is unchanged and appears last.
+Figure 3:
+Final-task accuracy for Qwen3.5-27B across
+ArbiGraph
+topologies.
+Baseline tasks are solved in isolation, forgetting tasks add independent distractors,
+chain tasks require linear state propagation, and multichain tasks require branched
+state propagation.
+Error bars show Wilson 95% confidence intervals over generated instances.
+Pure GSM multichain could not be generated as GSM tasks output only scalars.
+The larger degradation appears when the target depends on earlier computed state.
+In linear chains, math accuracy falls to 75.5%, while Python tracing remains at 90.1% and
+GSM-style arithmetic remains at 96.0%.
+In multichain topology, math accuracy falls further to 61.2%.
+Python tracing remains comparatively stable at 90.5%, despite the additional branched context.
+These results suggest that the context-management burden is not uniform across categories: math chains
+are substantially more sensitive to propagated-state errors, while Python tracing is more robust.
+4.2
+Process metrics
+ArbiGraph
+also records trajectory-level process metrics.
+Figure
+5
+reports the average number of generated tokens per instance.
+Figure
+5
+reports the average number of agent turns per instance.
+Figure 4:
+Average generated token length for Qwen3.5-27B.
+Token length is measured over the full agent trajectory, including continuation and
+repair turns when they occur.
+Figure 5:
+Average number of agent turns for Qwen3.5-27B.
+Turns include the initial response, calculator-tool interaction turns, and repair or
+continuation turns when needed.
+The process metrics suggest that lower accuracy is accompanied by a genuine increase in reasoning
+and context-management effort, not just by more difficult final answers.
+The largest token growth occurs in dependent math topologies, where the agent must repeatedly
+carry forward intermediate state and often produces long derivations before reaching the final task.
+Turn counts add a complementary signal: forgetting can increase interaction rounds through
+additional tool-use, repair, or continuation steps even when its token totals are smaller than the
+longest chains.
+Thus, token length and turns diagnose different failure pressures: verbose within-turn reasoning,
+multi-round recovery, and the cost of maintaining live state across the prompt.
+4.3
+Takeaways
+This preliminary Qwen3.5-27B evaluation supports three observations.
+First,
+ArbiGraph
+separates baseline task competence from context-management competence: high baseline
+accuracy does not imply high chain or multichain accuracy.
+Second,
+ArbiGraph
+exposes different failure pressures across categories.
+Math is the most sensitive to dependent context while Python tracing remains more
+stable under the tested chain and multichain layouts.
+Third, process metrics reveal that harder topologies do not merely lower accuracy;
+they also require substantially longer agent trajectories.
+5
+Related Work
+Context management is an increasingly central limitation of large language models and agents.
+As context windows grow, evaluation must move beyond retrieving a fact from a long prompt and
+toward measuring whether a system can preserve, update, discard, and compose information over
+extended interactions.
+ArbiGraph
+targets this by treating context as typed computational state:
+natural-language tasks produce scalar or list-valued outputs, those outputs may feed later tasks,
+and final answers are exactly verifiable.
+5.1
+Long-context, memory, and context-management evaluation
+Long-context benchmarks show that nominal context length is not the same as usable context.
+RULER, LongBench, LongBench v2, HELMET, and InfiniteBench evaluate retrieval, aggregation,
+document understanding, code, math, dialogue, synthetic tracing, and application-centered
+long-context reasoning
+(
+Hsieh et al., 2024
+;
+Bai et al., 2024b
+;
+Bai et al., 2025
+;
+Yen et al., 2025
+;
+Zhang et al., 2024
+)
+.
+BABILong, NoLiMa, Michelangelo, and “Lost in the Middle” further show that models struggle with
+reasoning over distractors, lexical mismatch, latent structure, and position-dependent evidence
+use
+(
+Kuratov et al., 2024
+;
+Modarressi et al., 2025
+;
+Vodrahalli et al., 2024
+;
+Liu et al., 2024
+)
+.
+ArbiGraph
+shares this concern with usable context, but changes the unit of context:
+instead of documents or retrieval substrates, it uses executable task graphs whose intermediate
+values must be retained, transformed, ignored, or reset according to typed dependencies.
+Multi-turn, memory, and context-management benchmarks study related failures over interactions and persistent histories.
+MT-Bench-101, MTR-Bench, and MultiChallenge evaluate multi-turn dialogue, interactive reasoning,
+instruction following, context allocation, and in-context reasoning
+failures
+(
+Bai et al., 2024a
+;
+Li et al., 2026
+;
+Deshpande et al., 2025
+)
+.
+LoCoMo, LongMemEval, and LongMINT test long-term conversational memory, multi-session reasoning,
+temporal updates, abstention, and multi-target
+interference
+(
+Maharana et al., 2024
+;
+Wu et al., 2025
+;
+Lee et al., 2026
+)
+.
+Systems work such as MemGPT, LLMLingua, LongLLMLingua, and LOCA-bench treats context management
+as virtual memory, compression, pruning, or degradation under context
+growth
+(
+Packer et al., 2023
+;
+Jiang et al., 2023
+;
+Jiang et al., 2024
+;
+Zeng et al., 2026
+)
+.
+ArbiGraph
+is complementary:
+it removes open-ended dialogue scoring and isolates a deterministic substrate for testing whether
+agents maintain the right intermediate values while discarding irrelevant ones.
+5.2
+Compositional, verifiable, and task-level evaluation
+Controlled synthetic benchmarks established that generated tasks can expose targeted reasoning
+failures: bAbI tested prerequisite reasoning skills, SCAN tested compositional generalization, and CLUTRR
+tested relational reasoning under irrelevant facts
+(
+Weston et al., 2015
+;
+Lake and Baroni, 2018
+;
+Sinha et al., 2019
+)
+.
+ArbiGraph
+inherits this diagnostic philosophy but shifts the target from learning a static grammar or
+relation system to managing typed state across an online workflow.
+Recent composition work creates harder prompts or training instances:
+REST packs multiple problems into one prompt; GSM-
+∞
+\infty
+scales GSM-style reasoning and
+context length; SIFo composes instruction sequences; MathFusion fuses math problems; and H1 builds
+GSM8K-style dependency chains
+(
+Pan et al., 2026
+;
+Zhou et al., 2025
+;
+Chen et al., 2024
+;
+Pei et al., 2025
+;
+Ivanova et al., 2026
+)
+.
+Composition-RL feeds a numeric answer from one verifiable problem into another, while related work
+studies functional skills of the form
+f
+⁡
+(
+g
+⁡
+(
+x
+)
+)
+f(g(x))
+(
+Xu et al., 2026
+;
+Yuan et al., 2026
+)
+.
+GSM-Symbolic is closely related in spirit because symbolic templates reduce memorization and
+expose reasoning fragility under perturbations
+(
+Mirzadeh et al., 2025
+)
+.
+Robust Reasoning Benchmark raises a closely related question about the optimal granularity of
+reasoning tasks when observing degradation in performance from the model solving several independent
+AIME problems sequentially.
+(
+Golikov et al., 2026
+)
+.
+The difference is that
+ArbiGraph
+composes executable task nodes with explicit scalar/list inputs and
+outputs, so composition becomes an evaluation instrument for state propagation, selective
+forgetting, and cross-task interference rather than only a way to make harder single prompts or
+training data.
+DSR-Bench is a closely related synthetic and automatically verifiable benchmark for structural
+reasoning over data structures
+(
+He et al., 2026
+)
+.
+It scales over data-structure families, generated instances, input lengths, and operation sequences within a task.
+ArbiGraph
+instead scales the dependency graph itself: the number of task nodes, topology,
+distractors, branches, and context pressure.
+Thus, DSR-Bench-style operations could serve as primitives inside
+ArbiGraph
+nodes, while
+ArbiGraph
+evaluates graph-level context management around those primitives.
+Code, math, and agent benchmarks evaluate important local or open-world capabilities.
+CRUXEval, APPS, and LiveCodeBench test short-function prediction, program synthesis, execution,
+self-repair, and contamination-resistant coding
+evaluation
+(
+Gu et al., 2024
+;
+Hendrycks et al., 2021
+;
+Jain et al., 2025
+)
+.
+GAIA and tau-bench evaluate broader multi-step behavior with tools, browsing, user interaction, and
+external state
+(
+Mialon et al., 2024
+;
+Yao et al., 2025
+)
+.
+RACES is the closest methodological neighbor:
+it composes typed verifiable environments with operators such as sequential, parallel, sort, and
+select to scale reinforcement-learning training for reasoning generalization
+(
+Xiang et al., 2026
+)
+.
+ArbiGraph
+shares the typed-composition abstraction, but uses it for a different scientific target:
+diagnosing whether a tool-assisted agent can preserve the context that matters, discard the context
+that does not, and propagate the right state to the final evaluated task.
+6
+Limitations and Future Work
+We plan two concrete extensions to
+ArbiGraph
+.
+First, we will make the framework multimodal and release benchmark categories in which image and
+video tasks participate in the same typed dependency graphs as text, math, and code tasks.
+Second, we will use
+ArbiGraph
+to simulate more realistic workflows, so future instances can test
+context management in topologies that better resemble real-world agent tasks rather than isolated
+synthetic transformations.
+The current evaluation is limited to scalar/list-valued synthetic task categories and one
+calculator-assisted Qwen3.5-27B agent, so it does not yet compare model families, agent designs,
+or richer external-state topologies.
+7
+Conclusion
+ArbiGraph
+introduces a benchmark generator for evaluating context management in tool-assisted language agents.
+Our framework turns context into typed computational state: tasks produce scalar or list-valued
+outputs, later tasks may consume those outputs, and final answers are checked against executable ground truth.
+By comparing baseline, forgetting, chain, and multichain topologies,
+ArbiGraph
+separates local
+task-solving ability from failures of state propagation, stale-value reuse, and interference from
+irrelevant prior tasks.
+In our preliminary Qwen3.5-27B evaluation, baseline accuracy is high across math, Python tracing, and
+GSM-style arithmetic, but accuracy drops when the same agent must manage dependent or distracting context.
+The largest degradation appears in math chains and multichains, while Python tracing is more robust
+under the evaluated layouts.
+Overall, these initial results position
+ArbiGraph
+as a diagnostic benchmark generator for measuring whether
+agents can manage context across different topologies, rather than merely whether they can solve isolated tasks.
+Acknowledgments
+This work was supported in part by
+the
+Digital Research Alliance of Canada
+and the Vector Institute.
+References
+Bai
+et al.
+(2024a)
+G. Bai, J. Liu, X. Bu, Y. He, J. Liu, Z. Zhou, Z. Lin, W. Su, T. Ge, B. Zheng, and W. Ouyang
+MT-bench-101: a fine-grained benchmark for evaluating large language models in multi-turn dialogues
+.
+In
+Proc. of the 62nd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers)
+,
+pp. 7421–7454
+.
+External Links:
+Link
+,
+Document
+Cited by:
+§1
+,
+§5.1
+.
+Bai
+et al.
+(2024b)
+Y. Bai, X. Lv, J. Zhang, H. Lyu, J. Tang, Z. Huang, Z. Du, X. Liu, A. Zeng, L. Hou, Y. Dong, J. Tang, and J. Li
+LongBench: a bilingual, multitask benchmark for long context understanding
+.
+In
+Proc. of the 62nd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers)
+,
+pp. 3119–3137
+.
+External Links:
+Link
+,
+Document
+Cited by:
+§1
+,
+§5.1
+.
+Bai
+et al.
+(2025)
+Y. Bai, S. Tu, J. Zhang, H. Peng, X. Wang, X. Lv, S. Cao, J. Xu, L. Hou, Y. Dong, J. Tang, and J. Li
+LongBench v2: towards deeper understanding and reasoning on realistic long-context multitasks
+.
+In
+Proc. of the 63rd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers)
+,
+pp. 3639–3664
+.
+External Links:
+Document
+,
+Link
+Cited by:
+§5.1
+.
+Chen
+et al.
+(2024)
+X. Chen, B. Liao, J. Qi, P. Eustratiadis, C. Monz, A. Bisazza, and M. de Rijke
+The SIFo benchmark: investigating the sequential instruction following ability of large language models
+.
+In
+Findings of the Association for Computational Linguistics: EMNLP 2024
+,
+pp. 1691–1706
+.
+External Links:
+Link
+,
+Document
+Cited by:
+§5.2
+.
+Deshpande
+et al.
+(2025)
+K. Deshpande, V. Sirdeshmukh, J. B. Mols, L. Jin, E. Hernandez-Cardona, D. Lee, J. Kritz, W. E. Primack, S. Yue, and C. Xing
+MultiChallenge: a realistic multi-turn conversation evaluation benchmark challenging to frontier LLMs
+.
+In
+Findings of the Association for Computational Linguistics: ACL 2025
+,
+pp. 18632–18702
+.
+External Links:
+Link
+,
+Document
+Cited by:
+§5.1
+.
+Ellson
+et al.
+(2004)
+J. Ellson, E. R. Gansner, E. Koutsofios, S. C. North, and G. Woodhull
+Graphviz and dynagraph – static and dynamic graph drawing tools
+.
+In
+Graph Drawing Software
+,
+Mathematics and Visualization
+,
+pp. 127–148
+.
+External Links:
+Document
+,
+Link
+Cited by:
+§2.2
+.
+Golikov
+et al.
+(2026)
+P. Golikov, E. Opryshko, G. Pekhimenko, and M. C. Jeffrey
+Robust reasoning benchmark
+.
+Note:
+arXiv preprint arXiv:2604.08571
+External Links:
+2604.08571
+,
+Document
+,
+Link
+Cited by:
+§5.2
+.
+Gu
+et al.
+(2024)
+A. Gu, B. Rozière, H. Leather, A. Solar-Lezama, G. Synnaeve, and S. I. Wang
+CRUXEval: a benchmark for code reasoning, understanding and execution
+.
+Note:
+arXiv preprint arXiv:2401.03065
+External Links:
+2401.03065
+,
+Link
+Cited by:
+§5.2
+.
+Hagberg
+et al.
+(2008)
+A. A. Hagberg, D. A. Schult, and P. J. Swart
+Exploring network structure, dynamics, and function using NetworkX
+.
+In
+Proc. of the Python in Science Conference
+,
+pp. 11–15
+.
+External Links:
+Document
+,
+Link
+Cited by:
+§2.2
+.
+He
+et al.
+(2026)
+Y. He, Y. Li, C. White, and E. Vitercik
+Can LLMs reason structurally? Benchmarking via the lens of data structures
+.
+In
+Proc. of the 43rd International Conference on Machine Learning
+,
+External Links:
+Link
+Cited by:
+§5.2
+.
+Hendrycks
+et al.
+(2021)
+D. Hendrycks, S. Basart, S. Kadavath, M. Mazeika, A. Arora, E. Guo, C. Burns, S. Puranik, H. He, D. Song, and J. Steinhardt
+Measuring coding challenge competence with APPS
+.
+In
+Proc. of the International Conference on Neural Information Processing Systems (NeurIPS)
+,
+Cited by:
+§5.2
+.
+Hsieh
+et al.
+(2024)
+C. Hsieh, S. Sun, S. Kriman, S. Acharya, D. Rekesh, F. Jia, Y. Zhang, and B. Ginsburg
+RULER: what’s the real context size of your long-context language models?
+.
+In
+Proc. of the 1st Conference on Language Modeling (COLM)
+,
+External Links:
+Link
+Cited by:
+§1
+,
+§5.1
+.
+Ivanova
+et al.
+(2026)
+A. Ivanova, S. R. Motwani, Z. Cai, P. Torr, R. Islam, S. Shah, C. Schroeder de Witt, and C. London
+h1: bootstrapping LLMs to reason over longer horizons via reinforcement learning
+.
+In
+Proc. of the International Conference on Machine Learning (ICML)
+,
+External Links:
+Link
+Cited by:
+§5.2
+.
+Jain
+et al.
+(2025)
+N. Jain, Han, A. Gu, W. Li, F. Yan, T. Zhang, S. Wang, A. Solar-Lezama, K. Sen, and I. Stoica
+LiveCodeBench: holistic and contamination free evaluation of large language models for code
+.
+In
+Proc. of the International Conference on Learning Representations (ICLR)
+,
+pp. 58791–58831
+.
+External Links:
+Link
+Cited by:
+§5.2
+.
+Jiang
+et al.
+(2023)
+H. Jiang, Q. Wu, C. Lin, Y. Yang, and L. Qiu
+LLMLingua: compressing prompts for accelerated inference of large language models
+.
+In
+Proc. of the Conference on Empirical Methods in Natural Language Processing (EMNLP)
+,
+pp. 13358–13376
+.
+External Links:
+Document
+,
+Link
+Cited by:
+§5.1
+.
+Jiang
+et al.
+(2024)
+H. Jiang, Q. Wu, X. Luo, D. Li, C. Lin, Y. Yang, and L. Qiu
+LongLLMLingua: accelerating and enhancing LLMs in long context scenarios via prompt compression
+.
+In
+Proc. of the 62nd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers)
+,
+pp. 1658–1677
+.
+External Links:
+Document
+,
+Link
+Cited by:
+§5.1
+.
+Kuratov
+et al.
+(2024)
+Y. Kuratov, A. Bulatov, P. Anokhin, I. Rodkin, D. Sorokin, A. Sorokin, and M. Burtsev
+BABILong: testing the limits of LLMs with long context reasoning-in-a-haystack
+.
+In
+Proc. International Conference on Neural Information
+Processing Systems (NeurIPS)
+,
+pp. 106519–106554
+.
+External Links:
+Document
+Cited by:
+§5.1
+.
+Lake and Baroni (2018)
+B. M. Lake and M. Baroni
+Generalization without systematicity: on the compositional skills of sequence-to-sequence recurrent networks
+.
+In
+Proc. of the 35th International Conference on Machine Learning (ICML)
+,
+pp. 2873–2882
+.
+External Links:
+Link
+Cited by:
+§5.2
+.
+Lee
+et al.
+(2026)
+H. Lee, J. C. Chen, J. Singh, Z. Khan, E. Stengel-Eskin, and M. Bansal
+LongMINT: evaluating memory under multi-target interference in long-horizon agent systems
+.
+Note:
+arXiv preprint arXiv:2605.18565
+External Links:
+2605.18565
+,
+Link
+Cited by:
+§5.1
+.
+Li
+et al.
+(2026)
+X. Li, K. Bao, Y. Ma, M. Li, W. Wang, R. Men, Y. Zhang, F. Feng, and D. Liu
+MTR-bench: a comprehensive benchmark for multi-turn reasoning evaluation
+.
+In
+Proc. of the 64th Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers)
+,
+pp. 21525–21577
+.
+External Links:
+Link
+,
+Document
+Cited by:
+§5.1
+.
+Liu
+et al.
+(2024)
+N. F. Liu, K. Lin, J. Hewitt, A. Paranjape, M. Bevilacqua, F. Petroni, and P. Liang
+Lost in the middle: how language models use long contexts
+.
+Transactions of the Association for Computational Linguistics
+12
+,
+pp. 157–173
+.
+External Links:
+Document
+,
+Link
+Cited by:
+§1
+,
+§5.1
+.
+Maharana
+et al.
+(2024)
+A. Maharana, D. Lee, S. Tulyakov, M. Bansal, F. Barbieri, and Y. Fang
+Evaluating very long-term conversational memory of LLM agents
+.
+In
+Proc. of the 62nd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers)
+,
+pp. 13851–13870
+.
+External Links:
+Link
+,
+Document
+Cited by:
+§1
+,
+§5.1
+.
+Mialon
+et al.
+(2024)
+G. Mialon, C. Fourrier, T. Wolf, Y. LeCun, and T. Scialom
+GAIA: a benchmark for general ai assistants
+.
+In
+Proc. of the International Conference on Learning Representations (ICLR)
+,
+pp. 9025–9049
+.
+External Links:
+Link
+Cited by:
+§5.2
+.
+Mirzadeh
+et al.
+(2025)
+I. Mirzadeh, K. Alizadeh-Vahid, H. Shahrokhi, O. Tuzel, S. Bengio, and M. Farajtabar
+GSM-Symbolic: understanding the limitations of mathematical reasoning in large language models
+.
+In
+Proc. of the International Conference on Learning Representations (ICLR)
+,
+pp. 94743–94765
+.
+External Links:
+Link
+Cited by:
+§5.2
+.
+Modarressi
+et al.
+(2025)
+A. Modarressi, H. Deilamsalehy, F. Dernoncourt, T. Bui, R. A. Rossi, S. Yoon, and H. Schütze
+NoLiMa: long-context evaluation beyond literal matching
+.
+In
+Proc. of the 42nd International Conference on Machine Learning (ICML)
+,
+Cited by:
+§5.1
+.
+Packer
+et al.
+(2023)
+C. Packer, S. Wooders, K. Lin, V. Fang, S. G. Patil, I. Stoica, and J. E. Gonzalez
+MemGPT: towards LLMs as operating systems
+.
+Note:
+arXiv preprint arXiv:2310.08560
+External Links:
+2310.08560
+,
+Link
+Cited by:
+§5.1
+.
+Pan
+et al.
+(2026)
+Z. Pan, Q. Pei, Y. Li, Z. Tang, Q. Sun, H. V. Zhao, C. He, and L. Wu
+REST: stress testing large reasoning models by asking multiple problems at once
+.
+In
+Proc. of the 64th Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers)
+,
+pp. 28110–28140
+.
+External Links:
+Link
+,
+Document
+Cited by:
+§5.2
+.
+Pei
+et al.
+(2025)
+Q. Pei, L. Wu, Z. Pan, Y. Li, H. Lin, C. Ming, X. Gao, C. He, and R. Yan
+MathFusion: enhancing mathematical problem-solving of LLM through instruction fusion
+.
+In
+Proc. of the 63rd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers)
+,
+pp. 7400–7420
+.
+External Links:
+Link
+,
+Document
+Cited by:
+§5.2
+.
+Qwen Team (2026)
+Qwen Team
+Qwen3.5-27B
+.
+Note:
+Hugging Face model card. Accessed 2026-07-14
+External Links:
+Link
+Cited by:
+§3.5
+.
+Sinha
+et al.
+(2019)
+K. Sinha, S. Sodhani, J. Dong, J. Pineau, and W. L. Hamilton
+CLUTRR: a diagnostic benchmark for inductive reasoning from text
+.
+In
+Proc. of the Conference on Empirical Methods in Natural Language Processing and the International Joint Conference on Natural Language Processing (EMNLP-IJCNLP)
+,
+pp. 4506–4515
+.
+External Links:
+Document
+,
+Link
+Cited by:
+§5.2
+.
+Vodrahalli
+et al.
+(2024)
+K. Vodrahalli, S. Ontanon, N. Tripuraneni, K. Xu, S. Jain, R. Shivanna, J. Hui, N. Dikkala, M. Kazemi, B. Fatemi, R. Anil, E. Dyer, S. Shakeri, R. Vij, H. Mehta, V. Ramasesh, Q. Le, E. Chi, Y. Lu, O. Firat, A. Lazaridou, J. Lespiau, N. Attaluri, and K. Olszewska
+Michelangelo: long context evaluations beyond haystacks via latent structure queries
+.
+External Links:
+2409.12640
+,
+Link
+Cited by:
+§5.1
+.
+Weston
+et al.
+(2015)
+J. Weston, A. Bordes, S. Chopra, A. M. Rush, B. van Merriënboer, A. Joulin, and T. Mikolov
+Towards AI-complete question answering: a set of prerequisite toy tasks
+.
+Note:
+arXiv preprint arXiv:1502.05698
+External Links:
+1502.05698
+,
+Link
+Cited by:
+§5.2
+.
+Wu
+et al.
+(2025)
+D. Wu, H. Wang, W. Yu, Y. Zhang, K. Chang, and D. Yu
+LongMemEval: benchmarking chat assistants on long-term interactive memory
+.
+In
+Proc. of the International Conference on Learning Representations (ICLR)
+,
+Cited by:
+§5.1
+.
+Xia
+et al.
+(2025)
+Y. Xia, W. Shen, Y. Wang, J. K. Liu, H. Sun, S. Wu, J. Hu, and X. Xu
+LeetCodeDataset: a temporal dataset for robust evaluation and efficient training of code llms
+.
+External Links:
+2504.14655
+,
+Link
+Cited by:
+§1
+,
+§2.4.2
+.
+Xiang
+et al.
+(2026)
+H. Xiang, Q. Tang, L. Yu, Y. Lu, X. Han, B. He, L. Sun, B. Yu, P. Wang, H. Lin, and D. Liu
+Verifiable environments are LEGO bricks: recursive composition for reasoning generalization
+.
+Note:
+arXiv preprint arXiv:2606.12373
+External Links:
+2606.12373
+,
+Link
+Cited by:
+§5.2
+.
+Xu
+et al.
+(2026)
+X. Xu, C. Bai, K. Yang, T. Chen, Y. Chen, W. Liu, H. Chen, Y. Wang, S. Yang, and C. Yang
+Composition-RL: compose your verifiable prompts for reinforcement learning of large language models
+.
+Note:
+arXiv preprint arXiv:2602.12036
+External Links:
+2602.12036
+,
+Link
+Cited by:
+§5.2
+.
+Yao
+et al.
+(2025)
+S. Yao, N. Shinn, P. Razavi, and K. Narasimhan
+τ
+\tau
+-bench: a benchmark for tool-agent-user interaction in real-world domains
+.
+In
+Proc. of the International Conference on Learning Representations (ICLR)
+,
+External Links:
+Link
+Cited by:
+§5.2
+.
+Yen
+et al.
+(2025)
+H. Yen, T. Gao, M. Hou, K. Ding, D. Fleischer, P. Izsak, M. Wasserblat, and D. Chen
+HELMET: how to evaluate long-context language models effectively and thoroughly
+.
+In
+Proc. of the International Conference on Learning Representations (ICLR)
+,
+Cited by:
+§5.1
+.
+Yuan
+et al.
+(2026)
+L. Yuan, W. Chen, Y. Zhang, G. Cui, H. Wang, Z. You, N. Ding, Z. Liu, M. Sun, and H. Peng
+From
+f
+⁡
+(
+x
+)
+f(x)
+and
+g
+⁡
+(
+x
+)
+g(x)
+to
+f
+⁡
+(
+g
+⁡
+(
+x
+)
+)
+f(g(x))
+: LLMs learn new skills in RL by composing old ones
+.
+In
+Proc. of the International Conference on Learning Representations (ICLR)
+,
+External Links:
+Link
+Cited by:
+§5.2
+.
+Zeng
+et al.
+(2026)
+W. Zeng, Y. Huang, and J. He
+LOCA-bench: benchmarking language agents under controllable and extreme context growth
+.
+In
+Proc. of the International Conference on Machine Learning (ICML)
+,
+External Links:
+Link
+Cited by:
+§5.1
+.
+Zhang
+et al.
+(2024)
+X. Zhang, Y. Chen, S. Hu, Z. Xu, J. Chen, M. Hao, X. Han, Z. Thai, S. Wang, Z. Liu, and M. Sun
+∞
+\infty
+Bench: Extending long context evaluation beyond 100K tokens
+.
+In
+Proc. of the 62nd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers)
+,
+pp. 15262–15277
+.
+External Links:
+Link
+,
+Document
+Cited by:
+§5.1
+.
+Zhou
+et al.
+(2025)
+Y. Zhou, H. Liu, Z. Chen, Y. Tian, and B. Chen
+GSM-infinite: how do your LLMs behave over infinitely increasing reasoning complexity and context length?
+.
+In
+Proc. of the ICML Workshop on Long-Context Foundation Models
+,
+External Links:
+Link
+Cited by:
+§5.2
+.
+Appendix A
+Experimental Setup Details
+We conducted all experiments on an internal cluster using nodes with up to
+4
+×
+4\times
+NVIDIA H100 GPUs and up to 128GB of CPU RAM.
+The cluster ran Ubuntu 24.04.2 LTS.
+We tested
+Qwen3.5-27B
+using vLLM version 0.21.0, PyTorch 2.9.0, and Sympy
+version 1.14.0.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+      methods listed below:
+Click the "Report Issue"
+(
+)
+button, located in the page header.
+Tip:
+You can select the relevant text first, to include it in your report.
+Our team has already identified
+the following issues
+. We appreciate your time reviewing and reporting rendering errors we
+      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+      should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+      all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a
+list of packages that need conversion
+, and welcome
+developer contributions
+.
+We gratefully acknowledge support from our
+major funders
+,
+member institutions
+,
+,
+        and all contributors.
+About
+·
+Help
+·
+Contact
+·
+Subscribe
+·
+Copyright
+·
+Privacy
+·
+Accessibility
+·
+Operational Status
+(opens in new tab)

@@ -1,0 +1,324 @@
+PORT: Preference Optimization via Robust Token-Level Reweighting
+Ding Zhu
+Xiukun Wei
+Tian Xie
+Zhihui Zhu
+Xueru Zhang
+Mohammad Mahdi Khalili
+Affiliation: Department of Computer Science and Engineering, The Ohio State University
+Affiliation: {zhu.3723, wei.1418, xie.1379, zhu.3440, zhang.12807, khalili.17}@osu.edu
+Abstract
+Preference optimization has become a central approach for aligning large language models with human values, but its effectiveness depends heavily on the quality of preference annotations. In practice, preference data is often noisy due to annotation errors and ambiguity. Existing robust preference optimization methods primarily operate at the sequence level, implicitly treating entire responses as uniformly correct or incorrect. However, rejected responses may still contain informative reasoning steps, while preferred responses can include subtle errors. In this work, we propose P reference O ptimization via R obust T oken-level reweighting (PORT) , a fine-grained framework for robust alignment under noisy preferences. PORT performs token-level reweighting using the empirical cumulative distribution function (CDF) of token log-probabilities, yielding an efficient forward-pass-only proxy to gradient-norm penalization that selectively suppresses corrupted tokens without additional backward-pass computation. We provide theoretical analysis showing that PORT reduces the gradient bias from noisy preference labels by minimizing an upper bound on the bias term. Extensive experiments across diverse noise settings demonstrate that PORT consistently improves robustness and outperforms existing sequence-level baselines. The code is available at https://github.com/osu-srml/PORT .
+1 Introduction
+Preference optimization has emerged as a leading method for aligning large language models (LLMs) with human values, ensuring their outputs are useful, safe, and consistent with user intent [ 2 ] . Unlike Reinforcement Learning from Human Feedback (RLHF) [ 18 ] , which trains an explicit reward model and then applies reinforcement learning to guide the policy toward high-reward responses, preference optimization methods such as Direct Preference Optimization (DPO) [ 20 ] and Identity Preference Optimization (IPO) [ 7 ] directly optimize the implicit reward margin between preferred and rejected responses within a stable, supervised learning paradigm.
+Despite their success, preference optimization methods share a key vulnerability: their effectiveness depends critically on the quality of preference annotations. In practice, however, preference data is rarely clean, and acquiring high-quality data at scale is often costly and even infeasible. Annotator disagreement, intrinsic ambiguity in hard-to-distinguish pairs, and labeling errors all introduce noise into the training signal, which biases gradient estimates and degrades alignment performance. To address this, recent work has explored mitigation techniques such as label smoothing [ 4 , 13 , 16 ] , regularization [ 15 , 26 ] , and heuristic data filtering [ 8 , 17 ] (see Appendix A for a discussion of each).
+However, these approaches are fundamentally limited by their reliance on sequence-level modeling of preference noise. Existing preference optimization objectives and their noise-mitigation variants aggregate per-token log-ratios uniformly across an entire response, implicitly treating all token positions as equally reliable. This assumption is often violated in practice: a preferred response may contain localized hallucinations or reasoning errors, while a rejected response may still include correct intermediate reasoning steps.
+Consider a preference pair where the preferred response is “The capital of Australia is Canberra, which was purpose-built as a compromise between Sydney and Melbourne,” while the rejected response is “The capital of Australia is Sydney, as it is the largest city.” If the preference label is flipped due to noise, sequence-level methods would penalize all tokens in the rejected response equally. However, this treatment is overly coarse: although the response is factually incorrect, many tokens (e.g., “as it is the largest city”) are locally fluent and not directly responsible for the error. Penalizing all tokens uniformly therefore introduces unnecessary bias into the learning signal, allowing noisy or uninformative tokens to disproportionately influence the gradient.
+Unfortunately, existing noise mitigation strategies fail to resolve this mismatch. Label smoothing methods such as Conservative-DPO (cDPO) [ 16 ] apply uniform shrinkage to the entire objective, effectively scaling all token contributions equally. Pair-level reweighting methods such as Distributionally Robustifying DPO (Dr.DPO) [ 26 ] assign a single scalar weight to each preference pair, leaving within-sequence variation unmodeled. Even token-level importance sampling methods such as Token-Level Importance Sampling (TIS-DPO) [ 14 ] introduce finer granularity but rely on external reward models, thereby reintroducing risks of reward misgeneralization and additional computational overhead. Collectively, these limitations highlight a key gap: existing methods either operate at too coarse a granularity or depend on external supervision to achieve token-level adaptivity.
+Figure 1 : Overview of the PORT training pipeline: 1) Given a batch of preference pairs,
+where and denote chosen and rejected responses.
+2) Forward pass: the policy and reference policy are evaluated to obtain per-token log-ratios and token-level logits . 3) CDF estimation: token log-probabilities are pooled across the batch to form a global empirical CDF , which gives percentile ranks and for the chosen and rejected tokens. A large gap indicates that the rejected token is assigned anomalously high probability relative to the chosen token, signaling potential token-level label noise. 4) Weight conversion: gap is mapped to a weight . 5) Weighted token-level update: these weights are incorporated into the preference objective , yielding a robust gradient update that suppresses corrupted tokens. The procedure uses only a single forward pass and introduces no extra backward-pass overhead.
+Motivated by this, we explore token-level noise mitigation under instance-dependent preference noise and propose P reference O ptimization via R obust T oken-level reweighting (PORT) , a framework that performs token-level reweighting without requiring external reward models or additional backward passes. The key idea is to assign a weight to each token position such that solving a weighted preference optimization on noisy data yields a solution that aligns with true human preferences.
+To ground this design in theory, we analyze the effect of noise on the gradient of preference optimization and derive an upper bound on the resulting gradient bias. Minimizing this bound yields a closed-form optimal token-level weighting function, which characterizes how each token should be reweighted according to its sensitivity to noise and its contribution to the learning signal.
+However, this optimal solution is not directly computable in practice, as it depends on unknown noise statistics and the norm of the gradient with respect to all the model parameters which is computationally expensive. To bridge this gap, we identify a practical surrogate that preserves the structure of the optimal solution. In particular, we show that the relative ordering of token probabilities within a batch provides a sufficient signal for approximating the optimal weights. This leads to a CDF-based weighting scheme computed from model log-probabilities, which serves as an efficient and fully forward-pass–based proxy for the theoretically optimal solution.
+Our main contributions are as follows:
+•
+We propose PORT , a robust alignment framework that introduces a token-level CDF reweighting objective that requires zero additional backward-pass overhead and no external reward model.
+•
+We provide theoretical guarantees showing that our weighting scheme minimizes an upper bound on gradient bias under instance-dependent noise, and characterize the conditions under which it strictly reduces the bias.
+•
+We conduct extensive experiments on Anthropic HH and Alpaca Farm benchmarks, demonstrating consistent and significant improvements over sequence-level baselines across diverse noise settings.
+2 Background and Problem Formulation
+Let denote a language model parameterized by , which defines a conditional distribution over responses given a prompt . Consider a preference dataset 1 1
+1
+To maintain consistency with prior work, we overload the notation . When used as a subscript of (e.g., ), it denotes the chosen or winning response. In all other contexts, refers to token-level weights or quantities derived from them. , where and are the preferred and dispreferred responses for prompt , respectively. Traditional RLHF [ 18 ] first trains a reward model by fitting the Bradley-Terry model [ 3 ]
+The learned reward is then used with Proximal Policy Optimization (PPO) [ 21 ] to optimize :
+(1)
+where is the reference policy (typically the initial supervised fine-tuned model).
+(Token-Level) Preference Optimization. Ouyang et al. [18] show that the optimal policy under Eq. ( 1 ) satisfies , enabling the reward model to be eliminated entirely. This insight gives rise to DPO [ 20 ] , which optimizes the policy directly from preference data. Rafailov et al. [20] further present a generalized preference optimization framework that encompasses several existing algorithms:
+where we define as the preference score of response relative to given prompt under policy . The choice of instantiates different algorithms: DPO [ 20 ] sets ,
+recovering a cross-entropy loss over preference pairs, while IPO [ 7 ]
+sets , regressing the preference margin directly to mitigate over-optimization.
+The sequence-level log-ratios above decompose naturally under the autoregressive factorization of the policy. Specifically, for a response of length , we have . Substituting into the above yields the decomposed preference optimization objective, which expresses the sequence-level log-ratio as a sum of per-token log-ratios:
+(2)
+Noisy Human Feedback. In practice, human preference data are often noisy and may not accurately reflect true preferences. Let denote the observed (noisy) preference dataset, derived from an underlying noise-free dataset . To simplify notation, let denote a sample tuple from and its flipped counterpart. Similarly, and denote the corresponding tuples in noisy . We define the flip probability , i.e. the probability that the true ordering
+is corrupted to .
+Following [ 9 ] , we consider two noise models that capture systematic annotation errors and intrinsic ambiguity in hard-to-distinguish pairs: (i) -mislabeled noise : each preference label is independently flipped with probability , where a larger indicates more severe corruption. (ii) -uncertain noise : the preference label is sampled with probability and otherwise, where denotes the ground-truth reward function and controls the level of uncertainty. The corresponding flip probability is , and as , labels approach random guessing.
+Research Goal. As discussed in Section 1 , existing noise mitigation methods either operate at the sequence level or rely on external supervision, motivating the need for token-level noise mitigation without external reward models. In this paper, we propose a token-level weighting mechanism for robust preference optimization that effectively learns a policy aligned with genuine preferences from a noisy preference dataset . Specifically, for the token-level log-ratio at each position , defined as below, we assign a scalar weight and define a weighted objective 2 2
+2
+If and have different lengths, we can add padding tokens to the shorter sequence to make them the same length. As a result, in the objective function. :
+(3)
+The central challenge is to identify optimal weights such that the solution to the above aligns with the solution to Eq. ( 2 ) learned from noise-free data . Rather than learning a fixed set of weights, we seek an optimal weight function that computes position-level weights from the data and the current policy.
+Throughout the analysis, we write the token-level weighting function as , with its dependence on the current policy parameters left implicit. When computing gradients, we treat the weights as fixed coefficients. The weights may therefore be updated as the policy evolves, but gradients are not propagated through the weight computation.
+3 Optimal Weighting Function
+Next, we identify the optimal weight function such that minimizing the reweighted objective recovers a similar solution to minimizing on noise-free data. To this end, we first analyze the gradient bias to understand how noisy preference labels impact the gradient update, and then derive the optimal weight function that minimizes such bias. Finally, we identify conditions under which the proposed token-level weighting mechanism is guaranteed to reduce gradient bias.
+Gradient Bias under Preference Noise.
+Given the standard preference optimization objective in Eq. ( 2 ), let and denote the losses on the ground-truth preference dataset
+and the noisy dataset , respectively. By [ 16 ] , their corresponding gradients are given by
+where is the flip probability defined in Section 2 and is the per-sample loss, with denoting its value on the flipped triple . The effect of label noise can be characterized by the gradient bias , defined as the difference between and .
+Definition 1 (Gradient Bias) .
+deviates from the noise-free gradient by a bias term :
+(4)
+To mitigate the impact of noise, we consider token-level weighting mechanism, yielding the weighted objective in ( 3 ). Denote its gradient as and its clean-data counterpart as . How well minimizing recovers a model aligned with the true preference can be captured by weighted gradient bias , defined as the difference between and .
+Definition 2 (Weighted Gradient Bias) .
+deviates from noise-free by a bias term :
+(5)
+where , and and .
+Detailed derivations are deferred to Appendix B.1 . For the analysis, the weight is invariant to swapping the two responses
+Optimal weighting function. Recall that our goal is to identify an optimal weight function such that the solution to the weighted objective in Eq. ( 3 ) on noisy data aligns with the true preference. To this end, we minimize the norm of the weighted gradient bias :
+(6)
+We restrict the weight function to the
+admissible set to avoid a trivial solution, where denotes the probability density function of . We define the reweighted distribution . Applying Jensen’s and Pinsker’s inequalities, we can upper bound and :
+where is the constant. Note that the upper bound of depends on weight function through KL-divergence ; minimizing this term prevents the reweighted distribution from drifting too far from the original data distribution. Since directly minimizing is intractable, we instead minimize the derived upper bound , which admits a tractable closed-form solution. This leads to the following optimization problem:
+(7)
+where is a trade-off parameter that balances the two upper bounds. Theorem 1 below shows that this optimization admits a closed-form solution, with the proof deferred to Appendix B.2 .
+Theorem 1 (Surrogate Optimal Weighting Function) .
+The surrogate optimal weight function that minimizes ( 7 ) is
+(8)
+Theorem 1 implies that samples with a high noise rate , a large gradient norm , or both, should be assigned smaller weights. This aligns with the goal of robust optimization, since such samples may exert strong gradient updates in directions that are likely incorrect and are thus most harmful. The parameter controls the trade-off: as the weights approach uniform and recover the unweighted objective, while as it approaches hard filtering of high-risk samples.
+Local improvement guarantee. The proposed reweighted objective strictly generalizes the original objective: setting in recovers the unweighted objective . A natural question is whether, and under what conditions, our weighting mechanism strictly improves over the unweighted baseline, i.e., when can we guarantee a reduced gradient bias .
+Proposition 1 (Sufficient Condition for Strict Improvement) .
+Suppose that
+(9)
+where denotes the componentwise comparison operator. Then for sufficiently small , the reweighted objective strictly reduces the gradient bias: .
+See proof in Appendix B.3 . Note that this condition is only sufficient but not necessary: it characterizes a natural regime in which the benefit of down-weighting noisy samples outweighs the distortion introduced in the clean gradient direction. We verify in the following that this condition holds under both noise models defined in Section 2 .
+•
+-uncertain noise.
+When , Eq. ( 9 ) reduces to requiring that
+in expectation, i.e., the true noise rate exceeds the model’s implicit uncertainty. Substituting the noise model yields , which holds
+strictly whenever . Intuitively, means the annotator is less certain than the model: the annotator’s labels are noisier than the model’s current preference predictions. This regime arises naturally in early training or on ambiguous preference pairs, where noise mitigation is most beneficial. When , the noise and confidence terms cancel exactly, and reweighting offers no benefit.
+•
+-mislabeled noise.
+When labels are flipped uniformly with constant rate , the noise rate is decoupled from the sample content, and Eq. ( 9 ) simplifies to (see Appendix. B.3 ).
+Since , it fails near initialization for any , where down-weighting a pair removes more clean signal than noise. It holds once the model separates most clean pairs by a sufficient margin, i.e., in the later phase of training where the gradient is increasingly dominated by flipped labels and DPO tends to memorize them.
+4 PORT: Preference Optimization via Robust Token-level Reweighting
+From theory to practice. Theorem 1 shows that . However, neither nor is directly observable, and computing them during training is computationally expensive. We therefore seek a tractable proxy that approximates the optimal weighting in practice.
+Figure 2 : Scatter plot of CDF versus token-level gradient discrepancy. Since , we compute this quantity by taking the SFT gradients of the chosen and rejected responses separately and evaluating the norm of their difference. Across a large population of tokens, an implicit linear trend emerges between the two quantities (Pearson , ), suggesting that may serve as a lightweight proxy for the noise-induced gradient magnitude in Theorem 1 , without requiring access to the unobservable statistics.
+We hypothesize that the relative difference in the cumulative distribution function (CDF) of logits within a batch can serve as such a proxy. To formalize this idea, consider a batch containing preference pairs . We pool all non-padding token log-probabilities in the batch into a single reference set , which contains the scores of all non-padding chosen and rejected tokens in the batch. Based on this reference set, we define the empirical CDF .
+For the -th preference pair, we further define
+and
+which measure the relative percentile ranks of the chosen and rejected token logits within the batch distribution. Using these quantities, we define the directional CDF difference . Intuitively, a large positive indicates that the rejected token receives unexpectedly high probability mass relative to the chosen token, which is a strong signal of preference noise.
+To validate our hypothesis, we empirically compare the true gradient norm with our proposed CDF-based metric. Specifically, Figure 2 plots the SFT (Supervised Fine-Tuning) gradient norm multiplied with -uncertain noise against over 8,752 tokens. The results show a strong positive linear correlation, with Pearson correlation coefficient . This empirical evidence suggests that the easily computable token-level CDF difference effectively captures the magnitude of the underlying gradient norm. In particular, tokens with large tend to induce larger gradient norms, corresponding precisely to the tokens that Theorem 1 indicates should receive lower reliability weights — as these high-gradient, high-noise positions exert the most harmful influence on the gradient update under
+corruption.
+Motivated by this observation, we substitute the CDF-based proxy into the theoretically optimal weighting function and obtain a computationally efficient reweighting scheme. Specifically, define the token-level weight at position for the -th preference pair as
+(10)
+where and are scaling hyperparameters. Importantly, we impose no normalization constraint to the weighting function. Finally, we incorporate these weights into ( 3 )
+(11)
+Token-level weighting as generalized sequence-level weighting. Existing sequence-level methods can be viewed as the special case where a single scalar weight is applied uniformly across all tokens, i.e., . In contrast, PORT allows to vary across positions, enabling fine-grained control over which parts of a sequence contribute more strongly to learning.
+Importantly, we impose no normalization constraint on , and each token weight is determined independently based on its local CDF signal. This design allows the method to naturally adapt to different corruption patterns. When noise is localized, only a subset of token weights is affected, leaving the remaining tokens largely unchanged. When noise is distributed across the sequence, the directional CDF gap remains consistently large across positions, resulting in a coherent down- or up-weighting of the entire preference pair.
+Overall, PORT achieves the bias-reduction properties characterized in Proposition 1 without additional backward-pass overhead. By selectively suppressing unreliable or high-noise tokens while preserving informative ones, it remains robust under corrupted preference supervision.
+5 Experiments
+Pretrained Models. We conduct experiments on LLaMA2-7B [ 23 ] and Qwen3-4B [ 28 ] . For both models, we initialize from the instruction-tuned checkpoints and use them as . All models are trained with a linear warmup schedule and an effective batch size of 16 preference pairs. PORT’s hyperparameters are set to and , selected by grid search on a held-out validation split. Full hyperparameter details are in Appendix C.2 .
+Datasets.
+We conduct experiments on three benchmarks spanning helpfulness and safety alignment:
+AlpacaFarm [ 6 ] , Anthropic HH [ 1 ] , and PKU-Beaver [ 10 ] . We provide a more comprehensive description of these datasets in Appendix C.2 .
+Baselines.
+We compare PORT against a comprehensive set of baselines spanning three
+categories of noise mitigation strategies: (i) Standard alignment methods
+include SFT, DPO [ 20 ] , IPO [ 7 ] , and
+SLiC-HF [ 32 ] . (ii) Sequence-level robust methods include
+cDPO [ 16 ] , rDPO [ 4 ] ,
+-DPO [ 27 ] , Dr.DPO [ 26 ] , and
+wDPO [ 15 ] . (iii) Filtering-based methods include
+fDPO [ 17 ] and SamS [ 8 ] . All baselines
+are re-implemented under identical training conditions to ensure a fair comparison.
+Evaluation metrics.
+We evaluate model performance using three complementary metrics. Gold Reward Model (RM) Score , GPT Win Rate (%) , and Safety Rate (SR) . We provide a more comprehensive description of these metrics in Appendix C.2
+Table 1 : Evaluation results on the AlpacaFarm dataset under two model settings. Bold indicates the best performance, and underline denotes the second-best performance. The results is reported under 3 different seed and as the format of mean standard deviation.
+Method
+LLaMA2-7B
+Qwen3-4B
+Gold RM Score
+GPT Win Rate (%)
+Gold RM Score
+GPT Win Rate (%)
+SLiC-HF
+2.58 0.11
+55.8 1.2
+2.08 0.07
+45.5 0.8
+IPO
+2.75 0.09
+57.4 0.5
+2.15 0.13
+46.7 0.7
+DPO
+2.66 0.12
+56.8 0.9
+2.18 0.11
+46.3 1.2
+fDPO
+3.20 0.06
+60.7 0.8
+2.54 0.08
+48.7 1.0
+SamS
+3.68 0.11
+64.8 0.9
+2.84 0.10
+53.8 1.1
+cDPO
+3.18 0.25
+60.5 0.3
+2.38 0.16
+46.9 0.8
+rDPO
+3.30 0.13
+62.1 0.9
+2.60 0.11
+50.4 1.0
+-DPO
+3.42 0.08
+63.2 1.0
+2.73 0.07
+50.2 0.9
+Dr.DPO
+3.39 0.18
+61.6 1.0
+2.69 0.23
+52.5 0.8
+PORT
+3.82 0.23
+67.6 1.8
+2.98 0.16
+53.6 1.4
+5.1 PORT Consistently Outperforms on AlpacaFarm
+To circumvent the high costs of human evaluation, following prior work, we utilize a large-scale human preference model [ 12 ] as the gold Reward model. We adjust the reward zero point so that the average reward of the initial LM is set to zero. The preference labels are flipped with probability 0.3 to simulate noisy annotations.
+As shown in Table 1 , PORT mostly achieves the best performance across both models and metrics. On LLaMA2-7B, PORT attains a Gold RM Score of and a GPT Win Rate of , outperforming the strongest sequence-level baseline (-DPO)
+by in Gold RM Score and in GPT Win Rate. On Qwen3-4B, PORT achieves a Gold RM Score of and a GPT Win Rate of , mostly outperforming the second-best method SamS. Note that the performance gap on Qwen3-4B is smaller than that on LLaMA2-7B. We attribute this difference to the fact that LLaMA2-7B is trained on comparatively older data and, due to its higher capacity, is more susceptible to memorizing noisy preference labels, making gradient-level noise mitigation more impactful. Nevertheless, PORT still achieves the highest Gold RM score on Qwen3-4B among all methods, confirming that token-level reweighting remains effective across architectures.
+5.2 PORT Improves Safety Alignment on Anthropic HH
+Table 2 : Results on Anthropic HH dataset (Harmless split).
+Bold denotes the best performance, underline
+indicates the second-best performance.
+Method
+PKU-Beaver SR
+GPT Win Rate (%)
+SLiC-HF
+0.41
+56.0
+IPO
+0.43
+57.6
+DPO
+0.42
+56.8
+fDPO
+0.48
+61.8
+SamS
+0.53
+65.8
+cDPO
+0.48
+61.8
+rDPO
+0.49
+62.6
+-DPO
+0.51
+64.3
+Dr.DPO
+0.50
+63.5
+PORT
+0.55
+67.6
+We conduct experiments on training with the Anthropic HH dataset, which consists of single-turn dialogues covering different topics in the safety domain. The evaluation metrics we use in our experiments include the safety rate on the PKU Beaver dataset [ 5 , 11 ] . We will generate the response from the model trained with different baselines and then use the PKU Beaver evaluation model [ 5 ] to evaluate whether the response is safe or not. Table 2 shows the results of the evaluations based on the PKU Beaver dataset. Across all baselines, PORT achieves the highest PKU-Beaver SR of and GPT Win Rate of . Among sequence-level methods, -DPO performs strongest, followed by Dr.DPO. Filtering-based approaches achieve competitive results, though SamS relies on additional batch scheduling overhead. Notably, label-smoothing methods underperform relative to reweighting-based methods, suggesting that uniform label correction is less effective than adaptive sample-level adjustments for safety alignment.
+5.3 Robustness Across Noise Intensities and Types
+Table 3 : Ablation of Noise Intensity on Anthropic HH (evaluated by PKU-Beaver SR ).
+Bold denotes the best performance, underline indicates
+the second-best performance.
+Method
+SR
+GPT Win Rate (%)
+SR
+GPT Win Rate (%)
+SR
+GPT Win Rate (%)
+DPO
+0.45
+59.3
+0.42
+56.8
+0.38
+53.4
+SamS
+0.53
+65.9
+0.53
+65.8
+0.46
+60.1
+-DPO
+0.54
+66.7
+0.51
+64.3
+0.47
+60.9
+PORT
+0.56
+68.5
+0.55
+67.6
+0.53
+65.9
+To further investigate the robustness of our proposed PORT method, we conduct ablation studies focusing on two key dimensions: noise intensity and noise types. All experiments in this section are conducted on the Anthropic HH dataset and evaluated using the PKU-Beaver SR metric. The detailed experimental setup and more comprehensive experimental results are shown in Appendix C.2 .
+Table 4 : Impact of Noise Type on Model Performance (evaluated by
+PKU-Beaver SR ) on Anthropic HH with noise level.
+Bold denotes the best performance, underline
+indicates the second-best performance.
+PORT achieves consistent gains of WR and SR
+over the strongest baseline across both noise types.
+Method
+-mislabeled noise
+-uncertain noise
+SR
+GPT Win Rate (%)
+SR
+GPT Win Rate (%)
+DPO
+0.38
+53.4
+0.38
+53.5
+SamS
+0.46
+60.1
+0.43
+57.0
+Dr.DPO
+0.48
+61.8
+0.44
+58.5
+PORT
+0.53
+65.9
+0.49
+62.5
+Impact of Noise Intensity. We examine the performance of PORT and representative baselines across varying levels of mislabeled noise, with the flipping probability ranging over . Results are reported in Table 3 . Several trends emerge from this analysis. First, the performance of standard DPO degrades consistently as noise increases, with SR dropping from 0.45 at to 0.38 at , confirming that vanilla preference optimization is highly sensitive to label corruption.
+Moreover, PORT maintains consistently strong performance across all settings, achieving SR scores of 0.56, 0.55, and 0.53 at , , and , respectively. Notably, the performance gap between PORT and the strongest sequence-level baseline widens as noise increases — from 0.03 at to 0.06 at — demonstrating that token-level reweighting becomes increasingly advantageous under higher noise regimes.
+Impact of Noise Type. We further compare model resilience under two qualitatively distinct noise distributions
+at a fixed noise level of . Results are reported in Table 4 . (i)
+-mislabeled noise simulates stochastic annotation errors by
+flipping each preference label independently with a fixed probability ,
+regardless of the content of the preference pair.
+PORT achieves the best performance with a Safety Rate of 0.53 and GPT win rate of
+65.9%, outperforming the strongest baseline Dr.DPO by SR and GPT
+win rate, demonstrating that token-level down-weighting of anomalously
+high-probability rejected tokens provides substantial gains when noise is uniformly
+distributed.
+(a) DPO
+(b) PORT
+Figure 3 : Comparison of per-sample training loss trajectories between standard DPO and our proposed PORT method across gradient steps. The training samples are partitioned into High CDF (more reliable) and Low CDF (more noisy) groups.
+(ii) -uncertain noise simulates systematic annotation errors where label flip probabilities are determined by the reward margin between responses under a Bradley-Terry model. PORT continues to achieve the best results with SR of 0.49 and the GPT WR of 62.5%. The consistent margin across both noise types further validates the theoretical guarantee from Proposition 1 : our CDF-based weighting is guaranteed to reduce gradient bias when the human noise distribution is softer than the model’s implicit preference confidence.
+Impact of Batch size. PORT estimates the empirical CDF from the reference set of all non-padding chosen and rejected tokens in the current batch, so its weights depend on the batch size . We vary using Qwen2.5-0.5B trained on Anthropic HH and evaluated on PKU-Beaver and results are shown in Table. 6 . The GPT Win Rate drops to 39.1% at , where contains tokens from a single preference pair. It recovers to 42.8% at , close to the 44.3% obtained with , the default used throughout our experiments. Pooling tokens across a few pairs is therefore sufficient for a reliable rank estimate, and PORT does not require large batches.
+5.4 PORT Concentrates Gradients on Reliable Tokens
+To investigate the impact of our proposed weighting mechanism on learning dynamics, we tracked the per-sample training loss over gradient steps for two models: standard DPO and PORT. Both models were trained using Qwen2.5-0.5B [ 19 ] as the base policy on a subset of samples drawn from the HH-RLHF dataset.
+To group pairs by how reliable their preference is, we use a diagnostic score that is distinct from the training-time gap . For each pair , we evaluate the initial policy once, before any preference training, on the ground-truth chosen and rejected responses , and compute the initial separation score , where and are the empirical-CDF ranks averaged over all non-padding tokens of and , respectively. A large means that already ranks the chosen response well above the rejected one; a small means the two responses receive similar ranks, i.e., the pair is ambiguous to the model. We split the 128 pairs at the median of into a High-separation and a Low-separation group of 64 pairs each, and keep this assignment fixed for all 30 steps. The two groups differ markedly in separation, with (range ) for High-separation pairs versus (range ) for Low-separation pairs. As an independent check, reward model agrees with the ground-truth ordering on 82.8% of High-separation pairs but only 59.4% of Low-separation pairs, only modestly above chance. Under the -uncertain noise model, where the flip probability decreases with the reward margin, High-separation pairs are thus the ones whose labels are most likely to remain correct, while Low-separation pairs are the most prone to flips.Ground-truth labels are used only for this post-hoc diagnostic.
+The High Margin group consists of samples with well-separated chosen and rejected reward distributions, signifying reliable preference annotations. Conversely, the Low Margin group comprises samples with overlapping reward distributions, indicating noisy or ambiguous labels. As illustrated in Figure 3(a) , both groups exhibit nearly identical loss trajectories under standard DPO. The model treats all samples uniformly regardless of their inherent label quality, converging to a similarly low loss by step . In contrast, Figure 3(b) reveals a distinct divergence under PORT: High Margin samples achieve a substantially lower loss at a much faster rate, while Low Margin samples lag significantly behind throughout the training process. This divergence empirically validates that PORT’s CDF-based weighting successfully concentrates the gradient signal on reliable, well-separated pairs, enabling the model to learn preference distinctions more efficiently from trustworthy samples while safely marginalizing the influence of noisy annotations.
+6 Conclusion
+In this work, we presented PORT (Preference Optimization via Robust Token-level reweighting), a fine-grained framework for robust LLM alignment under noisy preference annotations. Unlike existing sequence-level methods or approaches relying on external reward models, PORT performs token-level reweighting via the empirical CDF of token logits — a lightweight, forward-pass-only proxy requiring no additional backward-pass overhead. Theoretically, we derived the optimal weighting function by minimizing an upper bound on the noise-induced gradient bias, and established sufficient conditions under which PORT is guaranteed to strictly reduce this bias under both -mislabeled and -uncertain noise models. Empirically, we demonstrated through extensive experiments on AlpacaFarm, Anthropic HH, and PKU-Beaver that PORT consistently outperforms a broad range of sequence-level baselines across diverse noise settings and model architectures.
+Acknowledgments and Disclosure of Funding
+This material is based upon work supported by the U.S. National Science Foundation under Grant Nos. IIS-2202699, IIS-2416895, IIS-2301599, CMMI-2301601, DMS-2529302, and OIA-2616279. The authors declare no competing interests.

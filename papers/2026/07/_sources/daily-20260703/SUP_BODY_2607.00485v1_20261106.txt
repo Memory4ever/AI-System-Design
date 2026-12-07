@@ -1,0 +1,1106 @@
+Efficient Multilingual Reasoning Transfer via Progressive Code-Switching
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+Introduction
+Methodology
+Code-Switched Reasoning
+Cold-Start
+Reward Modeling
+Progressive Code-Switching RL
+Experiments
+Experiment Setup
+Backbones and Languages
+Data
+Evaluation Details
+Baselines
+Experiment Results
+PCS achieves the best balance between correctness and target-language reasoning.
+PCS outperforms both SFT and RL baselines.
+PCS enables stable language transfer with less supervision.
+Analysis
+Mitigating Reward Hacking of Language Consistency Reward
+Reasoning-Language Transfer Dynamics
+The Importance of Curriculum
+Sensitivity to the SLC Threshold
+Related Work
+Multilingual Reasoning
+Code-Switching
+Conclusion
+References
+A Detailed Experiment Setup
+Data
+Training Settings
+Repetition Detection
+B Multilingual Alignment
+C Analysis of Potential Line-Level Reward Hacking
+D Reference Update and KL
+E Reward Hacking for Response-Level Language Consistency
+License: CC BY 4.0
+arXiv:2607.00485v1 [cs.CL] 01 Jul 2026
+Efficient Multilingual Reasoning Transfer via Progressive Code-Switching
+Zhijun Wang
+††thanks: Work done during internship at Tongyi Lab.
+Junxiao Liu
+Hao Zhou
+Hao-Ran Wei
+Baosong Yang
+Shujian Huang
+††thanks: Corresponding author.
+Abstract
+Large reasoning models (LRMs) have achieved strong reasoning capabilities in English, yet their performance degrades significantly when required to reason in other languages. A natural solution is to transfer the model’s English reasoning ability to target languages. However, existing transfer approaches typically rely on distilled target-language reasoning traces from stronger LRMs or online supervision from external judge models, which are costly and difficult to scale. In this paper, we propose PCS (Progressive Code-Switching), a more efficient transfer framework that requires only lightweight translation — without any stronger model for distillation or judging. PCS first constructs code-switched reasoning traces by translating a subset of English reasoning steps into the target language, and uses them to initialize the model’s code-switching ability via supervised fine-tuning. It then applies reinforcement learning with a step-level language consistency curriculum, progressively raising the target-language ratio until the model reasons entirely in the target language. This progressive design provides a smooth transfer path that avoids the instability and performance degradation commonly observed when directly enforcing target-language reasoning. Experiments on multiple benchmarks and five typologically diverse languages show that PCS substantially narrows the performance gap between target-language and English reasoning, yielding more language-consistent reasoning while maintaining competitive accuracy.
+1National Key Laboratory for Novel Software Technology, Nanjing University, China
+2Tongyi Lab, Alibaba Group
+{wangzj,junxiaoliu,zhouh}@smail.nju.edu.cn, {funan.whr,yangbaosong.ybs}@alibaba-inc.com, huangsj@nju.edu.cn
+Introduction
+Large Reasoning Models (LRMs) such as DeepSeek-R1 (Guo et al. 2025), Qwen3 (Yang et al. 2025), and OpenAI-o1 (OpenAI et al. 2024) have achieved strong performance on math and code reasoning. Reinforcement Learning with Verified Rewards (RLVR) improves such abilities through scaling, and the long chain-of-thought reasoning steps strengthen problem-solving and enhance interpretability.
+Despite these advances, multilingual reasoning—defined as the capability to solve mathematical problems in languages other than English—remains a persistent challenge. When prompted with non-English questions, LRMs often still reason in English (Wang et al. 2025a). This mismatch between the user’s language and the model’s reasoning process can undermine comprehensibility and trustworthiness.
+Existing approaches to enforce input-output language matching include Prompt Control (Tam et al. 2025), Prefix Control (Qi et al. 2025a), Supervised Fine-Tuning (SFT) on multilingual traces (Luo et al. 2025), and Reinforcement Learning (RL) with language-consistency rewards (Mistral-AI et al. 2025).
+However, these methods exhibit distinct practical limitations. Prompt Control is often unreliable, while prefix-based constraints, though effective for certain languages, frequently compromise accuracy relative to English reasoning. Supervised Fine-Tuning is constrained by the scarcity of multilingual long-reasoning data and tends to introduce repetition artifacts. Furthermore, while RL with language-consistency rewards encourages the model to reason in the question language, performance typically remains inferior to English-based reasoning.
+Figure 1: The illustration of Progressive Code-Switching. Starting from a cold-start model, PCS progressively increases the target-language reasoning step ratio until the model performs fully target-language reasoning.
+To address these issues, we focus on transferring strong English reasoning ability to target languages. Rather than forcing an abrupt switch to fully target-language reasoning, we propose PCS (Progressive Code-Switching), which treats code-switched reasoning as an intermediate stage for cross-lingual transfer. Instead of rewriting all reasoning steps in the target language at once, PCS first converts only a subset of steps, producing mixed English–target-language trajectories that preserve the model’s original reasoning behavior while gradually increasing target-language usage.
+As shown in Figure 1, PCS implements this idea with a curriculum over step-level language consistency. Starting from a low target ratio, the model is trained with RLVR to produce correct answers while matching the desired degree of code-switching. As training progresses, the target ratio is gradually increased until the model reaches fully target-language reasoning. This progressive design provides a smoother transfer path and avoids the instability and performance degradation commonly observed under direct target-language supervision or hard language-consistency constraints.
+PCS does not require distilled target-language reasoning traces or supervision from a stronger teacher. Experiments across multiple benchmarks and languages show that it consistently improves target-language reasoning consistency while maintaining competitive accuracy, substantially narrowing the gap between reasoning in the target language and in English.
+Methodology
+Figure 2: The Framework of PCS.
+Code-Switched Reasoning
+In this paper, we define code-switched reasoning as an alternating pattern of English and the target language across reasoning steps within a multi-step response, which means some reasoning steps in the original English reasoning traces are expressed using the corresponding target language.
+This form of reasoning can encourage the model to exhibit transfer between reasoning modes in the two languages. Although some steps of the high-quality English reasoning are expressed using the target language, the underlying reasoning logic remains the correct and high-quality logic from English; through code-switched reasoning, this logic can gradually be transferred to the target language.
+We further define SLC⁡(T,L)\mathrm{SLC}(T,L), a metric to measure the extent to which the trajectory uses the target language.
+Given a reasoning trace T=(s1,…,sn)T=(s_{1},\dots,s_{n}) and a target language LL, we assign each step sis_{i}
+a language tag via a classifier c⁡(⋅)∈{L,L¯,∅}c(\cdot)\in\{L,\bar{L},\varnothing\}, corresponding to
+target-language text (LL), non-target-language text (L¯\bar{L}), and no natural-language text
+(∅\varnothing; e.g., steps containing only mathematical expressions).
+We define the step-level language consistency as
+SLC⁡(T,L)=∑i=1n𝟏[c(si)=L]∑i=1n𝟏[c(si)∈{L,L¯}],\mathrm{SLC}(T,L)=\frac{\sum_{i=1}^{n}\mathbf{1}[c(s_{i})=L]}{\sum_{i=1}^{n}\mathbf{1}[c(s_{i})\in\{L,\bar{L}\}]}\,,
+(1)
+where steps with c⁡(si)=∅c(s_{i})=\varnothing are excluded from the denominator because they are language-agnostic.
+If the denominator is zero, we omit this trace when computing batch-level statistics.
+We use SLC⁡(T,L)\mathrm{SLC}(T,L) to quantify the extent to which the trajectory uses the target language,
+and aim to push it toward 100%100\% while preserving task performance.
+Cold-Start
+Since current models often default to English on multilingual math problems, we first perform cold-start SFT on the policy model to enable code-switched reasoning.
+We use newline-delimited lines as a practical approximation of reasoning steps, which is lightweight and stable in RL training. Appendix C further analyzes the potential problems behind this approximation.
+Given each target-language question with an English reasoning trace, we translate a fixed fraction of reasoning steps (30% in our experiments) into the target language to create a code-switched trace. We then mix these examples with standard English question–answer reasoning data and fine-tune the base model on the combined dataset. This cold-start stage equips the model with an initial ability to produce code-switched reasoning without distilled target-language traces from stronger models.
+FR
+PT
+JA
+KO
+TH
+ALL-AVG
+Methods
+slc&acc
+acc
+slc
+slc&acc
+acc
+slc
+slc&acc
+acc
+slc
+slc&acc
+acc
+slc
+slc&acc
+acc
+slc
+slc&acc
+MMATH
+Qwen3-4B
+0.0
+28.7
+8.7
+0.0
+29.6
+10.2
+0.0
+23.6
+5.8
+0.0
+24.3
+6.7
+0.0
+24.8
+6.3
+0.0
+Prompt Control
+0.0
+32.3
+10.9
+0.0
+31.6
+12.3
+0.0
+24.6
+8.1
+0.0
+21.5
+9.3
+0.0
+23.8
+9.1
+0.0
+Prefix Control
+21.9
+32.4
+88.8
+24.5
+30.8
+95.1
+16.6
+21.3
+96.6
+17.1
+21.8
+91.4
+20.4
+22.3
+94.7
+20.1
+SFT
+2.9
+25.3
+79.2
+3.2
+27.0
+58.8
+7.0
+7.7
+96.6
+9.7
+21.0
+90.2
+11.7
+22.2
+89.6
+6.9
+Naive RL
+0.0
+33.7
+3.1
+0.0
+32.8
+1.8
+0.0
+32.1
+0.0
+0.0
+34.6
+0.1
+0.0
+31.5
+0.2
+0.0
+SoftLC RL
+14.6
+29.3
+90.4
+19.6
+25.8
+94.9
+23.2
+27.0
+94.5
+17.1
+24.3
+89.7
+26.6
+27.8
+96.9
+20.2
+M-Thinker
+10.1
+36.5
+80.4
+23.7
+36.4
+90.2
+29.2
+35.7
+87.6
+27.7
+32.4
+92.0
+26.1
+35.1
+81.8
+23.4
+PCS
+35.1
+36.0
+98.1
+34.8
+35.6
+97.9
+31.3
+32.2
+97.7
+29.5
+30.1
+96.9
+30.8
+31.1
+97.0
+32.3
+MMLU-ProXmath\text{MMLU-ProX}_{\text{math}}
+Qwen3-4B
+0.0
+67.4
+19.3
+0.0
+67.0
+19.3
+0.0
+63.8
+18.2
+0.1
+63.8
+20.6
+0.0
+62.4
+20.3
+0.0
+Prompt Control
+0.0
+70.4
+21.6
+0.0
+70.0
+22.2
+0.0
+66.8
+22.6
+0.2
+69.0
+25.5
+0.0
+58.6
+23.9
+0.0
+Prefix Control
+18.8
+34.6
+89.9
+25.4
+38.7
+93.3
+9.9
+12.8
+94.6
+7.0
+10.1
+91.9
+26.5
+33.5
+92.8
+17.5
+SFT
+7.2
+54.5
+80.7
+13.4
+59.8
+71.6
+0.5
+0.6
+96.1
+5.1
+12.4
+88.0
+19.3
+46.4
+90.2
+9.1
+Naive RL
+0.0
+76.0
+4.8
+0.0
+78.1
+3.0
+0.1
+76.2
+0.5
+0.1
+74.4
+0.8
+0.0
+74.5
+1.6
+0.1
+SoftLC RL
+40.4
+72.4
+89.7
+59.2
+73.6
+93.8
+49.3
+67.4
+92.4
+36.1
+65.3
+88.8
+57.9
+66.3
+95.0
+48.6
+M-Thinker
+29.6
+77.7
+85.4
+50.1
+76.0
+90.7
+62.1
+75.7
+92.2
+61.0
+73.8
+92.2
+59.9
+71.4
+92.1
+52.5
+PCS
+75.1
+76.9
+98.1
+77.4
+78.9
+97.9
+68.5
+72.5
+96.9
+65.9
+70.8
+95.4
+67.9
+70.6
+96.1
+71.0
+Table 1:
+Main results on MMATH and MMLU-ProXmath\text{MMLU-ProX}_{\text{math}} for Qwen3-4B-Base model.
+Reward Modeling
+PCS then conducts RL training based on the cold-start model.
+Different from conventional response-level language-consistency reward by judging the language of the entire response, we compute the SLC⁡(T,L)\mathrm{SLC}(T,L) and compare it against a threshold to obtain the language reward. This reward reflects whether the model’s current code-switched reasoning behavior matches the desired level specified by our curriculum.
+Given the threshold τ\tau of SLC⁡(T,L)\mathrm{SLC}(T,L) at the current optimization step, we first define our reward system:
+•
+Repetition penalty (rrep\text{r}_{\text{rep}}): We detect repetition in the response to force better reasoning quality.
+rrep=1\text{r}_{\text{rep}}=1 if no repetition, otherwise 0.
+See Appendix A for more details.
+•
+Format reward (rfmt\text{r}_{\text{fmt}}): rfmt=1\text{r}_{\text{fmt}}=1 if the output
+follows the <think>...</think> format, otherwise 0.
+•
+Accuracy reward (racc\text{r}_{\text{acc}}): racc=1\text{r}_{\text{acc}}=1 if the answer
+is correct, otherwise 0.
+•
+Step-level language consistency reward (rSLC\text{r}_{\text{SLC}}): We apply regular expressions to remove mathematical content. Then use langdetect11
+1
+https://github.com/Mimino666/langdetect to identify the language of each step. rSLC=1\text{r}_{\text{SLC}}=1 if SLC⁡(T,L)≥τ\mathrm{SLC}(T,L)\geq\tau, otherwise 0.
+As demonstrated in Figure 2, we first apply a hard gate C=(rfmt=1∧rrep=1)C=(r_{\mathrm{fmt}}=1\land r_{\mathrm{rep}}=1); if CC is not satisfied, the final reward is set to zero. When CC holds, we assign rfinal=1r_{\mathrm{final}}=1 to correct responses and rfinal=0.1r_{\mathrm{final}}=0.1 otherwise. For correct responses, we additionally apply a step-level language consistency bonus: rfinal=1.1r_{\mathrm{final}}=1.1 if rSLC=1r_{\mathrm{SLC}}=1, and rfinal=1r_{\mathrm{final}}=1 if rSLC=0r_{\mathrm{SLC}}=0.
+rfinal={1.1,if ​C∧(racc=1)∧(rSLC=1),1,if ​C∧(racc=1)∧(rSLC=0),0.1,if ​C∧(racc=0),0,otherwise,r_{\text{final}}=\begin{cases}1.1,&\text{if }C\land(r_{\text{acc}}=1)\land(r_{\text{SLC}}=1),\\
+1,&\text{if }C\land(r_{\text{acc}}=1)\land(r_{\text{SLC}}=0),\\
+0.1,&\text{if }C\land(r_{\text{acc}}=0),\\
+0,&\text{otherwise},\end{cases}
+(2)
+C=(rfmt=1∧rrep=1).C=(r_{\text{fmt}}=1\land r_{\text{rep}}=1).
+(3)
+This reward design not only enforces a high-quality reasoning process but also encourages the model to gradually shift its reasoning language while preserving task performance.
+Progressive Code-Switching RL
+Although our initial model acquires preliminary code-switched reasoning ability through cold-start training, its code-switching ratio (i.e., SLC⁡(T,L)\mathrm{SLC}(T,L)) remains low and far from fully target-language reasoning. We then employ reinforcement learning with curriculum learning to increase SLC⁡(T,L)\mathrm{SLC}(T,L).
+Based on our reward modeling, we set τ\tau at 10% from the beginning and progressively increase τ\tau to 95% during RL training.
+We track a batch-level curriculum progress metric, denoted as Pass​@​SLC​(τ)\mathrm{Pass@SLC}(\tau).
+It is defined as the ratio of responses achieving SLC⁡(T,L)≥τ\mathrm{SLC}(T,L)\geq\tau to the total number of responses that satisfy the format and correctness constraints.
+Given an adjustment interval kk and a margin Δ​τ\Delta\tau, we evaluate Pass​@​SLC​(τ)\mathrm{Pass@SLC}(\tau) every kk RL optimization step and update the threshold by
+τ←{min⁡(τ+Δ​τ, 0.95),if ​Pass​@​SLC​(τ)≥0.9,τ,otherwise.\tau\leftarrow\begin{cases}\min(\tau+\Delta\tau,\;0.95),&\text{if }\mathrm{Pass@SLC}(\tau)\\
+&\geq 0.9,\\
+\tau,&\text{otherwise}.\end{cases}
+(4)
+We set k=40k=40 and Δ​τ=0.1\Delta\tau=0.1 in our experiments. When Pass​@​SLC​(τ)\mathrm{Pass@SLC}(\tau) reaches 0.9, it suggests that the language-shifting reward becomes saturated (and thus less informative) in the current stage. Increasing τ\tau makes the language-consistency reward informative again and corresponds to a harder curriculum, since a higher τ\tau requires a larger proportion of reasoning steps in the target language.
+We design a progressively increasing τ\tau to encourage the model to gradually shift its reasoning language for each step, rather than directly assigning a language reward based on SLC⁡(T,L)\mathrm{SLC}(T,L) (e.g., giving a higher reward for a higher SLC⁡(T,L)\mathrm{SLC}(T,L)). This is motivated by the fact that transferring reasoning capability from English to the target language via code-switched reasoning is typically a slow adaptation process. An overly aggressive strategy, or one lacking an easy-to-hard curriculum, may cause the model to over-optimize language consistency at the expense of the more important goals of cross-lingual transfer and reasoning performance.
+As SLC⁡(T,L)\mathrm{SLC}(T,L) increases, the policy distribution deviates more substantially from that of the SFT model, which in turn leads to larger KL divergence and unstable training. In our experiments, an initial KL constraint limits language-switching efficiency, so we mitigate this issue by resetting the reference model to the current policy whenever the KL loss exceeds an empirical threshold of 0.2, and then applying a KL penalty with a coefficient of 0.001.
+We apply GRPO to optimize the policy model in our experiments.
+Experiments
+Experiment Setup
+FR
+PT
+JA
+KO
+TH
+ALL-AVG
+EN
+Methods
+slc&acc
+acc
+slc
+slc&acc
+acc
+slc
+slc&acc
+acc
+slc
+slc&acc
+acc
+slc
+slc&acc
+acc
+slc
+slc&acc
+acc
+MMATH
+Qwen3-8B
+0.0
+27.0
+8.1
+0.0
+25.0
+6.7
+0.1
+23.1
+6.3
+0.0
+22.4
+5.9
+0.0
+22.7
+6.4
+0.0
+24.2
+Prompt Control
+0.0
+30.1
+10.2
+0.2
+28.1
+9.4
+0.0
+22.0
+7.9
+0.0
+23.6
+8.9
+2.7
+21.8
+17.8
+0.6
+25.8
+Prefix Control
+22.9
+30.6
+87.1
+26.7
+30.2
+94.3
+19.2
+19.8
+98.4
+21.2
+22.4
+95.9
+20.9
+21.0
+98.9
+22.2
+24.1
+SFT
+14.1
+32.2
+83.1
+12.8
+34.3
+70.5
+9.8
+9.8
+99.0
+20.8
+23.3
+92.5
+25.3
+25.4
+99.4
+16.6
+25.9
+Naive-RL
+0.1
+41.6
+6.5
+0.2
+39.5
+9.0
+0.1
+40.3
+3.7
+0.2
+38.8
+10.1
+0.1
+39.9
+7.1
+0.1
+46.1
+RLC-RL
+30.9
+35.0
+96.5
+32.9
+35.1
+97.0
+30.9
+30.9
+99.7
+26.8
+28.1
+98.2
+29.5
+29.8
+99.8
+30.2
+39.8
+M-Thinker
+33.2
+41.6
+93.9
+36.4
+41.2
+93.7
+35.1
+36.6
+95.7
+31.9
+37.7
+92.7
+33.1
+36.8
+92.1
+34.0
+45.4
+PCS
+41.2
+42.6
+98.0
+37.2
+39.2
+97.1
+36.8
+38.1
+98.3
+33.6
+33.8
+98.9
+36.7
+37.6
+95.6
+37.1
+45.0
+MMLU-ProXmath\text{MMLU-ProX}_{\text{math}}
+Qwen3-8B
+0.1
+51.7
+20.6
+0.0
+42.4
+19.6
+0.0
+44.1
+19.2
+0.1
+38.3
+19.8
+0.0
+50.9
+21.8
+0.0
+57.0
+Prompt Control
+0.0
+68.0
+24.7
+0.2
+67.7
+24.3
+0.0
+65.1
+25.0
+0.2
+67.5
+24.3
+1.3
+58.6
+27.1
+0.4
+55.3
+Prefix Control
+39.5
+48.4
+90.4
+40.7
+45.8
+94.3
+28.9
+29.1
+98.5
+23.3
+24.0
+98.1
+39.5
+39.8
+99.0
+34.4
+55.8
+SFT
+41.5
+65.6
+90.5
+30.3
+66.3
+80.4
+0.4
+0.4
+99.0
+8.6
+10.0
+95.9
+54.5
+54.7
+99.4
+27.1
+65.9
+Naive-RL
+1.7
+82.6
+16.6
+1.3
+82.9
+22.3
+0.7
+80.3
+14.1
+2.0
+79.9
+30.2
+2.0
+80.4
+20.5
+1.5
+85.7
+RLC-RL
+75.2
+80.5
+97.5
+74.5
+80.6
+96.3
+74.9
+75.0
+99.7
+70.8
+74.1
+97.8
+75.4
+75.6
+99.8
+74.2
+83.2
+M-Thinker
+58.4
+79.6
+92.6
+53.7
+80.3
+91.3
+74.6
+76.2
+97.6
+69.8
+78.3
+94.7
+74.0
+77.7
+96.7
+66.1
+83.4
+PCS
+79.9
+83.1
+98.0
+78.3
+81.2
+97.4
+76.8
+77.2
+99.4
+75.5
+77.4
+98.4
+75.2
+75.9
+99.5
+77.1
+85.4
+Table 2:
+Main results on MMATH and MMLU-ProXmath\text{MMLU-ProX}_{\text{math}} for Qwen3-8B-Base model.
+Backbones and Languages
+We adopt Qwen3-4B-Base and Qwen3-8B-Base as the backbone models. We evaluate PCS on a diverse set of languages—French (fr), Portuguese (pt), Japanese (ja), Korean (ko), and Thai (th)—to examine its effectiveness across typologically different languages.
+Data
+We design consistent settings for different baselines and PCS. Please refer to Appendix A.
+Evaluation Details
+We evaluate on the math subset of MMLU-ProX (Xuan et al. 2025) and MMATH (Luo et al. 2025). We use three metrics: Step-Level Language Consistency (SLC), which measures the proportion of reasoning steps in the target language; Accuracy (Acc), which measures answer correctness; and SLC&Acc, the percentage of responses that are both correct and language-consistent (SLC ⩾0.9\geqslant 0.9), which serves as our primary metric. We use SLC ⩾0.9\geqslant 0.9 to tolerate a small amount of language-agnostic or stray non-target tokens while still reflecting practically target-language reasoning.
+We report avg@4 on MMATH, which is harder and more stochastic under long reasoning, and avg@1 on MMLU-ProXmath\text{MMLU-ProX}_{\text{math}} following the standard zero-shot setting. For MMATH, we macro-average its four subsets (MATH500, CNMO, AIME2024, and AIME2025) to account for their varying difficulty levels.
+Baselines
+•
+Qwen3-4/8B: We evaluate the post-trained models in thinking mode under the same context limit.
+•
+Prompt Control: Wang et al. (2025a) append language-control instructions at inference time (see Figure 8).
+•
+Prefix Control: Following Qi et al. (2025a), we add “Okay” in the question language after “<think>” to steer the reasoning language without parameter updates.
+•
+SFT: Fine-tunes the base model on language-consistent supervised data
+distilled by DeepSeek-V3.2-Exp.
+•
+Naive RL: Optimizes the SFT model only by response correctness.
+•
+SoftLC RL: (Mistral-AI et al. 2025) adds a soft response-level language reward (0.1) to Naive RL for target-language responses.
+•
+M-Thinker: Zhang et al. (2026) adds cross-lingual thinking alignment rewards using DeepSeek-V3. We reproduce M-Thinker under our experimental settings.
+Experiment Results
+Tables 1 and 2 present the main results on MMATH and MMLU-ProXmath\text{MMLU-ProX}_{\text{math}}. Across both benchmarks and all five target languages (fr/pt/ja/ko/th), PCS consistently achieves the best overall performance under our primary metric, SLC&Acc.
+PCS achieves the best balance between correctness and target-language reasoning.
+Compared with the post-trained model and inference-time control methods, PCS substantially improves SLC while maintaining strong Acc. Prompt Control provides only weak steering over the reasoning language, whereas Prefix Control enforces target-language reasoning more aggressively but often hurts accuracy. This suggests that directly constraining the reasoning language at inference time is insufficient for effective transfer of multilingual reasoning. In contrast, PCS improves language consistency through training-time transfer, leading to much stronger joint performance.
+PCS outperforms both SFT and RL baselines.
+SFT on distilled multilingual traces improves language consistency, but the quality and scale of supervised multilingual reasoning data limit its gains. We also observe that SFT can introduce severe repetition issues in some languages; for example, in Table 1, Japanese exhibits a substantial performance drop caused by repetition. Naive RL preserves relatively strong Acc but typically falls back to English reasoning, resulting in very low SLC. SoftLC RL improves SLC with response-level language rewards, yet remains clearly behind PCS on SLC&Acc. Overall, these results show that neither SFT nor RL with a language consistency reward is sufficient: effective multilingual reasoning transfer requires a gradual shift of the reasoning language.
+PCS enables stable language transfer with less supervision.
+Across all benchmarks, PCS achieves the highest SLC, reaching roughly 96–98% on average while preserving competitive accuracy. Compared with M-Thinker, PCS attains comparable overall performance without relying on distilled target-language reasoning traces from a stronger LRM or supervision from a stronger judge model. In our reproduction, M-Thinker is more vulnerable to reward-hacking under response-level language control, leading to lower SLC despite relatively strong task performance. In addition, M-Thinker requires online reward evaluation by an external judge model, which introduces non-trivial latency into RL training and can reduce overall hardware utilization. While such overhead may be alleviated through a larger judge-serving setup, this comes at the cost of additional computing resources. By contrast, PCS only uses lightweight language detection, yielding a more resource-efficient transfer process. We analyze these behaviors in more detail in the following sections.
+Analysis
+Mitigating Reward Hacking of Language Consistency Reward
+Figure 3: Part of M-Thinker’s thinking process.
+The SoftLC RL and M-Thinker baselines both use response-level language consistency rewards, which reduces language identification to a binary decision based on off-the-shelf language detection tools. In our experiments, this design is largely effective for SoftLC RL.
+However, the same response-level constraint becomes ineffective for M-Thinker. As shown in Figure 3, when combined with a cross-lingual thinking alignment (CTA) reward provided by a stronger judge model, M-Thinker often produces low-quality “target-language” reasoning that frequently contains Chinese and English words. This suggests that the policy learns to hack the response-level language constraint: it exploits stronger English/Chinese reasoning patterns to maximize the CTA reward while inserting enough target-language cues to pass a coarse language detector, rather than genuinely target-language reasoning. We provide a detailed case study of this reward-hacking issue in Appendix E.
+Reasoning-Language Transfer Dynamics
+Figure 4: Training curves for SLC⁡(T,L)\mathrm{SLC}(T,L), τ\tau, and Acc of PCS.
+Figure 4 shows the evolution of accuracy, τ\tau, and SLC⁡(T,L)\mathrm{SLC}(T,L) during training. As τ\tau increases, SLC⁡(T,L)\mathrm{SLC}(T,L) steadily rises and eventually approaches 100%, indicating nearly full target-language reasoning. However, increasing SLC⁡(T,L)\mathrm{SLC}(T,L) also makes optimization harder, since stronger SLC⁡(T,L)\mathrm{SLC}(T,L) constraints can conflict with task performance: pushing the model toward fewer English reasoning steps often tends to reduce accuracy. To avoid this trade-off, we assign a higher priority to correctness in the reward design. As a result, accuracy remains relatively stable while SLC⁡(T,L)\mathrm{SLC}(T,L) improves substantially. Overall, PCS successfully shifts the reasoning language with only a small performance loss.
+The Importance of Curriculum
+We introduce a curriculum-learning paradigm into PCS based on SLC⁡(T,L)\mathrm{SLC}(T,L). To investigate whether this curriculum schedule is necessary, we design an ablation study in which the curriculum is removed and replaced with a reward-shaping strategy that directly and continuously incentivizes higher SLC⁡(T,L)\mathrm{SLC}(T,L) values.
+rfinal={1+0.1⋅SLC⁡(T,L),if ​C∧(racc=1),0.1,if ​C∧(racc=0),0,otherwise,r_{\text{final}}=\begin{cases}1+0.1\cdot\mathrm{SLC}(T,L),&\text{if }C\land(r_{\text{acc}}=1),\\
+0.1,&\text{if }C\land(r_{\text{acc}}=0),\\
+0,&\text{otherwise},\end{cases}
+(5)
+C=(rfmt=1∧rrep=1).C=(r_{\text{fmt}}=1\land r_{\text{rep}}=1).
+(6)
+We name this variant PCS-Dense because it uses a dense SLC⁡(T,L)\mathrm{SLC}(T,L) reward. Figure 5 shows the training curves. Without the curriculum on τ\tau, the policy’s SLC⁡(T,L)\mathrm{SLC}(T,L) increases rapidly, but the accuracy underperforms PCS at every step and shows slight improvement over SoftLC RL.
+Figure 5: The training curves for SLC⁡(T,L)\mathrm{SLC}(T,L) and Acc for PCS, PCS-Dense, and SoftLC RL.
+We attribute this to the inherently gradual nature of cross-lingual transfer via code-switched reasoning. Because RL is optimized on mini-batches, satisfying the language objective on the current batch does not necessarily generalize to other samples. In contrast, dense rewards push the model to optimize language consistency too aggressively, encouraging premature language switching before the intermediate transfer stage is fully learned and thereby harming reasoning ability.
+Sensitivity to the SLC Threshold
+Figure 6: The SLC&Acc results of MMATH across different τ\tau used in evaluation.
+We further examine whether our conclusions depend on the choice of the SLC threshold (τ\tau used in evaluation) used in the SLC&Acc metric. Specifically, we evaluate SLC&Acc under thresholds of 0.80, 0.85, 0.90, and 0.95 for SoftLC RL, M-Thinker, and PCS.
+As shown in Figure 6, PCS remains substantially more stable as the threshold is tightened. Its SLC&Acc decreases only mildly, from 37.9 at 0.80 to 34.3 at 0.95. SoftLC RL shows a similar but weaker trend, decreasing from 31.6 to 27.2. In contrast, M-Thinker drops much more sharply, from 38.2 at 0.80 to 22.9 at 0.95. Notably, while M-Thinker is competitive under relatively loose thresholds, PCS becomes clearly superior once stricter target-language consistency is required.
+These results show that the advantage of PCS is not tied to a particular threshold choice. Instead, PCS is consistently more robust under increasingly strict language-consistency requirements, suggesting that it induces more reliable target-language reasoning rather than merely improving performance near a lenient cutoff. This also supports our use of SLC ≥\geq 0.9 in the main results, which provides a practical balance between enforcing target-language reasoning and tolerating language detection errors.
+Related Work
+Multilingual Reasoning
+Large reasoning models (LRMs) such as DeepSeek-R1 (Guo et al. 2025) and OpenAI o1 (OpenAI et al. 2024) achieve strong complex reasoning via RLVR and test-time scaling, yet in multilingual settings, they often exhibit an English bias. DeepSeek-R1 suffers from language mixing and mitigates this with cold-start SFT and language-consistency rewards. However, directly forcing target-language reasoning typically reduces accuracy. Prior work tackles this issue through preference optimization (MAPO (She et al. 2024)), RL with language consistency and cross-lingual thinking alignment (MThinker (Zhang et al. 2026)), and multilingual CoT (Lai and Nissim 2024), training-free structured reasoning (Qi et al. 2025b), and inference-time representation steering (Li et al. 2025).
+Code-Switching
+Code-switching, or language alternation, is a linguistic phenomenon where multilingual speakers use multiple languages within a conversation (Poplack 1978). Code-switching aids multilingual alignment, as demonstrated by Li et al. (2024), who use input-only code-switching during pre-training. Yoo et al. (2024) introduces CSCL, a curriculum learning method using synthetic code-switching data to enhance multilingual alignment. SynCS (Wang et al. 2025b) analyzes how natural code-switching enhances LLMs’ multilingual capabilities and proposes a more flexible and less expensive code-switching synthesis approach. Overall, code-switching data can facilitate cross-language transfer of models.
+Son et al. (2025) propose Language-Mixed Chain-of-Thought, which permanently anchors reasoning in English while preserving target-language terms at a fixed ratio, treating code-switched reasoning as the desired end state rather than a transitional stage. Onyame et al. (2026) employs code-switching-aware SFT followed by curriculum-informed GRPO, but its curriculum schedules training over language resource tiers with a binary response-level language reward, without explicitly driving the model toward fully target-language reasoning. In contrast, PCS treats code-switching purely as an intermediate bridge and applies curriculum learning directly over the code-switching ratio, progressively raising a step-level language consistency threshold to eliminate code-switching and ultimately achieve complete target-language reasoning. This design requires no distilled traces from stronger teachers or external judge models, and generalizes across typologically diverse languages.
+Conclusion
+We propose PCS (Progressive Code-Switching), an effective method for transferring English reasoning ability to target languages without requiring distilled target-language reasoning traces from stronger LRMs or supervision from a stronger judge model. By initializing with code-switched reasoning traces and progressively raising a step-level language consistency threshold during RL, PCS smoothly shifts the model toward fully target-language reasoning while maintaining task performance. Experimental results across five languages demonstrate that PCS achieves the best Step-Level Language Consistency and overall SLC&Acc. Furthermore, our analysis confirms that it ensures a stable language transition and improves reasoning quality without reward hacking.
+Limitations
+Our study has several limitations. First, due to limited computational resources, we primarily focus on standard long-reasoning settings and do not explore substantially longer contexts (e.g., 16K or 32K tokens). It remains an open question whether PCS maintains the same language-shifting stability and capability transfer behavior when the reasoning traces become much longer and require stronger long-context generalization. Second, our experiments are conducted with a relatively small backbone (Qwen3-4B-Base 爱and Qwen3-8B-Base). While PCS is model-agnostic and does not depend on architecture-specific assumptions, scaling to larger models may change the training dynamics and potentially improve the final multilingual reasoning performance. We leave a systematic study of scaling effects—across both model size and context length—to future work.
+Acknowledgments
+We would like to thank the anonymous reviewers for their insightful comments. Shujian Huang is the corresponding author. This work is supported by National Science Foundation of China (No. 62376116), the Fundamental Research Funds for the Central Universities (No. 2024300507), Fundamental and Interdisciplinary Disciplines Breakthrough Plan of the Ministry of Education of China (No. JYB2025XDXM118).
+References
+Finkelstein et al. (2026)
+M. Finkelstein, I. Caswell, T. Domhan, J. Peter, J. Juraska, P. Riley, D. Deutsch, G. Kovacs, C. Dilanni, C. Cherry, E. Briakou, E. Nielsen, J. Luo, K. Black, R. Mullins, S. Agrawal, W. Xu, E. Kats, S. Jaskiewicz, M. Freitag, and D. Vilar
+TranslateGemma technical report.
+External Links: 2601.09012,
+Link
+Cited by: Appendix A.
+Guo et al. (2025)
+D. Guo, D. Yang, H. Zhang, J. Song, P. Wang, Q. Zhu, R. Xu, R. Zhang, S. Ma, X. Bi, X. Zhang, X. Yu, Y. Wu, Z. F. Wu, Z. Gou, Z. Shao, Z. Li, Z. Gao, A. Liu, B. Xue, B. Wang, B. Wu, B. Feng, C. Lu, C. Zhao, C. Deng, C. Ruan, D. Dai, D. Chen, D. Ji, E. Li, F. Lin, F. Dai, F. Luo, G. Hao, G. Chen, G. Li, H. Zhang, H. Xu, H. Ding, H. Gao, H. Qu, H. Li, J. Guo, J. Li, J. Chen, J. Yuan, J. Tu, J. Qiu, J. Li, J. L. Cai, J. Ni, J. Liang, J. Chen, K. Dong, K. Hu, K. You, K. Gao, K. Guan, K. Huang, K. Yu, L. Wang, L. Zhang, L. Zhao, L. Wang, L. Zhang, L. Xu, L. Xia, M. Zhang, M. Zhang, M. Tang, M. Zhou, M. Li, M. Wang, M. Li, N. Tian, P. Huang, P. Zhang, Q. Wang, Q. Chen, Q. Du, R. Ge, R. Zhang, R. Pan, R. Wang, R. J. Chen, R. L. Jin, R. Chen, S. Lu, S. Zhou, S. Chen, S. Ye, S. Wang, S. Yu, S. Zhou, S. Pan, S. S. Li, S. Zhou, S. Wu, T. Yun, T. Pei, T. Sun, T. Wang, W. Zeng, W. Liu, W. Liang, W. Gao, W. Yu, W. Zhang, W. L. Xiao, W. An, X. Liu, X. Wang, X. Chen, X. Nie, X. Cheng, X. Liu, X. Xie, X. Liu, X. Yang, X. Li, X. Su, X. Lin, X. Q. Li, X. Jin, X. Shen, X. Chen, X. Sun, X. Wang, X. Song, X. Zhou, X. Wang, X. Shan, Y. K. Li, Y. Q. Wang, Y. X. Wei, Y. Zhang, Y. Xu, Y. Li, Y. Zhao, Y. Sun, Y. Wang, Y. Yu, Y. Zhang, Y. Shi, Y. Xiong, Y. He, Y. Piao, Y. Wang, Y. Tan, Y. Ma, Y. Liu, Y. Guo, Y. Ou, Y. Wang, Y. Gong, Y. Zou, Y. He, Y. Xiong, Y. Luo, Y. You, Y. Liu, Y. Zhou, Y. X. Zhu, Y. Huang, Y. Li, Y. Zheng, Y. Zhu, Y. Ma, Y. Tang, Y. Zha, Y. Yan, Z. Z. Ren, Z. Ren, Z. Sha, Z. Fu, Z. Xu, Z. Xie, Z. Zhang, Z. Hao, Z. Ma, Z. Yan, Z. Wu, Z. Gu, Z. Zhu, Z. Liu, Z. Li, Z. Xie, Z. Song, Z. Pan, Z. Huang, Z. Xu, Z. Zhang, and Z. Zhang
+DeepSeek-r1 incentivizes reasoning in llms through reinforcement learning.
+Nature 645 (8081), pp. 633–638.
+External Links: ISSN 1476-4687,
+Link,
+Document
+Cited by: Introduction,
+Multilingual Reasoning.
+Ji et al. (2025)
+Y. Ji, X. Tian, S. Zhao, H. Wang, S. Chen, Y. Peng, H. Zhao, and X. Li
+AM-thinking-v1: advancing the frontier of reasoning at 32b scale.
+External Links: 2505.08311,
+Link
+Cited by: Appendix A.
+Kargaran et al. (2025)
+A. H. Kargaran, A. Modarressi, N. Nikeghbal, J. Diesner, F. Yvon, and H. Schütze
+MEXA: multilingual evaluation of english-centric llms via cross-lingual alignment.
+External Links: 2410.05873,
+Link
+Cited by: Appendix B.
+Lai and Nissim (2024)
+H. Lai and M. Nissim
+MCoT: multilingual instruction tuning for reasoning consistency in language models.
+arXiv preprint arXiv:2406.02301.
+Cited by: Multilingual Reasoning.
+Li et al. (2024)
+J. Li, S. Huang, A. Ching, X. Dai, and J. Chen
+PreAlign: boosting cross-lingual transfer by early establishment of multilingual alignment.
+In Proceedings of the 2024 Conference on Empirical Methods in Natural Language Processing, Y. Al-Onaizan, M. Bansal, and Y. Chen (Eds.),
+Miami, Florida, USA, pp. 10246–10257.
+External Links: Link,
+Document
+Cited by: Code-Switching.
+Li et al. (2025)
+Q. Li, X. Feng, Y. Ma, Z. Ye, R. Chen, X. Feng, and B. Qin
+Unlocking multilingual reasoning capability of llms and lvlms through representation engineering.
+arXiv preprint arXiv:2511.23231.
+Cited by: Multilingual Reasoning.
+Luo et al. (2025)
+W. Luo, W. X. Zhao, J. Sha, S. Wang, and J. Wen
+MMATH: a multilingual benchmark for mathematical reasoning.
+External Links: 2505.19126,
+Link
+Cited by: Introduction,
+Evaluation Details.
+Mistral-AI et al. (2025)
+Mistral-AI, :, A. Rastogi, A. Q. Jiang, A. Lo, G. Berrada, G. Lample, J. Rute, J. Barmentlo, K. Yadav, K. Khandelwal, K. R. Chandu, L. Blier, L. Saulnier, M. Dinot, M. Darrin, N. Gupta, R. Soletskyi, S. Vaze, T. L. Scao, Y. Wang, A. Yang, A. H. Liu, A. Sablayrolles, A. Héliou, A. Martin, A. Ehrenberg, A. Agarwal, A. Roux, A. Darcet, A. Mensch, B. Bout, B. Rozière, B. D. Monicault, C. Bamford, C. Wallenwein, C. Renaudin, C. Lanfranchi, D. Dabert, D. Mizelle, D. de las Casas, E. Chane-Sane, E. Fugier, E. B. Hanna, G. Delerce, G. Guinet, G. Novikov, G. Martin, H. Jaju, J. Ludziejewski, J. Chabran, J. Delignon, J. Studnia, J. Amar, J. S. Roberts, J. Denize, K. Saxena, K. Jain, L. Zhao, L. Martin, L. Gao, L. R. Lavaud, M. Pellat, M. Guillaumin, M. Felardos, M. Augustin, M. Seznec, N. Raghuraman, O. Duchenne, P. Wang, P. von Platen, P. Saffer, P. Jacob, P. Wambergue, P. Kurylowicz, P. R. Muddireddy, P. Chagniot, P. Stock, P. Agrawal, R. Sauvestre, R. Delacourt, S. Gandhi, S. Subramanian, S. Dalal, S. Gandhi, S. Ghosh, S. Mishra, S. Aithal, S. Antoniak, T. Schueller, T. Lavril, T. Robert, T. Wang, T. Lacroix, V. Nemychnikova, V. Paltz, V. Richard, W. Li, W. Marshall, X. Zhang, and Y. Tang
+Magistral.
+External Links: 2506.10910,
+Link
+Cited by: Introduction,
+6th item.
+Onyame et al. (2026)
+E. Onyame, A. Ghosh, S. Baidya, S. Saha, X. Chen, and C. Agarwal
+CURE-med: curriculum-informed reinforcement learning for multilingual medical reasoning.
+arXiv preprint arXiv:2601.13262.
+Cited by: Code-Switching.
+OpenAI et al. (2024)
+OpenAI, :, A. Jaech, A. Kalai, A. Lerer, A. Richardson, A. El-Kishky, A. Low, A. Helyar, A. Madry, A. Beutel, A. Carney, A. Iftimie, A. Karpenko, A. T. Passos, A. Neitz, A. Prokofiev, A. Wei, A. Tam, A. Bennett, A. Kumar, A. Saraiva, A. Vallone, A. Duberstein, A. Kondrich, A. Mishchenko, A. Applebaum, A. Jiang, A. Nair, B. Zoph, B. Ghorbani, B. Rossen, B. Sokolowsky, B. Barak, B. McGrew, B. Minaiev, B. Hao, B. Baker, B. Houghton, B. McKinzie, B. Eastman, C. Lugaresi, C. Bassin, C. Hudson, C. M. Li, C. de Bourcy, C. Voss, C. Shen, C. Zhang, C. Koch, C. Orsinger, C. Hesse, C. Fischer, C. Chan, D. Roberts, D. Kappler, D. Levy, D. Selsam, D. Dohan, D. Farhi, D. Mely, D. Robinson, D. Tsipras, D. Li, D. Oprica, E. Freeman, E. Zhang, E. Wong, E. Proehl, E. Cheung, E. Mitchell, E. Wallace, E. Ritter, E. Mays, F. Wang, F. P. Such, F. Raso, F. Leoni, F. Tsimpourlas, F. Song, F. von Lohmann, F. Sulit, G. Salmon, G. Parascandolo, G. Chabot, G. Zhao, G. Brockman, G. Leclerc, H. Salman, H. Bao, H. Sheng, H. Andrin, H. Bagherinezhad, H. Ren, H. Lightman, H. W. Chung, I. Kivlichan, I. O’Connell, I. Osband, I. C. Gilaberte, I. Akkaya, I. Kostrikov, I. Sutskever, I. Kofman, J. Pachocki, J. Lennon, J. Wei, J. Harb, J. Twore, J. Feng, J. Yu, J. Weng, J. Tang, J. Yu, J. Q. Candela, J. Palermo, J. Parish, J. Heidecke, J. Hallman, J. Rizzo, J. Gordon, J. Uesato, J. Ward, J. Huizinga, J. Wang, K. Chen, K. Xiao, K. Singhal, K. Nguyen, K. Cobbe, K. Shi, K. Wood, K. Rimbach, K. Gu-Lemberg, K. Liu, K. Lu, K. Stone, K. Yu, L. Ahmad, L. Yang, L. Liu, L. Maksin, L. Ho, L. Fedus, L. Weng, L. Li, L. McCallum, L. Held, L. Kuhn, L. Kondraciuk, L. Kaiser, L. Metz, M. Boyd, M. Trebacz, M. Joglekar, M. Chen, M. Tintor, M. Meyer, M. Jones, M. Kaufer, M. Schwarzer, M. Shah, M. Yatbaz, M. Y. Guan, M. Xu, M. Yan, M. Glaese, M. Chen, M. Lampe, M. Malek, M. Wang, M. Fradin, M. McClay, M. Pavlov, M. Wang, M. Wang, M. Murati, M. Bavarian, M. Rohaninejad, N. McAleese, N. Chowdhury, N. Chowdhury, N. Ryder, N. Tezak, N. Brown, O. Nachum, O. Boiko, O. Murk, O. Watkins, P. Chao, P. Ashbourne, P. Izmailov, P. Zhokhov, R. Dias, R. Arora, R. Lin, R. G. Lopes, R. Gaon, R. Miyara, R. Leike, R. Hwang, R. Garg, R. Brown, R. James, R. Shu, R. Cheu, R. Greene, S. Jain, S. Altman, S. Toizer, S. Toyer, S. Miserendino, S. Agarwal, S. Hernandez, S. Baker, S. McKinney, S. Yan, S. Zhao, S. Hu, S. Santurkar, S. R. Chaudhuri, S. Zhang, S. Fu, S. Papay, S. Lin, S. Balaji, S. Sanjeev, S. Sidor, T. Broda, A. Clark, T. Wang, T. Gordon, T. Sanders, T. Patwardhan, T. Sottiaux, T. Degry, T. Dimson, T. Zheng, T. Garipov, T. Stasi, T. Bansal, T. Creech, T. Peterson, T. Eloundou, V. Qi, V. Kosaraju, V. Monaco, V. Pong, V. Fomenko, W. Zheng, W. Zhou, W. McCabe, W. Zaremba, Y. Dubois, Y. Lu, Y. Chen, Y. Cha, Y. Bai, Y. He, Y. Zhang, Y. Wang, Z. Shao, and Z. Li
+OpenAI o1 system card.
+External Links: 2412.16720,
+Link
+Cited by: Introduction,
+Multilingual Reasoning.
+Poplack (1978)
+S. Poplack
+Syntactic structure and social function of code switching.
+Latino Discourse and Communicative Behavior/Ablex Publishing.
+Cited by: Code-Switching.
+Qi et al. (2025a)
+J. Qi, S. Chen, Z. Xiong, R. Fernández, D. Bitterman, and A. Bisazza
+When models reason in your language: controlling thinking language comes at the cost of accuracy.
+In Findings of the Association for Computational Linguistics: EMNLP 2025, C. Christodoulopoulos, T. Chakraborty, C. Rose, and V. Peng (Eds.),
+Suzhou, China, pp. 20279–20296.
+External Links: Link,
+Document,
+ISBN 979-8-89176-335-7
+Cited by: Introduction,
+3rd item.
+Qi et al. (2025b)
+R. Qi, Z. Man, Y. Chen, F. Mo, J. Xu, and K. Huang
+SoT: structured-of-thought prompting guides multilingual reasoning in large language models.
+In Findings of the Association for Computational Linguistics: EMNLP 2025, C. Christodoulopoulos, T. Chakraborty, C. Rose, and V. Peng (Eds.),
+Suzhou, China, pp. 11024–11039.
+External Links: Link,
+Document,
+ISBN 979-8-89176-335-7
+Cited by: Multilingual Reasoning.
+She et al. (2024)
+S. She, W. Zou, S. Huang, W. Zhu, X. Liu, X. Geng, and J. Chen
+Mapo: advancing multilingual reasoning through multilingual alignment-as-preference optimization.
+arXiv preprint arXiv:2401.06838.
+Cited by: Multilingual Reasoning.
+Son et al. (2025)
+G. Son, D. Yang, H. L. Patel, A. Agarwal, H. Ko, C. Lim, S. Panda, M. Kim, N. Drolia, D. Choi, et al.
+Pushing on multilingual reasoning models with language-mixed chain-of-thought.
+arXiv preprint arXiv:2510.04230.
+Cited by: Code-Switching.
+Tam et al. (2025)
+Z. R. Tam, C. Wu, Y. Y. Chiu, C. Lin, Y. Chen, and H. Lee
+Language matters: how do multilingual input and reasoning paths affect large reasoning models?.
+External Links: 2505.17407,
+Link
+Cited by: Appendix A,
+Appendix A,
+Introduction.
+Wang et al. (2025a)
+Y. Wang, P. Zhang, J. Tang, H. Wei, B. Yang, R. Wang, C. Sun, F. Sun, J. Zhang, J. Wu, Q. Cang, Y. Zhang, F. Huang, J. Lin, F. Huang, and J. Zhou
+PolyMath: evaluating mathematical reasoning in multilingual contexts.
+External Links: 2504.18428,
+Link
+Cited by: Introduction,
+2nd item.
+Wang et al. (2025b)
+Z. Wang, J. Li, H. Zhou, R. Weng, J. Wang, X. Huang, X. Han, J. Feng, C. Deng, and S. Huang
+Investigating and scaling up code-switching for multilingual language model pre-training.
+In Findings of the Association for Computational Linguistics: ACL 2025, W. Che, J. Nabende, E. Shutova, and M. T. Pilehvar (Eds.),
+Vienna, Austria, pp. 11032–11046.
+External Links: Link,
+Document,
+ISBN 979-8-89176-256-5
+Cited by: Code-Switching.
+Wendler et al. (2024)
+C. Wendler, V. Veselovsky, G. Monea, and R. West
+Do llamas work in english? on the latent language of multilingual transformers.
+External Links: 2402.10588,
+Link
+Cited by: Appendix B.
+Xuan et al. (2025)
+W. Xuan, R. Yang, H. Qi, Q. Zeng, Y. Xiao, A. Feng, D. Liu, Y. Xing, J. Wang, F. Gao, J. Lu, Y. Jiang, H. Li, X. Li, K. Yu, R. Dong, S. Gu, Y. Li, X. Xie, F. Juefei-Xu, F. Khomh, O. Yoshie, Q. Chen, D. Teodoro, N. Liu, R. Goebel, L. Ma, E. Marrese-Taylor, S. Lu, Y. Iwasawa, Y. Matsuo, and I. Li
+MMLU-prox: a multilingual benchmark for advanced large language model evaluation.
+External Links: 2503.10497,
+Link
+Cited by: Evaluation Details.
+Yang et al. (2025)
+A. Yang, A. Li, B. Yang, B. Zhang, B. Hui, B. Zheng, B. Yu, C. Gao, C. Huang, C. Lv, C. Zheng, D. Liu, F. Zhou, F. Huang, F. Hu, H. Ge, H. Wei, H. Lin, J. Tang, J. Yang, J. Tu, J. Zhang, J. Yang, J. Yang, J. Zhou, J. Zhou, J. Lin, K. Dang, K. Bao, K. Yang, L. Yu, L. Deng, M. Li, M. Xue, M. Li, P. Zhang, P. Wang, Q. Zhu, R. Men, R. Gao, S. Liu, S. Luo, T. Li, T. Tang, W. Yin, X. Ren, X. Wang, X. Zhang, X. Ren, Y. Fan, Y. Su, Y. Zhang, Y. Zhang, Y. Wan, Y. Liu, Z. Wang, Z. Cui, Z. Zhang, Z. Zhou, and Z. Qiu
+Qwen3 technical report.
+External Links: 2505.09388,
+Link
+Cited by: Introduction.
+Yoo et al. (2024)
+H. Yoo, C. Park, S. Yun, A. Oh, and H. Lee
+Code-switching curriculum learning for multilingual transfer in llms.
+arXiv preprint arXiv:2411.02460.
+Cited by: Code-Switching.
+Zhang et al. (2026)
+X. Zhang, Y. Liang, F. Meng, S. Zhang, K. Huang, Y. Chen, J. Xu, and J. Zhou
+Think natively: unlocking multilingual reasoning with consistency-enhanced reinforcement learning.
+External Links: 2510.07300,
+Link
+Cited by: Appendix A,
+7th item,
+Multilingual Reasoning.
+Appendix A Detailed Experiment Setup
+Data
+For all training-based methods in our experiments, we first perform a cold-start SFT stage on the base models before RL training. For the baseline methods, the cold-start data consist of distilled target-language reasoning traces, whereas for our method, they consist of code-switched reasoning traces.
+For training-based baselines, we largely follow the data recipe of Ji et al. (2025).
+The cold-start SFT data for baselines are trained on 550K samples, including 500K English question–answer reasoning data from Tam et al. (2025) and 50K multilingual question–answer reasoning data distilled by DeepSeek-V3.2-Exp (10K per language). The multilingual queries are randomly sampled from the 500K English data and translated to each language by DeepSeek-V3.2-Exp.
+The cold-start SFT data for PCS uses the same overall structure, except that the multilingual question–answer portion is replaced with code-switched reasoning data: we randomly select 30% of the lines in the English reasoning traces and translate them into the target language using TranslateGemma-4B (Finkelstein et al. 2026).
+For GRPO, we translate all math RL data from Tam et al. (2025) into five languages using DeepSeek-V3.2-Exp and use them for all training-based methods.
+Training Settings
+For SFT on both Qwen3-4B-Base and Qwen3-8B-Base, we train for 2 epochs with a global batch size of 128 and a learning rate of 8×10−58\times 10^{-5}. We pack training samples to a maximum sequence length of 32,768 tokens and set the sequence-parallel size to 4.
+For GRPO on both backbones, we train for 600 update steps with a learning rate of 5×10−65\times 10^{-6}, a maximum response length of 4,096 tokens, and a training batch size of 256. Training is fully on-policy. For each prompt, we sample 8 candidate responses during training, using a sampling temperature of 0.9. We use the same temperature (0.9) at test time. We follow the training settings of M-thinker (Zhang et al. 2026) on our SFT model and using DeepSeek-V3 as the judge model.
+All experiments are conducted on 2x8 H100 GPUs.
+Repetition Detection
+We employ a multi-level repetition detection mechanism to identify abnormal repetition patterns in model-generated text. Specifically, the detection approach comprises three main components:
+•
+Line-level exact match detection: The text is split by line breaks and the frequency of each line’s content is counted. A line is identified as repetitive when it repeats beyond a threshold (≥\geq20 times with length ≥\geq20 characters, or ≥\geq10 times with length ≥\geq50 characters).
+•
+n-gram sequence repetition detection: Based on suffix arrays and LCP (Longest Common Prefix) algorithms, this method uses divsufsort to construct suffix arrays, computes LCP arrays via the kasai algorithm, and employs sparse tables for efficient range queries to identify n-grams of length ≥\geq 2 with repetition counts ≥\geq20.
+•
+Heuristic detection based on n-gram statistics: This approach counts the frequency of fixed-length n-grams (default n=20n=20). When the highest-frequency n-gram appears ≥\geq 20 times, it undergoes further validation using the suffix array method for precise verification.
+The detection process executes in order of priority, sequentially performing line-level matching detection, n-gram statistical detection, and suffix array verification. This method effectively identifies various forms of text repetition, including both local vocabulary repetition and global structural repetition.
+Appendix B Multilingual Alignment
+Figure 7: The MEXA multilingual alignment score of PCS and baselines across model layers.
+We examine whether PCS aligns its internal representations with English reasoning using the MEXA alignment score (Kargaran et al. 2025). Figure 7 shows the MEXA alignment scores (relative to English) across layers. Prior work (Wendler et al. 2024) suggests that LLMs typically rely on middle layers for reasoning, lower layers for task understanding, and upper layers for language realization. PCS exhibits a level of alignment comparable to Naive RL—and higher than SLC RL—in the middle layers (10–25). Since Naive RL mainly performs reasoning in English, this result suggests that PCS preserves a stronger alignment with English-style reasoning representations during the reasoning process. In contrast, PCS achieves the lowest alignment scores in the upper layers, indicating larger divergence from English in language realization. Overall, PCS maintains alignment with English reasoning while producing target-language reasoning outputs.
+Appendix C Analysis of Potential Line-Level Reward Hacking
+Since PCS measures target-language usage at the line (step) level, one potential failure mode is that the policy may pack many English reasoning tokens into a single long line, while keeping other lines in the target language, thereby satisfying the Step-Level Language Consistency (SLC) constraint while retaining English-style reasoning.
+To examine this possibility, we analyze PCS responses on MMATH. For each response, we tokenize every line using Qwen3’s tokenizer. We identify the longest line of each response (measured in tokens), and report the mean of this value over the evaluation set. As shown in Table 3, PCS indeed tends to produce longer longest-lines than the baselines, suggesting that line length could be a confounding factor for line-level language measurement.
+We further test whether the longest line contains substantial non-target-language content. For each response, we apply (i) langdetect to the longest line to obtain a language label, and compute the language consistency (LC) as the percentage of longest lines classified as the target language; and (ii) we use DeepSeek-V3 as a detector to estimate the code-switching ratio within the longest line. The prompt is detailed at Table C, and we report the mean of the code-switching label (0/1) over the evaluation set. Table 4 shows that the longest lines are overwhelmingly classified as the target language by langdetect (LC ≥\geq 96.7% across all languages). Moreover, the estimated intra-line code-switching ratio is very low (0.7–1.6%), indicating that PCS does not appear to hide large amounts of English reasoning inside the longest line.
+Overall, while PCS shows a tendency to generate longer lines, we find no evidence that it exploits this behavior to bypass the line-level SLC constraint. These results support the reliability of our line-level language measurement in practice.
+Code-Switching Detecting Prompt
+{text}
+Please determine whether the language of the given text is consistent, meaning it contains only a single language (excluding mathematical content).
+Return 0 if it contains only one language, and 1 if it mixes multiple languages. Output exactly 0 or 1 with no additional text or explanations.
+Figure 8: Instructions used for Prompt Control
+Method
+FR
+PT
+JA
+KO
+TH
+Naive RL
+178
+169
+181
+173
+201
+SoftLC RL
+184
+160
+169
+139
+197
+M-Thinker
+145
+140
+145
+158
+183
+PCS
+223
+220
+193
+183
+195
+Table 3: Average token length of the longest line of PCS’s response on MMATH.
+Statistics
+FR
+PT
+JA
+KO
+TH
+LC(%)
+99.1
+98.8
+98.7
+96.7
+99.3
+CS Ratio(%)
+0.7
+1.6
+1.2
+1.2
+1.5
+Table 4: Language Consistency (LC, detect using langdetect tool) and Code-Switching Ratio (CS Ratio, detect using DeepSeek-V3) of the longest line of PCS’s response on MMATH.
+Appendix D Reference Update and KL
+Figure 9: The ablation results for PCS and PCS without reference-model reset and KL regularization.
+As described in Section Progressive Code-Switching RL, we reset the reference model and apply KL regularization when the target SLC⁡(T,L)\mathrm{SLC}(T,L) become large. The reason is that, in the late stage of training, the model is encouraged to produce almost entirely target-language reasoning, making the policy more prone to drifting away from the earlier policy. If left unconstrained, this drift can destabilize RL optimization and hurt final performance. Reference-model reset mitigates this mismatch by updating the optimization anchor to a policy that is better aligned with the current transfer stage, while KL regularization keeps subsequent updates controlled. As shown in Figure 9, removing these components leads to a substantial performance drop, highlighting their role in stabilizing progressive language transfer.
+Appendix E Reward Hacking for Response-Level Language Consistency
+As demonstrated in Figures 10 and 11, when prompted with a Thai math question, M-Thinker’s response exhibits extensive token-level code-switching between English and Chinese. However, when we apply the langdetect tool to identify the response-level language, it returns “[th:0.9999999495640537]”, indicating that the response is entirely Thai, which is clearly not the case. Although M-Thinker produces the correct answer, it relies on English and Chinese reasoning abilities and hacks the response-level language detector in a highly unreadable manner.
+Figure 10: Case Study of M-Thinker’s model for one sampled Thai math question. The language of this response detected by langdetect is: [th:0.9999999495640537]
+Figure 11: Case Study of PCS’s model for one sampled Thai math question.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

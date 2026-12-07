@@ -1,0 +1,896 @@
+The State-Prediction Separation Hypothesis
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Prediction and State Preparation
+3 The State-Prediction Separation Transformer
+Training Efficiency
+Inference Efficiency
+4 Experimental Setup
+Baselines
+Data
+Training
+Evaluation
+5 Results
+Performance and Efficiency
+State and Prediction Role Separation
+Which Stream Should Persist, and at What Window?
+Analysis: Why Does Separation Help?
+6 Related Work
+Tension Between Present and Future Predictions
+Adding Compute on the Input Side
+Enriching the Future-Prediction Signal
+7 Discussion
+References
+A Full Transformer Notation
+B Full Main Results
+C Seed Variance and Statistical Tests
+License: arXiv.org perpetual non-exclusive license
+arXiv:2607.01218v1 [cs.CL] 01 Jul 2026
+The State-Prediction Separation Hypothesis
+Giovanni Monea†
+Nathan Godey†
+Kianté Brantley⋄
+Yoav Artzi†
+Abstract
+Transformers use the same forward computation stream to both predict the next token and store useful state for future token predictions.
+We formulate the state-prediction separation hypothesis: disentangling the two roles yields better language modeling performance.
+We design a Transformer variant that uses two computation streams to separate the two functions, and conduct pretraining experiments across various scales. Our experiments show that state-prediction separation consistently offers better data and compute efficiencies, improving validation loss and outperforming standard Transformers by 2–3 percentage points on average on downstream tasks. We also conduct extensive empirical analysis that rules out potential confounders and demonstrates the fundamental difference in the gradients our design entails.
+†Cornell University ⋄Harvard University
+giovanni@cs.cornell.edu, {ng554, yoavartzi}@cornell.edu
+kdbrantley@g.harvard.edu
+Figure 1: Standard versus State-Prediction Separation Transformer. Top: The standard Transformer uses the same hidden states for both memory and prediction. Our variant separates these roles: input token xix_{i} time steps form a persistent state, while prediction token steps ρi\rho_{i} produce next-token predictions. Bottom: At 1.6B parameters, State-Prediction Separation matches the validation loss of a standard Transformer trained on 4747B tokens while using 2.6×2.6\times fewer tokens (pre-decay). At an 1818B-token pre-decay budget, it already achieves Δ​NLL=−0.071\Delta\mathrm{NLL}=-0.071 versus standard.
+1 Introduction
+Attention-based architectures, including the Transformer (Vaswani et al., 2017) and earlier recurrent designs (Bahdanau et al., 2015), have dual use for the activations computed at each time step: they are used to predict the output of that time step (i.e., token in language models) and are attended to by subsequent steps.
+The first role is focused on prediction; the second on capturing state information to be reused later on.
+Generally, these two functions are entangled in the same representation and computation stream (i.e., forward path).
+In this paper, we propose and study the following hypothesis in large language models (LLMs):
+Hypothesis: State-Prediction Separation (SPS; informal)
+The next-token prediction computation and state representation compete when forced through the same computation. Routing them through separate streams yields better language modeling.
+Technically, we separate the state and prediction functionalities by inserting an additional computation time step before predicting the next token (Figure 1). Time steps then appear in pairs: first, the token previously generated is processed, but no new token is emitted. An additional time step follows, which emits the next token to generate. The key-value (KV) entries from the first of the two steps are added to the KV cache, while the entries of the latter of the two are discarded.11
+1
+In practice, as we describe in section 3, we retain prediction KV activations within a sliding window.
+This design distinguishes between two streams: a state stream and a prediction stream.
+We conduct extensive experiments pretraining a set of LLMs at common research scales, from 53M to 1.678B parameters.
+The main result is that SPS significantly improves pretraining performance over standard Transformers in both token-equivalent and compute-equivalent settings.
+Figure 1 illustrates one of the key results: non-separating baselines cannot match the training loss of an SPS Transformer even with double the number of training tokens.
+We also show that state-prediction separation outperforms several variants controlling for SPS’s compute and memory overheads, proving that separation is the key component in the improvements we report.
+Our code is available at https://github.com/lil-lab/sps.
+2 Prediction and State Preparation
+We consider a standard autoregressive Transformer with vocabulary VV, depth LL, and parameters θ\theta.
+Appendix A details the full architecture.
+The input is a sequence x=(x1,…,xT)x=(x_{1},\ldots,x_{T}).
+At sequence position ii with input token xix_{i}, the model computes a per-layer hidden state hi(l)∈ℝdh_{i}^{(l)}\in\mathbb{R}^{d}, where l=1,…,Ll=1,\dots,L, hi(0)h_{i}^{(0)} is the token embedding, and hi(L)h_{i}^{(L)} the final representation. Each position ii also contributes entries to the key-value (KV) cache.
+Through causal attention, all the past keys and values (i.e., from positions k<ik<i) contribute to the final representation hi(L)h_{i}^{(L)}, which is then used to compute the next-token distribution.
+Each hidden state hi(l)h_{i}^{(l)} plays two roles: it is part of the computation of the immediate prediction for xi+1x_{i+1}, and it produces KV entries read by every later position.
+This double role is reflected in the optimization gradients, as they are computed through backpropagation.
+The language modeling training loss is ℒ=1T−1​∑i=1T−1ℓi\mathcal{L}=\frac{1}{T-1}\sum_{i=1}^{T-1}\ell_{i}, with the per-position cross-entropy loss ℓi=−log⁡p⁡(xi+1∣x≤i)\ell_{i}=-\log p(x_{i+1}\mid x_{\leq i}).
+The parameters θ\theta are used repeatedly in each position i=1,…,Ti=1,\dots,T in the Transformer.
+We isolate the gradients for each position ii by denoting ∇θiℒ\nabla_{\theta_{i}}\mathcal{L}, and can similarly denote ∇θiℓj\nabla_{\theta_{i}}\ell_{j} to denote the gradients for position ii from the loss at position jj.22
+2
+This follows how the forward pass creates a rolled-out computation graph with the parameters θ\theta used repeatedly.
+The gradients of the loss ℒ\mathcal{L} by θ\theta are the linear sum of all per-position gradients:
+∇θℒ=∑i=1T−1∇θiℒ=1T−1​∑i=1T−1∑j=1T−1∇θiℓj=1T−1​∑i=1T−1∑j=iT−1∇θiℓj.\nabla_{\theta}\mathcal{L}\;=\;\sum_{i=1}^{T-1}\nabla_{\theta_{i}}\mathcal{L}\;=\;\frac{1}{T-1}\sum_{i=1}^{T-1}\sum_{j=1}^{T-1}\nabla_{\theta_{i}}\ell_{j}\;=\;\frac{1}{T-1}\sum_{i=1}^{T-1}\sum_{j=i}^{T-1}\nabla_{\theta_{i}}\ell_{j}\;\;.
+(1)
+The last term follows pruning every non-causal ℓj\ell_{j}, because of the causality in attention, each step’s parameters affect only the current and future losses.
+Separating the step’s own loss (j=ij=i) from the losses back-propagated only through the KV cache (j>ij>i) decomposes the gradient by source:
+∇θℒ=∑i=1T−1[1T−1​∇θi​ℓi⏟Prediction+1T−1​∑j=i+1T−1∇θiℓj⏟State].\nabla_{\theta}\mathcal{L}\;=\;\sum_{i=1}^{T-1}\;[\;\underbrace{\vphantom{\sum_{i=j+1}^{T-1}}\tfrac{1}{T-1}\nabla_{\theta_{i}}\ell_{i}}_{\text{Prediction}}\;+\;\underbrace{\tfrac{1}{T-1}\sum_{j=i+1}^{T-1}\nabla_{\theta_{i}}\ell_{j}}_{\text{State}}\;]\;\;.
+(2)
+Time step ii contributes gradients for the prediction of xi+1x_{i+1} — the prediction task — and for the preparation of keys and values that help all later positions j>ij>i make better predictions — the state representation task. Both components flow (i.e., back-propagate) through the same hidden state hi(l)h_{i}^{(l)}, which is therefore optimized to conflate the two roles in a single set of activations.
+3 The State-Prediction Separation Transformer
+We separate the two roles by augmenting the standard Transformer with an additional learned token, <predict>, inserted after every input token.
+Given an input sequence x=(x1,…,xT)x=(x_{1},\ldots,x_{T}), we form an augmented sequence by interleaving dummy tokens ρi\rho_{i}, all set to a new <predict> token:
+x→(x1,ρ1,x2,ρ2,…,xT,ρT).x\rightarrow(x_{1},\rho_{1},\;x_{2},\rho_{2},\;\ldots,\;x_{T},\rho_{T})\;\;.
+(3)
+The two tokens xix_{i} and ρi\rho_{i} at index ii share the same position encoding. The model now maintains two interleaved streams of representations: an input stream {xi}i=1T\{x_{i}\}_{i=1}^{T} that we use to carry the state forward, and a prediction stream {ρi}i=1T\{\rho_{i}\}_{i=1}^{T} that we use to emit next-token predictions.
+Beyond a sliding window of size ww, only key-value elements from the input stream positions are available in the KV cache, to be attended by later positions.
+The sliding window allows to attend to the specific token-choice representations for a short horizon (i.e., for local coherence).
+The prediction xi+1x_{i+1} is done at the position of ρi\rho_{i}, so the loss is applied only at ρi\rho_{i} positions:
+ℒ=1T−1∑i=1T−1−logp(xi+1∣x1,ρ1,…,xi,ρi).\mathcal{L}=\frac{1}{T-1}\sum_{i=1}^{T-1}-\log p\bigl(x_{i+1}\mid x_{1},\rho_{1},\ldots,x_{i},\rho_{i}\bigr)\;\;.
+(4)
+In a standard Transformer, the two streams are tied together: ρi\rho_{i} does not exist, and the same representations hi(l)h_{i}^{(l)} at each position must simultaneously pack the information to emit the prediction for xi+1x_{i+1} and produce the keys and values read by every later position. The two gradient components of Equation 2 (the prediction term ∇θiℓi\nabla_{\theta_{i}}\ell_{i} and the state-preparation term ∑j>i∇θiℓj\sum_{j>i}\nabla_{\theta_{i}}\ell_{j}) are routed through one and the same hi(ℓ)h_{i}^{(\ell)}, with no architectural separation. Figure 1 illustrates the State-Prediction Separation Transformer (SPS), and compares it to the standard architecture.
+We can now make the informal hypothesis from section 1 precise in this two-stream notation:
+Hypothesis: State-Prediction Separation (formal)
+The prediction gradients ∇θρiℓi\nabla_{\theta_{\rho_{i}}}\ell_{i} and the state-preparation gradients ∑j>i∇θxiℓj\sum_{j>i}\nabla_{\theta_{x_{i}}}\ell_{j} are both used to optimize the computation of the same representations hih_{i}, thereby competing with each other in the standard Transformer. Separating the hidden representations to hρih_{\rho_{i}} and hxih_{x_{i}} and routing the gradients appropriately separates the two functions, and yields lower next-token loss at matched parameter count.
+At training time, we realize this separation through an attention mask. In SPS, input entries are persistent, while <predict> entries are evicted once they leave a sliding window of size ww. A query qq at step ii (i.e., either xix_{i} or ρi\rho_{i}) attends to all causal input entries and only recent <predict> entries.
+The only difference between input and prediction positions is that prediction positions attend to their corresponding input position:
+𝒜SPS(i,q)={xk:k≤i}⏟All causal inputs∪{{ρk:i−w≤k<i}if ​q=xi{ρk:i−w≤k≤i}if ​q=ρi⏟Recent <predict> entries.\mathcal{A}_{\mathrm{SPS}}(i,q)=\underbrace{\{x_{k}:k\leq i\}}_{\text{All causal inputs}}\;\cup\;\underbrace{\begin{cases}\{\rho_{k}:i-w\leq k<i\}&\text{if }q=x_{i}\\
+\{\rho_{k}:i-w\leq k\leq i\}&\text{if }q=\rho_{i}\end{cases}}_{\text{Recent {<predict>} entries}}\;\;.
+(5)
+The persistent KV cache of SPS contains only input entries; <predict> entries are read by at most ww later queries before being discarded. This routes the two gradient components of Equation 2 to different streams. Input representations hxi(l)h_{x_{i}}^{(l)} are visible to every later query, so they accumulate the full state-preparation gradient ∑j>i∇hxi(l)ℓj\sum_{j>i}\nabla_{h_{x_{i}}^{(l)}}\ell_{j}. <predict> representations hρi(l)h_{\rho_{i}}^{(l)} are visible only within a window. Their gradient is dominated by the immediate prediction term ∇θρiℓi\nabla_{\theta_{\rho_{i}}}\ell_{i}, with a contribution limited to at most w−1w-1 following state-preparation losses.
+Figure 1 contrasts a standard Transformer with our SPS Transformer.
+Training Efficiency
+Our method increases compute in order to separate the state and prediction streams, which makes training more expensive due to the doubled context length. We efficiently simulate the sliding window through attention masking, and apply the same mechanism to prevent attention from crossing document boundaries.
+Inference Efficiency
+The additional cost is negligible at inference. Forwarding one or a few tokens simultaneously incurs essentially the same latency. This is a well-known property that motivates speculative decoding (Chen et al., 2023; Leviathan et al., 2023). Concretely, SPS’s persistent KV cache contains only input tokens, matching the size of a standard Transformer cache, with a bounded ww-slot ring buffer holding the most recent <predict> entries. Each generated token triggers a single decode step that forwards the pair (xi,ρi)(x_{i},\rho_{i}) jointly and reads next-token logits from the <predict> hidden state.
+4 Experimental Setup
+Baselines
+We compare SPS to a standard Transformer (Standard) and to two ablations. The first, 2x Memory, retains both input and <predict> entries in the KV cache throughout the sequence. The model gains computational capacity from its doubled context length, but its persistent memory footprint also doubles, and <predict> entries still serve both prediction and state-preparation.
+The second, Delayed State, inserts a <predict> token after every input, giving the model an extra computation step before each prediction, but commits the persistent state at the <predict> slot, one step after the input. Compared to SPS, this variant delays state preparation as well, and performs both prediction and state preparation together at the <predict> slot. A query qq at step ii attends to the ww most recent input entries,
+using the same fixed-size ephemeral window as SPS but populated by input
+entries rather than <predict> entries, and to all causal <predict> entries.
+Delayed State keeps the persistent KV cache size roughly equivalent to Standard’s. However, unlike SPS, no separation between roles is enforced. The <predict> stream carries both prediction and state. Delayed State therefore differs from SPS only in whether the two streams are separated.
+XS
+S
+M
+L
+XL
+Layers (LL)
+8
+12
+24
+36
+48
+Hidden size (dd)
+512
+768
+1024
+1280
+1600
+Heads (HH)
+8
+12
+16
+20
+25
+FFN size
+1536
+2304
+3072
+3840
+4800
+Parameters
+53M
+131M
+379M
+831M
+1.678B
+Table 1: Model configurations across the five scales.
+All variants share the same backbone, a pre-normalized Transformer blocks with RMSNorm (Zhang and Sennrich, 2019), SwiGLU feed-forward networks (Shazeer, 2020) of intermediate size 3​d3d, rotary positional embeddings (Su et al., 2021), no biases on linear layers, a weight-tied unembedding, and a context length of 4,0964{,}096 tokens. We evaluate five scales, summarized in Table 1. For S, M, L, and XL, we follow the GPT-2 (Radford et al., 2019) recipe, and we add XS as a smaller scale. SPS, 2x Memory, Delayed State, and Reverse SPS use the same backbone, parameter count, and hyperparameters as Standard at every scale, differing only in attention pattern. Unless otherwise specified, all sliding-window variants use w=64w{=}64 at every scale.
+Data
+We pretrain on FineWeb-Edu (Penedo et al., 2024), a high-quality educational subset of FineWeb, and tokenize with the GPT-2 tokenizer. Sequences are packed across document boundaries, with an end-of-sequence token (<eos>) inserted between consecutive documents to delimit them. Attention is masked so that queries within a document cannot attend to keys from any other document, and we exclude <eos> positions from the next-token loss so that the model is never trained to predict the start of an unrelated document. Each model is trained for 2020B tokens by default. This budget meets or exceeds the Chinchilla compute-optimal ratio of ≈20{\approx}20 tokens per parameter (Hoffmann et al., 2022) at every scale, except for XL (which is under-trained due to its higher cost of training).33
+3
+Chinchilla-optimal ≈\approx 1.11.1B, 2.62.6B, 7.67.6B, 16.616.6B, and 33.633.6B tokens for XS, S, M, L, and XL. To obtain a fair GPU-hours comparison, we additionally train Standard for 4040B tokens (except for XL, that is trained for 47B tokens, until it matches SPS validation loss). All runs see the same data in the same order.
+Training
+We base our training code on nanoGPT (Karpathy, 2022), including its standard hyperparameters.44
+4
+AdamW with β1=0.9\beta_{1}{=}0.9, β2=0.95\beta_{2}{=}0.95, weight decay 0.10.1, gradient clipping at 1.01.0, and peak learning rate ×10−46\!\times\!10^{-4}. The global batch size is 9696 sequences of length 4,0964{,}096, i.e., ≈400,000\approx\!400{,}000 tokens per gradient update. All models are trained in bfloat16 mixed precision. We use a learning-rate schedule (Hägele et al., 2024) consisting of a brief linear warmup, a constant phase at the peak learning rate, and a linear decay covering the final 10%10\% of training tokens. For faster training, we adapt the open-source Triton implementation of FlashAttention (Dao et al., 2022) to support the sliding-window and <predict>-token attention patterns of SPS, Delayed State, and 2x Memory, so that all variants train at comparable throughput; we found alternatives such as FlexAttention (Dong et al., 2024) to be either memory-inefficient or substantially slower in our setting. All XS/S/M/L runs use 22 NVIDIA H100 8080 GB GPUs, while all XL runs use 22 NVIDIA B200 GPUs, with data-parallel distributed training. All runs in the main results use a single seed (i.e., the data ordering and weight-initialization seed are matched across methods).
+Evaluation
+We report three families of metrics. (a) Validation loss. Held-out NLL on FineWeb-Edu, our pretraining distribution. (b) Generalization. Corpus NLL averaged over four out-of-distribution corpora (WikiText (Merity et al., 2017), C4 (Raffel et al., 2020), Pile-Books3 (Gao et al., 2020), GovReport (Huang et al., 2021)), and zero-shot accuracy averaged over five standard benchmarks (ARC-Easy (Clark et al., 2018), HellaSwag (Zellers et al., 2019), PIQA (Bisk et al., 2020), SciQ (Welbl et al., 2017), LAMBADA (Paperno et al., 2016)), evaluated as standard practice via the LM Evaluation Harness (Gao et al., 2024). (c) Inference efficiency. End-to-end throughput (tokens/s) and peak GPU memory measured on a single NVIDIA H100 for a batch of 1616 sequences with a prefill of 10241024 tokens followed by 30723072 decode steps, reported as ratios relative to Standard at the same scale. Every method runs through the same generation loop, KV-cache layout, and Triton attention path, with each method using the fused kernel matched to its own attention pattern.
+5 Results
+Figure 2: SPS trains faster and reaches lower loss at every scale. FineWeb-Edu validation NLL vs. tokens seen (top) and GPU-hours (bottom). The top row includes LR cool down.
+Validation Loss
+Generalization
+Inference Efficiency
+Size
+Method
+FineWeb-Edu (↓\downarrow)
+Corpus NLL (↓\downarrow)
+Task Accuracy (%, ↑\uparrow)
+Throughput (×\times, ↑\uparrow)
+Peak Memory (×\times, ↓\downarrow)
+XS
+Standard
+3.1073.107
+4.3354.335
+44.944.9
+1.001.00
+1.001.00
+2x Memory
+3.073 (−0.034-0.034)
+4.311 (−0.024-0.024)
+47.3 (+2.4+2.4)
+0.93 (−0.07-0.07)
+1.81 (+81%+81\%)
+Delayed State
+3.086 (−0.021-0.021)
+4.312 (−0.023-0.023)
+46.9 (+2.0+2.0)
+0.94 (−0.06-0.06)
+1.01 (+1%+1\%)
+SPS
+3.065 (−0.042-0.042)
+4.243 (−0.092-0.092)
+47.3 (+2.5+2.5)
+0.94 (−0.06-0.06)
+1.01 (+1%+1\%)
+S
+Standard
+2.8582.858
+4.0184.018
+49.549.5
+1.001.00
+1.001.00
+2x Memory
+2.829 (−0.030-0.030)
+3.981 (−0.036-0.036)
+51.1 (+1.5+1.5)
+0.93 (−0.07-0.07)
+1.81 (+81%+81\%)
+Delayed State
+2.829 (−0.029-0.029)
+3.992 (−0.026-0.026)
+51.8 (+2.2+2.2)
+0.94 (−0.06-0.06)
+1.01 (+1%+1\%)
+SPS
+2.810 (−0.048-0.048)
+3.913 (−0.105-0.105)
+51.8 (+2.3+2.3)
+0.94 (−0.06-0.06)
+1.01 (+1%+1\%)
+M
+Standard
+2.6482.648
+3.7323.732
+55.855.8
+1.001.00
+1.001.00
+2x Memory
+2.610 (−0.038-0.038)
+3.687 (−0.045-0.045)
+57.3 (+1.4+1.4)
+0.93 (−0.07-0.07)
+1.81 (+81%+81\%)
+Delayed State
+2.611 (−0.037-0.037)
+3.701 (−0.031-0.031)
+57.5 (+1.7+1.7)
+0.95 (−0.05-0.05)
+1.01 (+1%+1\%)
+SPS
+2.591 (−0.058-0.058)
+3.627 (−0.106-0.106)
+58.7 (+2.9+2.9)
+0.95 (−0.05-0.05)
+1.01 (+1%+1\%)
+L
+Standard
+2.5372.537
+3.5983.598
+60.160.1
+1.001.00
+1.001.00
+2x Memory
+2.495 (−0.042-0.042)
+3.542 (−0.055-0.055)
+62.1 (+1.9+1.9)
+0.83 (−0.17-0.17)
+1.78 (+78%+78\%)
+Delayed State
+2.491 (−0.045-0.045)
+3.532 (−0.066-0.066)
+61.3 (+1.2+1.2)
+0.90 (−0.10-0.10)
+1.01 (+1%+1\%)
+SPS
+2.470 (−0.067-0.067)
+3.484 (−0.113-0.113)
+62.6 (+2.5+2.5)
+0.90 (−0.10-0.10)
+1.01 (+1%+1\%)
+XL
+Standard
+2.4582.458
+3.4873.487
+63.263.2
+1.001.00
+1.001.00
+2x Memory
+2.411 (−0.047-0.047)
+3.423 (−0.064-0.064)
+64.3 (+1.0+1.0)
+0.64 (−0.36-0.36)
+1.75 (+75%+75\%)
+Delayed State
+2.410 (−0.048-0.048)
+3.433 (−0.055-0.055)
+64.8 (+1.6+1.6)
+0.94 (−0.06-0.06)
+1.01 (+1%+1\%)
+SPS
+2.390 (−0.068-0.068)
+3.338 (−0.149-0.149)
+66.3 (+3.1+3.1)
+0.94 (−0.06-0.06)
+1.01 (+1%+1\%)
+Table 2: SPS outperforms all baselines on quality while remaining comparable to Standard in memory and throughput. Main results across XS–XL. Bold marks the best per column within each size; SPS rows are shaded. Task accuracy averages 5 zero-shot benchmarks; Corpus NLL averages 4 corpora. Throughput is end-to-end tokens/sec for a combined prefill 1k + decode 3k workload relative to Standard on H100; Peak Memory is the ratio of peak GPU memory used during decode.
+Performance and Efficiency
+Table 2summarizes performance and efficiency findings.
+SPS attains the lowest validation NLL on FineWeb-Edu at every scale, with the gap over Standard widening from −0.042-0.042 at XS to −0.068-0.068 at XL. Figure 2 shows that at matched training tokens SPS reaches lower validation NLL than Standard throughout training (top), and that at matched GPU-hours SPS eventually overtakes Standard at every scale (bottom). Even doubling Standard’s pre-decay training budget from 1818B to 3636B tokens does not close the gap. SPS thus reaches Standard’s quality on roughly half the training data, with the data-efficiency ratio widening as scale grows. This is an important property as high-quality human-generated text approaches projected exhaustion (Villalobos et al., 2024). The improvement carries over to held-out generalization. Corpus NLL on four out-of-distribution corpora drops by 0.090.09–0.110.11 across scales, and zero-shot accuracy on five standard benchmarks improves by 2.32.3–3.1%3.1\%. Figure 4 shows this trend directly.
+Crucially, this quality gain comes at minimal increase in inference cost. SPS’s persistent KV cache is the same size as Standard’s (peak memory ratio 1.011.01), and end-to-end throughput is within 66–10%10\% of Standard at all scales. While each result above is from a single training run, we verify with a 33-seed sweep at S, 1010B that SPS’s gap over Standard, Delayed State, and 2x Memory is significant at p<0.005p<0.005 (one-sided Welch’s tt-test; Appendix C).
+Takeaway 1: SPS outperforms Standard in validation loss, generalization, and learning speed at every scale, matching Standard’s persistent memory footprint and inference throughput while reaching Standard’s quality on roughly half the training data.
+State and Prediction Role Separation
+2x Memory keeps every <predict> entry persistent at the same per-step compute as SPS, which discards <predict> entries beyond the window. SPS is consistently better in validation NLL across XS–XL, even though it has half the persistent KV cache. This shows that the gain is not capacity-based. Keeping <predict> entries persistent forces each one to serve both as a prediction site and as a state carrier for later queries, re-coupling the two streams that SPS separates.
+A second hypothesis is that SPS benefits only from giving the model an additional Transformer step before the persistent state is committed. Delayed State tests this directly. It has the same per-step compute as SPS and the same persistent-cache size as Standard and SPS, but commits the persistent state at the <predict> slot, one step after the input, and so does not separate the two roles. Delayed State does improve over Standard, confirming that the extra computation step carries some benefit, but at every scale SPS remains consistently better, by 0.0190.019–0.0210.021 in validation NLL and by 0.060.06–0.070.07 in corpus NLL (Table 2).
+Takeaway 2: The specific structure of state-prediction separation in SPS matters more than extra computations or even simply doubling the memory.
+Which Stream Should Persist, and at What Window?
+We additionally run a Reverse SPS variant that swaps the two roles. <predict> entries from the persistent state and input entries are windowed and used to emit the next-token prediction. This is the mirror image of SPS, which predicts from <predict> and stores state from input. This isolates whether the specific role assignment matters. We jointly ablate the <predict>-window size ww and the choice of persistent stream at the S scale, where a sweep is cheap to run, and reuse the resulting ww across all scales in the main experiments (Figure 4). Both SPS and Delayed State show nearly constant performance across all w∈{0,16,64,256}w\in\{0,16,64,256\}, with w=64w{=}64 as the empirical best by a small margin; we therefore fix w=64w{=}64 at every scale. Reverse SPS matches SPS at moderate ww but degrades sharply at small ww, where windowing the input stream cuts off recent input visibility. SPS’s ordering is the more robust default: persisting inputs tolerate a wider range of ww before quality drops.
+Takeaway 3: SPS is robust to window size, while Reverse SPS collapses at small ww. Persisting the input stream is the more forgiving design.
+Figure 3: SPS gives consistent downstream accuracy gains, with the largest observed gain at the largest scale. SPS improves average accuracy at every scale, with gains of roughly 22–33 percentage points and the largest gain observed at XL.
+Figure 4: SPS works best at small but non-zero ww, and outperforms Reverse SPS at every window. Final FineWeb-Edu validation NLL vs. <predict>-window size for SPS, Delayed State, and Reverse SPS at S, after 2020B training tokens.
+((a)) Per-offset gradient ratio r⁡(p,k)r(p,\,k) for Standard, SPS, and Delayed State. For SPS and Delayed State, solid curves are the input stream (p=xip{=}x_{i}) and dotted curves the prediction stream (p=ρip{=}\rho_{i}). Bold curves are Savitzky–Golay–smothed (Savitzky and Golay, 1964) trends. The faint curves underneath are the raw per-offset means. SPS’s input stream consistently sustains more future-loss gradient; Delayed State’s prediction stream stays low, and its input stream collapses past the ephemeral window k=64k{=}64.
+((b)) Per-position NLL degradation when each method’s persistent state is restricted to a window of size w=64w{=}64, plotted against the document-relative query position tt at each scale. Bold curves are Savitzky–Golay–smoothed (Savitzky and Golay, 1964) trends. The faint curves underneath are the raw per query position means. SPS’s curve sits uniformly above Delayed State’s, with the late-position gap ranging from ∼2.0×\sim\!2.0\times at XS to ∼1.3×\sim\!1.3\times at XL. SPS’s persistent keys carry more future-relevant information and evicting them is more hurtful.
+Figure 5: Analysis of SPS. (a) Where future-loss gradient lands during training. (b) How much the persistent state is actually used at inference.
+Analysis: Why Does Separation Help?
+Following Equation 2, we probe how each architecture allocates gradients between the prediction role (the immediate loss ℓi\ell_{i}) and the state representation role (future losses ℓj\ell_{j}, j>ij>i) at training time, and what this implies at inference.
+Recall that we denote as ∇iℓj\nabla_{i}\ell_{j} the gradients from the loss term ℓj\ell_{j} due to the use of the parameters in position ii.
+In SPS and Delayed State each step ii occupies two positions in the interleaved sequence: an input slot xix_{i} where the input token is read, and a predict slot ρi\rho_{i} where the cross-entropy ℓi\ell_{i} is computed (the only position where a prediction happens).
+Both positions use the parameters θ\theta. Therefore, we can separate the gradients to ∇xiℓj\nabla_{x_{i}}\ell_{j} and ∇ρiℓj\nabla_{\rho_{i}}\ell_{j}.
+Because xix_{i}’s hidden states feed into ρi\rho_{i}, both slots receive non-zero gradient from ℓi\ell_{i} even though the loss is realized only at ρi\rho_{i}.
+This is in contrast to Standard, where each step occupies a single position with gradients ∇iℓj\nabla_{i}\ell_{j}.
+For every source position pp at step ii (so p∈{xi,ρi}p\in\{x_{i},\rho_{i}\} in SPS and Delayed State, p=xip=x_{i} in Standard), we isolate ∇pℓi+k\nabla_{p}\ell_{i+k}, the gradients from the step-kk-ahead loss, and compute the ratio55
+5
+We exclude the language-model head from θp\theta_{p}, since it carries only the present-loss prediction role we are trying to isolate.
+r⁡(p,k)=∥∇θpℓi+k∥2∥∇θpℓi∥2,r(p,\,k)\;=\;\frac{\bigl\lVert\nabla_{\theta_{p}}\,\ell_{i+k}\bigr\rVert_{2}}{\bigl\lVert\nabla_{\theta_{p}}\,\ell_{i}\bigr\rVert_{2}}\;\;,
+(6)
+the magnitude of position-pp gradients coming from the loss kk steps ahead relative to the current time step gradients. We average rr over 8,0008{,}000 examples (1,0001{,}000 documents, 88 source positions each) for k≤512k\leq 512, separately on input positions (p=xip{=}x_{i}) and prediction positions (p=ρip{=}\rho_{i}) for SPS and Delayed State. 5(a) shows a clean dichotomy. SPS’s input stream carries more future-loss gradient than Standard at every offset, and its prediction stream carries strictly less, meaning the two roles are routed to different tokens. Delayed State reduces this separation. Its prediction stream stays uniformly low, and its input stream falls below SPS past the <predict> window k=64k{=}64, beyond which gradient can only flow indirectly. A single stream does not allow the model to effectively learn to predict and to represent state.
+Carrying future-loss gradient is necessary but not sufficient, the persistent state must also be important at inference. We test this by restricting each variant’s persistent state to a sliding window of size ω\omega (distinct from the prediction window ww) and measuring the resulting NLL degradation. For a trained model M∈{SPS,Delayed State}M\in\{\textsc{SPS},\,\textsc{Delayed State}\}, we define MωM_{\omega} as MM used with a forced sliding persistent-cache of size ω\omega, ℓi​(M)\ell_{i}(M) as the loss of the vanilla model MM at position ii, and ℓi​(Mω)\ell_{i}(M_{\omega}) is the loss of the altered MωM_{\omega} at the same position ii. We measure
+Δ​ℓi​(Mω)=ℓi​(Mω)−ℓi​(M),\Delta\ell_{i}(M_{\omega})\;=\;\ell_{i}(M_{\omega})-\ell_{i}(M),
+for document positions i∈{1,…,2048}i\in\{1,\dots,2048\}. We set a small ω=64\omega=64 (as opposed to the vanilla 4,0964{,}096) and average each Δ​ℓi\Delta\ell_{i} across 8,0008{,}000 documents. A larger Δ​ℓi\Delta\ell_{i} means more of MM’s long-range prediction depends on persistent keys outside the ω\omega-window. 5(b) shows that ablating SPS’s out-of-window persistent state hurts NLL 1.41.4–2.2×2.2\times more than ablating Delayed State’s across scales, although with the full persistent cache SPS performs better than Delayed State. Therefore, the future-loss gradient SPS routes onto the input stream actually translates into a persistent state the model relies on at inference.
+Takeaway 4: SPS better separates present-loss and future-loss gradients and produces a persistent state more important at inference compared to Delayed State.
+6 Related Work
+Tension Between Present and Future Predictions
+Each hidden state in a Transformer is asked to do two jobs at once: encode the next-token prediction at its own position, and prepare the persistent state that later positions will read from. Wu et al. (2024) study this tension precisely by contrasting two hypotheses: breadcrumbs (the keys and values useful for the current prediction also serve future ones) and pre-caching (some computation in early positions is targeted at later predictions and would be wasted on the current one). They find pre-caching in pretrained Pythia, increasing with scale, consistent with mechanistic evidence that earlier-position representations already encode upcoming-token information (Elhage et al., 2021; Pal et al., 2023). The early two-stream attention of XLNet (Yang et al., 2019) also distinguishes prediction from content, but in service of permutation language modeling rather than to relieve pre-caching under standard left-to-right training. SPS is a direct architectural response to this tension. Rather than asking one stream to serve both jobs, it inserts a dedicated <predict> slot at every position to carry the next-token prediction, freeing the input stream to specialize as persistent state. If the two-jobs view is right, separating the roles should help. Our experiments confirm this at every scale.
+Adding Compute on the Input Side
+One approach to relieve this tension is adding computation at input positions. Goyal et al. (2024) append <pause> tokens to the prompt so the model gets extra forward passes before answering, motivated by the fact that Transformer expressivity is bounded by context length (Merrill and Sabharwal, 2024). Pfau et al. (2024) use the same insertion as filler tokens during training. These methods share SPS’s mechanism of adding extra tokens, but use it to add capacity rather than to separate the two roles. Our Delayed State and 2x Memory baselines isolate this distinction. Both retain the inserted-token mechanism and the extra compute, but do not enable the separation, and both underperform SPS at every scale.
+Enriching the Future-Prediction Signal
+A complementary line of work intervenes on the prediction target. Bachmann and Nagarajan (2024) show that teacher-forced next-token prediction can silently fail on planning tasks where one step is hard and the rest are easy, motivating training signals that reach beyond the immediate next token. Multi-token-prediction methods (Stern et al., 2018; Monea et al., 2023; Gloeckle et al., 2024; DeepSeek-AI, 2024; Ahn et al., 2025; Gerontopoulos et al., 2025) and belief-state objectives (Hu et al., 2025; Teoh et al., 2026) address this by adding auxiliary losses at non-current positions to strengthen the future-prediction signal itself. SPS pursues a different goal. We do not enrich what is predicted, but separate where prediction and state-preparation take place. By routing the next-token loss onto a dedicated <predict> slot, SPS relieves the present-future tension structurally, while remaining compatible with these approaches.
+7 Discussion
+We introduce the SPS hypothesis that posits that the two tasks each hidden state must perform, predicting the next token and preparing state for later predictions, interfere when forced through one representation, and that separating them structurally should help.
+We study the hypothesis with the SPS Transformer, which realizes this separation via two interleaved streams, using non-persistent states for prediction. The experiments are decisive: at every scale from XS to XL, SPS lowers FineWeb-Edu validation NLL, improves held-out-corpus NLL, and raises zero-shot accuracy, at the same persistent KV-cache footprint as the standard Transformer and within a few percent of its throughput.
+Our experiments show that separation is key to the observed improvement. Our gradient-flow and restricted-state analyses confirm the mechanism: SPS routes future-loss gradient onto the input stream and produces a persistent state significantly more impactful for future states than alternatives.
+SPS shows dramatic data efficiency gains, which increase monotonically across XS–XL, suggesting it would only grow with more compute. This matters in a regime where high-quality data is finite and approaching projected exhaustion (Villalobos et al., 2024). Learning more from each token directly extends the runway for pretraining.
+Compute constrains the scope of our evidence in two ways. First, we pretrain on a single corpus (FineWeb-Edu); the consistent gains on out-of-distribution corpora and zero-shot benchmarks suggest the trends transfer beyond it, but we could not tested alternative pretraining mixtures. Second, our largest scale is 1.6781.678B parameters; the SPS-vs-Standard NLL gap monotonically widens across XS–XL, suggesting the trend should continue past 1.6B, but this requires further verification.
+Our argument that mixing prediction and state-preparation in one hidden state is suboptimal rests on controlled ablations and gradient/state analyses; a formal characterization of when and how much this conflation hurts, as a function of capacity, depth, or data, would tighten the case and is left for future work. SPS’s prediction stream adds a forward-pass slot per input position, roughly doubling per-step training compute over the standard Transformer; whether the same separation can be obtained at lower overhead, via shallower or narrower computation on the prediction stream, or a sparser persistent state, is an open and practically valuable question. The two streams currently also share all parameters. We leave for future work whether further separating them (e.g., via distinct attention/FFN parameters per stream) could yield further gains now that the roles are decoupled.
+Acknowledgments
+This research was partially supported by a gift to the LinkedIn–Cornell Bowers Strategic Partnership; AI-MI and NSF Award 2433348; the National Science Foundation NSF under award OAC-2311521; and NASA under award No. 20-OSTFL20-0053. NG is supported by an Empire AI Postdoctoral Fellowship.
+Any opinions, findings and conclusions or recommendations expressed in this material are those of the author(s) and do not necessarily reflect the views of the National Science Foundation or of NASA.
+We thank the members of the Cornell LIL Lab for helpful discussions.
+KB acknowledges this work has been made possible in part by a gift from the Chan Zuckerberg Initiative Foundation to establish the Kempner Institute for the Study of Natural and Artificial Intelligence.
+References
+Ahn et al. (2025)
+K. Ahn, A. Lamb, and J. Langford
+Efficient joint prediction of multiple future tokens.
+External Links: 2503.21801,
+Link
+Cited by: §6.
+Bachmann and Nagarajan (2024)
+G. Bachmann and V. Nagarajan
+The pitfalls of next-token prediction.
+In Proceedings of the 41st International Conference on Machine Learning, R. Salakhutdinov, Z. Kolter, K. Heller, A. Weller, N. Oliver, J. Scarlett, and F. Berkenkamp (Eds.),
+Proceedings of Machine Learning Research, Vol. 235, pp. 2296–2318.
+External Links: Link
+Cited by: §6.
+Bahdanau et al. (2015)
+D. Bahdanau, K. Cho, and Y. Bengio
+Neural machine translation by jointly learning to align and translate.
+In 3rd International Conference on Learning Representations, ICLR 2015,
+San Diego, CA, USA, May 7-9, 2015, Conference Track Proceedings, Y. Bengio and Y. LeCun (Eds.),
+External Links: Link
+Cited by: §1.
+Bisk et al. (2020)
+Y. Bisk, R. Zellers, R. L. Bras, J. Gao, and Y. Choi
+PIQA: reasoning about physical commonsense in natural language.
+In The Thirty-Fourth AAAI Conference on Artificial Intelligence, AAAI
+2020, The Thirty-Second Innovative Applications of Artificial Intelligence
+Conference, IAAI 2020, The Tenth AAAI Symposium on Educational
+Advances in Artificial Intelligence, EAAI 2020, New York, NY, USA,
+February 7-12, 2020,
+pp. 7432–7439.
+External Links: Link,
+Document
+Cited by: §4.
+Chen et al. (2023)
+C. Chen, S. Borgeaud, G. Irving, J. Lespiau, L. Sifre, and J. Jumper
+Accelerating large language model decoding with speculative sampling.
+External Links: 2302.01318,
+Link
+Cited by: §3.
+Clark et al. (2018)
+P. Clark, I. Cowhey, O. Etzioni, T. Khot, A. Sabharwal, C. Schoenick, and O. Tafjord
+Think you have solved question answering? try arc, the ai2 reasoning challenge.
+External Links: 1803.05457,
+Link
+Cited by: §4.
+Dao et al. (2022)
+T. Dao, D. Y. Fu, S. Ermon, A. Rudra, and C. Re
+FlashAttention: fast and memory-efficient exact attention with IO-awareness.
+In Advances in Neural Information Processing Systems, A. H. Oh, A. Agarwal, D. Belgrave, and K. Cho (Eds.),
+External Links: Link
+Cited by: §4.
+DeepSeek-AI (2024)
+DeepSeek-AI
+DeepSeek-v3 technical report.
+External Links: 2412.19437,
+Link
+Cited by: §6.
+Dong et al. (2024)
+J. Dong, B. Feng, D. Guessous, Y. Liang, and H. He
+Flex attention: a programming model for generating optimized attention kernels.
+External Links: 2412.05496,
+Link
+Cited by: §4.
+Elhage et al. (2021)
+N. Elhage, N. Nanda, C. Olsson, T. Henighan, N. Joseph, B. Mann, A. Askell, Y. Bai, A. Chen, T. Conerly, N. DasSarma, D. Drain, D. Ganguli, Z. Hatfield-Dodds, D. Hernandez, A. Jones, J. Kernion, L. Lovitt, K. Ndousse, D. Amodei, T. Brown, J. Clark, J. Kaplan, S. McCandlish, and C. Olah
+A mathematical framework for transformer circuits.
+Transformer Circuits Thread.
+Note: https://transformer-circuits.pub/2021/framework/index.html
+Cited by: §6.
+Gao et al. (2020)
+L. Gao, S. Biderman, S. Black, L. Golding, T. Hoppe, C. Foster, J. Phang, H. He, A. Thite, N. Nabeshima, S. Presser, and C. Leahy
+The Pile: an 800gb dataset of diverse text for language modeling.
+arXiv preprint arXiv:2101.00027.
+Cited by: §4.
+Gao et al. (2024)
+L. Gao, J. Tow, B. Abbasi, S. Biderman, S. Black, A. DiPofi, C. Foster, L. Golding, J. Hsu, A. Le Noac’h, H. Li, K. McDonell, N. Muennighoff, C. Ociepa, J. Phang, L. Reynolds, H. Schoelkopf, A. Skowron, L. Sutawika, E. Tang, A. Thite, B. Wang, K. Wang, and A. Zou
+The language model evaluation harness.
+Zenodo.
+External Links: Document,
+Link
+Cited by: §4.
+Gerontopoulos et al. (2025)
+A. Gerontopoulos, S. Gidaris, and N. Komodakis
+Multi-token prediction needs registers.
+In The Thirty-ninth Annual Conference on Neural Information Processing Systems,
+External Links: Link
+Cited by: §6.
+Gloeckle et al. (2024)
+F. Gloeckle, B. Y. Idrissi, B. Rozière, D. Lopez-Paz, and G. Synnaeve
+Better & faster large language models via multi-token prediction.
+External Links: 2404.19737,
+Link
+Cited by: §6.
+Goyal et al. (2024)
+S. Goyal, Z. Ji, A. S. Rawat, A. K. Menon, S. Kumar, and V. Nagarajan
+Think before you speak: training language models with pause tokens.
+In The Twelfth International Conference on Learning Representations,
+External Links: Link
+Cited by: §6.
+Hägele et al. (2024)
+A. Hägele, E. Bakouch, A. Kosson, L. B. allal, L. V. Werra, and M. Jaggi
+Scaling laws and compute-optimal training beyond fixed training durations.
+In The Thirty-eighth Annual Conference on Neural Information Processing Systems,
+External Links: Link
+Cited by: §4.
+Hoffmann et al. (2022)
+J. Hoffmann, S. Borgeaud, A. Mensch, E. Buchatskaya, T. Cai, E. Rutherford, D. de las Casas, L. A. Hendricks, J. Welbl, A. Clark, T. Hennigan, E. Noland, K. Millican, G. van den Driessche, B. Damoc, A. Guy, S. Osindero, K. Simonyan, E. Elsen, O. Vinyals, J. W. Rae, and L. Sifre
+An empirical analysis of compute-optimal large language model training.
+In Advances in Neural Information Processing Systems, A. H. Oh, A. Agarwal, D. Belgrave, and K. Cho (Eds.),
+External Links: Link
+Cited by: §4.
+Hu et al. (2025)
+E. S. Hu, K. Ahn, Q. Liu, H. Xu, M. Tomar, A. Langford, D. Jayaraman, A. Lamb, and J. Langford
+The belief state transformer.
+In The Thirteenth International Conference on Learning Representations,
+External Links: Link
+Cited by: §6.
+Huang et al. (2021)
+L. Huang, S. Cao, N. Parulian, H. Ji, and L. Wang
+Efficient attentions for long document summarization.
+In Proceedings of the 2021 Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Technologies, K. Toutanova, A. Rumshisky, L. Zettlemoyer, D. Hakkani-Tur, I. Beltagy, S. Bethard, R. Cotterell, T. Chakraborty, and Y. Zhou (Eds.),
+Online, pp. 1419–1436.
+External Links: Link,
+Document
+Cited by: §4.
+Karpathy (2022)
+A. Karpathy
+NanoGPT.
+GitHub.
+Note: https://github.com/karpathy/nanoGPT
+Cited by: §4.
+Leviathan et al. (2023)
+Y. Leviathan, M. Kalman, and Y. Matias
+Fast inference from transformers via speculative decoding.
+PMLR.
+Cited by: §3.
+Merity et al. (2017)
+S. Merity, C. Xiong, J. Bradbury, and R. Socher
+Pointer sentinel mixture models.
+In International Conference on Learning Representations,
+External Links: Link
+Cited by: §4.
+Merrill and Sabharwal (2024)
+W. Merrill and A. Sabharwal
+The expressive power of transformers with chain of thought.
+In The Twelfth International Conference on Learning Representations,
+External Links: Link
+Cited by: §6.
+Monea et al. (2023)
+G. Monea, A. Joulin, and E. Grave
+PaSS: parallel speculative sampling.
+arXiv preprint arXiv:2311.13581.
+Cited by: §6.
+Pal et al. (2023)
+K. Pal, J. Sun, A. Yuan, B. Wallace, and D. Bau
+Future lens: anticipating subsequent tokens from a single hidden state.
+In Proceedings of the 27th Conference on Computational Natural Language Learning (CoNLL),
+pp. 548–560.
+External Links: Link,
+Document
+Cited by: §6.
+Paperno et al. (2016)
+D. Paperno, G. Kruszewski, A. Lazaridou, N. Q. Pham, R. Bernardi, S. Pezzelle, M. Baroni, G. Boleda, and R. Fernández
+The LAMBADA dataset: word prediction requiring a broad discourse context.
+In Proceedings of the 54th Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers), K. Erk and N. A. Smith (Eds.),
+Berlin, Germany, pp. 1525–1534.
+External Links: Link,
+Document
+Cited by: §4.
+Penedo et al. (2024)
+G. Penedo, H. Kydlíček, L. B. allal, A. Lozhkov, M. Mitchell, C. Raffel, L. V. Werra, and T. Wolf
+The fineweb datasets: decanting the web for the finest text data at scale.
+In The Thirty-eighth Conference on Neural Information Processing Systems Datasets and Benchmarks Track,
+External Links: Link
+Cited by: §4.
+Pfau et al. (2024)
+J. Pfau, W. Merrill, and S. R. Bowman
+Let’s think dot by dot: hidden computation in transformer language models.
+In First Conference on Language Modeling,
+External Links: Link
+Cited by: §6.
+Radford et al. (2019)
+A. Radford, J. Wu, R. Child, D. Luan, D. Amodei, and I. Sutskever
+Language models are unsupervised multitask learners.
+OpenAI technical report.
+Cited by: §4.
+Raffel et al. (2020)
+C. Raffel, N. Shazeer, A. Roberts, K. Lee, S. Narang, M. Matena, Y. Zhou, W. Li, and P. J. Liu
+Exploring the limits of transfer learning with a unified text-to-text transformer.
+J. Mach. Learn. Res. 21 (1).
+External Links: ISSN 1532-4435
+Cited by: §4.
+Savitzky and Golay (1964)
+Abraham. Savitzky and M. J. E. Golay
+Smoothing and differentiation of data by simplified least squares procedures..
+Analytical Chemistry 36 (8), pp. 1627–1639.
+External Links: Document,
+Link,
+https://doi.org/10.1021/ac60214a047
+Cited by: 5(a),
+5(a),
+5(b),
+5(b).
+Shazeer (2020)
+N. Shazeer
+GLU variants improve transformer.
+External Links: 2002.05202,
+Link
+Cited by: §4.
+Stern et al. (2018)
+M. Stern, N. Shazeer, and J. Uszkoreit
+Blockwise parallel decoding for deep autoregressive models.
+In Advances in Neural Information Processing Systems, S. Bengio, H. Wallach, H. Larochelle, K. Grauman, N. Cesa-Bianchi, and R. Garnett (Eds.),
+Vol. 31, pp. .
+External Links: Link
+Cited by: §6.
+Su et al. (2021)
+J. Su, Y. Lu, S. Pan, B. Wen, and Y. Liu
+RoFormer: enhanced transformer with rotary position embedding.
+External Links: 2104.09864
+Cited by: §4.
+Teoh et al. (2026)
+J. Teoh, M. Tomar, K. Ahn, E. S. Hu, P. Sharma, R. Islam, A. Lamb, and J. Langford
+Next-latent prediction transformers learn compact world models.
+In Bridging Planning and Reasoning in Natural Language with Foundational Models,
+External Links: Link
+Cited by: §6.
+Vaswani et al. (2017)
+A. Vaswani, N. Shazeer, N. Parmar, J. Uszkoreit, L. Jones, A. N. Gomez, Ł. Kaiser, and I. Polosukhin
+Attention is all you need.
+In Advances in Neural Information Processing Systems, I. Guyon, U. V. Luxburg, S. Bengio, H. Wallach, R. Fergus, S. Vishwanathan, and R. Garnett (Eds.),
+Vol. 30, pp. .
+External Links: Link
+Cited by: §1.
+Villalobos et al. (2024)
+P. Villalobos, A. Ho, J. Sevilla, T. Besiroglu, L. Heim, and M. Hobbhahn
+Will we run out of data? limits of llm scaling based on human-generated data.
+External Links: 2211.04325
+Cited by: §5,
+§7.
+Welbl et al. (2017)
+J. Welbl, N. F. Liu, and M. Gardner
+Crowdsourcing multiple choice science questions.
+In Proceedings of the 3rd Workshop on Noisy User-generated Text, L. Derczynski, W. Xu, A. Ritter, and T. Baldwin (Eds.),
+Copenhagen, Denmark, pp. 94–106.
+External Links: Link,
+Document
+Cited by: §4.
+Wu et al. (2024)
+W. Wu, J. X. Morris, and L. Levine
+Do language models plan ahead for future tokens?.
+In First Conference on Language Modeling,
+External Links: Link
+Cited by: §6.
+Yang et al. (2019)
+Z. Yang, Z. Dai, Y. Yang, J. Carbonell, R. R. Salakhutdinov, and Q. V. Le
+XLNet: generalized autoregressive pretraining for language understanding.
+In Advances in Neural Information Processing Systems, H. Wallach, H. Larochelle, A. Beygelzimer, F. d'Alché-Buc, E. Fox, and R. Garnett (Eds.),
+Vol. 32, pp. .
+External Links: Link
+Cited by: §6.
+Zellers et al. (2019)
+R. Zellers, A. Holtzman, Y. Bisk, A. Farhadi, and Y. Choi
+HellaSwag: can a machine really finish your sentence?.
+In Proceedings of the 57th Annual Meeting of the Association for Computational Linguistics, A. Korhonen, D. Traum, and L. Màrquez (Eds.),
+Florence, Italy, pp. 4791–4800.
+External Links: Link,
+Document
+Cited by: §4.
+Zhang and Sennrich (2019)
+B. Zhang and R. Sennrich
+Root mean square layer normalization.
+In Advances in Neural Information Processing Systems, H. Wallach, H. Larochelle, A. Beygelzimer, F. d'Alché-Buc, E. Fox, and R. Garnett (Eds.),
+Vol. 32, pp. .
+External Links: Link
+Cited by: §4.
+Appendix A Full Transformer Notation
+Let VV denote a finite vocabulary. An autoregressive Transformer defines a distribution p:V≤T→Δ⁡(V)p\colon V^{\leq T}\to\Delta(V) mapping a sequence of tokens to a distribution over the next token.
+The model consists of LL Transformer layers, with HH attention heads each, with dimensions dh=d/Hd_{h}=d/H. For any given sequence position ii, each token xix_{i} is mapped to an embedding hi(0)=Exi∈ℝdh_{i}^{(0)}=E_{x_{i}}\in\mathbb{R}^{d}, where E∈ℝ|V|×dE\in\mathbb{R}^{|V|\times d} is a learned embedding matrix (so ExiE_{x_{i}} denotes its xix_{i}-th row).
+The embeddings are processed by LL blocks combining causal multi-head self-attention (MHA\mathrm{MHA}) with a position-wise feed-forward network (FFN\mathrm{FFN}) and normalization
+layers (Norm\mathrm{Norm}), producing the per-layer hidden states hi(l)∈ℝdh_{i}^{(l)}\in\mathbb{R}^{d}. For l=1,…,Ll=1,\ldots,L:
+h~i(l)\displaystyle\tilde{h}_{i}^{(l)}
+=hi(l−1)+MHA(l)​(NormMHA(l)​(h(l−1)))i,\displaystyle=h_{i}^{(l-1)}+\mathrm{MHA}^{(l)}\!\bigl(\mathrm{Norm}^{(l)}_{\mathrm{MHA}}(h^{(l-1)})\bigr)_{i},
+hi(l)\displaystyle h_{i}^{(l)}
+=h~i(l)+FFN(l)​(NormFFN(l)​(h~i(l))).\displaystyle=\tilde{h}_{i}^{(l)}+\mathrm{FFN}^{(l)}\!\bigl(\mathrm{Norm}^{(l)}_{\mathrm{FFN}}(\tilde{h}_{i}^{(l)})\bigr).
+Let h¯i(l)≔NormMHA(l)​(hi(l−1))\bar{h}_{i}^{(l)}\coloneqq\mathrm{Norm}^{(l)}_{\mathrm{MHA}}(h_{i}^{(l-1)}) denote the normalized input to layer ll. Each head η∈{1,…,H}\eta\in\{1,\ldots,H\} is parameterized by projection matrices WQ(l,η),WK(l,η),WV(l,η)∈ℝdh×dW_{Q}^{(l,\eta)},W_{K}^{(l,\eta)},W_{V}^{(l,\eta)}\in\mathbb{R}^{d_{h}\times d} and computes
+qi(l,η)=WQ(l,η)​h¯i(l),ki(l,η)=WK(l,η)​h¯i(l),vi(l,η)=WV(l,η)​h¯i(l).q_{i}^{(l,\eta)}=W_{Q}^{(l,\eta)}\bar{h}_{i}^{(l)},\qquad k_{i}^{(l,\eta)}=W_{K}^{(l,\eta)}\bar{h}_{i}^{(l)},\qquad v_{i}^{(l,\eta)}=W_{V}^{(l,\eta)}\bar{h}_{i}^{(l)}.
+(7)
+A rotary positional transform ℛi\mathcal{R}_{i} is applied to queries and keys, and the per-head output is obtained by causally masked attention, then concatenated across heads and mixed by an output projection
+WO(l)∈ℝd×dW_{O}^{(l)}\in\mathbb{R}^{d\times d}:
+oi(l,η)\displaystyle o_{i}^{(l,\eta)}
+=∑j≤isoftmaxj​((ℛi​qi(l,η))⊤​(ℛj​kj(l,η))dh)​vj(l,η),\displaystyle=\sum_{j\leq i}\mathrm{softmax}_{j}\!\left(\frac{(\mathcal{R}_{i}q_{i}^{(l,\eta)})^{\!\top}(\mathcal{R}_{j}k_{j}^{(l,\eta)})}{\sqrt{d_{h}}}\right)v_{j}^{(l,\eta)},
+(8)
+MHA(l)​(h¯(l))i\displaystyle\mathrm{MHA}^{(l)}(\bar{h}^{(l)})_{i}
+=WO(l)​[oi(l,1);…;oi(l,H)].\displaystyle=W_{O}^{(l)}\bigl[\,o_{i}^{(l,1)};\,\ldots;\,o_{i}^{(l,H)}\,\bigr].
+(9)
+The next-token distribution is obtained by applying a final RMSNorm and a weight-tied unembedding to the final representation hi(L)h_{i}^{(L)}:
+p(⋅∣x≤i)=softmax(ERMSNormf(hi(L))).p(\cdot\mid x_{\leq i})=\mathrm{softmax}\!\bigl(E\,\mathrm{RMSNorm}_{\text{f}}(h_{i}^{(L)})\bigr).
+(10)
+Appendix B Full Main Results
+Table 3expands Table 2 with the per-corpus NLLs (WikiText, C4, Pile-Books3, GovReport) and per-benchmark zero-shot accuracies (ARC-Easy, HellaSwag, PIQA, SciQ, LAMBADA) that are averaged into Corpus NLL and Task Accuracy in the main text, along with the prefill-throughput ratio.
+NLL Generalization (↓\downarrow)
+Task Generalization (%, ↑\uparrow)
+Size
+Method
+WT
+C4
+Books3
+GR
+ARC-E
+HS
+PIQA
+SciQ
+LAMB
+S
+Standard
+3.4663.466
+4.3404.340
+4.9084.908
+3.3573.357
+50.350.3
+34.834.8
+64.064.0
+71.571.5
+27.027.0
+2x Memory
+3.417
+4.302
+4.896
+3.310
+49.549.5
+36.236.2
+65.0
+73.473.4
+31.3
+Delayed State
+3.4233.423
+4.3044.304
+4.9284.928
+3.3123.312
+51.1
+36.5
+64.364.3
+76.1
+30.930.9
+SPS
+3.368
+4.274
+4.735
+3.273
+50.3
+37.4
+65.4
+74.1
+31.8
+M
+Standard
+3.1823.182
+4.0584.058
+4.6034.603
+3.0873.087
+56.656.6
+42.542.5
+67.767.7
+77.377.3
+35.035.0
+2x Memory
+3.141
+4.0264.026
+4.552
+3.030
+55.955.9
+44.9
+68.468.4
+79.779.7
+37.4
+Delayed State
+3.1503.150
+4.006
+4.6184.618
+3.0323.032
+57.0
+44.744.7
+68.7
+79.9
+37.437.4
+SPS
+3.101
+3.974
+4.443
+2.988
+59.5
+45.8
+69.0
+80.4
+39.0
+L
+Standard
+3.0633.063
+3.9133.913
+4.4684.468
+2.9462.946
+61.961.9
+47.547.5
+69.369.3
+81.781.7
+40.440.4
+2x Memory
+3.0063.006
+3.8563.856
+4.4214.421
+2.8862.886
+62.9
+50.650.6
+70.570.5
+84.6
+41.8
+Delayed State
+2.996
+3.853
+4.396
+2.881
+61.061.0
+50.8
+71.4
+81.981.9
+41.641.6
+SPS
+2.953
+3.830
+4.313
+2.841
+62.8
+52.2
+70.7
+83.1
+44.3
+XL
+Standard
+2.9542.954
+3.8123.812
+4.3364.336
+2.8462.846
+64.564.5
+52.652.6
+71.671.6
+84.284.2
+43.243.2
+2x Memory
+2.8952.895
+3.749
+4.265
+2.7832.783
+64.064.0
+55.155.1
+71.671.6
+84.184.1
+46.6
+Delayed State
+2.893
+3.7523.752
+4.3034.303
+2.783
+64.7
+55.4
+72.0
+85.9
+46.146.1
+SPS
+2.831
+3.718
+4.061
+2.740
+66.3
+56.3
+71.9
+87.5
+49.5
+Table 3: Per-corpus and per-benchmark expansion of the main results in Table 2. Per-corpus held-out NLL on four out-of-distribution corpora (WikiText, C4, Pile-Books3, GovReport) and per-benchmark zero-shot accuracy on five standard tasks (ARC-Easy, HellaSwag, PIQA, SciQ, LAMBADA), averaged into Corpus NLL and Task Accuracy in the main text. Bold marks the best per column within each size; SPS rows are shaded.
+Appendix C Seed Variance and Statistical Tests
+Re-training each variant at every scale across multiple seeds is computationally prohibitive at pretraining cost, so we run a focused seed-robustness check at the S, 1010B setting. Each of the four variants (Standard, Delayed State, 2x Memory, SPS) is re-trained with three seeds: the headline run plus seed 00 and seed 11. The seeds vary both the training-data ordering (the order in which packed sequences are streamed by the data loader) and the weight-initialization random seed; all other hyperparameters are held fixed at their main-table values. Figure 6 shows the mean and 95%95\% confidence interval of the final FineWeb-Edu validation NLL across the three seeds; the confidence interval is computed from the Student-tt distribution with the multiplier t0.025, 2≈4.30t_{0.025,\,2}\approx 4.30 for n=3n=3.
+Figure 6: Seed-level robustness at S, 10B. Final FineWeb-Edu validation NLL across n=3n{=}3 seeds per method (the headline run plus seed 00 and seed 11). Bars are 95%95\% confidence intervals (Student-tt, t0.025,2≈4.30t_{0.025,2}\approx 4.30).
+We test whether SPS improves over each baseline by a one-sided Welch’s tt-test against the alternative “SPS has lower validation NLL”. All three baselines reject the null at p<0.005p<0.005 even with the small-nn Student-tt penalty:
+Comparison
+gap (NLL)
+tt
+pp
+SPS vs. Standard
+−0.0495-0.0495
+−26.6-26.6
+4.4×10−44.4{\times}10^{-4}
+SPS vs. Delayed State
+−0.0153-0.0153
+−6.78-6.78
+1.7×10−31.7{\times}10^{-3}
+SPS vs. 2x Memory
+−0.0161-0.0161
+−7.88-7.88
+2.2×10−32.2{\times}10^{-3}
+Table 2also suggests that Delayed State and 2x Memory end up at indistinguishable validation NLL despite very different memory footprints. We confirm this with a two one-sided test (TOST) for equivalence within ±0.01\pm 0.01 NLL: TOST p=3.4×10−3p=3.4{\times}10^{-3}, so the two are statistically equivalent at this scale within a margin well below the gap to either SPS (0.01530.0153) or Standard (0.0340.034).
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

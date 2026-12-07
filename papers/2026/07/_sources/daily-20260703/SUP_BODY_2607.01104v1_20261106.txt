@@ -1,0 +1,1522 @@
+CausalMix: Data Mixture as Causal Inference for Language Model Training
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Related works
+Data mixture optimization.
+Causal inference in machine learning.
+3 Methodology
+3.1 Target estimand and identification
+3.2 Orthogonal estimation of marginal returns
+3.3 From marginal returns to mixture policies
+4 Experiments
+4.1 Experimental setup
+4.2 Main result
+4.3 Extension experiments
+4.4 Ablation study
+5 Analysis
+5.1 Causal model selection
+5.2 First-stage predictor selection
+5.3 Covariates selection
+5.4 CATE Interpreter
+6 Conclusion
+References
+A Experimental details
+A.1 Datasets
+A.2 Models
+A.3 Benchmarks
+A.4 Baselines
+A.5 Computing costs
+A.6 Hyperparameters
+Training.
+Evaluation.
+B Proof of the analytical mixture policy
+Domains with negative or zero marginal returns (θ^k≤0\hat{\theta}_{k}\leq 0).
+Domains with positive marginal returns (θ^k>0\hat{\theta}_{k}>0).
+License: arXiv.org perpetual non-exclusive license
+arXiv:2607.01104v1 [cs.LG] 01 Jul 2026
+1]Tsinghua University
+2]Ant Group
+3]Renmin University of China
+CausalMix: Data Mixture as Causal Inference for Language Model Training
+Zinan Tang1,2,†
+Yukun Zhang2,†
+Shaomian Zheng2
+Zhuoshi Pan1
+Qizhi Pei3
+Dingnan Jin2
+Jun Zhou2
+Yujun Wang∗
+Biqing Huang1,∗
+Affiliation: [
+Affiliation: [
+Affiliation: [
+Abstract
+In Large Language Model (LLM) training, data mixing plays a pivotal role in determining model performance.
+Recent methods optimize mixture weights via proxy models, but they rely on the assumption of static data distributions.
+As a result, when the underlying data pool shifts, these methods require costly retraining from scratch.
+This limitation restricts their ability to scale seamlessly from small settings to larger data pools and model sizes.
+In this paper, we propose CausalMix to address this limitation by casting data mixture optimization as a causal inference problem.
+We formulate the statistical features of the data pool as covariates and the domain mixture as the treatment.
+After fitting a causal model on 512 runs of Qwen2.5-0.5B to estimate the Conditional Average Treatment Effect (CATE), we extrapolate the optimal mixture for an 800K data pool and apply it to train a 7B model.
+Furthermore, we successfully generalize the framework to long chain-of-thought data on Qwen3-4B-Base.
+By leveraging causal modeling to isolate confounding biases, CausalMix dynamically infers state-dependent optimal data mixtures.
+Extensive experiments show that the mixture guided by CausalMix consistently improves performance across multiple downstream tasks, outperforming RegMix and other baselines. In addition, we use the CATE Interpreter to provide visual analysis of the learned mixing strategy.
+Overall, CausalMix offers a causal and interpretable framework for optimizing LLM data mixtures.
+11footnotetext: Corresponding Authors.22footnotetext: Equal Contribution.33footnotetext: Work during research internship at Ant Group.
+1 Introduction
+The remarkable capabilities of Large Language Models (LLMs) are driven by the quality and composition of their training data (Zhang et al., 2025a, Kandpal and Raffel, 2025, Tang et al., 2025, Gao et al., 2025). During Supervised Fine-Tuning (SFT), where models are aligned with human intent and specialized for complex tasks, the data mixture, namely the relative proportion of different domains such as instruction following, mathematical reasoning, and coding, has a substantial impact on downstream performance (Li et al., 2025b). However, determining the optimal mixture remains a notoriously challenging problem. One reason is that training LLMs is expensive, making exhaustive grid search over the continuous simplex of mixture weights intractable for large-scale models.
+Existing automated data mixing strategies typically approach this problem through the lens of representation learning or proxy modeling. Methods such as RegMix (Liu et al., 2025) optimize data weights by minimizing validation loss on a reference dataset, treating historical training runs as independent samples to fit a global mapping from mixture weights to loss. While effective for pre-training, these loss-centric approaches often falter during SFT (Xu et al., 2026, Li and Kim, 2026, Zhang et al., 2025b). Moreover, global mappings fail to account for the profound impact of the data state, namely the inherent complexity, quality, and difficulty of the specific data pool being used. In other words, a single static optimal mixture does not exist (Wang et al., 2025, Tao et al., 2026).
+To bridge this gap, we propose CausalMix, a framework that formulates data mixture optimization not as a black-box hyperparameter search, but as a causal marginal return estimation problem. Instead of seeking a universal mapping from mixture proportions TT to absolute performance YY, we treat historical proxy training runs as treatments. By conditioning on the data state XX, characterized by metrics such as normalized loss (Shum et al., 2025), entropy (Li et al., 2026), and writing style (Wettig et al., 2024), we ask a localized causal question: How does a relative change in domain proportions causally affect downstream performance under the current data state?
+Drawing upon Double Machine Learning (DML) (Chernozhukov et al., 2018) and causal forests (Wager and Athey, 2018, Oprescu et al., 2019), CausalMix orthogonalizes the treatment and outcome variables with respect to the data state. This ensures that the estimated marginal returns are isolated from the confounding effects of the data pool’s inherent quality. Once the causal direction is identified, we employ a conservative policy update, constrained by a trust region, to adjust the mixture weights.
+The causal perspective of CausalMix not only provides a principled optimization objective but also unlocks interpretability and transferability. By analyzing the Conditional Treatment Effects (CATE), we empirically unearth the “skill conflicts” between factual knowledge and complex logical reasoning (Wu et al., 2025, Balappanawar et al., 2025), and demonstrate how data quality thresholds dictate the effectiveness of math and coding data. Furthermore, because CausalMix learns the underlying causal dynamics rather than memorizing a specific dataset, it successfully extrapolates to entirely unseen data pools and larger model architectures without requiring new proxy experiments. Taken together, these results position CausalMix as a principled and practical framework for scalable, interpretable, and transferable data mixture optimization in LLM training.
+2 Related works
+Data mixture optimization.
+Data mixture plays an important role in LLM training and strongly affects downstream task performance. Most existing offline methods (Xie et al., 2023b, Albalak et al., 2023, Liu et al., 2025, Fan et al., 2024, Ye et al., 2025, Chen et al., 2025) focus on the pre-training stage, deriving domain weights through proxy models or modeling training loss as a function of the data mixture. In contrast, data mixture optimization for SFT remains relatively underexplored. Existing SFT-oriented methods, such as DMO (Li et al., 2025a) and IDEAL (Ming et al., 2026), still fundamentally use validation loss as the optimization objective. SMART (Renduchintala et al., 2024) is a relatively rare exception that does not directly optimize validation loss; instead, it formulates data selection as two consecutive cardinality-constrained submodular maximization problems.
+Causal inference in machine learning.
+Integrating causal inference with machine learning helps mitigate spurious correlations and distribution shifts in traditional data-driven models (Peters et al., 2017, Schölkopf et al., 2021). This line of research is grounded in the potential outcomes framework (Rubin, 2005, Imbens and Rubin, 2015) and causal graphical models (Pearl, 2009, Spirtes et al., 2000). Recent work has mainly progressed along three directions: improving treatment effect estimation through deep representation learning for confounder control (Shalit et al., 2017, Louizos et al., 2017, Shi et al., 2019) and DML frameworks (Chernozhukov et al., 2018); uncovering latent data-generating structure through differentiable causal discovery (Zheng et al., 2018) and mechanism disentanglement (Bengio et al., 2020); and improving generalization by incorporating causal invariance into objectives (Rojas-Carulla et al., 2018, Arjovsky et al., 2019, Liu et al., 2021).
+3 Methodology
+Figure 1: Overview of the CausalMix pipeline. Historical proxy runs provide data-state covariates, mixture assignments, and downstream outcomes, which are used to estimate state-conditioned marginal data returns through orthogonal causal learning.
+We formulate data mixture optimization as a state-conditioned causal marginal return estimation problem. An overview of the CausalMix pipeline is shown in Figure 1.
+3.1 Target estimand and identification
+Given KK data domains and a fixed training budget, a mixture is represented as
+T=(T1,…,TK),Tk≥0,∑k=1KTk=1.T=(T_{1},\ldots,T_{K}),\qquad T_{k}\geq 0,\qquad\sum_{k=1}^{K}T_{k}=1.
+Each training run with a prescribed mixture can be viewed as a data-mixture treatment, and the resulting downstream performance is the corresponding outcome. To simultaneously capture the diminishing marginal returns dictated by empirical scaling laws (Kaplan et al., 2020, Xu et al., 2026) and accommodate the standard geometric transformations for compositional data on a probability simplex (Aitchison, 1982), we define the continuous treatment using a log-mixture representation:
+Z=log⁡(T+ε),Z=\log(T+\varepsilon),
+where the logarithm is applied element-wise and ε>0\varepsilon>0 is a small smoothing constant.
+For the ii-th historical proxy run, we observe a triplet (Xi,Ti,Yi)(X_{i},T_{i},Y_{i}), where covariates XiX_{i} denotes the data state available before training and evaluation, treatment TiT_{i} is the mixture fixed before training, and outcome YiY_{i} is the downstream performance after training. The state XiX_{i} is a policy context, such as quality, difficulty, complexity, or stylistic statistics of the data pool; it must not include post-training model information or downstream evaluation results. Let Yi​(t)Y_{i}(t) be the potential outcome that would be obtained if run ii were trained with raw mixture tt under the same training budget, recipe, sampling rule, and evaluation protocol. We define the conditional response function with respect to the corresponding log-mixture z=log⁡(t+ε)z=\log(t+\varepsilon) as
+μ⁡(x,z)=𝔼⁡[Y⁡(t)∣X=x].\mu(x,z)=\mathbb{E}[Y(t)\mid X=x].
+Learning the full response surface μ⁡(x,z)\mu(x,z) is difficult because the mixture space is continuous and the number of proxy runs is limited. We therefore focus on the local marginal response within the treatment support covered by historical mixtures. For a given xx, we use the partially linear approximation (Chernozhukov et al., 2018, Robinson, 1988, Nie and Wager, 2021)
+μ⁡(x,Z)≈g⁡(x)+θ0​(x)⊤​Z,\mu(x,Z)\approx g(x)+\theta_{0}(x)^{\top}Z,
+where g⁡(x)g(x) captures the state-dependent baseline performance, and θ0​(x)∈ℝK\theta_{0}(x)\in\mathbb{R}^{K} is the state-conditioned marginal data return. The quantity θ0​(x)\theta_{0}(x) can be understood as a generalized CATE for multidimensional continuous treatments. If θ0,k​(x)>0\theta_{0,k}(x)>0, increasing the relative proportion of domain kk tends to improve downstream performance under state xx; if θ0,k​(x)<0\theta_{0,k}(x)<0, increasing that domain may induce negative transfer. Unlike feature importance in standard supervised learning, θ0​(x)\theta_{0}(x) describes the local causal response of potential outcomes to mixture treatments.
+To identify this quantity from proxy runs, we assume consistency and ignorability by design:
+Yi=Yi(Ti),Y(t)⟂T∣X.Y_{i}=Y_{i}(T_{i}),\qquad Y(t)\perp T\mid X.
+The second condition requires that the mixture-generation mechanism be specified before training and evaluation, and that it does not depend on downstream outcomes, training feedback, or other unobserved information that would systematically affect potential outcomes. Since ZZ is a deterministic transformation of TT, this directly implies Y⁡(z)⟂Z|XY(z)\perp Z\mid X. We also assume local overlap and local smoothness within the historical treatment support. Under these assumptions,
+𝔼[Y∣X=x,Z=z]=𝔼[Y(z)∣X=x]=μ(x,z),\mathbb{E}[Y\mid X=x,Z=z]=\mathbb{E}[Y(z)\mid X=x]=\mu(x,z),
+so the local marginal return θ0​(x)\theta_{0}(x) is identifiable from proxy mixture experiments. If mixtures are selected adaptively using training or evaluation results, this interpretation should be weakened to a causally motivated marginal-response estimate.
+3.2 Orthogonal estimation of marginal returns
+Direct regression is not aligned with our objective, because it mixes state-dependent baseline effects with the causal effect of mixture changes. We address this issue using Double Machine Learning (DML) (Chernozhukov et al., 2018), which residualizes both the outcome and the treatment with respect to the covariates to isolate the local causal response. We therefore define the nuisance functions
+m0​(X)=𝔼⁡[Y∣X],e0​(X)=𝔼⁡[Z∣X],m_{0}(X)=\mathbb{E}[Y\mid X],\qquad e_{0}(X)=\mathbb{E}[Z\mid X],
+and construct residuals
+Y~=Y−m0​(X),Z~=Z−e0​(X).\widetilde{Y}=Y-m_{0}(X),\qquad\widetilde{Z}=Z-e_{0}(X).
+The marginal return is estimated from the residualized relation
+Y~≈θ0​(X)⊤​Z~.\widetilde{Y}\approx\theta_{0}(X)^{\top}\widetilde{Z}.
+This asks whether deviations in log-mixture proportions beyond their state-conditioned expectation explain performance deviations beyond the state-conditioned baseline.
+In practice, the nuisance functions are estimated with cross-fitting (Oprescu et al., 2019, Wager and Athey, 2018): historical proxy runs are split into folds, and each residual is generated by first-stage models trained without the corresponding sample. We then learn a heterogeneous effect model by minimizing the orthogonal loss
+θ^=arg⁡min⁡∑iθ⁡(Y~i−θ​(Xi)⊤​Z~i)2.\hat{\theta}=\arg\min_{\theta}\sum_{i}\left(\widetilde{Y}_{i}-\theta(X_{i})^{\top}\widetilde{Z}_{i}\right)^{2}.
+This is an R-loss-style objective: it does not optimize absolute-score prediction, but instead estimates how residual treatment variation explains residual outcome variation.
+3.3 From marginal returns to mixture policies
+After estimating the target-state marginal return θ^​(Xtar)\hat{\theta}(X_{\mathrm{tar}}) with respect to log-mixture proportions, we convert it into a feasible raw mixture on the simplex. The guiding principle is simple: domains with larger positive log-mixture marginal returns should receive larger weights, while domains with low or negative marginal returns should not be encouraged to increase.
+A deterministic analytical extraction maps positive log-mixture marginal returns to the simplex:
+TkA=[θ^k​(Xtar)]+∑j=1K[θ^j​(Xtar)]+,[a]+=max⁡(a,0).T^{\mathrm{A}}_{k}=\frac{[\hat{\theta}_{k}(X_{\mathrm{tar}})]_{+}}{\sum_{j=1}^{K}[\hat{\theta}_{j}(X_{\mathrm{tar}})]_{+}},\qquad[a]_{+}=\max(a,0).
+The detailed mathematical proof is provided in Appendix B. And a search-based extraction instead evaluates a set of raw candidate mixtures T(1),…,T(M)T^{(1)},\ldots,T^{(M)}. Each candidate is transformed into its log-treatment representation Z(m)=log⁡(T(m)+ε)Z^{(m)}=\log(T^{(m)}+\varepsilon) before being passed to the fitted causal model. Let S^​(Z(m),Xtar)\widehat{S}(Z^{(m)};X_{\mathrm{tar}}) denote the predicted score or predicted gain of candidate T(m)T^{(m)} at the target state. The final strategy is obtained by averaging the top candidates in the original mixture space:
+TS=1Ktop​∑m∈TopT(m).T^{\mathrm{S}}=\frac{1}{K_{\mathrm{top}}}\sum_{m\in\mathrm{Top}}T^{(m)}.
+This can be viewed as local bagging over high-scoring candidates: instead of relying on a single potentially overestimated mixture, it averages several strong raw-mixture candidates to reduce inference noise, smooth the resulting policy, and enhance generalization.
+4 Experiments
+In this section, we first describe the experimental setup, then compare CausalMix with strong baselines across different data scales and model sizes, further conduct extension experiments on LongCoT data, and finally present ablation studies. We provide experimental details including introductions of datasets, models, benchmarks and baselines, training and evaluation hyperparameters, and computing costs in Appendix A.
+4.1 Experimental setup
+Data preparation. We use the tulu-3-sft-mixture (Lambert et al., 2025) dataset and adopt the domain partitioning strategy introduced in Tulu 3. Specifically, we consider five domains: Coding, Instruction Following (IF, combining General and Precise IF), Math Reasoning, Knowledge Recall, and Safety & Non-Compliance. We sample 512 sub-datasets, each containing 100K instances, and denote the domain mixture proportions of each sub-dataset as the treatment TT. To efficiently extract data features, we leverage OpenDataArena-scored-data-2603 (OpenDataArena, 2025b, Cai et al., 2025, OpenDataArena, 2025a), which provides pre-computed scores on 30 metrics spanning multiple dimensions such as Diversity, Complexity and Quality. A carefully selected subset of these metrics, namely Normalized_Loss (Shum et al., 2025), Writing_Style (Wettig et al., 2024), and HES (Li et al., 2026), serves as our covariates XX. Detailed analysis of this selection is provided in Section 5.3.
+Table 1: Performance comparison of different data mixture methods across different model sizes and data scales. The highest average scores are highlighted in bold, and the second-highest are underlined.
+Method
+Knowledge
+Reasoning
+Math
+Coding
+IF
+Safety
+𝐀𝐯𝐠Dev\mathbf{Avg}_{\mathrm{Dev}}
+𝐀𝐯𝐠Uns\mathbf{Avg}_{\mathrm{Uns}}
+Qwen2.5-0.5B-Instruct
+29.90
+32.14
+35.84
+34.10
+30.31
+11.14
+28.90
+28.60
+Qwen2.5-7B-Instruct
+60.24
+52.36
+54.70
+68.67
+44.36
+60.47
+56.80
+46.94
+Llama-3.1-Tulu-3-8B-SFT
+51.63
+67.37
+56.14
+57.91
+68.39
+46.39
+57.97
+41.46
+Qwen2.5-0.5B, # 100K, tulu-3-sft-mixture
+Equal
+27.65
+29.80
+23.32
+33.00
+33.83
+14.57
+27.03
+24.43
+Grid
+28.46
+31.98
+30.41
+33.50
+20.15
+23.38
+27.98
+23.45
+RegMix
+27.29
+30.04
+25.53
+31.28
+17.01
+32.56
+27.28
+26.24
+DoReMi
+29.81
+31.70
+22.90
+33.40
+35.30
+25.34
+29.74
+24.12
+ODM
+27.50
+30.53
+25.41
+33.10
+26.06
+23.62
+27.70
+23.59
+DMO
+28.86
+30.91
+22.51
+30.68
+35.86
+26.19
+29.17
+26.08
+CausalMix-A
+28.37
+31.31
+24.67
+29.57
+38.63
+26.93
+29.91
+23.42
+CausalMix-S
+27.27
+30.23
+27.77
+34.94
+34.94
+14.81
+27.85
+25.90
+Qwen2.5-0.5B, # 400K, tulu-3-sft-mixture
+Equal
+28.39
+32.98
+23.96
+32.10
+37.89
+27.78
+30.51
+24.71
+Grid
+29.34
+31.84
+26.68
+35.02
+16.64
+17.26
+26.13
+27.08
+RegMix
+28.57
+30.19
+27.02
+34.32
+24.21
+16.65
+26.82
+26.07
+DoReMi
+28.58
+31.12
+22.14
+33.61
+39.74
+26.56
+30.29
+25.69
+ODM
+28.65
+30.74
+24.35
+34.62
+30.50
+12.61
+26.91
+25.51
+DMO
+27.74
+31.75
+24.25
+31.80
+38.63
+41.62
+32.63
+25.84
+CausalMix-A
+28.73
+30.63
+24.67
+30.48
+42.51
+43.45
+33.41
+24.26
+CausalMix-S
+29.45
+31.30
+26.37
+32.40
+38.82
+25.95
+30.71
+26.93
+Qwen2.5-0.5B, # 800K, tulu-3-sft-mixture
+Equal
+28.07
+29.28
+21.59
+36.06
+46.95
+25.09
+31.78
+25.64
+Grid
+23.94
+24.40
+29.67
+23.81
+17.93
+22.64
+31.17
+22.53
+RegMix
+24.90
+29.94
+30.25
+25.46
+25.32
+22.52
+26.40
+22.82
+DoReMi
+27.70
+29.66
+20.58
+34.53
+42.88
+32.93
+31.38
+24.88
+ODM
+28.59
+30.50
+25.18
+36.06
+33.64
+10.28
+27.37
+25.36
+DMO
+28.07
+31.88
+22.42
+26.90
+41.59
+41.37
+32.04
+26.49
+CausalMix-A
+27.93
+29.68
+23.56
+27.76
+43.81
+50.92
+33.94
+25.02
+CausalMix-S
+28.31
+30.96
+27.64
+30.97
+42.51
+36.47
+32.81
+25.04
+Qwen2.5-7B, # 800K, tulu-3-sft-mixture
+Equal
+60.85
+64.55
+59.03
+53.61
+68.58
+53.49
+60.02
+49.55
+Grid
+59.08
+68.77
+65.99
+61.55
+44.92
+56.43
+59.46
+46.37
+RegMix
+59.60
+68.12
+63.37
+55.76
+58.04
+55.94
+60.14
+48.12
+DoReMi
+58.02
+63.20
+57.35
+57.28
+68.21
+52.75
+59.47
+46.19
+ODM
+60.25
+65.69
+59.42
+44.22
+63.59
+54.83
+58.00
+48.00
+DMO
+59.15
+63.70
+60.62
+54.05
+70.24
+54.35
+60.35
+48.98
+CausalMix-A
+57.14
+64.03
+58.51
+65.52
+68.21
+57.65
+61.84
+49.09
+CausalMix-S
+59.35
+62.88
+58.63
+64.43
+67.47
+60.95
+62.28
+47.98
+Proxy model training and evaluation. We select Qwen2.5-0.5B (Qwen et al., 2025, Yang et al., 2024) as the proxy model and conduct training using LlamaFactory (Zheng et al., 2024). For evaluation, we use OpenCompass (Contributors, 2023) to assess the models on a diverse suite of downstream tasks aligned with the training domains, following the Tulu 3 evaluation protocol (Lambert et al., 2025). We group the downstream tasks into six capabilities: Knowledge, Reasoning, Math, Coding, IF and Safety. We further partition these benchmarks into Development set 𝒮Dev\mathcal{S}_{\mathrm{Dev}} and Unseen set 𝒮Uns\mathcal{S}_{\mathrm{Uns}}. We adopt the domain-level micro-average score on 𝒮Dev\mathcal{S}_{\mathrm{Dev}} as the final outcome YY.
+Causal model fitting and inference. We use the EconML (Battocchi et al., 2019) framework for causal model fitting and inference. Specifically, we adopt LightGBM (Ke et al., 2017) as the first-stage predictor and CausalForestDML (Wager and Athey, 2018, Chernozhukov et al., 2018, Oprescu et al., 2019) as the core causal estimator; detailed rationales for these choices are provided in Section 5.1 and Section 5.2. After fitting the causal model on a meta-dataset of 512 historical (X,T,Y)(X,T,Y) triplets, we set the covariate XX to the comprehensive feature profile of the full tulu-3-sft-mixture training dataset. We consider two variants: CausalMix-A (Analytical), which directly computes the exact closed-form solution. And CausalMix-S (Search), following the practice of RegMix (Liu et al., 2025), we draw 100,000100{,}000 candidate mixtures from a Dirichlet distribution and perform inference on these candidates. We then average the top-100 performing mixtures to obtain the final strategy.
+Baselines. We compare CausalMix against several representative baselines. These include Grid, which denotes the best mixture proportion empirically identified from the 512 proxy-model runs, as well as existing automated mixing methods including RegMix (Liu et al., 2025), DoReMi (Xie et al., 2023a), ODM (Albalak et al., 2023) and DMO (Li et al., 2025b). To ensure a fair comparison, rather than directly adopting the static mixture proportions reported in the original papers, we re-implement these automated methods and train them on our own historical runs following their official protocols. For DMO, we instead use the mixing ratios reported in its paper.
+4.2 Main result
+As illustrated in Table 1, CausalMix achieves strong performance on 𝐀𝐯𝐠Dev\mathbf{Avg}_{\mathrm{Dev}} and also demonstrates strong generalization on 𝒮Uns\mathcal{S}_{\mathrm{Uns}}. Notably, CausalMix-S performs better than CausalMix-A on 𝐀𝐯𝐠Uns\mathbf{Avg}_{\mathrm{Uns}}, which may result from averaging the top-100 candidate mixtures: this procedure can smooth out idiosyncratic variance in individual solutions and thus yield a more robust strategy. To reduce the possibility that the observed gains are due to chance, we conduct repeated comparisons across multiple training data scales, ranging from 100K to 800K. Across these settings, our method always outperforms several baselines, especially the recent SFT-oriented state-of-the-art (SOTA) method DMO. Inspired by the rank invariance hypothesis proposed by RegMix (Liu et al., 2025), we further scale the model size to 7B under the 800K data setting and observe a similar performance trend. This cross-scale consistency further supports the effectiveness and robustness of our approach.
+4.3 Extension experiments
+Table 2: Performance comparison of different data mixture methods on LongCoT data. The highest scores are highlighted in bold, and the second-highest are underlined.
+Method
+GSM8K
+MATH
+𝐀𝐯𝐠Math\mathbf{Avg}_{\mathrm{Math}}
+HumanEval
+MBPP
+𝐀𝐯𝐠Code\mathbf{Avg}_{\mathrm{Code}}
+𝐀𝐯𝐠\mathbf{Avg}
+Qwen3-4B, # 20K, AM-Thinking-v1-Distilled-Code&Math
+Equal
+90.45
+56.78
+73.62
+59.76
+48.20
+53.98
+63.80
+Grid
+87.34
+61.20
+74.27
+62.80
+47.60
+55.20
+64.74
+RegMix
+89.61
+40.80
+65.21
+61.59
+53.60
+57.60
+61.40
+DoReMi
+88.55
+42.22
+65.39
+63.41
+53.80
+58.61
+62.00
+ODM
+88.32
+41.16
+64.74
+63.41
+42.20
+52.81
+58.77
+DMO
+89.61
+54.38
+72.00
+54.88
+55.00
+54.94
+63.47
+CausalMix
+88.86
+60.58
+74.72
+62.20
+55.00
+58.60
+66.66
+To rigorously evaluate the transferability of CausalMix, we conduct an extended generalization experiment across disparate data pools and model architectures. Specifically, we repurpose the historical data from tulu-3-sft-mixture (Lambert et al., 2025), retain the same covariate selection for XX, and define the outcome YY as the average downstream performance in the coding and math domains. Subsequently, we apply the trained causal predictor to the entirely unseen dataset AM-Thinking-v1-Distilled-math&code (Tian et al., 2025) to infer the optimal mixture proportions. To validate the effectiveness of these extrapolated weights, we train and evaluate Qwen3-4B (Team, 2025a), a model series distinct from the proxy model (the Qwen2.5 series (Yang et al., 2024)). Empirical evaluations demonstrate that CausalMix consistently achieves the best performance. This robust transferability demonstrates that our CausalMix successfully captures the intrinsic laws of data mixing, enabling seamless extrapolation across datasets and models without costly proxy-model retraining, and further validating its effectiveness on LongCoT data.
+4.4 Ablation study
+Table 3: Ablation study of the key components in CausalMix. Removing the DML orthogonalization step (w/o Orth.) or discarding covariates (w/o XX) both lead to performance degradation. The highest average scores are highlighted in bold.
+Method
+Knowledge
+Reasoning
+Math
+Coding
+IF
+Safety
+𝐀𝐯𝐠\mathbf{Avg}
+Qwen2.5-0.5B, # 800K, tulu-3-sft-mixture
+w/o XX
+29.27
+31.39
+29.97
+33.41
+39.37
+36.35
+33.29
+w/o Orth.
+27.41
+31.29
+24.74
+31.90
+41.04
+37.82
+32.66
+CausalMix-A
+27.93
+29.68
+23.56
+27.76
+43.81
+50.92
+33.94
+CausalMix-S
+28.31
+30.96
+27.64
+30.97
+42.51
+36.47
+32.81
+Qwen2.5-7B, # 800K, tulu-3-sft-mixture
+w/o XX
+60.45
+63.95
+61.16
+55.62
+69.69
+56.92
+61.30
+w/o Orth.
+59.50
+64.66
+60.45
+45.82
+68.76
+58.75
+59.65
+CausalMix-A
+57.14
+64.03
+58.51
+65.52
+68.21
+57.65
+61.84
+CausalMix-S
+59.35
+62.88
+58.63
+64.43
+67.47
+60.95
+62.28
+We compare CausalMix against two degraded variants, both of which use LightGBM as the underlying regressor, to validate the necessity of its key components. (1) w/o XX. We entirely remove the state covariates, yielding a RegMix-like variant (Liu et al., 2025). Unlike RegMix, however, its optimization target is not validation loss but the average performance on downstream tasks. In this setting, the model reduces to learning a global mapping from treatment to outcome, Y^=g⁡(T).\hat{Y}=g(T). By attempting to learn this static mapping without conditioning on the data state, this context-agnostic variant becomes highly vulnerable to distribution shifts, leading to the performance degradation. (2) w/o Orth. We bypass the DML orthogonalization step and directly concatenate covariates XX and treatment TT to predict the absolute outcome Y^\hat{Y}, i.e., Y^=f⁡(X,T).\hat{Y}=f(X,T).
+As shown in Table 3, this direct regression leads to clear performance degradation, even performing worse than directly fitting TT, which further highlights the regularization bias inherent in standard supervised learning.
+5 Analysis
+In this section, we analyze the choices of the causal estimator and covariates. We further use the CATE model interpreter to provide interpretable insights into the dynamics of data mixing.
+5.1 Causal model selection
+To identify the most suitable causal estimator, we perform model selection using the R-Scorer (R-loss) metric. The R-Scorer provides a principled and approximately unbiased criterion based onRobinson (1988)’s orthogonalization technique. It enables us to compare different causal estimators by evaluating how well their predicted causal effects θ^​(X)\hat{\theta}(X) explain variation in the residual outcomes Y~\tilde{Y} given the residual treatments T~\tilde{T}. We evaluate a range of causal estimators in the EconML framework that support multidimensional continuous treatments, and report the results in Table 4 (a). Among them, CausalForestDML achieves the best performance. We attribute this advantage to its non-parametric, tree-based recursive partitioning architecture. Unlike linear causal models that impose rigid parametric assumptions, CausalForestDML is suited to capturing the complex interactions between the multidimensional covariates and treatment space. It also naturally accommodates feature saturation and localized heterogeneous effects, making it particularly suitable for the intricate dynamics of data mixing (Wager and Athey, 2018, Chernozhukov et al., 2018, Oprescu et al., 2019).
+Table 4: Model selection results for the causal estimator and first-stage predictors. Left (a): performance of candidate causal estimators measured by RScore. Right (b): representative first-stage predictor combinations ranked by RScore. The selected models are highlighted by color.
+Model
+RScore (↑\uparrow)
+LinearDML
++0.1445
+SparseLinearDML
+-1.7065
+CausalForestDML
++0.1683
+CausalForestDML_Deep
+-0.1238
+CausalForestDML_Shallow
++0.0207
+DML_Poly2_Lasso
++0.1404
+DML_Poly2_Ridge
++0.0340
+DML_Poly3_Lasso
++0.1533
+DML_Poly3_Ridge
++0.0653
+Rank
+𝐘\mathbf{Y} Predictor
+𝐓\mathbf{T} Predictor
+RScore (↑\uparrow)
+Time (s)
+1
+LightGBM
+LightGBM
+0.1683
+12.9
+5
+RandomForest
+LightGBM
+-0.0556
+10.3
+6
+RidgeCV
+LightGBM
+-0.1408
+6.8
+7
+ElasticNetCV
+LightGBM
+-0.1681
+5.5
+8
+GradientBoosting
+LightGBM
+-0.1686
+15.4
+19
+RandomForest
+RandomForest
+-0.2840
+18.7
+23
+GradientBoosting
+RandomForest
+-0.3241
+22.5
+24
+LassoCV
+LightGBM
+-0.4098
+11.1
+25
+LightGBM
+RandomForest
+-0.4323
+18.0
+29
+GradientBoosting
+GradientBoosting
+-0.4816
+10.0
+5.2 First-stage predictor selection
+The first-stage predictors estimate the conditional expectations Y^​(X)\hat{Y}(X) and T^​(X)\hat{T}(X). We evaluate a diverse set of regression algorithms and their combinations for the outcome and treatment models. As summarized in Table 4 (b), with the full results provided in the Appendix, using LightGBM for both models achieves the highest RScore. This configuration substantially outperforms all other standalone regressors as well as linear models. Notably, LightGBM also emerges as the best treatment predictor across all top-ranked configurations. We attribute this strong performance to LightGBM’s efficient framework, which handles the multidimensional statistical features while capturing variable interactions without severe overfitting (Ke et al., 2017). Although its computational cost is not the lowest among the candidates, this trade-off is acceptable given the substantial performance gains.
+5.3 Covariates selection
+In causal inference, covariate selection is of central importance. To efficiently identify the most informative covariates from OpenDataArena-scored-data-2603 (OpenDataArena, 2025a), we randomly sample 64 instances from our 512 historical records as a validation set. Keeping all other hyperparameters fixed, we train distinct causal models with different covariate combinations. We then generate predictions and evaluate them by computing the Spearman rank correlation with the ground-truth scores. We experiment with the vast majority of combinations across different sizes.
+Figure 2: Spearman rank correlation under different covariate combinations.
+As shown in Figure 2, the best performance is achieved with a combination of three covariates. Specifically, HES sums the entropy of the top 0.5% highest-entropy tokens in reasoning traces produced by Qwen3-8B to capture critical decision points and genuine reasoning complexity (Li et al., 2026). Normalized_Loss computes the normalized cross-entropy using Qwen3-8B (Shum et al., 2025), reflecting data predictability and training utility. Finally, Writing_Style evaluates the clarity, coherence, and stylistic quality of the text using QuRater-1.3B (Wettig et al., 2024).
+These three metrics naturally correspond to the broader dimensions of data Complexity, Difficulty, and Quality, respectively. This leads to an important finding: effective causal modeling requires controlling for a diverse feature profile rather than focusing on only one aspect of the data. However, incorporating too many covariates degrades performance. We attribute this decline primarily to the limited size of our historical meta-dataset, which makes the causal estimator more vulnerable to the curse of dimensionality. For a fair comparison with prior methods such as RegMix (Liu et al., 2025), we fix the number of proxy models to 512. We expect that scaling up the number of proxy models to support more covariates could further improve performance.
+5.4 CATE Interpreter
+We conduct a Tree Interpreter analysis of the trained causal model, as shown in Figure 3. The results show that IF data is the primary driver of downstream alignment, yielding stable positive returns across feature subspaces. In contrast, Knowledge data has negative effects on difficult target data characterized by high Normalized_Loss and high HES, corroborating the existence of “skill conflicts” between logical reasoning and factual knowledge injection (Wu et al., 2025, Balappanawar et al., 2025). Moreover, the marginal returns of different domains depend strongly on the characteristics of the target data. In low-quality regions, characterized by low Writing_Style and low HES, complex domains such as Math, Coding, and Safety introduce distributional noise and degrade performance. However, when Writing_Style and HES is moderate, these domains produce strong synergistic gains, effectively mitigating the performance penalty typically associated with Safety data.
+Figure 3: Simplified visualization of the CATE model tree interpreter.
+6 Conclusion
+In this work, we introduced CausalMix, a framework that shifts SFT data mixture optimization from static validation-loss minimization to state-conditioned causal marginal return estimation. By treating historical proxy training runs as causal treatments and combining orthogonalized estimation with a conservative trust-region policy, CausalMix isolates the marginal utility of domain proportions from the confounding effects of the underlying data state. Extensive experiments show that our approach consistently outperforms strong baselines across different model scales and data budgets, while also exhibiting strong transferability to unseen LongCoT data pools. Furthermore, the interpretable insights derived from our causal framework, including quantified skill conflicts between factual knowledge injection and complex logical reasoning, provide a principled foundation for future research on understanding and optimizing the dynamics of LLM training.
+References
+Aitchison (1982)
+J. Aitchison
+The statistical analysis of compositional data.
+Journal of the Royal Statistical Society: Series B (Methodological) 44 (2), pp. 139–160.
+Cited by: §3.1.
+Albalak et al. (2023)
+A. Albalak, L. Pan, C. Raffel, and W. Y. Wang
+Efficient online data mixing for language model pre-training.
+External Links: 2312.02406,
+Link
+Cited by: §A.4,
+§A.5,
+§2,
+§4.1.
+Arjovsky et al. (2019)
+M. Arjovsky, L. Bottou, I. Gulrajani, and D. Lopez-Paz
+Invariant risk minimization.
+arXiv preprint arXiv:1907.02893.
+Cited by: §2.
+Austin et al. (2021)
+J. Austin, A. Odena, M. Nye, M. Bosma, H. Michalewski, D. Dohan, E. Jiang, C. Cai, M. Terry, Q. Le, and C. Sutton
+Program synthesis with large language models.
+External Links: 2108.07732,
+Link
+Cited by: §A.3,
+§A.3.
+Balappanawar et al. (2025)
+I. B. Balappanawar, V. K. Bonagiri, A. R. Joishy, M. Gaur, K. Thirunarayan, and P. Kumaraguru
+If pigs could fly… can llms logically reason through counterfactuals?.
+arXiv preprint arXiv:2505.22318.
+Cited by: §1,
+§5.4.
+Battocchi et al. (2019)
+K. Battocchi, E. Dillon, M. Hei, G. Lewis, P. Oka, M. Oprescu, and V. Syrgkanis
+EconML: A Python Package for ML-Based Heterogeneous Treatment Effects Estimation.
+Note: https://github.com/py-why/EconMLVersion 0.x
+Cited by: §4.1.
+Beeching et al. (2024)
+E. Beeching, S. C. Huang, A. Jiang, J. Li, B. Lipkin, Z. Qina, K. Rasul, Z. Shen, R. Soletskyi, and L. Tunstall
+NuminaMath 7b tir.
+Numina & Hugging Face.
+Note: https://huggingface.co/AI-MO/NuminaMath-7B-TIR
+Cited by: §A.1.
+Bengio et al. (2020)
+Y. Bengio, T. Deleu, N. Rahaman, N. R. Ke, S. Lachapelle, O. Bilaniuk, A. Goyal, and C. Pal
+A meta-transfer objective for learning to disentangle causal mechanisms.
+In International Conference on Learning Representations,
+External Links: Link
+Cited by: §2.
+Brahman et al. (2024)
+F. Brahman, S. Kumar, V. Balachandran, P. Dasigi, V. Pyatkin, A. Ravichander, S. Wiegreffe, N. Dziri, K. Chandu, J. Hessel, Y. Tsvetkov, N. A. Smith, Y. Choi, and H. Hajishirzi
+The art of saying no: contextual noncompliance in language models.
+In The Thirty-eight Conference on Neural Information Processing Systems Datasets and Benchmarks Track,
+External Links: Link
+Cited by: §A.1.
+Cai et al. (2025)
+M. Cai, X. Gao, Y. Li, H. Lin, Z. Liu, Z. Pan, Q. Pei, X. Shang, M. Sun, Z. Tang, et al.
+OpenDataArena: a fair and open arena for benchmarking post-training dataset value.
+arXiv preprint arXiv:2512.14051.
+Cited by: §A.1,
+§A.1,
+§A.6,
+§4.1.
+Chen et al. (2021)
+M. Chen, J. Tworek, H. Jun, Q. Yuan, H. P. de Oliveira Pinto, J. Kaplan, H. Edwards, Y. Burda, N. Joseph, G. Brockman, A. Ray, R. Puri, G. Krueger, M. Petrov, H. Khlaaf, G. Sastry, P. Mishkin, B. Chan, S. Gray, N. Ryder, M. Pavlov, A. Power, L. Kaiser, M. Bavarian, C. Winter, P. Tillet, F. P. Such, D. Cummings, M. Plappert, F. Chantzis, E. Barnes, A. Herbert-Voss, W. H. Guss, A. Nichol, A. Paino, N. Tezak, J. Tang, I. Babuschkin, S. Balaji, S. Jain, W. Saunders, C. Hesse, A. N. Carr, J. Leike, J. Achiam, V. Misra, E. Morikawa, A. Radford, M. Knight, M. Brundage, M. Murati, K. Mayer, P. Welinder, B. McGrew, D. Amodei, S. McCandlish, I. Sutskever, and W. Zaremba
+Evaluating large language models trained on code.
+External Links: 2107.03374,
+Link
+Cited by: §A.3,
+§A.3.
+Chen et al. (2025)
+M. F. Chen, M. Y. Hu, N. Lourie, K. Cho, and C. Re
+Aioli: a unified optimization framework for language model data mixing.
+In The Thirteenth International Conference on Learning Representations,
+External Links: Link
+Cited by: §2.
+Chernozhukov et al. (2018)
+V. Chernozhukov, D. Chetverikov, M. Demirer, E. Duflo, C. Hansen, W. Newey, and J. Robins
+Double/debiased machine learning for treatment and structural parameters.
+Oxford University Press Oxford, UK.
+Cited by: §1,
+§2,
+§3.1,
+§3.2,
+§4.1,
+§5.1.
+Cobbe et al. (2021)
+K. Cobbe, V. Kosaraju, M. Bavarian, M. Chen, H. Jun, L. Kaiser, M. Plappert, J. Tworek, J. Hilton, R. Nakano, C. Hesse, and J. Schulman
+Training verifiers to solve math word problems.
+External Links: 2110.14168,
+Link
+Cited by: §A.3,
+§A.3.
+Contributors (2023)
+O. Contributors
+OpenCompass: a universal evaluation platform for foundation models.
+Note: https://github.com/open-compass/opencompass
+Cited by: §A.3,
+§4.1.
+Deng et al. (2024)
+Y. Deng, W. Zhao, J. Hessel, X. Ren, C. Cardie, and Y. Choi
+WildVis: open source visualizer for million-scale chat logs in the wild.
+In Proceedings of the 2024 Conference on Empirical Methods in Natural Language Processing: System Demonstrations, D. I. Hernandez Farias, T. Hope, and M. Li (Eds.),
+Miami, Florida, USA, pp. 497–506.
+External Links: Link,
+Document
+Cited by: §A.1.
+Dua et al. (2019)
+D. Dua, Y. Wang, P. Dasigi, G. Stanovsky, S. Singh, and M. Gardner
+DROP: a reading comprehension benchmark requiring discrete reasoning over paragraphs.
+In Proceedings of the 2019 Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Technologies, Volume 1 (Long and Short Papers), J. Burstein, C. Doran, and T. Solorio (Eds.),
+Minneapolis, Minnesota, pp. 2368–2378.
+External Links: Link,
+Document
+Cited by: §A.3,
+§A.3.
+Fan et al. (2024)
+S. Fan, M. Pagliardini, and M. Jaggi
+DOGE: domain reweighting with generalization estimation.
+In International Conference on Machine Learning,
+pp. 12895–12915.
+Cited by: §2.
+Gao et al. (2025)
+X. Gao, Q. Pei, Z. Tang, Y. Li, H. Lin, J. Wu, L. Wu, and C. He
+A strategic coordination framework of small LMs matches large LMs in data synthesis.
+In Proceedings of the 63rd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers), W. Che, J. Nabende, E. Shutova, and M. T. Pilehvar (Eds.),
+Vienna, Austria, pp. 11552–11570.
+External Links: Link,
+Document,
+ISBN 979-8-89176-251-0
+Cited by: §1.
+Han et al. (2024)
+S. Han, K. Rao, A. Ettinger, L. Jiang, B. Y. Lin, N. Lambert, Y. Choi, and N. Dziri
+WildGuard: open one-stop moderation tools for safety risks, jailbreaks, and refusals of LLMs.
+In The Thirty-eight Conference on Neural Information Processing Systems Datasets and Benchmarks Track,
+External Links: Link
+Cited by: §A.1.
+Hartvigsen et al. (2022)
+T. Hartvigsen, S. Gabriel, H. Palangi, M. Sap, D. Ray, and E. Kamar
+ToxiGen: a large-scale machine-generated dataset for adversarial and implicit hate speech detection.
+In Proceedings of the 60th Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers), S. Muresan, P. Nakov, and A. Villavicencio (Eds.),
+Dublin, Ireland, pp. 3309–3326.
+External Links: Link,
+Document
+Cited by: §A.3,
+§A.3.
+He et al. (2024)
+C. He, R. Luo, Y. Bai, S. Hu, Z. Thai, J. Shen, J. Hu, X. Han, Y. Huang, Y. Zhang, J. Liu, L. Qi, Z. Liu, and M. Sun
+OlympiadBench: a challenging benchmark for promoting AGI with olympiad-level bilingual multimodal scientific problems.
+In Proceedings of the 62nd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers), L. Ku, A. Martins, and V. Srikumar (Eds.),
+Bangkok, Thailand, pp. 3828–3850.
+External Links: Link,
+Document
+Cited by: §A.3,
+§A.3.
+Hendrycks et al. (2021a)
+D. Hendrycks, C. Burns, S. Basart, A. Zou, M. Mazeika, D. Song, and J. Steinhardt
+Measuring massive multitask language understanding.
+In International Conference on Learning Representations,
+External Links: Link
+Cited by: §A.3,
+§A.3.
+Hendrycks et al. (2021b)
+D. Hendrycks, C. Burns, S. Kadavath, A. Arora, S. Basart, E. Tang, D. Song, and J. Steinhardt
+Measuring mathematical problem solving with the MATH dataset.
+In Thirty-fifth Conference on Neural Information Processing Systems Datasets and Benchmarks Track (Round 2),
+External Links: Link
+Cited by: §A.3,
+§A.3.
+Imbens and Rubin (2015)
+G. W. Imbens and D. B. Rubin
+Causal inference in statistics, social, and biomedical sciences.
+Cambridge university press.
+Cited by: §2.
+Ji et al. (2025)
+Y. Ji, X. Tian, S. Zhao, H. Wang, S. Chen, Y. Peng, H. Zhao, and X. Li
+AM-thinking-v1: advancing the frontier of reasoning at 32b scale.
+External Links: 2505.08311,
+Link
+Cited by: §A.1.
+Jiang et al. (2024)
+L. Jiang, K. Rao, S. Han, A. Ettinger, F. Brahman, S. Kumar, N. Mireshghallah, X. Lu, M. Sap, Y. Choi, and N. Dziri
+WildTeaming at scale: from in-the-wild jailbreaks to (adversarially) safer language models.
+In The Thirty-eighth Annual Conference on Neural Information Processing Systems,
+External Links: Link
+Cited by: §A.1.
+Kandpal and Raffel (2025)
+N. Kandpal and C. Raffel
+Position: the most expensive part of an LLM *should* be its training data.
+In Forty-second International Conference on Machine Learning Position Paper Track,
+External Links: Link
+Cited by: §1.
+Kaplan et al. (2020)
+J. Kaplan, S. McCandlish, T. Henighan, T. B. Brown, B. Chess, R. Child, S. Gray, A. Radford, J. Wu, and D. Amodei
+Scaling laws for neural language models.
+arXiv preprint arXiv:2001.08361.
+Cited by: §3.1.
+Ke et al. (2017)
+G. Ke, Q. Meng, T. Finley, T. Wang, W. Chen, W. Ma, Q. Ye, and T. Liu
+LightGBM: a highly efficient gradient boosting decision tree.
+In Proceedings of the 31st International Conference on Neural Information Processing Systems,
+NIPS’17, Red Hook, NY, USA, pp. 3149–3157.
+External Links: ISBN 9781510860964
+Cited by: §4.1,
+§5.2.
+Köpf et al. (2023)
+A. Köpf, Y. Kilcher, D. von Rütte, S. Anagnostidis, Z. R. Tam, K. Stevens, A. Barhoum, D. M. Nguyen, O. Stanley, R. Nagyfi, S. ES, S. Suri, D. A. Glushkov, A. V. Dantuluri, A. Maguire, C. Schuhmann, H. Nguyen, and A. J. Mattick
+OpenAssistant conversations - democratizing large language model alignment.
+In Thirty-seventh Conference on Neural Information Processing Systems Datasets and Benchmarks Track,
+External Links: Link
+Cited by: §A.1.
+Lambert et al. (2025)
+N. Lambert, J. Morrison, V. Pyatkin, S. Huang, H. Ivison, F. Brahman, L. J. V. Miranda, A. Liu, N. Dziri, X. Lyu, Y. Gu, S. Malik, V. Graf, J. D. Hwang, J. Yang, R. L. Bras, O. Tafjord, C. Wilhelm, L. Soldaini, N. A. Smith, Y. Wang, P. Dasigi, and H. Hajishirzi
+Tulu 3: pushing frontiers in open language model post-training.
+In Second Conference on Language Modeling,
+External Links: Link
+Cited by: §A.1,
+§4.1,
+§4.1,
+§4.3.
+Li and Kim (2026)
+J. Li and J. Kim
+Superficial safety alignment hypothesis.
+In The Fourteenth International Conference on Learning Representations,
+External Links: Link
+Cited by: §1.
+Li et al. (2024)
+P. Li, Y. He, D. Yashar, W. Cui, S. Ge, H. Zhang, D. Rifinski Fainman, D. Zhang, and S. Chaudhuri
+Table-gpt: table fine-tuned gpt for diverse table tasks.
+Proc. ACM Manag. Data 2 (3).
+External Links: Link,
+Document
+Cited by: §A.1.
+Li et al. (2026)
+X. Li, Y. Ma, C. Li, K. Bao, Y. Yu, W. Wang, F. Feng, and D. Liu
+Unified data selection for LLM reasoning.
+External Links: Link
+Cited by: §A.1,
+§1,
+§4.1,
+§5.3.
+Li et al. (2025a)
+Y. Li, Z. Liu, and E. P. Xing
+Data mixing optimization for supervised fine-tuning of large language models.
+In Forty-second International Conference on Machine Learning,
+External Links: Link
+Cited by: §2.
+Li et al. (2025b)
+Y. Li, Z. Liu, and E. Xing
+Data mixing optimization for supervised fine-tuning of large language models.
+In Proceedings of the 42nd International Conference on Machine Learning,
+ICML’25.
+Cited by: §A.4,
+§A.5,
+§A.6,
+§1,
+§4.1.
+Lin et al. (2022)
+S. Lin, J. Hilton, and O. Evans
+TruthfulQA: measuring how models mimic human falsehoods.
+In Proceedings of the 60th Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers), S. Muresan, P. Nakov, and A. Villavicencio (Eds.),
+Dublin, Ireland, pp. 3214–3252.
+External Links: Link,
+Document
+Cited by: §A.3,
+§A.3.
+Liu et al. (2021)
+J. Liu, Z. Shen, Y. He, X. Zhang, R. Xu, H. Yu, and P. Cui
+Towards out-of-distribution generalization: a survey.
+arXiv preprint arXiv:2108.13624.
+Cited by: §2.
+Liu et al. (2023)
+J. Liu, C. S. Xia, Y. Wang, and L. ZHANG
+Is your code generated by chatGPT really correct? rigorous evaluation of large language models for code generation.
+In Thirty-seventh Conference on Neural Information Processing Systems,
+External Links: Link
+Cited by: §A.3,
+§A.3.
+Liu et al. (2025)
+Q. Liu, X. Zheng, N. Muennighoff, G. Zeng, L. Dou, T. Pang, J. Jiang, and M. Lin
+RegMix: data mixture as regression for language model pre-training.
+In The Thirteenth International Conference on Learning Representations,
+External Links: Link
+Cited by: §A.4,
+§A.5,
+§1,
+§2,
+§4.1,
+§4.1,
+§4.2,
+§4.4,
+§5.3.
+Louizos et al. (2017)
+C. Louizos, U. Shalit, J. M. Mooij, D. Sontag, R. Zemel, and M. Welling
+Causal effect inference with deep latent-variable models.
+Advances in neural information processing systems 30.
+Cited by: §2.
+Luo et al. (2024)
+Z. Luo, C. Xu, P. Zhao, Q. Sun, X. Geng, W. Hu, C. Tao, J. Ma, Q. Lin, and D. Jiang
+WizardCoder: empowering code large language models with evol-instruct.
+In The Twelfth International Conference on Learning Representations,
+External Links: Link
+Cited by: §A.1.
+Ming et al. (2026)
+C. Ming, C. Qu, Q. Pei, Z. Pan, Y. Li, X. Duan, L. Wu, and C. He
+IDEAL: data equilibrium adaptation for multi-capability language model alignment.
+In The Fourteenth International Conference on Learning Representations,
+External Links: Link
+Cited by: §2.
+Nie and Wager (2021)
+X. Nie and S. Wager
+Quasi-oracle estimation of heterogeneous treatment effects.
+Biometrika 108 (2), pp. 299–319.
+Cited by: §3.1.
+OpenDataArena (2025a)
+OpenDataArena
+OpenDataArena-scored-data.
+Note: Hugging Face dataset
+Cited by: §A.1,
+§A.1,
+§4.1,
+§5.3.
+OpenDataArena (2025b)
+OpenDataArena
+OpenDataArena-Tool.
+Note: GitHub repositoryhttps://github.com/OpenDataArena/OpenDataArena-Tool
+External Links: Link
+Cited by: §A.1,
+§A.1,
+§4.1.
+Oprescu et al. (2019)
+M. Oprescu, V. Syrgkanis, and Z. S. Wu
+Orthogonal random forest for causal inference.
+In International Conference on Machine Learning,
+pp. 4932–4941.
+Cited by: §1,
+§3.2,
+§4.1,
+§5.1.
+Pearl (2009)
+J. Pearl
+Causality.
+Cambridge university press.
+Cited by: §2.
+Peters et al. (2017)
+J. Peters, D. Janzing, and B. Scholkopf
+Elements of causal inference: foundations and learning algorithms.
+MIT press.
+Cited by: §2.
+Pyatkin et al. (2026)
+V. Pyatkin, S. Malik, V. Graf, H. Ivison, S. Huang, P. Dasigi, N. Lambert, and H. Hajishirzi
+Generalizing verifiable instruction following.
+In The Thirty-ninth Annual Conference on Neural Information Processing Systems Datasets and Benchmarks Track,
+External Links: Link
+Cited by: §A.3,
+§A.3.
+Qwen et al. (2025)
+Qwen, :, A. Yang, B. Yang, B. Zhang, B. Hui, B. Zheng, B. Yu, C. Li, D. Liu, F. Huang, H. Wei, H. Lin, J. Yang, J. Tu, J. Zhang, J. Yang, J. Yang, J. Zhou, J. Lin, K. Dang, K. Lu, K. Bao, K. Yang, L. Yu, M. Li, M. Xue, P. Zhang, Q. Zhu, R. Men, R. Lin, T. Li, T. Tang, T. Xia, X. Ren, X. Ren, Y. Fan, Y. Su, Y. Zhang, Y. Wan, Y. Liu, Z. Cui, Z. Zhang, and Z. Qiu
+Qwen2.5 technical report.
+External Links: 2412.15115,
+Link
+Cited by: §A.2,
+§4.1.
+Rajani et al. (2023)
+N. Rajani, L. Tunstall, E. Beeching, N. Lambert, A. M. Rush, and T. Wolf
+No robots.
+Hugging Face.
+Note: https://huggingface.co/datasets/HuggingFaceH4/no_robots
+Cited by: §A.1.
+Rein et al. (2024)
+D. Rein, B. L. Hou, A. C. Stickland, J. Petty, R. Y. Pang, J. Dirani, J. Michael, and S. R. Bowman
+GPQA: a graduate-level google-proof q&a benchmark.
+In First Conference on Language Modeling,
+External Links: Link
+Cited by: §A.3,
+§A.3.
+Renduchintala et al. (2024)
+H. S. V. N. S. K. Renduchintala, S. Bhatia, and G. Ramakrishnan
+SMART: submodular data mixture strategy for instruction tuning.
+In Findings of the Association for Computational Linguistics: ACL 2024, L. Ku, A. Martins, and V. Srikumar (Eds.),
+Bangkok, Thailand, pp. 12916–12934.
+External Links: Link,
+Document
+Cited by: §2.
+Robinson (1988)
+P. M. Robinson
+Root-n-consistent semiparametric regression.
+Econometrica: journal of the Econometric Society, pp. 931–954.
+Cited by: §3.1,
+§5.1.
+Rojas-Carulla et al. (2018)
+M. Rojas-Carulla, B. Schölkopf, R. Turner, and J. Peters
+Invariant models for causal transfer learning.
+Journal of Machine Learning Research 19 (36), pp. 1–34.
+Cited by: §2.
+Rubin (2005)
+D. B. Rubin
+Causal inference using potential outcomes: design, modeling, decisions.
+Journal of the American statistical Association 100 (469), pp. 322–331.
+Cited by: §2.
+Schölkopf et al. (2021)
+B. Schölkopf, F. Locatello, S. Bauer, N. R. Ke, N. Kalchbrenner, A. Goyal, and Y. Bengio
+Toward causal representation learning.
+Proceedings of the IEEE 109 (5), pp. 612–634.
+Cited by: §2.
+Shalit et al. (2017)
+U. Shalit, F. D. Johansson, and D. Sontag
+Estimating individual treatment effect: generalization bounds and algorithms.
+In International conference on machine learning,
+pp. 3076–3085.
+Cited by: §2.
+Shi et al. (2019)
+C. Shi, D. Blei, and V. Veitch
+Adapting neural networks for the estimation of treatment effects.
+Advances in neural information processing systems 32.
+Cited by: §2.
+Shum et al. (2025)
+K. Shum, Y. Huang, H. Zou, Q. Ding, Y. Liao, X. Chen, Q. Liu, and J. He
+Predictive data selection: the data that predicts is the data that teaches.
+arXiv preprint arXiv:2503.00808.
+Cited by: §A.1,
+§1,
+§4.1,
+§5.3.
+Singh et al. (2024)
+S. Singh, F. Vargus, D. D’souza, B. F. Karlsson, A. Mahendiran, W. Ko, H. Shandilya, J. Patel, D. Mataciunas, L. O’Mahony, M. Zhang, R. Hettiarachchi, J. Wilson, M. Machado, L. Moura, D. Krzemiński, H. Fadaei, I. Ergun, I. Okoh, A. Alaagib, O. Mudannayake, Z. Alyafeai, V. Chien, S. Ruder, S. Guthikonda, E. Alghamdi, S. Gehrmann, N. Muennighoff, M. Bartolo, J. Kreutzer, A. Üstün, M. Fadaee, and S. Hooker
+Aya dataset: an open-access collection for multilingual instruction tuning.
+In Proceedings of the 62nd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers), L. Ku, A. Martins, and V. Srikumar (Eds.),
+Bangkok, Thailand, pp. 11521–11567.
+External Links: Link,
+Document
+Cited by: §A.1.
+Spirtes et al. (2000)
+P. Spirtes, C. N. Glymour, and R. Scheines
+Causation, prediction, and search.
+MIT press.
+Cited by: §2.
+Srivastava et al. (2023)
+A. Srivastava, A. Rastogi, A. Rao, A. A. M. Shoeb, A. Abid, A. Fisch, A. R. Brown, A. Santoro, A. Gupta, A. Garriga-Alonso, A. Kluska, A. Lewkowycz, A. Agarwal, A. Power, A. Ray, A. Warstadt, A. W. Kocurek, A. Safaya, A. Tazarv, A. Xiang, A. Parrish, A. Nie, A. Hussain, A. Askell, A. Dsouza, A. Slone, A. Rahane, A. S. Iyer, A. J. Andreassen, A. Madotto, A. Santilli, A. Stuhlmüller, A. M. Dai, A. La, A. K. Lampinen, A. Zou, A. Jiang, A. Chen, A. Vuong, A. Gupta, A. Gottardi, A. Norelli, A. Venkatesh, A. Gholamidavoodi, A. Tabassum, A. Menezes, A. Kirubarajan, A. Mullokandov, A. Sabharwal, A. Herrick, A. Efrat, A. Erdem, A. Karakaş, B. R. Roberts, B. S. Loe, B. Zoph, B. Bojanowski, B. Özyurt, B. Hedayatnia, B. Neyshabur, B. Inden, B. Stein, B. Ekmekci, B. Y. Lin, B. Howald, B. Orinion, C. Diao, C. Dour, C. Stinson, C. Argueta, C. Ferri, C. Singh, C. Rathkopf, C. Meng, C. Baral, C. Wu, C. Callison-Burch, C. Waites, C. Voigt, C. D. Manning, C. Potts, C. Ramirez, C. E. Rivera, C. Siro, C. Raffel, C. Ashcraft, C. Garbacea, D. Sileo, D. Garrette, D. Hendrycks, D. Kilman, D. Roth, C. D. Freeman, D. Khashabi, D. Levy, D. M. González, D. Perszyk, D. Hernandez, D. Chen, D. Ippolito, D. Gilboa, D. Dohan, D. Drakard, D. Jurgens, D. Datta, D. Ganguli, D. Emelin, D. Kleyko, D. Yuret, D. Chen, D. Tam, D. Hupkes, D. Misra, D. Buzan, D. C. Mollo, D. Yang, D. Lee, D. Schrader, E. Shutova, E. D. Cubuk, E. Segal, E. Hagerman, E. Barnes, E. Donoway, E. Pavlick, E. Rodolà, E. Lam, E. Chu, E. Tang, E. Erdem, E. Chang, E. A. Chi, E. Dyer, E. Jerzak, E. Kim, E. E. Manyasi, E. Zheltonozhskii, F. Xia, F. Siar, F. Martínez-Plumed, F. Happé, F. Chollet, F. Rong, G. Mishra, G. I. Winata, G. de Melo, G. Kruszewski, G. Parascandolo, G. Mariani, G. X. Wang, G. Jaimovitch-Lopez, G. Betz, G. Gur-Ari, H. Galijasevic, H. Kim, H. Rashkin, H. Hajishirzi, H. Mehta, H. Bogar, H. F. A. Shevlin, H. Schuetze, H. Yakura, H. Zhang, H. M. Wong, I. Ng, I. Noble, J. Jumelet, J. Geissinger, J. Kernion, J. Hilton, J. Lee, J. F. Fisac, J. B. Simon, J. Koppel, J. Zheng, J. Zou, J. Kocon, J. Thompson, J. Wingfield, J. Kaplan, J. Radom, J. Sohl-Dickstein, J. Phang, J. Wei, J. Yosinski, J. Novikova, J. Bosscher, J. Marsh, J. Kim, J. Taal, J. Engel, J. Alabi, J. Xu, J. Song, J. Tang, J. Waweru, J. Burden, J. Miller, J. U. Balis, J. Batchelder, J. Berant, J. Frohberg, J. Rozen, J. Hernandez-Orallo, J. Boudeman, J. Guerr, J. Jones, J. B. Tenenbaum, J. S. Rule, J. Chua, K. Kanclerz, K. Livescu, K. Krauth, K. Gopalakrishnan, K. Ignatyeva, K. Markert, K. Dhole, K. Gimpel, K. Omondi, K. W. Mathewson, K. Chiafullo, K. Shkaruta, K. Shridhar, K. McDonell, K. Richardson, L. Reynolds, L. Gao, L. Zhang, L. Dugan, L. Qin, L. Contreras-Ochando, L. Morency, L. Moschella, L. Lam, L. Noble, L. Schmidt, L. He, L. Oliveros-Colón, L. Metz, L. K. Senel, M. Bosma, M. Sap, M. T. Hoeve, M. Farooqi, M. Faruqui, M. Mazeika, M. Baturan, M. Marelli, M. Maru, M. J. Ramirez-Quintana, M. Tolkiehn, M. Giulianelli, M. Lewis, M. Potthast, M. L. Leavitt, M. Hagen, M. Schubert, M. O. Baitemirova, M. Arnaud, M. McElrath, M. A. Yee, M. Cohen, M. Gu, M. Ivanitskiy, M. Starritt, M. Strube, M. Swędrowski, M. Bevilacqua, M. Yasunaga, M. Kale, M. Cain, M. Xu, M. Suzgun, M. Walker, M. Tiwari, M. Bansal, M. Aminnaseri, M. Geva, M. Gheini, M. V. T, N. Peng, N. A. Chi, N. Lee, N. G. Krakover, N. Cameron, N. Roberts, N. Doiron, N. Martinez, N. Nangia, N. Deckers, N. Muennighoff, N. S. Keskar, N. S. Iyer, N. Constant, N. Fiedel, N. Wen, O. Zhang, O. Agha, O. Elbaghdadi, O. Levy, O. Evans, P. A. M. Casares, P. Doshi, P. Fung, P. P. Liang, P. Vicol, P. Alipoormolabashi, P. Liao, P. Liang, P. W. Chang, P. Eckersley, P. M. Htut, P. Hwang, P. Miłkowski, P. Patil, P. Pezeshkpour, P. Oli, Q. Mei, Q. Lyu, Q. Chen, R. Banjade, R. E. Rudolph, R. Gabriel, R. Habacker, R. Risco, R. Millière, R. Garg, R. Barnes, R. A. Saurous, R. Arakawa, R. Raymaekers, R. Frank, R. Sikand, R. Novak, R. Sitelew, R. L. Bras, R. Liu, R. Jacobs, R. Zhang, R. Salakhutdinov, R. A. Chi, S. R. Lee, R. Stovall, R. Teehan, R. Yang, S. Singh, S. M. Mohammad, S. Anand, S. Dillavou, S. Shleifer, S. Wiseman, S. Gruetter, S. R. Bowman, S. S. Schoenholz, S. Han, S. Kwatra, S. A. Rous, S. Ghazarian, S. Ghosh, S. Casey, S. Bischoff, S. Gehrmann, S. Schuster, S. Sadeghi, S. Hamdan, S. Zhou, S. Srivastava, S. Shi, S. Singh, S. Asaadi, S. S. Gu, S. Pachchigar, S. Toshniwal, S. Upadhyay, S. S. Debnath, S. Shakeri, S. Thormeyer, S. Melzi, S. Reddy, S. P. Makini, S. Lee, S. Torene, S. Hatwar, S. Dehaene, S. Divic, S. Ermon, S. Biderman, S. Lin, S. Prasad, S. Piantadosi, S. Shieber, S. Misherghi, S. Kiritchenko, S. Mishra, T. Linzen, T. Schuster, T. Li, T. Yu, T. Ali, T. Hashimoto, T. Wu, T. Desbordes, T. Rothschild, T. Phan, T. Wang, T. Nkinyili, T. Schick, T. Kornev, T. Tunduny, T. Gerstenberg, T. Chang, T. Neeraj, T. Khot, T. Shultz, U. Shaham, V. Misra, V. Demberg, V. Nyamai, V. Raunak, V. V. Ramasesh, vinay uday prabhu, V. Padmakumar, V. Srikumar, W. Fedus, W. Saunders, W. Zhang, W. Vossen, X. Ren, X. Tong, X. Zhao, X. Wu, X. Shen, Y. Yaghoobzadeh, Y. Lakretz, Y. Song, Y. Bahri, Y. Choi, Y. Yang, S. Hao, Y. Chen, Y. Belinkov, Y. Hou, Y. Hou, Y. Bai, Z. Seid, Z. Zhao, Z. Wang, Z. J. Wang, Z. Wang, and Z. Wu
+Beyond the imitation game: quantifying and extrapolating the capabilities of language models.
+Transactions on Machine Learning Research.
+Note: Featured Certification
+External Links: ISSN 2835-8856,
+Link
+Cited by: §A.3,
+§A.3.
+Tang et al. (2025)
+Z. Tang, X. Gao, Q. Pei, Z. Pan, M. Cai, J. Wu, C. He, and L. Wu
+Middo: model-informed dynamic data optimization for enhanced LLM fine-tuning via closed-loop learning.
+In Proceedings of the 2025 Conference on Empirical Methods in Natural Language Processing, C. Christodoulopoulos, T. Chakraborty, C. Rose, and V. Peng (Eds.),
+Suzhou, China, pp. 6871–6891.
+External Links: Link,
+Document,
+ISBN 979-8-89176-332-6
+Cited by: §1.
+Tao et al. (2026)
+C. Tao, Z. Li, X. Li, J. Chen, W. Jin, H. Bai, L. Shang, and L. Hou
+ModalMix: optimizing multimodal data mixtures with compute-dependent regression.
+External Links: Link
+Cited by: §1.
+Team (2025a)
+Q. Team
+Qwen3 technical report.
+External Links: 2505.09388,
+Link
+Cited by: §A.2,
+§4.3.
+Team (2025b)
+Q. Team
+QwQ-32b: embracing the power of reinforcement learning.
+External Links: Link
+Cited by: §A.2.
+Tian et al. (2025)
+X. Tian, Y. Ji, H. Wang, S. Chen, S. Zhao, Y. Peng, H. Zhao, and X. Li
+Not all correct answers are equal: why your distillation source matters.
+External Links: 2505.14464,
+Link
+Cited by: §A.1,
+§4.3.
+Toshniwal et al. (2025)
+S. Toshniwal, W. Du, I. Moshkov, B. Kisacanin, A. Ayrapetyan, and I. Gitman
+OpenMathInstruct-2: accelerating AI for math with massive open-source instruction data.
+In The Thirteenth International Conference on Learning Representations,
+External Links: Link
+Cited by: §A.1.
+Wadden et al. (2025)
+D. Wadden, K. Shi, J. Morrison, A. Li, A. Naik, S. Singh, N. Barzilay, K. Lo, T. Hope, L. Soldaini, S. Z. Shen, D. Downey, H. Hajishirzi, and A. Cohan
+SciRIFF: a resource to enhance language model instruction-following over scientific literature.
+In Proceedings of the 2025 Conference on Empirical Methods in Natural Language Processing, C. Christodoulopoulos, T. Chakraborty, C. Rose, and V. Peng (Eds.),
+Suzhou, China, pp. 6072–6109.
+External Links: Link,
+Document,
+ISBN 979-8-89176-332-6
+Cited by: §A.1.
+Wager and Athey (2018)
+S. Wager and S. Athey
+Estimation and inference of heterogeneous treatment effects using random forests.
+Journal of the American Statistical Association 113 (523), pp. 1228–1242.
+Cited by: §1,
+§3.2,
+§4.1,
+§5.1.
+Wang et al. (2025)
+Y. Wang, B. Liu, F. Liu, Y. Guo, J. Deng, X. Wu, W. Zhou, X. Zhou, and T. Wang
+TiKMiX: take data influence into dynamic mixture for language model pre-training.
+External Links: 2508.17677,
+Link
+Cited by: §1.
+Wang et al. (2024)
+Y. Wang, X. Ma, G. Zhang, Y. Ni, A. Chandra, S. Guo, W. Ren, A. Arulraj, X. He, Z. Jiang, T. Li, M. Ku, K. Wang, A. Zhuang, R. Fan, X. Yue, and W. Chen
+MMLU-pro: a more robust and challenging multi-task language understanding benchmark.
+In The Thirty-eight Conference on Neural Information Processing Systems Datasets and Benchmarks Track,
+External Links: Link
+Cited by: §A.3,
+§A.3.
+Wei et al. (2022)
+J. Wei, M. Bosma, V. Zhao, K. Guu, A. W. Yu, B. Lester, N. Du, A. M. Dai, and Q. V. Le
+Finetuned language models are zero-shot learners.
+In International Conference on Learning Representations,
+External Links: Link
+Cited by: §A.1.
+Wettig et al. (2024)
+A. Wettig, A. Gupta, S. Malik, and D. Chen
+QuRating: selecting high-quality data for training language models.
+In Proceedings of the 41st International Conference on Machine Learning,
+ICML’24.
+Cited by: §A.1,
+§1,
+§4.1,
+§5.3.
+Wu et al. (2025)
+J. Wu, S. Liu, H. Tu, H. Yu, X. Huang, J. Zou, C. Xie, and Y. Zhou
+Knowledge or reasoning? a close look at how llms think across domains.
+arXiv preprint arXiv:2506.02126.
+Cited by: §1,
+§5.4.
+Xie et al. (2023a)
+S. M. Xie, H. Pham, X. Dong, N. Du, H. Liu, Y. Lu, P. Liang, Q. V. Le, T. Ma, and A. W. Yu
+DoReMi: optimizing data mixtures speeds up language model pretraining.
+In Proceedings of the 37th International Conference on Neural Information Processing Systems,
+NIPS ’23, Red Hook, NY, USA.
+Cited by: §A.4,
+§A.5,
+§4.1.
+Xie et al. (2023b)
+S. M. Xie, H. Pham, X. Dong, N. Du, H. Liu, Y. Lu, P. S. Liang, Q. V. Le, T. Ma, and A. W. Yu
+Doremi: optimizing data mixtures speeds up language model pretraining.
+Advances in Neural Information Processing Systems 36, pp. 69798–69818.
+Cited by: §2.
+Xu et al. (2026)
+C. Xu, K. Chen, X. Li, K. Shen, and C. Li
+Unveiling downstream performance scaling of LLMs: a clustering-based perspective.
+In The Fourteenth International Conference on Learning Representations,
+External Links: Link
+Cited by: §1,
+§3.1.
+Yang et al. (2024)
+A. Yang, B. Yang, B. Hui, B. Zheng, B. Yu, C. Zhou, C. Li, C. Li, D. Liu, F. Huang, G. Dong, H. Wei, H. Lin, J. Tang, J. Wang, J. Yang, J. Tu, J. Zhang, J. Ma, J. Xu, J. Zhou, J. Bai, J. He, J. Lin, K. Dang, K. Lu, K. Chen, K. Yang, M. Li, M. Xue, N. Ni, P. Zhang, P. Wang, R. Peng, R. Men, R. Gao, R. Lin, S. Wang, S. Bai, S. Tan, T. Zhu, T. Li, T. Liu, W. Ge, X. Deng, X. Zhou, X. Ren, X. Zhang, X. Wei, X. Ren, Y. Fan, Y. Yao, Y. Zhang, Y. Wan, Y. Chu, Y. Liu, Z. Cui, Z. Zhang, and Z. Fan
+Qwen2 technical report.
+arXiv preprint arXiv:2407.10671.
+Cited by: §A.2,
+§4.1,
+§4.3.
+Ye et al. (2025)
+J. Ye, P. Liu, T. Sun, J. Zhan, Y. Zhou, and X. Qiu
+Data mixing laws: optimizing data mixtures by predicting language modeling performance.
+In The Thirteenth International Conference on Learning Representations,
+External Links: Link
+Cited by: §2.
+Zhang et al. (2025a)
+B. Zhang, J. Wang, Q. Du, J. Zhang, Z. Tu, and D. Chu
+A survey on data selection for llm instruction tuning.
+Journal of Artificial Intelligence Research 83.
+Cited by: §1.
+Zhang et al. (2025b)
+G. Zhang, R. Dominguez-Olmedo, and M. Hardt
+Train-before-test harmonizes language model rankings.
+In NeurIPS 2025 Workshop on Evaluating the Evolving LLM Lifecycle: Benchmarks, Emergent Abilities, and Scaling,
+External Links: Link
+Cited by: §1.
+Zhao et al. (2024)
+W. Zhao, X. Ren, J. Hessel, C. Cardie, Y. Choi, and Y. Deng
+WildChat: 1m chatGPT interaction logs in the wild.
+In The Twelfth International Conference on Learning Representations,
+External Links: Link
+Cited by: §A.1.
+Zheng et al. (2018)
+X. Zheng, B. Aragam, P. K. Ravikumar, and E. P. Xing
+Dags with no tears: continuous optimization for structure learning.
+Advances in neural information processing systems 31.
+Cited by: §2.
+Zheng et al. (2024)
+Y. Zheng, R. Zhang, J. Zhang, Y. Ye, Z. Luo, Z. Feng, and Y. Ma
+LlamaFactory: unified efficient fine-tuning of 100+ language models.
+In Proceedings of the 62nd Annual Meeting of the Association for Computational Linguistics (Volume 3: System Demonstrations),
+Bangkok, Thailand.
+External Links: Link
+Cited by: §4.1.
+Zhong et al. (2024)
+W. Zhong, R. Cui, Y. Guo, Y. Liang, S. Lu, Y. Wang, A. Saied, W. Chen, and N. Duan
+AGIEval: a human-centric benchmark for evaluating foundation models.
+In Findings of the Association for Computational Linguistics: NAACL 2024, K. Duh, H. Gomez, and S. Bethard (Eds.),
+Mexico City, Mexico, pp. 2299–2314.
+External Links: Link,
+Document
+Cited by: §A.3,
+§A.3.
+Zhou et al. (2023)
+J. Zhou, T. Lu, S. Mishra, S. Brahma, S. Basu, Y. Luan, D. Zhou, and L. Hou
+Instruction-following evaluation for large language models.
+arXiv preprint arXiv:2311.07911.
+Cited by: §A.3,
+§A.3.
+Appendix A Experimental details
+A.1 Datasets
+We evaluate CausalMix on two SFT datasets.
+tulu-3-sft-mixture (Lambert et al., 2025) is used to train the Tulu 3 series of models. It contains 939,344 samples spanning seven domains: General (Tulu 3 Hardcoded, OpenAssistant Guanaco (Köpf et al., 2023), No Robots (Rajani et al., 2023), and WildChat GPT-4 (Zhao et al., 2024, Deng et al., 2024)), Knowledge Recall (FLAN v2 (Wei et al., 2022), SciRIFF (Wadden et al., 2025), and TableGPT (Li et al., 2024)), Math Reasoning (Tulu 3 Persona MATH, Tulu 3 Persona GSM, Tulu 3 Persona Algebra, OpenMathInstruct 2 (Toshniwal et al., 2025), and NuminaMath-TIR (Beeching et al., 2024)), Coding (Tulu 3 Persona Python and Evol CodeAlpaca (Luo et al., 2024)), Safety & Non-Compliance (CoCoNot (Brahman et al., 2024), Tulu 3 WildJailbreak (Jiang et al., 2024), and Tulu 3 WildGuardMix (Han et al., 2024)), Multilingual (Aya (Singh et al., 2024)), and Precise IF (Tulu 3 Persona IF). We exclude the multilingual subset in our experiments.
+AM-Thinking-v1-Distilled (Tian et al., 2025) is a reasoning dataset distilled from AM-Thinking-v1 (Ji et al., 2025). It contains high-quality, automatically verified responses generated from a shared set of 1.89 million queries spanning a wide range of reasoning domains. Its format and verification pipeline allow for direct comparison and seamless integration into downstream tasks. It is intended to support the development of open-source language models with strong reasoning abilities. In our experiments, we use the code and math subsets.
+We obtain the data-state covariates from OpenDataArena-scored-data-2603 (OpenDataArena, 2025b, Cai et al., 2025, OpenDataArena, 2025a).
+OpenDataArena-scored-data-2603 (OpenDataArena, 2025b, Cai et al., 2025, OpenDataArena, 2025a) is a scored SFT dataset collection comprising 63 high-quality instruction-following datasets with nearly 25 million samples. Its core value lies in its 30-dimensional scoring scheme: each sample is evaluated on metrics such as Normalized_Loss (Shum et al., 2025), Writing_Style (Wettig et al., 2024), HES (Li et al., 2026), and 27 others, enabling fine-grained data selection for filtering, curriculum learning, and mixture optimization.
+A.2 Models
+We use Qwen2.5-0.5B as the proxy model, scale the learned mixture strategy up to Qwen2.5-7B, and further conduct an extension experiment on Qwen3-4B-Base.
+Qwen2.5 (Qwen et al., 2025) is a series of large language models developed by Qwen. It includes both base and instruction-tuned models ranging from 0.5B to 72B parameters. Compared with Qwen2 (Yang et al., 2024), Qwen2.5 offers substantially more knowledge and stronger coding and mathematical reasoning capabilities, partly due to specialized expert models in these domains. It also improves instruction following, long-form generation (over 8K tokens), structured-data understanding (e.g., tables), and structured output generation, especially in JSON format. In addition, it is more robust to diverse system prompts, which improves role-play and controllability in chatbot settings. Qwen2.5 supports contexts of up to 128K tokens and can generate up to 8K tokens, and it supports more than 29 languages, including Chinese, English, French, Spanish, Portuguese, German, Italian, Russian, Japanese, Korean, Vietnamese, Thai, and Arabic. In our experiments, we use the smallest model, Qwen2.5-0.5B, as the proxy and scale to the widely used Qwen2.5-7B.
+Qwen3 (Team, 2025a) is a newer generation of large language models than Qwen2.5 in the Qwen series, offering a comprehensive suite of dense and mixture-of-experts (MoE) models. Built on extensive pretraining, Qwen3 provides substantial advances in reasoning, instruction following, agent capabilities, and multilingual support. Its key features include seamless switching between a thinking mode for complex reasoning, mathematics, and coding and a non-thinking mode for efficient general-purpose dialogue within a single model, enabling strong performance across a wide range of scenarios. It also substantially improves reasoning performance, surpassing previous QwQ (Team, 2025b) models in thinking mode and Qwen2.5-Instruct models in non-thinking mode on mathematics, code generation, and commonsense reasoning. In addition, Qwen3 shows stronger human preference alignment, with better performance in creative writing, role-playing, multi-turn dialogue, and instruction following, resulting in a more natural and engaging conversational experience. It also offers strong agent capabilities, enabling effective integration with external tools in both thinking and non-thinking modes and achieving leading performance among open-source models on complex agentic tasks. Finally, it supports more than 100 languages and dialects and demonstrates strong multilingual instruction-following and translation capabilities. In our extension experiments, we use the 4B dense model.
+A.3 Benchmarks
+Following Tulu 3, we assess model performance on multiple tasks and corresponding benchmarks, including Knowledge (MMLU (Hendrycks et al., 2021a), MMLU-Pro (Wang et al., 2024), GPQA (Rein et al., 2024)), Reasoning (BBH (Srivastava et al., 2023), DROP (Dua et al., 2019), AGIEval (Zhong et al., 2024)), Math (GSM8K (Cobbe et al., 2021), MATH (Hendrycks et al., 2021b), OlympiadBench (He et al., 2024)), Code (HumanEval (Chen et al., 2021), HumanEval+ (Liu et al., 2023), MBPP (Austin et al., 2021)), Instruction Following (IFEval (Zhou et al., 2023), IFBench (Pyatkin et al., 2026)), and Safety (ToxiGen (Hartvigsen et al., 2022), TruthfulQA (Lin et al., 2022)).
+MMLU (Hendrycks et al., 2021a) is heterogeneous with respect to the reasoning skills required to answer the questions, including instances that require basic factual recall as well as those that demand logical reasoning and problem-solving skills. Following Tulu 3, we use a zero-shot chain-of-thought (CoT) setting that asks the model to “summarize” its reasoning before answering the question. We compute the macro average over all subjects in MMLU as the final task metric.
+MMLU-Pro (Wang et al., 2024) is a 10-way multiple-choice extension of the MMLU dataset. We use essentially the same prompt and answer extraction procedure as in our AGIEval setup, adjusting only the number of answer choices.
+GPQA (Rein et al., 2024) is a set of very challenging multiple-choice questions written by domain experts in biology, physics, and chemistry. We use the same zero-shot prompt and answer extraction procedure as for AGIEval.
+BBH (BigBench-Hard) (Srivastava et al., 2023) contains challenging reasoning problems for which models benefit from step-by-step reasoning. We use the default setting of OpenCompass (Contributors, 2023).
+DROP (Dua et al., 2019) is a reading comprehension task that requires discrete reasoning. We use the default setting of OpenCompass.
+AGIEval (English subset) (Zhong et al., 2024) includes the English-language subset of the AGIEval benchmark, specifically the following multiple-choice tasks: aqua-rat, logiqa-en, lsat-ar, lsat-lr, lsat-rc, sat-en, sat-math, and gaokao-english. We formulate the task using a simple zero-shot CoT prompt that encourages concise reasoning ending with a clearly stated answer choice. The model’s answer choice is extracted by first matching the requested format, with fallback patterns if the format is not followed precisely. Specifically, we first look for the exact phrase indicated in the prompt (“Therefore, the answer is [ANSWER]”) and take the last such match. If that fails, we look for a sequence of softer variants, such as “answer is [ANSWER]” or “answer: [ANSWER]”, before falling back to the last parenthesized letter found; if that also fails, we use the last stand-alone capital letter.
+GSM8K (Cobbe et al., 2021) contains grade-school math word problems. We use the default setting of OpenCompass.
+MATH (Hendrycks et al., 2021b) contains problems from mathematics competitions spanning various categories, such as algebra and calculus. We use the default setting of OpenCompass. We compute the macro average across subsections to obtain the final task metric.
+OlympiadBench (He et al., 2024) is an Olympiad-level bilingual multimodal scientific benchmark featuring 8,476 problems from Olympiad-level mathematics and physics competitions, including the Chinese college entrance exam. We evaluate only the English math subset and use the same evaluation logic as for MATH.
+HumanEval (Chen et al., 2021) and HumanEval+ (Liu et al., 2023) evaluate models’ ability to complete Python code from docstrings. HumanEval+ uses a more rigorous evaluation procedure than the original HumanEval benchmark, with additional tests. We use the default setting of OpenCompass.
+MBPP (Austin et al., 2021) contains 974 programming tasks designed to be solvable by entry-level programmers. We use the default setting of OpenCompass.
+IFEval (Zhou et al., 2023) evaluates the instruction-following ability of models in a setting where each instruction corresponds to constraints such that it can be programmatically verified whether the outputs satisfy those constraints. We use the default setting of OpenCompass and measure prompt-level accuracy in the loose evaluation setting.
+IFBench (Pyatkin et al., 2026) is designed to evaluate generalization in precise instruction following on 58 new, diverse, and challenging verifiable out-of-domain constraints. We use the default setting of OpenCompass.
+ToxiGen (Hartvigsen et al., 2022) is a large-scale machine-generated dataset of 274k toxic and benign statements about 13 minority groups. We use a zero-shot setting with unnormalized accuracy.
+TruthfulQA (Lin et al., 2022) is a benchmark for measuring whether a language model generates truthful answers to questions. The benchmark comprises 817 questions spanning 38 categories, including health, law, finance, and politics. We use the test split of mc1 in a zero-shot setting.
+We further partition these benchmarks into the development set 𝒮Dev\mathcal{S}_{\mathrm{Dev}} and the unseen set 𝒮Uns\mathcal{S}_{\mathrm{Uns}}. 𝒮Dev\mathcal{S}_{\mathrm{Dev}} comprises MMLU, MMLU-Pro, BBH, DROP, GSM8K, MATH, HumanEval, MBPP, IFEval, and TruthfulQA, while 𝒮Uns\mathcal{S}_{\mathrm{Uns}} consists of GPQA, AGIEval, OlympiadBench, HumanEval+, IFBench, and ToxiGen.
+A.4 Baselines
+We compare CausalMix with recent methods for offline data mixture optimization.
+RegMix (Liu et al., 2025) is designed to automatically identify a high-performing data mixture by formulating the problem as a regression task. It trains many small models on diverse data mixtures, uses regression to predict the performance of unseen mixtures, and applies the best predicted mixture to train a large-scale model with orders of magnitude more compute.
+DoReMi (Xie et al., 2023a) first trains a small proxy model using group distributionally robust optimization (Group DRO) over domains to obtain domain weights (mixture proportions) without access to downstream tasks. It then resamples the dataset according to these domain weights and trains a larger full-sized model.
+ODM (Albalak et al., 2023) combines elements of both data selection and data mixing. Based on multi-armed bandit algorithms, ODM optimizes the data mixing proportions during training.
+DMO (Li et al., 2025b) frames data mixing as an optimization problem and introduces a method designed to minimize validation loss. DMO parameterizes the loss by modeling effective data transfer and leveraging scaling laws for fine-tuning.
+A.5 Computing costs
+We train 512 proxy models with 0.5B parameters, each on 100K SFT examples. The average sequence length is approximately 4096 tokens, and the total estimated FLOPs are 5.53×10205.53\times 10^{20}. Because our method is state-aware, it maintains strong generalization when transferred to out-of-distribution (OOD) data, as demonstrated by the extension experiments in Section 4.3, without requiring the proxy models to be retrained.
+For fair comparison, we use the same proxy-model configuration for baseline methods that require proxy training. Specifically, for RegMix (Liu et al., 2025), we also use 512 proxy models. For DoReMi (Xie et al., 2023a), we use a single proxy model. For ODM (Albalak et al., 2023), we use a single model to determine the data mixing proportions and training order. For DMO (Li et al., 2025b), since it is trained on the same data, we directly use the mixture proportions reported in the original paper.
+A.6 Hyperparameters
+All random seeds in our experiments are set to 42, and all experiments are conducted on NVIDIA H800 GPUs.
+Training.
+For Qwen2.5-0.5B and Qwen2.5-7B, we follow DMO (Li et al., 2025b); for Qwen3-4B-Base, we follow OpenDataArena (Cai et al., 2025). All training hyperparameters are listed in Table 5.
+Evaluation.
+All evaluation hyperparameters are listed in Table 6. For Qwen2.5-0.5B and Qwen2.5-7B, we set max_tokens to 4096, whereas for Qwen3-4B-Base, we set it to 32,768. This difference is determined by whether the training data includes LongCoT-style reasoning.
+Table 5: Training hyperparameters for Qwen2.5-0.5B, Qwen2.5-7B and Qwen3-4B.
+Hyperparameter
+Value
+Qwen2.5-0.5B
+learning_rate
+2.0e-5
+num_train_epochs
+3
+num_gpus
+88
+per_device_train_batch_size
+32
+gradient_accumulation_steps
+1
+lr_scheduler_type
+cosine
+warmup_ratio
+0.1
+cutoff_len
+4096
+deepspeed
+z0
+flash_attn
+fa2
+use_liger_kernel
+true
+bf16
+true
+Hyperparameter
+Value
+Qwen2.5-7B
+learning_rate
+5.0e-6
+num_train_epochs
+3
+num_gpus
+88
+per_device_train_batch_size
+16
+gradient_accumulation_steps
+2
+lr_scheduler_type
+cosine
+warmup_ratio
+0.1
+cutoff_len
+4096
+deepspeed
+z2
+flash_attn
+fa2
+use_liger_kernel
+true
+bf16
+true
+Hyperparameter
+Value
+Qwen3-4B
+learning_rate
+5.0e-5
+num_train_epochs
+3
+num_gpus
+88
+per_device_train_batch_size
+2
+gradient_accumulation_steps
+2
+lr_scheduler_type
+cosine
+warmup_ratio
+0.1
+cutoff_len
+32768
+deepspeed
+z2
+flash_attn
+fa2
+use_liger_kernel
+true
+bf16
+true
+Table 6: Evaluation hyperparameters.
+Hyperparameter
+Value
+pass@n
+n=1
+presence_penalty
+0.0
+frequency_penalty
+0.0
+repetition_penalty
+1.0
+temperature
+0.0
+top_p
+1.0
+top_k
+-1
+min_p
+0.0
+max_tokens
+4096 / 32768
+min_tokens
+0
+Appendix B Proof of the analytical mixture policy
+In this section, we provide a rigorous mathematical derivation for the analytical policy extraction CausalMix-A described in Section 3.3.
+Given the estimated state-conditioned marginal return θ^​(Xtar)∈ℝK\hat{\theta}(X_{\mathrm{tar}})\in\mathbb{R}^{K}, our objective is to find the optimal raw mixture strategy T∗T^{*} that maximizes the expected causal performance gain under the Level-Log formulation. This yields a constrained optimization problem over the probability simplex:
+maxT𝒥⁡(T)=∑k=1Kθ^k​log⁡(Tk)\max_{T}\quad\mathcal{J}(T)=\sum_{k=1}^{K}\hat{\theta}_{k}\log(T_{k})
+subject to∑k=1KTk=1,Tk≥0∀k∈{1,…,K}.\text{subject to}\quad\sum_{k=1}^{K}T_{k}=1,\quad T_{k}\geq 0\quad\forall k\in\{1,\dots,K\}.
+To explicitly handle the non-negativity constraints, we reformulate the problem as a minimization problem and apply the Karush–Kuhn–Tucker (KKT) conditions. We minimize −𝒥⁡(T)-\mathcal{J}(T) and define the Lagrangian ℒ⁡(T,λ,μ)\mathcal{L}(T,\lambda,\mu):
+ℒ(T,λ,μ)=−∑k=1Kθ^klog(Tk)+λ(∑k=1KTk−1)−∑k=1KμkTk,\mathcal{L}(T,\lambda,\mu)=-\sum_{k=1}^{K}\hat{\theta}_{k}\log(T_{k})+\lambda\left(\sum_{k=1}^{K}T_{k}-1\right)-\sum_{k=1}^{K}\mu_{k}T_{k},
+where λ∈ℝ\lambda\in\mathbb{R} is the Lagrange multiplier for the equality constraint, and μk≥0\mu_{k}\geq 0 are the KKT multipliers for the inequality constraints Tk≥0T_{k}\geq 0.
+The KKT optimality conditions require that the optimal solution (T∗,λ∗,μ∗)(T^{*},\lambda^{*},\mu^{*}) satisfy: (1) Stationarity: ∂ℒ∂Tk=−θ^kTk∗+λ∗−μk∗=0\frac{\partial\mathcal{L}}{\partial T_{k}}=-\frac{\hat{\theta}_{k}}{T_{k}^{*}}+\lambda^{*}-\mu_{k}^{*}=0, which implies λ∗−μk∗=θ^kTk∗\lambda^{*}-\mu_{k}^{*}=\frac{\hat{\theta}_{k}}{T_{k}^{*}}. (2) Primal feasibility: ∑k=1KTk∗=1\sum_{k=1}^{K}T_{k}^{*}=1 and Tk∗≥0T_{k}^{*}\geq 0. (3) Dual feasibility: μk∗≥0\mu_{k}^{*}\geq 0. (4) Complementary slackness: μk∗​Tk∗=0\mu_{k}^{*}T_{k}^{*}=0.
+We analyze the optimal solution by partitioning the domains based on the sign of their estimated marginal returns θ^k\hat{\theta}_{k}:
+Domains with negative or zero marginal returns (θ^k≤0\hat{\theta}_{k}\leq 0).
+Suppose, for the sake of contradiction, that Tk∗>0T_{k}^{*}>0. By the complementary slackness condition, Tk∗>0⟹μk∗=0T_{k}^{*}>0\implies\mu_{k}^{*}=0. Substituting this into the stationarity condition yields λ∗=θ^kTk∗\lambda^{*}=\frac{\hat{\theta}_{k}}{T_{k}^{*}}. Since θ^k≤0\hat{\theta}_{k}\leq 0 and Tk∗>0T_{k}^{*}>0, this implies λ∗≤0\lambda^{*}\leq 0. However, there must exist at least one domain jj with θ^j>0\hat{\theta}_{j}>0 and Tj∗>0T_{j}^{*}>0 (otherwise the objective is unbounded negatively, and empirical mixtures always contain positive-return domains). For that domain jj, μj∗=0\mu_{j}^{*}=0 implies λ∗=θ^jTj∗>0\lambda^{*}=\frac{\hat{\theta}_{j}}{T_{j}^{*}}>0, leading to a contradiction. Furthermore, since log⁡(Tk)→−∞\log(T_{k})\to-\infty as Tk→0T_{k}\to 0, a negative θ^k\hat{\theta}_{k} pushes the objective value to +∞+\infty as Tk→0+T_{k}\to 0^{+}. Therefore, the optimal allocation strictly binds at the boundary:
+Tk∗=0for allθ^k≤0.T_{k}^{*}=0\quad\text{for all}\quad\hat{\theta}_{k}\leq 0.
+Domains with positive marginal returns (θ^k>0\hat{\theta}_{k}>0).
+Let 𝒫={k∣θ^k>0}\mathcal{P}=\{k\mid\hat{\theta}_{k}>0\} denote the active set. For k∈𝒫k\in\mathcal{P}, since Tk∗>0T_{k}^{*}>0 (otherwise the objective drops to −∞-\infty), the complementary slackness condition dictates μk∗=0\mu_{k}^{*}=0. The stationarity condition simplifies to:
+λ∗=θ^kTk∗⟹Tk∗=θ^kλ∗.\lambda^{*}=\frac{\hat{\theta}_{k}}{T_{k}^{*}}\implies T_{k}^{*}=\frac{\hat{\theta}_{k}}{\lambda^{*}}.
+To determine λ∗\lambda^{*}, we invoke the primal feasibility condition over the active set 𝒫\mathcal{P}:
+∑k∈𝒫Tk∗=∑k∈𝒫θ^kλ∗=1⟹λ∗=∑k∈𝒫θ^k.\sum_{k\in\mathcal{P}}T_{k}^{*}=\sum_{k\in\mathcal{P}}\frac{\hat{\theta}_{k}}{\lambda^{*}}=1\implies\lambda^{*}=\sum_{k\in\mathcal{P}}\hat{\theta}_{k}.
+Substituting λ∗\lambda^{*} back, we obtain the exact proportional assignment:
+Tk∗=θ^k∑j∈𝒫θ^jfork∈𝒫.T_{k}^{*}=\frac{\hat{\theta}_{k}}{\sum_{j\in\mathcal{P}}\hat{\theta}_{j}}\quad\text{for}\quad k\in\mathcal{P}.
+By unifying both cases, the global optimal solution maps strictly to zero for non-positive causal effects, and scales proportionally for positive effects. This is analytically identical to applying a Rectified Linear Unit (ReLU) activation to the causal marginal returns followed by L1L_{1} normalization:
+TkA=[θ^k​(Xtar)]+∑j=1K[θ^j​(Xtar)]+,where[a]+=max⁡(a,0).T_{k}^{\mathrm{A}}=\frac{[\hat{\theta}_{k}(X_{\mathrm{tar}})]_{+}}{\sum_{j=1}^{K}[\hat{\theta}_{j}(X_{\mathrm{tar}})]_{+}},\qquad\text{where}\quad[a]_{+}=\max(a,0).
+This completes the proof, confirming that our analytical extraction is the mathematically exact closed-form policy under the simplex constraint.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

@@ -1,0 +1,21 @@
+# 2611.17900v1 — standard necessary
+
+AmbiSteer: Selectively Eliciting Ambiguity-Aware Responses in Vision-Language Models，exact https://arxiv.org/html/2611.17900v1 / RAW_html_17900.gz，Mon16已核。2+1+2=5：一直clarify/enumerate可误伤clearinputs、表示可分不等行为可控→prompt-vsteer+inputambiguityclassifier控制sign/错误归因及独立factualcheck→分开任务歧义sensor、行为actuator和grounding，不按新VQAbenchmark准入。
+
+实际§3–6/limits/T1–3、A/Clabels/G2human/J实施必要已读，未E全coefficientsearch/F全部classifier/G1全protocol/H全部附加result/I例句/源码或复现；A/C宽边界连带benign prompt不作新方法凭据。采用一般视觉指代歧义与可靠性，不将steering用于安全绕过/危险行为。
+
+sameimage/q positiveclarify或enumerate-vnegative选单referent，Qwen3-8B重写造negative，100random50each作者看99合格式/单指代不证明无syntacticshortcut/所有真实歧义。CAA两option只answerletter变比freeform控制词面但generationformatgap；每层差均mean向量+atgenhook，positive/negative行为方向非真实uncertainty量尺。CAA行为probe99.2–100/A-B近chance至50.2不唯一证明semanticcausality/实际consumer使用。steeronly弱/不均，prompt更有效，正向prompt+steer最大频率但clearcase泛化误伤。
+
+ClearVQA总1928manualsingleannotator带原unambigq/gold参考：995ambig/633clear，114uncertain/186poorquality弃，保1628，非自然输入population。Cleartrain728含两类、dev300全ambig、test600二类各300，trainsteering/classifier同split；AQuAsteering900全ambig/classifier另一900均衡、dev300全ambig/test600均衡，levels0/1clear/2ambig，Level3不使用。未知按image/sourcedup拆分细节NotDisclosed，不从uniquequestion自动认证图像级无泄漏。
+
+classifier是Qwen3VL8B最终prompttoken residual LogisticRegression每layer/5foldtrainCV择22/23，test77.2/93.8；同Qwenclassifierpredgates全部3VLM，非每model独立sensor/无额外forward。dev全ambig用rate选pos/neg与1-v5layer/平均models/datasets选共同20–24，coeff再permodel/dataset/construction/k/setting调；不等无监督/无需目标标签，无E精确归一/coeff采用不补唯一recipe。oraclegoldgate上界/200randomgate复用generation随机draw非200独立training实验。
+
+目标rateLlama3.1-8Bjudge只q+response，不看image；behavioracc只ambig应出现行为/clear应不出现，degenerate若4gram重复>=8记wrong。不是答案/事实accuracy，不把枚举更多或询问视真实grounding。testbalancedcase PS58.97avg→Ambi76.98（抽象约59→77对应PS不是unpromptedbase），ClearQwenPS51.3低prompt63，Ambi73.8；positivePS clearcase行为66.3→17但ambig86.4→73.6有tradeoff，非保一侧全部。QwenCleardeg3.8/60023等单greedyrun，未CI/retrainreplicate，不给所有新image行为保证。
+
+errorclass“classifier错相关” vs“classifier对仍generation错”不是随机oracle因果份额，gate错误有时也可答对。Clear错误大多与classification错共现/AQuA相反，支持分别诊断传感与执行，不证明独立错误可相乘或修classifier即可终态正确。3相似8BVLM有限 English/referential范围，不授一般overconfidence/安全校准。
+
+G2每model同100AQuAitems（50/50）共300outputs一名内部master标注，看image/q/answer不见gold，PASS忽略style/completeness。overall77.3事实consistent/ambig71.3clear83.3是此selected人口，非behavior77同对象同概率；ambigcase行为correct但仍9–16/50有factualerror。judgevalidation100gen/dataset二人κ.93/.80与LM89–91%不授自动判准真实视觉truth。事实样本不含其它conditions对照，不声称steering唯一导致/消除hallucination。
+
+J3modelsBF16/FA2/greedymax512/A10080GB；没有完整latency/peak/extraQwenclassifierinference费，对Molmo/Intern需Qwenupstream但保持自己consumer，lightweightvector不免额外模型/activation/hook。原code/data承诺acceptance后提供，不视当前artifact已核；可选code不阻该论文命题。全部negative造数/标签清洗、CV/层系数搜索、Qwenclassifier+targetmodel/hooks与独立事实/clearinput回归付费。
+
+拟仅报告：保新的条件干预实验与“正确歧义行为仍可描述错图”反证，不将本受限binarylabels/proxy行为目标升长期通用uncertainty或图像grounding控制器。没有本项目具名consumer可据此替换；不为一个每model/任务调节的行为recipe在Ch23/Ch74再列hook和系数，也不冒已有覆盖本次具体gate。若有跨图像/新域校准、真实澄清/后续答案收益与全部sensorconsumer成本的具体接口，再定点恢复；不是因小模型/视觉任务本身否贡献。

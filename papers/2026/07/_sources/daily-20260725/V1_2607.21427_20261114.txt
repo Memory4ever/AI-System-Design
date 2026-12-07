@@ -1,0 +1,6830 @@
+Context-weighted Discrete Flow Matching
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1
+Introduction
+2
+Background
+2.1
+Discrete Flow Matching
+2.2
+Probability Path Design
+3
+Context-weighted Discrete Flow Matching
+3.1
+Local Context and Token Uncertainty
+3.2
+Context-weighted CTMC
+4
+Experiments
+4.1
+Inference-time context-weighted sampling
+4.2
+Train-time modifications and ablations
+5
+Conclusion
+References
+A
+Theoretical results
+A.1
+Discrete Flow Matching background
+A.2
+Boundary conditions and marginals
+A.3
+Correctness of sampling
+Solver normalization and marginals.
+Exactness of train-time path sampling.
+A.4
+Evidence Lower Bound (ELBO)
+A.5
+Loss Functions Analysis
+B
+Experiments
+B.1
+Experimental setup
+Datasets.
+Metrics.
+Training and inference.
+Baselines.
+B.2
+Sweeps
+Inference-time experiments.
+Trained models.
+B.3
+Additional results
+Entropy, NLL and Local context.
+Training dynamics.
+Test perplexity.
+Self-correction.
+Scale ablation.
+Societal impact.
+License: CC BY 4.0
+arXiv:2607.21427v1 [cs.LG] 23 Jul 2026
+Context-weighted Discrete Flow Matching
+Daniil Cherniavskii
+†
+†
+thanks:
+Work done during an internship at Meta FAIR.
+Affiliation:
+University of Amsterdam
+Email:
+d.cherniavskii@uva.nl
+Daniel Severo
+Affiliation:
+Meta FAIR
+Email:
+dsevero@meta.com
+Karen Ullrich
+Affiliation:
+Meta FAIR
+Email:
+karenu@meta.com
+Abstract
+Discrete flow matching provides a flexible framework for generative modeling on discrete structures
+[
+1
+]
+. However, the standard factorized training objective exposes the model to targets of varying difficulty, mixing well-conditioned, predictable tokens with ambiguous, high-entropy ones. We empirically demonstrate that the uncertainty over the value of each token is closely related to the density of available context in its neighborhood. Motivated by this observation, we propose a simple modification to the underlying Continuous-Time Markov Chain (CTMC) that incorporates local context information. Our context-weighted sampler improves generation quality with negligible computational overhead, while our scaled cross-entropy loss function reweights the training signal from different tokens and reduces generative perplexity by up to 63% on OpenWebText
+[
+2
+]
+. Moreover, our approach matches a strong semi-autoregressive block diffusion baseline
+[
+3
+]
+in quality while retaining the ability for any-order generation. These results highlight the role of local context as an important factor in discrete generative modeling and show that simple context-aware modifications can significantly improve both sampling and training efficiency.
+1
+Introduction
+Figure 1:
+A motivational example. The target word “Red” is much more predictable in the second sentence because of the available local context.
+Generative modeling over discrete data has recently expanded beyond autoregressive approaches to include diffusion and flow matching methods
+[
+1
+,
+4
+]
+. These methods have been successfully applied to image generation with discrete latents
+[
+5
+]
+, molecular design
+[
+6
+,
+7
+]
+, and text generation
+[
+8
+]
+. Among them, Discrete Flow Matching (DFM) is a particularly general instance of this family: it learns generative dynamics via continuous-time Markov processes
+[
+9
+,
+1
+]
+, enabling parallel and any-order generation through learned probability paths.
+In DFM and discrete diffusion, the probability path and factorized training objective decompose generation into coordinate-wise prediction problems. Unlike autoregressive models, which condition on a fixed prefix, these methods effectively marginalize over all possible token order permutations, requiring the model to predict tokens under a much broader set of partial contexts. As a result, tokens have widely varying amounts of conditioning information, leading to substantial variation in prediction difficulty
+[
+10
+]
+. Some tokens are strongly constrained by context and easy to predict, while others remain ambiguous (see
+fig.
+1
+). Existing approaches mitigate this imbalance by enforcing structured generation orders
+[
+11
+,
+3
+,
+12
+]
+or adapting the sampler at inference time
+[
+13
+]
+, but they do not incorporate uncertainty directly into the generative dynamics.
+In this work, we empirically observe that prediction difficulty is closely tied to available local context, measured by the number of unmasked tokens in each target token’s neighborhood. Motivated by this, we modify the CTMC update probabilities to depend on local context while preserving the per-token marginal probability of being unmasked along the probability path. This keeps the same noise and data endpoints, but shifts intermediate updates toward better-conditioned tokens. The resulting formulation provides both an inference-time sampler that requires no fine-tuning, and a scaled cross-entropy objective that reweights the training signal. Context-weighted sampling improves generation quality across domains: on OpenWebText
+[
+2
+]
+, it improves MAUVE by up to 24%, while for molecule generation
+[
+14
+]
+, it increases the number of valid and novel samples by up to
+2.8
+×
+2.8\times
+and
+1.9
+×
+1.9\times
+, respectively. Our loss objective reduces generative perplexity on OpenWebText by up to 63%, and matches a strong block diffusion baseline while retaining any-order generation.
+Our contributions are:
+•
+We empirically show that prediction entropy is closely linked to available local context, with denser unmasked neighborhoods leading to lower uncertainty.
+•
+We modify the CTMC transition dynamics to depend on local context while preserving the per-token marginal unmasking probability.
+•
+We derive two practical context-aware mechanisms: a sampler applicable to pre-trained models without fine-tuning, and a scaled cross-entropy objective that reweights the training signal from different tokens, resulting in significant gains in generation quality.
+The remainder of the paper is organized as follows:
+section
+2
+reviews Discrete Flow Matching and probability path design,
+section
+3
+presents our empirical motivation and context-weighted formulation,
+section
+4
+evaluates the proposed sampler and training objective on text and molecular generation tasks, and
+section
+5
+summarizes the work and discusses limitations and future directions.
+2
+Background
+2.1
+Discrete Flow Matching
+We consider finite discrete sequences
+x
+∈
+𝒟
+N
+x\in\mathcal{D}^{N}
+, where
+𝒟
+\mathcal{D}
+is a finite vocabulary, and
+N
+N
+is the sequence length. Discrete Flow Matching (DFM)
+[
+1
+]
+typically defines a conditional probability path
+p
+t
+​
+(
+x
+∣
+x
+0
+,
+x
+1
+)
+p_{t}(x\mid x_{0},x_{1})
+between a source noise sample
+x
+0
+∼
+p
+0
+x_{0}\sim p_{0}
+and a data sample
+x
+1
+∼
+p
+data
+x_{1}\sim p_{\mathrm{data}}
+. In this work, we consider two common source distributions: a fully masked source, where all coordinates are initialized to a special mask token, and a uniform source, where coordinates are initialized from the vocabulary uniformly at random. For both sources, we say that coordinate
+i
+i
+is unmasked whenever
+x
+i
+=
+x
+1
+i
+x^{i}=x_{1}^{i}
+, and masked otherwise.
+The path satisfies the endpoint conditions
+p
+0
+​
+(
+x
+∣
+x
+0
+,
+x
+1
+)
+=
+δ
+⁡
+(
+x
+0
+,
+x
+)
+,
+p
+1
+​
+(
+x
+∣
+x
+0
+,
+x
+1
+)
+=
+δ
+⁡
+(
+x
+1
+,
+x
+)
+.
+p_{0}(x\mid x_{0},x_{1})=\delta(x_{0},x),\qquad p_{1}(x\mid x_{0},x_{1})=\delta(x_{1},x).
+where
+δ
+⁡
+(
+z
+,
+x
+)
+\delta(z,x)
+denotes the Kronecker delta, equal to
+1
+1
+when
+x
+=
+z
+x=z
+and
+0
+0
+otherwise. This path is realized as a Continuous-Time Markov Chain (CTMC). For a small step
+h
+h
+, its transition kernel can be written as
+ℙ
+(
+X
+t
++
+h
+=
+y
+∣
+X
+t
+=
+x
+)
+=
+δ
+(
+x
+,
+y
+)
++
+h
+u
+t
+(
+y
+,
+x
+∣
+x
+0
+,
+x
+1
+)
++
+o
+(
+h
+)
+,
+\mathbb{P}(X_{t+h}=y\mid X_{t}=x)=\delta(x,y)+h\,u_{t}(y,x\mid x_{0},x_{1})+o(h),
+where
+u
+t
+(
+y
+,
+x
+∣
+x
+0
+,
+x
+1
+)
+u_{t}(y,x\mid x_{0},x_{1})
+is the probability velocity, or transition rate, from state
+x
+x
+to state
+y
+y
+, and
+o
+⁡
+(
+h
+)
+o(h)
+denotes a remainder term
+r
+⁡
+(
+h
+)
+r(h)
+satisfying
+r
+⁡
+(
+h
+)
+/
+h
+→
+0
+r(h)/h\to 0
+as
+h
+→
+0
+h\to 0
+. DFM uses factorized velocities, where transitions change one coordinate at a time:
+u
+t
+(
+y
+,
+x
+∣
+x
+0
+,
+x
+1
+)
+=
+∑
+i
+=
+1
+N
+δ
+(
+y
+i
+¯
+,
+x
+i
+¯
+)
+u
+t
+i
+(
+y
+i
+,
+x
+∣
+x
+0
+,
+x
+1
+)
+.
+u_{t}(y,x\mid x_{0},x_{1})=\sum_{i=1}^{N}\delta(y^{\overline{i}},x^{\overline{i}})u_{t}^{i}(y^{i},x\mid x_{0},x_{1}).
+where
+i
+∈
+{
+1
+,
+…
+,
+N
+}
+i\in\{1,\ldots,N\}
+indexes a token position in the sequence, and
+x
+i
+¯
+x^{\overline{i}}
+denotes
+(
+x
+1
+,
+…
+,
+x
+i
+−
+1
+,
+x
+i
++
+1
+,
+…
+,
+x
+N
+)
+(x^{1},\dots,x^{i-1},x^{i+1},\dots,x^{N})
+, i.e. all coordinates of
+x
+x
+except
+i
+i
+. This factorization enables efficient coordinate-wise simulation, although the path distribution
+p
+t
+​
+(
+x
+∣
+x
+0
+,
+x
+1
+)
+p_{t}(x\mid x_{0},x_{1})
+itself may not factorize across coordinates. The probability path and the velocity are linked by the Kolmogorov forward equation: choosing a path determines a family of corresponding velocities, and simulating the CTMC with this velocity recovers the path marginals.
+A common choice is the convex mixture path
+[
+9
+,
+1
+]
+, defined independently for each coordinate as
+p
+t
+​
+(
+x
+i
+∣
+x
+0
+,
+x
+1
+)
+=
+(
+1
+−
+κ
+t
+)
+​
+δ
+​
+(
+x
+i
+,
+x
+0
+i
+)
++
+κ
+t
+​
+δ
+​
+(
+x
+i
+,
+x
+1
+i
+)
+,
+p_{t}(x^{i}\mid x_{0},x_{1})=(1-\kappa_{t})\delta(x^{i},x_{0}^{i})+\kappa_{t}\delta(x^{i},x_{1}^{i}),
+where
+κ
+t
+∈
+[
+0
+,
+1
+]
+\kappa_{t}\in[0,1]
+is a scalar noise scheduler that increases with time. Its corresponding coordinate-wise velocity is
+u
+t
+i
+(
+y
+i
+,
+x
+∣
+x
+0
+,
+x
+1
+)
+=
+κ
+˙
+t
+1
+−
+κ
+t
+[
+δ
+(
+y
+i
+,
+x
+1
+i
+)
+−
+δ
+(
+y
+i
+,
+x
+i
+)
+]
+.
+u_{t}^{i}(y^{i},x\mid x_{0},x_{1})=\frac{\dot{\kappa}_{t}}{1-\kappa_{t}}\left[\delta(y^{i},x_{1}^{i})-\delta(y^{i},x^{i})\right].
+Thus each coordinate moves from its source value toward its data value at the same global rate, independent of how much context is available around that coordinate. A natural extension is to let the per-coordinate update rate depend on the current state
+x
+t
+x_{t}
+, so that coordinates can be updated differently while retaining coordinate-wise simulation.
+The model is trained to predict the data endpoint from a partially noised state
+X
+t
+∼
+p
+t
+(
+⋅
+∣
+x
+0
+,
+x
+1
+)
+X_{t}\sim p_{t}(\cdot\mid x_{0},x_{1})
+using the factorized Conditional Matching objective
+[
+1
+]
+ℒ
+CM
+(
+θ
+)
+=
+−
+𝔼
+t
+,
+X
+0
+,
+X
+1
+,
+X
+t
+∑
+i
+=
+1
+N
+log
+p
+1
+|
+t
+θ
+,
+i
+(
+X
+1
+i
+∣
+X
+t
+)
+.
+\mathcal{L}_{\mathrm{CM}}(\theta)=-\mathbb{E}_{t,X_{0},X_{1},X_{t}}\sum_{i=1}^{N}\log p_{1\mid t}^{\theta,i}(X_{1}^{i}\mid X_{t}).
+Thus training decomposes into coordinate-wise prediction problems, where each token is predicted from the same partially noised context but all coordinates are weighted uniformly.
+2.2
+Probability Path Design
+The choice of probability path determines the family of conditional prediction problems encountered during training and sampling. In masked diffusion, different token orderings induce conditionals of widely varying difficulty, and learning all such factorizations can be substantially harder than following a favorable one
+[
+10
+]
+. When the data admit an intrinsic structure, aligned orderings yield low-entropy, well-conditioned predictions, whereas unfavorable ones lead to ambiguous, high-entropy targets. Existing approaches address this by restricting the set of factorizations: for example, Halton schedules impose spatially uniform token selection in MaskGIT, while neighboring autoregressive decoding exploits local spatial dependencies in vision models
+[
+11
+,
+15
+]
+. Semi-autoregressive and block-wise decoding strategies similarly constrain the generation process by revealing continuous groups of tokens rather than arbitrary subsets
+[
+3
+,
+12
+,
+16
+,
+17
+,
+18
+,
+19
+,
+20
+,
+21
+]
+. While these methods improve the induced conditionals, they hard-code an ordering, which may be suboptimal for individual samples and reduces the flexibility of order-agnostic generation. Test-time ordering methods instead adapt the generation order using confidence, margin, or entropy-based criteria
+[
+22
+,
+10
+,
+13
+]
+, but rely on the model’s own uncertainty estimates and leave the training objective and probability path unchanged. General path formulations and kinetic-optimal path design offer a more direct way to modify discrete probability paths
+[
+23
+]
+, but primarily target global path geometry rather than connecting locality of context to token-level prediction uncertainty. This leaves open how to incorporate such uncertainty into the probability path in a way that can inform both training and inference.
+3
+Context-weighted Discrete Flow Matching
+3.1
+Local Context and Token Uncertainty
+Figure 2:
+The average entropy (left) and negative log-likelihood (right) of the masked token vs. the number of its unmasked neighbors in the vicinity of size
+2
+​
+r
+=
+16
+2r=16
+. Both metrics decrease monotonically as the amount of available local context increases.
+Following the view that probability path design induces the conditional prediction problems, we now ask what makes some tokens easier to predict than others. We empirically find that
+local context provides a simple proxy for prediction difficulty
+in Discrete Flow Matching: the number of unmasked neighbors around a token is strongly correlated with both the entropy of the model prediction and the negative log-likelihood of the true token.
+Using a pre-trained DFM model on OWT
+[
+2
+]
+, we sample partially masked states
+X
+t
+∼
+p
+t
+(
+⋅
+∣
+x
+0
+,
+x
+1
+)
+X_{t}\sim p_{t}(\cdot\mid x_{0},x_{1})
+and for each masked token measure the prediction entropy and the negative log-likelihood as a function of the number of unmasked neighbors within a fixed local window. As shown in
+fig.
+2
+, both quantities decrease consistently as more local context becomes available, indicating that nearby observed tokens make the prediction both less uncertain and more accurate (see more details in Appendix
+section
+B.3
+).
+This variation matters because the standard CM objective weights all coordinate-wise targets uniformly, even though their reducible learning signal may differ. For a fixed partially noised state
+X
+t
+X_{t}
+, with
+X
+1
+i
+∼
+p
+1
+|
+t
+i
+(
+⋅
+∣
+X
+t
+)
+X_{1}^{i}\sim p_{1\mid t}^{i}(\cdot\mid X_{t})
+, the expected loss of the model predictor
+p
+1
+|
+t
+θ
+,
+i
+p_{1\mid t}^{\theta,i}
+decomposes as
+𝔼
+X
+1
+i
+∼
+p
+1
+|
+t
+i
+(
+⋅
+∣
+X
+t
+)
+[
+−
+log
+p
+1
+|
+t
+θ
+,
+i
+(
+X
+1
+i
+∣
+X
+t
+)
+]
+=
+H
+(
+p
+1
+|
+t
+i
+(
+⋅
+∣
+X
+t
+)
+)
+⏟
+irreducible uncertainty
++
+KL
+(
+p
+1
+|
+t
+i
+(
+⋅
+∣
+X
+t
+)
+∥
+p
+1
+|
+t
+θ
+,
+i
+(
+⋅
+∣
+X
+t
+)
+)
+⏟
+model error
+.
+\mathbb{E}_{X_{1}^{i}\sim p_{1\mid t}^{i}(\cdot\mid X_{t})}\left[-\log p_{1\mid t}^{\theta,i}(X_{1}^{i}\mid X_{t})\right]=\underbrace{H\!\left(p_{1\mid t}^{i}(\cdot\mid X_{t})\right)}_{\text{irreducible uncertainty}}+\underbrace{\mathrm{KL}\!\left(p_{1\mid t}^{i}(\cdot\mid X_{t})\,\|\,p_{1\mid t}^{\theta,i}(\cdot\mid X_{t})\right)}_{\text{model error}}.
+Thus the per-token loss contains both an irreducible uncertainty term and a reducible model error term. For high-entropy coordinates, a large part of the loss comes from intrinsic ambiguity in the conditional distribution, so a single sampled target gives a less informative training signal. Low-entropy coordinates, in contrast, correspond to more determined targets and provide sharper supervision. Ideally, a weighting scheme should emphasize the reducible component of the loss rather than uniformly weighting raw per-token losses, which can be dominated by irreducible uncertainty. Since the true entropy is unavailable during training, we use local context as an inexpensive proxy for this token-level difficulty.
+3.2
+Context-weighted CTMC
+In this section, we propose the context-aware modification to the standard CTMC process
+[
+1
+]
+. In order to keep coordinate-wise simulation tractable, we will employ only factorized velocities. Consider a context weight function
+α
+:
+𝒟
+N
+→
+ℝ
++
+N
+\alpha\colon\mathcal{D}^{N}\to\mathbb{R}^{N}_{+}
+. To integrate it into the CTMC, we define a new factorized velocity
+v
+t
+v_{t}
+as:
+v
+t
+i
+(
+x
+i
+,
+z
+∣
+x
+0
+,
+x
+1
+)
+≔
+α
+i
+(
+z
+)
+⋅
+u
+t
+i
+(
+x
+i
+,
+z
+∣
+x
+0
+,
+x
+1
+)
+v_{t}^{i}(x^{i},z\mid x_{0},x_{1})\coloneqq\alpha^{i}(z)\cdot u_{t}^{i}(x^{i},z\mid x_{0},x_{1})
+Note that it is a valid probability velocity, since it satisfies the rate conditions:
+∑
+x
+i
+∈
+[
+d
+]
+v
+t
+i
+​
+(
+x
+i
+,
+z
+)
+=
+∑
+x
+i
+∈
+[
+d
+]
+α
+i
+​
+(
+z
+)
+​
+u
+t
+i
+​
+(
+x
+i
+,
+z
+)
+=
+α
+i
+​
+(
+z
+)
+​
+∑
+x
+i
+∈
+[
+d
+]
+u
+t
+i
+​
+(
+x
+i
+,
+z
+)
+=
+0
+\sum_{x^{i}\in[d]}v_{t}^{i}(x^{i},z)=\sum_{x^{i}\in[d]}\alpha^{i}(z)u_{t}^{i}(x^{i},z)=\alpha^{i}(z)\sum_{x^{i}\in[d]}u_{t}^{i}(x^{i},z)=0
+and
+v
+t
+i
+​
+(
+x
+i
+,
+z
+)
+≥
+0
+,
+∀
+x
+i
+≠
+z
+i
+v_{t}^{i}(x^{i},z)\geq 0,\forall x^{i}\neq z^{i}
+. We emphasize that
+α
+\alpha
+depends only on the
+z
+z
+(current state) and controls which token positions will be changed, but not the actual value of the token, since it is independent of
+x
+x
+. This new velocity
+v
+t
+​
+(
+y
+,
+x
+)
+v_{t}(y,x)
+generates a new conditional probability path
+p
+~
+t
+​
+(
+x
+∣
+x
+0
+,
+x
+1
+)
+\tilde{p}_{t}(x\mid x_{0},x_{1})
+, defined as the solution to the corresponding Kolmogorov forward equation (see
+section
+2.1
+for details). A necessary requirement for
+p
+~
+t
+\tilde{p}_{t}
+is to connect noise and data distributions, imposing boundary conditions
+p
+~
+t
+=
+0
+​
+(
+x
+∣
+x
+0
+,
+x
+1
+)
+=
+δ
+⁡
+(
+x
+,
+x
+0
+)
+\tilde{p}_{t=0}(x\mid x_{0},x_{1})=\delta(x,x_{0})
+and
+p
+~
+t
+=
+1
+​
+(
+x
+∣
+x
+0
+,
+x
+1
+)
+=
+δ
+⁡
+(
+x
+,
+x
+1
+)
+\tilde{p}_{t=1}(x\mid x_{0},x_{1})=\delta(x,x_{1})
+. Satisfying them in the general case requires solving the aforementioned equation for
+p
+~
+t
+\tilde{p}_{t}
+, which we find intractable. However, for the standard convex mixture path, we are able to derive the conditions on the context weight function
+α
+i
+\alpha^{i}
+to satisfy the boundary conditions and preserve the marginal distribution.
+Theorem 1
+.
+Let
+p
+~
+t
+(
+⋅
+∣
+x
+0
+,
+x
+1
+)
+\tilde{p}_{t}(\cdot\mid x_{0},x_{1})
+denote the context-weighted discrete path associated with the standard convex probability path. If
+∑
+i
+=
+1
+N
+α
+i
+​
+(
+x
+t
+)
+​
+δ
+​
+(
+x
+t
+i
+,
+x
+0
+i
+)
+=
+∑
+i
+=
+1
+N
+δ
+⁡
+(
+x
+t
+i
+,
+x
+0
+i
+)
+,
+\sum_{i=1}^{N}\alpha^{i}(x_{t})\,\delta(x_{t}^{i},x_{0}^{i})\;=\;\sum_{i=1}^{N}\delta(x_{t}^{i},x_{0}^{i}),
+then
+p
+~
+t
+\tilde{p}_{t}
+satisfies the endpoint constraints
+p
+~
+0
+​
+(
+x
+∣
+x
+0
+,
+x
+1
+)
+=
+δ
+⁡
+(
+x
+,
+x
+0
+)
+,
+p
+~
+1
+​
+(
+x
+∣
+x
+0
+,
+x
+1
+)
+=
+δ
+⁡
+(
+x
+,
+x
+1
+)
+,
+\tilde{p}_{0}(x\mid x_{0},x_{1})=\delta(x,x_{0}),\qquad\tilde{p}_{1}(x\mid x_{0},x_{1})=\delta(x,x_{1}),
+and induces the same distribution over the number of updated tokens as the standard convex path.
+If, moreover,
+α
+\alpha
+is equivariant under circular shifts, in the sense that
+α
+i
++
+k
+​
+(
+shift
+k
+⁡
+(
+x
+)
+)
+=
+α
+i
+​
+(
+x
+)
+∀
+i
+,
+k
+,
+\alpha^{i+k}(\operatorname{shift}_{k}(x))=\alpha^{i}(x)\qquad\forall i,k,
+where indices are taken modulo
+N
+N
+, and depends only on the binary mask reveal, i.e.
+α
+i
+​
+(
+x
+)
+=
+α
+¯
+i
+​
+(
+b
+⁡
+(
+x
+)
+)
+\alpha^{i}(x)=\bar{\alpha}^{i}(b(x))
+where
+α
+¯
+:
+{
+0
+,
+1
+}
+N
+→
+ℝ
++
+N
+\bar{\alpha}\colon\{0,1\}^{N}\to\mathbb{R}^{N}_{+}
+and
+b
+j
+(
+x
+)
+=
+𝟏
+[
+x
+j
+=
+x
+1
+j
+]
+b^{j}(x)=\mathbf{1}[x^{j}=x_{1}^{j}]
+, then for every coordinate
+i
+i
+the marginal law matches that of the standard convex path:
+ℙ
+⁡
+(
+X
+t
+i
+=
+x
+1
+i
+∣
+x
+0
+,
+x
+1
+)
+=
+κ
+t
+.
+\mathbb{P}(X_{t}^{i}=x_{1}^{i}\mid x_{0},x_{1})=\kappa_{t}.
+The first condition is equivalent to requiring that the weights average to
+1
+1
+over the currently masked coordinates. Intuitively, this preserves the total update rate, and therefore the distribution of the number of tokens updated along the path. The second condition is a symmetry requirement: under circular-shift equivariant weighting, count preservation also yields matching per-coordinate marginals. The formal proof is given in
+appendix
+A
+.
+Inference-time sampling.
+Our formulation enables a purely inference-time modification of the sampling procedure. Assuming
+theorem
+1
+conditions, i.e. the probability velocity
+v
+t
+v_{t}
+remains factorized and the per-token marginals are preserved, we can alter the dynamics in-place,
+without any fine-tuning or computational overhead.
+Specifically, we inject a multiplicative weight
+α
+i
+​
+(
+x
+)
+\alpha^{i}(x)
+into each coordinate of the Euler solver
+[
+9
+,
+1
+]
+for
+u
+t
+u_{t}
+, obtaining a context-weighted update rule:
+ℙ
+⁡
+(
+X
+t
++
+h
+=
+y
+∣
+X
+t
+=
+x
+)
+=
+{
+exp
+⁡
+(
+𝜶
+⁡
+(
+x
+)
+⋅
+h
+​
+u
+t
+​
+(
+x
+,
+x
+)
+)
+,
+y
+=
+x
+u
+t
+​
+(
+y
+,
+x
+)
+|
+u
+t
+​
+(
+y
+,
+x
+)
+|
+​
+(
+1
+−
+exp
+⁡
+(
+𝜶
+⁡
+(
+x
+)
+⋅
+h
+​
+u
+t
+​
+(
+x
+,
+x
+)
+)
+)
+,
+y
+≠
+x
+\mathbb{P}(X_{t+h}=y\mid X_{t}=x)=\begin{cases}\exp\left(\boldsymbol{\alpha}(x)\cdot hu_{t}(x,x)\right),&y=x\\
+\frac{u_{t}(y,x)}{|u_{t}(y,x)|}\left(1-\exp\left(\boldsymbol{\alpha}(x)\cdot hu_{t}(x,x)\right)\right),&y\neq x\end{cases}
+Using a pre-trained Discrete Flow Matching model, at each timestep
+t
+t
+and for each token
+x
+t
+i
+x_{t}^{i}
+, we weight the jump coefficients with
+α
+i
+​
+(
+X
+t
+)
+\alpha^{i}(X_{t})
+. This modification leaves the computational complexity almost unchanged, while allowing the sampling process to adapt to the local context.
+We introduce two context-weighted solvers:
+Neighbor-weighted
+and
+Entropy-weighted
+. Both define position-wise weights
+α
+i
+​
+(
+x
+t
+)
+\alpha^{i}(x_{t})
+, normalized with a softmax inverse temperature
+s
+s
+so that they satisfy the boundary conditions of
+theorem
+1
+. We provide a verification of this in the Appendix
+section
+A.3
+.
+For the
+Neighbor-weighted
+solver, we use the number of unmasked tokens in a local window of radius
+r
+r
+:
+α
+NW
+i
+(
+x
+)
+∝
+∑
+j
+=
+i
+−
+r
+i
++
+r
+𝟏
+[
+x
+j
+=
+x
+1
+j
+]
+{\color[rgb]{0,0.6016,0.5352}\alpha}_{\mathrm{NW}}^{i}(x)\propto\sum_{j=i-r}^{i+r}\mathbf{1}[x^{j}=x_{1}^{j}]
+For the
+Entropy-weighted
+solver, we use token-level predictive entropy available at test time:
+α
+EW
+i
+(
+x
+)
+∝
+H
+(
+p
+1
+|
+t
+θ
+,
+i
+(
+⋅
+∣
+x
+)
+)
+−
+1
+{\color[rgb]{0.9336,0.4648,0.1992}\alpha}_{\mathrm{EW}}^{i}(x)\propto H\left(p_{1\mid t}^{\theta,i}(\cdot\mid x)\right)^{-1}
+In practice, we use
+s
+>
+0
+s>0
+for Neighbor-weighted and
+s
+<
+0
+s<0
+for Entropy-weighted, so locally well-contextualized or low-entropy positions receive larger weights. Unlike
+Ben-Hamu et al. [13]
+, our Entropy-weighted sampler is applicable to arbitrary source distributions and uses entropy only to select which positions to update, while preserving the stepwise distribution of the number of updated tokens.
+Train-time path
+p
+~
+t
+\tilde{p}_{t}
+sampling.
+For general context weights
+α
+i
+​
+(
+x
+)
+\alpha^{i}(x)
+, the context-weighted path
+p
+~
+t
+\tilde{p}_{t}
+is not available in an analytic form, and therefore, simulation-free sampling is impossible. Moreover, the token values are no longer conditionally independent for
+p
+~
+t
+\tilde{p}_{t}
+, so sampling cannot be reduced to a simple parallel factorized procedure. A straightforward approach would therefore rely on time-wise simulation of the path, which is quite costly. Instead, we leverage the fact that the distribution of the number of unmasked tokens
+M
+t
+M_{t}
+is known, which allows us to construct an exact token-wise sampler with
+O
+⁡
+(
+N
+)
+O(N)
+complexity (see
+algorithm
+1
+). We first sample a number of unmasked tokens
+M
+t
+M_{t}
+, and then update the tokens one-by-one. This eliminates the need for costly simulation along the time axis while still returning exact samples from
+p
+~
+t
+\tilde{p}_{t}
+. We prove the exactness of the algorithm in the Appendix
+section
+A.3
+.
+Algorithm 1
+Train-time
+p
+~
+t
+​
+(
+x
+)
+\tilde{p}_{t}(x)
+sampling
+Input:
+N
+N
+,
+κ
+t
+\kappa_{t}
+,
+x
+0
+x_{0}
+,
+x
+1
+x_{1}
+,
+δ
+\delta
+,
+α
+\alpha
+Output:
+A sample
+X
+~
+t
+∼
+p
+~
+t
+\tilde{X}_{t}\sim\tilde{p}_{t}
+1
+Sample
+m
+∼
+Binomial
+⁡
+(
+N
+,
+κ
+t
+)
+m\sim\mathrm{Binomial}(N,\kappa_{t})
+;
+//
+Total number of unmasked tokens
+2
+Set
+X
+~
+t
+←
+x
+0
+\tilde{X}_{t}\leftarrow x_{0}
+;
+3
+for
+step
+=
+1
+\text{step}=1
+to
+m
+m
+do
+4
+Sample
+i
+∼
+(
+1
+−
+δ
+⁡
+(
+X
+~
+t
+i
+,
+x
+1
+i
+)
+)
+⋅
+α
+i
+​
+(
+X
+~
+t
+)
+i\sim(1-\delta(\tilde{X}_{t}^{i},x_{1}^{i}))\cdot\alpha^{i}(\tilde{X}_{t})
+;
+//
+Choose masked token position
+5
+Set
+X
+~
+t
+i
+←
+x
+1
+i
+\tilde{X}_{t}^{i}\leftarrow x_{1}^{i}
+;
+//
+Unmask the token
+6
+return
+X
+~
+t
+\tilde{X}_{t}
+;
+Scaled Cross-Entropy.
+Motivated by the empirical link between prediction uncertainty and the available local context (see
+section
+3.1
+), we introduce
+Scaled Cross-Entropy
+as a plug-in alternative to the standard Discrete Flow Matching objective:
+ℒ
+α
+​
+(
+θ
+)
+=
+−
+𝔼
+t
+,
+X
+1
+,
+X
+0
+,
+X
+t
+​
+[
+∑
+i
+=
+1
+N
+α
+i
+​
+(
+X
+t
+)
+​
+log
+⁡
+p
+1
+|
+t
+θ
+,
+i
+​
+(
+X
+1
+i
+∣
+X
+t
+)
+]
+.
+\mathcal{L}_{\alpha}(\theta)=-\mathbb{E}_{t,X_{1},X_{0},X_{t}}\left[\sum_{i=1}^{N}\alpha^{i}(X_{t})\,\log p_{1\mid t}^{\theta,i}(X_{1}^{i}\mid X_{t})\right].
+Here, the context weight function
+α
+i
+\alpha^{i}
+reweights the contribution of each coordinate, upweighting better-conditioned coordinates and downweighting ambiguous ones. It leaves the train-time path sampling unchanged, and therefore retains the efficiency of standard training and any-order sampling at inference time, while capturing the context-weighted importance of different token updates.
+4
+Experiments
+We evaluate our method on two domains: text and molecular generation. For text, we use OpenWebText (OWT)
+[
+2
+]
+, a large-scale corpus, while for molecules we use QM9 in SMILES format
+[
+14
+]
+, a significantly smaller dataset that allows us to study performance in the low-data regime. We follow the MDLM architecture and training setup to ensure fair comparison
+[
+8
+]
+. Our OWT model has approximately 170M parameters; for QM9, we modify only the vocabulary, resulting in a model with approximately 92M parameters. For text, we report generative perplexity (Gen. PPL), computed with GPT-2
+[
+24
+]
+, entropy to measure text diversity, and MAUVE as a balanced quality–diversity metric
+[
+25
+]
+. For QM9, we report the number of valid molecules and the number of novel samples (out of 1024 generations). All setup details are provided in the appendix
+section
+B.1
+.
+4.1
+Inference-time context-weighted sampling
+Figure 3:
+Neighbor-weighted sampling improves generation quality without fine-tuning or computational overhead.
+At larger NFE, it outperforms both the Euler baseline and the model-uncertainty-based Entropy-weighted solver in MAUVE and generative perplexity, while maintaining comparable token-level entropy.
+Figure 4:
+Local context can be more reliable than model uncertainty in low-data regimes.
+On the small QM9 dataset, Neighbor-weighted sampling outperforms both Euler and Entropy-weighted baselines across all NFE levels, nearly tripling the number of valid molecules and doubling the number of novel molecules.
+Context-weighted sampling improves generation quality at negligible computational cost.
+On OpenWebText with uniform source noise, the Neighbor-weighted solver improves MAUVE by up to
+23
+%
+23\%
+and reduces generative perplexity by
+22
+%
+22\%
+relative to Euler, while preserving comparable entropy (see
+fig.
+3
+). Similar perplexity gains are observed with masked-source noise (see
+fig.
+7
+in the Appendix).
+The two solvers behave differently across compute regimes. Entropy-weighted sampling is stronger at low NFE, whereas Neighbor-weighted sampling benefits from more update steps: it overtakes Euler in MAUVE from NFE
+=
+256
+=256
+and in perplexity from NFE
+=
+512
+=512
+, and eventually surpasses Entropy-weighted sampling from NFE
+=
+1024
+=1024
+. We attribute the weaker low-NFE behavior to local inconsistencies caused by neighboring tokens being updated too independently when only few updates are performed.
+Local context information is robust in the low-data regime.
+On QM9, Neighbor-weighted sampling yields much larger gains than Entropy-weighted sampling, increasing valid molecules by approximately
+×
+2.8
+\times 2.8
+and novel molecules by approximately
+×
+1.9
+\times 1.9
+over Euler (see
+fig.
+4
+). This suggests that, when data is limited, model-based uncertainty estimates can be noisy, while local context remains a stable signal for guiding updates.
+Figure 5:
+Context-weighted sampling is complementary to predictor–corrector sampling.
+Adding Neighbor-weighted updates to a predictor–corrector sampler further lowers generative perplexity and slightly improves MAUVE, showing that local-context weighting provides an additional quality-improving mechanism.
+Context-weighted sampling is complementary to predictor–corrector schemes.
+To test whether local-context weighting provides gains beyond stronger samplers, we combine Neighbor-weighted scaling with the predictor–corrector framework of
+Gat et al. [1]
+. We search over correctors of the form
+α
+t
+=
+1
++
+α
+​
+t
+a
+​
+(
+1
+−
+t
+)
+b
+,
+\alpha_{t}=1+\alpha t^{a}(1-t)^{b},
+with
+a
+=
+b
+a=b
+to reduce the search space. On a pre-trained DFM with uniform source noise, the combined sampler further improves MAUVE and generative perplexity, at the cost of lower entropy (see
+fig.
+5
+).
+4.2
+Train-time modifications and ablations
+Table 1:
+Context-weighted Discrete Flow Matching approaches strong semi-autoregressive block diffusion baselines in MAUVE while substantially improving over non-autoregressive baselines.
+Type
+Method
+MAUVE (
+↑
+\uparrow
+)
+Gen. PPL (
+↓
+\downarrow
+)
+Entropy (
+↑
+\uparrow
+)
+Data
+-
+0.890
+±
+0.008
+\pm 0.008
+14.66
+±
+0.13
+\pm 0.13
+7.86
+±
+0.01
+\pm 0.01
+(Semi-)AR
+AR
+0.817
+±
+0.017
+\pm 0.017
+12.72
+±
+0.25
+\pm 0.25
+7.57
+±
+0.02
+\pm 0.02
+BD3LM (
+L
+′
+=
+4
+L^{\prime}=4
+)
+0.784
+±
+0.025
+\pm 0.025
+24.19
+±
+0.08
+\pm 0.08
+7.69
+±
+0.01
+\pm 0.01
+BD3LM (
+L
+′
+=
+8
+L^{\prime}=8
+)
+0.734
+±
+0.022
+\pm 0.022
+29.47
+±
+0.08
+\pm 0.08
+7.70
+±
+0.01
+\pm 0.01
+BD3LM (
+L
+′
+=
+16
+L^{\prime}=16
+)
+0.727
+±
+0.023
+\pm 0.023
+32.95
+±
+0.39
+\pm 0.39
+7.71
+±
+0.01
+\pm 0.01
+Non-AR
+SEDD
+0.574
+±
+0.024
+\pm 0.024
+110.23
+±
+0.63
+\pm 0.63
+8.14
+±
+0.01
+\pm 0.01
+MDLM
+0.685
+±
+0.021
+\pm 0.021
+41.73
+±
+0.49
+\pm 0.49
+7.73
+±
+0.01
+\pm 0.01
+DFM, Uniform
+0.628
+±
+0.030
+\pm 0.030
+82.17
+±
+0.84
+\pm 0.84
+7.93
+±
+0.01
+\pm 0.01
+DFM, Mask
+0.672
+±
+0.024
+\pm 0.024
+40.90
+±
+0.08
+\pm 0.08
+7.64
+±
+0.01
+\pm 0.01
+DFM+SCE, Uniform
+0.777
+±
+0.017
+\pm 0.017
+30.20
+±
+0.22
+\pm 0.22
+7.66
+±
+0.01
+\pm 0.01
+DFM+SCE, Mask
+0.690
+±
+0.010
+\pm 0.010
+38.85
+±
+0.50
+\pm 0.50
+7.67
+±
+0.01
+\pm 0.01
+Scaled Cross-Entropy brings Discrete Flow Matching close to strong semi-autoregressive baselines with a minimal modification.
+Scaled Cross-Entropy yields large improvements in generation quality, despite requiring only a simple plug-in change to the standard loss (see
+table
+1
+). In the uniform-source setting, it improves MAUVE (
+0.628
+→
+0.777
+0.628\to 0.777
+) and
+reduces generative perplexity by 63%
+(
+82.17
+→
+30.20
+82.17\to 30.20
+). This is sufficient to bring Discrete Flow Matching close to the strong semi-autoregressive block diffusion baselines (
+L
+′
+=
+4
+,
+8
+L^{\prime}=4,8
+),
+while preserving the flexibility of any-order generation
+and the standard Euler sampler. Moreover, it clearly outperforms other non-autoregressive baselines such as SEDD and MDLM, showing that better weighting of the training signal alone can account for a substantial portion of the quality gap.
+Table 2:
+DFM trained with scaled cross-entropy achieves lower perplexity while maintaining reasonable entropy.
+OWT
+QM9
+Source
+Loss
+MAUVE
+(
+↑
+)
+(\uparrow)
+Gen. PPL
+(
+↓
+)
+(\downarrow)
+Entropy
+(
+↑
+)
+(\uparrow)
+Valid
+(
+↑
+)
+(\uparrow)
+Novel
+(
+↑
+)
+(\uparrow)
+Uniform
+CE
+0.628
+±
+0.030
+\pm 0.030
+82.17
+±
+0.84
+\pm 0.84
+7.93
+±
+0.01
+\pm 0.01
+475.4
+±
+17.1
+\pm 17.1
+287.0
+±
+15.6
+\pm 15.6
+NELBO
+0.677
+±
+0.035
+\pm 0.035
+74.18
+±
+0.40
+\pm 0.40
+7.88
+±
+0.01
+\pm 0.01
+481.4
+±
+14.4
+\pm 14.4
+299.0
+±
+15.8
+\pm 15.8
+Bregman
+0.682
+±
+0.015
+\pm 0.015
+63.06
+±
+0.53
+\pm 0.53
+7.85
+±
+0.01
+\pm 0.01
+494.4
+±
+10.4
+\pm 10.4
+308.0
+±
+8.7
+\pm 8.7
+SCE (ours)
+0.777
+±
+0.017
+\pm 0.017
+30.20
+±
+0.22
+\pm 0.22
+7.66
+±
+0.01
+\pm 0.01
+556.0
+±
+16.1
+\pm 16.1
+297.6
+±
+10.1
+\pm 10.1
+Mask
+CE
+0.672
+±
+0.024
+\pm 0.024
+40.90
+±
+0.31
+\pm 0.31
+7.64
+±
+0.01
+\pm 0.01
+134.8
+±
+12.4
+\pm 12.4
+114.8
+±
+10.5
+\pm 10.5
+NELBO
+0.685
+±
+0.020
+\pm 0.020
+40.46
+±
+0.24
+\pm 0.24
+7.66
+±
+0.01
+\pm 0.01
+158.8
+±
+7.0
+\pm 7.0
+128.6
+±
+7.4
+\pm 7.4
+Bregman
+0.594
+±
+0.018
+\pm 0.018
+51.02
+±
+0.50
+\pm 0.50
+7.74
+±
+0.01
+\pm 0.01
+119.8
+±
+4.7
+\pm 4.7
+98.2
+±
+6.9
+\pm 6.9
+SCE (ours)
+0.690
+±
+0.010
+\pm 0.010
+38.85
+±
+0.50
+\pm 0.50
+7.67
+±
+0.01
+\pm 0.01
+177.2
+±
+11.3
+\pm 11.3
+137.8
+±
+7.6
+\pm 7.6
+Scaled Cross-Entropy is the strongest loss among the considered training objectives.
+We compare the standard cross-entropy (CE)
+[
+1
+]
+, NELBO
+[
+8
+]
+, Bregman divergence
+[
+9
+]
+, and our Scaled Cross-Entropy (SCE), with results reported in
+table
+2
+. SCE delivers the best overall performance across the considered settings. Its advantage is especially pronounced for the uniform source, where it substantially improves both MAUVE and generation perplexity on OWT relative to all alternative losses, while preserving reasonable entropy. On QM9, it also achieves the highest number of valid molecules and remains competitive in novelty. This suggests that context-weighted loss reweighting is a more effective training signal than the commonly used alternatives.
+Table 3:
+Mixture (
+p
+t
+p_{t}
+) vs. neighbor (
+p
+~
+t
+\tilde{p}_{t}
+) path comparison.
+OWT
+QM9
+Source
+Path
+MAUVE
+(
+↑
+)
+(\uparrow)
+Gen. PPL
+(
+↓
+)
+(\downarrow)
+Entropy
+(
+↑
+)
+(\uparrow)
+Valid
+(
+↑
+)
+(\uparrow)
+Novel
+(
+↑
+)
+(\uparrow)
+Uniform
+p
+t
+p_{t}
+0.777
+±
+0.017
+\pm 0.017
+30.20
+±
+0.22
+\pm 0.22
+7.66
+±
+0.01
+\pm 0.01
+556.0
+±
+16.1
+\pm 16.1
+297.6
+±
+10.1
+\pm 10.1
+p
+~
+t
+\tilde{p}_{t}
+0.768
+±
+0.017
+\pm 0.017
+37.45
+±
+0.38
+\pm 0.38
+7.70
+±
+0.01
+\pm 0.01
+658.4
+±
+20.3
+\pm 20.3
+310.2
+±
+19.6
+\pm 19.6
+Mask
+p
+t
+p_{t}
+0.690
+±
+0.010
+\pm 0.010
+38.85
+±
+0.50
+\pm 0.50
+7.67
+±
+0.01
+\pm 0.01
+177.2
+±
+11.3
+\pm 11.3
+137.8
+±
+7.6
+\pm 7.6
+p
+~
+t
+\tilde{p}_{t}
+0.751
+±
+0.012
+\pm 0.012
+36.25
+±
+0.52
+\pm 0.52
+7.65
+±
+0.01
+\pm 0.01
+298.0
+±
+13.6
+\pm 13.6
+181.6
+±
+9.62
+\pm 9.62
+Training with the context-weighted path is more effective for low-data settings.
+We next compare training on the standard mixture path
+p
+t
+p_{t}
+and the context-weighted path
+p
+~
+t
+\tilde{p}_{t}
+, while using SCE as loss function in both cases; the results are shown in
+table
+3
+. On OWT with the uniform source, replacing the mixture
+p
+t
+p_{t}
+with the neighbor
+p
+~
+t
+\tilde{p}_{t}
+path does not improve MAUVE or generation perplexity, although it yields a modest increase in entropy. In contrast, the context-weighted path is substantially more beneficial in the masked-source setting, where it improves both MAUVE and generation perplexity. The gains are even more pronounced on QM9, where
+p
+~
+t
+\tilde{p}_{t}
+improves both validity and novelty for both source distributions, with especially large improvements for the masked source,
+nearly doubling the number of valid generated molecules.
+An intermediate neighborhood radius provides the best quality–diversity trade-off.
+We ablate the vicinity radius
+r
+r
+used in the Neighbor-weighted scaling
+α
+i
+​
+(
+x
+)
+\alpha^{i}(x)
+under the SCE objective (see
+fig.
+9
+in Appendix). As
+r
+r
+increases, both generative perplexity and entropy decrease, indicating more confident but less diverse predictions. MAUVE peaks at
+r
+=
+3
+r=3
+, suggesting that moderate context aggregation best balances coherence and diversity.
+5
+Conclusion
+We studied local context in Discrete Flow Matching. Our results suggest three main takeaways. First, context-dependent sampling provides a cost-efficient inference-time improvement, orthogonal to predictor-corrector sampling techniques. Second, the context-weighted loss substantially improves training and closes much of the gap to semi-autoregressive baselines while preserving any-order generation. Finally, context-weighted paths are particularly useful in constrained and low-data regimes. Overall, local context appears to be an important factor in both training and sampling for Discrete Flow Matching.
+Several limitations remain. Neighbor-weighted sampling is less effective at very low NFE, and our experiments focus on small models and one-dimensional discrete sequences, leaving open how local-context weighting behaves for larger models, longer contexts, and higher-dimensional data such as images. Future work should develop better proxies for token-level uncertainty and use them for more adaptive probability path design, while further narrowing the gap to strong autoregressive models.
+References
+[1]
+I. Gat, T. Remez, N. Shaul, F. Kreuk, R. T. Q. Chen, G. Synnaeve, Y. Adi, and Y. Lipman
+(2024)
+Discrete flow matching
+.
+In
+The Thirty-eighth Annual Conference on Neural Information Processing Systems
+,
+External Links:
+Link
+Cited by:
+§A.1
+,
+§B.1
+,
+§B.1
+,
+§1
+,
+§2.1
+,
+§2.1
+,
+§2.1
+,
+§3.2
+,
+§3.2
+,
+§4.1
+,
+§4.2
+,
+Abstract
+.
+[2]
+A. Gokaslan and V. Cohen
+(2019)
+OpenWebText corpus
+.
+Note:
+http://Skylion007.github.io/OpenWebTextCorpus
+Cited by:
+§B.1
+,
+§B.3
+,
+§1
+,
+§3.1
+,
+§4
+,
+Abstract
+.
+[3]
+M. Arriola, A. Gokaslan, J. T. Chiu, Z. Yang, Z. Qi, J. Han, S. S. Sahoo, and V. Kuleshov
+(2025)
+Block diffusion: interpolating between autoregressive and diffusion language models
+.
+arXiv preprint arXiv:2503.09573
+.
+Cited by:
+§B.1
+,
+§1
+,
+§2.2
+,
+Abstract
+.
+[4]
+A. Campbell, J. Benton, V. De Bortoli, T. Rainforth, G. Deligiannidis, and A. Doucet
+(2022)
+A continuous time framework for discrete denoising models
+.
+Advances in Neural Information Processing Systems
+35
+,
+pp. 28266–28279
+.
+Cited by:
+§1
+.
+[5]
+S. Gu, D. Chen, J. Bao, F. Wen, B. Zhang, D. Chen, L. Yuan, and B. Guo
+(2022)
+Vector quantized diffusion model for text-to-image synthesis
+.
+In
+Proceedings of the IEEE/CVF conference on computer vision and pattern recognition
+,
+pp. 10696–10706
+.
+Cited by:
+§1
+.
+[6]
+C. Vignac, I. Krawczuk, A. Siraudin, B. Wang, V. Cevher, and P. Frossard
+(2023)
+DiGress: discrete denoising diffusion for graph generation
+.
+In
+The Eleventh International Conference on Learning Representations
+,
+Cited by:
+§1
+.
+[7]
+F. E. Kelvinius, O. B. Andersson, A. S. Parackal, D. Qian, R. Armiento, and F. Lindsten
+(2025)
+WyckoffDiff–a generative diffusion model for crystal symmetry
+.
+In
+Forty-second International Conference on Machine Learning
+,
+Cited by:
+§1
+.
+[8]
+S. S. Sahoo, M. Arriola, A. Gokaslan, E. M. Marroquin, A. M. Rush, Y. Schiff, J. T. Chiu, and V. Kuleshov
+(2024)
+Simple and effective masked diffusion language models
+.
+In
+The Thirty-eighth Annual Conference on Neural Information Processing Systems
+,
+External Links:
+Link
+Cited by:
+§A.5
+,
+§B.1
+,
+§B.1
+,
+§1
+,
+§4.2
+,
+§4
+.
+[9]
+Y. Lipman, M. Havasi, P. Holderrieth, N. Shaul, M. Le, B. Karrer, R. T. Q. Chen, D. Lopez-Paz, H. Ben-Hamu, and I. Gat
+(2024)
+Flow matching guide and code
+.
+External Links:
+2412.06264
+,
+Link
+Cited by:
+§1
+,
+§2.1
+,
+§3.2
+,
+§4.2
+.
+[10]
+J. Kim, K. Shah, V. Kontonis, S. M. Kakade, and S. Chen
+(2025)
+Train for the worst, plan for the best: understanding token ordering in masked diffusions
+.
+In
+Forty-second International Conference on Machine Learning
+,
+External Links:
+Link
+Cited by:
+§1
+,
+§2.2
+.
+[11]
+V. Besnier, M. Chen, D. Hurych, E. Valle, and M. Cord
+(2025)
+Halton scheduler for masked generative image transformer
+.
+In
+The Thirteenth International Conference on Learning Representations
+,
+Cited by:
+§1
+,
+§2.2
+.
+[12]
+I. Gat, H. Ben-Hamu, M. Havasi, D. Haziza, J. Reizenstein, G. Synnaeve, D. Lopez-Paz, B. Karrer, and Y. Lipman
+(2025)
+Set block decoding is a language model inference accelerator
+.
+arXiv preprint arXiv:2509.04185
+.
+Cited by:
+§1
+,
+§2.2
+.
+[13]
+H. Ben-Hamu, I. Gat, D. Severo, N. Nolte, and B. Karrer
+(2025)
+Accelerated sampling from masked diffusion models via entropy bounded unmasking
+.
+arXiv preprint arXiv:2505.24857
+.
+Cited by:
+§1
+,
+§2.2
+,
+§3.2
+.
+[14]
+R. Ramakrishnan, P. O. Dral, M. Rupp, and O. A. Von Lilienfeld
+(2014)
+Quantum chemistry structures and properties of 134 kilo molecules
+.
+Scientific data
+1
+(
+1
+),
+pp. 1–7
+.
+Cited by:
+§B.1
+,
+§1
+,
+§4
+.
+[15]
+Y. He, Y. He, S. He, F. Chen, H. Zhou, K. Zhang, and B. Zhuang
+(2025)
+Neighboring autoregressive modeling for efficient visual generation
+.
+arXiv preprint arXiv:2503.10696
+.
+Cited by:
+§2.2
+.
+[16]
+Y. Song, Z. Zhang, C. Luo, P. Gao, F. Xia, H. Luo, Z. Li, Y. Yang, H. Yu, X. Qu,
+et al.
+(2025)
+Seed diffusion: a large-scale diffusion language model with high-speed inference
+.
+arXiv preprint arXiv:2508.02193
+.
+Cited by:
+§2.2
+.
+[17]
+S. Nie, F. Zhu, Z. You, X. Zhang, J. Ou, J. Hu, J. ZHOU, Y. Lin, J. Wen, and C. Li
+(2025)
+Large language diffusion models
+.
+In
+ICLR 2025 Workshop on Deep Generative Model in Machine Learning: Theory, Principle and Efficacy
+,
+Cited by:
+§2.2
+.
+[18]
+F. Zhu, R. Wang, S. Nie, X. Zhang, C. Wu, J. Hu, J. Zhou, J. Chen, Y. Lin, J. Wen,
+et al.
+(2025)
+LLaDA 1.5: variance-reduced preference optimization for large language diffusion models
+.
+arXiv preprint arXiv:2505.19223
+.
+Cited by:
+§2.2
+.
+[19]
+T. Bie, M. Cao, K. Chen, L. Du, M. Gong, Z. Gong, Y. Gu, J. Hu, Z. Huang, Z. Lan, C. Li, C. Li, J. Li, Z. Li, H. Liu, L. Liu, G. Lu, X. Lu, Y. Ma, J. Tan, L. Wei, J. Wen, Y. Xing, X. Zhang, J. Zhao, D. Zheng, J. Zhou, J. Zhou, Z. Zhou, L. Zhu, and Y. Zhuang
+(2025)
+LLaDA2.0: scaling up diffusion language models to 100b
+.
+External Links:
+2512.15745
+,
+Link
+Cited by:
+§2.2
+.
+[20]
+T. Bie, M. Cao, X. Cao, B. Chen, F. Chen, K. Chen, L. Du, D. Feng, H. Feng, M. Gong, Z. Gong, Y. Gu, J. Guan, K. Guan, H. He, Z. Huang, J. Jiang, Z. Jiang, Z. Lan, C. Li, J. Li, Z. Li, H. Liu, L. Liu, G. Lu, Y. Lu, Y. Ma, X. Mou, Z. Pan, K. Qiu, Y. Ren, J. Tan, Y. Tian, Z. Wang, L. Wei, T. Wu, Y. Xing, W. Ye, L. Zha, T. Zhang, X. Zhang, J. Zhao, D. Zheng, H. Zhong, W. Zhong, J. Zhou, J. Zhou, L. Zhu, M. Zhu, and Y. Zhuang
+(2026)
+LLaDA2.1: speeding up text diffusion via token editing
+.
+External Links:
+2602.08676
+,
+Link
+Cited by:
+§2.2
+.
+[21]
+H. Li, J. Yang, G. Li, and H. Wang
+(2025)
+Autoregressive image generation with randomized parallel decoding
+.
+arXiv preprint arXiv:2503.10568
+.
+Cited by:
+§2.2
+.
+[22]
+L. Zheng, J. Yuan, L. Yu, and L. Kong
+(2024)
+A reparameterized discrete diffusion model for text generation
+.
+In
+First Conference on Language Modeling
+,
+External Links:
+Link
+Cited by:
+§2.2
+.
+[23]
+N. Shaul, I. Gat, M. Havasi, D. Severo, A. Sriram, P. Holderrieth, B. Karrer, Y. Lipman, and R. T. Chen
+(2025)
+Flow matching with general discrete paths: a kinetic-optimal perspective
+.
+In
+The Thirteenth International Conference on Learning Representations
+,
+Cited by:
+§A.4
+,
+§2.2
+.
+[24]
+A. Radford, J. Wu, R. Child, D. Luan, D. Amodei, I. Sutskever,
+et al.
+(2019)
+Language models are unsupervised multitask learners
+.
+OpenAI blog
+1
+(
+8
+),
+pp. 9
+.
+Cited by:
+§B.1
+,
+§4
+.
+[25]
+K. Pillutla, S. Swayamdipta, R. Zellers, J. Thickstun, S. Welleck, Y. Choi, and Z. Harchaoui
+(2021)
+Mauve: measuring the gap between neural text and human text using divergence frontiers
+.
+Advances in Neural Information Processing Systems
+34
+,
+pp. 4816–4828
+.
+Cited by:
+§B.1
+,
+§4
+.
+[26]
+I. Loshchilov and F. Hutter
+(2019)
+Decoupled weight decay regularization
+.
+In
+International Conference on Learning Representations
+,
+External Links:
+Link
+Cited by:
+§B.1
+.
+[27]
+A. Lou, C. Meng, and S. Ermon
+(2024)
+Discrete diffusion modeling by estimating the ratios of the data distribution
+.
+In
+Forty-first International Conference on Machine Learning
+,
+External Links:
+Link
+Cited by:
+§B.1
+.
+[28]
+S. Merity, C. Xiong, J. Bradbury, and R. Socher
+(2016)
+Pointer sentinel mixture models
+.
+External Links:
+1609.07843
+Cited by:
+§B.3
+.
+[29]
+D. Paperno, G. Kruszewski, A. Lazaridou, N. Pham, R. Bernardi, S. Pezzelle, M. Baroni, G. Boleda, and R. Fernández
+(2016)
+The lambada dataset: word prediction requiring a broad discourse context
+.
+In
+Proceedings of the 54th annual meeting of the association for computational linguistics (volume 1: Long papers)
+,
+pp. 1525–1534
+.
+Cited by:
+§B.3
+.
+[30]
+A. Lozhkov, L. Ben Allal, L. von Werra, and T. Wolf
+(2024)
+FineWeb-edu: the finest collection of educational content
+.
+Hugging Face
+.
+External Links:
+Link
+,
+Document
+Cited by:
+§B.3
+.
+Appendix A
+Theoretical results
+A.1
+Discrete Flow Matching background
+We consider discrete sequences
+x
+∈
+𝒟
+N
+x\in\mathcal{D}^{N}
+of length
+N
+N
+, where
+𝒟
+\mathcal{D}
+is a finite vocabulary. We denote the
+i
+i
+-th coordinate of
+x
+x
+by
+x
+i
+x^{i}
+and the sequence without the
+i
+i
+-th coordinate by
+x
+i
+¯
+x^{\overline{i}}
+. For
+a
+∈
+𝒟
+a\in\mathcal{D}
+, we write
+δ
+(
+x
+i
+,
+a
+)
+=
+𝟏
+[
+x
+i
+=
+a
+]
+\delta(x^{i},a)=\mathbf{1}[x^{i}=a]
+for a Dirac delta function. We consider independent coupling
+(
+X
+0
+,
+X
+1
+)
+∼
+p
+⁡
+(
+X
+0
+)
+​
+q
+​
+(
+X
+1
+)
+(X_{0},X_{1})\sim p(X_{0})q(X_{1})
+, where
+X
+0
+X_{0}
+is sampled from a simple source noise distribution
+p
+⁡
+(
+X
+0
+)
+p(X_{0})
+and
+X
+1
+∼
+p
+data
+X_{1}\sim p_{\text{data}}
+is a data point.
+Discrete Flow Matching
+[
+1
+]
+defines a probability path
+p
+t
+​
+(
+x
+∣
+x
+0
+,
+x
+1
+)
+p_{t}(x\mid x_{0},x_{1})
+between
+x
+0
+x_{0}
+and
+x
+1
+x_{1}
+, and models its evolution via a Continuous-Time Markov Chain (CTMC). The dynamics are governed by the Kolmogorov forward equation:
+d
+d
+​
+t
+p
+t
+(
+x
+∣
+x
+0
+,
+x
+1
+)
+=
+∑
+z
+∈
+𝒟
+N
+∑
+i
+=
+1
+N
+δ
+(
+x
+i
+¯
+,
+z
+i
+¯
+)
+p
+t
+(
+z
+∣
+x
+0
+,
+x
+1
+)
+u
+t
+i
+(
+x
+i
+,
+z
+∣
+x
+0
+,
+x
+1
+)
+,
+\frac{d}{dt}p_{t}(x\mid x_{0},x_{1})=\sum_{z\in\mathcal{D}^{N}}\sum_{i=1}^{N}\delta(x^{\overline{i}},z^{\overline{i}})\,p_{t}(z\mid x_{0},x_{1})\,u_{t}^{i}(x^{i},z\mid x_{0},x_{1}),
+where
+u
+t
+i
+(
+x
+i
+,
+z
+∣
+x
+0
+,
+x
+1
+)
+u_{t}^{i}(x^{i},z\mid x_{0},x_{1})
+denotes the coordinate-wise probability velocity, specifying the rate of transition at position
+i
+i
+.
+One key aspect of the standard DFM setup is that the velocity factorizes over coordinates:
+u
+t
+(
+x
+,
+z
+∣
+x
+0
+,
+x
+1
+)
+=
+∑
+i
+=
+1
+N
+u
+t
+i
+(
+x
+i
+,
+z
+∣
+x
+0
+,
+x
+1
+)
+.
+u_{t}(x,z\mid x_{0},x_{1})=\sum_{i=1}^{N}u_{t}^{i}(x^{i},z\mid x_{0},x_{1}).
+Importantly, this factorization does not imply that the distribution
+p
+t
+​
+(
+x
+∣
+x
+0
+,
+x
+1
+)
+p_{t}(x\mid x_{0},x_{1})
+factorizes across coordinates. However, it enables efficient coordinate-wise sampling, as the CTMC can be simulated using an Euler discretization, updating the tokens independently of each other.
+A common choice in DFM is the convex mixture path, defined independently for each coordinate as
+p
+t
+​
+(
+x
+i
+∣
+x
+0
+,
+x
+1
+)
+=
+(
+1
+−
+κ
+t
+)
+​
+δ
+​
+(
+x
+i
+,
+x
+0
+i
+)
++
+κ
+t
+​
+δ
+​
+(
+x
+i
+,
+x
+1
+i
+)
+,
+p_{t}(x^{i}\mid x_{0},x_{1})=(1-\kappa_{t})\delta(x^{i},x_{0}^{i})+\kappa_{t}\delta(x^{i},x_{1}^{i}),
+where
+κ
+t
+\kappa_{t}
+is a monotonically increasing scheduler. The corresponding coordinate-wise velocity is then given by
+u
+t
+i
+(
+x
+i
+,
+z
+∣
+x
+0
+,
+x
+1
+)
+=
+κ
+˙
+t
+1
+−
+κ
+t
+[
+δ
+(
+x
+i
+,
+x
+1
+i
+)
+−
+δ
+(
+x
+i
+,
+z
+)
+]
+.
+u^{i}_{t}(x^{i},z\mid x_{0},x_{1})=\frac{\dot{\kappa}_{t}}{1-\kappa_{t}}\left[\delta(x^{i},x_{1}^{i})-\delta(x^{i},z)\right].
+This construction leads to a simple and efficient training and sampling procedure, but treats all coordinates uniformly, regardless of their conditioning context.
+At inference time, DFM simulates the learned CTMC on a grid
+0
+=
+t
+0
+<
+t
+1
+<
+⋯
+<
+t
+K
+=
+1
+0=t_{0}<t_{1}<\dots<t_{K}=1
+. Given the current state
+X
+t
+X_{t}
+, the model first samples a clean-token proposal for each coordinate,
+X
+1
+i
+∼
+p
+1
+|
+t
+θ
+,
+i
+(
+⋅
+∣
+X
+t
+)
+.
+X_{1}^{i}\sim p_{1\mid t}^{\theta,i}(\cdot\mid X_{t}).
+It then applies an Euler step using the conditional velocity obtained by replacing the data endpoint
+x
+1
+i
+x_{1}^{i}
+in the convex-path velocity with the sampled proposal
+Y
+i
+Y^{i}
+:
+X
+t
++
+h
+i
+∼
+δ
+X
+t
+i
+(
+⋅
+)
++
+h
+u
+t
+i
+(
+⋅
+,
+X
+t
+∣
+X
+0
+,
+X
+1
+)
+,
+X_{t+h}^{i}\sim\delta_{X_{t}^{i}}(\cdot)+h\,u_{t}^{i}(\cdot,X_{t}\mid X_{0},X_{1}),
+Thus the Euler step either keeps coordinate
+i
+i
+unchanged or moves it toward the model-sampled clean token
+X
+1
+i
+X_{1}^{i}
+with rate
+κ
+˙
+t
+/
+(
+1
+−
+κ
+t
+)
+\dot{\kappa}_{t}/(1-\kappa_{t})
+.
+A.2
+Boundary conditions and marginals
+We prove Theorem 1 in three steps. First, we show that under the standard convex path, the number of unmasked tokens follows a pure-birth CTMC with binomial marginals. Second, we show that the normalization condition on
+α
+\alpha
+makes the context-weighted path induce the same CTMC for this count process, which gives the endpoint constraints. Finally, under permutation equivariance, the unmasked coordinates are exchangeable, so matching the count distribution also gives the correct per-coordinate marginals.
+For a path
+X
+t
+X_{t}
+, define the number of unmasked tokens
+M
+t
+=
+∑
+i
+=
+1
+N
+𝟏
+[
+X
+t
+i
+=
+x
+1
+i
+]
+.
+M_{t}=\sum_{i=1}^{N}\mathbf{1}[X_{t}^{i}=x_{1}^{i}].
+Under the standard convex path, each coordinate is unmasked independently with probability
+κ
+t
+\kappa_{t}
+, hence
+M
+t
+∼
+Binomial
+⁡
+(
+N
+,
+κ
+t
+)
+.
+M_{t}\sim\mathrm{Binomial}(N,\kappa_{t}).
+The following proposition describes the corresponding count process.
+Proposition 1
+.
+M
+t
+M_{t}
+is a CTMC
+ℙ
+⁡
+(
+M
+t
++
+h
+=
+y
+∣
+M
+t
+=
+x
+)
+=
+δ
+⁡
+(
+y
+,
+x
+)
++
+h
+​
+q
+​
+(
+y
+,
+x
+)
++
+o
+⁡
+(
+h
+2
+)
+\mathbb{P}(M_{t+h}=y\mid M_{t}=x)=\delta(y,x)+hq(y,x)+o(h^{2})
+where
+q
+⁡
+(
+y
+,
+x
+)
+=
+{
+(
+N
+−
+x
+)
+​
+κ
+˙
+t
+1
+−
+κ
+t
+,
+y
+=
+x
++
+1
+−
+(
+N
+−
+x
+)
+​
+κ
+˙
+t
+1
+−
+κ
+t
+,
+y
+=
+x
+0
+,
+otherwise
+q(y,x)=\begin{cases}(N-x)\frac{\dot{\kappa}_{t}}{1-\kappa_{t}},&y=x+1\\
+-(N-x)\frac{\dot{\kappa}_{t}}{1-\kappa_{t}},&y=x\\
+0,&\text{otherwise}\end{cases}
+Proof.
+Let’s derive the transition probabilities from
+p
+t
+​
+(
+m
+)
+=
+ℙ
+⁡
+(
+M
+t
+=
+m
+)
+p_{t}(m)=\mathbb{P}(M_{t}=m)
+:
+d
+d
+​
+t
+​
+p
+t
+​
+(
+m
+)
+\displaystyle\frac{d}{dt}p_{t}(m)
+=
+d
+d
+​
+t
+​
+(
+N
+m
+)
+​
+(
+κ
+t
+)
+m
+​
+(
+1
+−
+κ
+t
+)
+N
+−
+m
+\displaystyle=\frac{d}{dt}\binom{N}{m}(\kappa_{t})^{m}(1-\kappa_{t})^{N-m}
+=
+m
+​
+(
+N
+m
+)
+​
+(
+κ
+t
+)
+m
+−
+1
+​
+(
+1
+−
+κ
+t
+)
+N
+−
+m
+​
+κ
+˙
+t
++
+(
+N
+−
+m
+)
+​
+(
+N
+m
+)
+​
+(
+κ
+t
+)
+m
+​
+(
+1
+−
+κ
+t
+)
+N
+−
+m
+−
+1
+​
+(
+−
+κ
+t
+)
+\displaystyle=m\binom{N}{m}(\kappa_{t})^{m-1}(1-\kappa_{t})^{N-m}\dot{\kappa}_{t}+(N-m)\binom{N}{m}(\kappa_{t})^{m}(1-\kappa_{t})^{N-m-1}(-\kappa_{t})
+=
+κ
+˙
+t
+1
+−
+κ
+t
+​
+m
+​
+(
+N
+m
+)
+​
+(
+κ
+t
+)
+m
+−
+1
+​
+(
+1
+−
+κ
+t
+)
+N
+−
+(
+m
+−
+1
+)
+−
+κ
+˙
+t
+1
+−
+κ
+t
+​
+(
+N
+−
+m
+)
+​
+(
+N
+m
+)
+​
+(
+κ
+t
+)
+m
+​
+(
+1
+−
+κ
+t
+)
+N
+−
+m
+\displaystyle=\frac{\dot{\kappa}_{t}}{1-\kappa_{t}}m\binom{N}{m}(\kappa_{t})^{m-1}(1-\kappa_{t})^{N-(m-1)}-\frac{\dot{\kappa}_{t}}{1-\kappa_{t}}(N-m)\binom{N}{m}(\kappa_{t})^{m}(1-\kappa_{t})^{N-m}
+=
+κ
+˙
+t
+1
+−
+κ
+t
+​
+(
+N
+−
+(
+m
+−
+1
+)
+)
+​
+(
+N
+m
+−
+1
+)
+​
+(
+κ
+t
+)
+m
+−
+1
+​
+(
+1
+−
+κ
+t
+)
+N
+−
+(
+m
+−
+1
+)
+−
+κ
+˙
+t
+1
+−
+κ
+t
+​
+(
+N
+−
+m
+)
+​
+p
+t
+​
+(
+m
+)
+\displaystyle=\frac{\dot{\kappa}_{t}}{1-\kappa_{t}}(N-(m-1))\binom{N}{m-1}(\kappa_{t})^{m-1}(1-\kappa_{t})^{N-(m-1)}-\frac{\dot{\kappa}_{t}}{1-\kappa_{t}}(N-m)p_{t}(m)
+=
+κ
+˙
+t
+1
+−
+κ
+t
+​
+(
+N
+−
+(
+m
+−
+1
+)
+)
+​
+p
+t
+​
+(
+m
+−
+1
+)
+−
+κ
+˙
+t
+1
+−
+κ
+t
+​
+(
+N
+−
+m
+)
+​
+p
+t
+​
+(
+m
+)
+\displaystyle=\frac{\dot{\kappa}_{t}}{1-\kappa_{t}}(N-(m-1))p_{t}(m-1)-\frac{\dot{\kappa}_{t}}{1-\kappa_{t}}(N-m)p_{t}(m)
+Note the transition probabilities
+q
+t
+​
+(
+m
+,
+m
+−
+1
+)
+\displaystyle q_{t}(m,m-1)
+=
+κ
+˙
+t
+1
+−
+κ
+t
+​
+(
+N
+−
+(
+m
+−
+1
+)
+)
+\displaystyle=\frac{\dot{\kappa}_{t}}{1-\kappa_{t}}(N-(m-1))
+q
+t
+​
+(
+m
+,
+m
+)
+\displaystyle q_{t}(m,m)
+=
+−
+κ
+˙
+t
+1
+−
+κ
+t
+​
+(
+N
+−
+m
+)
+\displaystyle=-\frac{\dot{\kappa}_{t}}{1-\kappa_{t}}(N-m)
+and so
+d
+d
+​
+t
+​
+p
+t
+​
+(
+m
+)
+=
+q
+t
+​
+(
+m
+,
+m
+−
+1
+)
+​
+p
+t
+​
+(
+m
+−
+1
+)
++
+q
+⁡
+(
+m
+,
+m
+)
+​
+p
+t
+​
+(
+m
+)
+=
+∑
+z
+=
+0
+N
+q
+⁡
+(
+m
+,
+z
+)
+​
+p
+t
+​
+(
+z
+)
+\displaystyle\frac{d}{dt}p_{t}(m)=q_{t}(m,m-1)p_{t}(m-1)+q(m,m)p_{t}(m)=\sum_{z=0}^{N}q(m,z)p_{t}(z)
+which is exactly the Kolmogorov forward equation with
+q
+⁡
+(
+y
+,
+x
+)
+q(y,x)
+.
+∎
+We next show that the context-weighted path has the same count process whenever the weights are normalized over the masked coordinates. This is the key property needed for the endpoint constraints: if
+M
+~
+t
+\tilde{M}_{t}
+has the same law as
+M
+t
+M_{t}
+, then
+M
+~
+0
+=
+0
+\tilde{M}_{0}=0
+and
+M
+~
+1
+=
+N
+\tilde{M}_{1}=N
+almost surely.
+Proposition 2
+.
+A sufficient condition for
+M
+~
+t
+∼
+Binomial
+​
+(
+N
+,
+κ
+t
+)
+\tilde{M}_{t}\sim\text{Binomial}(N,\kappa_{t})
+is:
+∑
+i
+=
+1
+N
+α
+i
+​
+(
+x
+t
+)
+⋅
+δ
+⁡
+(
+x
+t
+i
+,
+x
+0
+i
+)
+=
+∑
+i
+=
+1
+N
+δ
+⁡
+(
+x
+t
+i
+,
+x
+0
+i
+)
+\sum_{i=1}^{N}\alpha^{i}(x_{t})\cdot\delta(x^{i}_{t},x^{i}_{0})=\sum_{i=1}^{N}\delta(x^{i}_{t},x^{i}_{0})
+Proof.
+First, note that probability of
+M
+t
+M_{t}
+not changing in
+[
+t
+,
+t
++
+h
+)
+[t,t+h)
+is the same as probability of
+X
+t
+X_{t}
+not changing:
+ℙ
+⁡
+(
+X
+t
++
+h
+=
+x
+∣
+X
+t
+=
+x
+,
+X
+0
+=
+x
+0
+,
+X
+1
+=
+x
+1
+)
+\displaystyle\mathbb{P}(X_{t+h}=x\mid X_{t}=x,X_{0}=x_{0},X_{1}=x_{1})
+=
+1
++
+h
+∑
+i
+=
+1
+N
+u
+t
+i
+(
+x
+i
+,
+x
+∣
+x
+0
+,
+x
+1
+)
++
+o
+(
+h
+)
+\displaystyle=1+h\sum_{i=1}^{N}u^{i}_{t}(x^{i},x\mid x_{0},x_{1})+o(h)
+=
+1
++
+h
+​
+∑
+i
+=
+1
+N
+κ
+˙
+t
+1
+−
+κ
+t
+​
+[
+δ
+⁡
+(
+x
+i
+,
+x
+1
+i
+)
+−
+1
+]
++
+o
+⁡
+(
+h
+)
+\displaystyle=1+h\sum_{i=1}^{N}\frac{\dot{\kappa}_{t}}{1-\kappa_{t}}\left[\delta(x^{i},x_{1}^{i})-1\right]+o(h)
+=
+1
+−
+h
+​
+κ
+˙
+t
+1
+−
+κ
+t
+​
+(
+N
+−
+∑
+i
+=
+1
+N
+δ
+⁡
+(
+x
+i
+,
+x
+1
+i
+)
+)
++
+o
+⁡
+(
+h
+)
+\displaystyle=1-h\frac{\dot{\kappa}_{t}}{1-\kappa_{t}}(N-\sum_{i=1}^{N}\delta(x^{i},x^{i}_{1}))+o(h)
+=
+1
+−
+h
+​
+κ
+˙
+t
+1
+−
+κ
+t
+​
+(
+N
+−
+m
+)
++
+o
+⁡
+(
+h
+)
+\displaystyle=1-h\frac{\dot{\kappa}_{t}}{1-\kappa_{t}}(N-m)+o(h)
+=
+ℙ
+⁡
+(
+M
+t
++
+h
+=
+m
+∣
+M
+t
+=
+m
+)
+\displaystyle=\mathbb{P}(M_{t+h}=m\mid M_{t}=m)
+which makes sense since
+x
+1
+i
+x^{i}_{1}
+is absorbing for each token, so no cyclic movements (
+x
+0
+i
+→
+x
+1
+i
+→
+x
+0
+i
+x_{0}^{i}\to x_{1}^{i}\to x_{0}^{i}
+) are allowed. Now, if we plug in
+v
+t
+i
+v^{i}_{t}
+instead of
+u
+t
+i
+u^{i}_{t}
+in the same derivation
+ℙ
+⁡
+(
+X
+~
+t
++
+h
+=
+x
+∣
+X
+~
+t
+=
+x
+,
+X
+~
+0
+=
+x
+0
+,
+X
+~
+1
+=
+x
+1
+)
+\displaystyle\mathbb{P}(\tilde{X}_{t+h}=x\mid\tilde{X}_{t}=x,\tilde{X}_{0}=x_{0},\tilde{X}_{1}=x_{1})
+=
+1
++
+h
+∑
+i
+=
+1
+N
+v
+t
+i
+(
+x
+i
+,
+x
+∣
+x
+0
+,
+x
+1
+)
++
+o
+(
+h
+)
+\displaystyle=1+h\sum_{i=1}^{N}v^{i}_{t}(x^{i},x\mid x_{0},x_{1})+o(h)
+=
+1
+−
+h
+​
+κ
+˙
+t
+1
+−
+κ
+t
+​
+∑
+i
+=
+1
+N
+α
+i
+​
+(
+x
+)
+​
+δ
+​
+(
+x
+i
+,
+x
+0
+i
+)
++
+o
+⁡
+(
+h
+)
+\displaystyle=1-h\frac{\dot{\kappa}_{t}}{1-\kappa_{t}}\sum_{i=1}^{N}\alpha^{i}(x)\delta(x^{i},x^{i}_{0})+o(h)
+so if
+∑
+i
+=
+1
+N
+α
+i
+​
+(
+x
+)
+​
+δ
+​
+(
+x
+i
+,
+x
+0
+i
+)
+=
+∑
+i
+=
+1
+N
+δ
+⁡
+(
+x
+i
+,
+x
+0
+i
+)
+=
+N
+−
+m
+\sum_{i=1}^{N}\alpha^{i}(x)\delta(x^{i},x^{i}_{0})=\sum_{i=1}^{N}\delta(x^{i},x^{i}_{0})=N-m
+, we have
+P
+⁡
+(
+X
+~
+t
++
+h
+=
+x
+∣
+X
+~
+t
+=
+x
+,
+X
+~
+0
+=
+x
+0
+,
+X
+~
+1
+=
+x
+1
+)
+=
+ℙ
+⁡
+(
+X
+t
++
+h
+=
+x
+∣
+X
+t
+=
+x
+,
+X
+0
+=
+x
+0
+,
+X
+1
+=
+x
+1
+)
+P(\tilde{X}_{t+h}=x\mid\tilde{X}_{t}=x,\tilde{X}_{0}=x_{0},\tilde{X}_{1}=x_{1})=\mathbb{P}(X_{t+h}=x\mid X_{t}=x,X_{0}=x_{0},X_{1}=x_{1})
+and so
+M
+~
+t
+\tilde{M}_{t}
+is following the same CTMC as
+M
+t
+M_{t}
+.
+∎
+Thus the normalization condition preserves the distribution of the number of unmasked tokens. Since
+κ
+0
+=
+0
+\kappa_{0}=0
+and
+κ
+1
+=
+1
+\kappa_{1}=1
+, it follows that
+M
+~
+0
+=
+0
+\tilde{M}_{0}=0
+and
+M
+~
+1
+=
+N
+\tilde{M}_{1}=N
+almost surely, which implies
+p
+~
+0
+​
+(
+x
+∣
+x
+0
+,
+x
+1
+)
+=
+δ
+⁡
+(
+x
+,
+x
+0
+)
+,
+p
+~
+1
+​
+(
+x
+∣
+x
+0
+,
+x
+1
+)
+=
+δ
+⁡
+(
+x
+,
+x
+1
+)
+.
+\tilde{p}_{0}(x\mid x_{0},x_{1})=\delta(x,x_{0}),\qquad\tilde{p}_{1}(x\mid x_{0},x_{1})=\delta(x,x_{1}).
+Equivalently, the normalization condition requires the weights to average to one over the currently masked coordinates:
+1
+|
+{
+i
+:
+z
+i
+=
+x
+0
+i
+}
+|
+∑
+i
+:
+z
+i
+=
+x
+0
+i
+α
+i
+(
+z
+)
+=
+1
+.
+\frac{1}{|\{i\colon z^{i}=x_{0}^{i}\}|}\sum_{i\colon z^{i}=x_{0}^{i}}\alpha^{i}(z)=1.
+This controls only the total number of updates, not which coordinates receive them. For example, a positional bias such as
+α
+i
+​
+(
+z
+)
+∝
+(
+N
+−
+i
+)
+\alpha^{i}(z)\propto(N-i)
+can preserve the total rate while making left-most coordinates transition earlier. To recover the standard per-coordinate marginals, we additionally require the weighting rule to treat positions symmetrically. Let
+shift
+k
+⁡
+(
+x
+)
+\operatorname{shift}_{k}(x)
+denote a circular shift of
+x
+x
+by
+k
+k
+positions, i.e.
+shift
+k
+⁡
+(
+x
+)
+i
+=
+x
+i
+−
+k
+(
+mod
+N
+)
+.
+\operatorname{shift}_{k}(x)^{i}=x^{i-k\!\!\!\pmod{N}}.
+Proposition 3
+.
+Let
+B
+t
+∈
+{
+0
+,
+1
+}
+N
+B_{t}\in\{0,1\}^{N}
+denote the binary reveal mask, where
+B
+t
+i
+=
+1
+B_{t}^{i}=1
+if coordinate
+i
+i
+has transitioned to
+x
+1
+i
+x_{1}^{i}
+, and
+B
+t
+i
+=
+0
+B_{t}^{i}=0
+otherwise. Suppose that the context weights depend only on
+the reveal mask, i.e., there exists a function
+α
+¯
+:
+{
+0
+,
+1
+}
+N
+→
+ℝ
++
+N
+\bar{\alpha}:\{0,1\}^{N}\to\mathbb{R}_{+}^{N}
+such that
+α
+i
+​
+(
+X
+~
+t
+)
+=
+α
+¯
+i
+​
+(
+B
+t
+)
+∀
+i
+.
+\alpha^{i}(\tilde{X}_{t})=\bar{\alpha}^{i}(B_{t})\qquad\forall i.
+Assume that
+α
+¯
+\bar{\alpha}
+is equivariant under circular shifts:
+α
+¯
+i
++
+k
+​
+(
+shift
+k
+⁡
+(
+b
+)
+)
+=
+α
+¯
+i
+​
+(
+b
+)
+∀
+b
+∈
+{
+0
+,
+1
+}
+N
+,
+∀
+i
+,
+k
+,
+\bar{\alpha}^{i+k}\bigl(\operatorname{shift}_{k}(b)\bigr)=\bar{\alpha}^{i}(b)\qquad\forall b\in\{0,1\}^{N},\ \forall i,k,
+with indices taken modulo
+N
+N
+, and that the normalization condition in
+proposition
+2
+holds. Then
+ℙ
+⁡
+(
+B
+t
+i
+=
+1
+∣
+x
+0
+,
+x
+1
+)
+=
+ℙ
+⁡
+(
+X
+~
+t
+i
+=
+x
+1
+i
+∣
+x
+0
+,
+x
+1
+)
+=
+κ
+t
+∀
+i
+.
+\mathbb{P}(B_{t}^{i}=1\mid x_{0},x_{1})=\mathbb{P}(\tilde{X}_{t}^{i}=x_{1}^{i}\mid x_{0},x_{1})=\kappa_{t}\qquad\forall i.
+Proof.
+Let
+S
+t
+=
+{
+i
+:
+B
+t
+i
+=
+1
+}
+S_{t}=\{i:B_{t}^{i}=1\}
+be the set of revealed coordinates, so that
+|
+S
+t
+|
+=
+M
+~
+t
+.
+|S_{t}|=\tilde{M}_{t}.
+Since
+α
+¯
+\bar{\alpha}
+is equivariant under circular shifts, shifting the
+reveal mask and the corresponding coordinate by the same offset
+preserves all transition rates. Since
+B
+0
+=
+𝟎
+B_{0}=\mathbf{0}
+is invariant
+under circular shifts, the law of
+B
+t
+B_{t}
+is also invariant under
+circular shifts. Hence, for every offset
+k
+k
+,
+ℙ
+⁡
+(
+S
+t
+=
+S
+∣
+x
+0
+,
+x
+1
+)
+=
+ℙ
+⁡
+(
+S
+t
+=
+shift
+k
+⁡
+(
+S
+)
+∣
+x
+0
+,
+x
+1
+)
+.
+\mathbb{P}(S_{t}=S\mid x_{0},x_{1})=\mathbb{P}\bigl(S_{t}=\operatorname{shift}_{k}(S)\mid x_{0},x_{1}\bigr).
+Thus all coordinates have the same marginal probability of being
+revealed. Indeed, for any
+i
+,
+j
+i,j
+, there exists a circular shift mapping
+i
+i
+to
+j
+j
+, and therefore
+ℙ
+⁡
+(
+i
+∈
+S
+t
+∣
+x
+0
+,
+x
+1
+)
+=
+ℙ
+⁡
+(
+j
+∈
+S
+t
+∣
+x
+0
+,
+x
+1
+)
+.
+\mathbb{P}(i\in S_{t}\mid x_{0},x_{1})=\mathbb{P}(j\in S_{t}\mid x_{0},x_{1}).
+Denote this common probability by
+p
+t
+p_{t}
+. Then
+𝔼
+[
+M
+~
+t
+∣
+x
+0
+,
+x
+1
+]
+=
+𝔼
+[
+|
+S
+t
+|
+∣
+x
+0
+,
+x
+1
+]
+=
+∑
+i
+=
+1
+N
+ℙ
+(
+i
+∈
+S
+t
+∣
+x
+0
+,
+x
+1
+)
+=
+N
+p
+t
+.
+\mathbb{E}[\tilde{M}_{t}\mid x_{0},x_{1}]=\mathbb{E}[|S_{t}|\mid x_{0},x_{1}]=\sum_{i=1}^{N}\mathbb{P}(i\in S_{t}\mid x_{0},x_{1})=Np_{t}.
+By
+proposition
+2
+, the normalization condition implies
+M
+~
+t
+∼
+Binomial
+⁡
+(
+N
+,
+κ
+t
+)
+,
+\tilde{M}_{t}\sim\mathrm{Binomial}(N,\kappa_{t}),
+and hence
+𝔼
+[
+M
+~
+t
+∣
+x
+0
+,
+x
+1
+]
+=
+N
+κ
+t
+.
+\mathbb{E}[\tilde{M}_{t}\mid x_{0},x_{1}]=N\kappa_{t}.
+Combining the two equalities gives
+p
+t
+=
+κ
+t
+.
+p_{t}=\kappa_{t}.
+Therefore,
+ℙ
+⁡
+(
+X
+~
+t
+i
+=
+x
+1
+i
+∣
+x
+0
+,
+x
+1
+)
+=
+κ
+t
+.
+\mathbb{P}(\tilde{X}_{t}^{i}=x_{1}^{i}\mid x_{0},x_{1})=\kappa_{t}.
+∎
+Now, we are ready to prove the theorem 1.
+Proof of
+theorem
+1
+.
+By
+proposition
+2
+, the normalization condition implies that
+M
+~
+t
+\tilde{M}_{t}
+has the same law as the count process of the standard convex path, namely
+Binomial
+⁡
+(
+N
+,
+κ
+t
+)
+\mathrm{Binomial}(N,\kappa_{t})
+. Since
+κ
+0
+=
+0
+\kappa_{0}=0
+and
+κ
+1
+=
+1
+\kappa_{1}=1
+, this gives the endpoint constraints. If
+α
+\alpha
+is additionally equivariant under circular shifts,
+proposition
+3
+gives the coordinate-wise marginal
+ℙ
+⁡
+(
+X
+~
+t
+i
+=
+x
+1
+i
+∣
+x
+0
+,
+x
+1
+)
+=
+κ
+t
+\mathbb{P}(\tilde{X}_{t}^{i}=x_{1}^{i}\mid x_{0},x_{1})=\kappa_{t}
+for every coordinate
+i
+i
+.
+∎
+A.3
+Correctness of sampling
+Solver normalization and marginals.
+Both Neighbor-weighted and Entropy-weighted solvers are normalized over the currently masked coordinates. If
+α
+~
+i
+​
+(
+x
+t
+)
+\tilde{\alpha}^{i}(x_{t})
+denotes the raw score, we set
+α
+i
+​
+(
+x
+t
+)
+∝
+exp
+⁡
+(
+s
+​
+α
+~
+i
+​
+(
+x
+t
+)
+)
+,
+i
+∈
+ℳ
+t
+=
+{
+i
+:
+x
+t
+i
+=
+x
+0
+i
+}
+,
+\alpha^{i}(x_{t})\propto\exp(s\tilde{\alpha}^{i}(x_{t})),\qquad i\in\mathcal{M}_{t}=\{i:x_{t}^{i}=x_{0}^{i}\},
+and choose the proportionality constant so that
+1
+|
+ℳ
+t
+|
+​
+∑
+i
+∈
+ℳ
+t
+α
+i
+​
+(
+x
+t
+)
+=
+1
+.
+\frac{1}{|\mathcal{M}_{t}|}\sum_{i\in\mathcal{M}_{t}}\alpha^{i}(x_{t})=1.
+Therefore both solvers satisfy the normalization condition in
+proposition
+2
+and preserve the distribution of the total number of unmasked tokens.
+For Neighbor-weighted, if local windows are computed with circular padding, the rule is shift-equivariant: shifting the sequence shifts all neighbor counts by the same amount. Hence all positions are treated symmetrically, and the per-coordinate marginals are preserved by
+proposition
+3
+.
+For Entropy-weighted, the normalization still preserves the total number of updates, and therefore the endpoint constraints. However, exact circular-shift equivariance of the model predictions is not guaranteed:
+H
+(
+p
+θ
+,
+(
+i
++
+k
+mod
+N
+)
+(
+⋅
+∣
+shift
+k
+(
+x
+t
+)
+)
+)
+≠
+H
+(
+p
+θ
+,
+i
+(
+⋅
+∣
+x
+t
+)
+)
+H\!\left(p^{\theta,(i+k\bmod N)}(\cdot\mid\operatorname{shift}_{k}(x_{t}))\right)\neq H\!\left(p^{\theta,i}(\cdot\mid x_{t})\right)
+in general. Therefore, Entropy-weighted sampling is not covered by the per-coordinate marginal preservation result: the model may induce position- or value-dependent preferences over the reveal order.
+Exactness of train-time path sampling.
+algorithm
+1
+avoids simulating the full continuous-time trajectory by separating the process into the number of jumps and their identities. By
+proposition
+2
+, the number of unmasked tokens at time
+t
+t
+is preserved:
+M
+~
+t
+∼
+Binomial
+⁡
+(
+N
+,
+κ
+t
+)
+.
+\tilde{M}_{t}\sim\mathrm{Binomial}(N,\kappa_{t}).
+Thus we can first sample
+m
+∼
+Binomial
+⁡
+(
+N
+,
+κ
+t
+)
+m\sim\mathrm{Binomial}(N,\kappa_{t})
+. It remains to sample which
+m
+m
+coordinates are unmasked. Under the context-weighted CTMC, if the current state is
+x
+x
+, a masked coordinate
+i
+i
+has transition rate
+α
+i
+​
+(
+x
+)
+​
+κ
+˙
+t
+1
+−
+κ
+t
+.
+\alpha^{i}(x)\frac{\dot{\kappa}_{t}}{1-\kappa_{t}}.
+Therefore, conditioned on a jump occurring, the next coordinate is selected with probability
+α
+i
+​
+(
+x
+)
+∑
+j
+:
+x
+j
+=
+x
+0
+j
+α
+j
+(
+x
+)
+,
+\frac{\alpha^{i}(x)}{\sum_{j:x^{j}=x_{0}^{j}}\alpha^{j}(x)},
+since the time-dependent factor cancels. This is exactly the sequential selection rule used in
+algorithm
+1
+. Hence the algorithm samples the same time marginal
+p
+~
+t
+\tilde{p}_{t}
+as the continuous-time process.
+A.4
+Evidence Lower Bound (ELBO)
+In the case of the mixture path,
+Shaul et al. [23]
+presents a formula for evidence lower bound (ELBO)
+log
+p
+1
+θ
+(
+x
+1
+)
+≥
+−
+𝔼
+t
+,
+X
+0
+,
+X
+t
+∼
+p
+t
+|
+0
+,
+1
+∑
+i
+D
+(
+u
+t
+i
+(
+⋅
+,
+X
+t
+i
+∣
+X
+0
+,
+x
+1
+)
+,
+u
+t
+θ
+,
+i
+(
+⋅
+,
+X
+t
+)
+)
+\log p_{1}^{\theta}(x_{1})\geq-\mathbb{E}_{t,X_{0},X_{t}\sim p_{t\mid 0,1}}\sum_{i}D\left(u^{i}_{t}(\cdot,X^{i}_{t}\mid X_{0},x_{1}),u^{\theta,i}_{t}(\cdot,X_{t})\right)
+where
+D
+(
+u
+t
+i
+(
+⋅
+,
+x
+i
+∣
+x
+0
+,
+x
+1
+)
+,
+u
+t
+θ
+,
+i
+(
+⋅
+,
+x
+)
+)
+=
+κ
+˙
+t
+1
+−
+κ
+t
+[
+(
+δ
+(
+x
+1
+i
+,
+x
+i
+)
+−
+1
+)
+log
+p
+1
+|
+t
+θ
+,
+i
+(
+x
+1
+i
+∣
+x
+)
++
+δ
+(
+x
+1
+i
+,
+x
+i
+)
+−
+p
+1
+|
+t
+θ
+,
+i
+(
+x
+i
+∣
+x
+)
+]
+D\left(u^{i}_{t}(\cdot,x^{i}\mid x_{0},x_{1}),u^{\theta,i}_{t}(\cdot,x)\right)=\frac{\dot{\kappa}_{t}}{1-\kappa_{t}}\left[\left(\delta(x_{1}^{i},x^{i})-1\right)\log p_{1\mid t}^{\theta,i}(x^{i}_{1}\mid x)+\delta(x^{i}_{1},x^{i})-p_{1\mid t}^{\theta,i}(x^{i}\mid x)\right]
+Proposition 4
+.
+Consider the context-weighted velocity
+v
+t
+i
+(
+⋅
+,
+x
+∣
+x
+0
+,
+x
+1
+)
+=
+α
+i
+(
+x
+)
+u
+t
+i
+(
+⋅
+,
+x
+∣
+x
+0
+,
+x
+1
+)
+,
+v_{t}^{i}(\cdot,x\mid x_{0},x_{1})=\alpha^{i}(x)u_{t}^{i}(\cdot,x\mid x_{0},x_{1}),
+where
+α
+i
+​
+(
+x
+)
+≥
+0
+\alpha^{i}(x)\geq 0
+does not depend on the target state. Let the learned marginal velocity be parameterized as
+v
+t
+θ
+,
+i
+​
+(
+⋅
+,
+x
+)
+=
+α
+i
+​
+(
+x
+)
+​
+u
+t
+θ
+,
+i
+​
+(
+⋅
+,
+x
+)
+.
+v_{t}^{\theta,i}(\cdot,x)=\alpha^{i}(x)u_{t}^{\theta,i}(\cdot,x).
+For the CTMC rate divergence
+D
+⁡
+(
+a
+,
+b
+)
+=
+a
+​
+log
+⁡
+a
+b
+−
+a
++
+b
+,
+D(a,b)=a\log\frac{a}{b}-a+b,
+applied coordinate-wise over transition rates, we have
+D
+(
+v
+t
+i
+(
+⋅
+,
+x
+∣
+x
+0
+,
+x
+1
+)
+,
+v
+t
+θ
+,
+i
+(
+⋅
+,
+x
+)
+)
+=
+α
+i
+(
+x
+)
+D
+(
+u
+t
+i
+(
+⋅
+,
+x
+∣
+x
+0
+,
+x
+1
+)
+,
+u
+t
+θ
+,
+i
+(
+⋅
+,
+x
+)
+)
+.
+D\!\left(v_{t}^{i}(\cdot,x\mid x_{0},x_{1}),v_{t}^{\theta,i}(\cdot,x)\right)=\alpha^{i}(x)D\!\left(u_{t}^{i}(\cdot,x\mid x_{0},x_{1}),u_{t}^{\theta,i}(\cdot,x)\right).
+Thus the corresponding NELBO term is reweighted by
+α
+i
+​
+(
+x
+)
+\alpha^{i}(x)
+.
+Proof.
+Since
+v
+t
+i
+=
+α
+i
+​
+(
+x
+)
+​
+u
+t
+i
+v_{t}^{i}=\alpha^{i}(x)u_{t}^{i}
+and
+v
+t
+θ
+,
+i
+=
+α
+i
+​
+(
+x
+)
+​
+u
+t
+θ
+,
+i
+v_{t}^{\theta,i}=\alpha^{i}(x)u_{t}^{\theta,i}
+, it is enough to use the positive homogeneity of the CTMC rate divergence. For scalar rates,
+D
+⁡
+(
+α
+​
+a
+,
+α
+​
+b
+)
+=
+α
+​
+a
+​
+log
+⁡
+α
+​
+a
+α
+​
+b
+−
+α
+​
+a
++
+α
+​
+b
+=
+α
+⁡
+(
+a
+​
+log
+⁡
+a
+b
+−
+a
++
+b
+)
+=
+α
+​
+D
+​
+(
+a
+,
+b
+)
+.
+D(\alpha a,\alpha b)=\alpha a\log\frac{\alpha a}{\alpha b}-\alpha a+\alpha b=\alpha\left(a\log\frac{a}{b}-a+b\right)=\alpha D(a,b).
+Summing over possible target states preserves the same factor, since
+α
+i
+​
+(
+x
+)
+\alpha^{i}(x)
+is independent of the target state. Therefore,
+D
+(
+v
+t
+i
+(
+⋅
+,
+x
+∣
+x
+0
+,
+x
+1
+)
+,
+v
+t
+θ
+,
+i
+(
+⋅
+,
+x
+)
+)
+=
+α
+i
+(
+x
+)
+D
+(
+u
+t
+i
+(
+⋅
+,
+x
+∣
+x
+0
+,
+x
+1
+)
+,
+u
+t
+θ
+,
+i
+(
+⋅
+,
+x
+)
+)
+.
+D\!\left(v_{t}^{i}(\cdot,x\mid x_{0},x_{1}),v_{t}^{\theta,i}(\cdot,x)\right)=\alpha^{i}(x)D\!\left(u_{t}^{i}(\cdot,x\mid x_{0},x_{1}),u_{t}^{\theta,i}(\cdot,x)\right).
+∎
+A.5
+Loss Functions Analysis
+The Bregman divergence objective in DFM can be written as
+D
+(
+u
+t
+i
+(
+⋅
+,
+x
+i
+∣
+x
+0
+,
+x
+1
+)
+,
+u
+t
+θ
+,
+i
+(
+⋅
+,
+x
+)
+)
+=
+κ
+˙
+t
+1
+−
+κ
+t
+[
+(
+δ
+(
+x
+1
+i
+,
+x
+i
+)
+−
+1
+)
+log
+p
+1
+|
+t
+θ
+,
+i
+(
+x
+1
+i
+∣
+x
+)
++
+δ
+(
+x
+1
+i
+,
+x
+i
+)
+−
+p
+1
+|
+t
+θ
+,
+i
+(
+x
+i
+∣
+x
+)
+]
+\displaystyle D\left(u^{i}_{t}(\cdot,x^{i}\mid x_{0},x_{1}),u^{\theta,i}_{t}(\cdot,x)\right)=\frac{\dot{\kappa}_{t}}{1-\kappa_{t}}\left[(\delta(x_{1}^{i},x^{i})-1)\log p_{1\mid t}^{\theta,i}(x_{1}^{i}\mid x)+\delta(x_{1}^{i},x^{i})-p_{1\mid t}^{\theta,i}(x^{i}\mid x)\right]
+The loss is scaled by the jump coefficient
+κ
+˙
+t
+/
+(
+1
+−
+κ
+t
+)
+\dot{\kappa}_{t}/(1-\kappa_{t})
+, which depends only on time. For common schedules this coefficient increases as
+t
+t
+approaches
+1
+1
+, giving more weight to later, less-masked states and less weight to heavily masked ones. This captures a coarse notion of prediction difficulty through the amount of global context, but it does not distinguish tokens within the same state. In particular, two masked tokens at the same time step receive the same global scaling even if one has many visible neighbors and the other has little local context. Therefore, Bregman and NELBO-style objectives
+[
+8
+]
+still mix token-level prediction problems of different difficulty, motivating an explicit local-context weighting.
+Appendix B
+Experiments
+B.1
+Experimental setup
+Datasets.
+We use OpenWebText (OWT)
+[
+2
+]
+as our main training dataset to remain comparable with standard text diffusion baselines such as MDLM and BD3LM. OWT contains roughly 8M web documents, making it a suitable large-scale text benchmark. As a smaller alternative from a different domain, we use QM9
+[
+14
+]
+, which contains about 134k small molecules. We represent QM9 molecules in SMILES format, a linear encoding of molecular graphs, where local token neighborhoods often correspond to meaningful local chemical structure; therefore, locality remains a relevant inductive signal.
+Metrics.
+For text, we report generative perplexity, computed with GPT-2
+[
+24
+]
+, as a proxy for coherence; token entropy, computed with
+log
+2
+\log_{2}
+as in DFM
+[
+1
+]
+, as a measure of token-level diversity; and MAUVE
+[
+25
+]
+as our main quality–diversity metric. For QM9, we report the number of valid SMILES strings (
+Valid
+) and the number of generated molecules that do not appear in the training set (
+Novel
+), both measured out of 1024 generated samples. For all metrics except MAUVE, we estimate standard deviations by splitting generated samples into 5 folds. Since MAUVE is a two-sample metric and depends on sample size, we instead estimate its variance using 5 bootstrap resamples. For the data row in
+table
+1
+, we compute MAUVE between two independent subsets of 5000 validation samples. Although the theoretical upper bound is
+1.0
+1.0
+in the infinite-sample limit, we report this finite-sample estimate as a more realistic reference point and a fairer comparison for generated samples of the same size.
+Training and inference.
+For training models with Discrete Flow Matching, we employ the Transformer model, with the same architecture and setup as in
+Sahoo et al. [8]
+. On OWT, we train with a total batch size of 512 samples with a fixed length of 1024 for 1 million steps. We use AdamW optimizer
+[
+26
+]
+, setting
+β
+1
+=
+0.9
+\beta_{1}=0.9
+and
+β
+2
+=
+0.999
+\beta_{2}=0.999
+, with peak learning rate of
+3
+×
+10
+−
+4
+3\times 10^{-4}
+and cosine annealing to
+3
+×
+10
+−
+6
+3\times 10^{-6}
+, and a warmup of 2.5k steps. The training takes around 4.5 days on 8 NVIDIA H100 GPUs. Training on QM9 took 30 minutes with the same GPU setup. For testing models trained on OWT, we follow
+Sahoo et al. [8]
+and generate 5000 samples with nucleus sampling
+p
+=
+0.9
+p=0.9
+. For models trained on QM9, we set
+p
+=
+1.0
+p=1.0
+(no nucleus sampling) and generate 5120 samples in total. See complete setup in
+table
+4
+.
+Table 4:
+Training, inference and flow hyperparameters
+Parameter
+OWT
+QM9
+# parameters
+169M
+92M
+Batch size
+512
+2048
+Length
+1024
+32
+Peak LR
+3
+×
+10
+−
+4
+3\times 10^{-4}
+3
+×
+10
+−
+5
+3\times 10^{-5}
+Min LR
+3
+×
+10
+−
+6
+3\times 10^{-6}
+3
+×
+10
+−
+7
+3\times 10^{-7}
+warmup
+2500
+1000
+Weight decay
+0.03
+0.01
+(
+β
+1
+,
+β
+2
+)
+(\beta_{1},\beta_{2})
+(0.9, 0.999)
+(0.9, 0.999)
+# training steps
+1000k
+25k
+Scheduler
+κ
+⁡
+(
+t
+)
+\kappa(t)
+t
+2
+t^{2}
+t
+2
+t^{2}
+# gen. samples
+5000
+5120
+Nucleus
+p
+p
+0.9
+1.0
+Temperature
+1.0
+1.0
+Baselines.
+Our main direct baseline is standard Discrete Flow Matching (DFM)
+[
+1
+]
+, trained and sampled with the same architecture, data, and evaluation setup as our method. We also compare against autoregressive and semi-autoregressive language modeling baselines, including AR and BD3LM
+[
+3
+]
+with different block lengths
+L
+′
+L^{\prime}
+, which provide strong references for generation quality under more structured decoding orders. Finally, we include representative discrete diffusion baselines, SEDD
+[
+27
+]
+and MDLM
+[
+8
+]
+, to compare against non-autoregressive diffusion-style models trained on the same text generation setting.
+B.2
+Sweeps
+Inference-time experiments.
+For neighbor-weighted and entropy-weighted solvers, we run the sweep on
+r
+∈
+{
+1
+,
+2
+,
+3
+}
+r\in\{1,2,3\}
+,
+s
+∈
+{
+0.5
+,
+1.0
+,
+2.0
+,
+3.0
+,
+4.0
+,
+5.0
+}
+s\in\{0.5,1.0,2.0,3.0,4.0,5.0\}
+and
+β
+∈
+{
+1.0
+,
+2.0
+,
+…
+,
+7.0
+}
+\beta\in\{1.0,2.0,\dots,7.0\}
+.
+Table 5:
+Best hyperparameters for Entropy-weighted
+(
+β
+)
+(\beta)
+and Neighbor-weighted
+(
+r
+,
+s
+)
+(r,s)
+solvers
+Source
+Dataset
+r
+s
+β
+\beta
+Uniform
+OWT
+1
+5.0
+6.0
+QM9
+1
+4.0
+7.0
+Mask
+OWT
+1
+5.0
+6.0
+QM9
+1
+4.0
+6.0
+Trained models.
+For SCE-trained models, we use only Euler solver, no hyperparameter sweeps. We find that using Neighbor-weighted solver provides no improvement. For CW-DFM (
+p
+~
+t
+\tilde{p}_{t}
+), on OWT, we set
+r
+=
+3
+r=3
+and run training with
+s
+∈
+{
+0.5
+,
+1.0
+}
+s\in\{0.5,1.0\}
+. We run the sweep on neighbor-weighted solver with the trained model on
+r
+∈
+{
+1
+,
+2
+,
+3
+}
+r\in\{1,2,3\}
+and
+s
+∈
+{
+0.5
+,
+1.0
+,
+2.0
+}
+s\in\{0.5,1.0,2.0\}
+. For training CW-DFM and SCE in QM9, we performed the sweep in
+r
+∈
+{
+1
+,
+2
+,
+3
+}
+r\in\{1,2,3\}
+and
+s
+∈
+{
+0.5
+,
+1.0
+,
+2.0
+}
+s\in\{0.5,1.0,2.0\}
+. For CW-DFM, we also run the sweep at the test time to find the optimal neighbor solver parameters.
+B.3
+Additional results
+Entropy, NLL and Local context.
+To illustrate the locality bias, we took a pre-trained DFM baseline model with masked source distribution trained on OpenWebText (OWT)
+[
+2
+]
+. We sample
+x
+1
+x_{1}
+from the validation subset and sample
+x
+t
+∼
+p
+t
+​
+(
+x
+∣
+x
+0
+,
+x
+1
+)
+x_{t}\sim p_{t}(x\mid x_{0},x_{1})
+at various timesteps for a total of 16k samples. For each masked token
+i
+i
+in each
+x
+t
+x_{t}
+, we measured the entropy of the model prediction
+H
+(
+p
+1
+|
+t
+θ
+,
+i
+(
+⋅
+∣
+x
+t
+)
+)
+H\left(p_{1\mid t}^{\theta,i}(\cdot\mid x_{t})\right)
+and the negative log-likelihood of the correct token,
+ℒ
+i
+=
+−
+log
+⁡
+p
+1
+|
+t
+θ
+,
+i
+​
+(
+x
+1
+i
+∣
+x
+t
+)
+\mathcal{L}_{i}=-\log p_{1\mid t}^{\theta,i}(x_{1}^{i}\mid x_{t})
+, a.k.a. the error of the prediction. We then evaluated two simple locality statistics: the number of unmasked tokens within a radius
+r
+=
+8
+r=8
+, and the distance to the nearest unmasked token (see
+fig.
+6
+). In both cases, stronger local context corresponds to lower entropy and lower NLL: increasing the number of visible neighbors decreases both metrics, while increasing the distance to the nearest visible token increases them. This suggests that several simple locality measures can serve as inexpensive proxies for prediction uncertainty.
+Figure 6:
+The distance to the nearest unmasked token provides another proxy for the token-level uncertainty.
+Both the entropy and negative negative log likelihood increase with the distance, but saturate quite early. Vicinity radius
+r
+=
+16
+r=16
+,
+κ
+⁡
+(
+t
+)
+=
+t
+2
+\kappa(t)=t^{2}
+.
+Figure 7:
+Context-weighted sampling remains effective with masked source noise.
+With a masked source distribution, context-weighted solvers improve generative perplexity over Euler sampling while maintaining comparable token-level entropy.
+Figure 8:
+Neighbor-weighted sampling improves molecular validity with uniform source noise.
+On QM9, Neighbor-weighted sampling generates more valid molecules than the baselines across NFE, while maintaining a comparable number of novel molecules out of 1024 samples.
+Figure 9:
+Moderate local neighborhoods give the best quality–diversity trade-off.
+For DFM trained with SCE on OpenWebText, increasing the neighborhood radius reduces the perplexity but also the entropy; MAUVE peaks at an intermediate radius, suggesting that too little or too much context aggregation is suboptimal.
+Training dynamics.
+fig.
+10
+shows that SCE follows a smooth training trajectory and leads to substantially lower generative perplexity. The validation objectives are not directly comparable, since CE and SCE use different token weightings. The accompanying moderate entropy decrease suggests that SCE makes generations more coherent without collapsing diversity.
+Figure 10:
+SCE changes the optimization trajectory toward lower generative perplexity.
+Although the weighted SCE validation loss is not directly comparable to standard CE, SCE decreases smoothly during training and yields generations with lower perplexity and a moderate reduction in entropy.
+Table 6:
+Test perplexity (
+↓
+\downarrow
+) for a variety of datasets.
+Model
+Source
+Wikitext103
+LAMBADA
+FineWeb-Edu
+DFM
+Uniform
+≤
+\leq
+63.38
+≤
+\leq
+84.33
+≤
+\leq
+48.20
+DFM+SCE
+Uniform
+≤
+\leq
+91.53
+≤
+\leq
+133.25
+≤
+\leq
+72.90
+DFM
+Mask
+≤
+\leq
+45.33
+≤
+\leq
+57.88
+≤
+\leq
+35.00
+DFM+SCE
+Mask
+≤
+\leq
+45.27
+≤
+\leq
+59.59
+≤
+\leq
+34.80
+Test perplexity.
+We report test perplexity on Wikitext103
+[
+28
+]
+, LAMBADA
+[
+29
+]
+, and FineWeb-Edu
+[
+30
+]
+datasets in
+table
+6
+. We observe a discrepancy between test perplexity and generation quality: models trained with SCE can have higher test perplexity under the standard evaluation, while producing better samples according to generative perplexity, MAUVE, and qualitative inspection. This is expected because SCE deliberately changes the weighting of the prediction problem rather than optimizing the unweighted likelihood of all coordinates equally. Standard test perplexity evaluates all token predictions uniformly, including highly ambiguous positions with little available context, whereas SCE prioritizes well-contextualized predictions that provide a sharper learning signal. As a result, SCE may be less favorable under the standard perplexity objective, but better aligned with the iterative sampling process, where improving reliable local updates can compound into more coherent generations. A fully aligned likelihood-style evaluation would require accounting for the same context-dependent weighting or path used during training.
+Figure 11:
+Distribution of the number of per-token updates for Euler and Neighbor-weighted solver, uniform source. The Neighbor-weighted solver has higher number of per-token corrections on average.
+Self-correction.
+Naturally, we observe that Neighbor-weighted solver performs more updates per token than the standard Euler sampler (see
+fig.
+11
+). For Euler solver, the average number of per-token corrections was
+1.033
+​
+±
+0.001
+1.033\text{\scriptsize{$\pm 0.001$}}
+, whereas for Neighbor-weighted solver, we have
+1.157
+​
+±
+0.001
+1.157\text{\scriptsize{$\pm 0.001$}}
+corrections (uniform source). There is very little redundancy in these updates, since the proportion of loops for Neighbor-weighted sampling with uniform source is 0.02%.
+Scale ablation.
+table
+7
+ablates the inverse-temperature parameter
+s
+s
+used in the context-weighted path
+p
+~
+t
+\tilde{p}_{t}
+. Increasing
+s
+s
+makes the weighting more selective, which generally lowers generative perplexity but can also reduce entropy. The best value depends on the source distribution: for the uniform source,
+s
+=
+0.5
+s=0.5
+gives slightly higher MAUVE and diversity, while
+s
+=
+1.0
+s=1.0
+yields much lower perplexity; for the masked source,
+s
+=
+1.0
+s=1.0
+provides the best overall trade-off.
+Societal impact.
+This work is methodological and aims to improve the efficiency and controllability of discrete generative models. Potential positive impacts include reducing sampling cost and improving the accessibility of generative modeling research. At the same time, stronger generative models can be misused for synthetic text generation at scale, including spam or disinformation. Our work does not introduce a deployed system or use sensitive data, but future applications should consider appropriate monitoring and safeguards.
+Table 7:
+Ablation of the scale parameter
+s
+s
+for CW-DFM (
+p
+~
+t
+\tilde{p}_{t}
+).
+Source
+s
+s
+MAUVE
+Gen. PPL
+Entropy
+Uniform
+0.5
+0.5
+0.779
+±
+0.017
+\pm 0.017
+48.91
+±
+0.29
+\pm 0.29
+7.83
+±
+0.01
+\pm 0.01
+1.0
+1.0
+0.768
+±
+0.017
+\pm 0.017
+37.45
+±
+0.38
+\pm 0.38
+7.70
+±
+0.01
+\pm 0.01
+Mask
+0.5
+0.5
+0.712
+±
+0.023
+\pm 0.023
+35.48
+±
+0.26
+\pm 0.26
+7.60
+±
+0.01
+\pm 0.01
+1.0
+1.0
+0.751
+±
+0.012
+\pm 0.012
+36.25
+±
+0.52
+\pm 0.52
+7.65
+±
+0.01
+\pm 0.01
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+      methods listed below:
+Click the "Report Issue"
+(
+)
+button, located in the page header.
+Tip:
+You can select the relevant text first, to include it in your report.
+Our team has already identified
+the following issues
+. We appreciate your time reviewing and reporting rendering errors we
+      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+      should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+      all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a
+list of packages that need conversion
+, and welcome
+developer contributions
+.
+We gratefully acknowledge support from our
+major funders
+,
+member institutions
+,
+,
+        and all contributors.
+About
+·
+Help
+·
+Contact
+·
+Subscribe
+·
+Copyright
+·
+Privacy
+·
+Accessibility
+·
+Operational Status
+(opens in new tab)

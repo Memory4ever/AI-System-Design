@@ -1,0 +1,354 @@
+Source: https://arxiv.org/html/2611.08082v1
+Extraction: HTML text before bibliography; figures omitted; section/table labels retained.
+DictLLM: Post-training Compression of Large Language Model with Dictionary Kernels
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Related works
+2.1 Post-training model compression
+Low-rank compression.
+Pruning.
+Low-bit quantization.
+2.2 Parameter sharing and dictionary learning
+Parameter sharing.
+Dictionary learning.
+3 Proposed methods
+3.1 Shared dictionary representation
+3.2 Dictionary-based compression objective
+Motivation for staged dictionary refinement.
+3.3 Dictionary-based compression pipeline: factorize, prune, refit, and quantize
+Step 1: Activation-aware dictionary factorization.
+Step 2: Dictionary-aware coefficient pruning.
+Step 3: Updating shared dictionary with sparse coefficients.
+Step 4: Hessian-aware NVFP4 quantization.
+4 Experiments
+4.1 Experimental setup
+Models and datasets.
+Baselines and metrics.
+Implementation details.
+4.2 Experimental results
+Benchmark on generation and reasoning datasets.
+Perplexity-model size trade-off.
+Ablation of pruning target.
+Choice of pruning method.
+Ablation of dictionary update.
+Different quantization format.
+Generalization across model families.
+Effect of LoRA fine-tuning.
+Effect of calibration set size.
+5 Conclusion
+References
+A Appendix
+A1 Additional details
+A1.1 Additional details on dictionary learning
+Relation to k -SVD.
+Relation to Method of Optimal Directions.
+A1.2 Compression and number of parameters
+Modeling number of parameters in LLMs with dictionary and coefficients.
+Compression ratio and sparsity.
+A1.3 Dictionary-induced coefficient Hessian.
+A2 Additional experimental details
+A3 Generalization across model families and scales
+A4 Componentwise ablation
+A5 Spectral analysis and motivation for cross-layer weight sharing
+Motivation for input-scaled cross-layer factorization.
+Spectral analysis of shared and private projections.
+A6 Aggressive layer sharing with LoRA fine-tuning.
+Fine-tuning allows more agressive layer-sharing.
+Ablation of calibration size on quantization.
+A7 Comparison with additional baselines
+Pruning-only baselines at high sparsity.
+Quantization-only baselines at a larger compression gain.
+Comparison against SVD-LLM V2.
+Basis Sharing followed by quantization.
+Basis Sharing followed by magnitude pruning.
+A8 End-to-end decoding throughput and memory
+Benchmark setup.
+Memory saving and speed-up.
+A9 Assets and compute resources
+A9.1 Assets
+License for WikiText-2.
+License for PTB.
+License for C4.
+License for LM Harness.
+License for LLaMA-7B.
+License for LLaMA 2-7B.
+License for Mistral-7B.
+License for OPT-6.7B.
+License for Qwen3.
+A9.2 Computation resources.
+A10 Discussions
+Limitations.
+Broader impact.
+License: CC BY-NC-SA 4.0
+arXiv:2611.08082v1 [cs.AI] 05 Nov 2026
+DictLLM: Post-training Compression of Large Language Model with Dictionary Kernels
+Jinho Park
+Affiliation: Columbia University
+Email: jp4327@columbia.edu
+Se Young Chun
+Affiliation: Seoul National University
+Email: sychun@snu.ac.kr
+Affiliation: jp4327.github.io/dictllm/
+Mingoo Seok
+Affiliation: Columbia University
+Email: ms4415@columbia.edu
+Abstract
+Efficient deployment of large language models (LLMs) on mobile devices requires balancing performance with compute and memory constraints.
+Post-training compression is an effective approach to managing this trade-off, while requiring much less computation than in-training counterparts.
+We propose DictLLM, a dictionary-based compression scheme in which weight matrices within grouped layers are decomposed into a shared dictionary and layer-specific sparse coefficients, directly obtained from a pre-trained model without further training.
+Specifically, we cast DictLLM as a four-step post-training optimization.
+First, we obtain shared dictionaries via singular value decomposition (SVD) of input-scaled weight matrices, amortizing rank across grouped layers; second, we sparsify the layer-specific coefficients to the target compression ratio using a dictionary-aware Hessian; and third, we refine the dictionaries given the resulting sparse coefficients.
+Finally, we aggressively quantize both components using factor-specific Hessian information: input covariance for the dictionaries and the dictionary-aware Hessian for the coefficients.
+The resulting representation reduces memory footprint by storing a single shared dictionary per layer group, along with sparse layer-specific coefficients.
+On language modeling and zero-shot reasoning benchmarks, DictLLM consistently outperforms existing post-training low-rank compression methods and pushes the Pareto frontier between model size and performance.
+DictLLM compresses the original LLaMA-7B model by 5.1× with only a 2.9-point increase in WikiText-2 perplexity, achieving a 3.6× higher compression ratio than the state-of-the-art low-rank method.
+1 Introduction
+Deploying large language models (LLMs) on mobile hardware is fundamentally limited by memory, not computation [ 1 , 2 , 3 ] .
+Their billions of parameters exceed device capacity and dominate energy cost through repeated weight memory transfers.
+Mobile devices do not have enough memory to store these models, and loading parameters to and from memory consumes significantly more energy than computations required for attention and feedforward (FFN) operations [ 1 ] .
+In light of this, LLM compression has emerged as a promising approach for deploying LLMs on mobile graphics processing units (GPUs) with limited memory.
+In particular, post-training compression has attracted significant research attention, as it requires far fewer computational resources than its in-training counterparts.
+Model compression offers two key benefits: (1) it enables deployment of state-of-the-art LLMs on a mobile device, and (2) it alleviates memory-bandwidth bottlenecks, as characterized by the roofline model [ 4 , 3 ] .
+While compression also reduces the number of multiply–accumulate (MAC) operations, the dominant performance gains typically arise from reduced memory traffic rather than decreased computation [ 4 , 5 ] .
+Post-training model compression methods have sought to reduce model footprint along three independent axes: low-rank approximation shrinks matrix dimensions, pruning removes individual connections, and quantization lowers per-element bit width.
+Low-rank approximation uses singular value decomposition (SVD) [ 6 ] to factorize weight matrices into smaller ones [ 7 , 8 , 9 , 10 , 11 , 12 ] .
+However, meaningful compression requires the retained rank to be substantially smaller than the original matrix dimensions.
+Since non-negligible spectral components can remain outside the retained subspace, aggressive low-rank approximation often degrades performance.
+On the other hand, pruning [ 13 ] allows sparsification of weight matrices while preserving their shape [ 14 , 15 ] .
+Since neural processing units (NPUs) and GPUs support sparse matrix-matrix multiplication, pruned models can benefit from improved energy efficiency.
+Orthogonal to these methods, quantization [ 16 , 17 , 18 , 19 , 20 , 21 , 22 , 23 ] reduces the bit width of each element while keeping the number of model parameters constant.
+Parameter sharing [ 24 , 25 , 26 , 27 ] takes a different approach by reusing attention and feedforward weights across layers, enabling deeper models without additional parameters.
+On the other hand, dictionary-based transformers relax strict sharing by representing weights as combinations of shared atoms and layer-specific coefficients [ 25 , 28 ] .
+This idea is closely related to classical dictionary learning, where algorithms such as the Method of Optimal Directions (MOD) [ 29 ] and k -SVD [ 30 ] reconstruct signals such as images from an overcomplete dictionary and sparse representation coefficients.
+Although parameter sharing approaches can greatly reduce the number of parameters and memory traffic, they often require training the shared representation from scratch.
+This in-training requirement of the method makes it difficult to apply directly as a post-training compressor for billion-scale LLMs.
+Existing post-training methods [ 7 , 8 , 9 , 10 , 11 , 12 , 14 , 15 , 16 , 17 , 18 , 19 , 20 , 21 ] and sharing-based architectures [ 24 , 25 , 26 ] therefore exploit complementary axes of redundancy, but they are typically applied in isolation.
+A more effective post-training compressor should combine these benefits by sharing a reusable structure across layers while preserving layer-specific adaptation.
+However, stacking these methods is nontrivial since each compression stage changes the weight and activation statistics used by the next stage, and a naïve composition can severely degrade performance.
+We propose DictLLM, a post-training compression method that jointly achieves layer sharing, Hessian-aware sparsification, and 4-bit block floating-point (FP4) quantization via a single shared dictionary and sparse layer-specific coefficients within grouped layers (Fig. 1 ).
+We develop a 3+1 approach that shows shared dictionary-based compression can be constructed via a three-step post-training process: input-scaled factorization, dictionary-aware Hessian coefficient pruning, and dictionary refitting.
+This distinguishes our approach from prior work that constructs dictionary-based compression from scratch [ 25 ] or requires principal component-based analysis and fine-tuning [ 31 ] .
+In the last step, we show that the compressed model remains amenable to FP4 [ 16 ] quantization.
+We highlight our contributions as follows:
+•
+We propose dictionary-based parameter sharing, which decomposes large weight matrices into shared dictionary kernels and layer-wise sparse representation coefficients.
+Our zero-shot post-training compression method enables compression of a billion-parameter LLM.
+•
+We combine activation-aware dictionary factorization and dictionary-induced Hessian pruning of the coefficients, then refit the shared dictionary to the sparse representation coefficients, improving reconstruction without changing sparsity or model size.
+•
+We perform Hessian-aware FP4 quantization using the input covariance for the dictionary and the dictionary-based saliency for the coefficients.
+•
+DictLLM reduces the original LLaMA-7B size by 5.1× with only a 2.9-point increase in WikiText-2 perplexity, improving over the state-of-the-art low-rank method by 3.6×.
+2 Related works
+2.1 Post-training model compression
+Low-rank compression.
+Low-rank approximation is a natural approach for compressing transformer weights because attention and feedforward layers are dominated by large matrix multiplications.
+Existing SVD methods reduce each weight matrix into two smaller factors, but aggressive rank truncation often causes substantial degradation in LLMs.
+SVD-LLM [ 8 ] improves low-rank compression by using truncation-aware decomposition and activation information.
+ASVD [ 11 ] and Dobi-SVD [ 10 ] also use activation-aware scaling to reduce the error from low-rank approximation.
+Pruning.
+Pruning reduces model size by removing redundant weights while preserving the original matrix shapes.
+Early pruning methods used magnitude or second-order saliency criteria to identify parameters to remove [ 32 , 13 ] .
+For LLMs, SparseGPT [ 14 ] introduced an efficient post-training pruning method that uses calibration activations as a Hessian proxy and compensates for pruning errors in a blockwise manner.
+Wanda [ 15 ] showed that combining weight magnitude with activation statistics can provide an effective pruning criterion.
+These methods directly prune dense weight matrices [ 33 ] .
+In contrast, our method prunes the layer-specific coefficient matrices after dictionary factorization and projects the activation covariance into the coefficient space induced by the shared dictionary.
+Low-bit quantization.
+Quantization reduces memory footprint and bandwidth by representing model weights with fewer bits [ 34 , 19 , 21 , 18 ] .
+Post-training quantization methods, such as GPTQ [ 19 ] , use calibration activations to compensate for quantization errors without retraining.
+Recent hardware-oriented formats further push weight precision below INT8 by using floating-point quantization with shared scales.
+NVFP4 [ 16 ] represents groups of FP4 values with micro-scaling factors, enabling efficient low-bit inference on modern accelerators.
+Microscaling FP4 methods have shown that careful scaling and error compensation are important for closing the gap between theoretical compression and practical accuracy [ 17 ] .
+DictLLM quantizes both the dictionary and the coefficients with NVFP4.
+It compensates for dictionary quantization errors using the input covariance and for coefficient quantization errors using the dictionary-induced Hessian.
+2.2 Parameter sharing and dictionary learning
+Parameter sharing.
+Parameter sharing reduces model size by reusing weights across layers or recurrent computation steps.
+ALBERT [ 24 ] shares transformer parameters across layers, showing that substantial parameter reduction is possible without changing the high-level architecture.
+Deep equilibrium models [ 35 ] take a related perspective by replacing explicit layer stacks with a recurrent computation that converges to a fixed point.
+More recent methods relax strict sharing by adding layer-specific residual or low-rank components [ 26 , 36 , 37 , 38 , 39 ] .
+Basis Sharing [ 9 ] further improves the compression trade-off by sharing basis matrices across layers instead of factorizing each layer independently.
+DictLLM builds on this direction by recovering shared dictionaries via activation-aware factorization, while further sparsifying the layer-specific coefficients using a dictionary-aware Hessian and quantizing both factors with NVFP4.
+Dictionary learning.
+Dictionary-based models represent weights or signals as combinations of shared atoms and sparse coefficients.
+This idea is rooted in classical dictionary learning, where methods such as MOD [ 29 ] and k -SVD [ 30 , 40 ] alternate between sparse coding and dictionary updates to reconstruct signals from an overcomplete basis.
+DictFormer [ 25 ] applies this idea to transformers and substantially reduces model size by sharing dictionary atoms across layers.
+T-REX [ 28 ] further shows that keeping the shared dictionary on chip can reduce external memory access and improve energy efficiency.
+However, existing dictionary-based transformer approaches typically require training the dictionary representation from scratch, making them difficult to apply to billion-scale pretrained LLMs.
+DictLLM instead constructs a dictionary representation, prunes coefficients with a dictionary-induced Hessian, and refits the dictionary to the sparse coefficients.
+3 Proposed methods
+3.1 Shared dictionary representation
+We first describe the shared-dictionary representation and the forward operation.
+For a layer group g g with layers ℓ ∈ g \ell\in g that share a dictionary, we define input dimension d in d_{\text{in}} , output dimension d out d_{\text{out}} , and dictionary size k k (Fig. 3 ).
+A shared dictionary 𝐃 ~ g ∈ ℝ d in × k \widetilde{\mathbf{D}}^{g}\in\mathbb{R}^{d_{\text{in}}\times k} is reused by every layer in the group, while the coefficient matrix 𝐂 ~ ℓ ∈ ℝ k × d out \widetilde{\mathbf{C}}^{\ell}\in\mathbb{R}^{k\times d_{\text{out}}} of each layer is not shared.
+The original weight matrix 𝐖 ℓ ∈ ℝ d in × d out \mathbf{W}^{\ell}\in\mathbb{R}^{d_{\text{in}}\times d_{\text{out}}} of layer ℓ \ell is approximated column-wise as
+𝐖 ~ ℓ : , j = ∑ m ∈ 𝒮 j ℓ 𝐃 ~ : , m g 𝐂 ~ ℓ m , j , \widetilde{\mathbf{W}}^{\ell}_{:,j}=\sum_{m\in\mathcal{S}^{\ell}_{j}}\widetilde{\mathbf{D}}_{:,m}^{g}\,\widetilde{\mathbf{C}}^{\ell}_{m,j},
+(1)
+where 𝒮 j ℓ ⊆ [ k ] \mathcal{S}^{\ell}_{j}\subseteq[k] denotes the indices of active dictionary atoms.
+The coefficient sparsity is defined as p = 1 − | 𝒮 j ℓ | / k p=1-|\mathcal{S}^{\ell}_{j}|/k .
+Equation 1 can be written in matrix form as 𝐖 ~ ℓ = 𝐃 ~ g ​ 𝐂 ~ ℓ \widetilde{\mathbf{W}}^{\ell}=\widetilde{\mathbf{D}}^{g}\widetilde{\mathbf{C}}^{\ell} , where 𝐂 ~ ℓ \widetilde{\mathbf{C}}^{\ell} is sparse.
+3.2 Dictionary-based compression objective
+We compute the dictionary and sparse coefficients sequentially because joint optimization would require solving a large discrete-continuous problem over shared factors and sparsity masks.
+DictLLM solves an activation-weighted reconstruction problem,
+min ⁡ ∑ ℓ ∈ g 𝐃 g , { 𝐂 ℓ } ℓ ∈ g ⁡ ‖ 𝐗 ℓ ​ 𝐖 ℓ − 𝐗 ℓ ​ 𝐃 g ​ 𝐂 ℓ ‖ F 2 \min_{\mathbf{D}^{g},\,\{\mathbf{C}^{\ell}\}_{\ell\in g}}\sum_{\ell\in g}\left\|\mathbf{X}^{\ell}\mathbf{W}^{\ell}-\mathbf{X}^{\ell}\mathbf{D}^{g}\mathbf{C}^{\ell}\right\|_{F}^{2}
+(2)
+where ∥ ⋅ ∥ F \|\cdot\|_{F} denotes the Frobenius norm.
+Algorithm 1 delineates the decomposition steps.
+We first decompose grouped model weights into a shared dictionary 𝐃 g \mathbf{D}^{g} and dense layer-specific coefficients { 𝐂 ℓ } ℓ ∈ g \{\mathbf{C}^{\ell}\}_{\ell\in g} using activation-aware low-rank factorization.
+Next, we sparsify the coefficients using a dictionary-aware Hessian criterion with the dictionary fixed.
+The final step refits the shared dictionary based on the resulting coefficients.
+Motivation for staged dictionary refinement.
+To motivate our post-training approximation, we compare our method, consisting of activation-aware SVD, Hessian coefficient pruning, and post-pruning dictionary update, against k k -SVD with an undercomplete dictionary ( k < d in k<d_{\text{in}} ) on the first layer of LLaMA-7B query projection (Fig. 3 ).
+k -SVD is an alternative to our sequential pipeline for learning a sparse dictionary representation from scratch.
+However, full sparse dictionary learning is expensive at the LLM scale because it requires repeated atom-wise and coefficient updates over a large number of weight columns.
+We measure the relative activation reconstruction error ‖ 𝐗𝐖 − 𝐗 ​ 𝐖 ~ ‖ F / ‖ 𝐗𝐖 ‖ F \|\mathbf{X}\mathbf{W}-\mathbf{X}\widetilde{\mathbf{W}}\|_{F}/\|\mathbf{X}\mathbf{W}\|_{F} using 256 calibration samples from WikiText-2.
+Our three-stage pipeline achieves lower reconstruction error than k -SVD while running 3.4× faster.
+We discuss the formulation of k -SVD in Appendix A1.1 .
+3.3 Dictionary-based compression pipeline: factorize, prune, refit, and quantize
+Step 1: Activation-aware dictionary factorization.
+We first factorize each group of weights into a shared dictionary and layer-specific coefficients using activation-aware SVD.
+For a layer group g = { ℓ 1 , … , ℓ n } g=\{\ell_{1},\ldots,\ell_{n}\} , we first obtain the concatenated weight 𝐖 g = [ 𝐖 ℓ 1 | 𝐖 ℓ 2 ​ | ⋯ | ​ 𝐖 ℓ n ] \mathbf{W}^{g}=[\mathbf{W}^{\ell_{1}}|\mathbf{W}^{\ell_{2}}|\cdots|\mathbf{W}^{\ell_{n}}] for n n weights in g g , similar to [ 9 ] .
+Given calibration examples 𝒳 \mathcal{X} , we run the original model f 𝐖 f_{\mathbf{W}} to collect each linear module’s input activations 𝐗 ℓ \mathbf{X}^{\ell} and aggregate it as 𝐒 g = ∑ ℓ ∈ g 𝐒 ℓ = ∑ ℓ ∈ g ( 𝐗 ℓ ) ⊤ ​ 𝐗 ℓ ∈ ℝ d in × d in \mathbf{S}^{g}=\sum_{\ell\in g}\mathbf{S}^{\ell}=\sum_{\ell\in g}(\mathbf{X}^{\ell})^{\top}\mathbf{X}^{\ell}\in\mathbb{R}^{d_{\text{in}}\times d_{\text{in}}} .
+This is equivalent to computing the covariance after vertically concatenating the inputs from the grouped layers.
+We then perform rank- k k SVD on the input-scaled concatenated weight ( 𝐒 g ) 1 / 2 ​ 𝐖 g ≈ 𝐔 k ​ 𝚺 k ​ 𝐕 k ⊤ (\mathbf{S}^{g})^{1/2}\mathbf{W}^{g}\approx\mathbf{U}_{k}\mathbf{\Sigma}_{k}\mathbf{V}^{\top}_{k} , where 𝐔 k ∈ ℝ d in × k \mathbf{U}_{k}\in\mathbb{R}^{d_{\text{in}}\times k} , 𝚺 k ∈ ℝ k × k \mathbf{\Sigma}_{k}\in\mathbb{R}^{k\times k} , and 𝐕 k ∈ ℝ n ​ d out × k \mathbf{V}_{k}\in\mathbb{R}^{nd_{\text{out}}\times k} .
+The shared dictionary is attained as 𝐃 g = ( 𝐒 g ) − 1 / 2 𝐔 k 𝚺 k \mathbf{D}^{g}=(\mathbf{S}^{g})^{-1/2}\mathbf{U}_{k}\mathbf{\Sigma}_{k} , and 𝐕 k ⊤ \mathbf{V}^{\top}_{k} is equivalent to layer-specific coefficients { 𝐂 ℓ } ℓ ∈ g \{\mathbf{C}^{\ell}\}_{\ell\in g} .
+Appendix A1.2 includes details on rank k k in relation to the compression ratio.
+Step 2: Dictionary-aware coefficient pruning.
+After dictionary factorization, we prune the layer-specific coefficients { 𝐂 ℓ } ℓ ∈ g \{\mathbf{C}^{\ell}\}_{\ell\in g} , keeping the shared dictionary 𝐃 g \mathbf{D}^{g} fixed.
+Unlike SparseGPT [ 14 ] , which prunes the dense weight 𝐖 ℓ \mathbf{W}^{\ell} using the input covariance 𝐒 ℓ = ( 𝐗 ℓ ) ⊤ ​ 𝐗 ℓ ∈ ℝ d in × d in \mathbf{S}^{\ell}=({\mathbf{X}^{\ell}})^{\top}\mathbf{X}^{\ell}\in\mathbb{R}^{d_{\text{in}}\times d_{\text{in}}} , DictLLM prunes in the coefficient space defined by the shared dictionary.
+Pruning the coefficient induces a structured weight perturbation Δ ​ 𝐖 ℓ = 𝐃 g ​ Δ ​ 𝐂 ℓ \Delta\mathbf{W}^{\ell}=\mathbf{D}^{g}\Delta\mathbf{C}^{\ell} .
+The local reconstruction error from coefficient pruning is
+‖ 𝐗 ℓ ​ 𝐃 g ​ Δ ​ 𝐂 ℓ ‖ F 2 . \|\mathbf{X}^{\ell}\mathbf{D}^{g}\Delta\mathbf{C}^{\ell}\|_{F}^{2}.
+(3)
+This yields the dictionary-aware coefficient Hessian 𝐇 𝐂 , g = ( 𝐃 g ) ⊤ ​ 𝐒 g ​ 𝐃 g ∈ ℝ k × k \mathbf{H}^{\mathbf{C},g}=(\mathbf{D}^{g})^{\top}\mathbf{S}^{g}\mathbf{D}^{g}\in\mathbb{R}^{k\times k} , where 𝐒 g \mathbf{S}^{g} is the grouped input covariance from calibration examples.
+We derive this coefficient-space Hessian from the local reconstruction objective in Appendix A1.3 .
+Algorithm 2 summarizes the pruning procedure.
+SaliencyMap ( 𝐂 ~ : , j : j + B , 𝐝 ) \operatorname{SaliencyMap}(\widetilde{\mathbf{C}}_{:,j:j+B},\mathbf{d}) returns 𝐑 : , j : j + B ∈ ℤ k × B \mathbf{R}_{:,j:j+B}\in\mathbb{Z}^{k\times B} for each block of B B columns.
+Each column of 𝐑 \mathbf{R} sorts the k k row indices by ascending saliency calculated by 𝐂 ~ i , j 2 / 𝐝 i \widetilde{\mathbf{C}}_{i,j}^{2}/\mathbf{d}_{i} where 𝐝 ∈ ℝ k \mathbf{d}\in\mathbb{R}^{k} .
+At pruning step i i , we find the least salient row index per column for the B B columns in the block as 𝐜 ∈ ℤ B \mathbf{c}\in\mathbb{Z}^{B} , and compute the error used to compensate the remaining rows as 𝐞 ∈ ℝ B \mathbf{e}\in\mathbb{R}^{B} .
+After ⌊ p ⋅ k ⌋ \lfloor p\cdot k\rfloor steps, the binary mask 𝐌 \mathbf{M} prunes the rows indexed by 𝐑 0 : ⌊ p ⋅ k ⌋ , : \mathbf{R}_{0:\lfloor p\cdot k\rfloor,:} .
+The key efficiency gain comes from operating in the coefficient space.
+Since k < d in k<d_{\text{in}} , inverting 𝐇 𝐂 , g ∈ ℝ k × k \mathbf{H}^{\mathbf{C},g}\in\mathbb{R}^{k\times k} costs 𝒪 ⁡ ( k 3 ) \mathcal{O}(k^{3}) rather than 𝒪 ⁡ ( d in 3 ) \mathcal{O}(d_{\text{in}}^{3}) of [ 32 , 14 ] ; the inverse is shared across all coefficient columns, reducing each column update to 𝒪 ⁡ ( k 2 ) \mathcal{O}(k^{2}) .
+Step 3: Updating shared dictionary with sparse coefficients.
+We refit the dictionary to the sparse coefficients while keeping the coefficient values and sparsity pattern fixed.
+This is necessary because the shared dictionary 𝐃 g \mathbf{D}^{g} is obtained before pruning and is therefore optimized for dense coefficients, not for the sparse support induced by 𝐂 ~ ℓ \widetilde{\mathbf{C}}^{\ell} .
+We update the shared dictionary
+𝐃 g ← 𝐖 g ​ ( 𝐂 ~ g ) ⊤ ​ ( 𝐂 ~ g ​ ( 𝐂 ~ g ) ⊤ + λ ​ 𝐈 ) − 1 \mathbf{D}^{g}\leftarrow\mathbf{W}^{g}(\widetilde{\mathbf{C}}^{g})^{\top}(\widetilde{\mathbf{C}}^{g}(\widetilde{\mathbf{C}}^{g})^{\top}+\lambda\mathbf{I})^{-1}
+where
+𝐂 ~ g = [ 𝐂 ~ ℓ 1 ​ | ⋯ | ​ 𝐂 ~ ℓ n ] \widetilde{\mathbf{C}}^{g}=[\widetilde{\mathbf{C}}^{\ell_{1}}|\cdots|\widetilde{\mathbf{C}}^{\ell_{n}}] for a layer group g g .
+This is a solution to a least-squares problem,
+min 𝐃 g ⁡ ‖ 𝐗 g ​ ( 𝐖 g − 𝐃 g ​ 𝐂 ~ g ) ‖ F 2 \min_{\mathbf{D}^{g}}||\mathbf{X}^{g}(\mathbf{W}^{g}-\mathbf{D}^{g}\widetilde{\mathbf{C}}^{g})||_{F}^{2}
+where
+𝐗 g = [ ( 𝐗 ℓ 1 ) ⊤ , … , ( 𝐗 ℓ n ) ⊤ ] ⊤ \mathbf{X}^{g}=[(\mathbf{X}^{\ell_{1}})^{\top},\ldots,(\mathbf{X}^{\ell_{n}})^{\top}]^{\top}
+denotes the vertical concatenation of calibration activations.
+Hence,
+( 𝐗 g ) ⊤ ​ 𝐗 g = ∑ ℓ ∈ g ( 𝐗 ℓ ) ⊤ ​ 𝐗 ℓ = 𝐒 g (\mathbf{X}^{g})^{\top}\mathbf{X}^{g}=\sum_{\ell\in g}(\mathbf{X}^{\ell})^{\top}\mathbf{X}^{\ell}=\mathbf{S}^{g} .
+This update improves reconstruction under fixed sparse support without changing coefficient sparsity.
+Step 4: Hessian-aware NVFP4 quantization.
+We quantize the dictionary and coefficients using respective Hessians.
+For the dictionary 𝐃 g \mathbf{D}^{g} , we group input covariance as the Hessian since the module input is the original activation.
+For the coefficient 𝐂 ℓ \mathbf{C}^{\ell} , the Hessian proxy is
+𝐇 𝐂 , g = ( 𝐃 g ) ⊤ ​ 𝐒 g ​ 𝐃 g \mathbf{H}^{\mathbf{C},g}=(\mathbf{D}^{g})^{\top}\mathbf{S}^{g}\mathbf{D}^{g} ,
+since the module input is 𝐗 ℓ ​ 𝐃 g \mathbf{X}^{\ell}\mathbf{D}^{g} .
+Thus, coefficient quantization uses the same dictionary-induced Hessian as coefficient pruning.
+With these Hessians, we apply error compensation and quantize the dictionary and coefficients using NVFP4.
+During coefficient quantization, we preserve the pruning mask by fixing masked entries to zero and compensating for the resulting errors.
+We denote the NVFP4 quantizer as 𝒬 NVFP4 ​ ( ⋅ ) \mathcal{Q}_{\mathrm{NVFP4}}(\cdot) and obtain the final compressed dictionary as 𝐃 ^ g = 𝒬 NVFP4 ​ ( 𝐃 g ) \widehat{\mathbf{D}}^{g}=\mathcal{Q}_{\mathrm{NVFP4}}(\mathbf{D}^{g}) and coefficient 𝐂 ^ ℓ = 𝒬 NVFP4 ​ ( 𝐂 ~ ℓ ) \widehat{\mathbf{C}}^{\ell}=\mathcal{Q}_{\mathrm{NVFP4}}(\widetilde{\mathbf{C}}^{\ell}) .
+Following the NVFP4 format [ 16 ] , each block of values is represented by low-precision FP4 together with a shared microscale.
+4 Experiments
+4.1 Experimental setup
+Models and datasets.
+We use DictLLM on LLaMA-7B and LLaMA2-7B [ 41 ] , OPT-6.7B [ 42 ] , and Mistral-7B [ 43 ] using the HuggingFace checkpoint.
+We evaluate language modeling performance on WikiText-2 [ 44 ] , Penn TreeBank (PTB) [ 45 ] , and Colossal Clean Crawled Corpus (C4) [ 46 ] .
+We also evaluate zero-shot reasoning performance on seven benchmarks: OpenBookQA [ 47 ] , WinoGrande [ 48 ] , HellaSwag [ 49 ] , PIQA [ 50 ] , MathQA [ 51 ] , ARC-Easy, and ARC-Challenge [ 52 ] .
+All reasoning evaluations are performed in the zero-shot setting using the LM-Evaluation-Harness [ 53 ] .
+Baselines and metrics.
+We compare DictLLM against post-training low-rank compression methods.
+ASVD [ 11 ] applies activation-aware scaling before low-rank decomposition.
+SVD-LLM [ 8 ] improves low-rank compression with truncation-aware singular value decomposition.
+Basis Sharing [ 9 ] shares low-rank bases across transformer layers and is the closest baseline to our dictionary factorization.
+We report perplexity on language modeling tasks and accuracy for reasoning tasks.
+We measure compression gain based on the number of non-zero entries in the dictionary and coefficient matrices.
+Implementation details.
+We use models with checkpoints from HuggingFace Transformers.
+We collect calibration statistics from 256 WikiText-2 samples with a sequence length of 2048.
+All experiments are run on dual NVIDIA RTX PRO 6000 Blackwell GPUs.
+We apply NVFP4 quantization post hoc to both dictionary and coefficient factors based on QuTLASS [ 54 ] .
+4.2 Experimental results
+Benchmark on generation and reasoning datasets.
+We report language modeling perplexity and zero-shot reasoning accuracy in Table 4.2 .
+DictLLM consistently improves over low-rank baselines [ 9 , 8 ] across compression ratios from 1.25× to 2×.
+For example, DictLLM achieves an average zero-shot accuracy of 0.43 at 2× compression, compared with 0.40 for Basis Sharing at 1.67× compression.
+We also report FP4-quantized variants, DictLLM FP4 , at the bottom of Table 4.2 .
+Notably, DictLLM FP4 achieves an average accuracy of 0.40 at 7× compression, outperforming Basis Sharing at 2× compression, which achieves 0.36 average accuracy.
+We provide the sparsity level to reach the desired compression ratio in Table A2 .
+Perplexity-model size trade-off.
+We evaluate the trade-off between WikiText-2 perplexity and model size ratio in Fig. 4 .
+DictLLM achieves a 5.1× compression ratio on the original LLaMA model with only a 2.9-point increase in WikiText-2 perplexity, providing 3.6× higher compression than the state-of-the-art low-rank method.
+In addition, DictLLM reduces perplexity by 9.4 points compared to Basis Sharing [ 9 ] with 2× compression on WikiText-2.
+DictLLM provides a continuous compression curve by controlling the parameter count via two knobs: dictionary size and coefficient sparsity.
+As the target model size decreases, perplexity gradually increases, reflecting stronger compression applied to both shared dictionaries and layer-specific coefficients.
+We first determine the rank k k from the factorization compression rate ρ fac \rho_{\mathrm{fac}} , then apply 20%–50% sparsity to the per-layer coefficients.
+The final compression gain is therefore determined jointly by ρ fac \rho_{\mathrm{fac}} and the coefficient sparsity p p .
+Ablation of pruning target.
+Table 3 examines whether sparsity should be applied to the shared dictionary, the layer-specific coefficients, or both.
+We control the sparsity of the pruning target to reach a 30% compression ratio.
+The most interesting finding is that pruning the coefficients gives the lowest perplexity of all combinations.
+This suggests that the dictionary stores shared information reused across layers, whereas the coefficients exhibit more layer-specific redundancy.
+Therefore, DictLLM keeps the dictionary dense and applies sparsity only to the coefficients.
+Choice of pruning method.
+We compare three coefficient pruning strategies to isolate the effect of dictionary-aware Hessian compensation (Table 3 ).
+Magnitude pruning is fast but ignores activation sensitivity and the dictionary, leading to significant degradation in perplexity.
+Full Hessian inversion gives much better perplexity by compensating for pruning errors, but its cost is impractical for repeated compression.
+Our dictionary-aware lazy-update method preserves the same curvature information while avoiding the expensive full inverse update.
+As shown in Table 3 , it matches the perplexity of the full inversion method while being 14.6× faster, with a duration similar to the magnitude-based method.
+Ablation of dictionary update.
+We ablate the effect of updating the dictionary after coefficient pruning (Fig. 5 ).
+We keep the sparse coefficient matrices fixed and refit the shared dictionary across a coefficient sparsity range from 20% to 50%.
+This step improves the reconstruction obtained with the fixed sparse codes without changing the sparsity pattern or the model-size estimate.
+The dictionary update reduces perplexity compared to the pruned baseline.
+The interesting part is that perplexity reduction is higher at increased sparsity: 1.04 PPL at 50% sparsity, whereas 0.06 PPL at 20% sparsity.
+This suggests that coefficient pruning yields a suboptimal dictionary for the remaining active atoms, and that the dictionary refit alleviates some of the resulting increase in perplexity.
+Different quantization format.
+We investigate how different precision choices for the dictionary and coefficients affect the final compression trade-off (Table 4 ).
+The FP16/FP16 baseline corresponds to the factorized model with a 30% reduction in factorizations and 50% coefficient sparsity before quantization.
+Quantizing only the dictionary to NVFP4 yields a clear storage gain with a small increase in perplexity, suggesting that the shared dictionary is relatively robust to low-bit quantization.
+When both the dictionary and coefficients are quantized to NVFP4, perplexity remains close to the INT8-coefficient setting while using almost half the precision.
+Although NVFP4/FP8 mixed quantization exhibits a decent perplexity-size trade-off, our all-NVFP4 setting yields the most compact representation and pushes the model-size frontier further to the left.
+Generalization across model families.
+Table 6 reports WikiText-2 perplexity at 1.25× compression for OPT-6.7B, LLaMA 2-7B, and Mistral-7B.
+DictLLM consistently outperforms ASVD, SVD-LLM, and Basis Sharing across all three architectures.
+These results suggest that dictionary factorization and dictionary-aware Hessian pruning generalize across model families.
+Effect of LoRA fine-tuning.
+Table 6 reports the effect of applying low-rank adaptation (LoRA) fine-tuning [ 55 ] after dictionary factorization and coefficient pruning.
+LoRA fine-tuning consistently recovers a portion of the perplexity lost during compression, reducing WikiText-2 perplexity by up to 1.9 points.
+The LoRA fine-tuning is more beneficial at higher compression ratios.
+We report LoRA fine-tuning for both Basis Sharing and DictLLM updating only query and value weights.
+Effect of calibration set size.
+We vary the number of calibration samples from 32 to 256 and measure WikiText-2 perplexity of LLaMA-7B at 1.43× compression (Fig. 6 ).
+DictLLM consistently outperforms Basis Sharing across all calibration sizes, while both DictLLM and Basis Sharing improve as more calibration data is available.
+Notably, DictLLM, using only 32 samples, outperforms Basis Sharing with 256 samples.
+5 Conclusion
+We present DictLLM, a post-training compression method that represents transformer weights with shared dictionary kernels and layer-specific sparse coefficients.
+DictLLM first recovers shared dictionaries via activation-aware factorization, then prunes the coefficients using a dictionary-aware Hessian that projects the calibration covariance into the coefficient space.
+We then refit the shared dictionary by using the resulting coefficients.
+We further apply NVFP4 quantization with Hessian-based error compensation to both dictionary and coefficient factors, reducing storage while maintaining the factorized structure.
+Comprehensive experiments show that DictLLM improves the perplexity-model size trade-off and preserves performance relative to state-of-the-art low-rank compression methods across language modeling and zero-shot reasoning benchmarks.
+Acknowledgments and Disclosure of Funding
+This work was supported in part by COGNISENSE, one of seven centers in JUMP 2.0, a Semiconductor Research Corporation (SRC) program sponsored by DARPA.
+The work of SY Chun was supported by IITP grants funded by the Korea government(MSIT) [No.RS-2021-II211343, Artificial Intelligence Graduate School Program (Seoul National University) / No.RS-2025-02314125, Effective Human-Machine Teaming With Multimodal Hazy Oracle Models].

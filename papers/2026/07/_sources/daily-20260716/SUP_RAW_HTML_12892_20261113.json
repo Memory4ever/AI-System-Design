@@ -1,0 +1,655 @@
+{
+  "name": "HTML_12892",
+  "url": "https://arxiv.org/html/2607.12892v1",
+  "checked_at": "2026-11-13T22:26:54.727516+08:00",
+  "status": 200,
+  "final_url": "https://arxiv.org/html/2607.12892v1",
+  "bytes": 129030,
+  "body": "UR-VC: Unsupervised Robotic Value Correction for Time-Derived Progress Proxies \nSkip to main content \nReport GitHub Issue \n× \nTitle: \nContent selection saved. Describe the issue below: \nDescription: \nSubmit without GitHub \nSubmit in GitHub \nWhy HTML? \nReport Issue \nBack to Abstract \nDownload PDF \nContents \nReading mode \nColour theme \nAbstract \nI \nIntroduction \nII \nRelated Work \nIII \nMethod \nIII-A \nTime-derived progress as a noisy proxy \nIII-B \nUR-VC: Episode-Balanced Cross-Episode Correction \nIII-C \nAdvantage Labels from Corrected Progress \nIV \nExperiments \nIV-A \nExperimental Setup \nIV-B \nCross-Episode Coverage and Scaling \nIV-C \nSemantic Consistency of Retrieved States \nIV-D \nRecovering Non-Monotone Progress \nIV-E \nDownstream Real-Robot Evaluation \nV \nLimitations \nVI \nConclusion \nReferences \nLicense: arXiv.org perpetual non-exclusive license \narXiv:2607.12892v1 [cs.RO] 14 Jul 2026 \nUR-VC: Unsupervised Robotic Value Correction for Time-Derived Progress Proxies \nLirui Zhao,\nModi Shi,\nLi Chen,\nQi Liu,\nPing Luo,\nHongyang Li \nAffiliation: \nAffiliation: \nThe University of Hong Kong \nhttps://liruizhao.com/projects/UR-VC \nAbstract \nModern robot learning systems increasingly rely on dense progress or value signals to evaluate intermediate states, guide policy learning, and detect task completion, making the quality of these signals critical. Since such dense labels are rarely available at scale, normalized time within a demonstration is often used as a scalable substitute: later frames are treated as higher progress. However, this time-derived label is only a noisy proxy for physical task progress. In contact-rich manipulation, a robot may make progress and then lose it through slips, failed grasps, or partial undoing, while the time-derived label continues to increase monotonically.\nWe introduce Unsupervised Robotic Value Correction (UR-VC), an offline, training-free method for correcting time-derived progress labels. UR-VC exploits a simple regularity in demonstration data: similar states often recur across different episodes, but at different timestamps. Instead of trusting the timestamp from a single trajectory, UR-VC retrieves similar states from other episodes and aggregates their time-derived labels to obtain a corrected progress estimate. UR-VC requires no manual progress labels, reward annotations, or additional value model.\nWe evaluate UR-VC on real bimanual cloth flatten-and-fold data, a long-horizon deformable-object manipulation task with visible intermediate progress. The corrected labels capture local regressions and non-uniform progress that normalized time cannot represent, while preserving the overall task trend. We further use the corrected signal to construct advantage labels for VLA training, following recent advantage-conditioned policy learning. UR-VC shows a positive trend in real-robot task success under matched data, model, and training settings. \nFig. 1 \n: \nTime is not progress. \nIn a real cloth flatten-and-fold episode, the garment is first smoothed, but a slipping grasp reintroduces wrinkles and causes physical progress to regress. The time-derived label (gray) remains monotone by construction, whereas UR-VC estimates corrected progress by retrieving semantically similar frames from other episodes and aggregating their time-derived labels, producing a correction (red) that decreases when the visual state worsens. Across the primary evaluation set, 13.4% of frames receive a negative horizon advantage under UR-VC, capturing regressions the time proxy misses. \nI \nIntroduction \nModern robot learning systems increasingly use intermediate task signals in addition to action supervision.\nIn long-horizon manipulation, such signals estimate how far the current state has advanced toward task completion and whether recent actions have moved the task forward.\nThey commonly take the form of task progress, value, or advantage, and are used for completion detection, value-function learning, and advantage-conditioned policy learning \n[ \n1 \n, \n25 \n, \n18 \n, \n22 \n, \n6 \n, \n9 \n] \n.\nAs vision–language–action (VLA) models are trained on larger and more diverse robot datasets \n[ \n5 \n, \n15 \n, \n4 \n, \n3 \n] \n, the quality of these dense signals becomes increasingly critical. \nThe difficulty is that dense progress or value labels are rarely available at scale. A common scalable substitute is normalized time within a successful demonstration \n[ \n1 \n, \n25 \n] \n, which treats later frames as higher progress since they usually correspond to states closer to task completion. However, the resulting time-derived label is only a noisy proxy for physical task progress. It assumes that progress increases monotonically and uniformly with time, while real manipulation, especially contact-rich and deformable manipulation \n[ \n16 \n, \n8 \n] \n, can regress, stall, or advance at different rates. For example, in the real cloth flatten-and-fold episode (Fig. \n1 \n), the robot first smooths the garment, but a later grasp slip reintroduces wrinkles and moves the task state backward, so physical progress regresses even as the time-derived label continues to increase linearly. \nThis mismatch matters for downstream learning in two ways.\nWithin an episode, this directly affects advantage-style supervision: under a fixed-horizon progress difference, a linear time proxy assigns the same increase to every frame, so it cannot distinguish actions that improve the physical state from actions that stall or undo progress.\nAcross episodes, the problem is subtle but more persistent: similar physical states can receive different labels simply because demonstrations proceed at different speeds or take different recovery motions.\nA model trained on these noisy labels may then explain label variation using incidental cues such as appearance, texture, or execution speed, rather than physical task progress. \nA common response is to learn this signal from data, for example by training progress estimators or value models using temporal contrast, language–image objectives, value pretraining, optimal transport, or generative modeling \n[ \n23 \n, \n19 \n, \n20 \n, \n2 \n, \n11 \n, \n13 \n] \n, or by eliciting value estimates from pretrained models \n[ \n18 \n, \n7 \n, \n17 \n] \n.\nHowever, when the supervision target is a systematically biased time-derived proxy, a learned estimator can inherit the same bias: it may smooth over local regressions and encode differences in execution speed or recovery behavior as differences in progress.\nThis motivates a complementary question: \ncan the proxy labels themselves be corrected before they serve as supervision for estimators or policies? \nWe introduce \nUnsupervised Robotic Value Correction (UR-VC) \n, an offline, training-free method for correcting time-derived progress labels in demonstration datasets.\nUR-VC is based on a simple data-driven premise: time-derived labels are noisy mainly because each demonstration has its own temporal distortion.\nCross-episode state matches provide anchors for reducing this distortion: when similar physical states are found in independently collected episodes, the state is approximately held fixed while the timestamp varies across trajectories.\nAggregating the time-derived labels of these matched states therefore estimates where that state typically lies in the task, rather than where it happened to occur in one particular episode.\nUR-VC operationalizes this idea by retrieving semantically similar frames from other episodes using SigLIP-2 visual embeddings \n[ \n26 \n] \nand aggregating their time-derived labels into a corrected progress estimate, with at most one matched label contributed by each episode to avoid over-weighting temporally adjacent frames. \nWe study UR-VC on real bimanual cloth flatten-and-fold data. Cloth manipulation is a natural testbed for this problem because progress is visually meaningful, local regressions occur frequently, and similar intermediate states recur across garments and episodes \n[ \n28 \n, \n8 \n] \n.\nSince true physical progress is not directly observed in demonstrations, we first evaluate the conditions that make correction useful: cross-episode coverage, task-state consistency, stability under aggregation, and recovery of non-monotone progress.\nWe find that these conditions hold in our data: high-quality matches are abundant even at moderate dataset sizes (Fig. \n2 \n), retrieved frames align with folding state across different garments (Fig. \n3 \n), the corrected estimate becomes smoother as the evaluation set grows (Fig. \n4 \n), and the labels recover local regressions while preserving the overall task trend (Fig. \n1 \n).\nAs a downstream use case, we convert the corrected signal into advantage labels for VLA training, following recent advantage-conditioned policy learning \n[ \n1 \n, \n22 \n] \n, and observe a positive trend in real-robot task success under matched training settings (Tab. \nI \n). \nOur contributions are summarized as follows: \n• \nProxy-label perspective. \nWe formulate normalized time as a noisy proxy for latent physical task progress, and highlight its limitations both within episodes and across episodes in non-monotone manipulation. \n• \nUnsupervised correction. \nWe propose UR-VC, an offline and training-free method that corrects time-derived progress labels by aggregating semantically similar states across episodes, requiring no manual progress labels, reward annotations, or an additional value model. \n• \nReal-robot evidence. \nOn real bimanual cloth flatten-and-fold data, we validate the conditions needed for correction and demonstrate a downstream use case in advantage-conditioned VLA training. \nII \nRelated Work \nProgress and value supervision in robot learning. \nVision-language-action models such as RT-2 \n[ \n5 \n] \n, OpenVLA \n[ \n15 \n] \n, and the \nπ \n0 \n\\pi_{0} \n/ \nπ \n0.5 \n\\pi_{0.5} \nfamily \n[ \n4 \n, \n3 \n] \nmake large-scale robot policy learning practical, and recent systems consume explicit progress or value signals: \nπ \n0.6 \n∗ \n\\pi^{*}_{0.6} \n[ \n1 \n] \nlearns a value function for advantage conditioning, and Gemini Robotics 1.5 \n[ \n25 \n] \nuses stage progress for planning and completion judgment. A body of work learns visual progress, reward, or value estimators from contrastive video objectives, language-image representations, value pretraining, optimal transport, or generative modeling \n[ \n23 \n, \n24 \n, \n19 \n, \n20 \n, \n2 \n, \n11 \n, \n13 \n] \n, or elicits values from large pretrained models \n[ \n18 \n, \n7 \n, \n17 \n] \n. UR-VC is complementary to both lines: it corrects the proxy scores \nbefore \nany estimator is trained, targeting the supervision itself. \nCross-episode redundancy and label correction. \nUR-VC is also related to learning with noisy labels \n[ \n21 \n, \n10 \n] \nand graph/nearest-neighbor label propagation \n[ \n29 \n, \n14 \n] \n. The difference is the source of redundancy. Rather than propagating sparse human labels over an image graph, UR-VC exploits repeated robot states across independently collected episodes, where each timestamp is a noisy measurement of the same latent physical progress. \nDeformable manipulation and semantic encoders. \nCloth manipulation has been studied in simulation and real-robot settings, including SoftGym \n[ \n16 \n] \n, ALOHA/ACT \n[ \n28 \n] \n, Mobile ALOHA \n[ \n12 \n] \n, and CLASP \n[ \n8 \n] \n.\nUR-VC studies real bimanual cloth flatten-and-fold data since this setting exposes both within-episode regressions and across-episode timing variation in time-derived progress labels. We use SigLIP-2 \n[ \n26 \n] \n, an image–text pretrained semantic vision encoder, to retrieve cross-episode state matches. \nIII \nMethod \nWe first formalize normalized time as a noisy proxy for latent task progress and explain why its fixed-horizon difference provides a degenerate advantage signal. We then introduce UR-VC, which corrects this proxy by aggregating time-derived labels from semantically matched states across episodes. Finally, we describe how the corrected progress estimate is converted into advantage labels for policy training. \nIII-A \nTime-derived progress as a noisy proxy \nLet episode \ne \ne \ncontain frames \no \n1 \n( \ne \n) \n, \n… \n, \no \nT \ne \n( \ne \n) \no^{(e)}_{1},\\dots,o^{(e)}_{T_{e}} \n. A common time-derived proxy defines \ng \nt \n( \ne \n) \n= \nt \n/ \nT \ne \n, \ng^{(e)}_{t}=t/T_{e}, \n(1) \ntreating elapsed time as progress supervision.\nWe assume there is also an unobserved task progress \np \n⁡ \n( \no \n) \n∈ \n[ \n0 \n, \n1 \n] \np(o)\\in[0,1] \n, determined by the physical state relevant to the task.\nThis progress \np \np \nis a conceptual target, not a quantity available to the algorithm. \nThe mismatch between \ng \ng \nand \np \np \nappears in two ways.\nFirst, within an episode, physical progress can be non-monotone while normalized time is monotone by construction. For instance, if a cloth fold slips or a grasp fails, \np \n⁡ \n( \no \nt \n( \ne \n) \n) \np(o^{(e)}_{t}) \nmay decrease even though \ng \nt \n( \ne \n) \ng^{(e)}_{t} \ncontinues to increase. As a result, raw time labels cannot distinguish actions that improve the task state from actions that stall or locally undo progress.\nSecond, across episodes, the same physical state can appear at different normalized times. Operators may move at different speeds, pause for different durations, or take different recovery paths after local failures. Thus, \ng \nt \n( \ne \n) \ng^{(e)}_{t} \ncontains not only information about task progress, but also episode-specific timing distortion. A frame that is physically close to completion may receive a lower time-derived label in a slow episode, while a less advanced state may receive a higher label in a fast episode. \nThese two issues directly affect downstream learning. For advantage conditioning with a fixed action horizon \nH \nH \n, the finite difference of the raw time proxy is \ng \nt \n+ \nH \n− \ng \nt \n= \nH \nT \ne \n, \ng_{t+H}-g_{t}=\\frac{H}{T_{e}}, \n(2) \nconstant within episode \ne \ne \n.\nTherefore, within the same episode, naively differencing the raw label gives every frame the same ranking signal, regardless of whether the action improves or worsens the physical state. \nAcross episodes the difference varies only through the episode length \nT \ne \nT_{e} \n, which primarily reflects execution speed rather than state improvement. More generally, any method that consumes raw time labels as progress or value supervision inherits these within-episode monotonicity errors and across-episode timing distortions. \nFig. 2 \n: \nCross-episode matches are abundant. \nFraction of task-region frames with at least one semantically similar neighbor in a \ndifferent \nepisode as more retrieval episodes are added. On real flatten-fold demonstrations, the 150-episode primary evaluation set already covers 98% of frames at similarity \n≥ \n0.90 \n\\geq 0.90 \n, indicating that independently collected episodes provide sufficient anchors for correcting time-derived progress labels. Coverage further improves at the \n10 \n4 \n10^{4} \n-episode scale, reaching 99.9% at \n≥ \n0.90 \n\\geq 0.90 \nand 90.4% at \n≥ \n0.955 \n\\geq 0.955 \n. \nFig. 3 \n: \nCross-episode retrieval captures folding state across garment appearances. \nFor query frames at successive fold stages (left, black borders), nearest neighbors retrieved from \nother \nepisodes (red borders, similarity shown) exhibit the same folding state across different garment colors. \nIII-B \nUR-VC: Episode-Balanced Cross-Episode Correction \nUR-VC corrects a time-derived proxy by exploiting cross-episode recurrence: similar physical states often appear in independently collected demonstrations, but at different normalized times. For an idealized recurring state, episode \ne \ne \n’s time-derived score can be viewed as \ng \n( \ne \n) \n= \np \n+ \nε \ne \n, \ng^{(e)}=p+\\varepsilon_{e}, \n(3) \nwhere \np \np \nis the latent progress and \nε \ne \n\\varepsilon_{e} \nis an episode-specific timing error.\nAveraging proxy scores across independent episodes can reduce this error; averaging many nearby frames from the same episode would not, since their errors are correlated. \nConcretely, let \nf \ni \nf_{i} \nbe the \nL \n2 \nL_{2} \n-normalized SigLIP-2 embedding of query frame \ni \ni \n, and let \nf \ni \n⊤ \n​ \nf \nj \nf_{i}^{\\top}f_{j} \ndenote cosine similarity. For every other episode \ne \ne \n, we form an in-band candidate set \n𝒞 \ni \n, \ne \n= \n{ \nj \n: \nep \n( \nj \n) \n= \ne \n, \n| \ng \nj \n− \ng \ni \n| \n≤ \nτ \n} \n. \n\\mathcal{C}_{i,e}=\\{\\,j:\\mathrm{ep}(j)=e,\\ |g_{j}-g_{i}|\\leq\\tau\\,\\}. \n(4) \nWe then keep only the best representative from that episode, \nj \ni \n, \ne \n∗ \n= \narg \n⁡ \nmax \nj \n∈ \n𝒞 \ni \n, \ne \n​ \nf \ni \n⊤ \n​ \nf \nj \n, \nj^{*}_{i,e}=\\arg\\max_{j\\in\\mathcal{C}_{i,e}}f_{i}^{\\top}f_{j}, \n(5) \nand discard it if its similarity is below \nρ \n\\rho \n. Let \nℳ \ni \n\\mathcal{M}_{i} \nbe the remaining episode representatives, optionally capped to the top \nm \nm \nepisodes by similarity. The corrected estimate is \ng \n^ \ni \n= \n1 \n| \nℳ \ni \n| \n​ \n∑ \ne \n∈ \nℳ \ni \ng \nj \ni \n, \ne \n∗ \n. \n\\hat{g}_{i}=\\frac{1}{|\\mathcal{M}_{i}|}\\sum_{e\\in\\mathcal{M}_{i}}g_{j^{*}_{i,e}}. \n(6) \nIf no representative survives, we leave \ng \ni \ng_{i} \nunchanged. \nThe episode-balanced form matches the statistical assumption above: each episode contributes at most one proxy score to the average, so the estimate aggregates evidence across demonstrations rather than across temporally adjacent frames from a single trajectory.\nThe similarity threshold \nρ \n\\rho \nacts as a conservative match filter, preventing episodes without a sufficiently similar state from contributing to the estimate. The temporal band \nτ \n\\tau \nimposes a locality constraint on label correction: all averaged labels satisfy \n| \ng \nj \n− \ng \ni \n| \n≤ \nτ \n|g_{j}-g_{i}|\\leq\\tau \n, and therefore the correction magnitude is bounded as \n| \ng \n^ \ni \n− \ng \ni \n| \n≤ \nτ \n|\\hat{g}_{i}-g_{i}|\\leq\\tau \n. \nUR-VC is an offline label-correction procedure. After computing visual embeddings, it only requires similarity search, per-episode representative selection, and scalar averaging. In implementation, the per-episode argmax is computed with a single masked scatter-max over the offline corpus, so the correction reduces to a small number of matrix operations. UR-VC doesn’t require manual progress labels, reward annotations, online rollouts, or training an additional value model. \nIII-C \nAdvantage Labels from Corrected Progress \nAfter correcting the time-derived proxy, we use the resulting estimate \ng \n^ \n\\hat{g} \nto construct advantage labels for policy training following \nπ \n0.6 \n∗ \n\\pi^{*}_{0.6} \n. This step is only one downstream use of UR-VC: the correction is performed at the progress-label level, before any policy or value model is trained. \nFor an action chunk starting at frame \ni \ni \nwith horizon \nH \nH \n, we define a scalar corrected advantage proxy as \nr \ni \n= \ng \n^ \ni \n+ \nH \n− \ng \n^ \ni \n. \nr_{i}=\\hat{g}_{i+H}-\\hat{g}_{i}. \n(7) \nNear the end of an episode, we compute the difference to the final frame and rescale it to the horizon rate: \nr \ni \n= \nH \nT \ne \n− \ni \n​ \n( \ng \n^ \nT \ne \n− \ng \n^ \ni \n) \n. \nr_{i}=\\frac{H}{T_{e}-i}\\bigl(\\hat{g}_{T_{e}}-\\hat{g}_{i}\\bigr). \n(8) \nHere we follow the indexing convention \no \n1 \n( \ne \n) \n, \n… \n, \no \nT \ne \n( \ne \n) \no^{(e)}_{1},\\dots,o^{(e)}_{T_{e}} \n. If the implementation uses zero-indexed frames, the denominator should be adjusted accordingly. \nWe rank frames by \nr \ni \nr_{i} \nand mark the top \n20 \n% \n20\\% \nas positive-advantage examples. The corresponding training frames receive a plain-text prompt suffix, e.g., “ \n…, advantage: positive \n”. At deployment, the policy is queried with the same positive-advantage suffix. The policy architecture, training data, and optimization schedule are otherwise unchanged. \nThus, UR-VC introduces no new policy objective and no separate value model. It only replaces the raw time-derived supervision with a corrected signal, allowing existing progress- or advantage-conditioned pipelines to use cross-episode information without additional annotation or critic training. \nIV \nExperiments \nWe evaluate UR-VC on real bimanual cloth flatten-and-fold data.\nSince true physical progress is not directly observed in real demonstrations, we do not claim access to ground-truth progress labels.\nInstead, our evaluation follows the requirements implied by the method: cross-episode state recurrences should be sufficiently dense, retrieved frames should correspond to the same semantic task state rather than superficial appearance, the corrected labels should express non-monotone progress, and the resulting signal should be usable in a downstream robot-learning pipeline. \nIV-A \nExperimental Setup \nTask and data. \nWe study a long-horizon bimanual cloth flatten-and-fold task.\nEach episode starts from a garment placed on a table and requires the robot to flatten the cloth and then fold it into the target configuration.\nThis task is a natural setting for evaluating time-derived progress proxies: progress is visually meaningful, intermediate states recur across garments and episodes, and local regressions frequently occur due to slips, failed grasps, wrinkles, or partial undoing.\nUnless otherwise stated, intrinsic analyses use a primary evaluation set of 150 real robot episodes sampled from a flatten-and-fold dataset released by \n[ \n27 \n] \n.\nWe additionally report scaling trends by increasing the retrieval pool up to the \n10 \n4 \n10^{4} \n-episode scale. \nUR-VC implementation. \nFor each frame, we compute an \nL \n2 \nL_{2} \n-normalized SigLIP-2 visual embedding and retrieve semantically similar frames from other episodes.\nUnless otherwise stated, we use a temporal band \nτ \n= \n0.3 \n\\tau=0.3 \nand a cosine-similarity threshold \nρ \n= \n0.90 \n\\rho=0.90 \n, which provide a conservative locality constraint and filter weak cross-episode matches. \nMetrics. \nWe evaluate four aspects of the correction.\nFirst, \ncoverage \nmeasures the fraction of query frames that have at least one valid match from a different episode.\nSecond, \nsemantic consistency \nchecks whether retrieved frames preserve task state across appearance variation.\nThird, \nnon-monotone recovery \nmeasures whether the corrected estimate produces negative horizon advantages in states where progress locally regresses, while preserving the overall task trend.\nFinally, we test a downstream use case by using UR-VC-derived advantage labels to train an advantage-conditioned VLA and evaluate it on a dual 7-DoF AgileX robot with absolute joint control. \nFig. 4 \n: \nThe correction improves with more retrieval episodes. \nEpisode-balanced UR-VC across retrieval-set sizes, reported as mean \n± \n\\pm \nstd over random subsets.\nThe roughness of the corrected progress estimate, measured by mean \n| \nΔ \n2 \n​ \ng \n^ \nt \n| \n|\\Delta^{2}\\hat{g}_{t}| \n, decreases by roughly one third from 50 episodes to the \n10 \n4 \n10^{4} \n-episode scale.\nMeanwhile, coverage remains high and rises from 96% to 99.9%, showing that larger retrieval sets provide both denser support and more stable correction. The 150-episode primary evaluation set already lies in a usable regime. \nIV-B \nCross-Episode Coverage and Scaling \nUR-VC is useful only if query states have high-quality matches in other episodes.\nThis condition already holds at the scale of the primary evaluation set.\nWith 150 episodes, 98% of frames have a nearest neighbor in a different episode with cosine similarity at least 0.90; 69.9% remain covered under the stricter threshold 0.955. \nCoverage further improves with retrieval-set size.\nAs the retrieval pool increases from the primary set to the \n10 \n4 \n10^{4} \n-episode scale corpus, coverage rises to 99.9% at threshold 0.90 and 90.4% at threshold 0.955 (Fig. \n2 \n).\nThis suggests that cross-episode redundancy is not only present in large-scale robot datasets but is already available at moderate collection scales, and it becomes denser as more demonstrations are added. \nIV-C \nSemantic Consistency of Retrieved States \nHigh coverage alone is insufficient: visually similar frames must also correspond to similar task states.\nOtherwise, averaging their time-derived labels would blur together unrelated configurations rather than correct temporal distortion.\nWe therefore inspect nearest-neighbor retrievals across different episodes and garments (Fig. \n3 \n).\nThe retrieved frames preserve the folding state across garment colors and appearances, indicating that the embedding primarily captures cloth configuration rather than superficial texture.\nThese results support the main assumption behind UR-VC: semantically similar task states recur across independently collected episodes, and retrieval can identify them despite appearance variation. \nIV-D \nRecovering Non-Monotone Progress \nWe next examine whether UR-VC expresses progress patterns that normalized time cannot represent.\nA normalized-time label is monotone by construction, so its fixed-horizon advantage is non-negative and nearly constant within an episode.\nIt therefore cannot distinguish an action that improves the cloth state from one that stalls or temporarily undoes progress. \nUR-VC preserves the global task trend while allowing local regressions.\nIn the real episode shown in Fig. \n1 \n, the corrected estimate decreases when a slipping grasp reintroduces wrinkles and the cloth state visibly worsens, whereas the raw time-derived label continues to increase.\nAcross the primary evaluation set, 13.4% of frames receive a negative horizon advantage under UR-VC, using ( \nr \ni \n< \n− \n0.02 \nr_{i}<-0.02 \nwith a horizon of 5% of the episode length, approximately \n≈ \n\\approx \n1.7 s).\nAt the same time, the corrected estimate remains highly correlated with normalized time overall (0.98), which is expected because the temporal band constrains the correction to remain local.\nThus, UR-VC does not discard the coarse temporal ordering of the demonstration; it selectively corrects local regions where the visual state suggests that progress has regressed. \nThe correction also becomes more stable as the retrieval pool grows.\nFrom 50 episodes to the \n10 \n4 \n10^{4} \n-episode scale, the roughness of the corrected estimate, measured by mean \n| \nΔ \n2 \n​ \ng \n^ \nt \n| \n|\\Delta^{2}\\hat{g}_{t}| \n, decreases by roughly one third, while coverage increases from 96% to 99.9\n% (Fig. \n4 \n).\nLarger retrieval sets provide both denser support and smoother estimates. \nIV-E \nDownstream Real-Robot Evaluation \nUR-VC produces a corrected progress signal independently of how that signal is consumed.\nWe evaluate one downstream use case: advantage-conditioned VLA training in the style of \nπ \n0.6 \n∗ \n\\pi^{*}_{0.6} \n, using a \nπ \n0.5 \n\\pi_{0.5} \nbackbone. \nSetup. \nAll methods share the same human-collected training set, model architecture, training schedule, and hyperparameters; one policy is trained per labelling scheme. The training mix combines 5700 flatten-and-fold demonstrations with 1795 dedicated \nrecovery \ndemonstrations that pass through degraded cloth states—precisely the regime where time-derived labels are least reliable. The no-advantage baseline trains without advantage labels. The UR-VC variant computes corrected progress with Eq. \n6 \n, marks its top-20% advantage frames as positive (Sec. \nIII-C \n), and conditions the policy on the resulting positive/negative labels. \nEvaluation protocol. \nWe evaluate on an AgileX bimanual robot performing flatten-then-fold on short-sleeve garments.\nThe test set contains six table conditions, including a bare-table condition and five tablecloth backgrounds.\nFor each condition, we evaluate 6 garments with 5 repetitions each, yielding 30 trials per condition and 180 trials per method.\nWe report per-condition and the average success rates in Tab. \nI \n. \nResults. \nUR-VC advantage conditioning improves average success from 0.728 (131/180) to 0.789 (142/180), with higher success in 5 of 6 table conditions.\nThese results provide application-level evidence that UR-VC-derived advantage labels can improve policy performance when inserted into a standard advantage-conditioned VLA pipeline. Importantly, the improvement is obtained without changing the backbone, training data, optimization schedule, or policy objective, suggesting that the gains are attributable to the supervision signal rather than additional model capacity or training changes. \nTABLE I \n: \nDownstream real-robot evaluation. \nConditions correspond to different tablecloth backgrounds, with 30 trials per condition. UR-VC improves the average success rate from 72.8% to 78.9% and performs better in 5 of 6 conditions. \nCondition \nBaseline \nUR-VC \nBare table \n0.90 \n0.97 \nBeige cloth \n0.70 \n0.73 \nBlue-gray cloth \n0.50 \n0.43 \nLight-yellow cloth \n0.63 \n0.90 \nLight-gray cloth \n0.77 \n0.80 \nKhaki cloth \n0.87 \n0.90 \nAverage \n0.728 \n0.789 \nV \nLimitations \nUR-VC assumes that visually similar observations indicate similar task progress.\nThis assumption is shared with progress estimator and value models: when visually similar states occur at different task stages or after different action histories, their latent progress can be ambiguous.\nEpisode-balanced averaging reduces trajectory-specific timing noise, but it cannot correct systematic retrieval errors. \nOur downstream evaluation focuses on one representative use case: using UR-VC-derived supervision for advantage-conditioned VLA training in real bimanual cloth manipulation. Under matched experimental settings, the corrected labels lead to higher average success, suggesting their practical utility as a drop-in supervision signal. Future work may further examine the method across broader task families, training scales, and hyperparameter settings. \nVI \nConclusion \nUR-VC corrects time-derived progress proxies by averaging semantic state recurrences across independent robot episodes.\nIt exploits dataset redundancy to better align scalable proxy labels with latent physical progress.\nOn real bimanual cloth data, cross-episode matches are abundant and semantic, corrected estimates recover regressions that a monotone time proxy cannot express, and the resulting signal can be used for advantage-conditioned VLA training.\nTime provides useful and scalable supervision, but it should not be conflated with physical progress.\nAs a model-agnostic preprocessing step, UR-VC refines timestamp-derived labels before downstream model training, without requiring an additional value model or any changes to the model architecture or training objective. \nReferences \n[1] \nA. Amin, R. Aniceto, A. Balakrishna, K. Black, K. Conley, G. Connors, J. Darpinian, K. Dhabalia, J. DiCarlo, \net al. \nπ \n0.6 \n∗ \n\\pi^{*}_{0.6} \n: a vla that learns from experience \n. \narXiv.org \n2511.14759 \n. \nCited by: \n§I \n, \n§I \n, \n§I \n, \n§II \n. \n[2] \nC. Bhateja, D. Guo, D. Ghosh, A. Singh, M. Tomar, Q. Vuong, Y. Chebotar, S. Levine, and A. Kumar \nRobotic offline rl from internet videos via value-function pre-training \n. \narXiv.org \n2309.13041 \n. \nCited by: \n§I \n, \n§II \n. \n[3] \nK. Black, N. Brown, J. Darpinian, K. Dhabalia, D. Driess, A. Esmail, M. R. Equi, C. Finn, N. Fusai, M. Y. Galliker, \net al. \n(2025) \nπ \n0.5 \n\\pi_{0.5} \n: a vision-language-action model with open-world generalization \n. \nIn \nCoRL \n, \nCited by: \n§I \n, \n§II \n. \n[4] \nK. Black, N. Brown, D. Driess, A. Esber, M. Equi, C. Finn, \net al. \n(2025) \nπ \n0 \n\\pi_{0} \n: a vision-language-action flow model for general robot control \n. \nIn \nRSS \n, \nCited by: \n§I \n, \n§II \n. \n[5] \nA. Brohan, N. Brown, J. Carbajal, Y. Chebotar, X. Chen, K. Choromanski, T. Ding, D. Driess, A. Dubey, C. Finn, \net al. \n(2023) \nRT-2: vision-language-action models transfer web knowledge to robotic control \n. \nIn \nCoRL \n, \nCited by: \n§I \n, \n§II \n. \n[6] \nL. Chen, K. Lu, A. Rajeswaran, K. Lee, A. Grover, M. Laskin, P. Abbeel, A. Srinivas, and I. Mordatch \n(2021) \nDecision transformer: reinforcement learning via sequence modeling \n. \nIn \nNeurIPS \n, \nCited by: \n§I \n. \n[7] \nS. Chen, C. Harrison, Y. Lee, A. J. Yang, Z. Ren, L. J. Ratliff, J. Duan, D. Fox, and R. Krishna \nTopreward: token probabilities as hidden zero-shot rewards for robotics \n. \narXiv.org \n2602.19313 \n. \nCited by: \n§I \n, \n§II \n. \n[8] \nY. Deng, C. Tang, C. Yu, L. Li, and D. Hsu \nCLASP: general-purpose clothes manipulation with semantic keypoints \n. \narXiv.org \n2408.08160 \n. \nCited by: \n§I \n, \n§I \n, \n§II \n. \n[9] \nS. Emmons, B. Eysenbach, I. Kostrikov, and S. Levine \n(2022) \nRvs: what is essential for offline rl via supervised learning? \n. \nIn \nICLR \n, \nCited by: \n§I \n. \n[10] \nB. Frénay and M. Verleysen \n(2013) \nClassification in the presence of label noise: a survey \n. \nIEEE Transactions on Neural Networks and Learning Systems \n. \nCited by: \n§II \n. \n[11] \nY. Fu, H. Zhang, D. Wu, W. Xu, and B. Boulet \n(2024) \nRobot policy learning with temporal optimal transport reward \n. \nIn \nNeurIPS \n, \nCited by: \n§I \n, \n§II \n. \n[12] \nZ. Fu, T. Z. Zhao, and C. Finn \n(2024) \nMobile aloha: learning bimanual mobile manipulation with low-cost whole-body teleoperation \n. \nIn \nCoRL \n, \nCited by: \n§II \n. \n[13] \nT. Huang, G. Jiang, Y. Ze, and H. Xu \n(2024) \nDiffusion reward: learning rewards via conditional video diffusion \n. \nIn \nECCV \n, \nCited by: \n§I \n, \n§II \n. \n[14] \nA. Iscen, G. Tolias, Y. Avrithis, and O. Chum \n(2019) \nLabel propagation for deep semi-supervised learning \n. \nIn \nCVPR \n, \nCited by: \n§II \n. \n[15] \nM. J. Kim, K. Pertsch, S. Karamcheti, T. Xiao, A. Balakrishna, S. Nair, R. Rafailov, E. Foster, G. Lam, P. Sanketi, \net al. \n(2024) \nOpenVLA: an open-source vision-language-action model \n. \nIn \nCoRL \n, \nCited by: \n§I \n, \n§II \n. \n[16] \nX. Lin, Y. Wang, J. Olkin, and D. Held \n(2021) \nSoftgym: benchmarking deep reinforcement learning for deformable object manipulation \n. \nIn \nCoRL \n, \nCited by: \n§I \n, \n§II \n. \n[17] \nJ. Lv, H. Li, J. Li, Y. Nie, F. Kong, Y. Wang, X. Wang, Z. Zhu, C. Ni, Q. Deng, \net al. \nViVa: a video-generative value model for robot reinforcement learning \n. \narXiv.org \n2604.08168 \n. \nCited by: \n§I \n, \n§II \n. \n[18] \nY. J. Ma, J. Hejna, C. Fu, D. Shah, J. Liang, Z. Xu, S. Kirmani, P. Xu, D. Driess, T. Xiao, \net al. \n(2025) \nVision language models are in-context value learners \n. \nIn \nICLR \n, \nCited by: \n§I \n, \n§I \n, \n§II \n. \n[19] \nY. J. Ma, V. Kumar, A. Zhang, O. Bastani, and D. Jayaraman \n(2023) \nLiv: language-image representations and rewards for robotic control \n. \nIn \nICML \n, \nCited by: \n§I \n, \n§II \n. \n[20] \nY. J. Ma, S. Sodhani, D. Jayaraman, O. Bastani, V. Kumar, and A. Zhang \n(2023) \nVip: towards universal visual reward and representation via value-implicit pre-training \n. \nIn \nICLR \n, \nCited by: \n§I \n, \n§II \n. \n[21] \nN. Natarajan, I. S. Dhillon, P. K. Ravikumar, and A. Tewari \n(2013) \nLearning with noisy labels \n. \nIn \nNeurIPS \n, \nCited by: \n§II \n. \n[22] \nX. B. Peng, A. Kumar, G. Zhang, and S. Levine \nAdvantage-weighted regression: simple and scalable off-policy reinforcement learning \n. \narXiv.org \n1910.00177 \n. \nCited by: \n§I \n, \n§I \n. \n[23] \nP. Sermanet, C. Lynch, Y. Chebotar, J. Hsu, E. Jang, S. Schaal, S. Levine, and G. Brain \n(2018) \nTime-contrastive networks: self-supervised learning from video \n. \nIn \nICRA \n, \nCited by: \n§I \n, \n§II \n. \n[24] \nS. Sontakke, J. Zhang, S. Arnold, K. Pertsch, E. Bıyık, D. Sadigh, C. Finn, and L. Itti \n(2023) \nRoboclip: one demonstration is enough to learn robot policies \n. \nIn \nNeurIPS \n, \nCited by: \n§II \n. \n[25] \nG. R. Team, A. Abdolmaleki, S. Abeyruwan, J. Ainslie, J. Alayrac, M. G. Arenas, A. Balakrishna, N. Batchelor, A. Bewley, J. Bingham, \net al. \nGemini robotics 1.5: pushing the frontier of generalist robots with advanced embodied reasoning, thinking, and motion transfer \n. \narXiv.org \n2510.03342 \n. \nCited by: \n§I \n, \n§I \n, \n§II \n. \n[26] \nM. Tschannen, A. Gritsenko, X. Wang, M. F. Naeem, I. Alabdulmohsin, N. Parthasarathy, T. Evans, L. Beyer, Y. Xia, B. Mustafa, \net al. \nSiglip 2: multilingual vision-language encoders with improved semantic understanding, localization, and dense features \n. \narXiv.org \n2502.14786 \n. \nCited by: \n§I \n, \n§II \n. \n[27] \nC. Yu, C. Sima, G. Jiang, H. Zhang, H. Mai, H. Li, H. Wang, J. Chen, K. Wu, L. Chen, \net al. \nχ \n0 \n\\chi_{0} \n: Resource-aware robust manipulation via taming distributional inconsistencies \n. \narXiv.org \n2602.09021 \n. \nCited by: \n§IV-A \n. \n[28] \nT. Z. Zhao, V. Kumar, S. Levine, and C. Finn \n(2023) \nLearning fine-grained bimanual manipulation with low-cost hardware \n. \nIn \nRSS \n, \nCited by: \n§I \n, \n§II \n. \n[29] \nX. Zhu, Z. Ghahramani, and J. Lafferty \n(2003) \nSemi-supervised learning using gaussian fields and harmonic functions \n. \nIn \nICML \n, \nCited by: \n§II \n. \nExperimental support, please \nview the build logs \nfor errors. Generated by \nL \nA \nT \nE \nxml \n. \nInstructions for reporting errors \nWe are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile\n      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the\n      methods listed below: \nClick the \"Report Issue\" \n( \n) \nbutton, located in the page header. \nTip: \nYou can select the relevant text first, to include it in your report. \nOur team has already identified \nthe following issues \n. We appreciate your time reviewing and reporting rendering errors we\n      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability\n      should not be a barrier to accessing research. Thank you for your continued support in championing open access for\n      all. \nHave a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a \nlist of packages that need conversion \n, and welcome \ndeveloper contributions \n. \nWe gratefully acknowledge support from our \nmajor funders \n, \nmember institutions \n, \n,\n        and all contributors. \nAbout \n· \nHelp \n· \nContact \n· \nSubscribe \n· \nCopyright \n· \nPrivacy \n· \nAccessibility \n· \nOperational Status \n(opens in new tab)",
+  "links": [
+    {
+      "text": "Skip to main content ",
+      "href": "#infobox"
+    },
+    {
+      "text": "",
+      "href": "https://arxiv.org/IgnoreMe"
+    },
+    {
+      "text": "",
+      "href": "https://arxiv.org/"
+    },
+    {
+      "text": "Why HTML? ",
+      "href": "https://info.arxiv.org/about/accessible_HTML.html"
+    },
+    {
+      "text": "Back to Abstract ",
+      "href": "/abs/2607.12892v1"
+    },
+    {
+      "text": "Download PDF ",
+      "href": "/pdf/2607.12892v1"
+    },
+    {
+      "text": "Abstract ",
+      "href": "#abstract1"
+    },
+    {
+      "text": "I Introduction ",
+      "href": "#S1"
+    },
+    {
+      "text": "II Related Work ",
+      "href": "#S2"
+    },
+    {
+      "text": "III Method ",
+      "href": "#S3"
+    },
+    {
+      "text": "III-A Time-derived progress as a noisy proxy ",
+      "href": "#S3.SS1"
+    },
+    {
+      "text": "III-B UR-VC: Episode-Balanced Cross-Episode Correction ",
+      "href": "#S3.SS2"
+    },
+    {
+      "text": "III-C Advantage Labels from Corrected Progress ",
+      "href": "#S3.SS3"
+    },
+    {
+      "text": "IV Experiments ",
+      "href": "#S4"
+    },
+    {
+      "text": "IV-A Experimental Setup ",
+      "href": "#S4.SS1"
+    },
+    {
+      "text": "IV-B Cross-Episode Coverage and Scaling ",
+      "href": "#S4.SS2"
+    },
+    {
+      "text": "IV-C Semantic Consistency of Retrieved States ",
+      "href": "#S4.SS3"
+    },
+    {
+      "text": "IV-D Recovering Non-Monotone Progress ",
+      "href": "#S4.SS4"
+    },
+    {
+      "text": "IV-E Downstream Real-Robot Evaluation ",
+      "href": "#S4.SS5"
+    },
+    {
+      "text": "V Limitations ",
+      "href": "#S5"
+    },
+    {
+      "text": "VI Conclusion ",
+      "href": "#S6"
+    },
+    {
+      "text": "References ",
+      "href": "#bib"
+    },
+    {
+      "text": "License: arXiv.org perpetual non-exclusive license ",
+      "href": "https://info.arxiv.org/help/license/index.html#licenses-available"
+    },
+    {
+      "text": "https://liruizhao.com/projects/UR-VC ",
+      "href": "https://liruizhao.com/projects/UR-VC"
+    },
+    {
+      "text": "1 ",
+      "href": "#bib.bib2"
+    },
+    {
+      "text": "25 ",
+      "href": "#bib.bib4"
+    },
+    {
+      "text": "18 ",
+      "href": "#bib.bib7"
+    },
+    {
+      "text": "22 ",
+      "href": "#bib.bib17"
+    },
+    {
+      "text": "6 ",
+      "href": "#bib.bib18"
+    },
+    {
+      "text": "9 ",
+      "href": "#bib.bib19"
+    },
+    {
+      "text": "5 ",
+      "href": "#bib.bib5"
+    },
+    {
+      "text": "15 ",
+      "href": "#bib.bib6"
+    },
+    {
+      "text": "4 ",
+      "href": "#bib.bib1"
+    },
+    {
+      "text": "3 ",
+      "href": "#bib.bib3"
+    },
+    {
+      "text": "1 ",
+      "href": "#bib.bib2"
+    },
+    {
+      "text": "25 ",
+      "href": "#bib.bib4"
+    },
+    {
+      "text": "16 ",
+      "href": "#bib.bib20"
+    },
+    {
+      "text": "8 ",
+      "href": "#bib.bib21"
+    },
+    {
+      "text": "1 ",
+      "href": "#S0.F1"
+    },
+    {
+      "text": "23 ",
+      "href": "#bib.bib14"
+    },
+    {
+      "text": "19 ",
+      "href": "#bib.bib10"
+    },
+    {
+      "text": "20 ",
+      "href": "#bib.bib11"
+    },
+    {
+      "text": "2 ",
+      "href": "#bib.bib12"
+    },
+    {
+      "text": "11 ",
+      "href": "#bib.bib13"
+    },
+    {
+      "text": "13 ",
+      "href": "#bib.bib16"
+    },
+    {
+      "text": "18 ",
+      "href": "#bib.bib7"
+    },
+    {
+      "text": "7 ",
+      "href": "#bib.bib8"
+    },
+    {
+      "text": "17 ",
+      "href": "#bib.bib9"
+    },
+    {
+      "text": "26 ",
+      "href": "#bib.bib24"
+    },
+    {
+      "text": "28 ",
+      "href": "#bib.bib22"
+    },
+    {
+      "text": "8 ",
+      "href": "#bib.bib21"
+    },
+    {
+      "text": "2 ",
+      "href": "#S3.F2"
+    },
+    {
+      "text": "3 ",
+      "href": "#S3.F3"
+    },
+    {
+      "text": "4 ",
+      "href": "#S4.F4"
+    },
+    {
+      "text": "1 ",
+      "href": "#S0.F1"
+    },
+    {
+      "text": "1 ",
+      "href": "#bib.bib2"
+    },
+    {
+      "text": "22 ",
+      "href": "#bib.bib17"
+    },
+    {
+      "text": "I ",
+      "href": "#S4.T1"
+    },
+    {
+      "text": "5 ",
+      "href": "#bib.bib5"
+    },
+    {
+      "text": "15 ",
+      "href": "#bib.bib6"
+    },
+    {
+      "text": "4 ",
+      "href": "#bib.bib1"
+    },
+    {
+      "text": "3 ",
+      "href": "#bib.bib3"
+    },
+    {
+      "text": "1 ",
+      "href": "#bib.bib2"
+    },
+    {
+      "text": "25 ",
+      "href": "#bib.bib4"
+    },
+    {
+      "text": "23 ",
+      "href": "#bib.bib14"
+    },
+    {
+      "text": "24 ",
+      "href": "#bib.bib15"
+    },
+    {
+      "text": "19 ",
+      "href": "#bib.bib10"
+    },
+    {
+      "text": "20 ",
+      "href": "#bib.bib11"
+    },
+    {
+      "text": "2 ",
+      "href": "#bib.bib12"
+    },
+    {
+      "text": "11 ",
+      "href": "#bib.bib13"
+    },
+    {
+      "text": "13 ",
+      "href": "#bib.bib16"
+    },
+    {
+      "text": "18 ",
+      "href": "#bib.bib7"
+    },
+    {
+      "text": "7 ",
+      "href": "#bib.bib8"
+    },
+    {
+      "text": "17 ",
+      "href": "#bib.bib9"
+    },
+    {
+      "text": "21 ",
+      "href": "#bib.bib25"
+    },
+    {
+      "text": "10 ",
+      "href": "#bib.bib26"
+    },
+    {
+      "text": "29 ",
+      "href": "#bib.bib27"
+    },
+    {
+      "text": "14 ",
+      "href": "#bib.bib28"
+    },
+    {
+      "text": "16 ",
+      "href": "#bib.bib20"
+    },
+    {
+      "text": "28 ",
+      "href": "#bib.bib22"
+    },
+    {
+      "text": "12 ",
+      "href": "#bib.bib23"
+    },
+    {
+      "text": "8 ",
+      "href": "#bib.bib21"
+    },
+    {
+      "text": "26 ",
+      "href": "#bib.bib24"
+    },
+    {
+      "text": "27 ",
+      "href": "#bib.bib29"
+    },
+    {
+      "text": "2 ",
+      "href": "#S3.F2"
+    },
+    {
+      "text": "3 ",
+      "href": "#S3.F3"
+    },
+    {
+      "text": "1 ",
+      "href": "#S0.F1"
+    },
+    {
+      "text": "4 ",
+      "href": "#S4.F4"
+    },
+    {
+      "text": "6 ",
+      "href": "#S3.E6"
+    },
+    {
+      "text": "III-C ",
+      "href": "#S3.SS3"
+    },
+    {
+      "text": "I ",
+      "href": "#S4.T1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p2.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p6.1"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.p1.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p4.1"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.p1.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.p1.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.p1.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.p1.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p4.1"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.p1.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p2.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p6.1"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.p3.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.p2.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p4.1"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.p1.1"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.p3.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p4.1"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.p1.1"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.p2.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.p1.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p2.1"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.p3.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p4.1"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.p1.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p4.1"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.p1.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p4.1"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.p1.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p4.1"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.p1.1"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.p2.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p6.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p4.1"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.p1.1"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.p1.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p2.1"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.p1.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p5.1"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.p3.1"
+    },
+    {
+      "text": "§IV-A ",
+      "href": "#S4.SS1.p1.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p6.1"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.p3.1"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.p2.1"
+    },
+    {
+      "text": "view the build logs ",
+      "href": "./2607.12892v1/__stdout.txt"
+    },
+    {
+      "text": "L A T E xml ",
+      "href": "https://math.nist.gov/~BMiller/LaTeXML/"
+    },
+    {
+      "text": "the following issues ",
+      "href": "https://github.com/arXiv/html_feedback/issues"
+    },
+    {
+      "text": "list of packages that need conversion ",
+      "href": "https://github.com/brucemiller/LaTeXML/wiki/Porting-LaTeX-packages-for-LaTeXML"
+    },
+    {
+      "text": "developer contributions ",
+      "href": "https://github.com/brucemiller/LaTeXML/issues"
+    },
+    {
+      "text": "major funders ",
+      "href": "https://info.arxiv.org/about/major_funders.html"
+    },
+    {
+      "text": "member institutions ",
+      "href": "https://info.arxiv.org/about/ourmembers.html"
+    },
+    {
+      "text": "About ",
+      "href": "https://info.arxiv.org/about"
+    },
+    {
+      "text": "Help ",
+      "href": "https://info.arxiv.org/help"
+    },
+    {
+      "text": "Contact ",
+      "href": "https://info.arxiv.org/help/contact.html"
+    },
+    {
+      "text": "Subscribe ",
+      "href": "https://info.arxiv.org/help/subscribe.html"
+    },
+    {
+      "text": "Copyright ",
+      "href": "https://info.arxiv.org/help/license/index.html"
+    },
+    {
+      "text": "Privacy ",
+      "href": "https://info.arxiv.org/help/policies/privacy_policy.html"
+    },
+    {
+      "text": "Accessibility ",
+      "href": "https://info.arxiv.org/help/web_accessibility.html"
+    },
+    {
+      "text": "Operational Status (opens in new tab) ",
+      "href": "https://status.arxiv.org/"
+    },
+    {
+      "text": "",
+      "href": "javascript:toggleReadingMode();"
+    }
+  ]
+}

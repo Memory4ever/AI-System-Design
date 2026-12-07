@@ -1,0 +1,63 @@
+# 2026-11-21 Daily：官方机构来源
+
+检查时间：2026-11-21 14:03–14:12（北京时间）；只检查 2026-11-20 北京时间自然日内的模型、训练、推理、平台与 Agent 公开事件。不处理 arXiv、周级组、历史其他日或书稿。页面只有官方日期时保留日期精度；GitHub 的 `published_at` 按 `2026-11-19T16:00:00Z ≤ t < 2026-11-20T16:00:00Z` 复算，仓库 `pushed_at` 只负责导航。题名或技术核心足以明确排除才停止；目录缺失和安全隔离均不是零命中。
+
+## 来源与实际停止位置
+
+| ID | 查到的目录边界和本窗判断 | 保留范围 |
+| --- | --- | --- |
+| SRC-OPENAI | [Research Index](https://openai.com/research/index/) All 卡首项 11-20 MedChemBench，第二/三项为 11-18；[Engineering](https://openai.com/news/engineering/) 首两项 11-19 Performance Factory / 11-18 sandbox；[Safety & Alignment](https://openai.com/safety-alignment/) 首两项 11-20 防护披露 / 11-18 部署风控；[Developer Blog](https://developers.openai.com/blog) 首两项均 11-20，下一项 11-19。两项新材料见下。 | MedChemBench 是专业药化任务评估，按 ROADMAP 暂缓 AI for Science，不取实验材料。Ultrafast 为作者工作流和单个工具受限例子，支持模型提速不等于端到端提速的既有判断，不支持新运行边界；[Space 的 Plus rollout](https://help.openai.com/en/articles/6825453-chatgpt-release-notes)是行为与可用人群变化，未说明跨等待编排机制或新调度证据。 |
+| SRC-ANTHROPIC | [Research](https://www.anthropic.com/research) Most recent 列表首项 11-17、次项 11-16，抽到 11-13 即停止；补查官方精确日期，11-20 [IPO close](https://www.anthropic.com/news/ipo-close)为公司事件。 | [CVD 政策正文](https://www.anthropic.com/coordinated-vulnerability-disclosure)标 Last updated 11-20，但 [11-16 公告](https://www.anthropic.com/research/coordinated-vulnerability-disclosure-timelines)已公开调整周期、协调时限、补丁缓冲及生效日期。未发现 11-20 重要增量，不重列；不进入漏洞记录或复现实验。 |
+| SRC-GOOGLE-AI | [DeepMind Research](https://deepmind.google/research/)→[News 第一页](https://deepmind.google/blog/) 11 月板块止于 10 月标题；上沿 Neon / Genie 4 原文均 11-18，[DeepMind Publications](https://deepmind.google/research/publications/)选编首项 10-27。[Google Research 11 月 Blog](https://research.google/blog/2026/11/)首项 11-20 Duplex、下一项 11-19 量子游戏（不在当前主线）。 | [Google Research Pubs](https://research.google/pubs/)上沿按年份，目标相关项的日级公开日期未暴露；官方 `site:research.google/pubs` 日期+LLM/推理/Agent 补查未建立单独当窗目录。可读的日级条目/精确原始事件可定点重开；不把 Blog 或 DeepMind 选编外推到独立 Pubs。 |
+| SRC-META-AI | [Research](https://ai.meta.com/research/)进入 [Publications](https://ai.meta.com/results/?content_types%5B0%5D=publication)可见首屏确有 FAIR 相关论文（11-12 Unbundling Multimodal Vision Encoding，次为 11-04），但其后出现倒序、别领域混排；[Meta AI Research / MSL](https://research.meta.ai/) Latest 最新 11-09、11-06；按 11-20 + FAIR、开放模型/多模态定点补查。 | 11-20 [FAIR AI for Science 活动回顾](https://about.fb.com/news/2026/11/advancing-science-together-highlights-from-the-open-source-ai-for-science-summit/)是暂缓主题的活动回顾，不是本窗模型/系统原件。混排页和 MSL 页都不支持 FAIR 完整日覆盖；等目标日可靠目录或具名原件。 |
+| SRC-QWEN | [旧站](https://qwenlm.github.io/)明确迁至 qwen.ai；公开新站文章数据 [en-US](https://qwen.ai/api/v2/article/retrieval?type=qwen_ai&language=en-US) / [zh-CN](https://qwen.ai/api/v2/article/retrieval?type=qwen_ai&language=zh-CN) 各 41 条，按 `data.articles[].extra.date` 排序，两版 Qwen4-Max 最晚 `2026-11-16T10:00:00+08:00`；下一篇均 09-20。 | [QwenLM 仓库](https://api.github.com/orgs/QwenLM/repos?sort=pushed&direction=desc&per_page=12)上沿探针，`Qwen-Live-Delivery-Plugin` 有 11-20 push 但 [release 列表](https://api.github.com/repos/QwenLM/Qwen-Live-Delivery-Plugin/releases?per_page=8)为空；[qwen-code release](https://api.github.com/repos/QwenLM/qwen-code/releases?per_page=8)的 `v0.28.1-preview.1` / `v0.28.0-nightly.20261120.19b31401f5` 分别 `11-20T19:20:36Z` / `22:34:18Z`，均归 11-21 +08；前一批为 `11-18T22:29:34Z`，归 11-19。只覆盖所列入口，无同窗正式或预发事件。 |
+| SRC-DEEPSEEK | [官网研究与动态](https://www.deepseek.com/news/)动态上沿 09-10，技术目录上沿 06-24、下一 02-25；首页横幅与 API 默认模型映射不提供本窗日期；[代码 org](https://api.github.com/orgs/deepseek-ai/repos?sort=pushed&direction=desc&per_page=10)前两项在窗内更新 chat-demo、DeepEP，后项止于 11-19。 | [DeepEP Releases](https://api.github.com/repos/deepseek-ai/DeepEP/releases?per_page=8)仅见 2025-09-16 发布。chat-demo [v0.1.3](https://github.com/deepseek-ai/chat-demo/releases/tag/v0.1.3) `11-20T08:50:00Z`，完整 release 核心为超大图在 demo 客户端等比缩小及旧聊天引用时补传；不意味着模型或服务采用该限制，不提供一般化设计或对照，作为局部兼容修补不入选。 |
+| SRC-MOONSHOT | [Platform Blog](https://platform.kimi.com/blog)表头文章日期 2025-11-07；[Kimi 研究目录](https://www.kimi.com/blog/)表头 2026-10-24/07-16；[团队代码](https://api.github.com/orgs/MoonshotAI/repos?sort=pushed&direction=desc&per_page=12)头项只有活跃 `kimi-code` 跨过本窗，下一 `walle` 11-18。[Releases 第 1 页](https://api.github.com/repos/MoonshotAI/kimi-code/releases?per_page=20)按 `published_at` 重排，覆盖 11-17T15:15:21Z 至 11-21T03:35:09Z，六项北京时间落窗，归一个代码家族；[第 2 页](https://api.github.com/repos/MoonshotAI/kimi-code/releases?per_page=20&page=2)最新 11-13T17:20:51Z，至此止。 | release 列表原顺序不是发布日期顺序；四项 stable、两项 canary 并非六篇候选。没有查看不相关常规 commits、产物或模型实验。 |
+| SRC-TENCENT-HUNYUAN | 既有平台 Stop 未解除。本次未访问、未重试、未换工具/入口。 | 保留具体受限目录，不给零或正面覆盖；待限制明确解除并取得官方目标日目录时定点重开。 |
+| SRC-ZAI | [Research](https://www.zhipuai.cn/zh/research)时间序首两项 08-26、08-14；[New Released](https://docs.z.ai/release-notes/new-released)模型首两项 08-26、08-18；[GitHub org](https://api.github.com/orgs/zai-org/repos?sort=pushed&direction=desc&per_page=12)仅 `zcode-plugins` 11-20 push（[项目 release](https://api.github.com/repos/zai-org/zcode-plugins/releases?per_page=8)为空），下一 ZCode 11-16。 | 官方日期补查命中 AutoClaw 11-20 优惠和[法律案例来源演示](https://autoclaw.z.ai/en/blog/news/legal-case-law-research/)；后者核心是检索指向官方域名与给出引文的一则工作示例，未给新的检索/证据对照或 Agent 机制，不从例子推演通用可靠性。 |
+| SRC-BYTEDANCE-SEED | [Research](https://seed.bytedance.com/en/research)博客首卡 Seedream 5.5 原文落款 11-09；下一卡 08-05。[Publications](https://seed.bytedance.com/en/public_papers) Newest→oldest 第 1/14 页首项 Recycler 10-25，下一份 10-15，首屏已跨下界，停在这一页。 | [GitHub org](https://api.github.com/orgs/ByteDance-Seed/repos?sort=pushed&direction=desc&per_page=12)头两项 VeOmni、Triton-distributed 上沿；对应 [VeOmni Releases](https://api.github.com/repos/ByteDance-Seed/VeOmni/releases?per_page=8) 与 [Triton-distributed Releases](https://api.github.com/repos/ByteDance-Seed/Triton-distributed/releases?per_page=8) 最新分别 `v0.1.13` 2026-09-30 和 `v0.0.2-rc` 2025-09-12，普通 push 不计发布。 |
+| SRC-BAIDU-ERNIE | [中文入口](https://ernie.baidu.com/blog/zh/)→[Research](https://ernie.baidu.com/research/) 首三项 11-11 ERNIE 5.5 Flash Preview、11-09 ERNIE Evolve、11-05 ERNIE 5.5 Flash Base；[ERNIE Releases](https://api.github.com/repos/PaddlePaddle/ERNIE/releases?per_page=8)唯一 `ernie-4.5` 为 2025-06-30。 | 只限这两条官方目录，未见当窗命中。 |
+| SRC-XIAOMI-MIMO | [官网](https://mimo.xiaomi.com/) Paper 上沿 06-29，其次 03-13；Blog 上沿无卡片日期，原文 [Tool-Call Repetition](https://mimo.xiaomi.com/blog/mimo-v2-6-tool-call-repetition)落款 09-27；精确日期与 MiMo/Agent 补查未发现具名同窗材料。[GitHub](https://api.github.com/orgs/XiaomiMiMo/repos?sort=pushed&direction=desc&per_page=12)头项 `MiMo-Code` 11-20 push，下一 10-29；[MiMo-Code Releases](https://api.github.com/repos/XiaomiMiMo/MiMo-Code/releases?per_page=8)有四项，最新 `v0.1.17` 11-13。 | 不把不带日期的卡片或仓库 push 当发布；站外未暴露渠道不外推。 |
+| SRC-MINIMAX | [英文主页研究区](https://www.minimax.io/)、[中文主页研究区](https://www.minimax.cn/)及英中官方发布目录显示同一研究项日期 11-20；下一 H3-Image 是 11-11（英）/11-10（中）。[Code Tech Blog](https://code.minimax.io/docs/techblog)上沿 11-05。GitHub 检查 [OpenAgentCore](https://api.github.com/repos/MiniMax-AI/OpenAgentCore/releases?per_page=8)上沿 11-07；MiniApps、Verifier 与 Research 的最新 release 列表均为空。 | 11-20 命中为内部模型的主动密码分析；仅保留目录身份和日期，自动检索片段不作证据；未定点读取正文或产物，不保留能力、复现材料与任何性能数字。不把该条记成零、不要求换路径恢复，并不影响其他允许来源的检查。 |
+
+## 经校准的候选与证据边界
+
+### OpenAI — Time awareness and async input for personal agents
+
+[原文](https://developers.openai.com/blog/time-awareness-and-async-input-for-personal-agents)落款 2026-11-20。`AGENT-WORKFLOW`；2 + 2 + 2 = 6。澄清问题不必把依赖已满足的工作全部阻塞：异步问题在 session 事件流中关联 `session/turn/call`，宿主管待答、公示截止以及未答分支，可以继续做不依赖回答的工作。时钟提示只是模型的预算信息，不是执行截止的保障。
+
+**标准证据。** 原文 *Display a pending question* 对照流事件与 `required_actions`（后者只跟踪阻塞动作）；*Return the tool result* 用同一调用身份回填回答或在截止时明确 `no_answer`；*Retrieve and deliver the answer* 把已完成结果与暂态流事件分开，流先关闭则先读保存状态；*Time awareness in a Responses API loop* 明确应用计时器覆盖在途请求，并走可交付的已保存结果／无已核结果分支。示例说明编排分工，不是随机实验；没有提供端到端时延、成本、可靠性、持久执行或事件幂等保证。代价是宿主保留 pending 状态、交付时钟和失败清理；无回复可降级只适合可独立推进的部分，不能把需要确认的动作改成默认允许。原文演示 `experimental.time_awareness`，不外推所有 API 模式或版本。仅报告为现有异步设计示例，不把 demo 当新增 Book 机制。
+
+### OpenAI — 防护技术说明
+
+[官方 Safety & Alignment](https://openai.com/safety-alignment/)及文章自身日期栏同为 2026-11-20；文章页另有 11-19 的相关卡片日期，不是该文章时间。`PLATFORM-SECURITY`；2 + 2 + 2 = 6，安全约束触发仅保护性证据深入。以前独立看 API 状态隔离不够：厂商公开将私有状态约束、多输出通道检查与请求级/跨请求的防护组合起来，因此安全审阅不应只看最终回复或单次调用。
+
+**限定采用。** 仅用原文 *Defenses that reinforce one another*、*Protecting individual requests and responses* 的防护披露，以及内部对比的边界：作者称输出防护覆盖 assistant message 和工具调用参数、流式与非流式两个交付面，同时以服务端状态边界约束受保护推理的保留和复用。[API changelog](https://developers.openai.com/api/docs/changelog)的 11-17 模型条目已记载 prefix 编辑的失效行为；不把 11-20 写成该 API 语义首次公开或新上线。[Using GPT-6.2](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6.2-astra)说明受支持的服务端 compaction 与任意改写历史不是同一操作；不据此推断其他操作可保留私有状态。内部评价比较更新前后的整套模型/防护组合，不能剥离单层收益、证明无泄漏或推广其他型号/第三方部署；不抄写数字、攻击方法、复现或可行动的资料。Books 仅作证据候选交给日期作者和独立读者，本文不写章。
+
+### Google — How Google Duplex evolved to also call businesses for you in Gemini
+
+[原文](https://research.google/blog/how-google-duplex-evolved-to-also-call-businesses-for-you-in-gemini/)与 11 月目录均为 2026-11-20；是架构披露，[Tasks 产品上线原文](https://blog.google/innovation-and-ai/products/gemini-app/tasks-in-gemini-free-new-features/)早在 11-17，不能重计产品首次发布。`MULTIMODAL-REPRESENTATION`；2 + 2 + 2 = 6。固定领域的 RNN 任务模型需要逐类训练；混合期使用生成模型接住语言变化、以确定性状态与策略收束；现版用 Gemini 统一多模态理解、规划与生成，以自由文本表达任务，仍保留实时声学与轮次辅助机制。因此统一语义栈不等于统一或取消物理通道时序控制。
+
+**标准证据。** *Three generations of conversational architecture* 对照三个时期的约束，第三代的关键设计选择是自由文本任务与统一语义规划；*Technical hurdles in live telephony* 指向历史商户语用上下文、压缩电话线路、噪声与抢话/停顿，以及额外声学和 cadence 模型；*Designing for both ends of the line* 点明 AI 身份提示与商户退出边界。作者提供部署描述和具体案例，没有控制训练数据、硬件、并发、质量或音频分布的匹配对照，不能因年代不同将效果归因于任一模块，也不把电话例子推为所有语音 Agent 的通用 SLA。人际对话中的历史语用覆盖、流式时延和轮次辅助是保留成本；不宣称任意领域都能移除 guardrail。仅报告生产案例，不改成熟表示机制论证。
+
+### Moonshot — kimi-code 发布家族
+
+`AGENT-WORKFLOW`；2 + 2 + 2 = 6；可重放的会话恢复错误及调度语义变化触发深入，只核下面受影响契约。不以评估分数、仓库声量或 tag 数量评分。
+
+| 窗内发布 tag | `published_at`（2026-11-20，UTC） | 受影响关系 |
+| --- | --- | --- |
+| [CLI canary `...0947717`](https://github.com/MoonshotAI/kimi-code/releases/tag/%40moonshot-ai/kimi-code%402.7.0-canary.20261120021741-0947717) | `02:39:42Z` | PR 可能前日已公开，这里只记预发版本的包络，不倒推为 PR 首公开，也不是 2.7.0 stable 的同一 HEAD。 |
+| [Desktop canary `...9364a3f`](https://github.com/MoonshotAI/kimi-code/releases/tag/kimi-code-desktop%401.4.0-canary.20261120032344-9364a3f) | `03:35:45Z` | [compare](https://api.github.com/repos/MoonshotAI/kimi-code/compare/0947717...9364a3f?per_page=1) ahead 2、behind 0；继承前条共同代码，不把需要另行发布的 CDN 产物视为已部署。 |
+| [CLI 2.7.1](https://github.com/MoonshotAI/kimi-code/releases/tag/%40moonshot-ai/kimi-code%402.7.1) | `06:35:34Z` | 含 #5165、#5166、#5170。 |
+| [Desktop 1.4.1](https://github.com/MoonshotAI/kimi-code/releases/tag/kimi-code-desktop%401.4.1) | `06:57:10Z` | 含 #5165、#5170；不从同库假定发布 notes 未列的终端改动在此启用。 |
+| [CLI 2.7.2](https://github.com/MoonshotAI/kimi-code/releases/tag/%40moonshot-ai/kimi-code%402.7.2) | `09:06:54Z` | #5191 补齐继承全局设置的路径。 |
+| [Desktop 1.4.2](https://github.com/MoonshotAI/kimi-code/releases/tag/kimi-code-desktop%401.4.2) | `09:19:47Z` | 同一 #5191 修正，两个交付面不重计代码。 |
+
+**受影响证据。**
+
+- [#5165](https://github.com/MoonshotAI/kimi-code/pull/5165)之前以恢复后看到的逻辑 turn 作 fork 时，存在以原始记录分段为参照收错切点的情形。改为在按 turn 的 fork 复制路径里先规范可恢复记录，再套用切片；全量 fork 原路径与源 session 不重写。作者在 `packages/kap-server/test/sessions.test.ts` 扩现有回归，覆盖 user / skill activation 两种 in-turn steering 后关闭、恢复、按 turn fork 与新会话恢复，作者报告改前失败、改后通过。不能推所有历史日志/所有并发 fork 或未过迁移路径均正确。[包络对照](https://api.github.com/repos/MoonshotAI/kimi-code/compare/170c729...kimi-code-desktop%401.4.1?per_page=1) merge base 即 PR merge `170c729…`，behind 0。
+- [#5166](https://github.com/MoonshotAI/kimi-code/pull/5166)修正正常排队输入可能错误插入后台通知回合。引擎按可挂起工作、通知/提醒、回合收束和分离后台任务区分本代 `drained` 与稍后才允许宣告的 `idle`；前端消费引擎代次，不以单次 turn 事件或本地发出动作推导系统已空；压缩期间延后消费，并以能力位对旧引擎回退。作者列出 detached 任务、交接通知、并发压缩/关闭的回归；未独立运行，不外推端到端用户时延、跨进程 exactly once 或旧引擎具同一保证。[CLI 2.7.1 对照](https://api.github.com/repos/MoonshotAI/kimi-code/compare/f0ea8ac...%40moonshot-ai%2Fkimi-code%402.7.1?per_page=1) merge base 为 `f0ea8ac…`，behind 0。
+- [#5170](https://github.com/MoonshotAI/kimi-code/pull/5170)与 [#5191](https://github.com/MoonshotAI/kimi-code/pull/5191)是同一客户端状态交接在显式选择、继承设置两条路径上的修正，避免首轮 attach/session 初始化的默认配置覆盖实际用户意图。作者使用 client 回归核对配置随请求，未声称最终 Electron E2E 或证明模型推理效果，不能读成增加模型能力。
+- Canary 只保留与同一运行状态契约直接相连的 [#5130](https://github.com/MoonshotAI/kimi-code/pull/5130)（一次逻辑生成的起止事件和每次物理尝试/重试分开）、[#5140](https://github.com/MoonshotAI/kimi-code/pull/5140)（带客户端身份的 engine acceptance，不等提交 Promise 收尾才划去队列显示）、[#5137](https://github.com/MoonshotAI/kimi-code/pull/5137)（独立 compaction 活动态不能由已结束 turn 的残留推断）。变更说明/PR 回归支持这些边界，但不证明全流程实测；不把 CI、展示面、文档、常规依赖或其他协议小修升级为候选。PR 合入显示均 11-19；[前日 stable HEAD 与本窗 canary 对照](https://api.github.com/repos/MoonshotAI/kimi-code/compare/a5e355e...0947717?per_page=1)为 diverged（不在同一稳定发布链上），不能合成一个部署事实。
+
+该家族结论限于恢复/生命周期/意图交接失败与改正边界；版本差异不作为一般 reviewer 可复现保证。可供日期作者按 owner 实际正文处理；采纳书稿之前仍须独立判定。

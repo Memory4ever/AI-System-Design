@@ -1,0 +1,786 @@
+Towards Memory-Efficient Autoregressive Video Generation via Instance-Specific Parametric Absorption
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Preliminaries
+3 Method
+3.1 Overall Framework
+3.2 Layer Absorb via Full Attention Reconstruction
+3.3 Dynamic Layer Selection
+3.4 Real-time Efficiency Optimization via Decomposable Attention
+4 Experiments
+4.1 Experimental Settings
+4.2 Main Results
+4.3 Ablation Study
+4.4 Further Analysis
+5 Related Works
+6 Conclusion
+References
+License: CC BY 4.0
+arXiv:2607.00712v1 [cs.CV] 01 Jul 2026
+Towards Memory-Efficient Autoregressive Video Generation via Instance-Specific Parametric Absorption
+Xiaomeng Fu§,∗
+Affiliation: Institute of Information Engineering, Chinese Academy of Sciences
+Affiliation: AMAP, Alibaba Group
+Jia Li§
+Affiliation: The University of Hong Kong
+Yiming Hu‡
+Affiliation: AMAP, Alibaba Group
+Yong Wang†,‡
+Affiliation: AMAP, Alibaba Group
+Hayden Kwok-Hay So†
+Affiliation: The University of Hong Kong
+Jiao Dai†
+Affiliation: Institute of Information Engineering, Chinese Academy of Sciences
+Xiangxiang Chu
+Affiliation: AMAP, Alibaba Group
+Jizhong Han
+Affiliation: Institute of Information Engineering, Chinese Academy of Sciences
+Abstract
+Autoregressive (AR) streaming models have emerged as a powerful paradigm for long video generation. However, the linearly growing Key-Value (KV) cache poses a significant bottleneck, leading to memory overload and degraded inference throughput. A common compression method is to drop redundant KV tokens, which often breaks long-range dependencies, resulting in temporal flickering and identity loss. In this paper, we propose Instance-Specific Parametric Absorption (ISPA), a novel framework that shifts the KV cache compression from discarding to distilling. The core idea is to transit a subset of layers from Full-Attention (F-Layers) to memory-efficient Local-Attention (L-Layers) by "absorbing" historical context into the model’s weights. Specifically, during a brief warmup phase, ISPA monitors the output discrepancy between global and local attention. At the transition point, we solve a closed-form least-squares problem to compute an instance-specific weight modulation that compensates for the missing history. Experiments across architectures (1.3B to 14B) demonstrate that ISPA can remove up to 50% of the KV cache with near-lossless visual quality. We hope this perspective encourages future work to explore parametric memory consolidation beyond external token-level cache management for streaming generative models.
+Keywords: Autoregressive Video Generation KV Cache Compression
+††footnotetext: § Equal contribution ‡ Project lead † Corresponding author.
+* This work was done during an internship at AMAP, Alibaba Group.
+1 Introduction
+Diffusion models have become a central paradigm in visual generation, powering diverse tasks [8, 17]. Among these tasks, video generation [27, 39, 31, 38, 2, 45] is particularly challenging, as it requires both high visual fidelity and long-range temporal coherence. Recent works extend diffusion [11, 32] and flow-matching models [21, 26, 24, 7, 30] from image-level generation to video synthesis, typically by generating a fixed-length clip holistically [27, 39, 31, 38, 2, 45]. While effective for short videos, this paradigm requires full spatiotemporal attention across all frames, whose quadratic memory and computation costs make long or infinite video generation prohibitively expensive.
+To address this limitation, the Autoregressive (AR) streaming paradigm [50, 14, 44, 29, 15, 25, 29, 37, 13, 3] has become a popular solution. By breaking a video into sequential segments, AR models generate frames one by one, using a Key-Value (KV) cache to store historical context. This method theoretically allows for videos of any length and supports real-time generation. However, the streaming process has a major drawback: to keep the video consistent over time, the KV cache must store continually accumulated history. As generation continues, this memory bank fills the GPU memory and significantly slows down the inference speed, losing the "real-time" advantage of the system.
+A common way to reduce this memory pressure is to drop redundant tokens from the KV cache. While token dropping has been effective for Large Language Models (LLMs), directly applying this idea to dynamic video signals is often unstable. The key issue is that, in long video generation, the KV cache is not merely a storage buffer, but an external token memory that carries the model’s accumulated visual history. Existing pruning or eviction strategies manage this memory outside the model by deciding which tokens to keep or discard. Once important historical tokens are removed, long-range dependencies can be broken, causing the model to forget the past and leading to background flickering, structural distortion, and identity loss.
+These challenges lead us to rethink how context should be compressed in a streaming setting. Instead of treating the KV cache as an ever-growing external memory to be repeatedly edited, we ask whether part of this memory can be consolidated into the model itself. The streaming nature of AR generation provides exactly such an opportunity: as a video unfolds, its instance-specific temporal patterns become observable. In some layers, the accumulated history then behaves as a stable contextual bias for future attention outputs, rather than as fully dynamic token-level information. Such history does not necessarily need to remain as explicit KV tokens; it can instead be analytically absorbed into the model’s linear weights through instance-specific test-time adaptation.
+Based on this insight, we propose Instance-Specific Parametric Absorption (ISPA), a novel framework that reframes KV cache compression as parametric memory consolidation. ISPA transitions selected layers from Full-Attention Layers (F-Layers) to memory-efficient Local-Attention Layers (L-Layers) during inference. In a standard F-Layer, the model must query the growing KV cache to maintain temporal consistency. In contrast, an L-Layer attends only to local frames, which is efficient but risks losing historical context. Instead of simply dropping the missing history, ISPA performs Layer Absorption: it treats the difference between full and local attention as a reconstruction problem and solves for an instance-specific weight modulation in closed form. The resulting L-Layers can emulate the effect of long-range history using only local information, effectively internalizing part of the external KV memory into the model parameters.
+A major technical challenge is performing this adaptation without interrupting the real-time generation process. To eliminate the computational overhead of monitoring the necessary attention signals (both local and full attention), we design a Decomposable Attention mechanism. By leveraging the Log-Sum-Exp (LSE) states already tracked by hardware-aware kernels (e.g., FlashAttention), we can collect both local and global attention during the standard forward pass. This enables ISPA to compute the weight updates without gradient-based optimization, thereby preserving the original inference latency of the base model.
+We evaluate ISPA across several state-of-the-art architectures [29, 15, 25, 29] ranging from 1.3B to 14B parameters and various tasks (text-to-vieo and speech-to-video). ISPA successfully removes up to 50% of the KV cache with near-lossless (<1%) visual quality. Moreover, we demonstrate that ISPA is intrinsically compatible with post-training quantization. By combining parametric absorption with W8A8 quantization, we achieve an aggregate 1.86×\times inference speedup.
+Our contributions are three-fold:
+∙\bullet
+We introduce ISPA, a novel streaming framework that shifts the KV cache reduction from "pruning" to "absorption". Instead of discarding historical context, ISPA distills instance-specific context into the model’s weights to maintain global coherence while operating with a minimal local cache.
+∙\bullet
+We propose a non-iterative, closed-form optimization for weight modulation. By leveraging a Decomposable Attention mechanism grounded in Online Softmax, our method collects necessary signals and updates parameters during the standard forward pass with negligible overhead.
+∙\bullet
+We conduct extensive experiments on ISPA across various AR models (from 1.3B to 14B, from text-to-video to speech-to-video). Our results demonstrate that ISPA can remove up to 50% of the KV cache with near-lossless visual quality and an aggregate 1.86×\times speedup when combined with quantization.
+2 Preliminaries
+Video Diffusion Models.
+Most modern video generators [39, 2] are built by extending diffusion or flow models from the image domain to the video domain. A video clip is typically represented as a 4D tensor 𝐗∈ℝF×C×H×W\mathbf{X}\in\mathbb{R}^{F\times C\times H\times W}, where FF is the number of frames. Generation originates from Gaussian noise, gradually transforming into a clean video through an iterative denoising process. In Rectified Flow, the model predicts a velocity at each step that transports the current sample towards the target data distribution.
+A central challenge in video generation is maintaining temporal coherence: frames must remain consistent over time. The standard solution is to process all frames jointly utilizing spatiotemporal self-attention, allowing tokens from any frame to attend to tokens from any other frame. While highly effective, this operation is notoriously expensive; attention across FF frames typically scales as 𝒪⁡(F2)\mathcal{O}(F^{2}) in both time and memory footprint, rendering long-video generation computationally prohibitive.
+Autoregressive Video Generation.
+To scale to longer sequence lengths, an autoregressive (AR) strategy [14, 50, 44] generates the video in smaller, consecutive chunks. Let a long video 𝐗\mathbf{X} be partitioned into NN chunks:
+𝐗={𝐱(1),𝐱(2),…,𝐱(N)}\mathbf{X}=\{\mathbf{x}^{(1)},\mathbf{x}^{(2)},\dots,\mathbf{x}^{(N)}\}
+(1)
+where each chunk contains LL frames. The AR factorization is defined as:
+p(𝐗)=p(𝐱(1:N))=∏n=1Np(𝐱(n)∣𝐱(<n))p(\mathbf{X})=p(\mathbf{x}^{(1:N)})=\prod_{n=1}^{N}p(\mathbf{x}^{(n)}\mid\mathbf{x}^{(<n)})
+(2)
+Each chunk 𝐱(n)\mathbf{x}^{(n)} is generated conditioned on the previously generated history 𝐱(<n)\mathbf{x}^{(<n)}. By maintaining a sliding window of past context, AR models can theoretically extrapolate to videos of arbitrary length, effectively shifting the bottleneck from hardware memory limits to sequential inference latency.
+Conditioning on the Past via KV Injection.
+A defining design choice in AR video diffusion is how the current chunk’s denoiser leverages historical information. A prevalent approach is conditioning via cross-chunk self-attention: at denoising step tt for chunk nn, the model derives queries, keys, and values from the current noisy chunk 𝐱t(n)\mathbf{x}^{(n)}_{t}. To incorporate the past, the keys and values from previously generated frames are concatenated to the current chunk’s respective tensors:
+𝐐=𝐐cur,𝐊=[𝐊past;𝐊cur],𝐕=[𝐕past;𝐕cur]\mathbf{Q}=\mathbf{Q}_{\text{cur}},\quad\mathbf{K}=[\mathbf{K}_{\text{past}};\mathbf{K}_{\text{cur}}],\quad\mathbf{V}=[\mathbf{V}_{\text{past}};\mathbf{V}_{\text{cur}}]
+(3)
+Here, (𝐐cur,𝐊cur,𝐕cur)(\mathbf{Q}_{\text{cur}},\mathbf{K}_{\text{cur}},\mathbf{V}_{\text{cur}}) originate from the current chunk 𝐱t(n)\mathbf{x}^{(n)}_{t}, while (𝐊past,𝐕past)(\mathbf{K}_{\text{past}},\mathbf{V}_{\text{past}}) are derived from the generated history 𝐱(<n)\mathbf{x}^{(<n)}. Specifically, (𝐊past,𝐕past)(\mathbf{K}_{\text{past}},\mathbf{V}_{\text{past}}) are typically truncated to include only the KV pairs from the most recent frames to ensure memory efficiency. Intuitively, the current chunk "queries" a persistent memory bank of past frames. This KV-based injection is critical for both visual quality and generation efficiency, as it determines how temporal dependencies propagate through the autoregressive diffusion process.
+Figure 1: The overall framework of ISPA. ISPA consists of three phases: (1) Dual-Stream Warmup: During the first Tw​a​r​mT_{warm} frames, F-Layers collect full attention outputs Af​u​l​lA_{full} and local outputs Al​o​cA_{loc}. (2) Layer Absorb: At frame Tw​a​r​mT_{warm}, we select KK layers and convert them to L-Layer (Local Layer). (3) Memory-Efficient Inference: The selected layers permanently evict historical KV caches and utilize W+Δ​WW+\Delta W to compensate for the lost context, while the remaining N−KN-K layers stay as F-Layers.
+3 Method
+To achieve exhaustive instance-level KV cache compression without compromising real-time throughput, we propose Instance-Specific Parametric Absorption (ISPA), a streaming compression framework. Our goal is to mine the inherent temporal redundancy within each video generation instance and compress it, while maintaining strictly negligible compute overhead to preserve the realtime property of autoregressive inference.
+3.1 Overall Framework
+To circumvent the memory explosion of the KV cache, ISPA shifts from conventional token pruning which irreversibly discards historical data to "Absorption" paradigm. This paradigm distills historical context into the model’s weights via Instance-Specific test-time adaptation, overfitting parameters to the unique temporal dynamics of the specific video sequence currently being generated.
+As illustrated in Figure 1, ISPA operates through a streamlined, three-stage pipeline:
+1.
+Dual-Stream Warmup: During the generation of the initial Tw​a​r​mT_{warm} frames, the model operates in a dual-stream configuration using F-Layers (Full-Layers). We simultaneously collect the "Full" attention activation 𝐀f​u​l​l\mathbf{A}_{full} (utilizing the whole historical context) and the "Local" activation 𝐀l​o​c\mathbf{A}_{loc} (utilizing only current and sink tokens) via an optimized kernel-level decomposition.
+2.
+Layer Absorb: At the dividing frame Tw​a​r​mT_{warm}, the accumulated dual-stream activations serve as the basis for weight adaption. We formulate the absorption as a reconstruction problem, computing the optimal weight modulation Δ​W\Delta W for the output projection to bridge the gap between local and full attention. Rather than treating all layers equally, we employ a dynamic ranking mechanism to identify KK "absorbable" layers that most accurately reconstruct global dependencies through weight modulation.
+3.
+Memory-Efficient Inference: For all subsequent frames t>Tw​a​r​mt>T_{warm}, the designated KK layers transition into L-Layers (Local-Layers). These layers completely discard their historical KV cache (𝒦h​i​s​t,𝒱h​i​s​t\mathcal{K}_{hist},\mathcal{V}_{hist}), retaining only the local context. The absence of this history is effectively compensated for by the newly updated weights Wn​e​w=W+Δ​WW_{new}=W+\Delta W. The remaining N−KN-K layers continue as F-Layers to maintain global coherence.
+Although we present this warmup-to-absorption transition as a one-shot pipeline for clarity, the same procedure can be re-triggered when the video enters a new temporal regime, allowing ISPA to recalibrate the absorbed layers and their weight modulation for the new context.
+3.2 Layer Absorb via Full Attention Reconstruction
+The computational core of ISPA lies in absorbing the historical context of a layer into its weights. We formulate this as a unified least-squares optimization problem, solved at the end of the warmup phase.
+As shown in the "F-Layer" block of Figure 1, for each diffusion transformer layer l∈{1,2,…,N}l\in\{1,2,...,N\}, we monitor the internal activations across Tw​a​r​mT_{warm} frames. Let 𝐀l​o​c,l1:Tw​a​r​m∈ℝTw​a​r​m×D\mathbf{A}_{loc,l}^{1:T_{warm}}\in\mathbb{R}^{T_{warm}\times D} denote the attention output immediately preceding the final linear projection layer WW, computed utilizing only the local context (current frame and sink frames). Let 𝐀f​u​l​l,l1:Tw​a​r​m∈ℝTw​a​r​m×D\mathbf{A}_{full,l}^{1:T_{warm}}\in\mathbb{R}^{T_{warm}\times D} represent the ground-truth "full" output of that same attention block. For notational brevity, we omit the layer index and the temporal superscripts in the following derivation. Our objective is to discover a weight modulation matrix Δ​W\Delta W such that the local-stream output after projection matches the full-stream output. Specifically, we target the linear projection layer for adaption as it is the immediate downstream component of the attention block. By compensating for the context loss at this point of origin, we minimize the propagation of reconstruction errors to subsequent layers. The optimization is formulated as:
+minΔ​W⁡‖𝐀l​o​c​(W+Δ​W)−𝐀f​u​l​l​W‖22+λ​‖Δ​W‖22\min_{\Delta W}||\mathbf{A}_{loc}(W+\Delta W)-\mathbf{A}_{full}W||^{2}_{2}+\lambda||\Delta W||^{2}_{2}
+(4)
+By defining the target residual signal as 𝐑=(𝐀f​u​l​l−𝐀l​o​c)​W\mathbf{R}=(\mathbf{A}_{full}-\mathbf{A}_{loc})W, the optimal Δ​W\Delta W that absorbs the truncated history can be derived via the closed-form regression solution:
+Δ​W=((𝐀l​o​c)⊤​𝐀l​o​c+λ​𝐈)−1​(𝐀l​o​c)⊤​𝐑\Delta W=((\mathbf{A}_{loc})^{\top}\mathbf{A}_{loc}+\lambda\mathbf{I})^{-1}(\mathbf{A}_{loc})^{\top}\mathbf{R}
+(5)
+The reconstruction error (feasibility score) for each layer is then defined as the Frobenius norm of the residual:
+ϵ=‖𝐀l​o​c​(W+Δ​W)−𝐀f​u​l​l​W‖F2\epsilon=||\mathbf{A}_{loc}(W+\Delta W)-\mathbf{A}_{full}W||^{2}_{F}
+(6)
+A major advantage of this formulation is its strictly non-iterative nature. Unlike traditional knowledge distillation that necessitates backpropagating gradients through massive computational graphs, ISPA only requires summing the outer products of activations (𝐀l​o​c⊤​𝐀l​o​c\mathbf{A}_{loc}^{\top}\mathbf{A}_{loc} and 𝐀l​o​c⊤​𝐑\mathbf{A}_{loc}^{\top}\mathbf{R}) during the standard forward pass. This reduces optimization to a single D×DD\times D matrix inversion precisely at frame Tw​a​r​mT_{warm}. Consequently, the adaptation signal is harvested and applied without ever initializing a gradient-based optimizer, rigorously preserving the real-time inference pipeline.
+3.3 Dynamic Layer Selection
+Having computed the candidate update Δ​W\Delta W and error metric ϵ\epsilon for all layers at the end of Tw​a​r​mT_{warm}, we dynamically route which layers will transition to a KV cache-free regime.
+Rather than enforcing a fixed subset of layers across all prompts, ISPA executes Instance-Specific Selection. Given a hardware budget of KK layers designated for KV cache eviction, we rank layers in ascending order based on ϵ\epsilon. The KK layers exhibiting the lowest ϵ\epsilon are designated as L-Layers. For these layers, we inject the update Wn​e​w=W+Δ​WW_{new}=W+\Delta W and permanently evict their historical KV cache 𝒦h​i​s​t\mathcal{K}_{hist}. The remaining N−KN-K layers, which evidently handle complex temporal dependencies that resist linear parametric absorption, remain as F-Layers to guarantee generation quality.
+This dynamic routing is essential because diverse video sequences exhibit significantly different temporal dynamics and these dynamics heterogeneously distribute across the model’s hierarchy.
+By delaying the architectural decision until Tw​a​r​mT_{warm}, ISPA autonomously tailors the model’s topology to the specific instance, a phenomenon we term test-time structural elasticity. Once the topology is locked, the model’s parameters are updated in-place. For all subsequent frames t>Tw​a​r​mt>T_{warm}, L-Layers execute using only localized KV pairs, yet their modified Wn​e​wW_{new} simulates the continuous presence of the evicted history.
+Importantly, this calibration is not permanently tied to the initial scene. The one-shot schedule described above is the default setting used in our experiments, but the same procedure can be re-triggered when the video undergoes a large scene transition or temporal distribution shift. In such cases, ISPA briefly re-enters the dual-stream warmup stage, recomputes the layer-wise reconstruction errors, and refreshes both the absorbed layer set and the corresponding Δ​W\Delta W for the new context. Since this adaptation is closed-form and lightweight, event-triggered recalibration preserves the streaming nature of inference while avoiding stale weight modulation under changing scenes.
+3.4 Real-time Efficiency Optimization via Decomposable Attention
+A potential bottleneck of ISPA is the necessity to simultaneously collect two distinct attention signals (the localized attention 𝐀l​o​c\mathbf{A}_{loc} for Δ​W\Delta W computation and the full attention 𝐀f​u​l​l\mathbf{A}_{full} for standard inference) during the warmup phase. A naive implementation would dual-process the attention mechanism, degrading real-time performance. To eliminate this overhead, we introduce a Decomposable Attention mechanism grounded in the Online Softmax theorem.
+For a video sequence at step t∈[1,Tw​a​r​m]t\in[1,T_{warm}], we define the Local Context as the union of the initial frame (serving as the "sink frame", Ks​i​n​k=K1K_{sink}=K_{1}) and the current frame’s KV (Kl​o​c=KtK_{loc}=K_{t}). Formally, the key and value sets are partitioned as follows:
+𝒦l​o​c={K1,Kt},\displaystyle\mathcal{K}_{loc}=\{K_{1},K_{t}\},
+𝒱l​o​c={V1,Vt}\displaystyle\quad\mathcal{V}_{loc}=\{V_{1},V_{t}\}
+(7)
+𝒦h​i​s​t={K2,…,Kt−1},\displaystyle\mathcal{K}_{hist}=\{K_{2},\dots,K_{t-1}\},
+𝒱h​i​s​t={V2,…,Vt−1}\displaystyle\quad\mathcal{V}_{hist}=\{V_{2},\dots,V_{t-1}\}
+(8)
+The exhaustive KV cache is the disjoint union: 𝒦f​u​l​l=𝒦l​o​c​_​t​o​t​a​l∪𝒦h​i​s​t\mathcal{K}_{full}=\mathcal{K}_{loc\_total}\cup\mathcal{K}_{hist}.
+By exploiting the Log-Sum-Exp (LSE) state inherently tracked by modern hardware-aware kernels [5, 6, 53, 52] (e.g., FlashAttention), we decouple the attention into two independent branches and fuse them post-hoc. For each layer ll, we compute the local and historical outputs along with their corresponding LSE values:
+(𝐎l​o​c,L​S​El​o​c)\displaystyle(\mathbf{O}_{loc},LSE_{loc})
+=FlashAttn​(𝐐t,𝒦l​o​c,𝒱l​o​c)\displaystyle=\text{FlashAttn}(\mathbf{Q}_{t},\mathcal{K}_{loc},\mathcal{V}_{loc})
+(9)
+(𝐎h​i​s​t,L​S​Eh​i​s​t)\displaystyle(\mathbf{O}_{hist},LSE_{hist})
+=FlashAttn​(𝐐t,𝒦h​i​s​t,𝒱h​i​s​t)\displaystyle=\text{FlashAttn}(\mathbf{Q}_{t},\mathcal{K}_{hist},\mathcal{V}_{hist})
+(10)
+𝐎l​o​c\mathbf{O}_{loc} is mathematically identical to 𝐀l​o​c\mathbf{A}_{loc}. To perfectly reconstruct the Full output 𝐀f​u​l​l\mathbf{A}_{full} without recomputing attention, we apply a weighted fusion driven by the LSE values:
+L​S​Ef​u​l​l=log⁡(exp⁡(L​S​El​o​c)+exp⁡(L​S​Eh​i​s​t))\displaystyle LSE_{full}=\log\left(\exp(LSE_{loc})+\exp(LSE_{hist})\right)
+(11)
+𝐀f​u​l​l=exp⁡(L​S​El​o​c−L​S​Ef​u​l​l)⋅𝐎l​o​c+exp⁡(L​S​Eh​i​s​t−L​S​Ef​u​l​l)⋅𝐎h​i​s​t\displaystyle\mathbf{A}_{full}=\exp(LSE_{loc}-LSE_{full})\cdot\mathbf{O}_{loc}+\exp(LSE_{hist}-LSE_{full})\cdot\mathbf{O}_{hist}
+(12)
+This dual-path decomposition ensures that the warmup phase is nearly "free" in terms of FLOPs. The total dot-product operations remain almost identical to a standard attention pass as the query vector is simply partitioned across the same total number of KV pairs. Since the fusion involves only scalar operations in SRAM, we avoid materializing massive intermediate attention matrices, preserving the memory efficiency of FlashAttention. The final fusion accounts for less than 1% of execution time, ensuring a smooth transition from full-cache inference to parametric-absorbed inference.
+4 Experiments
+Table 1: Quantitative evaluation on the VBench 5s benchmarks (prompts from MovieGen). Aes.: aesthetic quality; Back.: background consistency; Dyn.: dynamic degree; Image.: imaging quality; Mot.: motion smoothness; Sub.: subject consistency; Temp.: temporal flickering. ISPA-xx indicates that a fraction xx of F-Layers are replaced by L-Layers (i.e., K=x​NK=xN).
+Model
+Method
+KVCache
+VBench Metrics
+Aes.↑\uparrow
+Back.↑\uparrow
+Dyn.↑\uparrow
+Image.↑\uparrow
+Mot.↑\uparrow
+Sub.↑\uparrow
+Temp.↑\uparrow
+LongLive
+(1.3B)
+Vanilla
+100%
+64.43
+95.76
+40.77
+70.74
+98.92
+95.55
+97.87
+ISPA-0.3
+72.5%
+64.48(+0.050.05)
+95.80(+0.040.04)
+40.60(-0.170.17)
+70.64(-0.100.10)
+98.91(-0.010.01)
+95.53(-0.020.02)
+97.87(+0.000.00)
+ISPA-0.4
+63.3%
+64.47(+0.040.04)
+95.80(+0.040.04)
+40.60(-0.170.17)
+70.64(-0.100.10)
+98.91(-0.010.01)
+95.53(-0.020.02)
+97.87(+0.000.00)
+ISPA-0.5
+54.2%
+64.48(+0.050.05)
+95.78(+0.020.02)
+40.60(-0.170.17)
+70.70(-0.040.04)
+98.92(+0.000.00)
+95.59(+0.040.04)
+97.86(-0.010.01)
+Reward
+(1.3B)
+Vanilla
+100%
+62.82
+94.73
+68.96
+68.65
+98.08
+93.76
+96.34
+ISPA-0.3
+73.3%
+62.83(+0.010.01)
+94.74(+0.010.01)
+69.50(+0.540.54)
+68.65(+0.000.00)
+98.08(+0.000.00)
+93.76(+0.000.00)
+96.34(+0.000.00)
+ISPA-0.4
+64.4%
+62.82(+0.000.00)
+94.74(+0.010.01)
+69.17(+0.210.21)
+68.65(+0.000.00)
+98.08(+0.000.00)
+93.76(+0.000.00)
+96.34(+0.000.00)
+ISPA-0.5
+55.6%
+62.85(+0.030.03)
+94.73(+0.000.00)
+69.60(+0.640.64)
+68.65(+0.000.00)
+98.08(+0.000.00)
+93.76(+0.000.00)
+96.34(+0.000.00)
+Krea
+(14B)
+Vanilla
+100%
+64.50
+95.40
+77.12
+70.86
+98.62
+94.90
+96.46
+ISPA-0.3
+75.0%
+64.51(+0.010.01)
+95.16(-0.240.24)
+76.65(-0.470.47)
+71.03(+0.170.17)
+98.71(+0.090.09)
+94.66(-0.240.24)
+96.91(+0.450.45)
+ISPA-0.4
+66.7%
+64.66(+0.160.16)
+94.68(-0.720.72)
+76.15(-0.970.97)
+70.70(-0.160.16)
+98.80(+0.180.18)
+94.02(-0.880.88)
+97.14(+0.680.68)
+ISPA-0.5
+58.3%
+64.93(+0.430.43)
+94.06(-1.341.34)
+76.23(-0.890.89)
+71.01(+0.150.15)
+98.72(+0.100.10)
+92.32(-2.582.58)
+97.04(+0.580.58)
+4.1 Experimental Settings
+Models and Benchmarks.
+To evaluate the generalizability and robustness of our proposed ISPA, we conduct extensive experiments across four representative autoregressive video generation models: LongLive [44], Reward-Forcing [25] (denoted as Reward), Krea-Realtime [29] (denoted as Krea), and LiveAvatar [15]. These models cover a diverse range of model size (from 1.3B to 14B) and generation task (including text-to-video and speech-to-video). The selection of these heterogeneous architectures, spanning from general-purpose synthesis to specialized human-centric generation, allows us to validate ISPA’s performance across varying modeling paradigms. For long video evaluation, we primarily employ the VBench-Long benchmark [16, 55]. In addition to the standard prompts provided by VBench, we incorporate complex full-length prompts from MovieGen [31] to further challenge the models’ capability in maintaining long-range temporal consistency and semantic alignment. This combination ensures a comprehensive assessment that covers both basic motion quality and high-level narrative coherence. All ablation studies and analytical experiments are conducted based on the LongLive model as default backbone.
+Table 2: Quantitative evaluation on the VBench 30s benchmarks (prompts from MovieGen). Notations and metric definitions follow Tab 1.
+Model
+Method
+KVCache
+VBench Metrics
+Aes.↑\uparrow
+Back.↑\uparrow
+Dyn.↑\uparrow
+Image.↑\uparrow
+Mot.↑\uparrow
+Sub.↑\uparrow
+Temp.↑\uparrow
+LongLive
+(1.3B)
+Vanilla
+100%
+63.59
+96.65
+41.93
+70.15
+98.91
+96.10
+97.92
+ISPA-0.3
+72.5%
+63.32(-0.270.27)
+96.48(-0.170.17)
+41.38(-0.550.55)
+69.38(-0.770.77)
+98.90(-0.010.01)
+95.77(-0.330.33)
+97.95(+0.030.03)
+ISPA-0.4
+63.3%
+63.05(-0.540.54)
+96.29(-0.360.36)
+42.37(+0.440.44)
+69.05(-1.101.10)
+98.88(-0.030.03)
+95.52(-0.580.58)
+97.90(-0.020.02)
+ISPA-0.5
+54.2%
+62.98(-0.610.61)
+96.28(-0.370.37)
+41.38(-0.550.55)
+69.05(-1.101.10)
+98.88(-0.030.03)
+95.61(-0.490.49)
+97.89(-0.030.03)
+Reward
+(1.3B)
+Vanilla
+100%
+60.82
+94.97
+66.92
+66.79
+98.05
+93.43
+96.49
+ISPA-0.3
+73.3%
+60.82(+0.000.00)
+94.98(+0.010.01)
+67.24(+0.320.32)
+66.79(+0.000.00)
+98.05(+0.000.00)
+93.43(+0.000.00)
+96.49(+0.000.00)
+ISPA-0.4
+64.4%
+60.72(-0.100.10)
+95.01(+0.040.04)
+65.45(-1.471.47)
+66.68(-0.110.11)
+98.09(+0.040.04)
+93.51(+0.080.08)
+96.58(+0.090.09)
+ISPA-0.5
+55.6%
+60.45(-0.370.37)
+94.95(-0.020.02)
+65.09(-1.831.83)
+66.55(-0.240.24)
+98.10(+0.050.05)
+93.36(-0.070.07)
+96.64(+0.150.15)
+Krea
+(14B)
+Vanilla
+100%
+62.15
+94.64
+75.13
+71.20
+98.84
+94.85
+96.85
+ISPA-0.3
+75.0%
+62.54(+0.390.39)
+95.32(+0.680.68)
+74.47(-0.660.66)
+70.46(-0.740.74)
+98.66(-0.180.18)
+94.91(+0.060.06)
+96.91(+0.060.06)
+ISPA-0.4
+66.7%
+63.29(+1.141.14)
+95.17(+0.530.53)
+74.80(-0.330.33)
+70.27(-0.930.93)
+98.81(-0.030.03)
+94.76(-0.090.09)
+97.26(+0.410.41)
+ISPA-0.5
+58.3%
+63.93(+1.781.78)
+94.63(-0.010.01)
+75.27(+0.140.14)
+70.12(-1.081.08)
+98.73(-0.110.11)
+93.81(-1.041.04)
+97.12(+0.270.27)
+Implementation Details.
+During the first 12 latent frames (Tw​a​r​m=12T_{warm}=12), the model generates video using standard KV-Cache while simultaneously collecting 𝐀l​o​c\mathbf{A}_{loc} and 𝐀f​u​l​l\mathbf{A}_{full}. At the switching point Tw​a​r​mT_{warm}, we apply a closed-form update to the model parameters to absorb the historical context, after which the explicit KV-Cache is pruned. For the closed-form adaptation (Eq. 5), we employ a regularization parameter λ=0.001\lambda=0.001 by default to balance the preservation of pre-trained knowledge and the integration of new temporal context.
+4.2 Main Results
+Quantitative Results. Tab 1 and 2 evaluates ISPA’s ability to internalize historical context without suffering from "temporal amnesia". On standard 5s videos (1.3B models), ISPA achieves near lossless compression: evicting almost 50% KV caches causes negligible deviations. Crucially, when scaling to 30s long-form generation, ISPA not only maintains minor degradation on 1.3B models but actively improves Aesthetic Score and Temporal Consistency on the 14B Krea-Realtime model. We attribute this long-video improvement to our analytic absorption (Wn​e​w=W+Δ​WW_{new}=W+\Delta W). Explicit attention over massive historical tokens often introduces high-frequency noise, corrupting diffusion trajectories. By forcing half of the layers to summarize context into static weights, ISPA explicitly filters this noise. While slightly blurring local token matching (minor Subject drop), it powerfully reinforces global semantic and temporal stability, acting as a macroscopic regularizer rather than just an efficiency optimization.
+Qualitative Results.
+Fig. 2 visually validates ISPA’s robustness in 30-second long-form generation. Across 1.3B to 14B models, ISPA aligns closely with full-cache baselines. Notably, at the 30-second mark (rightmost frames), ISPA consistently preserves intricate details. This confirms that our analytic absorption successfully distills historical context into projection weights, achieving substantial memory compression without visual degradation. Furthermore, the quantitative comparisons on the right panel highlight ISPA’s superior memory efficiency. Across various architectures, ISPA consistently reduces GPU memory. Specifically, in the most Krea model (14B), ISPA achieves a remarkable reduction of 23.7GB in peak memory. This significant margin demonstrates that ISPA not only maintains high fidelity synthesis but also makes long-video generation feasible on consumer-grade hardware by effectively capping memory growth.
+Figure 2: Left: Qualitative comparison of 30-second long-form video generation. Right: GPU memory usage comparison.
+Figure 3: Ablation study on core components. Top: Our full method maintains identity consistency and visual sharpness. Middle: Removing parametric adaptation (No Absorb) leads to subject morphing over time. Bottom: Omitting initial KV pairs (No Sink) causes oversmoothness.
+4.3 Ablation Study
+The impact of Layer Absorb and Sink Frame.
+To analyze the mechanism of ISPA, we conduct an ablation study across two key dimensions: weight adaptation and attention anchoring (Fig. 3). In the "No Absorb" setting (middle row), we evaluate the performance of simple local attention without our analytic Δ​W\Delta W. This leads to a catastrophic "Subject Mismatch," where the creature’s morphology drifts significantly as the generation progresses. This highlights that our instance-specific adaptation is not merely an auxiliary update, but a necessary operation to reconstruct the missing global receptive field. We also evaluate the performance with parametric adaptation while removing the sink frame ("No Sink", bottom row), which causes the model to generate "Over-Smoothed" results. We attribute this to the fact that the sink frame provides a stable basis for softmax normalization; its absence forces the attention mechanism to redistribute scores across less relevant local tokens, resulting in blurry, low-fidelity outputs. The combination between parametric absorption (for identity) and sink tokens (for stability) allows ISPA to match the quality of full-cache inference while maintaining a constant memory footprint.
+Figure 4: Ablation on KV cache eviction ratios over time. We evaluate (a) Aesthetic Quality, (b) Image Quality and Overall (c) Quality Score across a 30-second generation horizon.
+The impact of the number of L-Layers KK. Figure 4 evaluates the robustness of ISPA across varying compression ratios (defined by the number of L-Layers KK). For K≤0.5​NK\leq 0.5N, ISPA maintains a performance nearly identical to the uncompressed baseline. Notably, in late-stage generation (>15s), ISPA with moderate KK even slightly outperforms the baseline in Aesthetic Quality. However, the video quality decreases as KK increase further (when K=0.7​NK=0.7N). This reveals a efficiency-utility tradeoff: although linear absorption can preserve global context, a sufficient number of F-Layers is essential for modeling nonlinear, dynamic interactions. ISPA’s dynamic selection mechanism effectively captures the tradeoff by preserving the most nonlinear layers, ensuring stability when the budge KK remains within a safe limit (K≤0.5​NK\leq 0.5N).
+The impact of warmup frame Tw​a​r​mT_{warm}. Figure 5 investigates the sensitivity of our closed-form adaptation to the warmup frame.
+At Tw​a​r​m=6T_{warm}=6, performance drops sharply across all metrics.
+We attribute this to information starvation: with insufficient temporal diversity, the derived Δ​W\Delta W fits to the narrow distribution of the first several frames and fails to generalize as the video’s semantics evolve in later stages.
+Conversely, performance saturates and closely tracks the uncompressed baseline once Tw​a​r​m≥12T_{warm}\geq 12, confirming that a brief temporal window provides sufficient statistical evidence to capture the core temporal dynamics.
+While Tw​a​r​m=24T_{warm}=24 remains stable, it delays the benefits of KV cache compression.
+Consequently, we adopt Tw​a​r​m=12T_{warm}=12 as the optimal trade-off between adaptation accuracy and immediate memory efficiency.
+Figure 5: Impact of warm-up duration (Tw​a​r​mT_{warm}). We compare parametric adaptation using different initial frame counts. Tw​a​r​m≥12T_{warm}\geq 12 effectively prevents information starvation, matching or exceeding the full-cache baseline’s long-term stability.
+Impact of Warm-up Duration Tw​a​r​m​pT_{warmp}.
+Figure 5 evaluates the sensitivity of our closed-form adaptation to Tw​a​r​m​pT_{warmp}. At T=6, performance degrades rapidly. We attribute this to information starvation: lacking temporal diversity, the derived Δ​W\Delta W overfits to initial frames and fails to generalize to later semantic shifts. Conversely, for
+T≥\geq12, performance stabilizes and closely tracks the Full baseline, confirming that a brief window (2-3s) suffices to capture core temporal dynamics. Furthermore, T∈[12,18]T\in[12,18] often outperforms the baseline in late stages, reinforcing that properly calibrated absorption filters long-range attention noise. Finally, while T=24T=24 is stable, it delays KV cache eviction. We therefore adopt T=12T=12 as the optimal trade-off, balancing mathematical convergence with immediate memory savings.
+Figure 6: Generalization to Speech-to-Video (S2V) model. We integrate ISPA into the LiveAvatar for streaming talking-head synthesis. Given a single reference image and a continuous speech input, ISPA (bottom row) maintains nearly identical visual quality and viseme accuracy compared to the full-cache baseline (top row).
+Figure 7: Compatibility with Post-Training Quantization (PTQ). (a). Visual comparison between the standard ISPA and its quantized version (ISPA+W8A8). (b). Overall latency breakdown. (c). Quantitative stability analysis based on generation quality.
+4.4 Further Analysis
+Extension to Speech-to-Video (S2V) model.
+To further validate the versatility of ISPA beyond text-to-video generation, we integrate it into the speech-to-video model (LiveAvatar). Speech-to-video synthesis is a demanding streaming task where the model must maintain strict identity consistency and precise lip-sync over hundreds of frames.
+As illustrated in Figure 6, we compare ISPA against the full-cache baseline (LiveAvatar). It can be observed that ISPA successfully preserves the speaker’s identity and fine-grained facial expressions. Crucially, the mouth shapes (visemes) remain accurately synchronized with the input phonemes (e.g., /v/, /u:/). This indicates that our parametric update Δ​W\Delta W effectively "remembers" the specific facial dynamics of the speaker, confirming ISPA as a highly adaptable solution for diverse autoregressive architectures.
+Compatibility with Post-Training Quantization (PTQ).
+While ISPA effectively mitigates the KV cache bottleneck in the attention mechanism, the computational load of linear projection layers remains a significant factor for end-to-end throughput. To address this, we explore the compatibility of ISPA with 8-bit weight and activation quantization (W8A8), aiming for a holistic acceleration of the Diffusion Transformer backbone.
+As illustrated in Fig. 7 (b), the standard ISPA delivers a 1.35×1.35\times overall speedup by drastically optimizing the attention blocks (achieving 1.89×\times within the operator). By further integrating W8A8 quantization for the linear layers, we reach an aggregate speedup of 1.86×\times compared to the full-precision baseline. Importantly, our parametric update Δ​W\Delta W is derived through a stable, closed-form reconstruction, which inherently maintains the activation distributions. This property makes ISPA highly quantization-friendly. As shown in the qualitative results (Fig. 7(a)), ISPA+W8A8 exhibits no visual degradation or structural drifting. The quantitative scores for aesthetics and image quality (Fig. 7(c)) remain virtually unchanged after quantization. These results suggest that ISPA can serve as a robust foundation for ultra-efficient streaming systems.
+5 Related Works
+Diffusion and Flow-Matching for Video Generation.
+Recent advancements in video generation are primarily driven by scaling Diffusion Models and Rectified Flow to the temporal dimension. Building upon the success of Diffusion Transformers (DiT) [30], state-of-the-art models such as Sora, Latte [27], and MovieGen [31] have demonstrated remarkable capabilities in synthesizing high-fidelity videos. These frameworks typically employ 3D spatiotemporal attention to capture inter-frame dependencies. However, since the self-attention complexity grows quadratically with the number of tokens 𝒪⁡(F2)\mathcal{O}(F^{2}), these holistic, offline generation paradigms are fundamentally limited by hardware memory, making the synthesis of long-form or high-resolution videos computationally prohibitive.
+Autoregressive (AR) Video Generation.
+To circumvent the memory bottleneck of offline models, the Autoregressive (AR) paradigm [23, 3, 36, 18] has emerged as the standard for long-video synthesis. By partitioning a video into sequential chunks and generating them conditioned on previous frames, AR models [56, 10, 41, 47, 46, 4, 42, 19, 28] theoretically enable infinite video extrapolation. A pioneer work is Causvid [50], which distills non-causal models into a autoregressive few-step model with DMD [48, 49] and trajectory distillation [33, 34].
+The temporal condition is typically implemented via Key-Value (KV) cache injection, where the current chunk attends to a persistent memory bank of historical tokens. While effective, this strategy shifts the burden to memory capacity; as the video progresses, the linear accumulation of the KV cache eventually leads to memory saturation and significant inference latency spikes.
+KV Cache Compression in LLM.
+KV cache compression has been extensively studied in Large Language Models (LLMs), where the main goal is to reduce the memory cost of long-context decoding while preserving language modeling quality. A common line of work [1, 22, 20, 35, 43, 12, 40] exploits the sparsity structure of attention. StreamingLLM [43] and related studies observe that a small number of initial tokens, known as attention sinks [43, 9, 51], receive consistently high attention and are important for stabilizing streaming inference; therefore, they keep these sink tokens together with recent tokens while evicting the middle context. Other methods estimate token importance from attention statistics. For example, H2O [54] retains heavy-hitter tokens that accumulate large attention scores, while SnapKV [20] uses an observation window to identify task-relevant KV tokens before generation. More recent methods further refine this idea with query-aware or multi-stage compression, such as QUEST [35] and RocketKV [1], which adapt KV selection according to the current decoding query or combine coarse and fine pruning stages.
+Despite their effectiveness in LLMs, these methods still manage KV cache as an external token memory by deciding which cached states to preserve or discard. This paradigm is fragile for autoregressive video generation, where historical KV tokens encode dense visual states and long-range temporal consistency. ISPA therefore departs from token-level cache management by absorbing part of the historical context into instance-specific weight modulation.
+6 Conclusion
+In this work, we rethink the challenge of long-range dependency in video generation and propose ISPA. Rather than viewing KV cache compression merely as a problem of selecting or discarding tokens, we treat the growing KV cache as an external memory of the streaming model and explore how part of this memory can be internalized into the model itself. Through instance-specific parametric absorption, ISPA consolidates historical context into lightweight weight modulation at test time, allowing selected layers to operate with local attention while preserving long-range temporal coherence.
+Enabled by our Decomposable Attention mechanism and closed-form adaptation, this process provides a persistent, constant-memory representation of video history without gradient-based optimization. Extensive evaluations across DiT-based architectures ranging from 1.3B to 14B parameters demonstrate that ISPA removes up to 50% of the KV cache with near-lossless visual fidelity, while its compatibility with quantization delivers an aggregate 1.86× inference speedup. Beyond these empirical gains, we hope this work encourages the community to look beyond external token-level cache management and further explore parametric memory consolidation as a general route toward efficient streaming generative models.
+References
+[1]
+P. Behnam, Y. Fu, R. Zhao, P. Tsai, Z. Yu, and A. Tumanov (2025)
+RocketKV: accelerating long-context llm inference via two-stage kv cache compression.
+In International Conference on Machine Learning,
+pp. 3358–3392.
+Cited by: §5.
+[2]
+A. Blattmann, T. Dockhorn, S. Kulal, D. Mendelevitch, M. Kilian, D. Lorenz, Y. Levi, Z. English, V. Voleti, A. Letts, et al. (2023)
+Stable video diffusion: scaling latent video diffusion models to large datasets.
+arXiv preprint arXiv:2311.15127.
+Cited by: §1,
+§2.
+[3]
+G. Chen, D. Lin, J. Yang, C. Lin, J. Zhu, M. Fan, H. Zhang, S. Chen, Z. Chen, C. Ma, et al. (2025)
+Skyreels-v2: infinite-length film generative model.
+arXiv preprint arXiv:2504.13074.
+Cited by: §1,
+§5.
+[4]
+J. Cui, J. Wu, M. Li, T. Yang, X. Li, R. Wang, A. Bai, Y. Ban, and C. Hsieh (2025)
+Self-forcing++: towards minute-scale high-quality video generation.
+arXiv preprint arXiv:2510.02283.
+Cited by: §5.
+[5]
+T. Dao, D. Fu, S. Ermon, A. Rudra, and C. Ré (2022)
+Flashattention: fast and memory-efficient exact attention with io-awareness.
+Advances in neural information processing systems 35, pp. 16344–16359.
+Cited by: §3.4.
+[6]
+T. Dao
+FlashAttention-2: faster attention with better parallelism and work partitioning.
+In The Twelfth International Conference on Learning Representations,
+Cited by: §3.4.
+[7]
+P. Esser, S. Kulal, A. Blattmann, R. Entezari, J. Müller, H. Saini, Y. Levi, D. Lorenz, A. Sauer, F. Boesel, et al. (2024)
+Scaling rectified flow transformers for high-resolution image synthesis.
+In Forty-first international conference on machine learning,
+Cited by: §1.
+[8]
+X. Fu and J. Li (2025)
+TCFG: truncated classifier-free guidance for efficient and scalable text-to-image acceleration.
+In Proceedings of the IEEE/CVF International Conference on Computer Vision,
+pp. 18552–18562.
+Cited by: §1.
+[9]
+X. Gu, T. Pang, C. Du, Q. Liu, F. Zhang, C. Du, Y. Wang, and M. Lin
+When attention sink emerges in language models: an empirical view.
+In The Thirteenth International Conference on Learning Representations,
+Cited by: §5.
+[10]
+H. Guo, Z. Jia, J. Li, B. Li, Y. Cai, J. Wang, Y. Li, and Y. Lu (2026)
+Efficient autoregressive video diffusion with dummy head.
+arXiv preprint arXiv:2601.20499.
+Cited by: §5.
+[11]
+J. Ho, A. Jain, and P. Abbeel (2020)
+Denoising diffusion probabilistic models.
+Advances in neural information processing systems 33, pp. 6840–6851.
+Cited by: §1.
+[12]
+C. R. C. Hooper, S. Kim, H. Mohammadzadeh, M. Maheswaran, S. Zhao, J. Paik, M. W. Mahoney, K. Keutzer, and A. Gholami (2025)
+Squeezed attention: accelerating long context length llm inference.
+In Proceedings of the 63rd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers),
+pp. 32631–32652.
+Cited by: §5.
+[13]
+J. Huang, Z. Ye, X. Hu, T. He, G. Zhang, S. Shi, J. Bian, and L. Jiang (2026)
+LIVE: long-horizon interactive video world modeling.
+arXiv preprint arXiv:2602.03747.
+Cited by: §1.
+[14]
+X. Huang, Z. Li, G. He, M. Zhou, and E. Shechtman (2025)
+Self forcing: bridging the train-test gap in autoregressive video diffusion.
+arXiv preprint arXiv:2506.08009.
+Cited by: §1,
+§2.
+[15]
+Y. Huang, H. Guo, F. Wu, S. Zhang, S. Huang, Q. Gan, L. Liu, S. Zhao, E. Chen, J. Liu, et al. (2025)
+Live avatar: streaming real-time audio-driven avatar generation with infinite length.
+arXiv preprint arXiv:2512.04677.
+Cited by: §1,
+§1,
+§4.1.
+[16]
+Z. Huang, Y. He, J. Yu, F. Zhang, C. Si, Y. Jiang, Y. Zhang, T. Wu, Q. Jin, N. Chanpaisit, et al. (2024)
+Vbench: comprehensive benchmark suite for video generative models.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 21807–21818.
+Cited by: §4.1.
+[17]
+J. Li, X. Fu, Y. Gao, J. Wang, X. Wang, and H. K. So (2026)
+Rethinking conditioning in diffusion models: dynamic token scheduling for efficient and aligned text-to-image generation.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 4160–4169.
+Cited by: §1.
+[18]
+J. Li, X. Fu, X. Peng, W. Chen, Y. Zheng, T. Zhao, J. Wang, F. Chen, X. Wang, and H. K. So (2026)
+Train short, inference long: training-free horizon extension for autoregressive video generation.
+arXiv preprint arXiv:2602.14027.
+Cited by: §5.
+[19]
+W. Li, W. Pan, P. Luan, Y. Gao, and A. Alahi (2025)
+Stable video infinity: infinite-length video generation with error recycling.
+arXiv preprint arXiv:2510.09212.
+Cited by: §5.
+[20]
+Y. Li, Y. Huang, B. Yang, B. Venkitesh, A. Locatelli, H. Ye, T. Cai, P. Lewis, and D. Chen (2024)
+Snapkv: llm knows what you are looking for before generation.
+Advances in Neural Information Processing Systems 37, pp. 22947–22970.
+Cited by: §5.
+[21]
+Y. Lipman, R. T. Chen, H. Ben-Hamu, M. Nickel, and M. Le
+Flow matching for generative modeling.
+In The Eleventh International Conference on Learning Representations,
+Cited by: §1.
+[22]
+A. Liu, J. Liu, Z. Pan, Y. He, G. Haffari, and B. Zhuang (2024)
+Minicache: kv cache compression in depth dimension for large language models.
+Advances in Neural Information Processing Systems 37, pp. 139997–140031.
+Cited by: §5.
+[23]
+K. Liu, W. Hu, J. Xu, Y. Shan, and S. Lu (2025)
+Rolling forcing: autoregressive long video diffusion in real time.
+arXiv preprint arXiv:2509.25161.
+Cited by: §5.
+[24]
+X. Liu C. Gong et al.
+Flow straight and fast: learning to generate and transfer data with rectified flow.
+In The Eleventh International Conference on Learning Representations,
+Cited by: §1.
+[25]
+Y. Lu, Y. Zeng, H. Li, H. Ouyang, Q. Wang, K. L. Cheng, J. Zhu, H. Cao, Z. Zhang, X. Zhu, et al. (2025)
+Reward forcing: efficient streaming video generation with rewarded distribution matching distillation.
+arXiv preprint arXiv:2512.04678.
+Cited by: §1,
+§1,
+§4.1.
+[26]
+N. Ma, M. Goldstein, M. S. Albergo, N. M. Boffi, E. Vanden-Eijnden, and S. Xie (2024)
+Sit: exploring flow and diffusion-based generative models with scalable interpolant transformers.
+In European Conference on Computer Vision,
+pp. 23–40.
+Cited by: §1.
+[27]
+X. Ma, Y. Wang, X. Chen, G. Jia, Z. Liu, Y. Li, C. Chen, and Y. Qiao (2024)
+Latte: latent diffusion transformer for video generation.
+arXiv preprint arXiv:2401.03048.
+Cited by: §1,
+§5.
+[28]
+Y. Ma, X. Zheng, J. Xu, X. Xu, F. Ling, X. Zheng, H. Kuang, H. Li, X. Wang, X. Xiao, et al. (2026)
+Flow caching for autoregressive video generation.
+arXiv preprint arXiv:2602.10825.
+Cited by: §5.
+[29]
+Krea realtime 14b: real-time video generation
+External Links: Link
+Cited by: §1,
+§1,
+§4.1.
+[30]
+W. Peebles and S. Xie (2023)
+Scalable diffusion models with transformers.
+In Proceedings of the IEEE/CVF international conference on computer vision,
+pp. 4195–4205.
+Cited by: §1,
+§5.
+[31]
+A. Polyak, A. Zohar, A. Brown, A. Tjandra, A. Sinha, A. Lee, A. Vyas, B. Shi, C. Ma, C. Chuang, et al. (2024)
+Movie gen: a cast of media foundation models.
+arXiv preprint arXiv:2410.13720.
+Cited by: §1,
+§4.1,
+§5.
+[32]
+R. Rombach, A. Blattmann, D. Lorenz, P. Esser, and B. Ommer (2022)
+High-resolution image synthesis with latent diffusion models.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 10684–10695.
+Cited by: §1.
+[33]
+Y. Song, P. Dhariwal, M. Chen, and I. Sutskever (2023)
+Consistency models.
+In International Conference on Machine Learning,
+pp. 32211–32252.
+Cited by: §5.
+[34]
+Y. Song and P. Dhariwal
+Improved techniques for training consistency models.
+In The Twelfth International Conference on Learning Representations,
+Cited by: §5.
+[35]
+J. Tang, Y. Zhao, K. Zhu, G. Xiao, B. Kasikci, and S. Han
+QUEST: query-aware sparsity for efficient long-context llm inference.
+In Forty-first International Conference on Machine Learning,
+Cited by: §5.
+[36]
+R. Team, Z. Gao, Q. Wang, Y. Zeng, J. Zhu, K. L. Cheng, Y. Li, H. Wang, Y. Xu, S. Ma, et al. (2026)
+Advancing open-source world models.
+arXiv preprint arXiv:2601.20540.
+Cited by: §5.
+[37]
+H. Teng, H. Jia, L. Sun, L. Li, M. Li, M. Tang, S. Han, T. Zhang, W. Zhang, W. Luo, et al. (2025)
+Magi-1: autoregressive video generation at scale.
+arXiv preprint arXiv:2505.13211.
+Cited by: §1.
+[38]
+R. Villegas, M. Babaeizadeh, P. Kindermans, H. Moraldo, H. Zhang, M. T. Saffar, S. Castro, J. Kunze, and D. Erhan
+Phenaki: variable length video generation from open domain textual descriptions.
+In International Conference on Learning Representations,
+Cited by: §1.
+[39]
+T. Wan, A. Wang, B. Ai, B. Wen, C. Mao, C. Xie, D. Chen, F. Yu, H. Zhao, J. Yang, et al. (2025)
+Wan: open and advanced large-scale video generative models.
+arXiv preprint arXiv:2503.20314.
+Cited by: §1,
+§2.
+[40]
+A. Wang, H. Chen, J. Tan, K. Zhang, X. Cai, Z. Lin, J. Han, and G. Ding
+PrefixKV: adaptive prefix kv cache is what vision instruction-following models need for efficient generation.
+In The Thirty-ninth Annual Conference on Neural Information Processing Systems,
+Cited by: §5.
+[41]
+H. Wu, D. Wu, T. He, J. Guo, Y. Ye, Y. Duan, and J. Bian (2025)
+Geometry forcing: marrying video diffusion and 3d representation for consistent world modeling.
+arXiv preprint arXiv:2507.07982.
+Cited by: §5.
+[42]
+X. Wu, G. Zhang, Z. Xu, Y. Zhou, Q. Lu, and X. He (2025)
+Pack and force your memory: long-form and consistent video generation.
+arXiv preprint arXiv:2510.01784.
+Cited by: §5.
+[43]
+G. Xiao, Y. Tian, B. Chen, S. Han, and M. Lewis (2023)
+Efficient streaming language models with attention sinks.
+arXiv preprint arXiv:2309.17453.
+Cited by: §5.
+[44]
+S. Yang, W. Huang, R. Chu, Y. Xiao, Y. Zhao, X. Wang, M. Li, E. Xie, Y. Chen, Y. Lu, et al. (2025)
+Longlive: real-time interactive long video generation.
+arXiv preprint arXiv:2509.22622.
+Cited by: §1,
+§2,
+§4.1.
+[45]
+Z. Yang, J. Teng, W. Zheng, M. Ding, S. Huang, J. Xu, Y. Yang, W. Hong, X. Zhang, G. Feng, et al. (2024)
+Cogvideox: text-to-video diffusion models with an expert transformer.
+arXiv preprint arXiv:2408.06072.
+Cited by: §1.
+[46]
+H. Yesiltepe, T. H. S. Meral, A. K. Akan, K. Oktay, and P. Yanardag (2025)
+Infinity-rope: action-controllable infinite video generation emerges from autoregressive self-rollout.
+arXiv preprint arXiv:2511.20649.
+Cited by: §5.
+[47]
+J. Yi, W. Jang, P. H. Cho, J. Nam, H. Yoon, and S. Kim (2025)
+Deep forcing: training-free long video generation with deep sink and participative compression.
+arXiv preprint arXiv:2512.05081.
+Cited by: §5.
+[48]
+T. Yin, M. Gharbi, T. Park, R. Zhang, E. Shechtman, F. Durand, and B. Freeman (2024)
+Improved distribution matching distillation for fast image synthesis.
+Advances in neural information processing systems 37, pp. 47455–47487.
+Cited by: §5.
+[49]
+T. Yin, M. Gharbi, R. Zhang, E. Shechtman, F. Durand, W. T. Freeman, and T. Park (2024)
+One-step diffusion with distribution matching distillation.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 6613–6623.
+Cited by: §5.
+[50]
+T. Yin, Q. Zhang, R. Zhang, W. T. Freeman, F. Durand, E. Shechtman, and X. Huang (2025)
+From slow bidirectional to fast autoregressive video diffusion models.
+In Proceedings of the Computer Vision and Pattern Recognition Conference,
+pp. 22963–22974.
+Cited by: §1,
+§2,
+§5.
+[51]
+Z. Yu, Z. Wang, Y. Fu, H. Shi, K. Shaikh, and Y. C. Lin (2024)
+Unveiling and harnessing hidden attention sinks: enhancing large language models without training through attention calibration.
+In International Conference on Machine Learning,
+pp. 57659–57677.
+Cited by: §5.
+[52]
+J. Zhang, H. Huang, P. Zhang, J. Wei, J. Zhu, and J. Chen (2025)
+SageAttention2: efficient attention with thorough outlier smoothing and per-thread int4 quantization.
+In International Conference on Machine Learning,
+pp. 75097–75119.
+Cited by: §3.4.
+[53]
+J. Zhang, P. Zhang, J. Zhu, J. Chen, et al.
+SageAttention: accurate 8-bit attention for plug-and-play inference acceleration.
+In The Thirteenth International Conference on Learning Representations,
+Cited by: §3.4.
+[54]
+Z. Zhang, Y. Sheng, T. Zhou, T. Chen, L. Zheng, R. Cai, Z. Song, Y. Tian, C. Ré, C. Barrett, et al. (2023)
+H2o: heavy-hitter oracle for efficient generative inference of large language models.
+Advances in Neural Information Processing Systems 36, pp. 34661–34710.
+Cited by: §5.
+[55]
+D. Zheng, Z. Huang, H. Liu, K. Zou, Y. He, F. Zhang, L. Gu, Y. Zhang, J. He, W. Zheng, et al. (2025)
+Vbench-2.0: advancing video generation benchmark suite for intrinsic faithfulness.
+arXiv preprint arXiv:2503.21755.
+Cited by: §4.1.
+[56]
+H. Zhu, M. Zhao, G. He, H. Su, C. Li, and J. Zhu (2026)
+Causal forcing: autoregressive diffusion distillation done right for high-quality real-time interactive video generation.
+arXiv preprint arXiv:2602.02214.
+Cited by: §5.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

@@ -4,9 +4,18 @@
 **窗口：** 2026-06-22T09:00:00+08:00 ～ 2026-06-23T09:00:00+08:00
 **状态：** 完成
 **Books：** 纳入本次
-**检查时间：** 2026-09-14T09:36:20+08:00
+**检查时间：** 2026-10-30T19:42:46+08:00
+**窗口说明：** 用户授权仅补遗漏；保留原小时窗、旧候选日期/评分与有效证据，不搬移归属。
+**补充窗口：** 2026-06-22 ～ 2026-06-22
+**冻结候选日期：** [补查前原报告](../_sources/daily-20260623/baseline-before-supplement-20261030.md)
 
 ## 1. 结论
+
+本次增量补查新增 1 个确定当窗家族：OpenAI Daybreak。安全发布边界的受影响原文已深入核验，与 `PLATFORM-SECURITY` 实际正文比较后判为具体已有覆盖，Books 无新增写入。另有 Qwen-AgentWorld 的潜在机制贡献，但官方正文日期与发布时间元数据冲突，暂不作为确定当窗候选、正面证据或 Books 依据；精确重开条件见第5节。本轮独立日级复核通过，全部可执行工作已完成；明确隔离的外部限制不授正面Coverage或Evidence。
+
+arXiv 官方假日公告确认原周日新提交公告延至周一美东晚间，即北京时间6月23日；这不是6月22日的新增论文。七组窄主题检索、相关标题补检及纠错/修订线索已实际分流；未把宽分类列表、登记零响应或假日日程当成全源无遗漏证明。机构源中无法恢复的历史目录另行隔离。过程与边界见[增量原始记录](../_sources/daily-20260623/SUPPLEMENT_20261030.md)。
+
+以下三段及旧50项表格/证据块保留原审阅的历史范围，不表示本轮重新核验了旧1556池，也不覆盖上述新增补查限制。
 
 本窗口按 canonical first-public owner 恢复 1556 个 arXiv identity；逐项复用保存的完整题摘并按当前“大模型与大模型基础设施”贡献门槛重新判断，冻结 50 个候选。旧 V2.1 的 235 个候选仅作 provenance，其中 185 项因垂直应用、局部 benchmark/recipe 或只能映射章节而未改变长期设计选择，降回候选前关闭；撤回项不进入候选或采用链。
 
@@ -18,20 +27,20 @@
 
 | 来源 | 检查范围与依据 | 结果 | 缺口 |
 | --- | --- | --- | --- |
-| SRC-OPENAI | [当前合同再认证](../_sources/daily-20260623/CURRENT_CONTRACT_RECERTIFICATION_20260914.md)：官方 Research 时间序列与窗口定点检索；本窗无范围内新增 | 已检查 | 无 |
-| SRC-ANTHROPIC | [当前合同再认证](../_sources/daily-20260623/CURRENT_CONTRACT_RECERTIFICATION_20260914.md)：官方 Research 时间序列；本窗无范围内新增 | 已检查 | 无 |
-| SRC-GOOGLE-AI | [当前合同再认证](../_sources/daily-20260623/CURRENT_CONTRACT_RECERTIFICATION_20260914.md)：A24 合作公告于 06-22 22:30 北京时间落窗；无模型/系统机制，候选前关闭 | 已检查 | 无 |
-| SRC-META-AI | [当前合同再认证](../_sources/daily-20260623/CURRENT_CONTRACT_RECERTIFICATION_20260914.md)：官方 Research 时间序列；本窗无范围内新增 | 已检查 | 无 |
-| SRC-QWEN | [当前合同再认证](../_sources/daily-20260623/CURRENT_CONTRACT_RECERTIFICATION_20260914.md)：官方博客时间序列；本窗无新 family / 重要 revision | 已检查 | 无 |
-| SRC-DEEPSEEK | [当前合同再认证](../_sources/daily-20260623/CURRENT_CONTRACT_RECERTIFICATION_20260914.md)：官方 Research / 发布索引；本窗无新 family / 重要 revision | 已检查 | 无 |
-| SRC-MOONSHOT | [当前合同再认证](../_sources/daily-20260623/CURRENT_CONTRACT_RECERTIFICATION_20260914.md)：Kimi Blog 与官方仓库发布时序；本窗无范围内新增 | 已检查 | 无 |
-| SRC-TENCENT-HUNYUAN | [当前合同再认证](../_sources/daily-20260623/CURRENT_CONTRACT_RECERTIFICATION_20260914.md)：官方 publicList 8/8 条按展示首发日期检查；本窗无范围内新增 | 已检查 | 无 |
-| SRC-ZAI | [当前合同再认证](../_sources/daily-20260623/CURRENT_CONTRACT_RECERTIFICATION_20260914.md)：官方 Research 时间序列；本窗无范围内新增 | 已检查 | 无 |
-| SRC-BYTEDANCE-SEED | [当前合同再认证](../_sources/daily-20260623/CURRENT_CONTRACT_RECERTIFICATION_20260914.md)：官方 Research、论文目录与发布页；本窗无范围内新增 | 已检查 | 无 |
-| SRC-BAIDU-ERNIE | [当前合同再认证](../_sources/daily-20260623/CURRENT_CONTRACT_RECERTIFICATION_20260914.md)：官方技术博客与仓库发布时序；本窗无范围内新增 | 已检查 | 无 |
-| SRC-XIAOMI-MIMO | [当前合同再认证](../_sources/daily-20260623/CURRENT_CONTRACT_RECERTIFICATION_20260914.md)：官方 Paper / Blog 与仓库；本窗无范围内新增 | 已检查 | 无 |
-| SRC-MINIMAX | [当前合同再认证](../_sources/daily-20260623/CURRENT_CONTRACT_RECERTIFICATION_20260914.md)：中英文博客与 Agent Tech Blog；相邻条目为 06-09/06-01，本窗无新增 | 已检查 | 无 |
-| SRC-ARXIV | [canonical raw inventory](../_sources/daily-20260623/canonical-raw-identity-inventory-v2.1.json.gz)；1556 个 first-public owner identity 完成题摘筛选；[V3 audit](../_sources/daily-20260623/v3-admission-audit-20260910.json) | 已检查 | 无 |
+| SRC-OPENAI | 官方 Research、Jun22定点查询及[RSS](https://openai.com/news/rss.xml)对应item；Daybreak `10:00 GMT`落Jun22 BJT，正文受影响机制/发布边界已审 | 已检查 | 无 |
+| SRC-ANTHROPIC | Research当前目录、sitemap及Jun22研究定点检索；无确定新增命中，当前目录未呈现6月完整历史页 | 受阻 | 不把当前首页/lastmod当历史零证明；见第5节 |
+| SRC-GOOGLE-AI | [Research六月单页](https://research.google/blog/2026/06/)6/24→6/16；DeepMind publications检索可见6/25与6/15但非日级完整界；[A24原文](https://blog.google/innovation-and-ai/models-and-research/google-deepmind/deepmind-a24-research-partnership/)核心合作说明候选前关闭；GooglePubs年份目录无日级界 | 受阻 | Blog范围已处理；Pubs缺日级历史目录，见第5节 |
+| SRC-META-AI | 官方Research正文为空；Jun22模型/研究定点查询未给可核实事件 | 受阻 | 未恢复历史目录，不授完整Coverage |
+| SRC-QWEN | 旧入口转新站；官方AgentWorld全文及中英日期、首页/发布时间meta核查 | 受阻 | 正文Jun23与meta Jun22冲突，精确隔离见第5节 |
+| SRC-DEEPSEEK | 官网Research导航及[完整changelog](https://api-docs.deepseek.com/updates/)日期4/24→7/31夹住本窗；Jun22定点检索无新机制事件 | 已检查 | 无 |
+| SRC-MOONSHOT | Kimi Blog旧目录最新2025-11-07；Jun22官方域/组织定点查询无确定新增 | 受阻 | 旧目录不足恢复2026本窗，见第5节 |
+| SRC-TENCENT-HUNYUAN | 动态目录已实际浏览器核查“全部”；7/06→5/21夹住本窗，未把宽机构列表变逐项队列 | 已检查 | 无 |
+| SRC-ZAI | 官方Research当前完整相关日期8/14→6/16→5/20；无Jun22条目 | 已检查 | 无 |
+| SRC-BYTEDANCE-SEED | 五个官方topic页均实际读取至窗口前边界：foundation6/23→6/19、visual7/08→4/23、audio7/20→4/09、infra2025-08、frontier7/07→2025-12；papers第1页6/30→6/19 | 已检查 | 无 |
+| SRC-BAIDU-ERNIE | 技术博客时间序列最新5/09→4/30；Jun22定点查询未获新增 | 已检查 | 无 |
+| SRC-XIAOMI-MIMO | Paper列表6/29→3/13；Blog相关标题及Jun22官方域查询无确定事件，Blog无可读历史日期 | 受阻 | Paper范围已处理；Blog历史日界未恢复 |
+| SRC-MINIMAX | 中英Blog实际HTML时间序列7/31→6/09→6/01；Agent目录当前始于9/19，Jun22官方域定点查询无确定新增 | 受阻 | Blog范围已处理；Agent旧历史目录未恢复 |
+| SRC-ARXIV | 官方假日公告+登记零/正控；七窄主题、notice检索及CL月份相关标题有界补检；10个相关原始abs定点分流。旧池仅[原证据复用](../_sources/daily-20260623/v3-admission-audit-20260910.json) | 已检查 | 不宣称全站修订/撤回穷尽；具体执行见[原始记录](../_sources/daily-20260623/SUPPLEMENT_20261030.md) |
 
 ## 3. 候选与判断
 
@@ -89,8 +98,15 @@
 | [Memory Contagion: Cross-Temporal Propagation of Evaluator Bias via Agent Memory](https://arxiv.org/html/2606.23195v1) | 2026-06-23T08:00:00+08:00 | AGENT-MEMORY；2 + 1 + 2 = 5 | 深入完成 | 已有覆盖：AGENT-MEMORY，[目标章](../../../../books/part-07-agent/77-memory.md)“Memory Transaction Boundary 同时约束 Admission、Visibility 与 Recovery” |
 | [GIF: Locally Sound Geometric Information Flow Control for LLMs](https://arxiv.org/html/2606.23277v1) | 2026-06-23T08:00:00+08:00 | PLATFORM-SECURITY；2 + 2 + 2 = 6 | 深入完成 | 已有覆盖：PLATFORM-SECURITY，[目标章](../../../../books/part-06-ai-infrastructure/72-security.md)“Canonical Action 与 Effect-time Authorization” |
 | [Concordia: JIT-Compiled Persistent-Kernel Checkpointing for Fault-Tolerant LLM Inference](https://arxiv.org/html/2606.23521v1) | 2026-06-23T08:00:00+08:00 | INFER-DECODE；2 + 1 + 2 = 5 | 深入完成 | 已有覆盖：INFER-DECODE，[目标章](../../../../books/part-05-inference-system/44-decode.md)“Decode 的结束条件；Decode-only Compute Branch 仍必须尊重单一 KV Owner” |
+| [Daybreak: Tools for securing every organization in the world](https://openai.com/index/daybreak-securing-the-world/) | 2026-06-22 | 减少拒答、能力增强与受控部署资格是不同发布轴；2 + 2 + 2 = 6 | 深入完成 | 已有覆盖：PLATFORM-SECURITY，[Ch72](../../../../books/part-06-ai-infrastructure/72-security.md)“从资产与信任边界开始”中的规范/人口条件、安全/效用回归与拒绝行为≠身份认证，以及补丁公开≠实例激活段 |
 
 ## 4. 证据与知识整合
+
+### [Daybreak: Tools for securing every organization in the world](https://openai.com/index/daybreak-securing-the-world/)
+
+本轮采用2026-06-22官方发布，正文与[原始RSS](../_sources/daily-20260623/SUP_OPENAI_RSS_20261030.xml)共同确认日期。原文§Updating GPT-5.5-Cyber区分permissive-only preview与此次能力增强，同时保留verified defenders、scoped controls、monitoring及review；§From findings to fixes保留人对调查、应用修改与信息分享的决定权。它支持“拒答策略、能力与部署资格分别验收”的有限发布事实，不披露新训练算法，也不证明生产安全或自动补丁已全部激活；不采用跨协议benchmark涨点作普遍收益。
+
+实际比较 `PLATFORM-SECURITY` [Ch72](../../../../books/part-06-ai-infrastructure/72-security.md)“从资产与信任边界开始”：规范/人口判定、独立安全/效用回归及“改变拒绝行为，不在模型内部建立客户身份认证”已经承载三者分责；同章补丁公开→运行实例替换段又区分公开修复与实际生效。本发布未提供超出这些既有具体论点的新长期机制，故已有覆盖，不重复写入。Source已读[原件](../_sources/daily-20260623/SUP_DAYBREAK_20261030.html)，未运行插件、复现实验或扩大任何访问权限。
 
 ### [BELLS-O: Evaluating the Operational Trade-offs of LLM Supervision Systems](https://arxiv.org/html/2606.20668v1)
 
@@ -445,13 +461,28 @@
 
 ## 5. 缺口与下一步
 
-无
+本轮无普通可执行待办，Books无待写/待POST；以下是本次处理已隔离的外部终态保留项，不是Coverage或Evidence通过。
+
+外部终态保留项（不用于正面Evidence、Books或无遗漏保证）：
+
+- **Qwen-AgentWorld日期冲突：** [官方页](https://qwen.ai/blog?id=qwen-agentworld)实际中英正文显示2026/06/23，官网DOM `article:published_time`却为 `2026-06-22T16:08:30+08:00`，搜索/首页亦显示6/22。原始字段没有一致归属；不能静默选其中一个。缺官方日期纠正、可审计的发布payload或具版本身份的Jun22原公告；取得后只重开该家族日期及采用命题。GitHub6/24开源和arxiv6/23提交是独立事件，不冒充本窗发布。潜贡献已承认，但未评分、未列确定当窗候选或进入Books。
+- **历史目录覆盖：** Anthropic当前Research未呈现完整6月页；GooglePubs只有年份目录、Meta为空、Moonshot旧Blog只到2025；MiMo Blog无历史日期、MiniMaxAgent现目录始于9月。已访问原入口并做Jun22主线定点检索，仍缺相应可核验的Jun22日期段/归档或精确官方事件线索。当前保留这些来源切片限制，不当零命中；以后取得对应日期页/公告，仅恢复该源当天受影响条目，不重跑其他源或全年目录。
+
+窗外线索：22729、22798、23525、23670、23574、23196、23406、23087的Jun22UTC提交不可能在Jun22BJT首次arxiv公开；旧23521只去重，不移动旧日期/分数。23113仅GOOSE挑战组合、22984为暂缓AI-for-Science，题摘判断排除，不追加无用日期请求。以上不是当窗待审队列。
+
+以下为旧50项处理的历史闭合记录，不证明本轮补充窗口Coverage已完整：
 
 准入闭合账目：raw identities=1556；旧候选 provenance=235；V3 候选=50；旧候选降级=185。全部整合项均在当前唯一 owner 的顶层 Review notes 前定位到正文，全部已有覆盖项均绑定正文命题锚点；没有 Books 待写、普通待审或 Materials Request。闭合分类统计已写入 V3 audit：{"AI-for-Science/垂直领域或具身任务，不改变通用基础设施约束": 353, "可映射 ROADMAP，但未改变长期 mechanism/ownership/evaluation/release contract": 429, "局部模型、表示或训练 recipe，未形成长期系统机制": 214, "领域 benchmark/dataset，未形成可迁移评价或发布契约": 510}。
 
 ## 6. 复核
 
-复核者：V3 恢复语义复核（独立于旧 V2.1 报告作者；2026-09-10）
+复核者：jun23_supp_reader（本轮独立非作者）
+
+结论：通过
+
+本轮原始复核见[独立记录R4 DAY](../_sources/daily-20260623/SUP_REVIEW_20261030.md)：核查实际主题/停止边界、10/10新增原始abs的日期分流与代表排除、全部可见修订信号、1/1 Daybreak必要Source/日期/具体NC；核实Qwen日期冲突与六来源历史切片的精确隔离，不把其授为正面Coverage/Evidence。旧50完整行与旧§4证据块、原小时窗及精确baseline保护已检查，无新增Books写入需验。当前V3通过，110个本地引用缺0，限定diffcheck通过；机器结果不代替语义复核，不以旧复核声明替代本轮补查。
+
+历史复核者：V3 恢复语义复核（独立于旧 V2.1 报告作者；2026-09-10）
 
 结论：通过
 

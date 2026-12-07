@@ -1,0 +1,853 @@
+
+# 2607.18839
+
+## v1 https://arxiv.org/html/2607.18839v1
+HPD-Parsing: Hierarchical Parallel Document Parsing
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Related Work
+2.1 VLM-based Document Parsing
+2.2 Acceleration Strategies for Document Parsing
+3 Methodology
+3.1 From Sequential Bottleneck to Hierarchical Parallel Decoding
+3.2 Overview
+3.3 Layout-Coordinated Parallel Decoding
+3.4 Integration with P-MTP
+4 Model Training and Data Curation
+4.1 Staged Adaptation to Hierarchical Parallel Decoding
+4.2 Automated Difficulty-Aware Data Curation Pipeline
+5 Inference Workflow
+6 Experiments
+6.1 Experimental Setup
+6.2 Main Results
+6.3 Qualitative Analysis
+7 Conclusion and Future Work
+References
+License: CC BY 4.0
+arXiv:2607.18839v1 [cs.CL] 21 Jul 2026
+\reportnumber
+001
+HPD-Parsing: Hierarchical Parallel Document Parsing
+Shu Wei ∗ , Jingjing Wu ∗ , Lingshu Zhang ∗ , Qunyi Xie † , Hao Zou, Le Xiang, Xu Fan, Yangliu Xu,
+Manhui Lin, Xiaolong Ma, Cheng Cui, Tengyu Du, YY
+∗ Equal contribution,
+† Project Leader
+https://github.com/PaddlePaddle/PaddleOCR
+https://huggingface.co/PaddlePaddle/HPD-Parsing
+paddleocr@baidu.com
+Abstract
+Efficient teamwork typically combines global coordination with parallel execution, a principle not yet fully reflected in unified Vision-Language Model (VLM)-based document parsers. Existing unified parsers process an entire page jointly but generate its output through a single token-by-token autoregressive trajectory, creating a sequential bottleneck that grows with document length. Such full-page sequential generation overlooks a key property of document parsing: layout must be analyzed globally, whereas block content can be parsed in parallel. Based on this observation, we introduce HPD-Parsing , which replaces full-page autoregressive generation with a H ierarchical P arallel D ecoding paradigm. A main layout branch organizes the overall document structure and dynamically assigns block-level content decoding to concurrent branches, while progressive multi-token prediction (P-MTP) further reduces the decoding steps within each branch. Experiments on public benchmarks show that HPD-Parsing achieves 4,752 tokens per second, delivering 2.62 × 2.62\times the throughput of the fastest existing document parsing model and 3.06 × 3.06\times that of the vanilla autoregressive baseline, while maintaining competitive parsing accuracy. These results establish hierarchical parallel decoding as an effective alternative to full-page autoregressive generation, opening a new direction for efficient unified document parsing.
+Figure 1 : Comparison of decoding paradigms and inference efficiency. (a) Conventional autoregressive decoding generates the full-page output sequentially, whereas HPD-Parsing combines layout-coordinated parallel decoding across document blocks with P-MTP. (b) HPD-Parsing delivers a 3.06 × \times throughput improvement over the autoregressive baseline, while achieving state-of-the-art inference efficiency with competitive parsing accuracy.
+1 Introduction
+Document parsing serves as a fundamental component in a wide range of downstream applications, including information extraction, document retrieval, and Retrieval-Augmented Generation (RAG), placing high demands on parsing accuracy. Compared with traditional pipeline-based systems, recent Vision-Language Model (VLM)-based parsers have substantially improved accuracy and generality by jointly modeling diverse document elements within a unified framework. However, document pages often contain dense content and require long structured outputs, causing VLM-based parsers to incur substantially higher decoding costs than traditional systems because of token-by-token autoregressive generation. As document workloads continue to grow, improving inference efficiency while preserving parsing quality has therefore become an increasingly important problem.
+Existing VLM-based document parsers can be broadly categorized into pipeline-based and unified methods. Pipeline-based methods [ 1 , 2 , 3 , 4 , 5 , 6 , 7 , 8 , 9 ] typically combine specialized components for layout analysis and VLM-based content decoding, enabling flexible region-wise processing with inherently fragmented workflows. Unified methods [ 10 , 11 , 12 , 13 , 9 , 14 , 15 , 16 , 17 , 18 , 19 ] , by contrast, integrate layout parsing and content recognition into a unified sequence generation framework, enabling joint optimization within a single model. Nevertheless, VLM-based decoding in existing parsers is still predominantly autoregressive, requiring document content to be generated token by token. This serial generation process leads to high inference latency and limited throughput, making it difficult to satisfy the efficiency requirements of large-scale document parsing.
+To alleviate the inference bottleneck, recent studies have pursued two complementary directions. One line of work reduces attention cost by shortening the effective context. DeepSeek-OCR [ 17 , 18 ] compresses visual tokens to reduce redundancy in high-resolution document inputs, while Unlimited OCR [ 20 ] introduces Reference Sliding Window Attention (R-SWA) to bound the textual KV cache during long-sequence decoding. A second line of work shortens the generation path by increasing decoding parallelism. Youtu-Parsing [ 6 ] introduces query- and token-level parallelism for region-wise recognition, GLM-OCR [ 9 ] employs Multi-Token Prediction (MTP) to advance multiple tokens per decoding step, and HunyuanOCR-1.5 [ 21 ] adapts DFlash for parallel draft generation. These advances offer complementary efficiency improvements, while the broader decoding paradigm for full-page document generation remains underexplored.
+Beyond existing acceleration strategies, we observe a fundamental mismatch in unified document parsing: while page-level parsing requires global coordination, content decoding is largely localized. The global layout determines the spatial structure, region relationships, and reading order of a document, whereas the detailed content of each region is primarily grounded in its corresponding visual evidence and exhibits limited dependence on distant regions. This makes a single full-page autoregressive trajectory unnecessarily sequential. Moreover, the strong visual grounding of localized content yields relatively predictable generation trajectories, making document parsing well suited to multi-token prediction. Motivated by this insight, we propose HPD-Parsing, a high-throughput document parser built on Hierarchical Parallel Decoding . A main layout branch performs global coordination and dynamically decomposes the conventional single decoding trajectory into concurrent local content branches with shared-prefix KV cache reuse. Within each branch, P-MTP [ 22 ] further reduces decoding steps by predicting multiple future tokens at each iteration. Collectively, these designs shorten the effective sequential decoding path across branches and within each branch while preserving a unified generation framework. To maintain parsing accuracy during this paradigm transition, we further adopt staged adaptation and automated difficulty-aware data curation. As shown in Figure 1 (b), HPD-Parsing achieves best throughout while maintaining competitive parsing accuracy.
+In summary, the key contributions of HPD-Parsing are as follows:
+•
+Hierarchical Parallel Decoding for High-Throughput Document Parsing.
+We introduce Hierarchical Parallel Decoding (HPD), a new decoding paradigm that restructures full-page autoregressive generation into globally coordinated, localized parallel decoding. A main layout branch performs global coordination and dynamically decomposes the conventional single decoding trajectory into concurrent content branches, each responsible for a localized document region. Within each branch, P-MTP further reduces the number of decoding steps by predicting multiple future tokens at each iteration. Together with shared-prefix KV cache reuse, HPD substantially shortens the effective sequential decoding path along both branch and token dimensions.
+•
+Staged Adaptation with Automated Difficulty-Aware Data Curation.
+We develop a staged adaptation strategy that transfers conventional autoregressive document parsing capabilities to the proposed hierarchical parallel decoding paradigm while preserving parsing accuracy. The strategy is supported by an automated difficulty-aware data curation pipeline that integrates large-scale data collection, model-assisted annotation, difficulty estimation, and balanced sampling. By progressively adapting the model and emphasizing challenging samples, the training framework mitigates the accuracy degradation caused by the transition to parallel decoding with minimal manual annotation effort.
+•
+State-of-the-Art Throughput with Competitive Parsing Accuracy.
+HPD-Parsing achieves state-of-the-art inference efficiency on OmniDocBench v1.6, reaching a peak throughput of 4,752 Tokens Per Second (TPS) . It delivers 1.62 × 1.62\times the throughput of the fastest existing document parsing model and more than 3.06 × 3.06\times that of its autoregressive baseline, while maintaining competitive parsing accuracy. These results demonstrate that document parsing can be effectively executed through global layout coordination and localized parallel decoding rather than a single sequential generation trajectory.
+2 Related Work
+2.1 VLM-based Document Parsing
+Existing VLM-based document parsers can be broadly categorized into pipeline-based and unified methods according to their system organization. Pipeline-based methods [ 1 , 2 , 3 , 4 , 5 , 6 , 7 , 8 , 9 ] decompose document parsing into a sequence of specialized stages, typically including page-level layout analysis followed by VLM-based recognition or content decoding for localized regions. This modular design enables flexible optimization for different document elements and has demonstrated strong parsing performance in systems such as the PaddleOCR-VL and MinerU series. However, coordinating multiple components also increases system complexity and may propagate localization errors to subsequent recognition stages.
+Unified methods [ 10 , 11 , 12 , 13 , 9 , 14 , 15 , 16 , 17 , 18 , 19 , 20 , 21 ] instead formulate layout parsing, reading-order prediction, and content recognition within a unified sequence generation framework. Recent studies have improved this paradigm through large-scale data curation [ 23 , 13 , 10 , 11 ] , multi-task supervision and output formatting [ 12 ] , and reinforcement learning [ 16 , 10 , 19 ] . Despite substantial progress in parsing accuracy, VLM-based decoders in both paradigms remain predominantly autoregressive. Whether applied to localized regions or an entire page, document content is generally generated token by token, resulting in substantial inference latency for text-dense documents with long structured outputs.
+2.2 Acceleration Strategies for Document Parsing
+Recent studies have accelerated VLM-based document parsing along two complementary dimensions: reducing per-step computation and shortening the sequential decoding path. DeepSeek-OCR [ 17 , 18 ] compresses visual tokens to reduce the attention cost of high-resolution document inputs, while Unlimited OCR [ 20 ] introduces Reference Sliding Window Attention (R-SWA) to maintain a bounded textual KV cache during long-sequence generation. Both approaches improve efficiency by limiting the effective context processed at each decoding step. Complementary efforts increase parallelism within the decoding process to reduce the number of sequential decoding rounds. Youtu-Parsing [ 6 ] introduces query- and token-level parallelism for region-wise content recognition, while GLM-OCR [ 9 ] employs Multi-Token Prediction (MTP) to advance multiple tokens per decoding step. HunyuanOCR-1.5 [ 21 ] further adapts DFlash to OCR decoding, enabling parallel draft generation for faster autoregressive inference. Collectively, these methods reduce the cost of context processing or accelerate token generation within the conventional autoregressive pipeline. Yet, how to restructure full-page document generation beyond the conventional autoregressive trajectory remains largely unexplored.
+3 Methodology
+3.1 From Sequential Bottleneck to Hierarchical Parallel Decoding
+Figure 2 : Profiling results on a standard InternVL3.5-1B-based autoregressive parsing model show that decoder latency increases rapidly with output length and becomes the dominant inference cost.
+Before introducing HPD-Parsing, we first analyze the inference bottleneck of standard autoregressive document parsing. For this purpose, we train a baseline document parser using InternVL3.5-1B as the backbone. The model follows the conventional unified VLM-based parsing pipeline: a document image is first encoded into visual tokens, after which the complete parsing result is generated token by token by the LLM decoder. As shown in Figure 2 , we profile the encoder and decoder latency across samples grouped by output length using vLLM with an inference batch size of 16.
+As the output length increases, encoder latency remains relatively stable despite moderate variation in the number of visual tokens. Decoder latency, by contrast, grows rapidly with sequence length and progressively dominates the overall inference cost. For samples with long outputs, decoding can take nearly 500 times longer than visual encoding. These results indicate that the primary efficiency bottleneck of unified document parsing lies not in full-page visual processing, but in the long sequential execution path imposed by token-by-token autoregressive decoding.
+Overcoming this bottleneck requires reconsidering the organization of document generation. Although document parsing relies on global coordination to determine spatial structure, region relationships, and reading order, the detailed content of each region is largely localized. Text paragraphs, tables, and formulas are primarily grounded in their corresponding visual regions and typically exhibit limited dependence on the detailed content of distant regions. Therefore, global document structure must be coordinated jointly, but regional contents need not be generated sequentially along a single autoregressive trajectory.
+This observation motivates a hierarchical decoding organization. A main layout branch establishes the global layout structure and reading order, while dynamically decomposing the conventional single decoding trajectory into concurrent local content branches. Each content branch decodes a localized region, with shared-prefix KV cache reuse avoiding redundant computation. Within each branch, strong grounding in local visual evidence further makes the generation trajectory more predictable, creating favorable conditions for Progressive Multi-Token Prediction (P-MTP) to reduce the number of autoregressive decoding steps. Based on these insights, we formulate document parsing as Hierarchical Parallel Decoding : global layout coordination enables localized parallel decoding across content branches, while P-MTP further accelerates generation within each branch.
+3.2 Overview
+As illustrated in Figure 3 , HPD-Parsing adopts InternVL3.5-1B [ 24 ] as its backbone, comprising a 0.3B InternViT visual encoder and a 0.8B LLM decoder. The visual encoder extracts high-resolution document representations, which are projected into the language space and processed by the decoder for unified document parsing.
+Visual Encoder. InternViT adopts dynamic tile-based cropping to efficiently preserve high-resolution details. During both training and inference, each input image is adaptively partitioned into up to 24 tiles according to its resolution and aspect ratio. Each tile is resized to 448 × 448 448\times 448 and independently encoded, after which the resulting visual tokens are fed into the LLM.
+Figure 3 : HPD-Parsing accelerates document parsing through a hierarchical parallel decoding paradigm that combines layout-coordinated branch decoding with P-MTP. In (a), the input document image is encoded into visual tokens under predefined aspect ratios. A main layout branch coordinates the global document structure and dynamically forks multiple content branches for concurrent localized decoding, while reusing the shared-prefix KV cache. Within each branch, P-MTP further shortens the decoding path through progressive look-ahead prediction. In (b), P-MTP comprises a lightweight prediction module and a progressive loss-weighting strategy for supervising predictions at increasing look-ahead depths.
+LLM Decoder. LLM Decoder is adapted from the Qwen3-0.6B architecture, constituting approximately 0.8B parameters of the overall framework. It consists of 28 Transformer layers with a hidden dimension of 1024 and an intermediate FFN size of 3072. To manage attention complexity, the decoder utilizes Grouped-Query Attention (GQA) configured with 16 query heads and 8 key-value heads. SwiGLU is adopted as the activation function coupled with RMSNorm. Built upon this decoder, HPD-Parsing replaces the conventional single autoregressive trajectory with layout-coordinated dynamic branch forking, enabling the main layout branch and localized content branches to decode concurrently. Our previously proposed P-MTP is further integrated into each branch to reduce the remaining autoregressive decoding steps. The layout-coordinated branch decoding mechanism and its integration with P-MTP are described in Section 3.3 and Section 3.4 , respectively.
+3.3 Layout-Coordinated Parallel Decoding
+HPD-Parsing introduces layout-coordinated parallel decoding to exploit the structural locality of document pages and shorten the sequential execution path of full-page generation. Rather than generating the complete parsing result along a single autoregressive trajectory, it assigns different decoding roles to global layout coordination and localized content generation. A main layout branch sequentially establishes the document structure in reading order, while content branches are dynamically forked to decode individual layout regions concurrently.
+Decoding Roles and Sequence Formats.
+The hierarchical decoding process comprises two types of branches:
+•
+Layout branch. The main layout branch generates a structured sequence following the natural reading order of the page. Each layout unit is represented by its category, normalized spatial coordinates, and a routing token <FORK> , which indicates that the corresponding regional content can be decoded by a separate branch.
+•
+Content branch. Each local content branch generates the content associated with one layout unit. Its input consists of the shared visual context and the structural prefix corresponding to that unit, followed by a transition token <CHILD> that marks the beginning of localized content generation.
+Branch-specific Sequence Supervision.
+Based on the two sequence formats, each original document annotation is transformed into a layout-branch sequence and a set of block-specific content-branch sequences. For layout parsing, all valid tokens in the structural sequence are supervised. For content decoding, the visual context and block-specific structural prefix serve only as conditioning information, while supervision is restricted to the localized transcription following <CHILD> . The corresponding validity mask is defined as
+ℳ t dec = 𝕀 ⁡ ( t > t ⟨ CHILD ⟩ ) , \mathcal{M}_{t}^{\text{dec}}=\mathbb{I}(t>t_{\langle\text{CHILD}\rangle}),
+(1)
+where t ⟨ CHILD ⟩ t_{\langle\mathrm{CHILD}\rangle} denotes the position of <CHILD> in the content-decoding sequence. This masking strategy allows the structural prefix to condition localized generation without requiring the content branch to reproduce the shared context.
+Dynamic Branch Forking and Efficient Context Isolation.
+During inference, HPD-Parsing maintains a main layout branch that progressively predicts document regions in reading order. Whenever the layout branch emits a <FORK> token, the inference scheduler creates a localized content branch for the corresponding region. The new branch reuses the available visual and structural-prefix KV cache, replaces <FORK> with <CHILD> , and begins generating the regional content. Meanwhile, the main layout branch continues to identify subsequent regions, allowing multiple content branches to decode concurrently.
+This design avoids redundant prefix computation. Each content branch shares the visual context and the layout prefix available at its forking position, while maintaining only its own incremental content KV cache. Consequently, a newly created branch does not need to re-encode the document image or repeat the common prefill computation. More importantly, each content branch is isolated from the detailed textual histories of unrelated regions. Under conventional full-page autoregressive decoding, every newly generated token attends to the complete preceding output sequence, causing the active KV cache and per-step attention cost to grow continuously with document length. In HPD-Parsing, each branch attends only to the shared visual context, its associated structural prefix, and its own localized generation history. This combination of shared-prefix reuse and localized context isolation shortens the active attention horizon and enables efficient concurrent decoding.
+3.4 Integration with P-MTP
+Layout-coordinated parallel decoding removes unnecessary sequential dependencies across document regions, but token generation within each active branch remains autoregressive. To further shorten the intra-branch decoding trajectories, HPD-Parsing integrates Progressive Multi-Token Prediction (P-MTP) into both the main layout branch and localized content branches.
+P-MTP employs a lightweight residual MLP to progressively predict multiple future tokens from the decoder hidden states. At decoding position t t and look-ahead depth k k , the module combines the preceding hidden representation with the embedding of the previously predicted token, and projects the resulting feature through the shared LM head to obtain the speculative distribution p ^ t k \hat{p}_{t}^{k} . To stabilize predictions at increasing look-ahead depths, P-MTP adopts progressive loss weighting that assigns larger weights to reliable speculative trajectories.
+Under hierarchical parallel decoding, standard next-token prediction and progressive look-ahead prediction are jointly optimized across all decoding branches:
+ℒ = ∑ k = 0 K ∑ t = 0 N ℳ t + k + 1 ​ 𝒲 t , k ​ ℓ ​ ( p ^ t k , y t + k + 1 ) ∑ t = 0 N ℳ t + k + 1 , \mathcal{L}=\sum_{k=0}^{K}\frac{\sum_{t=0}^{N}\mathcal{M}_{t+k+1}\mathcal{W}_{t,k}\ell\!\left(\hat{p}_{t}^{k},y_{t+k+1}\right)}{\sum_{t=0}^{N}\mathcal{M}_{t+k+1}},
+(2)
+where k = 0 k=0 denotes the standard next-token objective, while k ⩾ 1 k\geqslant 1 denotes progressive multi-token prediction. We set 𝒲 t , 0 = 1 \mathcal{W}_{t,0}=1 for standard next-token prediction. For k ⩾ 1 k\geqslant 1 , 𝒲 t , k \mathcal{W}_{t,k} denotes the progressive loss weight assigned to the depth- k k prediction at position t t , which combines a distance-dependent decay with path- and target-consistency signals to down-weight unreliable long-range predictions as detailed in our previous work [ 22 ] . The mask ℳ t + k + 1 \mathcal{M}_{t+k+1} specifies whether the target position is valid within the corresponding decoding branch. All valid positions are supervised for full-page and layout parsing, whereas content branches follow the content-validity rule defined in Equation 1 .
+During inference, P-MTP allows each active branch to draft multiple future tokens, verify them in parallel, and accept several tokens within a single decoding step. With an average accepted length of 6.6 tokens per step, it substantially reduces the decoding iterations required within both layout and content branches. Collectively, layout-coordinated branch concurrency and P-MTP shorten the decoding path across branches and within each branch, respectively.
+4 Model Training and Data Curation
+HPD-Parsing is built on the open-source InternVL-3.5 1B and further adapted through a staged training strategy supported by a scalable data curation pipeline. This section first describes how the model transitions from conventional full-page parsing to hierarchical parallel decoding, and then introduces the construction and refinement of the corresponding training data.
+4.1 Staged Adaptation to Hierarchical Parallel Decoding
+The training strategy of HPD-Parsing is designed to progressively acquire general document parsing capability, adapt the model to hierarchical parallel decoding, and improve task-specific output quality. Conventional full-page sequence generation provides dense supervision over complete parsing outputs and is therefore suitable for learning broad recognition, structural understanding, and reading-order modeling. However, hierarchical parallel decoding introduces distinct decoding roles for global layout coordination and localized content generation, which require branch-specific supervision. Moreover, the explicit decomposition of document outputs makes component-level reward assignment more tractable. Based on these considerations, we adopt a three-stage training strategy.
+•
+Stage 1: Document Parsing Capacity Initialization.
+In the first stage, HPD-Parsing is trained using the conventional full-page sequence generation format to acquire general document parsing capability. Each document image is paired with its complete parsing output, providing dense supervision for text recognition, layout understanding, reading-order modeling, and structured generation. This formulation allows the model to learn from complete page-level sequences before being exposed to the hierarchical decoding format. Both the backbone and the P-MTP module are optimized under the joint objective in Equation 2 , where all valid positions in the full-page output are supervised. This stage also enables P-MTP to acquire progressive look-ahead prediction capability from large-scale sequential outputs.
+•
+Stage 2: Decoding Paradigm Shift and Hard-case Optimization. Starting from the full-page parser initialized in Stage 1, the second stage adapts the model to hierarchical parallel decoding through branch-specific supervision. Each page is reorganized into two types of training instances corresponding to the decoding roles introduced in Section 3.3 : global layout parsing and localized content decoding. Layout instances supervise the complete structural sequence, allowing the main branch to learn document organization, region assignment, and reading order. Content instances apply the validity mask in Equation 1 , such that only the localized transcription following <CHILD> contributes to the objective. P-MTP is optimized under the same masks, extending each branch from next-token prediction to progressive look-ahead prediction. Since the model has already acquired general parsing capability, this stage primarily focuses on learning the new decoding format and strengthening performance on challenging document structures.
+•
+Stage 3: Reward-Guided Optimization. In the final stage, we perform lightweight reinforcement learning to improve output consistency and failure-prone parsing behaviors. The hierarchical output structure allows reward signals to be assigned to different parsing components more directly. We therefore construct task-aware rewards for formula quality, table parsing, and layout prediction, together with count-based consistency rewards. These signals provide fine-grained feedback on recognition fidelity, structural accuracy, and output conformity, enabling targeted optimization without substantially altering the general parsing capability acquired in the preceding stages.
+4.2 Automated Difficulty-Aware Data Curation Pipeline
+To construct diverse and reliable training data for the different training stages of HPD-Parsing, we develop an automated difficulty-aware data curation pipeline, as illustrated in Figure 4 . The pipeline consists of four stages: feature-based clustering and sampling, multi-model annotation and difficulty estimation, VLM-based refinement, and distribution balancing.
+Clustering and Sampling.
+The first stage aims to improve data coverage while reducing redundancy. We extract visual feature representations from raw document images and group samples with similar document characteristics into clusters. Representative samples are then selected from different clusters, preventing the curated dataset from being dominated by highly repetitive layouts or visually similar pages. This process provides a diverse and scalable data pool for subsequent annotation.
+Multi-model Annotation and Difficulty Estimation.
+The sampled documents are annotated using complementary open-source document parsing models, including PaddleOCR-VL-1.5 and MinerU-2.5 Pro. Their predictions are used to construct initial pseudo-labels. Meanwhile, an intermediate HPD-Parsing checkpoint generates parsing results for the same samples. We evaluate the checkpoint predictions against the pseudo-labels using the OmniDocBench evaluation protocol and categorize samples into Easy, Medium, and Hard groups according to their parsing discrepancies. Samples that can be reliably parsed by the intermediate model are assigned to the easier groups, whereas samples exhibiting textual or structural errors are treated as hard cases.
+Figure 4 : Overview of the automated difficulty-aware data curation pipeline, which consists of four stages: Clustering and Sampling, Multi-model Annotation and Difficulty Estimation, VLM-based Refinement and Distribution Balancing.
+VLM-based Refinement.
+Hard samples are further processed through an iterative refinement procedure. A stronger VLM first examines the current annotation and identifies potential errors in text recognition, structure, or formatting. Based on the detected error types, the prompt is adjusted using predefined rules and the annotation is regenerated or corrected. The refined result is then evaluated again by the VLM. This process continues until the annotation satisfies the quality criterion or reaches a maximum of N N refinement attempts. The refinement stage is particularly beneficial for complex samples containing dense tables, multi-column layouts, formulas, or ambiguous region structures.
+Distribution Balancing.
+After annotation and refinement, the curated samples are balanced across both difficulty levels and document attributes. We regulate the proportions of Easy, Medium, and Hard samples to prevent the training data from being dominated by straightforward cases. We further balance the occurrence of major document elements and layout characteristics, including text blocks, tables, formulas, and complex layouts. The resulting dataset provides broader structural coverage and more reliable supervision for training under the hierarchical parallel decoding paradigm.
+The pipeline is instantiated differently across the three training stages described in Section 4.1 . For Stage 1, we construct 2.8 million representative full-page training samples through large-scale feature clustering, filtering, and sampling, with annotations generated primarily by MinerU-2.5 Pro. This stage emphasizes broad document coverage and scalable capability initialization. For Stage 2, we construct 100K branch-specific samples from the more thoroughly curated portion of the data pool. These samples undergo multi-model annotation, difficulty estimation, distribution balancing, and, for challenging cases, iterative refinement with a stronger VLM before being converted into the global layout parsing and localized content decoding formats. For Stage 3, we further select 600 representative hard cases from the refined data pool and organize them according to component-specific error patterns, providing targeted samples for task-aware reward optimization.
+5 Inference Workflow
+To realize Hierarchical Parallel Decoding during inference, we extend the standard first-come-first-served (FCFS) scheduling framework with Layout-Coordinated Parallel Decoding and P-MTP. The resulting workflow dynamically forks concurrent content branches with shared-prefix KV cache reuse and accelerates token generation across all decoding branches, as formalized in Algorithm 1 .
+Algorithm 1 FCFS Scheduling + Hierarchical Parallel Decoding
+Input: KV occupancy threshold τ \tau , draft window K K , concurrency cap N max N_{\max}
+Output: Decoded output sequences for all requests
+Data:
+𝒫 \mathcal{P} : Active processing pool; 𝒬 \mathcal{Q} : Waiting queue; ℳ ⁡ [ r ] \mathcal{M}[r] : KV blocks of request r r ;
+queue_dirty ∈ { 𝚝𝚛𝚞𝚎 , 𝚏𝚊𝚕𝚜𝚎 } \textit{queue\_dirty}\in\{\mathtt{true},\mathtt{false}\} : Queue status flag; fork ​ _ ​ rel ⁡ [ p ] \operatorname{fork\_rel}[p] : Active children of parent p p
+1
+while engine is running do
+// FCFS Scheduling.
+2
+if queue_dirty then
+3
+foreach r ∈ 𝒬 r\in\mathcal{Q} do
+4
+if r . is_child r.\textit{is\_child} then
+5
+p ← r . parent_id p\leftarrow r.\textit{parent\_id} , m ← | fork ​ _ ​ rel ⁡ [ p ] | m\leftarrow|\operatorname{fork\_rel}[p]| ;
+6
+key ​ ( r ) ← ( 0 , arrival ​ ( p ) , − m , arrival ​ ( r ) ) \textit{key}(r)\leftarrow(0,\;\textit{arrival}(p),\;-m,\;\textit{arrival}(r)) ;
+7
+else
+8
+key ​ ( r ) ← ( 1 , arrival ​ ( r ) ) \textit{key}(r)\leftarrow(1,\;\textit{arrival}(r)) ;
+9
+𝒬 ← sort ​ _ ​ by ​ _ ​ key ⁡ ( 𝒬 ) \mathcal{Q}\leftarrow\operatorname{sort\_by\_key}(\mathcal{Q}) ; queue_dirty ← 𝚏𝚊𝚕𝚜𝚎 \textit{queue\_dirty}\leftarrow\mathtt{false} ; // Sort waiting queue
+10
+foreach r ∈ 𝒫 r\in\mathcal{P} do
+11
+while AllocKV ⁡ ( ℳ ⁡ [ r ] ) = 𝚗𝚞𝚕𝚕 \operatorname{AllocKV}(\mathcal{M}[r])=\mathtt{null} do
+12
+v ← arg ⁡ max r ′ ∈ 𝒫 ​ arrival ​ ( r ′ ) v\leftarrow\arg\max_{r^{\prime}\in\mathcal{P}}\,\textit{arrival}(r^{\prime}) ; // Preempt youngest
+13
+PartialFree ⁡ ( ℳ ⁡ [ v ] ) \operatorname{PartialFree}(\mathcal{M}[v]) ; 𝒬 . prepend ⁡ ( v ) \mathcal{Q}.\operatorname{prepend}(v) ;
+14
+if v = r v=r then break ;
+15
+while 𝒬 ≠ ∅ \mathcal{Q}\neq\emptyset do
+16
+r ← 𝒬 . peek ⁡ ( ) r\leftarrow\mathcal{Q}.\operatorname{peek}() ;
+17
+if ¬ r . is_child \lnot r.\textit{is\_child} and ( KVUsage ⁡ ( KVPool ) > τ ​ 𝐨𝐫 ​ | 𝒫 | ≥ N max ) (\operatorname{KVUsage}(\operatorname{KVPool})>\tau\ \mathbf{or}\ |\mathcal{P}|\geq N_{\max}) then break ;
+18
+𝒬 . pop ⁡ ( ) \mathcal{Q}.\operatorname{pop}() ; 𝒫 . append ⁡ ( r ) \mathcal{P}.\operatorname{append}(r) ; // Gate parents only; children bypass
+// P-MTP based Speculative Decoding & Verification
+19
+parallel for r ∈ 𝒫 r\in\mathcal{P} do r . spec_tokens ← f d ( r . context ) r.\text{spec\_tokens}\leftarrow f_{d}(r.\text{context}) ;
+20
+foreach r ∈ 𝒫 r\in\mathcal{P} do
+21
+n acc ← max { k ∣ 𝒚 n + i ∗ = t ^ i , ∀ i ⩽ k } n_{\mathrm{acc}}\leftarrow\max\{k\mid\boldsymbol{y}^{*}_{n+i}=\hat{t}_{i},\;\forall i\leqslant k\} ; r . len ← r . len + n acc + 1 − ( K − n acc ) r.\textit{len}\leftarrow r.\textit{len}+n_{\mathrm{acc}}+1-(K-n_{\mathrm{acc}}) ;
+22
+WriteKV ( ℳ [ r ] , r . len ) \operatorname{WriteKV}(\mathcal{M}[r],\;r.\textit{len}) ;
+// Fork Detection & KV Zero-Copy Sharing
+23
+foreach r ∈ 𝒫 , t ∈ 𝐘 r r\in\mathcal{P},\,t\in\boldsymbol{Y}_{r} do
+24
+if t = ForkId ​ 𝐚𝐧𝐝 ​ ¬ r . is_child t=\textsc{ForkId}\ \mathbf{and}\ \lnot r.\textit{is\_child} then
+25
+c ← r . SpawnChild ⁡ ( ) c\leftarrow r.\operatorname{SpawnChild}() ; KVManager . fork ​ _ ​ ptr ⁡ ( ℳ ⁡ [ r ] , ℳ ⁡ [ c ] ) \operatorname{KVManager.fork\_ptr}(\mathcal{M}[r],\mathcal{M}[c]) ;
+26
+𝒬 . add ⁡ ( c ) \mathcal{Q}.\operatorname{add}(c) ; fork ​ _ ​ rel [ r . id ] . add ( c ) \operatorname{fork\_rel}[r.\textit{id}].\operatorname{add}(c) ; queue_dirty ← 𝚝𝚛𝚞𝚎 \textit{queue\_dirty}\leftarrow\mathtt{true} ;
+// Reference-Counted Resource Release
+27
+foreach r ∈ 𝒫 r\in\mathcal{P} with r . status = Done r.\textit{status}=\textsc{Done} do
+28
+𝒫 . remove ⁡ ( r ) \mathcal{P}.\operatorname{remove}(r) ;
+29
+foreach b ∈ ℳ ⁡ [ r ] b\in\mathcal{M}[r] do
+30
+b . ref_count ← b . ref_count − 1 b.\textit{ref\_count}\leftarrow b.\textit{ref\_count}-1 ;
+31
+if b . ref_count = 0 b.\textit{ref\_count}=0 then KVPool . free ⁡ ( b ) \operatorname{KVPool}.\operatorname{free}(b) ;
+32
+if r . is_child r.\textit{is\_child} then
+33
+fork ​ _ ​ rel [ r . parent_id ] . remove ( r ) \operatorname{fork\_rel}[r.\textit{parent\_id}].\operatorname{remove}(r) ;
+34
+if | fork ​ _ ​ rel [ r . parent_id ] | = 0 |\operatorname{fork\_rel}[r.\textit{parent\_id}]|=0 then
+35
+Emit ( InterleaveOutputs ( r . parent_id ) ) \operatorname{Emit}(\operatorname{InterleaveOutputs}(r.\textit{parent\_id})) ;
+36
+CleanupForkData ( r . parent_id ) \operatorname{CleanupForkData}(r.\textit{parent\_id}) ;
+6 Experiments
+6.1 Experimental Setup
+Implementation Details.
+We conduct all experiments on 8 NVIDIA A800 GPUs, each with 80GB of memory. Our model is built upon OpenGVLab/InternVL3.5-1B, and all parameters are optimized without freezing the vision encoder or aligner. The training process consists of three stages. In the first stage, Document Parsing Capacity Initialization, the model acquires general document parsing capabilities with an initial learning rate of 1 × 10 − 4 1\times 10^{-4} . In the second stage, Decoding Paradigm Shift and Hard-case Optimization, the model is adapted to the proposed hierarchical parallel decoding paradigm and further optimized on challenging cases using an initial learning rate of 1 × 10 − 5 1\times 10^{-5} . In the third stage, Reward-Guided Optimization., we further refine the model through reinforcement learning with a learning rate of 5 × 10 − 7 5\times 10^{-7} and a global batch size of 96. We use bfloat16 precision throughout all three stages. For the first two stages, we train for 1 epoch, set the per-device batch size to 2, and use 8 gradient accumulation steps, resulting in an effective global batch size of 128. The maximum sequence length is set to 16,000 tokens, with a warmup ratio of 0.05. We adopt DeepSpeed ZeRO-1 with gradient checkpointing to reduce memory consumption and use FlashAttention for efficient attention computation.
+For inference, we build our deployment system upon vLLM 0.17.1 and evaluate the throughout on NVIDIA A800 GPUs with 80GB memory. We implement the proposed hierarchical decoding mechanism within the vLLM serving framework, while preserving its first-come-first-served scheduling policy to maintain stable online serving behavior. The maximum generation length is set to 8,000 tokens for each decoding branch.
+Evaluation Metrics.
+We evaluate our model on widely-adopted document parsing benchmarks: OmniDocBench, which comprehensively assess document parsing capabilities across multiple dimensions including text recognition, formula recognition, table structure extraction, and reading order prediction. Following standard practices in document parsing literature, we adopt task-specific metrics for comprehensive evaluation: (1) Text Edit Distance (Edit ↓ \downarrow ) measures character-level accuracy for text recognition; (2) Formula CDM (CDM ↑ \uparrow ) evaluates mathematical formula recognition quality; (3) Table TEDS (TEDS ↑ \uparrow ) and Table TEDS-S (TEDS-S ↑ \uparrow ) assess table structure extraction accuracy with and without content recognition; (4) Reading Order Edit Distance (Edit ↓ \downarrow ) quantifies the correctness of predicted reading sequences. The Overall score is computed as the weighted average across text, formula and table recognition.
+6.2 Main Results
+Table 1 : Performance comparison on OmniDocBench v1.6. Best results in each category are in bold .
+Model Type
+Methods
+Size
+Overall ↑ \uparrow
+TextEdit ↓ \downarrow
+FormulaCDM ↑ \uparrow
+TableTEDS ↑ \uparrow
+TableTEDS-S ↑ \uparrow
+ReadOrderEdit ↓ \downarrow
+General VLMs
+InternVL3.5-241B [ 24 ]
+241B
+83.76
+0.130
+89.95
+74.35
+79.78
+0.215
+Kimi K2.5 [ 25 ]
+1T
+84.53
+0.107
+83.50
+80.76
+84.00
+0.211
+GPT-5.2 [ 26 ]
+-
+86.59
+0.114
+88.21
+82.95
+87.93
+0.193
+Qwen3-VL-235B [ 27 ]
+235B
+89.78
+0.063
+92.55
+83.07
+86.75
+0.166
+Gemini 3 Flash [ 28 ]
+-
+92.62
+0.066
+95.16
+89.29
+93.51
+0.172
+Gemini 3 Pro [ 28 ]
+-
+92.91
+0.064
+95.99
+89.15
+92.96
+0.165
+Ovis2.6-30B-A3B [ 29 ]
+30B
+93.70
+0.035
+95.17
+89.44
+92.40
+0.135
+Specialized VLMs
+(Pipeline)
+Dolphin-1.5 [ 7 ]
+0.3B
+86.52
+0.094
+87.49
+81.43
+84.82
+0.167
+MonkeyOCR-pro-3B [ 30 ]
+3B
+88.57
+0.074
+88.74
+84.35
+88.62
+0.189
+Dolphin-v2 [ 8 ]
+3B
+89.50
+0.069
+91.01
+84.40
+87.44
+0.150
+OpenDoc-0.1B [ 31 ]
+0.1B
+90.67
+0.049
+93.02
+83.88
+87.45
+0.140
+MinerU-2.5 [ 32 ]
+1.2B
+93.04
+0.045
+95.77
+87.88
+91.47
+0.130
+Youtu-Parsing [ 6 ]
+2.5B
+93.74
+0.044
+93.63
+92.02
+95.00
+0.116
+PaddleOCR-VL [ 1 ]
+0.9B
+94.18
+0.040
+95.91
+90.65
+93.74
+0.135
+PaddleOCR-VL-1.5 [ 2 ]
+0.9B
+94.93
+0.038
+96.89
+91.67
+94.37
+0.130
+GLM-OCR [ 9 ]
+0.9B
+95.22
+0.044
+97.18
+92.83
+95.39
+0.133
+MinerU2.5-Pro [ 4 ]
+1.2B
+95.75
+0.036
+97.45
+93.42
+95.92
+0.120
+PaddleOCR-VL-1.6 [ 33 ]
+0.9B
+96.3
+0.032
+97.5
+94.8
+97.11
+0.127
+Specialized VLMs
+(Unified)
+POINTS-Reader [ 34 ]
+3B
+83.37
+0.096
+85.72
+73.98
+77.40
+0.198
+Nanonets-OCR-s [ 35 ]
+3B
+83.61
+0.108
+81.46
+80.18
+84.51
+0.213
+olmOCR [ 36 ]
+7B
+85.74
+0.139
+88.10
+83.00
+87.17
+0.216
+OCRVerse [ 37 ]
+4B
+88.60
+0.063
+89.61
+82.44
+86.27
+0.163
+DeepSeek-OCR 2 [ 18 ]
+3B-A0.5B
+90.25
+0.050
+91.84
+83.89
+87.75
+0.144
+dots.ocr [ 13 ]
+3B
+90.77
+0.048
+89.95
+87.18
+90.58
+0.138
+FireRed-OCR [ 10 ]
+2B
+93.26
+0.037
+95.44
+88.04
+91.06
+0.131
+Logics-Parsing-v2 [ 19 ]
+4B
+93.33
+0.041
+95.65
+88.42
+91.98
+0.137
+Qianfan-OCR [ 11 ]
+4B
+93.90
+0.040
+95.08
+90.53
+93.31
+0.130
+Unlimited OCR [ 20 ]
+3B-A0.5B
+93.92
+0.042
+95.79
+90.16
+93.32
+0.129
+HunyuanOCR-1.5 [ 21 ]
+1B
+94.74
+0.039
+94.50
+93.67
+94.71
+0.129
+Ours (HPD-Parsing)
+1B
+94.91
+0.039
+97.28
+91.35
+94.11
+0.124
+Effectiveness Comparison.
+Table 1 compares HPD-Parsing with state-of-the-art document parsing methods on OmniDocBench v1.6. By combining global layout coordination with localized parallel decoding, HPD-Parsing preserves page-level structure while reducing the impact of difficult regions on the overall output. With only 1B parameters, it achieves an overall score of 94.91, establishing a new state of the art among end-to-end unified parsers and outperforming larger models such as Qianfan-OCR, Logics-Parsing-v2, and FireRed-OCR. It also remains competitive with leading pipeline-based parsers despite using substantially fewer training samples, achieving a ReadOrderEdit score of 0.124. This suggests that decomposing layout and content supervision enables more targeted optimization, while the unified architecture may better preserve global document context by allowing each region to be interpreted with awareness of the entire page.
+Efficiency Comparison.
+Table 2 compares the inference efficiency of different document parsing methods on OmniDocBench v1.6, together with their average input token counts. Compared to the autoregressive baseline, HPD-Parsing increases throughput from 1.02 to 2.68 PPS and from 1,554.8 to 4,752.1 TPS, corresponding to improvements 2.62 × 2.62\times and 3.06 × 3.06\times , respectively. This substantial gain is achieved by replacing the conventional single autoregressive trajectory with hierarchical parallel decoding, which enables concurrent decoding across layout-coordinated content branches and further reduces the decoding steps within each branch through P-MTP. Input token count provides additional context for interpreting the efficiency comparison, as longer inputs generally incur greater prefilling and attention overhead. Despite processing approximately 4,800 input tokens per page, over four times that of DeepSeek-OCR-2, HPD-Parsing still achieves 1.31 × 1.31\times higher PPS and 1.62 × 1.62\times higher TPS, demonstrating strong inference efficiency under a considerably larger input-token budget.
+Table 2 : Inference speed comparison on OmniDocBench v1.6. TPS(tokens per second), PPS(pages per second) under batch size 512.
+Model Type
+Method
+Size
+Avg Input Tokens
+TPS ↑ \uparrow (BS=512)
+PPS ↑ \uparrow (BS=512)
+Specialized VLMs
+(Pipeline)
+Youtu-Parsing [ 6 ]
+2.5B
+-
+315.4
+0.39
+MinerU2.5-Pro [ 4 ]
+1.2B
+-
+1890.3
+1.58
+PaddleOCR-VL-1.6 [ 33 ]
+0.9B
+-
+1533.8
+1.25
+GLM-OCR [ 9 ]
+0.9B
+-
+2133.8
+1.86
+Specialized VLMs
+(Unified)
+Qianfan-OCR [ 11 ]
+4B
+1856.9
+994.47
+0.60
+FireRed-OCR [ 10 ]
+2B
+4532.3
+1082.0
+0.90
+HunyuanOCR-1.5 [ 21 ]
+1B
+4496.9
+1081.3
+1.10
+DeepSeek-OCR-2 [ 18 ]
+3B-A0.5B
+1100.2
+2932.1
+2.05
+Unlimited OCR [ 20 ]
+3B-A0.5B
+1485.6
+2901.5
+2.03
+Baseline (Autoregressive)
+1B
+4809.3
+1554.8
+1.02
+Ours (HPD-Parsing )
+1B
+4809.3
+4752.1
+2.68
+To examine how the acceleration gains vary with generation length, we partition the OmniDocBench v1.6 test set into output-length buckets and compare HPD-Parsing with the vanilla autoregressive baseline. As shown in Figure 5 , the efficiency advantage becomes increasingly pronounced as the output sequence grows. Conventional unified document parsers generate the entire page along a single autoregressive trajectory, causing the number of decoding steps to increase approximately with the total output length. In contrast, HPD-Parsing uses the main layout branch for global coordination and delegates localized content decoding to concurrent branches. Consequently, the critical decoding path is primarily determined by the longest active branch rather than the sum of all block lengths. P-MTP further shortens each local decoding trajectory by generating and accepting multiple tokens at each step. By combining layout-coordinated branch concurrency with progressive multi-token prediction, HPD-Parsing alleviates both page-level sequential execution and token-by-token decoding within individual branches. Its acceleration advantage therefore grows with document length, reaching up to 18.04 × 18.04\times fewer decoding steps, 3.67 × 3.67\times higher request throughput, and 5.80 × 5.80\times lower single-request latency in the longest output-length bucket. These results demonstrate that hierarchical parallel decoding effectively mitigates the sequence-length-dependent slowdown of conventional autoregressive document parsing.
+Figure 5 : Efficiency scaling across output-length buckets. Compared with the autoregressive baseline, HPD-Parsing exhibits increasingly larger efficiency gains as output length grows. It reduces decoding steps by up to 18.04 × \times in (a), improves request throughput by up to 3.67 × \times under batch size 512 in (b), and reduces single-request inference latency by up to 5.80 × \times under batch size 1 in (c).
+Figure 6 : Qualitative results on document images with complex formulas.
+Figure 7 : Qualitative results on document images with complex tables.
+6.3 Qualitative Analysis
+Comprehensive Coverage of Complex Documents.
+Our method demonstrates robust parsing performance across document pages with diverse structural characteristics. Figure 6 presents representative results on documents with complex mathematical expressions. The model accurately transcribes long multi-line formulas, matrix equations, fractions, and densely arranged mathematical symbols, while preserving valid LaTeX structures for faithful rendering. Figure 7 further evaluates the model on table-intensive documents. The results show that it can recover large and densely populated tables, including multi-row and multi-column structures, in a structured HTML representation while maintaining the original cell organization. Finally, Figure 8 illustrates performance on pages with challenging layouts including newspapers and puzzle-style documents. The model preserves the spatial arrangement and reading order of interleaved text blocks, figures, and other visual elements, enabling coherent reconstruction of the overall page structure. Together, these qualitative examples show that the unified parsing framework can consistently process heterogeneous document content within full-page transcription.
+Comparative Advantages over Competing Methods.
+We provide qualitative comparisons to illustrate the key advantages of our hierarchical parallel decoding paradigm over both traditional pipeline-based parsers and competing unified VLM approaches. Figure 9 presents representative failure cases of competing methods alongside our successful parsing results, highlighting three critical benefits:
+Figure 8 : Qualitative results on document images with complex layout.
+Figure 9 : Comparative advantages over competing methods. HPD-Parsing demonstrates superior robustness in (a) handling detection errors caused by misaligned bounding boxes, (b) recognizing visually similar characters through global contextual reasoning, and (c) preventing repetition errors from propagating across document blocks.
+•
+Robustness to Detection Errors.
+Pipeline-based methods depend heavily on the layout analysis stage. As shown in Figure 9 (a), inaccurate or incomplete bounding boxes may exclude relevant content or mix adjacent regions, directly causing recognition errors in the subsequent stage. In contrast, HPD-Parsing incorporates document-level visual and semantic context during parsing, enabling correct recognition despite imperfect region localization.
+•
+Handling Visually Similar Characters.
+Figure 9 (b) presents a representative case involving the visually similar characters ‘0’ and ‘O’. Pipeline-based methods process isolated text regions with limited contextual information and may therefore confuse the digit zero with the uppercase letter O. By leveraging broader document context, HPD-Parsing more reliably disambiguates the two characters and produces the correct parsing result.
+•
+Error Propagation Prevention.
+Unified autoregressive methods may enter repetitive decoding once an error occurs, causing the corrupted output to propagate through subsequent document content. As illustrated in Figure 9 (c), competing methods repeatedly generate the same text span. In HPD-Parsing, localized content is decoded in independent branches, confining repetition errors to individual regions and preventing them from affecting subsequent document blocks.
+7 Conclusion and Future Work
+In this paper, we present HPD-Parsing, a lightweight and high-throughput document parser built upon a hierarchical parallel decoding paradigm. Motivated by the observation that document parsing requires global coordination while content decoding is largely localized, HPD-Parsing replaces the traditional single autoregressive trajectory with a main layout branch for global coordination and concurrent local decoding branches for region-level content generation. Progressive Multi-Token Prediction further reduces the decoding steps within both the layout and content branches. Experiments on public benchmarks demonstrate that HPD-Parsing substantially improves inference throughput while maintaining competitive parsing accuracy, validating layout-coordinated parallel concurrency as an effective alternative to fully sequential document generation. More generally, the globally coordinated yet locally decomposable structure of documents indicates that hierarchical parallel decoding may extend beyond single-page parsing to key information extraction, multi-page document understanding, and other structured generation tasks. In the future, we will further expand the training data to improve coverage across a wider range of document scenarios and explore structure-aware attention designs that reduce the effective attention context and the computation required at each decoding step.
+References
+[1]
+C. Cui, T. Sun, S. Liang, T. Gao, Z. Zhang, J. Liu, X. Wang, C. Zhou, H. Liu, M. Lin, et al. (2025)
+Paddleocr-vl: boosting multilingual document parsing via a 0.9 b ultra-compact vision-language model .
+arXiv preprint arXiv:2510.14528 .
+Cited by: §1 ,
+§2.1 ,
+Table 1 .
+[2]
+C. Cui, T. Sun, S. Liang, T. Gao, Z. Zhang, J. Liu, X. Wang, C. Zhou, H. Liu, M. Lin, et al. (2026)
+PaddleOCR-vl-1.5: towards a multi-task 0.9 b vlm for robust in-the-wild document parsing .
+arXiv preprint arXiv:2601.21957 .
+Cited by: §1 ,
+§2.1 ,
+Table 1 .
+[3]
+B. Wang, C. Xu, X. Zhao, L. Ouyang, F. Wu, Z. Zhao, R. Xu, K. Liu, Y. Qu, F. Shang, et al. (2024)
+Mineru: an open-source solution for precise document content extraction .
+arXiv preprint arXiv:2409.18839 .
+Cited by: §1 ,
+§2.1 .
+[4]
+B. Wang, T. He, L. Ouyang, F. Wu, Z. Zhao, T. Chu, Y. Qu, Z. Jin, W. Zeng, Z. Miao, et al. (2026)
+MinerU2. 5-pro: pushing the limits of data-centric document parsing at scale .
+arXiv preprint arXiv:2604.04771 .
+Cited by: §1 ,
+§2.1 ,
+Table 1 ,
+Table 2 .
+[5]
+Z. Li, Y. Liu, Q. Liu, Z. Ma, Z. Zhang, S. Zhang, B. Yang, Z. Guo, J. Zhang, X. Wang, et al. (2025)
+Monkeyocr: document parsing with a structure-recognition-relation triplet paradigm .
+arXiv preprint arXiv:2506.05218 .
+Cited by: §1 ,
+§2.1 .
+[6]
+K. Yin, Y. Wu, B. Liu, Z. Cai, X. Li, H. Chen, X. Li, H. Cao, Y. Liu, D. Jiang, et al. (2026)
+Youtu-parsing: perception, structuring and recognition via high-parallelism decoding .
+arXiv preprint arXiv:2601.20430 .
+Cited by: §1 ,
+§1 ,
+§2.1 ,
+§2.2 ,
+Table 1 ,
+Table 2 .
+[7]
+H. Feng, S. Wei, X. Fei, W. Shi, Y. Han, L. Liao, J. Lu, B. Wu, Q. Liu, C. Lin, et al. (2025)
+Dolphin: document image parsing via heterogeneous anchor prompting .
+In Findings of the Association for Computational Linguistics: ACL 2025 ,
+pp. 21919–21936 .
+Cited by: §1 ,
+§2.1 ,
+Table 1 .
+[8]
+H. Feng, W. Shi, K. Zhang, X. Fei, L. Liao, D. Yang, Y. Du, X. Wu, J. Tang, Y. Liu, et al. (2026)
+Dolphin-v2: universal document parsing via scalable anchor prompting .
+arXiv preprint arXiv:2602.05384 .
+Cited by: §1 ,
+§2.1 ,
+Table 1 .
+[9]
+S. Duan, Y. Xue, W. Wang, Z. Su, H. Liu, S. Yang, G. Gan, G. Wang, Z. Wang, S. Yan, et al. (2026)
+Glm-ocr technical report .
+arXiv preprint arXiv:2603.10910 .
+Cited by: §1 ,
+§1 ,
+§2.1 ,
+§2.1 ,
+§2.2 ,
+Table 1 ,
+Table 2 .
+[10]
+H. Wu, H. Lou, X. Li, Z. Zhong, Z. Sun, P. Chen, X. Zhou, K. Zuo, Y. Chen, X. Tang, et al. (2026)
+Firered-ocr technical report .
+arXiv preprint arXiv:2603.01840 .
+Cited by: §1 ,
+§2.1 ,
+Table 1 ,
+Table 2 .
+[11]
+D. Dong, M. Zheng, D. Xu, C. Luo, B. Zhuang, Y. Li, R. He, H. Wang, W. Zhang, W. Wang, et al. (2026)
+Qianfan-ocr: a unified end-to-end model for document intelligence .
+arXiv preprint arXiv:2603.13398 .
+Cited by: §1 ,
+§2.1 ,
+Table 1 ,
+Table 2 .
+[12]
+H. V. Team, P. Lyu, X. Wan, G. Li, S. Peng, W. Wang, L. Wu, H. Shen, Y. Zhou, C. Tang, et al. (2025)
+Hunyuanocr technical report .
+arXiv preprint arXiv:2511.19575 .
+Cited by: §1 ,
+§2.1 .
+[13]
+Y. Li, G. Yang, H. Liu, B. Wang, and C. Zhang (2025)
+Dots. ocr: multilingual document layout parsing in a single vision-language model .
+arXiv preprint arXiv:2512.02498 .
+Cited by: §1 ,
+§2.1 ,
+Table 1 .
+[14]
+S. Chen, X. Guo, Y. Li, T. Zhang, M. Lin, D. Kuang, Y. Zhang, L. Ming, F. Zhang, Y. Wang, et al. (2025)
+Ocean-ocr: towards general ocr application via a vision-language model .
+arXiv preprint arXiv:2501.15558 .
+Cited by: §1 ,
+§2.1 .
+[15]
+L. Blecher, G. Cucurull Preixens, T. Scialom, and R. Stojnic (2024)
+Nougat: neural optical understanding for academic documents .
+In International Conference on Learning Representations ,
+Vol. 2024 , pp. 37646–37663 .
+Cited by: §1 ,
+§2.1 .
+[16]
+S. Taghadouini, A. Cavaillès, and B. Aubertin (2026)
+LightOnOCR: a 1b end-to-end multilingual vision-language model for state-of-the-art ocr .
+arXiv preprint arXiv:2601.14251 .
+Cited by: §1 ,
+§2.1 .
+[17]
+H. Wei, Y. Sun, and Y. Li (2025)
+Deepseek-ocr: contexts optical compression .
+arXiv preprint arXiv:2510.18234 .
+Cited by: §1 ,
+§1 ,
+§2.1 ,
+§2.2 .
+[18]
+H. Wei, Y. Sun, and Y. Li (2026)
+DeepSeek-ocr 2: visual causal flow .
+arXiv preprint arXiv:2601.20552 .
+Cited by: §1 ,
+§1 ,
+§2.1 ,
+§2.2 ,
+Table 1 ,
+Table 2 .
+[19]
+X. Chen, S. Li, X. Zhu, Y. Chen, F. Yang, C. Fang, L. Qu, X. Xu, H. Wei, and M. Wu (2025)
+Logics-parsing technical report .
+arXiv preprint arXiv:2509.19760 .
+Cited by: §1 ,
+§2.1 ,
+Table 1 .
+[20]
+Y. Yin, H. Liu, Q. Xie, C. Liu, S. Yang, S. Wang, Z. Liu, H. Zou, J. Chen, S. Wei, et al. (2026)
+Unlimited ocr works .
+arXiv preprint arXiv:2606.23050 .
+Cited by: §1 ,
+§2.1 ,
+§2.2 ,
+Table 1 ,
+Table 2 .
+[21]
+G. Li, X. Wan, S. Peng, W. Wang, H. Feng, Y. Du, B. Wu, Z. Ruan, Z. Lu, L. Wu, et al. (2026)
+HunyuanOCR-1.5: making lightweight ocr vlms faster and better .
+arXiv preprint arXiv:2607.04884 .
+Cited by: §1 ,
+§2.1 ,
+§2.2 ,
+Table 1 ,
+Table 2 .
+[22]
+L. Xiang, C. Zhai, S. Wei, J. Wu, Q. Xie, X. Tan, K. Chen, and W. He (2026)
+P-mtp: efficient document parsing via multi-token prediction with progressive depth scaling .
+arXiv preprint arXiv:2606.24447 .
+Cited by: §1 ,
+§3.4 .
+[23]
+P. Lyu, Y. Li, H. Zhou, W. Ma, X. Wan, Q. Xie, L. Wu, C. Zhang, K. Yao, E. Ding, et al. (2024)
+Structextv3: an efficient vision-language model for text-rich image perception, comprehension, and beyond .
+arXiv preprint arXiv:2405.21013 .
+Cited by: §2.1 .
+[24]
+W. Wang, Z. Gao, L. Gu, H. Pu, L. Cui, X. Wei, Z. Liu, L. Jing, S. Ye, J. Shao, et al. (2025)
+Internvl3. 5: advancing open-source multimodal models in versatility, reasoning, and efficiency .
+arXiv preprint arXiv:2508.18265 .
+Cited by: §3.2 ,
+Table 1 .
+[25]
+K. Team, T. Bai, Y. Bai, Y. Bao, S. Cai, Y. Cao, Y. Charles, H. Che, C. Chen, G. Chen, et al. (2026)
+Kimi k2. 5: visual agentic intelligence .
+arXiv preprint arXiv:2602.02276 .
+Cited by: Table 1 .
+[26]
+A. Singh, A. Fry, A. Perelman, A. Tart, A. Ganesh, A. El-Kishky, A. McLaughlin, A. Low, A. Ostrow, A. Ananthram, et al. (2025)
+Openai gpt-5 system card .
+arXiv preprint arXiv:2601.03267 .
+Cited by: Table 1 .
+[27]
+S. Bai, Y. Cai, R. Chen, K. Chen, X. Chen, Z. Cheng, L. Deng, W. Ding, C. Gao, C. Ge, et al. (2025)
+Qwen3-vl technical report .
+arXiv preprint arXiv:2511.21631 .
+Cited by: Table 1 .
+[28]
+Google (2026)
+Gemini 3 Pro Model Card .
+Note: https://storage.googleapis.com/deepmind-media/Model-Cards/Gemini-3-Pro-Model-Card.pdf
+Cited by: Table 1 ,
+Table 1 .
+[29]
+S. Lu, Y. Li, Y. Xia, Y. Hu, S. Zhao, Y. Ma, Z. Wei, Y. Li, L. Duan, J. Zhao, Y. Han, H. Li, et al. (2025)
+Ovis2.5 Technical Report .
+arXiv:2508.11737 .
+Cited by: Table 1 .
+[30]
+Z. Li, Y. Liu, Q. Liu, Z. Ma, Z. Zhang, S. Zhang, Z. Guo, J. Zhang, X. Wang, and X. Bai (2025)
+MonkeyOCR: document parsing with a structure-recognition-relation triplet paradigm .
+arXiv preprint arXiv:2506.05218 .
+Cited by: Table 1 .
+[31]
+Y. Du, Z. Chen, Y. Xie, W. Bai, H. Feng, W. Shi, Y. Su, C. Huang, and Y. Jiang (2025)
+UniRec-0.1b: unified text and formula recognition with 0.1b parameters .
+arXiv preprint arXiv:2512.21095 .
+Cited by: Table 1 .
+[32]
+J. Niu, Z. Liu, Z. Gu, B. Wang, L. Ouyang, Z. Zhao, T. Chu, T. He, F. Wu, Q. Zhang, et al. (2025)
+MinerU2.5: a decoupled vision-language model for efficient high-resolution document parsing .
+In Proceedings of the 64th Annual Meeting of the Association for Computational Linguistics–Industry Track ,
+Cited by: Table 1 .
+[33]
+Z. Zhang, H. Liu, S. Liang, Y. Zhang, Y. Xiang, J. Liu, T. Sun, M. Lin, Y. Zhang, C. Zhou, et al. (2026)
+PaddleOCR-vl-1.6: expanding the frontier of document parsing with under-optimized region refinement and progressive post-training .
+arXiv preprint arXiv:2606.03264 .
+Cited by: Table 1 ,
+Table 2 .
+[34]
+Y. Liu, Z. Zhao, L. Tian, H. Wang, X. Ye, Y. You, Z. Yu, C. Wu, Z. Xiao, Y. Yu, et al. (2025)
+POINTS-Reader: distillation-free adaptation of vision-language models for document conversion .
+In Proceedings of the Conference on Empirical Methods in Natural Language Processing ,
+Cited by: Table 1 .
+[35]
+S. Mandal, A. Talewar, P. Ahuja, and P. Juvatkar (2025)
+Nanonets-OCR-S: a model for transforming documents into structured markdown with intelligent content recognition and semantic tagging .
+External Links: Link
+Cited by: Table 1 .
+[36]
+J. Poznanski, A. Rangapur, J. Borchardt, J. Dunkelberger, R. Huff, D. Lin, C. Wilhelm, K. Lo, and L. Soldaini (2025)
+Olmocr: unlocking trillions of tokens in pdfs with vision language models .
+arXiv preprint arXiv:2502.18443 .
+Cited by: Table 1 .
+[37]
+Y. Zhong, L. Chen, X. Zhao, W. Han, L. Zheng, J. Huang, D. Jiang, Y. Cao, L. Ma, and Z. Zeng (2026)
+OCRVerse: towards holistic OCR in end-to-end vision-language models .
+arXiv preprint arXiv:2601.21639 .
+Cited by: Table 1 .
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues . We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion , and welcome developer contributions .
+We gratefully acknowledge support from our major funders ,
+member institutions , ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)
+

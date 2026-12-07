@@ -1,0 +1,1107 @@
+{
+  "name": "HTML_12789",
+  "url": "https://arxiv.org/html/2607.12789v1",
+  "checked_at": "2026-11-13T22:43:43.220651+08:00",
+  "status": 200,
+  "final_url": "https://arxiv.org/html/2607.12789v1",
+  "bytes": 457032,
+  "body": "AVQ-Attention: Adaptive Vector-Quantized Attention \nSkip to main content \nReport GitHub Issue \n× \nTitle: \nContent selection saved. Describe the issue below: \nDescription: \nSubmit without GitHub \nSubmit in GitHub \nWhy HTML? \nReport Issue \nBack to Abstract \nDownload PDF \nContents \nReading mode \nColour theme \nAbstract \n1 \nIntroduction \n2 \nRelated Work \nAdaptive quantization \nVector-Quantization \nClustered attention \nSparse attention \nLinear and low-rank attention \n3 \nPreliminaries \n3.1 \nSelf-Attention \n3.2 \nVector-Quantized Attention \n3.3 \nFlash Attention \n4 \nMethod \n4.1 \nHierarchical Codebook \nTraining. \nParent-child constraint. \n4.2 \nVector Quantization for (A)VQ-Attention \n4.3 \nComputing (A)VQ-Attention with Flash Attention \nTiled VQ-attention. \nCodeword importance. \nChild spawning. \nChild attention. \nSummary. \n5 \nExperiments and Results \n5.1 \nScaling Analysis \n5.2 \nElastic Inference via Top- \n𝒫 \n\\mathcal{P} \nAdjustment \n5.3 \nComparison Across Efficient-Attention Methods \n5.4 \nHigh-Resolution Diffusion \n6 \nDiscussion and Conclusion \nReferences \n0.A \nCodeword Clustering During Training \nDual representation for codewords. \nParent update and child adjustment. \n0.B \nComputing Importance with Tiled Codewords \n0.C \nCorrecting Attention Derivation \n0.D \nNumerical Stability of Online Softmax in VQ-Attention \n0.E \nBenchmark Details \n0.F \nTraining Details \nImageNet-1k. \nADE20K. \nEfficient-attention comparison. \n0.G \nAlternative VQ Training Methods \n0.H \nResults Analysis \nElastic inference. \nPer-head attention-mass concentration. \nPer-layer codebook analysis. \nSpatial reordering ablation. \nCodebook utilization. \nLicense: arXiv.org perpetual non-exclusive license \narXiv:2607.12789v1 [cs.LG] 14 Jul 2026 \nAVQ-Attention: Adaptive Vector-Quantized Attention \nWinfried van den Dool \nAffiliation: \nQUVA Lab, University of Amsterdam, The Netherlands \nE-mail \nw.v.s.o.vandendool@uva.nl \nAffiliation: \nAMLab, Informatics Institute, University of Amsterdam, The Netherlands \nPatrick Forré \nAffiliation: \nAI4Science Lab, University of Amsterdam, The Netherlands \nAffiliation: \nKorteweg-de Vries Institute for Mathematics, University of Amsterdam, The Netherlands \nAmir Habibian \nAffiliation: \nQualcomm AI Research, Amsterdam, The Netherlands \nYuki M. Asano \nAffiliation: \nFunAI Lab, University of Technology Nuremberg, Germany \nMax Welling \nAffiliation: \nAMLab, Informatics Institute, University of Amsterdam, The Netherlands \nAbstract \nThe \n𝒪 \n⁡ \n( \nN \n2 \n) \n\\mathcal{O}(N^{2}) \ncomplexity of attention over \nN \nN \ntokens remains a computational bottleneck in transformer models. Vector-Quantized (VQ) attention reduces this to \n𝒪 \n⁡ \n( \nM \n​ \nN \n) \n\\mathcal{O}(MN) \nby representing keys with \nM \nM \ncodewords, but applies uniform codebook capacity regardless of where attention mass concentrates: high-attention regions of key space may be coarsely approximated while low-attention regions waste representational capacity. We propose Adaptive Vector-Quantized (AVQ) Attention, which adaptively allocates codebook capacity based on attention importance. Starting from a small set of codewords, our method identifies the most important codes during the forward pass and refines them with pre-learned child codewords, achieving fine-grained quantization where it matters most while maintaining coarse quantization elsewhere.\nWe develop an implementation using custom Triton kernels that enables the full adaptive refinement process, including importance scoring, child codeword insertion, and parent contribution replacement, to be carried out within the tiled computation paradigm of Flash Attention with minimal overhead. Our approach maintains \n𝒪 \n⁡ \n( \nM \n​ \nN \n) \n\\mathcal{O}(MN) \ncomplexity while achieving improved accuracy-efficiency trade-offs compared to fixed-codebook VQ-attention. \nKeywords: \nEfficient Attention Vector Quantization Adaptive Codebook \n1 \nIntroduction \nFigure 1 \n: \nkey-space visualization of Adaptive VQ-Attention. Small dots represent inference key tokens, colored by how much attention they receive from a given query block; large squares represent pre-trained codewords. \n(1) \nKeys are assigned to their nearest codeword via vector quantization. \n(2) \nPer-codeword importance is computed from the attention mass each codeword receives. \n(3) \nThe top- \n𝒫 \n\\mathcal{P} \nmost important parents are selected and their pre-learned children are spawned, refining codebook resolution in high-attention regions while leaving low-attention regions at the coarser parent level. \nAttention mechanisms have become the cornerstone of modern deep learning, enabling transformers \n[ \n34 \n] \nto capture rich interactions between input tokens. However, this expressiveness comes at a computational cost: computing attention between all token pairs requires \n𝒪 \n⁡ \n( \nN \n2 \n) \n\\mathcal{O}(N^{2}) \noperations for sequences of length \nN \nN \n, making long-sequence processing increasingly prohibitive as models and datasets scale.\nFlash Attention \n[ \n7 \n] \naddressed the \n𝒪 \n⁡ \n( \nN \n2 \n) \n\\mathcal{O}(N^{2}) \nmemory bandwidth bottleneck through tiling strategies that keep intermediate results in fast SRAM. While this speeds up training and inference on longer sequences, the fundamental computational complexity remains quadratic. Unlike memory traffic, reducing computational cost without approximation is fundamentally impossible: \nN \nN \nunique tokens communicating pairwise inherently generate \nN \n2 \nN^{2} \ninteractions. The challenge therefore becomes how to best trade approximation error for computational efficiency. \nVarious approaches have explored this trade-off, from sparse attention patterns that limit which tokens interact \n[ \n1 \n, \n5 \n, \n28 \n] \nto token merging methods that reduce the number of tokens processed \n[ \n2 \n] \n. These methods generally modify the transformer’s structure by dropping or restricting token interactions.\nVector-quantized attention offers an alternative by clustering keys into \nM \nM \nrepresentative codewords where \nM \n< \nN \nM<N \nimplies reducing complexity to \n𝒪 \n⁡ \n( \nM \n​ \nN \n) \n\\mathcal{O}(MN) \n. This approach has shown promise \n[ \n19 \n] \n, but introduces a new challenge: the codebook must be chosen in advance, applying uniform quantization quality across all regions of the key space. During inference, regions receiving high attention mass may suffer from coarse approximation, while low-attention regions waste representational capacity on unnecessary precision. This challenge parallels a well-studied problem in quantization research. Traditional adaptive quantization methods allocate more representational capacity, i.e. bitwidth, to important features while applying coarser quantization elsewhere. These techniques have proven effective across various domains, from image compression to neural network quantization, by concentrating limited resources where they matter most \n[ \n36 \n, \n37 \n, \n32 \n] \n. \nInspired by adaptive quantization techniques, we propose Adaptive Vector Quantized (AVQ) Attention. Attention naturally provides an importance signal: by measuring how much attention mass each cluster in key space receives during the forward pass, we obtain a direct importance measure—without the need to design one separately, as in standard adaptive quantization. We use this signal to dynamically allocate codebook capacity where it matters most. Concretely, we start from a set of parent codewords and compute VQ-Attention while extracting per-codeword importance scores. The top- \n𝒫 \n\\mathcal{P} \nmost important parents are then refined with their pre-learned child codewords, creating finer quantization in high-attention regions of key space while leaving low-attention regions at the coarser parent level. This refinement adapts dynamically to each input, concentrating codebook capacity based on where that specific input’s attention mass falls (see \nFig. \n1 \n). \nImplementing this adaptive refinement efficiently within Flash Attention’s tiled framework is non-trivial: the attention weights needed to determine per-codeword importance scores are never materialized—they only exist momentarily at the tile level and are immediately consumed. However, we show that Flash Attention’s incremental computation can in fact synergize with our approach: just as Flash Attention builds up attention over blocks of keys via online softmax, AVQ-Attention first computes attention over parent codewords, then incrementally refines it with blocks of children. A geometric constraint on the codebook—each parent equals the mean of its children—allows parent contributions to be recovered directly from the child logits already being computed, enabling efficient in-register correction without revisiting parent codewords. We show that this maintains \n𝒪 \n⁡ \n( \nM \n​ \nN \n) \n\\mathcal{O}(MN) \ncomplexity matching standard VQ-attention while enabling adaptive allocation. \nWe experimentally validate AVQ-Attention on image classification (ImageNet-1k), semantic segmentation (ADE20K), and high-resolution image generation (Stable Diffusion). We demonstrate improved accuracy-efficiency trade-offs over fixed-codebook VQ-attention and competitiveness with a range of existing efficient-attention methods. Moreover, we show that (A)VQ-attention can be applied post-hoc to pretrained transformers and fine-tuned in a small number of epochs, analogous to quantization-aware training for model compression.\nIn summary, our contributions include the following. \n• \nA hierarchical VQ-codebook with a constrained parent-child structure, and a training procedure that learns the codebook end-to-end. \n• \nA Flash Attention-compatible mechanism that efficiently increments refinements of the attention output. \n• \nCustom Triton \n[ \n30 \n] \nkernels that improve VQ-attention wall-clock performance by fusing operations and minimizing memory traffic, applicable to both flat and adaptive codebooks. \n• \nA linear complexity attention variant combining these techniques to dynamically allocate compute capacity based on attention importance, adapting to each input at inference time. We validate this experimentally, demonstrating improved accuracy-efficiency trade-offs compared to fixed-codebook VQ-attention. \n2 \nRelated Work \nAdaptive quantization \nallocates representational capacity unevenly based on importance, applying higher precision where it matters most \n[ \n36 \n, \n37 \n] \n. While these methods typically require a separate mechanism to estimate importance, in the attention setting we can use attention weights directly, alleviating the need for sensitivity analysis \n[ \n37 \n] \n, learned metrics \n[ \n29 \n] \n, or auxiliary models \n[ \n32 \n] \n. This insight has also been used to guide mixed-precision KV-cache quantization, allocating higher bitwidth to tokens receiving more attention \n[ \n40 \n] \n. However, adaptivity in the context of VQ-attention can be significantly more effective: rather than varying the precision of \nN \nN \ntoken interactions, VQ-attention reduces the number of interactions itself from \nN \nN \nto \nM \nM \ncodewords, directly addressing the complexity bottleneck. \nVector-Quantization \nhas been explored as a means to reduce the quadratic complexity of attention by clustering keys into a smaller set of representative codewords. By attending over codewords rather than individual keys, vector-quantized (VQ) attention reduces computational complexity from \n𝒪 \n⁡ \n( \nN \n2 \n) \n\\mathcal{O}(N^{2}) \nto \n𝒪 \n⁡ \n( \nM \n​ \nN \n) \n\\mathcal{O}(MN) \n, where \nM \n≪ \nN \nM\\ll N \nis the codebook size. Prior work on VQ-attention \n[ \n19 \n] \ndemonstrates that this approach can achieve favorable efficiency–accuracy trade-offs, but relies on a fixed codebook that applies uniform quantization quality across the key space. We build most directly on this line of work, extending VQ-attention in two directions. First, we implement VQ-attention using custom Triton kernels compatible with Flash Attention’s tiled computation, minimizing memory traffic.\nPrior VQ-attention work targets the long-context regime where \nN \n≫ \nM \nN\\gg M \nand the \n𝒪 \n⁡ \n( \nM \n​ \nN \n) \n≪ \n𝒪 \n⁡ \n( \nN \n2 \n) \n\\mathcal{O}(MN)\\ll\\mathcal{O}(N^{2}) \ncomplexity gap alone provides large speedups. We first identify opportunities to fuse the sequential steps of VQ-attention into kernels that keep memory bandwidth low, widening the gap with standard attention at large \nN \nN \nas the codebook grows. Additionally, it makes VQ-attention competitive already at moderate sequence lengths where the complexity gap is less pronounced and memory bandwidth plays a more significant role. Second, and more centrally, we replace the fixed codebook with an adaptive one that dynamically allocates additional codewords to regions of the key space receiving high attention mass, improving approximation quality where it matters most. \nClustered attention \napproximates full attention by grouping queries into clusters and computing attention once per cluster centroid, achieving linear complexity \n[ \n35 \n] \n. This assumes queries within a cluster produce similar attention patterns. Our approach clusters keys rather than queries, so every query retains its own attention pattern over the compressed codeword set. Token merging (ToMe) merges similar tokens into aggregated representations, either permanently reducing the token count and compounding the approximation across layers \n[ \n2 \n] \n, or requiring per-block unmerging to restore the full token set \n[ \n3 \n] \n. Moreover, finding merge candidates requires computing pairwise token similarities, which is itself quadratic. \nSparse attention \nmethods reduce the quadratic cost of attention by restricting computation to a subset of token–token interactions, whether through fixed patterns \n[ \n1 \n, \n5 \n] \n, content-based routing \n[ \n28 \n] \n, locality-sensitive hashing \n[ \n16 \n] \n, attention-derived selection \n[ \n39 \n] \n, KV-cache eviction \n[ \n17 \n] \n, or hierarchical key selection for long-context inference \n[ \n14 \n, \n23 \n] \n.\nIn contrast, our method preserves dense attention semantics: all keys contribute through their codeword, effectively replacing a binary keep-or-discard decision with a graduated one where less important regions receive coarser approximation rather than being removed entirely. \nLinear and low-rank attention \nmethods replace the softmax kernel with a decomposable feature map, enabling \n𝒪 \n⁡ \n( \nN \n) \n\\mathcal{O}(N) \ncomplexity via associativity of matrix multiplication \n[ \n15 \n] \n. Low-rank methods such as Linformer \n[ \n38 \n] \nproject keys and values to a lower-dimensional space. Both families modify the attention mechanism itself, whereas our approach preserves standard softmax attention. \n3 \nPreliminaries \n3.1 \nSelf-Attention \nStandard scaled dot-product attention \n[ \n34 \n] \ncomputes outputs as weighted averages of value vectors, where weights are determined by query-key similarities: \nY \ni \n= \n∑ \nj \n= \n1 \nN \nexp \n⁡ \n( \nQ \ni \n​ \nK \nj \n⊤ \n) \n​ \nV \nj \n∑ \nl \n= \n1 \nN \nexp \n⁡ \n( \nQ \ni \n​ \nK \nl \n⊤ \n) \nY_{i}=\\frac{\\sum_{j=1}^{N}\\exp(Q_{i}K_{j}^{\\top})V_{j}}{\\sum_{l=1}^{N}\\exp(Q_{i}K_{l}^{\\top})} \n(1) \nwhere \nQ \ni \n, \nK \nj \n, \nV \nj \n∈ \nℝ \nd \nQ_{i},K_{j},V_{j}\\in\\mathbb{R}^{d} \nare query, key, and value vectors for tokens \ni \ni \nand \nj \nj \n. This formulation requires \n𝒪 \n⁡ \n( \nN \n2 \n​ \nd \n) \n\\mathcal{O}(N^{2}d) \noperations to compute all query-key dot products. It is common to scale key-query dot products by \n1 \n/ \nd \n1/\\sqrt{d} \n; we omit this for clarity. \n3.2 \nVector-Quantized Attention \nVQ-attention reduces complexity by replacing keys with quantized representations from a codebook \n{ \nC \na \n} \na \n= \n1 \nM \n\\{C_{a}\\}_{a=1}^{M} \nwhere \nM \n≪ \nN \nM\\ll N \n. Each key is assigned to its nearest codeword (with slight abuse of notation, we use \na \na \nboth as the assignment function and as a codeword index): \nK \n^ \nj \n= \nC \na \n⁡ \n( \nK \nj \n) \n, \nwhere \na \n⁡ \n( \nK \nj \n) \n= \narg \n⁡ \nmin \na \n⁡ \n‖ \nC \na \n− \nK \nj \n‖ \n2 \n\\hat{K}_{j}=C_{a(K_{j})},\\quad\\text{where}\\quad a(K_{j})=\\arg\\min_{a}\\|C_{a}-K_{j}\\|^{2} \n(2) \nWe can rewrite attention by grouping keys that map to the same codeword. Define: \nn \na \n= \n| \n{ \nj \n: \na \n( \nK \nj \n) \n= \na \n} \n| \n, \nV \n¯ \na \n= \n∑ \nj \n: \na \n⁡ \n( \nK \nj \n) \n= \na \nV \nj \nn_{a}=|\\{j:a(K_{j})=a\\}|,\\quad\\bar{V}_{a}=\\sum_{j:a(K_{j})=a}V_{j} \n(3) \nas the count and total aggregated value for codeword \na \na \n. Then \nY \ni \n\\displaystyle Y_{i} \n≈ \n∑ \na \n= \n1 \nM \nexp \n⁡ \n( \nQ \ni \n​ \nC \na \n⊤ \n) \n​ \nV \n¯ \na \n∑ \na \n= \n1 \nM \nexp \n⁡ \n( \nQ \ni \n​ \nC \na \n⊤ \n) \n​ \nn \na \n, \n\\displaystyle\\approx\\frac{\\sum_{a=1}^{M}\\exp(Q_{i}C_{a}^{\\top})\\bar{V}_{a}}{\\sum_{a=1}^{M}\\exp(Q_{i}C_{a}^{\\top})n_{a}}, \n(4) \nwhere the approximation error comes solely from key quantization. Indeed, the equivalence to quantized-key attention follows from regrouping the sums: \n∑ \nj \nexp \n⁡ \n( \nQ \ni \n​ \nK \nj \n⊤ \n) \n​ \nV \nj \n\\displaystyle\\sum_{j}\\exp(Q_{i}K_{j}^{\\top})V_{j} \n≈ \n∑ \nj \nexp \n⁡ \n( \nQ \ni \n​ \nK \n^ \nj \n⊤ \n) \n​ \nV \nj \n\\displaystyle\\approx\\sum_{j}\\exp(Q_{i}\\hat{K}_{j}^{\\top})V_{j} \n= \n∑ \na \n∑ \nj \n: \na \n⁡ \n( \nK \nj \n) \n= \na \nexp \n( \nQ \ni \nC \na \n⊤ \n) \nV \nj \n\\displaystyle=\\sum_{a}\\sum_{j:a(K_{j})=a}\\exp(Q_{i}C_{a}^{\\top})V_{j} \n= \n∑ \na \nexp \n⁡ \n( \nQ \ni \n​ \nC \na \n⊤ \n) \n​ \nV \n¯ \na \n\\displaystyle=\\sum_{a}\\exp(Q_{i}C_{a}^{\\top})\\bar{V}_{a} \nand similarly for the denominator. \n3.3 \nFlash Attention \nFlash Attention \n[ \n7 \n, \n8 \n] \ncomputes attention without materializing the full \nN \n× \nN \nN\\times N \nmatrix \nexp \n⁡ \n( \nQ \n​ \nK \n⊤ \n) \n\\exp(QK^{\\top}) \n, instead processing tiles that fit in on-chip SRAM. The algorithm maintains running numerators and denominators, scaled by a running maximum for numerical stability \n[ \n24 \n] \n. As we will see, this incremental structure synergizes naturally with our adaptive refinement. We adopt tile-level notation for the following sections: \nI \nI \nand \nJ \nJ \ndenote contiguous index sets for query and key (or codeword) tiles respectively, with each tile assumed to fit in SRAM. Rewriting \nEq. \n1 \n, the actual computation on hardware more closely resembles: \nA \nI \n​ \nJ \n\\displaystyle A_{IJ} \n= \n\\displaystyle= \nexp \n⁡ \n( \nQ \nI \n​ \nK \nJ \n⊤ \n) \n\\displaystyle\\exp(Q_{I}K_{J}^{\\top}) \nX \nI \n​ \n( \nJ \n) \n\\displaystyle X_{I}(J) \n= \n\\displaystyle= \nA \nI \n​ \nJ \n​ \nV \nJ \n\\displaystyle A_{IJ}V_{J} \nZ \nI \n​ \n( \nJ \n) \n\\displaystyle Z_{I}(J) \n= \n\\displaystyle= \n∑ \nj \n∈ \nJ \nA \nI \n​ \nj \n\\displaystyle\\sum_{j\\in J}A_{Ij} \nY \nI \n\\displaystyle Y_{I} \n= \n\\displaystyle= \n∑ \nJ \nX \nI \n​ \n( \nJ \n) \n∑ \nJ \nZ \nI \n​ \n( \nJ \n) \n. \n\\displaystyle\\frac{\\sum_{J}X_{I}(J)}{\\sum_{J}Z_{I}(J)}. \n4 \nMethod \n4.1 \nHierarchical Codebook \nWe describe the single-head, single-layer case; multi-head attention maintains one codebook per head. The codebook consists of \nM \nM \nparent codewords \n{ \nC \nj \n} \nj \n= \n1 \nM \n\\{C_{j}\\}_{j=1}^{M} \n, each with \n𝒞 \n\\mathcal{C} \nchildren \n{ \nC \nj \n, \nc \n} \nc \n= \n1 \n𝒞 \n\\{C_{j,c}\\}_{c=1}^{\\mathcal{C}} \n, giving \nM \n⁡ \n( \n1 \n+ \n𝒞 \n) \nM(1+\\mathcal{C}) \ncodewords in total, as children supplement rather than replace their parents. \nTraining. \nAll codewords are learned via online k-means \n[ \n22 \n] \nwith exponential moving averages (EMA) \n[ \n33 \n] \n. At each training step, keys are first quantized to their nearest parent, and parent centroids are updated via EMA. Each parent’s assigned keys are then further quantized among its \n𝒞 \n\\mathcal{C} \nchildren, with the parent itself remaining as an option—keys that are already well-represented by the parent need not move to a child. Child centroids are updated via EMA on their respectively assigned keys (see \nFig. \n2 \n). \nParent-child constraint. \nWe impose the constraint that each parent equals the mean of its children: \nC \np \n= \n1 \n𝒞 \n​ \n∑ \nc \n= \n1 \n𝒞 \nC \np \n, \nc \nC_{p}=\\frac{1}{\\mathcal{C}}\\sum_{c=1}^{\\mathcal{C}}C_{p,c} \n(5) \nSince the unconstrained EMA updates on children will generally violate this, we project child positions back onto the constraint surface after each update via a closed-form mass-weighted projection (see \nAppendix \n0.A \n). This constraint is central to our method: it enables efficient removal of parent attention contributions at inference time, as we show in \nSec. \n4.3 \n. \nAt inference, all codeword positions are fixed. \nFigure 2 \n: \nHierarchical codebook in key space, illustrating the five online learning steps. \nLeft: \nAn incoming training batch (gray dots) arrives at the existing codebook.\n\\small1⃝ Keys are assigned to the nearest parent codeword (thick Voronoi boundaries), then\n\\small2⃝ further quantized to child codewords within each parent’s cell (thin boundaries). \nRight: \nZoom into one parent’s cell showing the codebook update.\n\\small3⃝ The parent updates its position via EMA over all keys in its cell.\n\\small4⃝ Each child updates independently via count-weighted EMA.\n\\small5⃝ Children are projected to restore the constraint \nC \np \n= \n1 \n𝒞 \n​ \n∑ \nc \nC \np \n, \nc \nC_{p}=\\frac{1}{\\mathcal{C}}\\sum_{c}C_{p,c} \n; heavier children (larger \nn \nc \nn_{c} \n) resist displacement more ( \nAppendix \n0.A \n). \n4.2 \nVector Quantization for (A)VQ-Attention \nBefore computing attention, each key must be assigned to a codeword. Unlike standard vector quantization, which only requires assignments, the vector quantization step in VQ-attention must additionally aggregate the values and counts per codeword ( \nV \n¯ \na \n\\bar{V}_{a} \nand \nn \na \nn_{a} \nin \nEq. \n3 \n), since these serve as the inputs to the subsequent attention computation. We compute both assignments and aggregates for the full codebook tree in a single fused kernel pass over the keys. Each key is first assigned to its nearest parent among \nM \n0 \nM_{0} \nroot codewords. Then, it is compared against only the \n𝒞 \n\\mathcal{C} \nchildren of its assigned parent, and reassigned if a child is closer than the (cached) parent distance. At each level, the key’s value is scattered to the assigned codeword, accumulating \nV \n¯ \na \n\\bar{V}_{a} \nand \nn \na \nn_{a} \n. \nThe tree structure makes this efficient: the cost per key is \n𝒪 \n⁡ \n( \nM \n0 \n+ \n𝒞 \n) \n\\mathcal{O}(M_{0}+\\mathcal{C}) \ndistance computations, yielding a codebook with \nM \ntotal \n= \nM \n0 \n​ \n( \n1 \n+ \n𝒞 \n) \nM_{\\text{total}}=M_{0}(1+\\mathcal{C}) \ncodewords.\nOne may be tempted to defer the computation of child codeword aggregates until after the most important parents have been identified, computing only for children that will actually be used. However, precomputing the full tree brings two key advantages: \nFigure 3 \n: \nSpatial locality of query tiles under Gilbert curve reordering \n[ \n4 \n] \non a \n28 \n× \n28 \n28{\\times}28 \npatch grid. Tokens are reordered along a Gilbert space-filling curve (gray line) so that contiguous tiles (colored regions) form spatially compact 2D regions, regardless of tile size. Since each tile independently selects which parents to refine, spatial compactness ensures that queries sharing a refinement decision attend to similar regions. \n• \nReduced HBM traffic. \nThe subsequent attention kernel can remain fully fused: after computing attention over parent codewords and determining importance, child aggregates are immediately available, and the kernel can proceed to refine without interrupting to perform additional vector quantization. This avoids writing and re-reading intermediate accumulators to global memory. \n• \nPer-query-tile amortization and adaptivity \n. The precomputed aggregates are shared across all query tiles, amortizing the VQ cost. Each tile may then independently select different parents for refinement, making the method adaptive not only per input, but per query tile. To ensure that queries within a tile attend to similar spatial regions, we reorder tokens along a Gilbert space-filling curve \n[ \n4 \n] \n, a generalization of the Hilbert curve to non-power-of-two grids. This produces spatially compact tiles regardless of tile size, allowing different regions of the input to refine different parts of the codebook (see \nFig. \n3 \n, \nAppendix \n0.H \n). \nAlgorithm 1 \nVQ Precompute kernel. \n1: \nK \n, \nV \n∈ \nℝ \nB \n​ \nH \n× \nN \n× \nD \nK,V\\in\\mathbb{R}^{BH\\times N\\times D} \n, \nC \n∈ \nℝ \nH \n× \nM \ntotal \n× \nD \nC\\in\\mathbb{R}^{H\\times M_{\\text{total}}\\times D} \nwith \nM \ntotal \n= \nM \n0 \n​ \n( \n1 \n+ \n𝒞 \n) \nM_{\\text{total}}=M_{0}(1+\\mathcal{C}) \n2: \nV \n¯ \n∈ \nℝ \nB \n​ \nH \n× \nM \ntotal \n× \nD \n\\bar{V}\\in\\mathbb{R}^{BH\\times M_{\\text{total}}\\times D} \n, \nn \n∈ \nℝ \nB \n​ \nH \n× \nM \ntotal \nn\\in\\mathbb{R}^{BH\\times M_{\\text{total}}} \n3: \nInitialize \nV \n¯ \n= \n0 \n\\bar{V}=0 \n, \nn \n= \n0 \nn=0 \n4: \nfor \neach \n( \nb \n​ \nh \n, \nBlock \nN \n) \n(bh,\\text{Block}_{N}) \nin parallel \ndo \n⊳ \n\\triangleright \nSeparate GPU programs \n5: \n𝐤 \n= \nK \n⁡ \n[ \nb \n​ \nh \n, \nBlock \nN \n] \n\\mathbf{k}=K[bh,\\text{Block}_{N}] \n⊳ \n\\triangleright \n[ \nBlock \nN \n, \nD \n] \n[\\text{Block}_{N},D] \n, stays in registers \n6: \n𝐯 \n= \nV \n⁡ \n[ \nb \n​ \nh \n, \nBlock \nN \n] \n\\mathbf{v}=V[bh,\\text{Block}_{N}] \n⊳ \n\\triangleright \n[ \nBlock \nN \n, \nD \n] \n[\\text{Block}_{N},D] \n, stays in registers \n7: \n// Parent assignment (tiled over \nM \n0 \nM_{0} \nif codebook exceeds SRAM) \n8: \n𝐜 \np \n= \nC \n[ \nh \n, \n: \nM \n0 \n] \n\\mathbf{c}_{p}=C[h,\\;0\\!:\\!M_{0}] \n⊳ \n\\triangleright \n[ \nM \n0 \n, \nD \n] \n[M_{0},D] \n, loaded into SRAM \n9: \n𝐝 \n= \n‖ \n𝐤 \n− \n𝐜 \np \n‖ \n2 \n\\mathbf{d}=\\|\\mathbf{k}-\\mathbf{c}_{p}\\|^{2} \n⊳ \n\\triangleright \n[ \nBlock \nN \n, \nM \n0 \n] \n[\\text{Block}_{N},M_{0}] \npairwise \n10: \n𝐚 \n= \narg \n⁡ \nmin \n⁡ \n( \n𝐝 \n, \naxis \n= \n1 \n) \n\\mathbf{a}=\\arg\\min(\\mathbf{d},\\text{axis}{=}1) \n; \n𝐝 \nbest \n= \nmin \n⁡ \n( \n𝐝 \n, \naxis \n= \n1 \n) \n\\mathbf{d}_{\\text{best}}=\\min(\\mathbf{d},\\text{axis}{=}1) \n⊳ \n\\triangleright \n[ \nBlock \nN \n] \n[\\text{Block}_{N}] \neach \n11: \nV \n¯ \n​ \n[ \nb \n​ \nh \n, \n𝐚 \n] \n+ \n= \n𝐯 \n\\bar{V}[bh,\\mathbf{a}]\\mathrel{+}=\\mathbf{v} \n; \nn \n⁡ \n[ \nb \n​ \nh \n, \n𝐚 \n] \n+ \n= \n1 \nn[bh,\\mathbf{a}]\\mathrel{+}=1 \n⊳ \n\\triangleright \nAtomic add \n12: \n// Child assignment — children of parent \nm \nm \nat \nC \n[ \nh \n, \nM \n0 \n+ \nm \n𝒞 \n: \nM \n0 \n+ \n( \nm \n+ \n1 \n) \n𝒞 \n] \nC[h,\\;M_{0}+m\\mathcal{C}\\!:\\!M_{0}+(m{+}1)\\mathcal{C}] \n13: \n𝐜 \n0 \n= \nM \n0 \n+ \n𝐚 \n⋅ \n𝒞 \n\\mathbf{c}_{0}=M_{0}+\\mathbf{a}\\cdot\\mathcal{C} \n⊳ \n\\triangleright \n[ \nBlock \nN \n] \n[\\text{Block}_{N}] \nfirst-child index per key \n14: \n𝐝 \nchild \n= \nfull \n​ \n( \nBlock \nN \n, \n∞ \n) \n\\mathbf{d}_{\\text{child}}=\\text{full}(\\text{Block}_{N},\\;\\infty) \n; \n𝐜 \n∗ \n= \n𝐜 \n0 \n\\mathbf{c}^{*}=\\mathbf{c}_{0} \n15: \nfor \nc \n= \n0 \n, \n… \n, \n𝒞 \n− \n1 \nc=0,\\ldots,\\mathcal{C}-1 \ndo \n16: \n𝐜 \ncode \n= \nC \n⁡ \n[ \nh \n, \n𝐜 \n0 \n+ \nc \n] \n\\mathbf{c}_{\\text{code}}=C[h,\\;\\mathbf{c}_{0}+c] \n⊳ \n\\triangleright \n[ \nBlock \nN \n, \nD \n] \n[\\text{Block}_{N},D] \n17: \n𝐝 \nc \n= \n‖ \n𝐤 \n− \n𝐜 \ncode \n‖ \n2 \n\\mathbf{d}_{c}=\\|\\mathbf{k}-\\mathbf{c}_{\\text{code}}\\|^{2} \n⊳ \n\\triangleright \n[ \nBlock \nN \n] \n[\\text{Block}_{N}] \n18: \nwhere \n𝐝 \nc \n< \n𝐝 \nchild \n\\mathbf{d}_{c}<\\mathbf{d}_{\\text{child}} \n: \n𝐝 \nchild \n= \n𝐝 \nc \n\\mathbf{d}_{\\text{child}}=\\mathbf{d}_{c} \n, \n𝐜 \n∗ \n= \n𝐜 \n0 \n+ \nc \n\\mathbf{c}^{*}=\\mathbf{c}_{0}+c \n19: \nend \nfor \n20: \nwhere \n𝐝 \nchild \n< \n𝐝 \nbest \n\\mathbf{d}_{\\text{child}}<\\mathbf{d}_{\\text{best}} \n: \nV \n¯ \n​ \n[ \nb \n​ \nh \n, \n𝐜 \n∗ \n] \n+ \n= \n𝐯 \n\\bar{V}[bh,\\mathbf{c}^{*}]\\mathrel{+}=\\mathbf{v} \n; \nn \n⁡ \n[ \nb \n​ \nh \n, \n𝐜 \n∗ \n] \n+ \n= \n1 \nn[bh,\\mathbf{c}^{*}]\\mathrel{+}=1 \n⊳ \n\\triangleright \nMasked atomic add \n21: \nend \nfor \nVQ-attention introduces several sequential operations — quantization, value aggregation, and attention — with intermediate results passing through global memory. While \n𝒪 \n⁡ \n( \nM \n​ \nN \n) \n\\mathcal{O}(MN) \ncomplexity guarantees asymptotic efficiency, we improve wall-clock performance by fusing quantization and value aggregation into a single kernel that keeps each key in registers across both parent and child assignment. Each key’s value is then scattered directly to its assigned codeword’s accumulator via atomic operations at the tile level. The reduced memory traffic becomes increasingly important as \nN \nN \nand \nM \nM \ngrow, and additionally allows VQ-attention to compete with Flash Attention already at moderate sequence lengths where the complexity gap alone is insufficient. While we present this for AVQ-attention, the fused VQ kernel is equally an improvement for standard VQ-attention. We provide pseudocode in \nAlgorithm \n1 \n. \n4.3 \nComputing (A)VQ-Attention with Flash Attention \nTiled VQ-attention. \nThe VQ-attention formulation maps directly to Flash Attention’s tiling strategy. Continuing with the notation from \nSec. \n3.3 \n, we replace \nK \nJ \nK_{J} \nwith \nC \nJ \nC_{J} \n, so that indices \nJ \nJ \nand \nj \nj \nnow refer to codewords rather than keys. We write \nV \n¯ \nj \n= \n∑ \nk \n: \na \n⁡ \n( \nK \nk \n) \n= \nj \nV \nk \n\\bar{V}_{j}=\\sum_{k:a(K_{k})=j}V_{k} \nfor the aggregated values per codeword. The key difference from standard attention is that each codeword represents \nn \nj \nn_{j} \nkeys, so the denominator accumulates counts rather than row sums: \nA \nI \n​ \nJ \n\\displaystyle A_{IJ} \n= \nexp \n⁡ \n( \nQ \nI \n​ \nC \nJ \n⊤ \n) \n\\displaystyle=\\exp(Q_{I}C_{J}^{\\top}) \n(6) \nX \nI \n​ \n( \nJ \n) \n\\displaystyle X_{I}(J) \n= \nA \nI \n​ \nJ \n​ \nV \n¯ \nJ \n\\displaystyle=A_{IJ}\\bar{V}_{J} \nZ \nI \n​ \n( \nJ \n) \n\\displaystyle Z_{I}(J) \n= \nA \nI \n​ \nJ \n​ \nn \nJ \n\\displaystyle=A_{IJ}n_{J} \nX \n¯ \nI \n\\displaystyle\\bar{X}_{I} \n= \n∑ \nJ \nX \nI \n​ \n( \nJ \n) \n, \nZ \n¯ \nI \n= \n∑ \nJ \nZ \nI \n​ \n( \nJ \n) \n\\displaystyle=\\sum_{J}X_{I}(J),\\quad\\bar{Z}_{I}=\\sum_{J}Z_{I}(J) \nY \nI \n\\displaystyle Y_{I} \n= \nX \n¯ \nI \n/ \nZ \n¯ \nI \n\\displaystyle=\\bar{X}_{I}\\,/\\,\\bar{Z}_{I} \nwhere \nn \nj \nn_{j} \ndenotes the count of keys quantized to codeword \nC \nj \nC_{j} \n. The accumulators \nX \n¯ \nI \n\\bar{X}_{I} \nand \nZ \n¯ \nI \n\\bar{Z}_{I} \nare built up incrementally across tiles using the online softmax trick for numerical stability, as in Flash Attention. We leave the subtraction of a stable maximum in the exponent implicit throughout the text; the pseudocode in \nAlgorithm \n2 \nshows the full computation and \nAppendix \n0.D \ndiscusses the choice of running maximum in the presence of codeword counts. \nCodeword importance. \nWe can use \nA \nI \n​ \nJ \nA_{IJ} \nand the accumulated denominator \nZ \n¯ \nI \n\\bar{Z}_{I} \nto extract per-codeword importance scores. We define importance for each query tile \nI \nI \nas: \nw \nj \n​ \n( \nI \n) \n= \n∑ \ni \n∈ \nI \nA \ni \n​ \nj \n⋅ \nn \nj \nZ \n¯ \ni \nw_{j}(I)=\\sum_{i\\in I}\\frac{A_{ij}\\cdot n_{j}}{\\bar{Z}_{i}} \n(7) \nwhere \nZ \n¯ \ni \n\\bar{Z}_{i} \nis the \ni \ni \n-th element of \nZ \n¯ \nI \n\\bar{Z}_{I} \n. Importance is thus computed from the denominator that the online softmax accumulation already maintains, at minimal extra cost. When \nM \n0 \nM_{0} \nis small enough that all codewords fit in SRAM, \nZ \n¯ \ni \n\\bar{Z}_{i} \nis exact after a single pass; for larger \nM \n0 \nM_{0} \nrequiring tiling over codewords, an approximate denominator can be used (see \nAppendix \n0.B \n). \nChild spawning. \nFor each query tile \nI \nI \n, the top- \n𝒫 \n\\mathcal{P} \nparents by importance are selected for refinement. For each selected parent, its \n𝒞 \n\\mathcal{C} \n(contiguous) children are looked up in the codebook tree. Child aggregated values \nV \n¯ \nc \n\\bar{V}_{c} \nand counts \nn \nc \nn_{c} \nare immediately available, having been precomputed by the VQ kernel ( \nAlgorithm \n1 \n). Together with the child codewords \nC \np \n, \nc \nC_{p,c} \nloaded from the codebook, this provides everything needed for child attention. \nChild attention. \nWhen children are added, some keys shift from their originally assigned parent to a closer child codeword. The parent’s aggregated values \nV \n¯ \np \n\\bar{V}_{p} \nand counts \nn \np \nn_{p} \nno longer fully represent these keys, so its contribution in the accumulators \nX \n¯ \nI \n\\bar{X}_{I} \nand \nZ \n¯ \nI \n\\bar{Z}_{I} \nmust be corrected. Crucially, we want to avoid recomputing the parent logits \nS \ni \n​ \np \n:= \nQ \ni \n​ \nC \np \n⊤ \nS_{ip}:=Q_{i}C_{p}^{\\top} \nfor two reasons: it would cost extra FLOPs, and it would require keeping parent codewords in SRAM while processing children. We structure the computation as a tiled Flash Attention pass where the first tile(s) consist of parents and subsequent tiles consist of children. To correct the parent contribution without revisiting it, we exploit the parent-child constraint ( \nEq. \n5 \n): since \nC \np \n= \n1 \n𝒞 \n​ \n∑ \nc \nC \np \n, \nc \nC_{p}=\\frac{1}{\\mathcal{C}}\\sum_{c}C_{p,c} \n, we have \nS \ni \n​ \np \n= \nQ \ni \n​ \nC \np \n⊤ \n= \n1 \n𝒞 \n​ \n∑ \nc \n= \n1 \n𝒞 \nQ \ni \n​ \nC \np \n, \nc \n⊤ \n= \n1 \n𝒞 \n​ \n∑ \nc \n= \n1 \n𝒞 \nS \ni \n​ \nc \nS_{ip}=Q_{i}C_{p}^{\\top}=\\frac{1}{\\mathcal{C}}\\sum_{c=1}^{\\mathcal{C}}Q_{i}C_{p,c}^{\\top}=\\frac{1}{\\mathcal{C}}\\sum_{c=1}^{\\mathcal{C}}S_{ic} \n(8) \nso parent logits are recovered directly from the child logits already being computed. Since children are stored contiguously in the codebook, the sum in \nEq. \n8 \nreduces over adjacent entries in a register tile and adds negligible cost. We then define the \ncorrecting attention \n: \nΔ \n​ \nA \ni \n​ \nc \n= \nexp \n⁡ \n( \nS \ni \n​ \nc \n) \n− \nexp \n⁡ \n( \nS \ni \n​ \np \n) \n\\Delta A_{ic}=\\exp(S_{ic})-\\exp(S_{ip}) \n(9) \nUpdating the accumulators with \nΔ \n​ \nA \n\\Delta A \nin place of \nA \nA \nimplicitly removes the parent’s contribution for keys that moved to children and replaces it with their respective child’s attention weight (derivation in \nAppendix \n0.C \n). This requires only a single dot product per parent tile. Pseudocode for the full fused attention kernel is given in \nAlgorithm \n2 \n. \nAlgorithm 2 \nFlash AVQ-Attention kernel. \n1: \nQ \n∈ \nℝ \nB \n​ \nH \n× \nN \n× \nD \nQ\\in\\mathbb{R}^{BH\\times N\\times D} \n, \nC \n∈ \nℝ \nH \n× \nM \ntotal \n× \nD \nC\\in\\mathbb{R}^{H\\times M_{\\text{total}}\\times D} \n, \nV \n¯ \n∈ \nℝ \nB \n​ \nH \n× \nM \ntotal \n× \nD \n\\bar{V}\\in\\mathbb{R}^{BH\\times M_{\\text{total}}\\times D} \n, \nn \n∈ \nℝ \nB \n​ \nH \n× \nM \ntotal \nn\\in\\mathbb{R}^{BH\\times M_{\\text{total}}} \n2: \nY \n∈ \nℝ \nB \n​ \nH \n× \nN \n× \nD \nY\\in\\mathbb{R}^{BH\\times N\\times D} \n3: \nfor \neach \n( \nb \n​ \nh \n, \nBlock \nN \n) \n(bh,\\text{Block}_{N}) \nin parallel \ndo \n⊳ \n\\triangleright \nSeparate GPU programs \n4: \n𝐪 \n= \nQ \n⁡ \n[ \nb \n​ \nh \n, \nBlock \nN \n] \n\\mathbf{q}=Q[bh,\\text{Block}_{N}] \n⊳ \n\\triangleright \n[ \nBlock \nN \n, \nD \n] \n[\\text{Block}_{N},D] \n, stays in registers \n5: \n𝐜 \n= \nC \n[ \nh \n, \n: \nM \n0 \n] \n\\mathbf{c}=C[h,\\;0\\!:\\!M_{0}] \n; \n𝐯 \n¯ \n= \nV \n¯ \n[ \nb \nh \n, \n: \nM \n0 \n] \n\\bar{\\mathbf{v}}=\\bar{V}[bh,\\;0\\!:\\!M_{0}] \n; \n𝐧 \n= \nn \n[ \nb \nh \n, \n: \nM \n0 \n] \n\\mathbf{n}=n[bh,\\;0\\!:\\!M_{0}] \n⊳ \n\\triangleright \nInto SRAM \n6: \n𝐬 \n= \n𝐪 \n​ \n𝐜 \n⊤ \n\\mathbf{s}=\\mathbf{q}\\,\\mathbf{c}^{\\top} \n⊳ \n\\triangleright \n[ \nBlock \nN \n, \nM \n0 \n] \n[\\text{Block}_{N},M_{0}] \nlogits \n7: \n𝐦 \n= \nmax \nj \n: \n𝐧 \nj \n> \n0 \n𝐬 \n: \n, \nj \n\\mathbf{m}=\\max_{j:\\,\\mathbf{n}_{j}>0}\\mathbf{s}_{:,j} \n⊳ \n\\triangleright \nStable max (empty codes excluded) \n8: \n𝐀 \n= \nexp \n⁡ \n( \n𝐬 \n− \n𝐦 \n) \n\\mathbf{A}=\\exp(\\mathbf{s}-\\mathbf{m}) \n; \n𝐀 \n: \n, \nj \n= \n0 \n∀ \nj \n: \n𝐧 \nj \n= \n0 \n\\mathbf{A}_{:,j}=0\\;\\;\\forall\\,j\\!:\\mathbf{n}_{j}{=}0 \n9: \n𝐱 \n¯ \n= \n𝐀 \n​ \n𝐯 \n¯ \n\\bar{\\mathbf{x}}=\\mathbf{A}\\,\\bar{\\mathbf{v}} \n; \n𝐳 \n¯ \n= \n∑ \nj \n𝐀 \n: \n, \nj \n⋅ \n𝐧 \nj \n\\bar{\\mathbf{z}}=\\textstyle\\sum_{j}\\mathbf{A}_{:,j}\\cdot\\mathbf{n}_{j} \n10: \n𝐰 \nj \n= \n∑ \ni \n𝐀 \ni \n​ \nj \n​ \n𝐧 \nj \n/ \n𝐳 \n¯ \ni \n\\mathbf{w}_{j}=\\textstyle\\sum_{i}\\mathbf{A}_{ij}\\,\\mathbf{n}_{j}\\,/\\,\\bar{\\mathbf{z}}_{i} \n⊳ \n\\triangleright \n[ \nM \n0 \n] \n[M_{0}] \nimportance ( \nEq. \n7 \n) \n11: \n// Top- \n𝒫 \n\\mathcal{P} \nselection and child refinement \n12: \n𝒮 \n= \ntop- \n​ \n𝒫 \n​ \n( \n𝐰 \n) \n\\mathcal{S}=\\text{top-}\\mathcal{P}(\\mathbf{w}) \n⊳ \n\\triangleright \nSelected parent indices \n13: \nfor \neach selected parent \np \n∈ \n𝒮 \np\\in\\mathcal{S} \ndo \n⊳ \n\\triangleright \nOptionally in \n⌈ \n𝒫 \n/ \nBlock \n𝒫 \n⌉ \n\\lceil\\mathcal{P}/\\text{Block}_{\\mathcal{P}}\\rceil \ntiles \n14: \nLoad \n𝐜 \nc \n, \n𝐯 \n¯ \nc \n, \n𝐧 \nc \n\\mathbf{c}_{c},\\,\\bar{\\mathbf{v}}_{c},\\,\\mathbf{n}_{c} \nfor children of \np \np \n15: \n𝐬 \nc \n= \n𝐪 \n​ \n𝐜 \nc \n⊤ \n\\mathbf{s}_{c}=\\mathbf{q}\\,\\mathbf{c}_{c}^{\\top} \n⊳ \n\\triangleright \n[ \nBlock \nN \n, \n𝒞 \n] \n[\\text{Block}_{N},\\mathcal{C}] \nchild logits \n16: \n// Online softmax merge \n17: \n𝐦 \n′ \n= \nmax \n( \n𝐦 \n, \nmax \nc \n: \n𝐧 \nc \n> \n0 \n𝐬 \n: \n, \nc \n) \n\\mathbf{m}^{\\prime}=\\max\\!\\big(\\mathbf{m},\\;\\max_{c:\\,\\mathbf{n}_{c}>0}\\mathbf{s}_{:,c}\\big) \n18: \n𝐱 \n¯ \n= \n𝐱 \n¯ \n⋅ \nexp \n⁡ \n( \n𝐦 \n− \n𝐦 \n′ \n) \n\\bar{\\mathbf{x}}=\\bar{\\mathbf{x}}\\cdot\\exp(\\mathbf{m}-\\mathbf{m}^{\\prime}) \n; \n𝐳 \n¯ \n= \n𝐳 \n¯ \n⋅ \nexp \n⁡ \n( \n𝐦 \n− \n𝐦 \n′ \n) \n\\bar{\\mathbf{z}}=\\bar{\\mathbf{z}}\\cdot\\exp(\\mathbf{m}-\\mathbf{m}^{\\prime}) \n; \n𝐦 \n= \n𝐦 \n′ \n\\mathbf{m}=\\mathbf{m}^{\\prime} \n19: \n// Parent correction via \nEq. \n8 \n20: \n𝐬 \np \n= \n1 \n𝒞 \n​ \n∑ \nc \n𝐬 \nc \n\\mathbf{s}_{p}=\\frac{1}{\\mathcal{C}}\\textstyle\\sum_{c}\\mathbf{s}_{c} \n⊳ \n\\triangleright \nRecover parent logits from children \n21: \n𝐀 \nc \n= \nexp \n⁡ \n( \n𝐬 \nc \n− \n𝐦 \n) \n\\mathbf{A}_{c}=\\exp(\\mathbf{s}_{c}-\\mathbf{m}) \n; \n𝐀 \np \n= \nexp \n⁡ \n( \n𝐬 \np \n− \n𝐦 \n) \n\\mathbf{A}_{p}=\\exp(\\mathbf{s}_{p}-\\mathbf{m}) \n22: \nΔ \n​ \n𝐀 \n= \n𝐀 \nc \n− \n𝐀 \np \n\\Delta\\!\\mathbf{A}=\\mathbf{A}_{c}-\\mathbf{A}_{p} \n; \nΔ \n𝐀 \n: \n, \nc \n= \n0 \n∀ \nc \n: \n𝐧 \nc \n= \n0 \n\\Delta\\!\\mathbf{A}_{:,c}=0\\;\\;\\forall\\,c\\!:\\mathbf{n}_{c}{=}0 \n23: \n𝐱 \n¯ \n+ \n= \nΔ \n​ \n𝐀 \n​ \n𝐯 \n¯ \nc \n\\bar{\\mathbf{x}}\\mathrel{+}=\\Delta\\!\\mathbf{A}\\;\\bar{\\mathbf{v}}_{c} \n; \n𝐳 \n¯ \n+ \n= \n∑ \nc \nΔ \n𝐀 \n: \n, \nc \n⋅ \n𝐧 \nc \n\\bar{\\mathbf{z}}\\mathrel{+}=\\textstyle\\sum_{c}\\Delta\\!\\mathbf{A}_{:,c}\\cdot\\mathbf{n}_{c} \n24: \nend \nfor \n25: \nY \n⁡ \n[ \nb \n​ \nh \n, \nBlock \nN \n] \n= \n𝐱 \n¯ \n/ \n𝐳 \n¯ \nY[bh,\\text{Block}_{N}]=\\bar{\\mathbf{x}}\\,/\\,\\bar{\\mathbf{z}} \n26: \nend \nfor \nSummary. \nThe full AVQ-attention forward pass consists of two fused kernels ( \nFig. \n4 \n): VQ Precompute ( \nAlgorithm \n1 \n) and Flash Attention ( \nAlgorithm \n2 \n). \nTable \n1 \ncompares per-step costs with flat VQ-attention. \nFigure 4 \n: \nAVQ-Attention inference pipeline. \nKernel 1 \n(VQ Precompute): keys and values are quantized against the parent codebook \nC \np \nC_{p} \n, producing aggregated values \nV \n¯ \np \n\\bar{V}_{p} \nand counts \nn \np \nn_{p} \n. Child quantization reuses parent assignments \\raisebox{-0.5pt}{\\scriptsize1}⃝, so each key is compared only against the \n𝒞 \n\\mathcal{C} \nchildren of its assigned parent. \nKernel 2 \n(Flash Attention): \nAttn \np \n\\text{Attn}_{p} \ncomputes attention over parent codewords and extracts importance. The online softmax accumulators and per-tile importance scores are carried forward \\raisebox{-0.5pt}{\\scriptsize2}⃝ to \nAttn \nc \n\\text{Attn}_{c} \n, which refines the top- \n𝒫 \n\\mathcal{P} \nmost important parents with child attention using correcting attention weights. \nTable 1 \n: \nComplexity comparison: flat VQ-attention ( \nM \nM \ncodewords) vs. AVQ-attention ( \nM \n0 \nM_{0} \nparents, \n𝒞 \n\\mathcal{C} \nchildren per parent, \n𝒫 \n\\mathcal{P} \nparents refined). \nStep \nVQ-Attention \nAVQ-Attention \nVQ assignment \n𝒪 \n⁡ \n( \nN \n​ \nM \n​ \nD \n) \n\\mathcal{O}(NMD) \n𝒪 \n⁡ \n( \nN \n⁡ \n( \nM \n0 \n+ \n𝒞 \n) \n​ \nD \n) \n\\mathcal{O}(N(M_{0}+\\mathcal{C})D) \nValue aggregation \n𝒪 \n⁡ \n( \nN \n​ \nD \n) \n\\mathcal{O}(ND) \n𝒪 \n⁡ \n( \nN \n​ \nD \n) \n\\mathcal{O}(ND) \n(Parent) Attention \n𝒪 \n⁡ \n( \nN \n​ \nM \n​ \nD \n) \n\\mathcal{O}(NMD) \n𝒪 \n⁡ \n( \nN \n​ \nM \n0 \n​ \nD \n) \n\\mathcal{O}(NM_{0}D) \nChild attention \n— \n𝒪 \n⁡ \n( \nN \n​ \n𝒫 \n​ \n𝒞 \n​ \nD \n) \n\\mathcal{O}(N\\mathcal{P}\\mathcal{C}D) \nTotal FLOPs \n𝒪 \n⁡ \n( \nN \n​ \nM \n​ \nD \n) \n\\mathcal{O}(NMD) \n𝒪 \n⁡ \n( \nN \n⁡ \n( \nM \n0 \n+ \n𝒫 \n​ \n𝒞 \n) \n​ \nD \n) \n\\mathcal{O}(N(M_{0}+\\mathcal{P}\\mathcal{C})D) \nCodebook resolution \nM \nM \nM \n0 \n​ \n( \n1 \n+ \n𝒞 \n) \nM_{0}(1+\\mathcal{C}) \n5 \nExperiments and Results \nStarting from pretrained transformers, we replace attention layers with (A)VQ-attention and fine-tune for a small number of epochs. We evaluate on image classification (ImageNet-1k \n[ \n9 \n] \n) using a ViT-Base \n[ \n10 \n] \n( \nN \n= \n785 \nN{=}785 \ntokens, 85.8% top-1) and semantic segmentation (ADE20K \n[ \n41 \n] \n) using DPT-Large \n[ \n26 \n] \n( \nN \n= \n901 \nN{=}901 \ntokens, 49.0% mIoU). Full training details are in \nAppendix \n0.F \n. \nFigure \n5 \nreports task performance vs. attention kernel time under identical training conditions. On both tasks, AVQ-attention consistently outperforms flat VQ-attention at comparable cost, confirming that adaptive codebook allocation improves the accuracy–efficiency trade-off. We further analyze codebook properties and attention-mass concentration in \nAppendix \n0.H \n. \nFigure 5 \n: \nTask performance vs. attention kernel time (ms) for VQ-attention (blue, labeled by \nM \nM \n) and AVQ-attention (red, labeled by \nM \n0 \n/ \n𝒫 \n/ \n𝒞 \nM_{0}/\\mathcal{P}/\\mathcal{C} \n). \nLeft: \nTop-1 accuracy on ImageNet-1k ( \nN \n= \n785 \nN{=}785 \n). \nRight: \nMean IoU on ADE20K ( \nN \n= \n901 \nN{=}901 \n). AVQ achieves higher quality than VQ at comparable cost on both tasks. \n5.1 \nScaling Analysis \nThe efficiency advantages of (A)VQ-attention grow with sequence length. To validate the complexity analysis from \nTab. \n1 \n, we benchmark wall-clock kernel time across sequence lengths; \nFig. \n6 \nin the Appendix confirms the predicted linear scaling with both \nN \nN \nand the number of codewords (setup details in \nAppendix \n0.E \n). \nTable \n2 \nreports absolute wall-clock times for the larger configurations most relevant to long-sequence deployment, including an unfused VQ baseline to isolate the speedup from fusing the VQ precompute step. At \nN \n= \n65,536 \nN{=}65{,}536 \n, our fused AVQ-attention configurations are \n81 \n81 \n– \n127 \n× \n127\\times \nfaster than Flash Attention. For flat VQ-attention, comparing against the unfused baseline shows that fusing the VQ precompute step alone provides a \n∼ \n2 \n× \n{\\sim}2\\times \nspeedup. \nTable 2 \n: \nWall-clock kernel time (ms) vs. sequence length \nN \nN \n( \nB \n= \n4 \n, \nH \n= \n12 \nB{=}4,H{=}12 \n, \nD \n= \n64 \nD{=}64 \n). For fair comparison, all methods use flash-attention-style kernels for the attention step; “unfused VQ” uses \ntorch.compile \n’d PyTorch only for VQ precompute, so the speedup to our fused rows isolates the contribution of fusing the VQ precompute step. AVQ configs denoted \nM \n0 \n/ \n𝒫 \n/ \n𝒞 \nM_{0}/\\mathcal{P}/\\mathcal{C} \n. Setup details in \nAppendix \n0.E \n. \nConfiguration \nN \n= \nN{=} \n1k \nN \n= \nN{=} \n4k \nN \n= \nN{=} \n16k \nN \n= \nN{=} \n64k \nBaselines \nFlash-Attn ( \n𝒪 \n⁡ \n( \nN \n2 \n) \n\\mathcal{O}(N^{2}) \n) \n0.21 \n3.11 \n49.6 \n847 \nVQ-attn (unfused VQ) \nM \n= \n256 \nM{=}256 \n0.35 \n1.29 \n5.16 \n20.7 \nVQ-attn (unfused VQ) \nM \n= \n512 \nM{=}512 \n0.61 \n2.31 \n9.28 \n37.4 \nOurs (fused kernels) \nVQ-attn \nM \n= \n256 \nM{=}256 \n0.18 \n0.66 \n2.62 \n10.6 \nVQ-attn \nM \n= \n512 \nM{=}512 \n0.30 \n1.10 \n4.40 \n17.9 \nAVQ-attn \n64 \n/ \n8 \n/ \n8 \n64/8/8 \n0.13 \n0.43 \n1.65 \n6.67 \nAVQ-attn \n64 \n/ \n16 \n/ \n8 \n64/16/8 \n0.16 \n0.51 \n1.99 \n7.95 \nAVQ-attn \n128 \n/ \n8 \n/ \n8 \n128/8/8 \n0.17 \n0.60 \n2.37 \n9.46 \nAVQ-attn \n128 \n/ \n16 \n/ \n8 \n128/16/8 \n0.21 \n0.67 \n2.59 \n10.4 \n5.2 \nElastic Inference via Top- \n𝒫 \n\\mathcal{P} \nAdjustment \nSince \n𝒫 \n\\mathcal{P} \ncan be changed at inference time without retraining, a single model can trade speed for accuracy. \nTable \n6 \nshows this for \nM \n0 \n= \n64 \nM_{0}{=}64 \n, \n𝒞 \n= \n8 \n\\mathcal{C}{=}8 \n, trained with full spawning ( \n𝒫 \n= \nM \n0 \n\\mathcal{P}{=}M_{0} \n). We also report capture: the fraction of true attention weight falling on keys assigned to the selected \n𝒫 \n\\mathcal{P} \nparents. At \n𝒫 \n= \n16 \n\\mathcal{P}{=}16 \n, capture exceeds 82% on both tasks and performance is within 0.3% of the maximum, explaining the diminishing returns at higher \n𝒫 \n\\mathcal{P} \n. \n5.3 \nComparison Across Efficient-Attention Methods \nWe compare against several representative efficient-attention methods ( \nTab. \n3 \n). AVQ reaches the highest mIoU at comparable kernel cost, confirming it is competitive as a drop-in replacement for the attention layer. \nTable 3 \n: \nADE20K (DPT-L); mIoU \n± \n\\pm \nstd from 3 seeds. All methods use an identical 30-epoch recipe to give each the chance to saturate ( \nAppendix \n0.F \n). \n† \nnot FA-compatible. \nMethod \nmIoU (%) \nKernel (ms) \nFlash Attention-v2 (baseline) \n49.0 \n0.313 \nAVQ ( \nM \n0 \n= \n32 \n, \n𝒫 \n= \n8 \n, \n𝒞 \n= \n8 \nM_{0}{=}32,\\mathcal{P}{=}8,\\mathcal{C}{=}8 \n) \n43.33 \n± \n\\pm \n0.12 \n0.116 \nFlat VQ ( \nM \n= \n128 \nM{=}128 \n) \n42.70 \n± \n\\pm \n0.08 \n0.103 \nFlat VQ ( \nM \n= \n192 \nM{=}192 \n) \n43.04 \n± \n\\pm \n0.05 \n0.164 \nSwin (window 7) \n[ \n21 \n] \n42.90 \n± \n\\pm \n0.09 \n0.108 \nNATTEN (window 5) \n[ \n11 \n] \n40.99 \n± \n\\pm \n0.21 \n0.126 \nLinformer ( \nk \n= \n64 \nk{=}64 \n) \n[ \n38 \n] \n38.80 \n0.139 \nPerformer ( \nr \n= \n256 \nr{=}256 \n) \n[ \n6 \n] \n25.29 \n0.54 \n† \n5.4 \nHigh-Resolution Diffusion \nWe evaluate AVQ-attention in the Stable Diffusion 1.5 (SD1.5) UNet \n[ \n27 \n] \nfollowing the distillation setup of LinFusion \n[ \n20 \n] \n. We adopt the same distillation objective, data, and hyperparameters, training for 50k steps (half of their 100k). As the UNet’s inner-most self-attention blocks operate on only \nN \n≤ \n256 \nN{\\leq}256 \ntokens, exact attention is already trivially cheap and a marginal part of the cost, leaving little to gain from replacing it. We therefore apply AVQ only to the five outer (level-0) blocks ( \nN \n= \n4096 \nN{=}4096 \n) and for one experiment also to the five level-1 blocks ( \nN \n= \n1024 \nN{=}1024 \n).\nUsing ScaleCrafter \n[ \n12 \n] \nwe further test the models on unseen \n1024 \n2 \n1024^{2} \ninference resolutions, making AVQ-attention handle token numbers up to \nN \n≈ \n16 \nN{\\approx}16 \nk.\nWe report FID \n[ \n13 \n] \nand CLIP score \n[ \n25 \n] \non COCO \n[ \n18 \n] \nunder LinFusion’s evaluation protocol in \nTable \n4 \n. \nTable 4 \n: \nSD1.5 on COCO under the LinFusion protocol; FID, CLIP, and UNet forward time per denoising step. \n† \nadditionally replaces the five level-1 ( \nN \n= \n1 \nN{=}1 \nk) blocks. \n512 \n2 \n(train) \n1024 \n2 \n(w/ ScaleCrafter) \nMethod \nFID \n↓ \n\\downarrow \nCLIP \n↑ \n\\uparrow \nms \nFID \n↓ \n\\downarrow \nCLIP \n↑ \n\\uparrow \nms \nSD1.5 (FA-v2) \n12.75 \n0.318 \n44.37 \n41.03 \n0.292 \n213.43 \nLinFusion (Mamba) \n12.52 \n0.318 \n43.70 \n36.37 \n0.295 \n141.57 \nToMe-SD ( \nr \n= \n0.5 \nr{=}0.5 \n) \n12.40 \n0.317 \n41.99 \n43.00 \n0.290 \n163.30 \nAVQ (ours) \nM32P8C8 \n12.50 \n0.319 \n39.09 \n35.39 \n0.297 \n133.48 \nM64P16C8 \n12.51 \n0.320 \n39.50 \n35.65 \n0.296 \n135.06 \nM128P32C8 \n12.55 \n0.319 \n40.23 \n35.51 \n0.297 \n138.16 \nM64P16C8 ( \n+ \n+ \nL1) \n† \n12.48 \n0.320 \n39.41 \n36.29 \n0.297 \n128.59 \n6 \nDiscussion and Conclusion \nWe have presented AVQ-attention, an adaptive extension of vector-quantized attention that dynamically allocates codebook capacity to regions of key space receiving high attention mass. By combining a hierarchical codebook with importance-driven refinement, AVQ-attention achieves better task performance than flat VQ-attention at comparable cost.\nThe experiments validate AVQ-attention as a general-purpose attention mechanism rather than targeting benchmark-specific performance: we take pretrained transformers, replace their attention layers, and fine-tune for only a few epochs. Our focus was on the controlled comparison between AVQ, VQ and other efficient attention types, and given the promise of (A)VQ-attention as a competitive layer type, we leave the design of efficient end-to-end transformer architectures around it as future research.\nSome training choices remain lightly explored. For instance, the optimal \nM \n0 \nM_{0} \n, \n𝒫 \n\\mathcal{P} \n, and \n𝒞 \n\\mathcal{C} \nlikely vary across layers — some layers may need far fewer codewords ( \nAppendix \n0.H \n) — making per-layer configuration an attractive direction. AVQ-attention facilitates this by exposing informative measures such as captured attention mass and quantization error. The latter could additionally serve as a refinement criterion alongside importance, prioritizing parents whose children differ most from the parent representation. Together, these signals could enable efficient architecture search without full retraining.\nBeyond per-layer tuning, deeper hierarchies are a natural next step: each additional depth adds only \n𝒫 \n​ \n𝒞 \n\\mathcal{P}\\mathcal{C} \ncodes to the attention cost while multiplying codebook resolution by \n𝒞 \n\\mathcal{C} \n, potentially yielding exponential resolution growth for linear cost. \nAcknowledgements \nThis work is financially supported by Qualcomm Technologies Inc., the University of Amsterdam, and the allowance Top consortia for Knowledge and Innovation from the Netherlands Ministry of Economic Affairs and Climate Policy. \nReferences \n[1] \nI. Beltagy, M. E. Peters, and A. Cohan \n(2020) \nLongformer: the long-document transformer \n. \narXiv preprint \n2004.05150 \n. \nExternal Links: \nLink \nCited by: \n§1 \n, \n§2 \n. \n[2] \nD. Bolya, C. Fu, X. Dai, P. Zhang, C. Feichtenhofer, and J. Hoffman \n(2022) \nToken merging: your vit but faster \n. \nIn \nInternational Conference on Learning Representations (ICLR) 2023 \n, \nNote: \nOral presentation \nExternal Links: \nLink \nCited by: \n§1 \n, \n§2 \n. \n[3] \nD. Bolya and J. Hoffman \n(2023) \nToken merging for fast stable diffusion \n. \narXiv preprint \n2303.17604 \n. \nExternal Links: \nLink \nCited by: \n§2 \n. \n[4] \nJ. Červený \n(2018) \nGilbert: generalized Hilbert (“Gilbert”) space-filling curve for rectangular domains of arbitrary (non-power of two) sizes \n. \nNote: \nhttps://github.com/jakubcerveny/gilbert \nGitHub repository \nCited by: \nFigure 3 \n, \nFigure 3 \n, \n2nd item \n. \n[5] \nR. Child, S. Gray, A. Radford, and I. Sutskever \n(2019) \nGenerating long sequences with sparse transformers \n. \narXiv preprint \n1904.10509 \n. \nExternal Links: \nLink \nCited by: \n§1 \n, \n§2 \n. \n[6] \nK. Choromanski, V. Likhosherstov, D. Dohan, X. Song, A. Gane, T. Sarlós, P. Hawkins, J. Davis, A. Mohiuddin, Ł. Kaiser, D. Belanger, L. Colwell, and A. Weller \n(2021) \nRethinking attention with Performers \n. \nIn \nICLR \n, \nExternal Links: \nLink \nCited by: \nTable 3 \n. \n[7] \nT. Dao, D. Y. Fu, S. Ermon, A. Rudra, and C. Ré \n(2022) \nFlashAttention: fast and memory-efficient exact attention with io-awareness \n. \nIn \nAdvances in Neural Information Processing Systems \n, \nVol. \n35 \n. \nExternal Links: \nLink \nCited by: \n§1 \n, \n§3.3 \n. \n[8] \nT. Dao \n(2024) \nFlashAttention-2: faster attention with better parallelism and work partitioning \n. \nIn \nICLR \n, \nExternal Links: \nLink \nCited by: \n§3.3 \n. \n[9] \nJ. Deng, W. Dong, R. Socher, L. Li, K. Li, and L. Fei-Fei \n(2009) \nImageNet: a large-scale hierarchical image database \n. \nIn \nCVPR \n, \npp. 248–255 \n. \nCited by: \n§5 \n. \n[10] \nA. Dosovitskiy, L. Beyer, A. Kolesnikov, D. Weissenborn, X. Zhai, T. Unterthiner, M. Dehghani, M. Minderer, G. Heigold, S. Gelly, J. Uszkoreit, and N. Houlsby \n(2021) \nAn image is worth 16x16 words: transformers for image recognition at scale \n. \nIn \nICLR \n, \nExternal Links: \nLink \nCited by: \nAppendix 0.F \n, \n§5 \n. \n[11] \nA. Hassani, S. Walton, J. Li, S. Li, and H. Shi \n(2023) \nNeighborhood attention transformer \n. \nIn \nCVPR \n, \nExternal Links: \nLink \nCited by: \nTable 3 \n. \n[12] \nY. He, S. Yang, H. Chen, X. Cun, M. Xia, Y. Zhang, X. Wang, R. He, Q. Chen, and Y. Shan \n(2024) \nScaleCrafter: tuning-free higher-resolution visual generation with diffusion models \n. \nIn \nICLR \n, \nExternal Links: \nLink \nCited by: \n§5.4 \n. \n[13] \nM. Heusel, H. Ramsauer, T. Unterthiner, B. Nessler, and S. Hochreiter \n(2017) \nGANs trained by a two time-scale update rule converge to a local nash equilibrium \n. \nIn \nNeurIPS \n, \nExternal Links: \nLink \nCited by: \n§5.4 \n. \n[14] \nC. Hooper, S. Kim, H. Mohammadzadeh, M. Maheswaran, S. Zhao, J. Paik, M. W. Mahoney, K. Keutzer, and A. Gholami \n(2025) \nSqueezed attention: accelerating long context length LLM inference \n. \nIn \nProc. Annual Meeting of the Association for Computational Linguistics (ACL) \n, \nExternal Links: \nLink \nCited by: \n§2 \n. \n[15] \nA. Katharopoulos, A. Vyas, N. Pappas, and F. Fleuret \n(2020) \nTransformers are RNNs: fast autoregressive transformers with linear attention \n. \nIn \nICML \n, \nExternal Links: \nLink \nCited by: \n§2 \n. \n[16] \nN. Kitaev, Ł. Kaiser, and A. Levskaya \n(2020) \nReformer: the efficient transformer \n. \nIn \nICLR \n, \nExternal Links: \nLink \nCited by: \n§2 \n. \n[17] \nY. Li, Y. Huang, B. Yang, B. Venkitesh, A. Locatelli, H. Ye, T. Cai, P. Lewis, and D. Chen \n(2024) \nSnapkv: llm knows what you are looking for before generation \n. \nAdvances in Neural Information Processing Systems \n37 \n, \npp. 22947–22970 \n. \nCited by: \n§2 \n. \n[18] \nT. Lin, M. Maire, S. Belongie, J. Hays, P. Perona, D. Ramanan, P. Dollár, and C. L. Zitnick \n(2014) \nMicrosoft COCO: common objects in context \n. \nIn \nECCV \n, \nExternal Links: \nLink \nCited by: \n§5.4 \n. \n[19] \nL. D. Lingle \n(2024) \nTransformer-vq: linear-time transformers via vector quantization \n. \nIn \nInternational Conference on Learning Representations \n, \nVol. \n2024 \n, \npp. 6121–6150 \n. \nCited by: \n§1 \n, \n§2 \n. \n[20] \nS. Liu, W. Yu, Z. Tan, and X. Wang \n(2024) \nLinFusion: 1 GPU, 1 minute, 16K image \n. \narXiv preprint arXiv:2409.02097 \n. \nExternal Links: \nLink \nCited by: \n§5.4 \n. \n[21] \nZ. Liu, Y. Lin, Y. Cao, H. Hu, Y. Wei, Z. Zhang, S. Lin, and B. Guo \n(2021) \nSwin Transformer: hierarchical vision transformer using shifted windows \n. \nIn \nICCV \n, \nExternal Links: \nLink \nCited by: \nTable 3 \n. \n[22] \nS. P. Lloyd \n(1982) \nLeast squares quantization in PCM \n. \nIEEE Transactions on Information Theory \n28 \n( \n2 \n), \npp. 129–137 \n. \nCited by: \n§4.1 \n. \n[23] \nY. Mao, Q. Wang, M. Ester, and K. Li \n(2026) \nIceCache: memory-efficient KV-cache management for long-sequence LLMs \n. \nIn \nICLR \n, \nExternal Links: \nLink \nCited by: \n§2 \n. \n[24] \nM. Milakov and N. Gimelshein \n(2018) \nOnline normalizer calculation for softmax \n. \narXiv preprint arXiv:1805.02867 \n. \nExternal Links: \nLink \nCited by: \n§3.3 \n. \n[25] \nA. Radford, J. W. Kim, C. Hallacy, A. Ramesh, G. Goh, S. Agarwal, G. Sastry, A. Askell, P. Mishkin, J. Clark, G. Krueger, and I. Sutskever \n(2021) \nLearning transferable visual models from natural language supervision \n. \nIn \nICML \n, \nExternal Links: \nLink \nCited by: \n§5.4 \n. \n[26] \nR. Ranftl, A. Bochkovskiy, and V. Koltun \n(2021) \nVision transformers for dense prediction \n. \nIn \nICCV \n, \npp. 12179–12188 \n. \nExternal Links: \nLink \nCited by: \nAppendix 0.F \n, \n§5 \n. \n[27] \nR. Rombach, A. Blattmann, D. Lorenz, P. Esser, and B. Ommer \n(2022) \nHigh-resolution image synthesis with latent diffusion models \n. \nIn \nCVPR \n, \nExternal Links: \nLink \nCited by: \n§5.4 \n. \n[28] \nA. Roy, M. Saffar, A. Vaswani, and D. Grangier \n(2021) \nEfficient content-based sparse attention with routing transformers \n. \nTransactions of the Association for Computational Linguistics \n9 \n, \npp. 53–68 \n. \nCited by: \n§1 \n, \n§2 \n. \n[29] \nC. Tang, K. Ouyang, Z. Wang, Y. Zhu, W. Ji, Y. Wang, and W. Zhu \n(2022) \nMixed-precision neural network quantization via learned layer-wise importance \n. \nIn \nEuropean Conference on Computer Vision (ECCV) \n, \nCited by: \n§2 \n. \n[30] \nP. Tillet, H. T. Kung, and D. Cox \n(2019) \nTriton: an intermediate language and compiler for tiled neural network computations \n. \nIn \nProceedings of the 3rd ACM SIGPLAN International Workshop on Machine Learning and Programming Languages (MAPL) \n, \npp. 10–19 \n. \nCited by: \n3rd item \n. \n[31] \nM. H. Vali, T. Bäckström, and A. Solin \n(2025) \nDiveq: differentiable vector quantization using the reparameterization trick \n. \narXiv preprint arXiv:2509.26469 \n. \nCited by: \nAppendix 0.G \n. \n[32] \nW. van den Dool, M. Zhdanov, Y. M. Asano, and M. Welling \n(2025) \nAdaptive mesh-quantization for neural PDE solvers \n. \narXiv preprint \n2511.18474 \n. \nExternal Links: \nLink \nCited by: \n§1 \n, \n§2 \n. \n[33] \nA. van den Oord, O. Vinyals, and K. Kavukcuoglu \n(2017) \nNeural discrete representation learning \n. \nIn \nNeurIPS \n, \nExternal Links: \nLink \nCited by: \n§4.1 \n. \n[34] \nA. Vaswani, N. Shazeer, N. Parmar, J. Uszkoreit, L. Jones, A. N. Gomez, Ł. Kaiser, and I. Polosukhin \n(2017) \nAttention is all you need \n. \nIn \nNeurIPS \n, \npp. 5998–6008 \n. \nExternal Links: \nLink \nCited by: \n§1 \n, \n§3.1 \n. \n[35] \nA. Vyas, A. Katharopoulos, and F. Fleuret \n(2020) \nFast transformers with clustered attention \n. \nIn \nAdvances in Neural Information Processing Systems (NeurIPS) \n, \nNote: \narXiv:2007.04825 \nExternal Links: \nLink \nCited by: \n§2 \n. \n[36] \nG. K. Wallace \n(1991) \nThe JPEG still picture compression standard \n. \nCommunications of the ACM \n34 \n( \n4 \n), \npp. 30–44 \n. \nCited by: \n§1 \n, \n§2 \n. \n[37] \nK. Wang, Z. Liu, Y. Lin, J. Lin, and S. Han \n(2019) \nHAQ: hardware-aware automated quantization with mixed precision \n. \nIn \nIEEE Conference on Computer Vision and Pattern Recognition (CVPR) \n, \npp. 8612–8620 \n. \nCited by: \n§1 \n, \n§2 \n. \n[38] \nS. Wang, B. Z. Li, M. Khabsa, H. Fang, and H. Ma \n(2020) \nLinformer: self-attention with linear complexity \n. \narXiv preprint arXiv:2006.04768 \n. \nExternal Links: \nLink \nCited by: \n§2 \n, \nTable 3 \n. \n[39] \nJ. Yuan, H. Gao, D. Dai, J. Luo, L. Zhao, Z. Zhang, Z. Xie, Y. Wei, L. Wang, Z. Xiao, \net al. \n(2025) \nNative sparse attention: hardware-aligned and natively trainable sparse attention \n. \nIn \nProceedings of the 63rd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers) \n, \npp. 23078–23097 \n. \nCited by: \n§2 \n. \n[40] \nZ. Zhang, Y. Sheng, T. Zhou, T. Chen, L. Zheng, R. Cai, Z. Song, Y. Tian, C. Ré, C. Barrett, Z. Wang, and B. Chen \n(2023) \nH \n2 \n{}_{2} \nO: heavy-hitter oracle for efficient generative inference of large language models \n. \nIn \nAdvances in Neural Information Processing Systems (NeurIPS) \n, \nCited by: \n§2 \n. \n[41] \nB. Zhou, H. Zhao, X. Puig, S. Fidler, A. Barriuso, and A. Torralba \n(2017) \nScene parsing through ADE20K dataset \n. \nIn \nCVPR \n, \npp. 633–641 \n. \nCited by: \n§5 \n. \nAppendix 0.A \nCodeword Clustering During Training \nDuring training, we maintain codebook positions through exponential moving averages (EMA) while enforcing the parent-child constraint \nC \np \n= \n1 \n𝒞 \n​ \n∑ \nc \n= \n1 \n𝒞 \nC \np \n, \nc \nC_{p}=\\frac{1}{\\mathcal{C}}\\sum_{c=1}^{\\mathcal{C}}C_{p,c} \n. This section describes how we update codewords when new data arrives at time \nt \n+ \n1 \nt+1 \n. \nDual representation for codewords. \nLet \np \np \nbe a parent with \n𝒞 \n\\mathcal{C} \nchildren. For each child \nc \nc \n, we maintain two representations. \n• \nUnconstrained EMA statistics \n: \n( \nS \nc \n, \nN \nc \n) \n(S_{c},N_{c}) \naccumulate keys assigned to child \nc \nc \nvia standard EMA, tracking where it would naturally cluster without constraints. These define unconstrained means \nM \nc \n= \nS \nc \n/ \nN \nc \nM_{c}=S_{c}/N_{c} \n. \n• \nConstrained positions \n: \nC \np \n, \nc \nC_{p,c} \nare the actual codeword positions used for quantization and attention, derived from the unconstrained statistics while satisfying the constraint \nC \np \n= \n1 \n𝒞 \n​ \n∑ \nc \nC \np \n, \nc \nC_{p}=\\frac{1}{\\mathcal{C}}\\sum_{c}C_{p,c} \n. \nThe unconstrained statistics \n( \nS \nc \n, \nN \nc \n) \n(S_{c},N_{c}) \npreserve the full EMA history of where data naturally lies, while the constrained positions enforce the geometric relationship with the parent. \nParent update and child adjustment. \nWhen new keys arrive at time \nt \n+ \n1 \nt+1 \n, we update each code’s EMA statistics: \nS \nx \n( \nt \n+ \n1 \n) \n\\displaystyle S_{x}^{(t+1)} \n= \nλ \nS \nx \n( \nt \n) \n+ \n( \n1 \n− \nλ \n) \n∑ \nk \n: \nk \n^ \n= \nC \nx \n( \nt \n) \nk \n\\displaystyle=\\lambda S_{x}^{(t)}+(1-\\lambda)\\sum_{k:\\hat{k}=C^{(t)}_{x}}k \n(10) \nN \nx \n( \nt \n+ \n1 \n) \n\\displaystyle N_{x}^{(t+1)} \n= \nλ \n​ \nN \nx \n( \nt \n) \n+ \n( \n1 \n− \nλ \n) \n​ \n| \n{ \nk \n: \nk \n^ \n= \nC \nx \n( \nt \n) \n} \n| \n\\displaystyle=\\lambda N_{x}^{(t)}+(1-\\lambda)|\\{k:\\hat{k}=C^{(t)}_{x}\\}| \n(11) \nwhere \nλ \n\\lambda \nis the EMA decay rate. For parents we use no constraints and set \nC \np \n( \nt \n+ \n1 \n) \n= \nM \np \n( \nt \n+ \n1 \n) \n= \nS \np \n( \nt \n+ \n1 \n) \n/ \nN \np \n( \nt \n+ \n1 \n) \nC_{p}^{(t+1)}=M_{p}^{(t+1)}=S_{p}^{(t+1)}/N_{p}^{(t+1)} \ndirectly. However, updating children using the same direct \nC \nc \n( \nt \n+ \n1 \n) \n= \nM \nc \n( \nt \n+ \n1 \n) \nC_{c}^{(t+1)}=M_{c}^{(t+1)} \nwould violate the parent-child constraint.\nTo restore the constraint with minimal disruption, we solve the mass-weighted least-squares problem: \nmin \nC \np \n, \n1 \n, \n… \n, \nC \np \n, \n𝒞 \n\\displaystyle\\min_{C_{p,1},\\ldots,C_{p,\\mathcal{C}}} \n∑ \nc \n= \n1 \n𝒞 \nN \nc \n​ \n‖ \nM \nc \n− \nC \np \n, \nc \n‖ \n2 \n\\displaystyle\\sum_{c=1}^{\\mathcal{C}}N_{c}\\|M_{c}-C_{p,c}\\|^{2} \nsubject to: \n1 \n𝒞 \n​ \n∑ \nc \n= \n1 \n𝒞 \nC \np \n, \nc \n= \nC \np \n\\displaystyle\\frac{1}{\\mathcal{C}}\\sum_{c=1}^{\\mathcal{C}}C_{p,c}=C_{p} \nVia Lagrange multipliers, this yields a closed-form projection. Defining the constraint residual \nδ \n( \nt \n+ \n1 \n) \n= \n∑ \nc \nM \nc \n( \nt \n+ \n1 \n) \n− \n𝒞 \n​ \nC \np \n( \nt \n+ \n1 \n) \n\\delta^{(t+1)}=\\sum_{c}M_{c}^{(t+1)}-\\mathcal{C}\\,C_{p}^{(t+1)} \nand the harmonic weight \nσ \n( \nt \n+ \n1 \n) \n= \n∑ \nc \n1 \n/ \nN \nc \n( \nt \n+ \n1 \n) \n\\sigma^{(t+1)}=\\sum_{c}1/N_{c}^{(t+1)} \n: \nC \np \n, \nc \n( \nt \n+ \n1 \n) \n= \nM \nc \n( \nt \n+ \n1 \n) \n− \nδ \n( \nt \n+ \n1 \n) \nN \nc \n( \nt \n+ \n1 \n) \n⋅ \nσ \n( \nt \n+ \n1 \n) \nC_{p,c}^{(t+1)}=M_{c}^{(t+1)}-\\frac{\\delta^{(t+1)}}{N_{c}^{(t+1)}\\cdot\\sigma^{(t+1)}} \n(12) \nEach child is pulled toward the constraint surface by an amount inversely proportional to its mass—heavier children (larger \nN \nc \nN_{c} \n) resist displacement more.\nThese adjusted positions are used when children receive new data in the next step, while maintaining the constraint with the updated parent. \nAppendix 0.B \nComputing Importance with Tiled Codewords \nWhen \nM \n0 \nM_{0} \nis too large for all codewords to fit in SRAM, the attention pass must tile over codewords. Computing importance \nw \nj \nw_{j} \n( \nEq. \n7 \n) in this setting presents a challenge: the denominator \nZ \n¯ \ni \n= \n∑ \nj \n′ \nA \ni \n​ \nj \n′ \n​ \nn \nj \n′ \n\\bar{Z}_{i}=\\sum_{j^{\\prime}}A_{ij^{\\prime}}n_{j^{\\prime}} \nis only available after processing all codeword tiles, but we want to extract importance within each tile to avoid recomputing logits, and reduce it across queries within each tile to save memory. \nWe address this by using an \napproximate \ndenominator based on count-based extrapolation. Let \nt \nt \ndenote a tile index set for codewords, with \nt \n≤ \nJ \nt\\leq J \nmeaning tile \nt \nt \nis processed before or at tile \nJ \nJ \n. After processing tiles up to \nJ \nJ \n, the partial denominator \n∑ \nt \n≤ \nJ \nZ \nI \n​ \n( \nt \n) \n\\sum_{t\\leq J}Z_{I}(t) \naccounts for only those keys whose parent codewords have been visited. Let \nN \nseen \n​ \n( \nJ \n) \n= \n∑ \nt \n≤ \nJ \n∑ \nj \n∈ \nt \nn \nj \nN_{\\text{seen}}(J)=\\sum_{t\\leq J}\\sum_{j\\in t}n_{j} \nbe the total number of keys whose codewords have been processed so far. We extrapolate to the full key count: \nZ \n~ \nI \n​ \n( \nJ \n) \n:= \nN \nN \nseen \n​ \n( \nJ \n) \n​ \n∑ \nt \n≤ \nJ \nZ \nI \n​ \n( \nt \n) \n\\tilde{Z}_{I}(J):=\\frac{N}{N_{\\text{seen}}(J)}\\sum_{t\\leq J}Z_{I}(t) \n(13) \nwhere \nN \nN \nis the total number of keys. Codeword importance is then computed as in \nEq. \n7 \n, but with the approximate denominator: \nw \nj \n​ \n( \nI \n) \n= \n∑ \ni \n∈ \nI \nA \ni \n​ \nj \n⋅ \nn \nj \nZ \n~ \ni \n​ \n( \nJ \n) \n, \nj \n∈ \nJ \n, \nw_{j}(I)=\\sum_{i\\in I}\\frac{A_{ij}\\cdot n_{j}}{\\tilde{Z}_{i}(J)},\\quad j\\in J, \n(14) \nwhere \nJ \nJ \nis the codeword tile containing \nj \nj \n. After all codeword tiles are processed for a given query tile \nI \nI \n, it has importance scores for all \nM \n0 \nM_{0} \ncodewords and independently selects its top- \n𝒫 \n\\mathcal{P} \nparents for refinement. In our experimental settings, all relevant codebook sizes already fit within a single SRAM tile. To evaluate the approximation nonetheless, we train AVQ models with \nM \n0 \n= \n256 \nM_{0}{=}256 \n, \n𝒞 \n= \n8 \n\\mathcal{C}{=}8 \nand force tiling into two tiles of \n128 \n128 \ncodewords each at evaluation time. \nTable \n5 \nreports the fraction of true attention mass captured by the top- \n𝒫 \n\\mathcal{P} \nparents selected via three methods: tiled importance (using the approximate denominator \nEq. \n13 \n), non-tiled importance (exact denominator from a single pass over all codewords), and exact selection (computing the full \nN \n× \nN \nN{\\times}N \nattention matrix and selecting the \n𝒫 \n\\mathcal{P} \nparents whose assigned keys receive the most true attention mass). \nTable 5 \n: \nTop- \n𝒫 \n\\mathcal{P} \ncapture (% of true attention mass) for \nM \n0 \n= \n256 \nM_{0}{=}256 \n, \n𝒞 \n= \n8 \n\\mathcal{C}{=}8 \nwith tile size 128. Tiled importance uses the count-based extrapolated denominator; non-tiled uses the exact denominator; exact selects the \n𝒫 \n\\mathcal{P} \nparents with highest true attention mass, computed from the full attention matrix. \nDataset \n𝒫 \n\\mathcal{P} \nTiled \nNon-tiled \nExact \nImageNet (ViT-Base) \n24 \n71.6% \n75.9% \n80.1% \nImageNet (ViT-Base) \n32 \n77.7% \n82.0% \n85.5% \nADE20K (DPT-Large) \n24 \n80.0% \n83.2% \n84.3% \nADE20K (DPT-Large) \n32 \n85.9% \n88.6% \n89.4% \nAppendix 0.C \nCorrecting Attention Derivation \nWe show that updating the online softmax accumulators with the correcting attention \nΔ \n​ \nA \ni \n​ \nc \n= \nA \ni \n​ \nc \n− \nA \ni \n​ \np \n\\Delta A_{ic}=A_{ic}-A_{ip} \ncorrectly replaces the parent’s contribution with finer-grained child contributions. \nLet parent \np \np \nhave \nn \np \nn_{p} \nassigned keys with aggregated values \nV \n¯ \np \n\\bar{V}_{p} \n. After refinement, each child \nc \nc \nreceives \nn \nc \nn_{c} \nkeys with aggregated values \nV \n¯ \nc \n\\bar{V}_{c} \n; the remaining keys stay with the parent: \nV \n¯ \nstay \n= \nV \n¯ \np \n− \n∑ \nc \n= \n1 \n𝒞 \nV \n¯ \nc \n, \nn \nstay \n= \nn \np \n− \n∑ \nc \n= \n1 \n𝒞 \nn \nc \n. \n\\bar{V}_{\\text{stay}}=\\bar{V}_{p}-\\sum_{c=1}^{\\mathcal{C}}\\bar{V}_{c},\\qquad n_{\\text{stay}}=n_{p}-\\sum_{c=1}^{\\mathcal{C}}n_{c}. \n(15) \nThe initial attention pass included the parent’s contribution \nA \ni \n​ \np \n​ \nV \n¯ \np \nA_{ip}\\,\\bar{V}_{p} \nin the numerator accumulator. The correct post-refinement contribution is \nA \ni \n​ \np \n​ \nV \n¯ \nstay \n+ \n∑ \nc \nA \ni \n​ \nc \n​ \nV \n¯ \nc \nA_{ip}\\,\\bar{V}_{\\text{stay}}+\\sum_{c}A_{ic}\\,\\bar{V}_{c} \n, so the required correction is: \n∑ \nc \nA \ni \n​ \nc \n​ \nV \n¯ \nc \n+ \nA \ni \n​ \np \n​ \nV \n¯ \nstay \n− \nA \ni \n​ \np \n​ \nV \n¯ \np \n= \n∑ \nc \nA \ni \n​ \nc \n​ \nV \n¯ \nc \n− \nA \ni \n​ \np \n​ \n∑ \nc \nV \n¯ \nc \n. \n\\sum_{c}A_{ic}\\,\\bar{V}_{c}+A_{ip}\\,\\bar{V}_{\\text{stay}}-A_{ip}\\,\\bar{V}_{p}=\\sum_{c}A_{ic}\\,\\bar{V}_{c}-A_{ip}\\sum_{c}\\bar{V}_{c}. \n(16) \nSince \nA \ni \n​ \np \nA_{ip} \nis constant across children, this factorizes into a single dot product: \n∑ \nc \n( \nA \ni \n​ \nc \n− \nA \ni \n​ \np \n) \n​ \nV \n¯ \nc \n= \n∑ \nc \nΔ \n​ \nA \ni \n​ \nc \n​ \nV \n¯ \nc \n\\sum_{c}\\big(A_{ic}-A_{ip}\\big)\\,\\bar{V}_{c}=\\sum_{c}\\Delta A_{ic}\\,\\bar{V}_{c} \n(17) \nThe denominator correction \n∑ \nc \nΔ \n​ \nA \ni \n​ \nc \n​ \nn \nc \n\\sum_{c}\\Delta A_{ic}\\,n_{c} \nfollows identically. Thus the full correction for both accumulators is computed with one dot product of \nΔ \n​ \nA \n\\Delta A \nagainst the child aggregates, without needing to load the parent codeword \nC \np \nC_{p} \n, its aggregated values \nV \n¯ \np \n\\bar{V}_{p} \n, or counts \nn \np \nn_{p} \n, and without computing or storing the parent logits \nQ \ni \n​ \nC \np \n⊤ \nQ_{i}C_{p}^{\\top} \nseparately. \nAppendix 0.D \nNumerical Stability of Online Softmax in VQ-Attention \nThe online softmax maintains a running maximum \nm \ni \nm_{i} \nand computes all attention weights as \nexp \n⁡ \n( \nS \ni \n​ \nj \n− \nm \ni \n) \n\\exp(S_{ij}-m_{i}) \n. The choice of \nm \ni \nm_{i} \ndoes not affect the final result (it cancels between numerator and denominator), but it controls numerical precision. In AVQ-attention, the refinement round introduces child codewords that may have zero assigned keys ( \nn \nc \n= \n0 \nn_{c}=0 \n). Since empty codewords are not constrained by any assigned keys, their logits \nS \ni \n​ \nc \n= \nQ \ni \n​ \nC \nc \n⊤ \nS_{ic}=Q_{i}C_{c}^{\\top} \ncan lie far from the populated region of key space. If such a codeword sets the running maximum to a value much larger than the previous maximum, the rescaling factor \nexp \n⁡ \n( \nm \nold \n− \nm \nnew \n) \n\\exp(m_{\\text{old}}-m_{\\text{new}}) \ncould underflow to zero, destroying all previously accumulated attention information — even though the empty codeword contributes nothing to the output ( \nV \n¯ \nc \n= \n0 \n\\bar{V}_{c}=0 \n, \nn \nc \n= \n0 \nn_{c}=0 \n). \nA natural idea is to redefine the logits as \nS \ni \n​ \nj \n′ \n= \nQ \ni \n​ \nC \nj \n⊤ \n+ \nln \n⁡ \nn \nj \nS_{ij}^{\\prime}=Q_{i}C_{j}^{\\top}+\\ln n_{j} \n, so that empty codewords ( \nn \nj \n= \n0 \nn_{j}=0 \n, \nln \n⁡ \n0 \n= \n− \n∞ \n\\ln 0=-\\infty \n) are automatically excluded from the maximum. However, this complicates the parent logit recovery in \nEq. \n8 \n: without folded counts, parent logits are recovered as a simple average of child logits \nS \ni \n​ \np \n= \n1 \n𝒞 \n​ \n∑ \nc \nS \ni \n​ \nc \nS_{ip}=\\frac{1}{\\mathcal{C}}\\sum_{c}S_{ic} \n, which reduces over adjacent register entries at negligible cost. With modified logits, the counts must first be subtracted out: \nS \ni \n​ \np \n= \n1 \n𝒞 \n​ \n∑ \nc \n( \nS \ni \n​ \nc \n′ \n− \nln \n⁡ \nn \nc \n) \n+ \nln \n⁡ \nn \np \nS_{ip}=\\frac{1}{\\mathcal{C}}\\sum_{c}(S^{\\prime}_{ic}-\\ln n_{c})+\\ln n_{p} \n, requiring per-child counts alongside the logits. \nA simpler solution is to restrict the running maximum to non-empty codewords: \nm \ni \n= \nmax \nj \n: \nn \nj \n> \n0 \nS \ni \n​ \nj \nm_{i}=\\max_{j:\\,n_{j}>0}S_{ij} \n(18) \nThis requires only a masked comparison (one bit per codeword) rather than an extra floating-point value per codeword. Empty codewords contribute nothing (both \nV \n¯ \nj \n= \n0 \n\\bar{V}_{j}=0 \nand \nn \nj \n= \n0 \nn_{j}=0 \n), but their attention weights \nexp \n⁡ \n( \nS \ni \n​ \nj \n− \nm \ni \n) \n\\exp(S_{ij}-m_{i}) \nmay overflow in reduced precision since \nS \ni \n​ \nj \nS_{ij} \ncan exceed \nm \ni \nm_{i} \n. We therefore zero out \nA \ni \n​ \nj \nA_{ij} \nfor empty codewords in the parent pass and \nΔ \n​ \nA \ni \n​ \nc \n\\Delta A_{ic} \nfor empty children in the refinement pass, preventing floating-point artifacts ( \n∞ \n× \n0 \n= \nNaN \n\\infty\\times 0=\\text{NaN} \n). \nAppendix 0.E \nBenchmark Details \nAll wall-clock kernel times reported in the paper ( \nFig. \n5 \n, \nTab. \n2 \n, \nTab. \n6 \n, and \nTab. \n3 \n) are measured on a single NVIDIA RTX 3090 (Ampere, SM 8.6, 24 GB) at batch size \nB \n= \n4 \nB{=}4 \nand head dimension \nD \n= \n64 \nD{=}64 \n, with \nH \n= \n12 \nH{=}12 \nheads for ViT-Base/ImageNet and \nH \n= \n16 \nH{=}16 \nfor DPT-Large/ADE20K. The synthetic-length sweep in \nTab. \n2 \nuses \nN \n∈ \n{ \n1024 \n, \n4096 \n, \n16384 \n, \n65536 \n} \nN\\in\\{1024,4096,16384,65536\\} \n( \nH \n= \n12 \nH{=}12 \n). VQ and AVQ timings include both the VQ precompute kernel and the attention kernel, launched via our fused two-kernel pipeline. Flash Attention uses PyTorch’s \nscaled_dot_product_attention \nwith the Flash Attention 2 backend. These kernel timings use Triton’s \ndo_bench \nutility (100 ms warmup, 200 ms measurement window, median reported), averaged over 3 independent runs. The per-denoising-step UNet times in \nTab. \n4 \ninstead time the full UNet forward with CUDA graphs, on the same RTX 3090 at batch size \nB \n= \n2 \nB{=}2 \n. \nFigure \n6 \nplots our VQ and AVQ kernel times against effective codebook size at each \nN \nN \n, empirically confirming the predicted linear scaling with both \nN \nN \nand codebook size. \nFigure 6 \n: \nEmpirical verification of the complexity analysis in \nTab. \n1 \n. Kernel time vs. effective codebook size on log-log axes for VQ-attention (blue) and AVQ-attention (red), at four sequence lengths \nN \nN \n(light to dark). Gray dashed lines indicate slope 1 (linear scaling). All kernels scale linearly with \nN \nN \n(equidistant lines on the log scale for equal \n4 \n× \n4\\times \nincreases in \nN \nN \n) and linearly with the number of codes, confirming \n𝒪 \n⁡ \n( \n( \nM \n0 \n+ \n𝒞 \n) \n​ \nN \n​ \nD \n) \n\\mathcal{O}((M_{0}{+}\\mathcal{C})ND) \nfor VQ precompute and \n𝒪 \n⁡ \n( \n( \nM \n0 \n+ \n𝒫 \n​ \n𝒞 \n) \n​ \nN \n​ \nD \n) \n\\mathcal{O}((M_{0}{+}\\mathcal{P}\\mathcal{C})ND) \nfor attention. The precompute kernels appear slightly sub-linear in the number of codes; this is a fixed per-kernel overhead (launch cost, memory setup) that is amortized as the codebook grows. \nAppendix 0.F \nTraining Details \nImageNet-1k. \nWe use a ViT-Base backbone (patch size 8, \n224 \n× \n224 \n224{\\times}224 \ninput, \nN \n= \n785 \nN{=}785 \ntokens including class token) pretrained on ImageNet-21k \n[ \n10 \n] \n. All 12 attention layers are replaced with (A)VQ-attention. We fine-tune for 4 epochs using AdamW with learning rate \n10 \n− \n5 \n10^{-5} \n, constant schedule with 1 epoch linear warmup, per-device batch size 64, and FP16 mixed precision. Data augmentation follows standard practice: RandomResizedCrop and RandomHorizontalFlip for training, Resize and CenterCrop for evaluation. Learnable key normalization (LayerNorm) stabilizes the key space and improves codebook training. The EMA decay is \nλ \n= \n0.99 \n\\lambda=0.99 \nand the commitment loss weight is \nβ \n= \n0.25 \n\\beta=0.25 \n. For flat VQ-attention, we sweep codebook sizes \nM \n∈ \n{ \n64,128,256,512 \n} \nM\\in\\{64,128,256,512\\} \n. For AVQ-attention, children are initialized at scale \n0.1 \n0.1 \naround their parent (i.e., \nC \np \n, \nc \n= \nC \np \n+ \n0.1 \n⋅ \nϵ \nC_{p,c}=C_{p}+0.1\\cdot\\epsilon \n, \nϵ \n∼ \n𝒩 \n⁡ \n( \n0 \n, \nI \n) \n\\epsilon\\sim\\mathcal{N}(0,I) \n). Queries are reordered along a Gilbert space-filling curve for spatial tile locality. \nADE20K. \nWe use DPT-Large \n[ \n26 \n] \n(pretrained on ADE20K, \n480 \n× \n480 \n480{\\times}480 \ninput, \nN \n= \n901 \nN{=}901 \ntokens) and replace all attention layers. We fine-tune for 10 epochs using AdamW with learning rate \n10 \n− \n5 \n10^{-5} \n, constant schedule with 10% linear warmup, per-device batch size 8, and FP16 mixed precision. The EMA decay warms up from \n0.9 \n0.9 \nto \n0.99 \n0.99 \nover the first 2 epochs (cosine schedule). All other VQ hyperparameters match the ImageNet setting. We select the best checkpoint by validation mIoU. \nEfficient-attention comparison. \nFor \nTab. \n3 \n, all methods—including (A)VQ—use a common 30-epoch ADE20K recipe, otherwise identical to the above. The longer schedule, together with dead-code handling for VQ ( \nAppendix \n0.G \n), lifts the (A)VQ numbers relative to the 10-epoch main experiments, so the values in \nTab. \n3 \nform a separate controlled comparison and are not directly comparable to \nFig. \n5 \n. \nAppendix 0.G \nAlternative VQ Training Methods \nWe learn the codebook with EMA-based online \nk \nk \n-means ( \nSec. \n4 \n), a simple choice that we do not claim to be optimal. Codebook learning is largely orthogonal to the attention mechanism, so improvements developed for vector quantization in other settings transfer directly to (A)VQ-attention. We briefly explored replacing the straight-through estimator with a differentiable quantizer (DiVeQ \n[ \n31 \n] \n) and per-batch dead-code handling that reassigns nearest keys to underused codewords. Both improved results in our setting. We nonetheless report the simpler EMA recipe throughout for consistency; we expect the accuracy–efficiency trade-offs we present to be conservative, with room for orthogonal advances in vector quantization to improve them further. \nAppendix 0.H \nResults Analysis \nBelow we report several supporting analyses of the trained AVQ models. \nElastic inference. \nTable \n6 \nreports task performance, top- \n𝒫 \n\\mathcal{P} \ncapture, and kernel time for a single AVQ model ( \nM \n0 \n= \n64 \nM_{0}{=}64 \n, \n𝒞 \n= \n8 \n\\mathcal{C}{=}8 \n) trained at \n𝒫 \n= \nM \n0 \n\\mathcal{P}{=}M_{0} \nand evaluated across a range of \n𝒫 \n\\mathcal{P} \n. \nTable 6 \n: \nElastic inference ( \nM \n0 \n= \n64 \nM_{0}{=}64 \n, \n𝒞 \n= \n8 \n\\mathcal{C}{=}8 \n): a single model trained with \n𝒫 \n= \nM \n0 \n\\mathcal{P}{=}M_{0} \nevaluated at varying \n𝒫 \n\\mathcal{P} \n. Capture denotes the fraction of true attention weight on keys assigned to the selected \n𝒫 \n\\mathcal{P} \nparents. \nEval \n𝒫 \n\\mathcal{P} \n4 \n8 \n12 \n16 \n24 \n32 \nADE20K ( \nN \n= \n901 \nN{=}901 \n, \nH \n= \n16 \nH{=}16 \n) \nmIoU (%) \n41.44 \n42.24 \n42.33 \n42.42 \n42.49 \n42.48 \nCapture (%) \n49.7 \n68.0 \n78.5 \n85.3 \n93.1 \n97.0 \nKernel ms \n0.14 \n0.16 \n0.18 \n0.20 \n0.24 \n0.28 \nImageNet ( \nN \n= \n785 \nN{=}785 \n, \nH \n= \n12 \nH{=}12 \n) \nAcc (%) \n79.23 \n81.16 \n81.69 \n82.04 \n82.22 \n82.29 \nCapture (%) \n47.5 \n65.4 \n75.8 \n82.7 \n91.0 \n95.6 \nKernel ms \n0.10 \n0.11 \n0.13 \n0.14 \n0.17 \n0.20 \nPer-head attention-mass concentration. \nFigure \n7 \nreports top- \n𝒫 \n\\mathcal{P} \ncapture—the fraction of\ntrue attention mass on the keys assigned to a head’s \n𝒫 \n\\mathcal{P} \nselected\nparents—for every attention head of the trained AVQ model ( \nM \n0 \n= \n64 \nM_{0}{=}64 \n, \n𝒞 \n= \n8 \n\\mathcal{C}{=}8 \n, evaluated at \n𝒫 \n= \n8 \n\\mathcal{P}{=}8 \n). Capture varies considerably\nacross heads within a layer on both backbones, and the head-mean is higher in\nthe later layers. \nFigure 7 \n: \nPer-head top- \n𝒫 \n\\mathcal{P} \ncapture (fraction of true attention mass on\nthe \n𝒫 \n= \n8 \n\\mathcal{P}{=}8 \nselected parents) for AVQ-attention ( \nM \n0 \n= \n64 \nM_{0}{=}64 \n, \n𝒞 \n= \n8 \n\\mathcal{C}{=}8 \n), by layer: min–max across heads (shaded), individual heads\n(points), and the head mean (line). \nLeft: \nImageNet (ViT-Base, \nH \n= \n12 \nH{=}12 \n;\nthe final layer attends only from the CLS query). \nRight: \nADE20K\n(DPT-Large, \nH \n= \n16 \nH{=}16 \n). \nPer-layer codebook analysis. \nAll experiments in this paper apply the same codebook configuration ( \nM \n0 \nM_{0} \n, \n𝒞 \n\\mathcal{C} \n) uniformly across all attention layers. To investigate whether this is efficient, we run inference on our trained AVQ models and measure the per-layer commitment loss \n𝔼 \n⁡ \n[ \n∥ \nk \n− \nk \n^ \n∥ \n2 \n] \n\\mathbb{E}\\bigl[\\lVert k-\\hat{k}\\rVert^{2}\\bigr] \n, the mean squared distance between each key and its assigned codeword. \nTable \n7 \nreports this for two codebook sizes on each dataset. \nTable 7 \n: \nPer-layer commitment loss \n𝔼 \n⁡ \n[ \n∥ \nk \n− \nk \n^ \n∥ \n2 \n] \n\\mathbb{E}[\\lVert k-\\hat{k}\\rVert^{2}] \nfor AVQ-attention ( \n𝒞 \n= \n8 \n\\mathcal{C}{=}8 \n). Higher values may indicate that the codebook provides insufficient resolution for that layer’s key distribution. This metric depends only on the codebook geometry and is independent of \n𝒫 \n\\mathcal{P} \n. \n(a) \nImageNet (ViT-Base) \nLayer \nM \n0 \n= \n64 \nM_{0}{=}64 \nM \n0 \n= \n128 \nM_{0}{=}128 \n0 \n8.0 \n7.2 \n1 \n13.5 \n11.6 \n2 \n23.1 \n23.0 \n3 \n21.9 \n22.9 \n4 \n23.8 \n25.0 \n5 \n27.2 \n30.1 \n6 \n24.4 \n27.8 \n7 \n22.4 \n26.6 \n8 \n19.8 \n24.1 \n9 \n16.9 \n22.5 \n10 \n14.6 \n21.2 \n11 \n9.0 \n14.7 \n(b) \nADE20K (DPT-Large) \nLayer \nM \n0 \n= \n64 \nM_{0}{=}64 \nM \n0 \n= \n128 \nM_{0}{=}128 \nLayer \nM \n0 \n= \n64 \nM_{0}{=}64 \nM \n0 \n= \n128 \nM_{0}{=}128 \n0 \n6.9 \n4.7 \n12 \n11.5 \n4.7 \n1 \n10.5 \n5.1 \n13 \n8.8 \n3.3 \n2 \n15.0 \n7.3 \n14 \n6.5 \n2.3 \n3 \n20.0 \n10.8 \n15 \n6.3 \n2.2 \n4 \n24.3 \n14.6 \n16 \n6.7 \n2.4 \n5 \n21.1 \n11.9 \n17 \n7.3 \n2.6 \n6 \n22.0 \n12.4 \n18 \n6.0 \n2.0 \n7 \n22.8 \n12.3 \n19 \n4.3 \n1.3 \n8 \n21.8 \n12.5 \n20 \n4.6 \n1.3 \n9 \n17.3 \n8.3 \n21 \n5.2 \n1.4 \n10 \n18.1 \n9.4 \n22 \n6.2 \n1.7 \n11 \n14.1 \n6.1 \n23 \n5.9 \n1.6 \nCommitment loss varies 3–4 \n× \n\\times \nacross layers, with a consistent pattern across both datasets and codebook sizes: low in early layers, peaking in the middle layers (4–6), and decreasing again toward the end. In DPT-Large, the second half of the network (layers 12–23) has markedly lower commitment loss than the first half—below 5 throughout at \nM \n0 \n= \n128 \nM_{0}{=}128 \n. Layer 0 combines low commitment loss with low codebook utilization (59–69% active ratio at \nM \n0 \n= \n64 \nM_{0}{=}64 \n). \nSpatial reordering ablation. \nAs described in \nSec. \n4 \n, we reorder queries along a Gilbert space-filling curve so that contiguous tiles form spatially compact 2D regions. Since each tile independently selects which \n𝒫 \n\\mathcal{P} \nparents to refine, spatial coherence ensures that queries sharing a refinement decision attend to similar parts of the image. We ablate this by evaluating a trained model ( \nM \n0 \n= \n64 \nM_{0}{=}64 \n, \n𝒫 \n= \n16 \n\\mathcal{P}{=}16 \n, \n𝒞 \n= \n8 \n\\mathcal{C}{=}8 \n) under three query orderings— \nGilbert \n(training configuration), \nraster \n(no reordering, tiles are thin horizontal strips), and \nrandom \n(destroys all locality)—and three tile sizes ( \nTab. \n8 \n). \nOn ADE20K, Gilbert reordering improves mIoU by \n∼ \n0.2 \n{\\sim}0.2 \npercentage points over raster order across all tile sizes; on ImageNet, Gilbert and raster perform identically ( \n∼ \n82.0 \n% \n{\\sim}82.0\\% \n). In the ImageNet runs the final layer computes attention only for the CLS query, so patch-token ordering does not affect its parent selection. Random permutation is clearly harmful in both settings ( \n− \n1.8 \n% \n-1.8\\% \naccuracy on ImageNet, \n− \n0.8 \n% \n-0.8\\% \nmIoU on ADE20K). We observe no meaningful difference across tile sizes at the current sequence lengths. \nTable 8 \n: \nEffect of query reordering on AVQ-attention ( \nM \n0 \n= \n64 \nM_{0}{=}64 \n, \n𝒫 \n= \n16 \n\\mathcal{P}{=}16 \n, \n𝒞 \n= \n8 \n\\mathcal{C}{=}8 \n) for ImageNet classification (accuracy %) and ADE20K segmentation (mIoU %). Random results averaged over 2 seeds. \nImageNet (acc. %) \nADE20K (mIoU %) \nOrdering \n32 \n64 \n128 \n32 \n64 \n128 \nGilbert \n82.04 \n82.03 \n82.08 \n42.40 \n42.35 \n42.37 \nRaster \n82.07 \n82.00 \n82.02 \n42.16 \n42.20 \n42.15 \nRandom \n80.18 \n80.20 \n80.22 \n41.37 \n41.39 \n41.40 \nCodebook utilization. \nA practical concern with VQ-attention is codebook utilization: as \nM \nM \ngrows, some codewords attract few or no keys. We measure this via the \nactive ratio \n: the fraction of codewords whose assignment count over the full validation set exceeds 1% of the fair-share count \nN \nval \n/ \nM \ntotal \nN_{\\text{val}}/M_{\\text{total}} \n(e.g., \n0.01 \n× \n50,000 \n× \n785 \n/ \n128 \n≈ \n3,000 \n0.01\\times 50{,}000\\times 785/128\\approx 3{,}000 \nfor ImageNet at \nM \n= \n128 \nM{=}128 \n), averaged across heads and layers. \nTable \n9 \nreports active ratios for flat VQ-attention at varying \nM \nM \nand for AVQ-attention across several configurations, under identical training settings. \nTable 9 \n: \nCodebook active ratio for flat VQ and AVQ under identical training settings. Flat VQ utilization degrades as \nM \nM \ngrows, while AVQ maintains high utilization even at much larger total codebook sizes. The active ratio measures what fraction of codewords receive key assignments, forming the pool of codewords available for attention. In AVQ-attention, each query attends to only a subset of this pool, with different queries selecting different subsets. \nMethod \nM \ntotal \nM_{\\text{total}} \nActive ratio \nFlat VQ, \nM \n= \n64 \nM{=}64 \n64 \n97.6% \nFlat VQ, \nM \n= \n128 \nM{=}128 \n128 \n95.7% \nFlat VQ, \nM \n= \n256 \nM{=}256 \n256 \n93.4% \nFlat VQ, \nM \n= \n512 \nM{=}512 \n512 \n90.4% \nAVQ, \n64 \n/ \n8 \n/ \n8 \n64/8/8 \n576 \n97.0% \nAVQ, \n64 \n/ \n16 \n/ \n8 \n64/16/8 \n576 \n97.0% \nAVQ, \n128 \n/ \n8 \n/ \n8 \n128/8/8 \n1152 \n95.4% \nAVQ, \n128 \n/ \n16 \n/ \n8 \n128/16/8 \n1152 \n95.5% \nFlat VQ exhibits a clear downward trend in utilization as \nM \nM \ngrows: at \nM \n= \n512 \nM{=}512 \n, nearly 10% of codewords fall below the active threshold. AVQ maintains substantially higher utilization at much larger total codebook sizes: at \nM \ntotal \n= \n576 \nM_{\\text{total}}{=}576 \n, AVQ achieves 97% utilization, and even at \nM \ntotal \n= \n1152 \nM_{\\text{total}}{=}1152 \nit retains over 95%—better than flat VQ at \nM \n= \n256 \nM{=}256 \n. The hierarchical structure naturally encourages full codebook usage: children are initialized near their parent, placing them in regions of key space where keys already concentrate. \nExperimental support, please \nview the build logs \nfor errors. Generated by \nL \nA \nT \nE \nxml \n. \nInstructions for reporting errors \nWe are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile\n      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the\n      methods listed below: \nClick the \"Report Issue\" \n( \n) \nbutton, located in the page header. \nTip: \nYou can select the relevant text first, to include it in your report. \nOur team has already identified \nthe following issues \n. We appreciate your time reviewing and reporting rendering errors we\n      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability\n      should not be a barrier to accessing research. Thank you for your continued support in championing open access for\n      all. \nHave a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a \nlist of packages that need conversion \n, and welcome \ndeveloper contributions \n. \nWe gratefully acknowledge support from our \nmajor funders \n, \nmember institutions \n, \n,\n        and all contributors. \nAbout \n· \nHelp \n· \nContact \n· \nSubscribe \n· \nCopyright \n· \nPrivacy \n· \nAccessibility \n· \nOperational Status \n(opens in new tab)",
+  "links": [
+    {
+      "text": "Skip to main content ",
+      "href": "#infobox"
+    },
+    {
+      "text": "",
+      "href": "https://arxiv.org/IgnoreMe"
+    },
+    {
+      "text": "",
+      "href": "https://arxiv.org/"
+    },
+    {
+      "text": "Why HTML? ",
+      "href": "https://info.arxiv.org/about/accessible_HTML.html"
+    },
+    {
+      "text": "Back to Abstract ",
+      "href": "/abs/2607.12789v1"
+    },
+    {
+      "text": "Download PDF ",
+      "href": "/pdf/2607.12789v1"
+    },
+    {
+      "text": "Abstract ",
+      "href": "#abstract1"
+    },
+    {
+      "text": "1 Introduction ",
+      "href": "#S1"
+    },
+    {
+      "text": "2 Related Work ",
+      "href": "#S2"
+    },
+    {
+      "text": "Adaptive quantization ",
+      "href": "#S2.SS0.SSS0.Px1"
+    },
+    {
+      "text": "Vector-Quantization ",
+      "href": "#S2.SS0.SSS0.Px2"
+    },
+    {
+      "text": "Clustered attention ",
+      "href": "#S2.SS0.SSS0.Px3"
+    },
+    {
+      "text": "Sparse attention ",
+      "href": "#S2.SS0.SSS0.Px4"
+    },
+    {
+      "text": "Linear and low-rank attention ",
+      "href": "#S2.SS0.SSS0.Px5"
+    },
+    {
+      "text": "3 Preliminaries ",
+      "href": "#S3"
+    },
+    {
+      "text": "3.1 Self-Attention ",
+      "href": "#S3.SS1"
+    },
+    {
+      "text": "3.2 Vector-Quantized Attention ",
+      "href": "#S3.SS2"
+    },
+    {
+      "text": "3.3 Flash Attention ",
+      "href": "#S3.SS3"
+    },
+    {
+      "text": "4 Method ",
+      "href": "#S4"
+    },
+    {
+      "text": "4.1 Hierarchical Codebook ",
+      "href": "#S4.SS1"
+    },
+    {
+      "text": "Training. ",
+      "href": "#S4.SS1.SSS0.Px1"
+    },
+    {
+      "text": "Parent-child constraint. ",
+      "href": "#S4.SS1.SSS0.Px2"
+    },
+    {
+      "text": "4.2 Vector Quantization for (A)VQ-Attention ",
+      "href": "#S4.SS2"
+    },
+    {
+      "text": "4.3 Computing (A)VQ-Attention with Flash Attention ",
+      "href": "#S4.SS3"
+    },
+    {
+      "text": "Tiled VQ-attention. ",
+      "href": "#S4.SS3.SSS0.Px1"
+    },
+    {
+      "text": "Codeword importance. ",
+      "href": "#S4.SS3.SSS0.Px2"
+    },
+    {
+      "text": "Child spawning. ",
+      "href": "#S4.SS3.SSS0.Px3"
+    },
+    {
+      "text": "Child attention. ",
+      "href": "#S4.SS3.SSS0.Px4"
+    },
+    {
+      "text": "Summary. ",
+      "href": "#S4.SS3.SSS0.Px5"
+    },
+    {
+      "text": "5 Experiments and Results ",
+      "href": "#S5"
+    },
+    {
+      "text": "5.1 Scaling Analysis ",
+      "href": "#S5.SS1"
+    },
+    {
+      "text": "5.2 Elastic Inference via Top- 𝒫 \\mathcal{P} Adjustment ",
+      "href": "#S5.SS2"
+    },
+    {
+      "text": "5.3 Comparison Across Efficient-Attention Methods ",
+      "href": "#S5.SS3"
+    },
+    {
+      "text": "5.4 High-Resolution Diffusion ",
+      "href": "#S5.SS4"
+    },
+    {
+      "text": "6 Discussion and Conclusion ",
+      "href": "#S6"
+    },
+    {
+      "text": "References ",
+      "href": "#bib"
+    },
+    {
+      "text": "0.A Codeword Clustering During Training ",
+      "href": "#Pt0.A1"
+    },
+    {
+      "text": "Dual representation for codewords. ",
+      "href": "#Pt0.A1.SS0.SSS0.Px1"
+    },
+    {
+      "text": "Parent update and child adjustment. ",
+      "href": "#Pt0.A1.SS0.SSS0.Px2"
+    },
+    {
+      "text": "0.B Computing Importance with Tiled Codewords ",
+      "href": "#Pt0.A2"
+    },
+    {
+      "text": "0.C Correcting Attention Derivation ",
+      "href": "#Pt0.A3"
+    },
+    {
+      "text": "0.D Numerical Stability of Online Softmax in VQ-Attention ",
+      "href": "#Pt0.A4"
+    },
+    {
+      "text": "0.E Benchmark Details ",
+      "href": "#Pt0.A5"
+    },
+    {
+      "text": "0.F Training Details ",
+      "href": "#Pt0.A6"
+    },
+    {
+      "text": "ImageNet-1k. ",
+      "href": "#Pt0.A6.SS0.SSS0.Px1"
+    },
+    {
+      "text": "ADE20K. ",
+      "href": "#Pt0.A6.SS0.SSS0.Px2"
+    },
+    {
+      "text": "Efficient-attention comparison. ",
+      "href": "#Pt0.A6.SS0.SSS0.Px3"
+    },
+    {
+      "text": "0.G Alternative VQ Training Methods ",
+      "href": "#Pt0.A7"
+    },
+    {
+      "text": "0.H Results Analysis ",
+      "href": "#Pt0.A8"
+    },
+    {
+      "text": "Elastic inference. ",
+      "href": "#Pt0.A8.SS0.SSS0.Px1"
+    },
+    {
+      "text": "Per-head attention-mass concentration. ",
+      "href": "#Pt0.A8.SS0.SSS0.Px2"
+    },
+    {
+      "text": "Per-layer codebook analysis. ",
+      "href": "#Pt0.A8.SS0.SSS0.Px3"
+    },
+    {
+      "text": "Spatial reordering ablation. ",
+      "href": "#Pt0.A8.SS0.SSS0.Px4"
+    },
+    {
+      "text": "Codebook utilization. ",
+      "href": "#Pt0.A8.SS0.SSS0.Px5"
+    },
+    {
+      "text": "License: arXiv.org perpetual non-exclusive license ",
+      "href": "https://info.arxiv.org/help/license/index.html#licenses-available"
+    },
+    {
+      "text": "w.v.s.o.vandendool@uva.nl ",
+      "href": "mailto:w.v.s.o.vandendool@uva.nl"
+    },
+    {
+      "text": "34 ",
+      "href": "#bib.bib16"
+    },
+    {
+      "text": "7 ",
+      "href": "#bib.bib1"
+    },
+    {
+      "text": "1 ",
+      "href": "#bib.bib2"
+    },
+    {
+      "text": "5 ",
+      "href": "#bib.bib3"
+    },
+    {
+      "text": "28 ",
+      "href": "#bib.bib4"
+    },
+    {
+      "text": "2 ",
+      "href": "#bib.bib14"
+    },
+    {
+      "text": "19 ",
+      "href": "#bib.bib5"
+    },
+    {
+      "text": "36 ",
+      "href": "#bib.bib8"
+    },
+    {
+      "text": "37 ",
+      "href": "#bib.bib9"
+    },
+    {
+      "text": "32 ",
+      "href": "#bib.bib10"
+    },
+    {
+      "text": "Fig. 1 ",
+      "href": "#S1.F1"
+    },
+    {
+      "text": "30 ",
+      "href": "#bib.bib22"
+    },
+    {
+      "text": "36 ",
+      "href": "#bib.bib8"
+    },
+    {
+      "text": "37 ",
+      "href": "#bib.bib9"
+    },
+    {
+      "text": "37 ",
+      "href": "#bib.bib9"
+    },
+    {
+      "text": "29 ",
+      "href": "#bib.bib11"
+    },
+    {
+      "text": "32 ",
+      "href": "#bib.bib10"
+    },
+    {
+      "text": "40 ",
+      "href": "#bib.bib12"
+    },
+    {
+      "text": "19 ",
+      "href": "#bib.bib5"
+    },
+    {
+      "text": "35 ",
+      "href": "#bib.bib7"
+    },
+    {
+      "text": "2 ",
+      "href": "#bib.bib14"
+    },
+    {
+      "text": "3 ",
+      "href": "#bib.bib15"
+    },
+    {
+      "text": "1 ",
+      "href": "#bib.bib2"
+    },
+    {
+      "text": "5 ",
+      "href": "#bib.bib3"
+    },
+    {
+      "text": "28 ",
+      "href": "#bib.bib4"
+    },
+    {
+      "text": "16 ",
+      "href": "#bib.bib24"
+    },
+    {
+      "text": "39 ",
+      "href": "#bib.bib6"
+    },
+    {
+      "text": "17 ",
+      "href": "#bib.bib13"
+    },
+    {
+      "text": "14 ",
+      "href": "#bib.bib35"
+    },
+    {
+      "text": "23 ",
+      "href": "#bib.bib36"
+    },
+    {
+      "text": "15 ",
+      "href": "#bib.bib23"
+    },
+    {
+      "text": "38 ",
+      "href": "#bib.bib26"
+    },
+    {
+      "text": "34 ",
+      "href": "#bib.bib16"
+    },
+    {
+      "text": "7 ",
+      "href": "#bib.bib1"
+    },
+    {
+      "text": "8 ",
+      "href": "#bib.bib19"
+    },
+    {
+      "text": "24 ",
+      "href": "#bib.bib20"
+    },
+    {
+      "text": "Eq. 1 ",
+      "href": "#S3.E1"
+    },
+    {
+      "text": "22 ",
+      "href": "#bib.bib21"
+    },
+    {
+      "text": "33 ",
+      "href": "#bib.bib17"
+    },
+    {
+      "text": "Fig. 2 ",
+      "href": "#S4.F2"
+    },
+    {
+      "text": "Appendix 0.A ",
+      "href": "#Pt0.A1"
+    },
+    {
+      "text": "Sec. 4.3 ",
+      "href": "#S4.SS3.SSS0.Px4"
+    },
+    {
+      "text": "Appendix 0.A ",
+      "href": "#Pt0.A1"
+    },
+    {
+      "text": "Eq. 3 ",
+      "href": "#S3.E3"
+    },
+    {
+      "text": "4 ",
+      "href": "#bib.bib27"
+    },
+    {
+      "text": "4 ",
+      "href": "#bib.bib27"
+    },
+    {
+      "text": "Fig. 3 ",
+      "href": "#S4.F3"
+    },
+    {
+      "text": "Appendix 0.H ",
+      "href": "#Pt0.A8.SS0.SSS0.Px4"
+    },
+    {
+      "text": "Algorithm 1 ",
+      "href": "#alg1"
+    },
+    {
+      "text": "Sec. 3.3 ",
+      "href": "#S3.SS3"
+    },
+    {
+      "text": "Algorithm 2 ",
+      "href": "#alg2"
+    },
+    {
+      "text": "Appendix 0.D ",
+      "href": "#Pt0.A4"
+    },
+    {
+      "text": "Appendix 0.B ",
+      "href": "#Pt0.A2"
+    },
+    {
+      "text": "Algorithm 1 ",
+      "href": "#alg1"
+    },
+    {
+      "text": "Eq. 5 ",
+      "href": "#S4.E5"
+    },
+    {
+      "text": "Eq. 8 ",
+      "href": "#S4.E8"
+    },
+    {
+      "text": "Appendix 0.C ",
+      "href": "#Pt0.A3"
+    },
+    {
+      "text": "Algorithm 2 ",
+      "href": "#alg2"
+    },
+    {
+      "text": "Eq. 7 ",
+      "href": "#S4.E7"
+    },
+    {
+      "text": "Eq. 8 ",
+      "href": "#S4.E8"
+    },
+    {
+      "text": "Fig. 4 ",
+      "href": "#S4.F4"
+    },
+    {
+      "text": "Algorithm 1 ",
+      "href": "#alg1"
+    },
+    {
+      "text": "Algorithm 2 ",
+      "href": "#alg2"
+    },
+    {
+      "text": "Table 1 ",
+      "href": "#S4.T1"
+    },
+    {
+      "text": "9 ",
+      "href": "#bib.bib25"
+    },
+    {
+      "text": "10 ",
+      "href": "#bib.bib18"
+    },
+    {
+      "text": "41 ",
+      "href": "#bib.bib29"
+    },
+    {
+      "text": "26 ",
+      "href": "#bib.bib28"
+    },
+    {
+      "text": "Appendix 0.F ",
+      "href": "#Pt0.A6"
+    },
+    {
+      "text": "Figure 5 ",
+      "href": "#S5.F5"
+    },
+    {
+      "text": "Appendix 0.H ",
+      "href": "#Pt0.A8"
+    },
+    {
+      "text": "Tab. 1 ",
+      "href": "#S4.T1"
+    },
+    {
+      "text": "Fig. 6 ",
+      "href": "#Pt0.A5.F6"
+    },
+    {
+      "text": "Appendix 0.E ",
+      "href": "#Pt0.A5"
+    },
+    {
+      "text": "Table 2 ",
+      "href": "#S5.T2"
+    },
+    {
+      "text": "Appendix 0.E ",
+      "href": "#Pt0.A5"
+    },
+    {
+      "text": "Table 6 ",
+      "href": "#Pt0.A8.T6"
+    },
+    {
+      "text": "Tab. 3 ",
+      "href": "#S5.T3"
+    },
+    {
+      "text": "Appendix 0.F ",
+      "href": "#Pt0.A6"
+    },
+    {
+      "text": "21 ",
+      "href": "#bib.bib33"
+    },
+    {
+      "text": "11 ",
+      "href": "#bib.bib32"
+    },
+    {
+      "text": "38 ",
+      "href": "#bib.bib26"
+    },
+    {
+      "text": "6 ",
+      "href": "#bib.bib34"
+    },
+    {
+      "text": "27 ",
+      "href": "#bib.bib37"
+    },
+    {
+      "text": "20 ",
+      "href": "#bib.bib31"
+    },
+    {
+      "text": "12 ",
+      "href": "#bib.bib38"
+    },
+    {
+      "text": "13 ",
+      "href": "#bib.bib39"
+    },
+    {
+      "text": "25 ",
+      "href": "#bib.bib40"
+    },
+    {
+      "text": "18 ",
+      "href": "#bib.bib41"
+    },
+    {
+      "text": "Table 4 ",
+      "href": "#S5.T4"
+    },
+    {
+      "text": "Appendix 0.H ",
+      "href": "#Pt0.A8.SS0.SSS0.Px3"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/2004.05150"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p2.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.SS0.SSS0.Px4.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/2210.09461"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p2.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.SS0.SSS0.Px3.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/2303.17604"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.SS0.SSS0.Px3.p1.1"
+    },
+    {
+      "text": "https://github.com/jakubcerveny/gilbert ",
+      "href": "https://github.com/jakubcerveny/gilbert"
+    },
+    {
+      "text": "Figure 3 ",
+      "href": "#S4.F3"
+    },
+    {
+      "text": "Figure 3 ",
+      "href": "#S4.F3.4"
+    },
+    {
+      "text": "2nd item ",
+      "href": "#S4.I1.i2.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/1904.10509"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p2.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.SS0.SSS0.Px4.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/2009.14794"
+    },
+    {
+      "text": "Table 3 ",
+      "href": "#S5.T3.6.9.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/2205.14135"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "§3.3 ",
+      "href": "#S3.SS3.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/2307.08691"
+    },
+    {
+      "text": "§3.3 ",
+      "href": "#S3.SS3.p1.1"
+    },
+    {
+      "text": "§5 ",
+      "href": "#S5.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/2010.11929"
+    },
+    {
+      "text": "Appendix 0.F ",
+      "href": "#Pt0.A6.SS0.SSS0.Px1.p1.1"
+    },
+    {
+      "text": "§5 ",
+      "href": "#S5.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/2204.07143"
+    },
+    {
+      "text": "Table 3 ",
+      "href": "#S5.T3.6.7.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/2310.07702"
+    },
+    {
+      "text": "§5.4 ",
+      "href": "#S5.SS4.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/1706.08500"
+    },
+    {
+      "text": "§5.4 ",
+      "href": "#S5.SS4.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/2411.09688"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.SS0.SSS0.Px4.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/2006.16236"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.SS0.SSS0.Px5.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/2001.04451"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.SS0.SSS0.Px4.p1.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.SS0.SSS0.Px4.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/1405.0312"
+    },
+    {
+      "text": "§5.4 ",
+      "href": "#S5.SS4.p1.1"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p2.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.SS0.SSS0.Px2.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/2409.02097"
+    },
+    {
+      "text": "§5.4 ",
+      "href": "#S5.SS4.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/2103.14030"
+    },
+    {
+      "text": "Table 3 ",
+      "href": "#S5.T3.6.6.1"
+    },
+    {
+      "text": "§4.1 ",
+      "href": "#S4.SS1.SSS0.Px1.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/2604.10539"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.SS0.SSS0.Px4.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/1805.02867"
+    },
+    {
+      "text": "§3.3 ",
+      "href": "#S3.SS3.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/2103.00020"
+    },
+    {
+      "text": "§5.4 ",
+      "href": "#S5.SS4.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/2103.13413"
+    },
+    {
+      "text": "Appendix 0.F ",
+      "href": "#Pt0.A6.SS0.SSS0.Px2.p1.1"
+    },
+    {
+      "text": "§5 ",
+      "href": "#S5.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/2112.10752"
+    },
+    {
+      "text": "§5.4 ",
+      "href": "#S5.SS4.p1.1"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p2.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.SS0.SSS0.Px4.p1.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.SS0.SSS0.Px1.p1.1"
+    },
+    {
+      "text": "3rd item ",
+      "href": "#S1.I1.i3.p1.1"
+    },
+    {
+      "text": "Appendix 0.G ",
+      "href": "#Pt0.A7.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/2511.18474"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p2.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.SS0.SSS0.Px1.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/1711.00937"
+    },
+    {
+      "text": "§4.1 ",
+      "href": "#S4.SS1.SSS0.Px1.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/1706.03762"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "§3.1 ",
+      "href": "#S3.SS1.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/2007.04825"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.SS0.SSS0.Px3.p1.1"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p2.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.SS0.SSS0.Px1.p1.1"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p2.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.SS0.SSS0.Px1.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/2006.04768"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.SS0.SSS0.Px5.p1.1"
+    },
+    {
+      "text": "Table 3 ",
+      "href": "#S5.T3.6.8.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.SS0.SSS0.Px4.p1.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.SS0.SSS0.Px1.p1.1"
+    },
+    {
+      "text": "§5 ",
+      "href": "#S5.p1.1"
+    },
+    {
+      "text": "Eq. 7 ",
+      "href": "#S4.E7"
+    },
+    {
+      "text": "Eq. 7 ",
+      "href": "#S4.E7"
+    },
+    {
+      "text": "Table 5 ",
+      "href": "#Pt0.A2.T5"
+    },
+    {
+      "text": "Eq. 13 ",
+      "href": "#Pt0.A2.E13"
+    },
+    {
+      "text": "Eq. 8 ",
+      "href": "#S4.E8"
+    },
+    {
+      "text": "Fig. 5 ",
+      "href": "#S5.F5"
+    },
+    {
+      "text": "Tab. 2 ",
+      "href": "#S5.T2"
+    },
+    {
+      "text": "Tab. 6 ",
+      "href": "#Pt0.A8.T6"
+    },
+    {
+      "text": "Tab. 3 ",
+      "href": "#S5.T3"
+    },
+    {
+      "text": "Tab. 2 ",
+      "href": "#S5.T2"
+    },
+    {
+      "text": "Tab. 4 ",
+      "href": "#S5.T4"
+    },
+    {
+      "text": "Figure 6 ",
+      "href": "#Pt0.A5.F6"
+    },
+    {
+      "text": "Tab. 1 ",
+      "href": "#S4.T1"
+    },
+    {
+      "text": "10 ",
+      "href": "#bib.bib18"
+    },
+    {
+      "text": "26 ",
+      "href": "#bib.bib28"
+    },
+    {
+      "text": "Tab. 3 ",
+      "href": "#S5.T3"
+    },
+    {
+      "text": "Appendix 0.G ",
+      "href": "#Pt0.A7"
+    },
+    {
+      "text": "Tab. 3 ",
+      "href": "#S5.T3"
+    },
+    {
+      "text": "Fig. 5 ",
+      "href": "#S5.F5"
+    },
+    {
+      "text": "Sec. 4 ",
+      "href": "#S4"
+    },
+    {
+      "text": "31 ",
+      "href": "#bib.bib30"
+    },
+    {
+      "text": "Table 6 ",
+      "href": "#Pt0.A8.T6"
+    },
+    {
+      "text": "Figure 7 ",
+      "href": "#Pt0.A8.F7"
+    },
+    {
+      "text": "Table 7 ",
+      "href": "#Pt0.A8.T7"
+    },
+    {
+      "text": "Sec. 4 ",
+      "href": "#S4"
+    },
+    {
+      "text": "Tab. 8 ",
+      "href": "#Pt0.A8.T8"
+    },
+    {
+      "text": "Table 9 ",
+      "href": "#Pt0.A8.T9"
+    },
+    {
+      "text": "view the build logs ",
+      "href": "./2607.12789v1/__stdout.txt"
+    },
+    {
+      "text": "L A T E xml ",
+      "href": "https://math.nist.gov/~BMiller/LaTeXML/"
+    },
+    {
+      "text": "the following issues ",
+      "href": "https://github.com/arXiv/html_feedback/issues"
+    },
+    {
+      "text": "list of packages that need conversion ",
+      "href": "https://github.com/brucemiller/LaTeXML/wiki/Porting-LaTeX-packages-for-LaTeXML"
+    },
+    {
+      "text": "developer contributions ",
+      "href": "https://github.com/brucemiller/LaTeXML/issues"
+    },
+    {
+      "text": "major funders ",
+      "href": "https://info.arxiv.org/about/major_funders.html"
+    },
+    {
+      "text": "member institutions ",
+      "href": "https://info.arxiv.org/about/ourmembers.html"
+    },
+    {
+      "text": "About ",
+      "href": "https://info.arxiv.org/about"
+    },
+    {
+      "text": "Help ",
+      "href": "https://info.arxiv.org/help"
+    },
+    {
+      "text": "Contact ",
+      "href": "https://info.arxiv.org/help/contact.html"
+    },
+    {
+      "text": "Subscribe ",
+      "href": "https://info.arxiv.org/help/subscribe.html"
+    },
+    {
+      "text": "Copyright ",
+      "href": "https://info.arxiv.org/help/license/index.html"
+    },
+    {
+      "text": "Privacy ",
+      "href": "https://info.arxiv.org/help/policies/privacy_policy.html"
+    },
+    {
+      "text": "Accessibility ",
+      "href": "https://info.arxiv.org/help/web_accessibility.html"
+    },
+    {
+      "text": "Operational Status (opens in new tab) ",
+      "href": "https://status.arxiv.org/"
+    },
+    {
+      "text": "",
+      "href": "javascript:toggleReadingMode();"
+    }
+  ]
+}

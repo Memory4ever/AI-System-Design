@@ -2,40 +2,45 @@
 
 **规范：** V3
 **窗口：** 2026-09-18T09:00:00+08:00 ～ 2026-09-19T09:00:00+08:00
+**窗口说明：** 按用户 2026-11-21 授权保留原滚动窗口与原候选，只补前一北京时间自然日。
+**补充窗口：** 2026-09-18 ～ 2026-09-18
+**冻结候选日期：** [补查前原档案](../_sources/daily-20260919/baseline-before-supplement-20261121.md)
 **状态：** 完成
 **Books：** 纳入本次
-**检查时间：** 2026-09-21T13:12:00+08:00
+**检查时间：** 2026-11-21T22:59:41+08:00
 
 ## 1. 结论
 
-本窗的来源扫描已经完成，候选准入在三轮有限返修后重新冻结：arXiv 十二个目标分类共有 633 个当窗 new/cross 唯一 identity；前两轮各恢复 29 项，fresh false-negative audit 又定点重开 15 项且全部恢复。对同一 generic-close 理由簇追加 12 项分层摘要抽检后没有发现新的漏收，最终冻结 142 个 arXiv Source Family。机构来源另保留 3 个官方工程 Source Family；replacement list 中的 AIREP v2 与 CatchBench v4 是两个不重复计分的重要修订事件。因此，本日报需要处置 145 个新 Source Family 与 2 个修订事件。完整身份闭包见 [denominator closure](../_sources/daily-20260919/denominator-closure.md)，有限返修范围、逐项裁决、撤回/纠错和官方 commit 见 [screening ledger](../_sources/daily-20260919/screening-ledger.md)。
+原滚动窗口在三轮有限返修后冻结：arXiv 十二类 633 个当窗 new/cross 唯一身份，保留 142 个 arXiv 家族和 3 个工程家族，另有 AIREP v2、CatchBench v4 两个不重复评分的修订。原 145 个候选家族、两项修订及已有证据不重审；原始身份与裁决见 [denominator closure](../_sources/daily-20260919/denominator-closure.md) 和 [screening ledger](../_sources/daily-20260919/screening-ledger.md)。
+
+09-18 自然日补查新增 **4 个候选家族的本次事件**：QwenCloud 公布 Omni Flash 的非实时输入与协议；Kimi Code 2.0.1 修复活跃轮次退出与会话跟进投影；两篇论文分别给出跨重启长期 Agent 的单案例、共享布局下人体触觉数据的有限迁移证据，均不外推。Kimi 的跟进身份在 Ch84 写入一处并已独立写后核验；两个论文已有具体机制覆盖，Qwen 仅报告渠道边界。当前共 149 个候选家族、另 2 项原修订；增量已通过独立终审。本次查找和日期依据见 [补查依据](../_sources/daily-20260919/SUPPLEMENT_20261121.md)。
 
 本日最重要的长期增量集中在五条链路：训练信号的数值身份（GRPO advantage scale、on-policy distillation 的 semantic EOS、off-policy score centering）；运行时状态的明确所有权（KV fabric、block-parallel diffusion training、prefix reuse、weight-sync transaction）；Agent 执行的并发与证据边界（destructive preemption、verification-status laundering、cognitive serializability、cut-point replay）；评估传感器不能冒充真值（probe 可读性、CoT entropy、verbal confidence、overclaiming）；以及 AR、masked diffusion、video-native recurrent/attention 混合路线的不同并行与状态契约。
 
-139 个 arXiv 家族已读取 exact-v1 HTML 的方法、评价和相关限制；`2609.19866v1`、`2609.20497v1` 与 `2609.20543v1` 使用 exact-v1 PDF 完成同等深度审阅。3 个工程事件读取了官方 commit 与变更范围；全部 147 个事件的 Method / Evaluation / Limitations 定位见 [evidence locators](../_sources/daily-20260919/evidence-locators.md)。作者侧已完成评分、证据边界和 Books 比较：24 个新 Source Family 均已写入对应 Stable Knowledge Node，前两轮恢复的 58 项和本轮 13 项由现有正文具体论点覆盖。当前账目为 `24 Integrate + 120 Existing Coverage + 1 Weekly Only = 145`。AIREP v2 与 CatchBench v4 的修订增量也已分别进入 `PLATFORM-SECURITY` 与 `PLATFORM-EVALUATION-SYSTEM`。fresh non-author reviewer 已在限定范围内复核第三轮 15 项恢复、12 项关闭样本、账目与两项新增 Books 绑定，未发现需要继续执行的工作，本报告完成。
+旧滚动窗原有 147 项事件的证据定位仍见 [evidence locators](../_sources/daily-20260919/evidence-locators.md)，其中原 145 个家族的 Books 账目为 `24 Integrate + 120 Existing Coverage + 1 Weekly Only = 145`。AIREP v2 和 CatchBench v4 另已写入 `PLATFORM-SECURITY` 和 `PLATFORM-EVALUATION-SYSTEM`。原独立复核留在 §6，只覆盖原交付而非本次补查。
 
 ## 2. 来源覆盖
 
 | 来源 | 检查范围与依据 | 结果 | 缺口 |
 | --- | --- | --- | --- |
-| SRC-OPENAI | Research/News 官方列表按窗口检查；可见 GPT-Live API 发布为 09-10，Privacy Filter 页面中的 09-18 只是示例文本，无当窗候选 | 已检查 | 无 |
-| SRC-ANTHROPIC | Research 列表与 09-18 可见官方内容；企业安全 webinar 是部署说明，不是新增研究机制，无当窗候选 | 已检查 | 无 |
-| SRC-GOOGLE-AI | DeepMind/Google Research 列表；09-18 MilleMiglia 是物流优化 benchmark，按项目范围关闭，无当窗候选 | 已检查 | 无 |
-| SRC-META-AI | FAIR/Research 与官方发布、仓库事件；09-18 反诈骗公告属于产品/政策事实，无当窗候选 | 已检查 | 无 |
-| SRC-QWEN | Qwen 官方站与仓库事件；Omnilingua-Bench 初始发布经题摘/README 判断后在 denominator 前关闭，无当窗候选 | 已检查 | 无 |
-| SRC-DEEPSEEK | 官方 Research/发布入口与仓库事件；未发现当窗独立研究事件 | 已检查 | 无 |
-| SRC-MOONSHOT | Kimi Blog 与 MoonshotAI 仓库事件；窗口内没有可确认的机制发布 | 已检查 | 无 |
-| SRC-TENCENT-HUNYUAN | Research“全部”列表与 Tencent-Hunyuan 仓库；保留 UniRL checkpoint-engine IPC commit | 已检查 | 无 |
-| SRC-ZAI | 智谱 Research、发布说明和官方仓库按窗口检查，无当窗候选 | 已检查 | 无 |
-| SRC-BYTEDANCE-SEED | Seed Research/论文目录与官方仓库；保留 VeOmni runtime ownership refactor | 已检查 | 无 |
-| SRC-BAIDU-ERNIE | ERNIE 技术博客和官方仓库事件按窗口检查，无当窗候选 | 已检查 | 无 |
-| SRC-XIAOMI-MIMO | MiMo 论文/博客与官方仓库；两个同日 commit 合并为 session lifecycle 一个 Source Family | 已检查 | 无 |
-| SRC-MINIMAX | 中英文技术博客、Agent Tech Blog 和官方仓库事件按窗口检查，无当窗候选 | 已检查 | 无 |
-| SRC-ARXIV | Friday new list；十二分类 917 个去重身份，其中 633 个当窗 new/cross；三轮有限返修后冻结 142 个候选，另对 generic-close 簇做 12 项分层抽检；replacement 逐项检查重要修订、撤回和纠错；`2609.19866v1`、`2609.20497v1`、`2609.20543v1` 以 exact-v1 PDF 完成审阅 | 已检查 | 无 |
+| SRC-OPENAI | 原 Research/News；自然日 [RSS](https://openai.com/news/rss.xml) 唯一命中澳大利亚青少年治理蓝图，关闭：未宣布新技术合同 | 已检查 | 限公开 RSS 片段 |
+| SRC-ANTHROPIC | 原 Research/可见官方内容；自然日定点 [Research](https://www.anthropic.com/research) 与具名范围线索，企业 webinar 为部署说明，AI for Science 暂缓 | 已检查 | 不把主题筛选称为全站无事件 |
+| SRC-GOOGLE-AI | 原 Research 及 MilleMiglia 物流关闭；自然日 [DeepMind](https://deepmind.google/blog/rss.xml) 与 [Google Research](https://research.google/blog/rss/) 各 100 项，唯一课堂生成应用无可采用执行新机制 | 已检查 | 限公开 RSS 片段 |
+| SRC-META-AI | 原反诈骗公告仅属政策；本次 [Meta Research](https://ai.meta.com/research/) 可读导航和当前项目，未恢复自然日前段稳定日级清单 | 受阻 | 不保证前段覆盖或零事件 |
+| SRC-QWEN | 原 Omnilingua-Bench 仅扩覆盖；本次 QwenCloud/百炼的 09-17/18/21 两端点对照、Qwen Code 两份 npm 制品及仓库打包 commit | 已检查 | 补一项 Omni Flash 非实时发布合同；不把 09-21 Realtime 或 preview 版本戳提前采用 |
+| SRC-DEEPSEEK | 原 v1 技术深审继续有效；[09-10 首发档](../_sources/daily-20260911/SUPPLEMENT_20261121.md)与当日报告同一模型家族 | 已检查 | 不重计首发，不搬原候选日期 |
+| SRC-MOONSHOT | Kimi Blog 可见清单与 Kimi Code GitHub/npm 精确 2.0.1；补一项制品行为修复，文档同步、安装器改名不另列 | 已检查 | 不代替全仓库版本遍历 |
+| SRC-TENCENT-HUNYUAN | 保留原滚动窗 Research 与 UniRL 结果；本轮遵守动态 Research 的既有停止，不复访或改道 | 受阻 | 自然日额外区间缺可核日级目录，不作零事件或全覆盖断言 |
+| SRC-ZAI | [Research 研究卡](https://www.zhipuai.cn/zh/research)可见最近的 08-26 卡片和 [发布目录](https://docs.z.ai/release-notes/new-released)；未定位新增具名技术原件 | 已检查 | 限公开可见范围 |
+| SRC-BYTEDANCE-SEED | 原 VeOmni 保留；[论文首屏](https://seed.bytedance.com/en/public_papers) 09-19 后到 09-01；补查原窗外前段对应 VeOmni commit 无新增 | 已检查 | 无独立新增候选；不外推全文档全集 |
+| SRC-BAIDU-ERNIE | 原 ERNIE Blog/仓库结果保留；本次 Blog 入口返回产品页，ERNIE 仓库前段查询没有目标 commit | 受阻 | 仓库查询不能替代技术博客日级归档 |
+| SRC-XIAOMI-MIMO | 原 session lifecycle 保留为一家族；MiMo 主站可见 Research 卡片，前段仓库 API 当时限流 | 受阻 | 未恢复更细日前段序列，不称零事件 |
+| SRC-MINIMAX | 中英文 Blog 和 MiniMax Code Research 相邻目录，后者 09-19 开源、09-22 测试台为窗外；未定位当日独立技术发布 | 已检查 | 只限可读目录；仓库 API 限流 |
+| SRC-ARXIV | 原滚动窗十二类 917 去重身份、其中 633 个 new/cross，旧表/修订保留；自然日 Catchup 只按三条具名主题核 New、公开日与早稿，补两项 | 已检查 | 不重扫 633 项；宽列表原始分类量不作候选数 |
 
 ## 3. 候选与判断
 
-评分顺序为 Design Delta / System Reach / Durability。所有新 arXiv 条目均以 Friday official list 在北京时间 `2026-09-19T08:00:00+08:00` 的公开事件归属本窗；AIREP v2 与 CatchBench v4 是修订事件，不重复评分。总分 7～9 默认深入审阅，5～6 默认标准审阅；是否进入 Books 另由命题差异决定，不能由分数代替。
+评分顺序为 Design Delta / System Reach / Durability。原行沿用冻结的日期和分数，不用其旧 Friday 批次时点给新增候选定日；AIREP v2 与 CatchBench v4 仍是不重复评分的原修订。表尾四项为新增，按 09-18 北京自然日记录，日期原件见[补查依据](../_sources/daily-20260919/SUPPLEMENT_20261121.md#定点原件与筛选)。
 
 | 材料 | 公开时间 | 项目贡献与评分 | 审阅结果 | Books决定 |
 | --- | --- | --- | --- | --- |
@@ -184,6 +189,10 @@
 | [VeOmni runtime refactor](https://github.com/ByteDance-Seed/VeOmni/commit/77cf73e69756eaff19c3f32df6f7415b0240e791) | 2026-09-18T10:55:32+08:00 | 将 model-bound logic 从 trainer 抽为显式 runtime owner，降低新增模型侵入中心循环的成本；2 + 2 + 2 = 6 | 标准完成 | 已有覆盖：`TRAIN-DISTRIBUTED-TRAINING` [Ch36](../../../../books/part-04-training-system/36-distributed-training.md) |
 | [UniRL SGLang checkpoint-engine IPC sync](https://github.com/Tencent-Hunyuan/UniRL/commit/8fc283e0eaee9de9f5a7de085872f7a046760ce6) | 2026-09-18T16:26:16+08:00 | 权重同步成为 begin/transfer/end transaction，stall 时 fail closed，并隔离可选依赖；3 + 3 + 3 = 9 | 深入完成 | 已有覆盖：`TRAIN-DISTRIBUTED-TRAINING` [Ch36](../../../../books/part-04-training-system/36-distributed-training.md) |
 | [MiMo Code session lifecycle](https://github.com/XiaomiMiMo/MiMo-Code/commit/2bda17944b346ab85c8ee3cf0a0d4ab24819d37c) | 2026-09-18T12:43:18+08:00 | session abort、subagent recovery 与 durable terminal notification 共享一个 lifecycle contract，避免 registry/UI 状态分裂；3 + 3 + 2 = 8 | 深入完成 | 已有覆盖：`AGENT-PLATFORM` [Ch84](../../../../books/part-07-agent/84-agent-platform.md) |
+| [Qwen3.8-Omni-Flash 非实时 API](https://docs.qwencloud.com/changelog/models) | 2026-09-18 | 同一非实时端点接收长上下文多模态输入与 2/4 通道空间音频并输出文本，改变该渠道接入和预处理选择；2 + 2 + 1 = 5 | 标准完成 | 仅报告：渠道和版本的输入/输出合同，不是内部机制 |
+| [Kimi Code 2.0.1](https://github.com/MoonshotAI/kimi-code/releases/tag/@moonshot-ai/kimi-code@2.0.1) | 2026-09-18 | 活跃轮次不能由 cron 空闲推断终止；已排队跟进、实际追加、冷投影与撤销依赖同一输入身份；2 + 2 + 2 = 6 | 深入完成 | 整合：`AGENT-PLATFORM` [Ch84](../../../../books/part-07-agent/84-agent-platform.md#长任务恢复依赖-event-log而不是-transcript) |
+| [An Architecture for Long-Horizon Agents](https://arxiv.org/html/2609.19519v1) | 2026-09-18 | 十日案例展示有持久 checkpoint 的定时轮次跨重启，并暴露持有真实作业时提前退轮造成的空等；2 + 1 + 2 = 5 | 标准完成 | 已有覆盖：`AGENT-WORKFLOW` [Ch81](../../../../books/part-07-agent/81-workflow.md) |
+| [DexTouch-WM](https://arxiv.org/html/2609.20649v1) | 2026-09-18 | 兼容传感布局、对齐动作和时钟后，增加人类接触数据改善特定机器人预测，不必同时增加机器人采集量；2 + 2 + 2 = 6 | 标准完成 | 已有覆盖：`MULTIMODAL-WORLD-MODELS` [Ch25](../../../../books/part-03-multimodal-world-models/25-multimodal-world-models.md#时间单位与消费位置也是预测契约) |
 
 ## 4. 证据与知识整合
 
@@ -735,16 +744,36 @@ exact-v1 PDF 的 Methods/Results 在 100 个 held-out human Wason groups 上以�
 ### [Embedding Models Measure in Peculiar Ways](https://arxiv.org/html/2609.20821v1)
 §§3～7 在 mass、distance、time、volume 等物理量上显示 embedding similarity 与真实关系弱、却被 string overlap 强烈驱动，简单 recalibration 也不足；模型和 benchmark 规模限制普遍性。Ch12 已明确 token id/向量距离无天然数值语义，余弦近邻受训练目标和 lexical geometry 影响，不能承担完整语义或测量真值。
 
+### 09-18 自然日新增证据
+
+### [Qwen3.8-Omni-Flash 非实时 API](https://docs.qwencloud.com/changelog/models)
+
+QwenCloud 09-18 的 `qwen3.8-omni-flash` 条目公布文本、图像、音频、视频、最高 1M token 上下文与二/四通道空间音频理解，支持 DashScope 与 OpenAI 请求协议；[非实时接口说明](https://www.alibabacloud.com/help/en/model-studio/qwen-omni#qwen38-offline)确认走 HTTP 请求、返回文本。先前 Qwen3.5-Omni 也有音视频输入，某些旧非实时版本还可输出音频；不能按型号自动替换。百炼另记 09-17 渠道上线；QwenCloud 将 `-realtime` 的实时文本/音频及远端 MCP 放在 09-21 的独立日志。本次只采用非实时端点对客户端的可见合同：不能把上限理解成所有媒体组合实测吞吐或时延，也不引用后到论文补作当日架构实证。没有按等质量/并发验证跨版本性能，图像和音频直接输入也不授工具权限；仅报告。
+
+### [Kimi Code 2.0.1](https://github.com/MoonshotAI/kimi-code/releases/tag/@moonshot-ai/kimi-code@2.0.1)
+
+按 release `caf7d4e` 的 patch 原件和局部变更审阅。[#3875](https://github.com/MoonshotAI/kimi-code/pull/3875/files)限定在 `kimi -p`：单次 cron 的任务已经从日程移除，或重复 cron 的到期时间在等待中暂不前移，定时状态都不能说明当前轮次已结束。变更在判空/反空转前先检查活跃的 turn，受影响测试并不验证所有并发路径。另一路 [#3891](https://github.com/MoonshotAI/kimi-code/pull/3891/files) 区分 steer 排队与实际追加，按 message identity 在 live/cold 与 fork 配对；[#3896](https://github.com/MoonshotAI/kimi-code/pull/3896/files) 冷读保留 prompt IDs，让客户端消去乐观跟进占位；[#3906](https://github.com/MoonshotAI/kimi-code/pull/3906/files) 对取消前的单条跟进沿用 ID、并使撤销归宿主 turn，多条合并保持映射。旧记录缺身份时依然只有内容匹配，不支持消费或外部副作用恰好一次。发行中另有指定权限模式下静态判定未知的回退变化，不能把少提示推为更安全；其他模式不由该改动改变。本次未运行实现或测试。[Ch84](../../../../books/part-07-agent/84-agent-platform.md#长任务恢复依赖-event-log而不是-transcript)只写入 pending／已追加／已呈现的身份边界，不另建 cron 或权限章节。
+
+### [An Architecture for Long-Horizon Agents](https://arxiv.org/html/2609.19519v1)
+
+exact v1 §3.1–3.3、§4–5：作者按节奏拆分有写读责任的有界文件，时钟启动新的 driver session，tick 到结束点前先写 checkpoint；若 append-only journal 更新则用后者恢复。十日单任务以异步 RL 复现实验为目标、人每日关注一次，作者报告换进程和压缩后保连续性；真实作业仍在跑而 worker 自行结束曾导致等下次 tick，后来加 stop guard。原文有受限使用/故障证据，但没有同预算架构对照或消融，不采用报告中的 wall-clock 改善为普适收益，不认证续跑时无遗漏、长期学习已发生或模型独立判断。其压缩、回读、评审、轮询与运维均有成本。[Ch81](../../../../books/part-07-agent/81-workflow.md)现有 durable timer、owner/lease、权威日志和可中断状态已覆盖，不加同义书稿。
+
+### [DexTouch-WM](https://arxiv.org/html/2609.20649v1)
+
+exact v1 §III.B–D、§IV.A–E，表 I–V：以相同压力布局采集人手和机器人手，用相机标定和动作 retargeting 对齐到机器人动作空间；视频与触觉使用不同步长的动作条件，未来触觉预测以初始读数为残差基准。作者固定 5 小时机器人数据，增加 0、10、50、100 小时人类数据，使用同一训练设置族及六个机器人任务的同一 held-out 人口比较；Robot-only 到 +100h 的 Contact-F1 约 0.55→0.71（+10h 基本不变）。这只支持同传感拓扑、指定机器人与局部评估，不对齐总数据量/算力预算，不证明对任意手型/传感器的迁移。四个下游任务中，模拟排名与实机不是同一证据，合成人体条件也没有普遍提高实机策略表现。需计采集、标定、retargeting、训练与闭环验收成本；不把预测接触当实测。[Ch25](../../../../books/part-03-multimodal-world-models/25-multimodal-world-models.md#时间单位与消费位置也是预测契约)已有共动作几何、坐标/时钟与真实反馈边界，[Ch26](../../../../books/part-03-multimodal-world-models/26-multimodal-embodied-vla.md)保持触觉预测与控制责任；保留实证，不重复写书。
+
 ## 5. 缺口与下一步
 
-无
-
-1. **原有 Books 写入保持完成。** 22 个新 Source Family 的命题增量已整合到 12 个 Stable Knowledge Node；AIREP v2 与 CatchBench v4 的修订增量也已落实。
-2. **第三轮有限返修已完成作者阶段。** 只重开独立复核指出的 15 项，全部完成 exact-v1 Evidence、评分、§3/§4 与 Books comparison；13 项为已有覆盖，`2609.19579` 与 `2609.20779` 形成两条精确 Books queue。对相同 generic-close 理由簇的 12 项分层摘要抽检没有发现新增候选，没有重跑其余 618 项。
-3. **独立复核已完成。** fresh non-author reviewer 已核对 `633 → 142 arXiv + 3 engineering = 145`、两个修订事件形成 147 个事件、`24 Integrate + 120 Existing Coverage + 1 Weekly Only`，并确认两项新增 Books 绑定唯一且语义边界与报告一致。
-4. **材料缺口：无。** 142 个 arXiv family、2 个 revision event 与 3 个官方工程 family 均取得足以支撑当前命题边界的 exact-version primary material。
+- 补查已独立终审，没有普通待办。
+- 本窗终态保留项不用于正面证据、Books 或无遗漏断言。混元动态 Research 的自然日额外区间缺可核日级目录，按既有停止不重试、不经替代或镜像。Meta、ERNIE、MiMo 的可见切片保留；定点重开条件为重新获准核查且可取得对应日级官方原件，只处理受影响的来源和材料。
+- 窗外线索：QwenCloud 的 Omni Flash Realtime 日志是 09-21，不赋予 09-18 发布或可调用事实；`2609.20359` 更早正式材料已定点确认，不把后到 arXiv 当新贡献。DeepSeek 原表沿用 09-19 历史栏位；首发与不同技术制品由[09-10 补查](../_sources/daily-20260911/SUPPLEMENT_20261121.md)分开。
 
 ## 6. 复核
+
+复核者：独立复核（非作者）
+结论：通过
+
+核对限定日频和首发表，两条 arXiv 分别在 09-18 的 AI、RO New 实见，更早正式发表的同核心排除。Kimi 正式发行时钟核到 UTC 13:13:46，Ch84 实写分清 pending、实际追加、重连投影与宿主撤销，不推一次消费或外部效果。QwenCloud 只绑定当日非实时渠道，不以百炼或 09-21 实时接口作同次首发证据。触觉转移与单流程运行只是受限对照，不重复写书。原 145 行、两项原修订、旧窗和有效证据保持，V3、路径和限定差分通过。以下为旧滚动窗的独立复核。
 
 **上一轮复核者：** 独立 fresh-context reviewer（未参与本日作者筛选、返修或 Books 写入）
 

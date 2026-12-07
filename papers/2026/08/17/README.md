@@ -2,42 +2,50 @@
 
 **规范：** V3
 **窗口：** 2026-08-16T09:00:00+08:00 ～ 2026-08-17T09:00:00+08:00
+**窗口说明：** 用户于 2026-11-21 授权只补既有 Daily 的来源遗漏；原滚动窗口、候选及有效证据保留，新增材料按前一北京时间自然日归档。
+**补充窗口：** 2026-08-16 ～ 2026-08-16
+**冻结候选日期：** [补查前原稿](../_sources/daily-20260817/baseline-before-supplement-20261121.md)
 **状态：** 完成
 **Books：** 纳入本次
-**检查时间：** 2026-09-07T22:40:00+08:00
+**检查时间：** 2026-11-21T19:52:55+08:00
 
 ## 1. 结论
 
-本窗重新检查 14 个每日来源。arXiv 以官方 `new` 公告而非 `submittedDate` 归属，共得到 419 个去重身份；从第一项 `2608.13562` 到最后一项 `2608.14546` 完整阅读标题，并对含义不明确或可能进入大模型/大模型 Infra 主线的条目阅读完整摘要，最终保留 16 个材料家族。旧报告从 `2608.15473` 开始的 6 项实际属于 8 月 18 日，已全部移出本窗。未发现入选版本带有 withdrawn 标记。
+原滚动窗重新检查了 14 个每日来源。arXiv 以官方 `new` 公告而非 `submittedDate` 归属，共得到 419 个去重身份；从第一项 `2608.13562` 到最后一项 `2608.14546` 完整阅读标题，并对含义不明确或可能进入大模型/大模型 Infra 主线的条目阅读完整摘要，最终保留 16 个材料家族。旧报告从 `2608.15473` 开始的 6 项实际属于 8 月 18 日，已全部移出原窗。未发现入选版本带有 withdrawn 标记。
 
 本窗最重要的三条变化是：生产负载证据要求调度器同时对非平稳需求、prefix locality 与负载均衡负责；有限状态模型、KV Cache 与 MoE 的“内存优化”逐渐从统一压缩演进为按信息价值、访问阶段和物理路径分配资源；确定性、Agent 恢复与跨 session handover 都要求显式记录可提交状态，而不是依赖生成文本看起来一致。
 
-16 项均完成与其分数相称的证据审阅和 Books 比较：6 项形成写回提案，9 项确认由现有正文实质承载，1 项因仅有模拟架构证据保留在日报。共享 Books 尚待主任务按日期统一写回，因此本报告保持进行中。
+原 16 项均完成与其分数相称的证据审阅和 Books 比较：6 项随后已经写入并通过原复核、9 项确认由现有正文实质承载、1 项因仅有模拟架构证据保留在日报。冻结原稿 §1 的「待写回」是历史中间态，原稿 §5–6 和本报告原证据记录了后续落实。
+
+补窗独立检查 08-16 自然日：arXiv 无常规公告批次，也未见可见登记例外；原窗的 16 项 08-17 公告不计入补窗。Qwen Code 的两个同日版本制品中，首次在所核 nightly 轨引入的历史会话分支机制形成 1 个新增候选家族，标准审阅后判为 Ch81 已有覆盖。关键边界是：可见回复不是分支依据，必须绑定到仍有效的持久完成检查点；这样派生的是对话，不是当时的工作区、Git 或外部副作用。本次不新增 Books 内容；历史目录缺段见 §5。
 
 ## 2. 来源覆盖
 
+[冻结原稿 §2](../_sources/daily-20260817/baseline-before-supplement-20261121.md#2-来源覆盖)保留原滚动窗覆盖证据。下表只汇总 [08-16 补查原件与查询](../_sources/daily-20260817/SUPPLEMENT_20261121.md)。
+
 | 来源 | 检查范围与依据 | 结果 | 缺口 |
 | --- | --- | --- | --- |
-| SRC-OPENAI | Research 归档按日期读过本窗及相邻记录 | 已检查 | 无 |
-| SRC-ANTHROPIC | Research 列表按发布日期检查，本窗无正文事件 | 已检查 | 无 |
-| SRC-GOOGLE-AI | DeepMind Blog / Publications 与 Google Research publication 入口按日期检查 | 已检查 | 无 |
-| SRC-META-AI | FAIR publication 列表按日期越过本窗起点 | 已检查 | 无 |
-| SRC-QWEN | 官方中英文文章目录按日期检查并按家族去重 | 已检查 | 无 |
-| SRC-DEEPSEEK | 官网研究与更新目录按日期检查 | 已检查 | 无 |
-| SRC-MOONSHOT | 官方 Blog、Research 与 release 入口按事件日期检查 | 已检查 | 无 |
-| SRC-TENCENT-HUNYUAN | Research“全部”目录在 Aug11 后直接到 Aug28，本窗无条目 | 已检查 | 无 |
-| SRC-ZAI | Research 列表在 Aug14 后直接到 Aug26 | 已检查 | 无 |
-| SRC-BYTEDANCE-SEED | Research、Blog、Publications 按日期检查 | 已检查 | 无 |
-| SRC-BAIDU-ERNIE | 技术博客与官方仓库发布入口按日期检查 | 已检查 | 无 |
-| SRC-XIAOMI-MIMO | Paper、Blog 与官方仓库按日期检查 | 已检查 | 无 |
-| SRC-MINIMAX | Research / Blog 日期序列按窗口检查 | 已检查 | 无 |
-| SRC-ARXIV | 官方 `new` 公告 owner 清单，四个主类及主题过滤类；419 个去重身份从批次首项到末项完成题摘语义筛选，保留 16 项 | 已检查 | 无 |
+| SRC-OPENAI | Research Index 与官方 News RSS 的 1,421 条按发布字段核 UTC 边界；08-13 技术原文至 08-17 后续条目之间目标日为 0 | 已检查 | 无 |
+| SRC-ANTHROPIC | Research Publications 日期段跨 08-18 到 08-13/12；Alignment Science 八月主题和具名原文补检，无同日新项 | 已检查 | 无 |
+| SRC-GOOGLE-AI | DeepMind News 第 2 页八月卡、Model Cards 和 Google Research RSS（100 条），另定点核主线 Publications；Gemini 3.7 Flash 不落本日 | 已检查 | 不把 Publications 年字段当日级覆盖 |
+| SRC-META-AI | FAIR Publications 与 AI Blog 的主线可见条目、Newsroom 八月前两页及 Glimmer 作者制品版本；Glimmer 实际 08-10 发布 | 已检查 | FAIR 目录混排，只声明可见项与定点查证 |
+| SRC-QWEN | 文章目录日期、Qwen3.8 官方仓与作者制品、Qwen Code 两个精确同日版本及前一直接 tag 差额 | 已检查 | 两版本为同一家族，仅 08-16 nightly 的历史分支增量入选 |
+| SRC-DEEPSEEK | 官网 Research、API 更新日期跨 08-13 GA 至 08-21 Vision；定价生效折合 08-17 00:00 BJT，非新技术事件 | 已检查 | 无 |
+| SRC-MOONSHOT | 官方研究列表 K3（07-16）→ K3.1（10-24）；开放平台 Blog、Kimi Code Changelog 0.36.1→0.37.0 及登记日期切片 | 已检查 | 无 |
+| SRC-TENCENT-HUNYUAN | 既有动态目录停止未复访；仅核独立的公开机构仓、T1 项目 release，可见范围未见具名同日项 | 受阻 | 缺合法的 08-16 Research“全部”目录原始材料 |
+| SRC-ZAI | 研究目录与发布说明查过 08-14 GLM-5.3 到 08-26 Flash；普通官方仓补线索 | 已检查 | 无 |
+| SRC-BYTEDANCE-SEED | Research、Publications 首 20 条穿过 08-18 与 08-12 日期，另查普通官方项目；独立 Blog 无可读历史正文索引 | 受阻 | 缺 08-16 Blog 历史切片 |
+| SRC-BAIDU-ERNIE | 官方 Research All 可见日期跨 11 月到 5 月，ERNIE Releases 无新制品 | 已检查 | 无 |
+| SRC-XIAOMI-MIMO | Paper / Blog 重点卡、V2.5 具名技术文、模型/Agent 官方仓可见版本；无具名目标日事件 | 受阻 | 缺 08-16 可定位的历史 Blog 索引 |
+| SRC-MINIMAX | 中英文技术博客、08-13 Music 3.0 作者原文、普通官方项目；Agent Tech Blog 可见截止至最早 09-19 | 受阻 | 缺 08-16 Agent Blog 历史切片 |
+| SRC-ARXIV | 官方公告日程及 DataCite created/registered 切片：08-14 为 1,242/1,242，08-16 为 0/0，08-17 为 988/988；具名提交与 DOI 回原件核日期 | 已检查 | 不外推至索引外、迟登记或沿用同一 DOI 的修订 |
+| 表外：[IJCAI-ECAI SAFER Workshop](https://2026.ijcai.org/accepted-workshops/) | 08-16 议程触发，核工作坊原始仓的同日 roadmap PDF 与相关旧稿；读摘要及 pp.1–3 后排除。主会从 08-18 开始，未扫主会全档 | 已检查 | 会期不等于正式正文发出日 |
 
-没有按需来源被触发。
+未发现注册表内其他具体按需触发；未扫描每周来源。
 
 ## 3. 候选与判断
 
-下表的公开时间表示材料进入本窗的官方 `new` 公告时段；它不是作者提交时间。
+前 16 条的时间为原滚动窗官方 `new` 公告时段，不是作者提交时间；最后一条为补窗的版本公开日。
 
 | 材料 | 公开时间 | 项目贡献与评分 | 审阅结果 | Books决定 |
 | --- | --- | --- | --- | --- |
@@ -57,6 +65,7 @@
 | [Rollplex](https://arxiv.org/html/2608.14498v1) | 2026-08-17T08:00:00+08:00 ～ 2026-08-17T09:00:00+08:00 | 在同步 VLM RL 中跨 rollout / reference / train phase 重排 prefix 计算与 HBM residency；3 + 3 + 3 = 9 | 深入完成 | 已有覆盖：TRAIN-DISTRIBUTED-TRAINING，[Ch36](../../../../books/part-04-training-system/36-distributed-training.md) |
 | [Handover of In-Context Learning State](https://arxiv.org/html/2608.14528v1) | 2026-08-17T08:00:00+08:00 ～ 2026-08-17T09:00:00+08:00 | 用 predictive equivalence 定义跨 session handover 的最小充分状态；2 + 2 + 3 = 7 | 深入完成 | 整合：AGENT-CONTEXT，[Ch75](../../../../books/part-07-agent/75-context.md) |
 | [Marionette](https://arxiv.org/html/2608.14530v1) | 2026-08-17T08:00:00+08:00 ～ 2026-08-17T09:00:00+08:00 | 将显式 3D state、零参数几何 renderer 与外观生成分开，使长期错误可在 state 层修正；2 + 2 + 3 = 7 | 深入完成 | 已有覆盖：MULTIMODAL-WORLD-MODELS，[Ch25](../../../../books/part-03-multimodal-world-models/25-multimodal-world-models.md) |
+| [Qwen Code nightly v0.21.11-nightly.20260816.5677823abb](https://github.com/QwenLM/qwen-code/releases/tag/v0.21.11-nightly.20260816.5677823abb) | 2026-08-16 | 从最新状态派生扩展为按持久、经重新验证的回复检查点派生历史会话；2 + 2 + 2 = 6 | 标准完成 | 已有覆盖：AGENT-WORKFLOW，[Ch81](../../../../books/part-07-agent/81-workflow.md) |
 
 ## 4. 证据与知识整合
 
@@ -136,15 +145,26 @@ exact-v1 将 handover 定义为保持后续 target distribution，而不是逐�
 
 exact-v1 先预测 276 维多实体 3D state，再由零参数 renderer 计算 geometry/occlusion，最后只让 diffusion model 生成 appearance；terrain collider 与 separation cap 可在不改 observation model 时修正长期状态。证据限于交互游戏、两个角色与披露控制，不证明真实环境动力学。Ch25 已把显式可修订 world state、geometry renderer、appearance generation、observation reconciliation 与纯视频生成的共存边界写成完整链路，故已有覆盖。
 
+### [Qwen Code nightly v0.21.11-nightly.20260816.5677823abb](https://github.com/QwenLM/qwen-code/releases/tag/v0.21.11-nightly.20260816.5677823abb)
+
+08-16 nightly `b42bd53` 含 [#8817](https://github.com/QwenLM/qwen-code/pull/8817)；前一 nightly 与同日 preview 都没有该实现，不能从后来的稳定版反推。以前只能从最新有效状态派生，直接拿界面中的历史回复作切点会遇到未完成工具调用或已失活的历史。该版本仅为满足完成条件的交互回复记录持久 `branch_checkpoint`，界面按同一历史快照投影视图，实际派生时运行时重新核对切点仍在当前有效历史；构造完整后才发布独立会话，原会话不改，最新状态派生路径保留。
+
+[精确 tag 的设计说明 §§1、4–5、14、18–19](https://github.com/QwenLM/qwen-code/blob/b42bd5356fc8299449603fa65f9e2418d05f10b7/docs/design/web-shell/assistant-response-session-branching.md)和测试源码覆盖闭合工具回路、分支点标识与历史切片。PR 报告了 macOS 局部测试，本次只读来源，未重跑；真实模型端到端、Windows/Linux 和其他文件系统未被该证据认证。它增加状态记录、序列化及可靠发布成本，要求文件系统提供所需的硬链接；不回滚工作目录、Git 或外部动作，不保证旧会话都有可用检查点、任意消息可分支或端到端只执行一次。[Ch81](../../../../books/part-07-agent/81-workflow.md)已区分确定的历史切点、恢复时的逻辑轮界与 effect ledger；[Ch75](../../../../books/part-07-agent/75-context.md)已分开真实记录与界面投影。本项为受限实现证据，不重写 Books。
+
 ## 5. 缺口与下一步
 
-无
+原窗六项 Books 增量已写入，其余十项已终态处置。补窗无尚可执行的待办。定点重开条件如下；终态保留项不用于正面证据、Books 或无遗漏断言：
 
-6 项 Books 增量已写入相应机制正文；其他 10 项均已终态处置，没有剩余可执行工作。
+- 腾讯混元不复访已停的动态 Research。合法留存的同日 Research“全部”原件或平台明确允许的同日发布材料到达后，仅定点重开该来源。
+- Seed 独立 Blog、MiMo 历史 Blog、MiniMax Agent Tech Blog 尚无目标日历史目录；只有注明范围的原始目录或具名同日技术原文到达才重开。可见 Research/项目 release 不替代缺段。
+- arXiv 的 [MistyPilot v1](https://arxiv.org/abs/2608.15549v1) 与 [Ask to Be Sure v1](https://arxiv.org/abs/2608.15949v1) 是 08-18 BJT 公告线索；若原归属日确有缺项，再定点复核贡献或同家族。它们不是 08-16 的日期缺口，不阻塞本报告。对未索引、延迟登记或沿用原 DOI 的重要修订，只在取得具体身份与同日公告/版本证据后重开。
 
 ## 6. 复核
 
-复核者：`/root/aug09_16`
+原滚动窗的独立验收（包括六项 Books 写后）保留于[冻结原稿 §6](../_sources/daily-20260817/baseline-before-supplement-20261121.md#6-复核)，不代替补窗验收。
+
+复核者：`/root`（补窗独立复核，非作者）
+
 结论：通过
 
-独立审查修正了原报告使用 `submittedDate` 造成的整批日期错位，并复核 419 个 official-announcement 身份的首尾覆盖、题摘准入、exact-v1/withdrawn、评分、证据边界与 Books 决定。6 项新增机制均位于对应章节的 `Review notes` 之前，并保留旧方案、代价与作者实验边界；机器校验与 diff 检查通过。
+原 16 条候选与原 §4 内容逐字保持。核验 08-16 的周末公告边界、一个新增 Qwen Code 家族的发布时间、实际发布轨、精确源码、标准审阅和 Books 位置；排除同日 preview 重计、一般研究路线图、后生效价格与邻日提交材料。核对可见来源和外部缺段的用途边界，补窗不新增 Books；[独立终审记录](../_sources/daily-20260817/SUPPLEMENT_20261121.md#独立终审)。

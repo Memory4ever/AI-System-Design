@@ -1,0 +1,1039 @@
+QuasiMoTTo: Quasi-Monte Carlo Test-Time Scaling
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+arXiv is now an independent nonprofit!
+Learn more
+×
+Back to arXiv
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Abstract
+1 Introduction
+2 QuasiMoTTo
+2.1 Setup
+2.2 Generating dependent samples via Quasi-Monte Carlo
+Lattice
+Stratified
+Token-level Sobol
+2.3 From uniform random variables to token sequences via arithmetic coding
+Arithmetic coding.
+Generating a sequence via descending the tree: a numerically stable implementation.
+2.4 Estimators that depend on the joint
+2.4.1 Dyadic bootstrap estimator of pass@kk.
+2.4.2 RLOO estimators.
+A pairwise characterization of RLOO that admits an importance sampling correction.
+3 Theoretical Analysis: an upper bound on pass@kk for samplers with a target marginal
+Tightness.
+4 Experiments
+Samplers.
+Tasks.
+Models.
+Evaluation.
+4.1 Pass@kk results
+QuasiMoTTo substantially outperforms i.i.d. and comes close to saturating the upper bound.
+QuasiMoTTo sample efficiency.
+4.2 Policy-gradient based reinforcement learning
+Setup.
+GRPO background.
+Hard-problem pass@kk filtering.
+QuasiMoTTo is a compute efficiency win.
+QuasiMoTTo sampling improves training dynamics by reducing zero-gradient groups.
+4.3 Theoretical and empirical tradeoffs between samplers
+Freedom vs. coverage.
+Sequence-level vs. token-level coverage.
+5 Related Work
+Beam Search
+Exploration in RL
+Efficient sampling
+6 Conclusions & Limitations
+7 Acknowledgements
+References
+A Technical appendices and supplementary material
+A.1 Experiment Details
+A.2 Additional experimental results
+A.3 Theoretical analyses
+A.3.1 Computing pair probability under the lattice QMC construction.
+Preliminaries.
+Numerically stable calculation
+License: arXiv.org perpetual non-exclusive license
+arXiv:2607.01179v1 [cs.LG] 01 Jul 2026
+QuasiMoTTo: Quasi-Monte Carlo Test-Time Scaling
+Michael Y. Li*
+Affiliation: Stanford University
+Anthony Zhan*
+Affiliation: Stanford University
+Kanishk Gandhi
+Affiliation: Stanford University
+Noah D. Goodman
+Affiliation: Stanford University
+Emily B. Fox
+Affiliation: Stanford University
+Abstract
+Scaling inference compute, by generating many parallel attempts per problem, is a costly but reliable lever for improving language model capabilities.
+By default these attempts are generated independently, wasting inference compute on redundant solutions.
+This waste seems unavoidable.
+After all, independence is what makes parallel sampling trivial to scale.
+However, this tradeoff is not fundamental: there is a rich design space of samplers that generate correlated but exact samples entirely in parallel.
+We explore this design space as an avenue for improving sample efficiency in scaling inference compute and reinforcement learning (RL).
+Concretely, we introduce QuasiMoTTo, which uses correlated samples as a drop-in replacement for i.i.d. samples.
+To generate these samples, QuasiMoTTo uses a reparameterization of autoregressive sampling as inverse-CDF sampling and draws the underlying uniforms with quasi-Monte Carlo (QMC); because QMC spreads the uniforms out more evenly than i.i.d., the resulting samples cover the output space with far less redundancy.
+Even though the batch is correlated, each sample is marginally distributed according to the language model, so we can use the batch for policy-gradient training.
+Our empirical analysis focuses on understanding how efficiently QuasiMoTTo can turn compute into performance.
+To evaluate correlated samplers, whose dependence breaks standard pass@kk estimators, we first develop an unbiased bootstrap estimator.
+Across four reasoning benchmarks, QuasiMoTTo matches i.i.d. pass@kk accuracy with 25–47% fewer samples.
+Strikingly, QuasiMoTTo often saturates an upper bound on pass@kk that holds for any marginal-preserving sampler.
+We also apply QuasiMoTTo to policy-gradient RL (GRPO) where it matches i.i.d. performance with 50% fewer training steps.
+These gains come from higher coverage, which yields a stronger learning signal per batch.
+††
+* Equal contribution. Correspondence to michaelyli@stanford.edu.
+1 Introduction
+(a) Parallel sampling with independent samples0011×3\times 3×2\times 2i.i.d samples clump togetherpromptmake 24from 3,7,8Tomake24,multiply3 ×\times 8= 24multiply3 ×\times 8= 24multiply3 ×\times 8= 24subtract8 −- 3= 5subtract8 −- 3= 52 distinctchains(b) Parallel sampling with dependent samples (QuasiMoTTO)0011correlated samples have higher coveragepromptmake 24from 3,7,8Tomake24,multiply3 ×\times 8= 24add7 + 8= 153 + 8= 11factor24=8⋅\cdot3check 7subtract8 −- 3= 55 distinctchains(c) Decoding uniforms to sequences in parallel via trie traversal0011u1u_{1}u2u_{2}coupled uniform samplesmultiplyaddfactorsubπθ​(x1)\pi_{\theta}(x_{1})width =πθ​(add)=\pi_{\theta}(\texttt{add})7+83+88⋅\cdot3…\ldotsπθ​(x2∣add)\pi_{\theta}(x_{2}\!\mid\!\texttt{add})πθ​(x2∣factor)\pi_{\theta}(x_{2}\!\mid\!\texttt{factor})=15…\ldotsck7…\ldotsπθ​(x3∣add 7+8)\pi_{\theta}(x_{3}\!\mid\!\texttt{add 7+8})πθ​(x3∣factor 8⋅3)\pi_{\theta}(x_{3}\!\mid\!\texttt{factor 8$\cdot$3})u1→u_{1}\!\to add 7+8 =15 …\dotsu2→u_{2}\!\to factor 24=8⋅\cdot3 check 7 …\dotswidth =πθ​(add 7+8 =15)=\pi_{\theta}(\texttt{add 7+8 =15})(d) QuasiMoTTo significantly boosts sample-efficiency.
+Figure 1:
+Dependent samples for inference compute scaling and RL.
+(a)
+Inference compute scaling and RL rely on independent (i.i.d) sampling, which
+wastes compute generating redundant solutions.
+(b)
+QuasiMoTTo explores the design space of
+correlated samplers that cover the output space more evenly than i.i.d.; each individual sample remains an exact sample from the language model (LM).
+(c) Sampling is embarrassingly parallel via arithmetic sampling [31], which maps each sequence to a sub-interval of [0,1][0,1].
+Generation is a recursive inverse-CDF procedure akin to traversing a probability-weighted trie: for sample ii, we draw ui∈[0,1]u_{i}\in[0,1], and at each step partition the current interval (a prefix) into next-token bins whose widths are the LM’s next-token probabilities, descending into the bin containing uiu_{i}.
+The kk samples are coupled only through the uniforms drawn upfront: each is an independent traversal of the same trie, steered by its own uiu_{i}, so generation is parallel.
+(d) QuasiMoTTo significantly boosts sample-efficiency in test-time scaling and RL.
+Parallel sampling, generating kk independent (i.i.d.) attempts per prompt, is a fundamental primitive in inference compute scaling and reinforcement learning (RL).
+But independence is wasteful: many samples in a batch visit the same high-probability regions.
+This redundancy is costly.
+In test-time scaling, ideally each sample would explore a different approach, but independent samples rediscover the same solutions; therefore, finding a correct solution to a hard problem can require a very large kk.
+In RL, the same redundancy can force large group sizes because methods like GRPO [11] need within-group reward variation to produce a learning signal.
+Reducing this redundancy can mitigate the steep cost of methods that scale inference compute, which are driving tremendous progress in language model (LM) capabilities [23].
+Intuitively, we could reduce redundancy by correlating these samples so that they depend on each other.
+We could correlate these samples sequentially — conditioning each draw on the previous ones — but this forfeits the parallelism that makes independent sampling simple to scale.
+Parallel alternatives either distort the LM’s next-token distribution [30, 15], biasing the estimates RL depends on, or exploit its sensitivity to the prompt [22], where any increase in coverage is incidental rather than guaranteed.
+We observe that there is a rich design space of sampling methods that can generate correlated samples that decode completely in parallel yet remain exact samples from the LM [31].
+We explore this design space in QuasiMoTTo, which replaces i.i.d. samples with these dependent samples in inference compute scaling and RL.
+To do this, QuasiMoTTo leverages Monte Carlo methods and coding theory, building on recent work on arithmetic sampling [31, 27].
+Instead of drawing samples independently, we generate samples that repel one another to cover the output distribution more efficiently [25].
+Concretely, we first use randomized Quasi-Monte Carlo (QMC) to generate kk samples in the unit interval that are more evenly spread than i.i.d. uniform samples.
+We then map these to kk LM samples via arithmetic coding [19].
+Even though samples are coordinated to boost coverage, the procedure is both embarrassingly parallel and exact: each rollout is distributed exactly as if it had been sampled i.i.d. from the LM.
+Generation is parallel because the arithmetic coding parameterization of autoregressive sampling reduces sampling a sequence to pushing a single uniform through the LM’s inverse CDF: once we draw a batch of uniforms upfront, each rollout decodes independently, with no communication across rollouts.
+The procedure produces exact LM samples because QMC guarantees each sample marginally uniform, even though samples are correlated.
+This ensures inverse-CDF sampling [32] produces an exact draw from the LM.
+The goal of using dependent samples is to improve sample efficiency: fewer samples give the same performance.
+We therefore evaluate QuasiMoTTo with a focus on understanding whether we can generate fewer samples from an LM to get the same performance as i.i.d. sampling in test-time scaling and RL.
+(1) Test-time scaling.
+To measure how much more coverage QuasiMoTTo provides for fixed kk, we compare its pass@kk on reasoning tasks relative to i.i.d. sampling.
+To characterize the best possible performance, we compare against a union-bound ceiling reflecting the best pass@kk
+achievable by any marginal-preserving sampler.
+Strikingly, on reasoning benchmarks, QuasiMoTTo nearly saturates this ceiling, leaving little room for any marginal-preserving sampler to perform better.
+(2) Reinforcement learning. Because our sampler produces exact samples from the LM, it integrates directly into RL pipelines like GRPO.
+We show that using QuasiMoTTo reduces the number of training steps required to achieve a target performance relative to i.i.d. sampling.
+2 QuasiMoTTo
+2.1 Setup
+Figure 2: Same marginals, different joints. Two distributions over (x1,x2)(x_{1},x_{2}) with identical marginals (see histograms) but different dependence structure: independent (left) versus negatively correlated (right).
+Since we often only need to preserve marginals, we can exploit this flexibility to generate LM rollouts that are correlated in a way that better covers the output space.
+A common motif in language modeling is drawing a batch of kk samples
+{τi}i=1k\{\tau_{i}\}_{i=1}^{k} from a model πθ\pi_{\theta} and aggregating over them. GRPO
+estimates the policy gradient by averaging over a sampled group of responses;
+test-time scaling produces a final answer by combining parallel attempts.
+In
+each case the batch is a finite-sample approximation to πθ\pi_{\theta}, and we
+want it to be (1) marginally correct—each τi\tau_{i} distributed
+according to πθ\pi_{\theta}—and (2) high-coverage—spread across the
+model’s support rather than clumped on a few modes.
+The key observation is that correctness asks only for the right marginals, which leaves the joint free; there is a large space of samplers that design the joint distribution in a way that improves coverage.
+In particular, marginal correctness is all that average-type estimators need.
+Let μ\mu be the
+joint law of the batch (τ1,…,τk)(\tau_{1},\dots,\tau_{k}) and μi\mu_{i} its ii-th marginal.
+For any per-rollout quantity hh,
+𝔼μ​[1k​∑i=1kh⁡(τi)]=1k​∑i=1k𝔼τi∼μi​[h⁡(τi)]=𝔼τ∼πθ​[h⁡(τ)],\mathbb{E}_{\mu}\!\left[\frac{1}{k}\sum_{i=1}^{k}h(\tau_{i})\right]=\frac{1}{k}\sum_{i=1}^{k}\mathbb{E}_{\tau_{i}\sim\mu_{i}}\!\left[h(\tau_{i})\right]=\mathbb{E}_{\tau\sim\pi_{\theta}}\!\left[h(\tau)\right],
+where the first equality is linearity of expectation and holds for any
+joint μ\mu, and the second uses only the marginal condition μi=πθ\mu_{i}=\pi_{\theta}.
+The vanilla policy-gradient estimator with no baselines (h⁡(τ)=∇log⁡πθ​(τ)​R​(τ)h(\tau)=\nabla\log\pi_{\theta}(\tau)\,R(\tau))
+is one such average.
+A marginally correct sampler is therefore a drop-in replacement for
+i.i.d. in every estimator of this form.
+The i.i.d. default corresponds to the product law
+μ=πθ⊗k\mu=\pi_{\theta}^{\otimes k}, but that is only one joint among the many that
+share the marginals μi=πθ\mu_{i}=\pi_{\theta}.
+Two distributions can agree on their
+marginals and still have substantially different joint distributions—Figure 2 illustrates this for Gaussians.
+Another intuitive example is an antithetic pair.
+If we draw u∼Unif⁡[0,1]u\sim\mathrm{Unif}[0,1], then the tuple (u,1−u)(u,1-u) has uniform marginals, by symmetry, but the coordinates are negatively correlated.
+We can exploit this flexibility to design the joint distribution in a way that boosts coverage.
+This can often have beneficial effects on post-training.
+For example, policy gradient-based RL methods like GRPO benefit from higher coverage, since there is only a non-zero gradient signal when at least one of the attempts in a group is correct.
+The construction has two parts: a randomized
+Quasi-Monte Carlo coupling on Unif⁡[0,1]\mathrm{Unif}[0,1] that induces the dependence
+(§2.2), and arithmetic coding [31, 19] that maps those uniforms to exact
+samples from πθ\pi_{\theta}, preserving the marginals by construction
+(§2.3).
+2.2 Generating dependent samples via Quasi-Monte Carlo
+Randomized Quasi-Monte Carlo (QMC) is a technique to generate dependent samples with target marginals.
+Instead of kk independent points, it constructs kk
+low-discrepancy points that cover the space more evenly than i.i.d. sampling, while ensuring each point is marginally uniform.
+We describe a number of different methods for doing this below.
+This marginally uniform property is crucial.
+In particular, for the inverse CDF sampling in Section 2.3 to be correct (i.e., each completion is an exact draw from the LM), the samples must be marginally uniform.
+For a visualization of these methods, see Figure 11.
+Lattice
+This procedure involves placing kk points on the regular grid {0,1/k,…,(k−1)/k}\{0,1/k,\ldots,(k-1)/k\}, drawing a single shared offset Δ∼Unif⁡[0,1]\Delta\sim\mathrm{Unif}[0,1], giving
+Ui=(i−1k+Δ)mod1,i=1,…,k.U_{i}\;=\;\Bigl(\tfrac{i-1}{k}+\Delta\Bigr)\bmod 1,\qquad i=1,\ldots,k.
+This operation wraps points randomly along the unit interval.
+Even though the {Ui}i=1k\{U_{i}\}_{i=1}^{k} are more spread-out by construction, the marginal distribution of each UiU_{i} is exactly Unif⁡[0,1]\mathrm{Unif}[0,1] due to the random shift.
+To see this, it is useful to think of this procedure as producing points on the unit circle: defining the endpoints as 00 and 11 turns [0,1][0,1] into a circle with circumference one, and the mod 1\bmod\,1 operation is exactly a rotation that wraps points around it.
+The kk grid points sit at evenly spaced positions on the circle, and Δ\Delta rotates the entire configuration by a uniformly random angle.
+Because Δ\Delta is a uniform random shift, each grid point i/ki/k — viewed individually — is rotated to a uniformly random location on the circle, so Ui∼Unif⁡[0,1]U_{i}\sim\mathrm{Unif}[0,1] marginally.
+Stratified
+Instead of using a fixed-width grid, we can also divide the interval [0,1][0,1] into kk equally sized strata and draw one point per stratum:
+Ui∼Unif⁡[i−1k,ik]i=1,…,k.U_{i}\sim\mathrm{Unif}\left[\tfrac{i-1}{k},\tfrac{i}{k}\right]\qquad i=1,\dots,k.
+This stratification ensures that no two samples can occupy the same subinterval. We then permute the resulting samples {Ui}i=1k\{U_{i}\}_{i=1}^{k} so that each UiU_{i} is marginally distributed according to Unif⁡[0,1]\mathrm{Unif}[0,1].
+The aforementioned QMC methods operate over the 1D space [0,1][0,1]. In the next section, we describe a procedure for mapping these 1D points to sequences using arithmetic coding.
+Before doing so, we also present a third QMC method that operates in a higher dimensional space, bypassing the need for this procedure.
+Token-level Sobol
+Since we care about sampling token sequences, a natural approach is to incorporate the sequence dimension directly into the QMC space itself. Concretely, for sequence length nn, we can produce uniform random variables U∈[0,1]nU\in[0,1]^{n} by using Sobol sequences [28]. Under this construction, the jj-th coordinate of the point UU corresponds to the jj-th token position, so we can decode by simply passing UjU_{j} through the inverse CDF (Figure 3) and iterating. Points that collectively cover [0,1]n[0,1]^{n} should thus produce LLM samples that collectively cover the model’s distribution over sequences. We refer readers to e.g. PyTorch’s open-source SobolEngine implementation for the actual technical details of constructing {Ui}i=1k\{U_{i}\}_{i=1}^{k}.
+We provide visual and intuitive comparisons for these three QMC methods in Section 4.3 alongside empirical results in Section 4.1.
+2.3 From uniform random variables to token sequences via arithmetic coding
+Find all zeros in the indicated finite field of the given polynomial with coefficients in that field. x5+3​x3+x2+2​xx^{5}+3x^{3}+x^{2}+2x in ℤ5\mathbb{Z}_{5}
+A. 00 B. 11 C. 0,10,1 D. 0,40,4
+1. Logitslogits=πθ(⋅∣x<t)\mathrm{logits}=\pi_{\theta}(\,\cdot\mid x_{<t})2. Sort descendingσ=argsort⁡(logits)\sigma=\mathrm{argsort}(\mathrm{logits})3. CDF on [0,1][0,1]xt=σ⁡[min⁡{j:Fj≥u}]x_{t}=\sigma[\min\{j:F_{j}\geq u\}]ABCDD.40A.30C.20B.10DACB0.40.70.901u=.31u=.31xt=“D”x_{t}=\text{``D''}
+Figure 3: Exact sampling from the LM using inverse-CDF sampling.
+The LM produces logits over the answer choices.
+We sort them in descending order to yield a permutation σ\sigma and a sorted
+probability vector (panel 2).
+Stacking these probabilities partitions the unit interval into bins whose widths
+equal the token probabilities; a uniformly random point lands in each bin with
+probability equal to that token’s mass.
+To sample a token, we first sample u∈[0,1)u\in[0,1) and find the token whose
+interval contains it.
+u=.31u=.31 falls in [0,.40)[0,.40), returning xt=“D”x_{t}=\text{``D''} (panel 3).
+For illustrative purposes, we show decoding a single token but repeating this process yields an entire sequence.
+This recovers the same distribution as standard autoregressive sampling, which usually uses Gumbel-max.
+Randomized QMC gives us a method of sampling points in the unit interval that are (marginally) uniformly distributed but more evenly spread than i.i.d. samples.
+In particular, lattice and stratified sampling give us 1D samples U∈[0,1]U\in[0,1].
+To map these into token sequences distributed according to the LM’s autoregressive distribution πθ\pi_{\theta}, we use arithmetic coding.
+The key property of arithmetic coding is that it represents token sequences as sub-intervals on the unit interval whose lengths are equal to the sequence probabilities.
+So, provided each point is uniformly sampled, it lands in a sub-interval with probability exactly equal to the probability the LM assigns to generating that sequence.
+This property enables us to decode a set of QMC points into token sequences that are distributed according to πθ\pi_{\theta}.
+More formally, we construct a measure-preserving map from the unit interval to strings Φ:[0,1]→𝒱∗\Phi:[0,1]\to\mathcal{V}^{*}: a map with the property that if U∼Unif⁡[0,1]U\sim\mathrm{Unif}[0,1], Φ⁡(U)\Phi(U) is distributed exactly according to πθ\pi_{\theta}.
+By pushing marginally uniform QMC samples through Φ\Phi, we can therefore get kk exact samples from the language model.
+Below, we describe this in more detail.
+Arithmetic coding.
+We construct a map based on arithmetic coding [3, 31, 19],
+a classic idea from coding theory; we adapt the construction from Vilnis et al. [31].
+Arithmetic coding represents sequences as nested
+partitions of the unit interval.
+We describe how sub-intervals are mapped to sequences via a recursive procedure.
+We start with [0,1][0,1] and partition it into
+bins whose widths are the first-token probabilities πθ​(x1)\pi_{\theta}(x_{1}),
+for x1∈𝒱x_{1}\in\mathcal{V}. If uu falls in the bin for x1x_{1}, then x1x_{1} is the
+first token. We then recurse inside that bin: the bin for x1x_{1} is partitioned
+into sub-bins whose relative widths are given by
+πθ(⋅∣x1)\pi_{\theta}(\cdot\mid x_{1}), so that the sub-bin for x2x_{2} has width πθ​(x1)​πθ​(x2∣x1)\pi_{\theta}(x_{1})\,\pi_{\theta}(x_{2}\mid x_{1}).
+Continuing this process, each prefix x1:tx_{1:t} is assigned an interval
+I(x1:t)⊆[0,1]I(x_{1:t})\subseteq[0,1] of length
+|I(x1:t)|=πθ(x1:t).|I(x_{1:t})|=\pi_{\theta}(x_{1:t}).
+These intervals form a prefix tree: the interval for a prefix contains
+sub-intervals corresponding to all possible one-token continuations.
+Sampling a full sequence amounts to drawing a single u∼Unif⁡[0,1]u\sim\mathrm{Unif}[0,1] and traversing the tree to a leaf node, by following
+the unique chain of nested intervals containing uu; see Figure 1.
+Since the interval for each sequence has length equal to its probability under πθ\pi_{\theta}, the
+resulting sequence is distributed exactly according to the language model, provided the samples are marginally uniform.
+Generating a sequence via descending the tree: a numerically stable implementation.
+Evaluating Φ⁡(u)\Phi(u) means finding the leaf interval containing uu.
+To do this, we descend the tree one token at a time, selecting a child via inverse CDF sampling using the language model next-token distribution.
+A naive approach tracks the prefix intervals at each step I(x1:t)I(x_{1:t}) and checks which sub-bucket uu belongs to; this is not numerically stable, since this involves representing the raw probability
+πθ(x1:t)\pi_{\theta}(x_{1:t}).
+Conveniently, we can avoid representing the interval lengths explicitly, by carrying only the position of uu
+relative to the current interval.
+Let ut∈[0,1]u_{t}\in[0,1] be that coordinate after
+prefix x<tx_{<t}, with u1=uu_{1}=u. At each step the conditional πθ(⋅∣x<t)\pi_{\theta}(\cdot\mid x_{<t})
+partitions [0,1][0,1] into one bucket per token; we select the bucket containing utu_{t} by an
+inverse-CDF lookup (Figure 3),
+xt=Ft−1​(ut∣x<t),Ft​(v∣x<t)=∑v′≤vπθ​(v′∣x<t),x_{t}=F_{t}^{-1}(u_{t}\mid x_{<t}),\qquad F_{t}(v\mid x_{<t})=\sum_{v^{\prime}\leq v}\pi_{\theta}(v^{\prime}\mid x_{<t}),
+We then rescale that bucket [ℓt,ℓt+pt)[\ell_{t},\ell_{t}+p_{t}), with pt=πθ​(xt∣x<t)p_{t}=\pi_{\theta}(x_{t}\mid x_{<t}), back
+to the unit interval,
+ut+1=ut−ℓtpt,u_{t+1}=\frac{u_{t}-\ell_{t}}{p_{t}},
+(1)
+giving the local coordinate for the next conditional.
+Every step is then a categorical
+draw followed by an affine rescaling.
+The selection reads the same logits already used for softmax decoding, so
+the procedure folds into a standard autoregressive sampler at negligible cost; only the running coordinate utu_{t} is added as state.
+Because this coordinate is the sole per-sample state, the kk rollouts can run as kk independent autoregressive decodes that never interact; generation is as parallelizable as ordinary i.i.d. sampling.
+2.4 Estimators that depend on the joint
+Section 2.1 showed that for average-type estimators, dependent samples are drop-in replacements for i.i.d. samples.
+But not every quantity computed from a batch can be expressed in this way and some commonly used estimators do rely on independence.
+This section discusses how to modify these estimators to account for dependent samples.
+More broadly, these case studies point to general recipes for retrofitting estimators built on independence so they remain valid — and unbiased — under dependent samples.
+2.4.1 Dyadic bootstrap estimator of pass@kk.
+Estimating pass@44 from pass@88 via dyadic bootstrappass@88samplepass@44bootstrap sample 1pass@44bootstrap sample 2
+Figure 4: Bootstrapped QMC pass@kk estimator. Because the kk samples are dependent rather than i.i.d. draws, the standard pass@kk estimator is invalid; instead, we exploit that any stride-22 subsample is itself a valid pass@k/2k/2 lattice. Stride 22 admits two starting offsets, each yielding an unbiased pass@44 estimate from the same pass@88 rollout. This generalizes to larger strides.
+The typical way of estimating pass@kk involves an unbiased estimator introduced in [2]: the procedure draws N≥kN\geq k samples, counts the number cc that are correct, and computes the closed form
+pass@​k^=1−(N−ck)(Nk),\widehat{\text{pass@}k}=1-\frac{\binom{N-c}{k}}{\binom{N}{k}},
+the fraction of size-kk subsets that contain at least one correct sample.
+This avoids having to draw repeated size-kk batches.
+This closed form solution is valid when samples are independent and cannot be applied directly to our QuasiMoTTo samplers.
+For lattice sampling, we develop an analogous dyadic bootstrap estimator that subsamples a batch of NN responses in a way that exploits the lattice structure to produce unbiased estimates.
+Theorem 1.
+Correctness of dyadic bootstrap sampling.
+Let k=2Lk=2^{L}, and let
+ui=(Δ+ik)mod1,i=0,…,k−1,u_{i}=\left(\Delta+\frac{i}{k}\right)\bmod 1,\qquad i=0,\ldots,k-1,
+where Δ∼Unif⁡[0,1]\Delta\sim\mathrm{Unif}[0,1]. For any x≤Lx\leq L, set m=k/2xm=k/2^{x}. Then each stride-2x2^{x} subsequence
+u(r)j:=ur+2x​j,j=0,…,m−1,u^{(r)}_{j}:=u_{r+2^{x}j},\qquad j=0,\ldots,m-1,
+with r∈{0,…,2x−1}r\in\{0,\ldots,2^{x}-1\}, is distributed exactly as a fresh randomly shifted lattice of size mm. Consequently, each such subsequence gives an unbiased pass@mm estimate under the randomized-lattice construction.
+Proof sketch.
+The full proof is given in Appendix A.3 and the intuition is captured in Figure 4; the key observation is that the stride-2x2^{x} subsequence is a (random) lattice with spacing 1/m1/m, plus a deterministic shift. Because a randomly-shifted lattice is invariant under deterministic shifts modulo 11, the subsequence is distributed as a randomly-shifted mm-point lattice.
+∎
+By similarly exploiting the structure of the stratified and Sobol samplers, we can also derive bootstrap pass@kk estimators for these methods, which we present in Appendix A.3.
+2.4.2 RLOO estimators.
+ℓi\ell_{i}ℓj\ell_{j}rir_{i}rjr_{j}min⁡(ℓi,ℓj)+min⁡(ri,rj)\min(\ell_{i},\ell_{j})+\min(r_{i},r_{j})
+Figure 5: The joint probability of two sequences is determined by the intersection of intervals whose endpoints correspond to the relative positions of each sampled uniform within its final arithmetic interval. Shown is the no-wrap case; there is also a wrap-around case (Fig. 15).
+The second estimator is the leave-one-out estimator used by RLOO.
+This approach is only unbiased when the baseline is independent of the samples, which is violated under dependent samples.
+Concretely, for each sample yiy_{i}, RLOO computes an advantage by subtracting the mean reward of the other group members from the raw reward r⁡(yi)r(y_{i}),
+Ai=r⁡(yi)−1n−1​∑j≠ir⁡(yj),A_{i}=r(y_{i})-\frac{1}{n-1}\sum_{j\neq i}r(y_{j}),
+and the resulting gradient 1n​∑iAi​sθ​(yi)\frac{1}{n}\sum_{i}A_{i}\,s_{\theta}(y_{i}) is an unbiased
+policy gradient where sθ​(yi)s_{\theta}(y_{i}) is the score ∇θ​log​πθ​(yi)\nabla_{\theta}\log\pi_{\theta}(y_{i}).
+The unbiasedness of this estimator relies on independence in a subtle way: under i.i.d. draws the
+baseline 1n−1​∑j≠ir⁡(yj)\frac{1}{n-1}\sum_{j\neq i}r(y_{j}) is independent of yiy_{i}, and thus sis_{i}, so it is mean-zero in expectation.
+Under QMC, we do not have this independence and using dependent samples with RLOO introduces bias via the baseline.
+Empirically, we find this has a negligible impact, but for completeness we describe how we might correct for this theoretically.
+A pairwise characterization of RLOO that admits an importance sampling correction.
+We could take an importance sampling approach to correct for this following Dimitriev and Zhou [6].
+The key idea is to rewrite RLOO as a product-of-differences (PoD) estimator.
+Proposition 1 shows that RLOO is an average of pairwise PoD terms,
+gRLOO=1n⁡(n−1)​∑i≠j12​(r⁡(yi)−r⁡(yj))​(sθ​(yi)−sθ​(yj)),\displaystyle g_{\mathrm{RLOO}}=\frac{1}{n(n-1)}\sum_{i\neq j}\tfrac{1}{2}\bigl(r(y_{i})-r(y_{j})\bigr)\bigl(s_{\theta}(y_{i})-s_{\theta}(y_{j})\bigr),
+(2)
+each of which is an expectation over the pair (yi,yj)(y_{i},y_{j}) with respect to the independent product measure πθ⊗πθ\pi_{\theta}\otimes\pi_{\theta}.
+However, under a coupled sampler, the pair is drawn from the joint law qi​jq_{ij} instead.
+The PoD estimator makes it clear that an importance sampling correction involving pairs of sequences can yield unbiased estimates, if we can evaluate qi​jq_{ij} and the importance ratio is defined.
+Concretely, reweighting each term in Equation 2 by
+ρi​j​(yi,yj)=πθ​(yi)​πθ​(yj)qi​j​(yi,yj)\rho_{ij}(y_{i},y_{j})=\frac{\pi_{\theta}(y_{i})\pi_{\theta}(y_{j})}{q_{ij}(y_{i},y_{j})}
+maps each term’s expectation back to the independent product measure; by linearity of expectation, the reweighted
+average is therefore an unbiased RLOO gradient.
+The entire correction thus reduces computing the probability that the coupled sampler produces a given pair of sequences.
+For the lattice sampler, the joint law can be computed explicitly.
+As Proposition 2 establishes, this can be computed by considering intersections between intervals whose endpoints depend on the relative position of a uniform sample within its final arithmetic interval.
+We visualize this in Figure 5.
+Unfortunately, the coupled law qi​jq_{ij} does not have full support over pairs of
+sequences: intuitively, this is because the lattice has only a single degree of
+freedom, the shared shift.
+This violates the support condition needed for importance sampling: the target law must be absolutely continuous with respect to the proposal.
+When this holds, the importance ratio has expectation 1.
+Empirically, we observed that the ratio was substantially below 1, consistent with support mismatch.
+3 Theoretical Analysis: an upper bound on pass@kk for samplers with a target marginal
+Figure 6: i.i.d. sampling falls short of the per-problem pass@kk upper bound. For a problem with pass@1 probability pp, the union bound gives a ceiling of min⁡(p​k,1)\min(pk,1) (black) that places an upper bound on any sampler with target marginals.
+The i.i.d. curve 1−(1−p)k1-(1-p)^{k} (coral) lies strictly below this ceiling; the shaded gap represents the redundancy of independent sampling.
+Carefully constructed dependent samples can close the gap by being more spread out over the output space.
+Before evaluating QuasiMoTTo empirically, we first ask how much room there is to improve beyond i.i.d sampling.
+Intuitively, any sampler that respects the model’s marginal distribution (QuasiMoTTo included) can only rearrange the model’s capability across kk rollouts; without training the model further, we cannot induce new capability.
+We formalize this as an upper bound on pass@kk in terms of pass@1, which gives us a ceiling against which to measure our gains empirically.
+Theorem 2 (Per-problem pass@kk upper bound).
+Let pp denote the probability that a single sample solves
+a fixed problem, i.e. its pass@1 probability. Let P⁡(k)P(k) denote the probability that at
+least one of kk samples solves the problem. Then
+P⁡(k)≤min⁡{1,k​p}.P(k)\leq\min\{1,kp\}.
+Proof.
+Let SjS_{j} be the event that the jj-th sample solves the problem.
+By supposition, Pr⁡(Sj)=p\Pr(S_{j})=p for each jj.
+The event that the problem is solved by at
+least one of the kk samples is given by ⋃j=1kSj\bigcup_{j=1}^{k}S_{j} and by the union bound,
+P⁡(k)=Pr⁡(⋃j=1kSj)≤∑j=1kPr⁡(Sj)=k​p.P(k)=\Pr\!\left(\bigcup_{j=1}^{k}S_{j}\right)\leq\sum_{j=1}^{k}\Pr(S_{j})=kp.
+We also must have P⁡(k)≤1P(k)\leq 1. Combining the
+two bounds gives the desired result.
+∎
+As Figure 6 shows, the gap between i.i.d. and the upper bound depends on the configuration: if the problem is too easy, then the model will sample a correct answer with probability 1 regardless of how it is sampled, and if the problem is too hard, both the i.i.d. and upper bound pass@kk vanish. The gap is maximized at k=1/pk=1/p, i.e. when the problem is hard but feasible, where i.i.d. achieves a pass@kk of roughly 1−(1−1k)k≈1−1e=0.6321-(1-\frac{1}{k})^{k}\approx 1-\frac{1}{e}=0.632.
+Tightness.
+The bound is tight when the events {Sj}j=1k\{S_{j}\}_{j=1}^{k} are disjoint, i.e., when no two samples in the batch ever solve the problem in the same way simultaneously.
+Crucially, no sampling procedure that achieves this target pass@1 rate can do better than this upper bound, which places a theoretical limit on how good an entirely sampling-based, training-free method can be.
+4 Experiments
+We benchmark QuasiMoTTo on four reasoning tasks chosen to understand the effect of the sampler: each is hard enough that coverage matters (i.i.d. does not trivially saturate), admits a verifiable reward, and uses a compact symbolic vocabulary, avoiding the semantic equivalence class issues that arise in certain natural language reasoning tasks.
+Samplers.
+We use QuasiMoTTo to draw kk samples via the three approaches described in Section 2.2: lattice, stratified, and token-level Sobol.
+We benchmark against
+i.i.d. draws kk independent samples from the model and an upper bound that reflects the per-problem ceiling from
+Theorem 2. This characterizes the best pass@kk
+achievable by any sampler that preserves the LM’s marginals.
+We estimate the per-problem pass@kk via the
+bootstrap procedure of Section 2.4.1.
+Tasks.
+In Countdown [8, 7, 26], the model
+is given a target number and a list of numbers and must combine them using
+arithmetic operations (+,−,×,/+,-,\times,/) to reach the target.
+In
+Maze [29], the
+model receives a 2D maze in text form and must output a sequence of moves
+(Up/Down/Left/Right) from a start to an end position. In Sudoku,
+the model fills in a partially-completed 9×99\times 9 grid subject to the
+standard constraints. In 1D-ARC
+[33], the model is shown a few
+input/output pairs of one-dimensional grids and must infer and apply the
+underlying transformation to a held-out input.
+See the Appendix A.1 for representative
+examples and solutions.
+Models.
+For Countdown, Sudoku, and Maze, we use Qwen3.5-0.8B-Base.
+We observe that off-the-shelf LLMs perform poorly on these tasks: they struggle to adhere to format requirements (even instruction-tuned models) and hold a reasonable prior (e.g., they place zero mass on the correct solution).
+This makes it challenging to apply RL directly to these models [7].
+Thus, for these three tasks, we perform supervised fine-tuning on 50,000 correct
+question/answer pairs.
+For 1D-ARC, we use Qwen3.5-2B-Base directly.
+ARC inputs are inductive by nature — containing multiple in-context examples — so the base model already produces well-formatted outputs, and does not require any additional supervised fine-tuning.
+Evaluation.
+For each task we report pass@kk (i.e. 1 if at least one of the kk attempts is correct),
+and the pass@kk upper bound, averaged across all problems.
+To isolate the effect of the sampler, all
+methods share the same model, prompt, and decoding temperature; only the joint
+distribution of the underlying uniforms differs.
+We use temperature 1.01.0 and top-pp 0.950.95
+throughout, with a maximum completion length of 3232 tokens for Countdown and Maze, and 280280 tokens for Sudoku and 1D-ARC.
+4.1 Pass@kk results
+QuasiMoTTo substantially outperforms i.i.d. and comes close to saturating the upper bound.
+In Figure 7,
+we see that QuasiMoTTo (lattice-based) sampler produces a significantly higher pass@kk than i.i.d. sampling at every value of kk, across all four tasks.
+We only present results for the lattice based sampler here, but we provide the pass@kk for all samplers in Figure 13 in the Appendix.
+Strikingly, the QuasiMoTTo pass@kk curves track the upper bound closely; this means there is little room for any training-free sampler (that preserves the marginals) to further improve performance.
+This holds, to different degrees, across a diverse set of tasks with different solution geometries — arithmetic search (Countdown), spatial
+planning (Maze), constraint satisfaction (Sudoku), and pattern induction (1D-ARC).
+Note that, although the upper bound from Section 3 is (piecewise) linear in kk, it is a per-problem upper bound and
+the pass@kk curves in Figure 7 aggregate over problems with different accuracies.
+QuasiMoTTo sample efficiency.
+We can also ask how many fewer samples
+QuasiMoTTo needs to match a given i.i.d. pass rate; we present these results in Figure 8.
+For the lattice-based sampler, QuasiMoTTo reaches i.i.d.’s performance with a 25-47% reduction in samples.
+Therefore, at deployment, we can use QuasiMoTTo to reduce the rollout budget at matched quality or hold the budget fixed and spend the
+freed FLOPs elsewhere.
+The compute savings are essentially free since
+the per-rollout overhead of QuasiMoTTo is negligible (one extra uniform draw per batch
+plus the inverse-CDF bookkeeping).
+The other non-lattice QMC methods also improve sample-efficiency, although to a lesser extent.
+Figure 7: QuasiMoTTo pass@kk analysis.
+QuasiMoTTo (lattice) consistently
+dominates i.i.d. sampling across all four reasoning benchmarks.
+Strikingly, QuasiMoTTo closely tracks the pass@kk upper bound that no training-free sampler can exceed.
+Note, we plot error bars ±1\pm 1 SD but they are small enough that they are not visible in the plot above.
+Importantly, the upper bound curve aggregates over multiple problems, which is why it is not piecewise linear in kk.
+Figure 8: QuasiMoTTo boosts sample efficiency. QuasiMoTTo can use 25%-47% fewer samples than i.i.d. sampling while achieving the same accuracy.
+These performance gains hold across different QMC methods although lattice performs best.
+4.2 Policy-gradient based reinforcement learning
+Figure 9: QuasiMoTTo compute efficiency for RL.
+We plot the pass@1 on evaluation set against the training step.
+QuasiMoTTo achieves the same pass@11 in fewer steps compared to i.i.d sampling.
+Figure 10: QuasiMoTTo RL training dynamics.
+(left)
+QuasiMoTTo produces consistently fewer zero-variance groups (i.e., groups in which GG
+rollouts all succeed or all fail and contribute no learning signal)
+throughout training because it samples responses with higher coverage.
+(right)
+This larger effective sample size causes QuasiMoTTo’s training reward to rise faster.
+Since QuasiMoTTo produces exact samples from the LM, we can use it as a drop-in replacement for policy-gradient based reinforcement learning.
+If QuasiMoTTo can produce more diverse outcomes within a group, it can boost the effective sample size per gradient step and decrease the number of training steps required to achieve a target performance.
+Setup.
+We train Qwen3.5-0.8B-Base on Maze and Sudoku using GRPO [11] to measure whether QuasiMoTTo rollouts translate into faster policy improvement.
+As a baseline, we also train the model using an i.i.d. sampler.
+We use a group size of G=8G=8, 6464 unique prompts per gradient step, sampling temperature
+τ=1.0\tau=1.0, and a max completion length of 256 tokens.
+We perform 2 gradient steps per rollout batch (i.e., 2 off-policy updates).
+We use sequence level off-policy importance sampling [35].
+Note that, because we use a group baseline with dependent samples, we introduce some amount of bias; see Section 5.
+Experiments were run on 4 H100s/A100s.
+We organize our analysis around two questions: (1) does using QuasiMoTTo during RL
+training translate into a compute-efficiency win (fewer steps to get the same reward), and (2) how do correlated samples change the training dynamics?
+GRPO background.
+We provide some basic background on GRPO.
+Concretely, for a prompt xx, the policy πθ\pi_{\theta} generates GG completions
+y1,…,yGy_{1},\ldots,y_{G} and receives rewards
+r1,…,rGr_{1},\ldots,r_{G}.
+GRPO forms a group-relative advantage for each completion by comparing its reward to the rewards of the other completions from the same prompt; the ii-th completion gets advantage Ai=ri−mean⁡(r1,…,rG)A_{i}=r_{i}-\mathrm{mean}(r_{1},\ldots,r_{G}).
+If all GG completions for a prompt receive the same reward, then the group has zero reward variance and contributes no policy-gradient signal.
+We call such a group a zero-variance group when all rollouts are correct, or incorrect.
+Zero variance groups are a significant practical challenge: they increase the policy gradient variance, by reducing the number of prompts the LM gets a learning signal from in a batch (i.e., the effective sample size [34]).
+Hard-problem pass@kk filtering.
+In GRPO-style training, learning is primarily driven by rare but correct rollouts; questions that are too hard or easy result in more zero-variance groups, less learning signal, and increased noise [34, 10]. As established in Section 3, we also expect QuasiMoTTo samplers to exhibit the most improvement over i.i.d. in this hard-but-feasible regime. Thus, to better study the effects of QuasiMoTTo on RL training, we filter out Maze and Sudoku problems which are too easy or too hard. We do this as a preprocessing step by generating 32 completions per problem with the base model checkpoint, and filtering out problems with an average pass rate =0=0 or >1G=0.125>\frac{1}{G}=0.125.
+QuasiMoTTo is a compute efficiency win.
+In Figure 9, we compare the evaluation set pass@11 for QuasiMoTTo against i.i.d. sampling; for evaluation, we use QuasiMoTTo sampler for both methods to isolate the benefits of using the QMC sampler at training time.
+QuasiMoTTo provides a consistent compute-efficiency win; we can achieve the same target pass@1 in 50% fewer steps.
+In the Appendix, we report error bars (Figure 14).
+QuasiMoTTo sampling improves training dynamics by reducing zero-gradient groups.
+With i.i.d. sampling, the rollouts in a group frequently coincide, in which case the group-relative advantage collapses to zero and the
+gradient update carries no signal.
+In Figure 10, we see that QuasiMoTTo actively mitigates
+this: QuasiMoTTo encourages rollouts to occupy different regions of the sequence space.
+We see this clearly reflected in a smaller percentage of zero-variance groups.
+The result is faster improvement due to a larger effective sample size.
+Interestingly, although dependent samples introduce some amount of bias through the group relative baseline (Section 5), this is more than compensated by the increase in the effective batch size.
+4.3 Theoretical and empirical tradeoffs between samplers
+In this section we provide a high-level picture for how QuasiMoTTo samplers (lattice, stratified, and Sobol) relate to each other and to i.i.d. sampling. The goal is to build intuition for why different samplers lead to the different pass@kk and RL results shown above.
+(b) Token-level SobolHello World!Hello worldhello World!hello worldHellohellofirst token x1x_{1}World!worldsecond token x2x_{2}U=(u1,u2)=(0.2, 0.7)U=(u_{1},\,u_{2})=(0.2,\ 0.7)helloHellou1u_{1}F1−1F_{1}^{-1}World!worldu2u_{2}F2−1(⋅∣hello)F_{2}^{-1}(\cdot\mid\texttt{hello})⇒\Rightarrow hello world(a) i.i.d. vs. stratified vs. latticei.i.d.0011stratified0011lattice0011freedomcoveragehighlowlowhighI⁡(Ui,Uj)I(U_{i};U_{j})00log⁡kk−1\log\dfrac{k}{k-1}∞\infty
+Figure 11: A visual overview of the QMC samplers.
+(a) Independent, stratified, and lattice sampling are 1-D samplers that trade freedom for coverage: from top to bottom, freedom falls and
+coverage rises, tracked by the pairwise mutual information I⁡(Ui,Uj)I(U_{i};U_{j}).
+(b) Token-level Sobol folds the sequence dimension nn into the QMC space. In this n=2n=2 toy, the axes are the first and second
+tokens (with a conditional second-token split), and the
+six points spread across rows and columns rather than clumping. Decoding sends
+coordinate jj through the model’s jj-th inverse CDF: U=(0.2,0.7)U=(0.2,0.7) yields hello world.
+Freedom vs. coverage.
+Of the three 1D samplers, independent sampling has the most freedom: samples do not influence one other at all, and coverage guarantees are weak. As we move to stratified and then lattice sampling, the “freedom" gets more restricted — points repel one another more strongly — and the coverage consequently increases (Figure 11). This explains why pass@k monotonically increases from i.i.d. to stratified to lattice in Section 4.1, and why the proportion of zero-variance groups drops in Section 4.2.
+One way to quantify this tradeoff is through the pairwise mutual information
+I⁡(Ui,Uj)=H⁡(Ui)−H⁡(Ui∣Uj),I(U_{i};U_{j})=H(U_{i})-H(U_{i}\mid U_{j}),
+an information-theoretic quantity which measures how much information one gains about a random variable by conditioning on another variable. For independent samples this is trivially 0. For stratified sampling, conditioning on UjU_{j} reduces the possible space of UiU_{i} from [0,1][0,1] to a region of length k−1k\frac{k-1}{k}, so the mutual information is
+−∫01log1du+∫0k−1kkk−1logkk−1du=logkk−1.-\int_{0}^{1}\log 1\,\mathrm{d}u+\int_{0}^{\frac{k-1}{k}}\frac{k}{k-1}\log\frac{k}{k-1}\,\mathrm{d}u=\log\frac{k}{k-1}.
+For lattice sampling, since conditioning on any point UjU_{j} makes any other point UiU_{i} deterministic, the distribution collapses to a point mass and the differential entropy H⁡(Ui∣Uj)H(U_{i}\mid U_{j}) is −∞-\infty.
+We note that stratified empirically outperforms lattice when applied to RL (Section 4.2), which is seemingly at odds with this freedom vs. coverage intuition. We hypothesize that this is a consequence of the RLOO bias mentioned in Section 5: lattice has higher coverage but higher bias, which overall hurts training more than stratified.
+Sequence-level vs. token-level coverage.
+Unlike lattice/stratified sampling, Sobol sequences are defined over a high-dimensional space. The coverage applies locally at each token position rather than globally for the whole sequence. We would therefore expect Sobol to perform somewhat weaker than stratified or lattice, but still stronger than i.i.d., an intuition which holds in the pass@kk and RL experiments above.
+5 Related Work
+Beam Search
+Beam search and its diverse variants [30] also boost diversity, but their outputs do not correspond to draws from a well-defined distribution, let alone the LM’s, which precludes their use within procedures like RL (they would introduce substantial bias).
+Stochastic beam
+search [15] reduces redundancy by drawing structured
+sets of distinct sequences.
+However, because sampling without replacement
+changes the sequence probabilities, unbiased estimation
+with respect to the LM requires importance weight corrections.
+This suffers from the conventional challenges of importance weighting such as high variance.
+Exploration in RL
+Recent approaches modify the RL or SFT training objective to induce broader coverage over rollouts [29, 13, 24, 1, 12].
+Our approach is orthogonal: we intervene at the sampling stage rather than during training, leaving the objective untouched.
+Efficient sampling
+Most work on efficient LLM inference lowers the cost of each rollout.
+IO-aware exact attention removes the memory bottleneck of softmax
+attention [4], paged memory management raises serving
+throughput [16], sparse attention drops the quadratic
+scaling in context length [5], and learned KV cache compression methods reduce the size of the context [18, 21].
+Orthogonally, one can reduce latency by restructuring a single chain of thought into subtasks executed in
+parallel [20, 26].
+All of these make a rollout
+cheaper or faster; QuasiMoTTo instead reduces the number of
+rollouts needed to reach a target performance.
+6 Conclusions & Limitations
+We introduced QuasiMoTTo, an approach that combines randomized QMC and inverse CDF sampling to generate a dependent batch of LM rollouts for scaling inference compute.
+Each rollout is an exact sample from the LM, but the batch as a whole covers the output space more evenly. This buys compute efficiency: 25–47% fewer samples to match i.i.d. pass@kk on reasoning benchmarks, often saturating the union-bound ceiling that no marginal-preserving sampler can exceed; and 50% fewer GRPO steps to hit a target pass@1, driven by a drop in zero-variance groups.
+Our experiments use 1–2B parameter models on tasks with shorter outputs for challenging symbolic reasoning tasks.
+Extending QuasiMoTTo to long chain-of-thought reasoning requires defining a notion of coverage over semantic equivalence classes of solutions.
+It would also be interesting to see if QuasiMoTTo can boost coverage and diversity in open-ended tasks where this is particularly important, like scientific discovery [14, 17, 22, 9].
+These are natural directions for future work.
+7 Acknowledgements
+We thank members of Cocolab and Dynamode Lab, particularly Ivy Zhang and Qizhong Zhang, for thoughtful feedback on this project.
+We thank Omar Shaikh and Matt Jorke for insightful discussions.
+We thank Jubayer Ibn Hamid and Suvir Mirchandi for helpful discussions.
+Some of the experiments for this project was performed on the Marlowe cluster at Stanford University.
+This work was supported in part by ONR Grant N00014-22-1-2110, NSF Grant 2205084, and the Stanford Institute for Human-Centered Artificial Intelligence (HAI). EBF is a Biohub, San Francisco, Investigator.
+References
+[1]
+F. Chen, A. Raventos, N. Cheng, S. Ganguli, and S. Druckmann (2026)
+Rethinking fine-tuning when scaling test-time compute: limiting confidence improves mathematical reasoning.
+In The Thirty-ninth Annual Conference on Neural Information Processing Systems,
+Cited by: §5.
+[2]
+M. Chen, J. Tworek, H. Jun, Q. Yuan, H. P. de Oliveira Pinto, J. Kaplan, H. Edwards, Y. Burda, N. Joseph, G. Brockman, A. Ray, R. Puri, G. Krueger, M. Petrov, H. Khlaaf, G. Sastry, P. Mishkin, B. Chan, S. Gray, N. Ryder, M. Pavlov, A. Power, L. Kaiser, M. Bavarian, C. Winter, P. Tillet, F. P. Such, D. Cummings, M. Plappert, F. Chantzis, E. Barnes, A. Herbert-Voss, W. H. Guss, A. Nichol, A. Paino, N. Tezak, J. Tang, I. Babuschkin, S. Balaji, S. Jain, W. Saunders, C. Hesse, A. N. Carr, J. Leike, J. Achiam, V. Misra, E. Morikawa, A. Radford, M. Knight, M. Brundage, M. Murati, K. Mayer, P. Welinder, B. McGrew, D. Amodei, S. McCandlish, I. Sutskever, and W. Zaremba (2021)
+Evaluating large language models trained on code.
+External Links: 2107.03374,
+Link
+Cited by: §2.4.1.
+[3]
+T. M. Cover and J. A. Thomas (2006)
+Elements of information theory.
+2 edition, Wiley Series in Telecommunications and Signal Processing, Wiley-Interscience, USA.
+External Links: ISBN 0471241954
+Cited by: §2.3.
+[4]
+T. Dao, D. Y. Fu, S. Ermon, A. Rudra, and C. Re (2022)
+FlashAttention: fast and memory-efficient exact attention with IO-awareness.
+In Advances in Neural Information Processing Systems, A. H. Oh, A. Agarwal, D. Belgrave, and K. Cho (Eds.),
+Cited by: §5.
+[5]
+DeepSeek-AI (2025)
+DeepSeek-v3.2: pushing the frontier of open large language models.
+External Links: 2512.02556
+Cited by: §5.
+[6]
+A. Dimitriev and M. Zhou (2021)
+CARMS: categorical-antithetic-REINFORCE multi-sample gradient estimator.
+In Advances in Neural Information Processing Systems,
+Vol. 34.
+Cited by: §2.4.2.
+[7]
+K. Gandhi, A. K. Chakravarthy, A. Singh, N. Lile, and N. Goodman (2025)
+Cognitive behaviors that enable self-improving reasoners, or, four habits of highly effective STars.
+In Second Conference on Language Modeling,
+Cited by: §4,
+§4.
+[8]
+K. Gandhi, D. H. J. Lee, G. Grand, M. Liu, W. Cheng, A. Sharma, and N. Goodman (2024)
+Stream of search (sos): learning to search in language.
+In First Conference on Language Modeling,
+Cited by: §4.
+[9]
+K. Gandhi, M. Y. Li, L. Goodyear, A. Bhatia, L. Li, A. Bhaskar, M. Zaman, and N. D. Goodman (2025)
+BoxingGym: benchmarking progress in automated experimental design and model discovery.
+External Links: 2501.01540
+Cited by: §6.
+[10]
+A. Goel and L. Li (2026)
+Speeding up rl with high-leverage samples.
+Note: https://www.appliedcompute.com/research/speeding-up-rl-with-high-leverage-samples
+Cited by: §4.2.
+[11]
+D. Guo et al. (2025)
+DeepSeek-r1 incentivizes reasoning in llms through reinforcement learning.
+Nature, pp. 633–638.
+Cited by: §1,
+§4.2.
+[12]
+J. I. Hamid, I. H. Orney, M. Y. Li, O. Shaikh, Y. Lee, D. Sadigh, C. Finn, and N. Goodman (2026)
+SPIRAL: learning to search and aggregate.
+External Links: 2606.23595,
+Link
+Cited by: §5.
+[13]
+J. I. Hamid, I. H. Orney, E. Xu, C. Finn, and D. Sadigh (2026)
+Polychromic objectives for reinforcement learning.
+In The Fourteenth International Conference on Learning Representations,
+Cited by: §5.
+[14]
+J. He-Yueya, A. Singh, G. Gao, M. Y. Li, S. Yang, C. Finn, E. Brunskill, and N. D. Goodman (2026)
+GIANTS: generative insight anticipation from scientific literature.
+External Links: 2604.09793
+Cited by: §6.
+[15]
+W. Kool, H. Van Hoof, and M. Welling (2019)
+Stochastic beams and where to find them: the Gumbel-top-k trick for sampling sequences without replacement.
+In Proceedings of the 36th International Conference on Machine Learning,
+Cited by: §1,
+§5.
+[16]
+W. Kwon, Z. Li, S. Zhuang, Y. Sheng, L. Zheng, C. H. Yu, J. Gonzalez, H. Zhang, and I. Stoica (2023)
+Efficient memory management for large language model serving with pagedattention.
+In Proceedings of the 29th Symposium on Operating Systems Principles,
+Cited by: §5.
+[17]
+M. Y. Li, E. B. Fox, and N. D. Goodman (2024)
+Automated statistical model discovery with language models.
+External Links: 2402.17879
+Cited by: §6.
+[18]
+M. Y. Li, J. I. Hamid, E. B. Fox, and N. D. Goodman (2026)
+Neural garbage collection: learning to forget while learning to reason.
+External Links: 2604.18002
+Cited by: §5.
+[19]
+D. J. C. MacKay (2002)
+Information theory, inference & learning algorithms.
+Cambridge University Press, USA.
+External Links: ISBN 0521642981
+Cited by: §1,
+§2.1,
+§2.3.
+[20]
+A. Mahankali, K. Wen, and T. Ma (2026)
+Divide-and-conquer cot: rl for reducing latency via parallel reasoning.
+External Links: 2601.23027
+Cited by: §5.
+[21]
+Y. Mao, M. Y. Li, and E. B. Fox (2026)
+Simplified sparse attention via gist tokens.
+External Links: 2604.20920
+Cited by: §5.
+[22]
+A. Novikov, N. Vũ, M. Eisenberger, E. Dupont, P. Huang, A. Z. Wagner, S. Shirobokov, B. Kozlovskii, F. J. R. Ruiz, A. Mehrabian, M. P. Kumar, A. See, S. Chaudhuri, G. Holland, A. Davies, S. Nowozin, P. Kohli, and M. Balog (2025)
+AlphaEvolve: a coding agent for scientific and algorithmic discovery.
+External Links: 2506.13131,
+Link
+Cited by: §1,
+§6.
+[23]
+OpenAI (2026)
+OpenAI o1 system card.
+External Links: 2412.16720
+Cited by: §1.
+[24]
+I. H. Orney, J. I. Hamid, S. S. Ramanujam, S. Wu, H. Hu, N. Goodman, D. Sadigh, and C. Finn (2026)
+Poly-epo: training exploratory reasoning models.
+External Links: 2604.17654
+Cited by: §5.
+[25]
+A. B. Owen (2013)
+Monte carlo theory, methods and examples.
+Art Owen.
+Cited by: §1.
+[26]
+J. Pan, X. Li, L. Lian, C. V. Snell, Y. Zhou, A. Yala, T. Darrell, K. Keutzer, and A. Suhr (2025)
+Learning adaptive parallel reasoning with language models.
+In Second Conference on Language Modeling,
+Cited by: §4,
+§5.
+[27]
+A. Parashar, A. V. Singh, A. Amballa, J. Lai, and B. Rozonoyer (2025)
+Quasi-random multi-sample inference for large language models.
+Cited by: §1.
+[28]
+I. Sobol’ (1967)
+On the distribution of points in a cube and the approximate evaluation of integrals.
+USSR Computational Mathematics and Mathematical Physics 7 (4), pp. 86–112.
+External Links: ISSN 0041-5553,
+Document,
+Link
+Cited by: §2.2.
+[29]
+F. Tajwar, G. Zeng, Y. Zhou, Y. Song, D. Arora, Y. Jiang, J. Schneider, R. Salakhutdinov, H. Feng, and A. Zanette (2026)
+Maximum likelihood reinforcement learning.
+External Links: 2602.02710
+Cited by: §4,
+§5.
+[30]
+A. K. Vijayakumar, M. Cogswell, R. R. Selvaraju, Q. Sun, S. Lee, D. J. Crandall, and D. Batra (2016)
+Diverse beam search: decoding diverse solutions from neural sequence models.
+CoRR abs/1610.02424.
+Cited by: §1,
+§5.
+[31]
+L. Vilnis, Y. Zemlyanskiy, P. Murray, A. Passos, and S. Sanghai (2023)
+Arithmetic sampling: parallel diverse decoding for large language models.
+In Proceedings of the 40th International Conference on Machine Learning,
+ICML’23.
+Cited by: Figure 1,
+§1,
+§2.1,
+§2.3.
+[32]
+L. Wasserman (2010)
+All of statistics : a concise course in statistical inference.
+New York.
+Cited by: §1.
+[33]
+Y. Xu, W. Li, P. Vaezipoor, S. Sanner, and E. B. Khalil (2024)
+LLMs and the abstraction and reasoning corpus: successes, failures, and the importance of object-based representations.
+External Links: 2305.18354
+Cited by: §4.
+[34]
+Q. Yu, Z. Zhang, R. Zhu, Y. Yuan, X. Zuo, Y. Yue, W. Dai, T. Fan, G. Liu, L. Liu, X. Liu, H. Lin, Z. Lin, B. Ma, G. Sheng, Y. Tong, C. Zhang, M. Zhang, W. Zhang, H. Zhu, J. Zhu, J. Chen, J. Chen, C. Wang, H. Yu, Y. Song, X. Wei, H. Zhou, J. Liu, W. Ma, Y. Zhang, L. Yan, M. Qiao, Y. Wu, and M. Wang (2025)
+DAPO: an open-source llm reinforcement learning system at scale.
+External Links: 2503.14476,
+Link
+Cited by: §4.2,
+§4.2.
+[35]
+C. Zheng, S. Liu, M. Li, X. Chen, B. Yu, C. Gao, K. Dang, Y. Liu, R. Men, A. Yang, J. Zhou, and J. Lin (2025)
+Group sequence policy optimization.
+Cited by: §4.2.
+Appendix A Technical appendices and supplementary material
+A.1 Experiment Details
+Maze
+Countdown
+*********
+*E..*...*
+*.***.***
+*.......*
+***.*.***
+*...*...*
+*S*.*****
+*.*.....*
+*********
+URRUULLUU
+Target: 89
+Numbers: [57, 43, 11]
+43+57-11
+Sudoku
+1D-ARC
+8 4 5 2 _ _ 1 3 7
+2 _ 9 _ 5 3 _ _ 6
+6 _ _ _ _ _ _ _ 5
+7 5 _ 9 8 6 _ 1 3
+1 _ _ _ 4 _ _ _ 2
+4 _ 6 _ _ _ _ _ 8
+_ 2 _ _ 3 _ _ 8 9
+_ 8 _ _ _ 1 6 2 _
+9 6 _ 8 7 _ 3 5 1
+8 4 5 2 6 9 1 3 7
+2 1 9 7 5 3 8 4 6
+6 7 3 4 1 8 2 9 5
+7 5 2 9 8 6 4 1 3
+1 9 8 3 4 7 5 6 2
+4 3 6 1 2 5 9 7 8
+5 2 1 6 3 4 7 8 9
+3 8 7 5 9 1 6 2 4
+9 6 4 8 7 2 3 5 1
+Input: [0,0,5,0,0,0,0,0,0,0,0,5,0,0]
+Output: [0,0,5,5,5,5,5,5,5,5,5,5,0,0]
+Input: [0,0,7,0,0,0,0,0,0,0,0,7,0,0]
+Output: [0,0,7,7,7,7,7,7,7,7,7,7,0,0]
+Input: [2,0,0,0,0,0,0,0,0,2,0,0,0,0]
+Output: [2,2,2,2,2,2,2,2,2,2,0,0,0,0]
+Input: [7,0,0,0,7,0,0,0,0,0,0,0,0,0]
+Output:
+[7,7,7,7,7,0,0,0,0,0,0,0,0,0]
+Figure 12: Representative examples from each of the four tasks.
+Table 1: Hyperparameters for Maze and Sudoku experiments.
+Hyperparameter
+Value
+Optimizer
+AdamW
+Learning rate
+1×10−61\times 10^{-6}
+(β1,β2)(\beta_{1},\beta_{2})
+(0.9, 0.95)(0.9,\ 0.95)
+ϵAdam\epsilon_{\text{Adam}}
+1×10−81\times 10^{-8}
+Weight decay
+0.010.01
+Max gradient norm
+1.01.0
+KL coefficient (β\beta)
+0.010.01
+PPO clip range (ϵ\epsilon)
+0.20.2
+Off-policy epochs
+22
+A.2 Additional experimental results
+Figure 13: QuasiMoTTo pass@kk analysis for all samplers.
+Figure 14: QuasiMoTTo compute efficiency for RL.
+We plot the pass@1 on evaluation set against the training step.
+QuasiMoTTo achieves the same pass@11 in fewer steps compared to i.i.d sampling.
+Error bars are computed as follows:
+we estimate the accuracy pip_{i} for each of nn questions and report std⁡(p)n\frac{\operatorname{std}(p)}{\sqrt{n}}.
+A.3 Theoretical analyses
+Theorem 0 (Correctness of dyadic bootstrap sampling).
+Let k=2Lk=2^{L}, and let
+ui=(Δ+ik)mod1,i=0,…,k−1,u_{i}=\left(\Delta+\frac{i}{k}\right)\bmod 1,\qquad i=0,\ldots,k-1,
+where Δ∼Unif⁡([0,1])\Delta\sim\mathrm{Unif}([0,1]). For any x≤Lx\leq L, set m=k/2xm=k/2^{x}. Then each stride-2x2^{x} subsequence
+u(r)j:=ur+2x​j,j=0,…,m−1,u^{(r)}_{j}:=u_{r+2^{x}j},\qquad j=0,\ldots,m-1,
+with r∈{0,…,2x−1}r\in\{0,\ldots,2^{x}-1\}, is distributed exactly as a fresh randomly shifted lattice of size mm. Consequently, each such subsequence gives an unbiased pass@mm estimate under the randomized-lattice construction.
+Proof.
+Let s=2xs=2^{x}, so m=k/sm=k/s. For any offset rr,
+ur+s​j=(Δ+r+s​jk)mod1=(Δ+rk+jm)mod1.u_{r+sj}=\left(\Delta+\frac{r+sj}{k}\right)\bmod 1=\left(\Delta+\frac{r}{k}+\frac{j}{m}\right)\bmod 1.
+The last equality substitutes 1m\frac{1}{m} for sk\frac{s}{k}.
+Define
+Δ(r):=(Δ+rk)mod1.\Delta^{(r)}:=\left(\Delta+\frac{r}{k}\right)\bmod 1.
+For a fixed lattice subsequence, rr and kk, are constants, so rk\frac{r}{k} is a deterministic shift.
+Since adding a deterministic constant modulo 1 preserves the uniform distribution Δ(r)\Delta^{(r)} is also uniform on [0,1][0,1].
+Finally substituting Δ(r)\Delta^{(r)}
+and noting that adding a constant before reducing modulo 11 is the same as
+first reducing the shifted quantity modulo 11, we obtain
+ur+s​j=(Δ(r)+jm)mod1,u_{r+sj}=\left(\Delta^{(r)}+\frac{j}{m}\right)\bmod 1,
+which is exactly an mm-point lattice with a uniform random shift.
+Therefore any pass@mm estimator computed on this subsequence has the same expectation as the estimator computed on a fresh mm-point randomized lattice.
+∎
+Theorem 1 (Bootstrap estimator for stratified sampling).
+Following the notation above, let {ui}i=0k−1\{u_{i}\}_{i=0}^{k-1} be a set of stratified samples
+ui∼Unif[ik,i+1k],i=0,…,k−1.u_{i}\sim\mathrm{Unif}[\tfrac{i}{k},\tfrac{i+1}{k}],\qquad i=0,\ldots,k-1.
+Then, to obtain a bootstrapped stratified sample for m=k/2xm=k/2^{x}, we can partition uiu_{i}’s into contiguous blocks of size k/m=2xk/m=2^{x}
+{u0,…,uk/m−1}∪{uk/m,…,u2​k/m−1}∪⋯∪{u(m−1)​k/m,…,uk−1}\{u_{0},\ldots,u_{k/m-1}\}\cup\{u_{k/m},\ldots,u_{2k/m-1}\}\cup\cdots\cup\{u_{(m-1)k/m},\ldots,u_{k-1}\}
+and sample once from each partition
+ui′∼{ui​k/m,…,u(i+1)​k/m−1}u_{i}^{\prime}\sim\{u_{ik/m},\ldots,u_{(i+1)k/m-1}\}
+so that {ui′}i=0m−1\{u_{i}^{\prime}\}_{i=0}^{m-1} is distributed according to the stratified rule for mm samples, i.e., ui∼Unif⁡[im,i+1m]u_{i}\sim\mathrm{Unif}[\tfrac{i}{m},\tfrac{i+1}{m}].
+Theorem 2 (Bootstrap estimator for Sobol sampling).
+Let {ui}i=0k−1\{u_{i}\}_{i=0}^{k-1} be a length kk Sobol sequence in dimension nn
+ui∈[0,1]n.u_{i}\in[0,1]^{n}.
+Sobol sequences of length 2L2^{L} are constructed such that any prefix of length 2x<2L2^{x}<2^{L} is itself a valid Sobol sequence. So, to obtain an unbiased pass@mm estimate, we can simply take contiguous blocks of k/mk/m:
+uj(r):=ur​m+j,j=0,…,m−1,u_{j}^{(r)}:=u_{rm+j},\qquad j=0,\ldots,m-1,
+which gives bootstrapped samples for r∈{0,…,2x−1}r\in\{0,\ldots,2^{x}-1\}.
+The proofs for the above two bootstrap estimators follow analogously to the proof above for the dyadic estimator for lattice sampling.
+Proposition 1 (Characterization of RLOO as a product-of-differences estimator).
+Let y1,…,yny_{1},\dots,y_{n} be sampled trajectories from a policy
+πθ​(y)\pi_{\theta}(y). Let r⁡(yi)∈ℝr(y_{i})\in\mathbb{R} denote the reward of trajectory
+yiy_{i}, and define the score
+sθ​(yi):=∇θ​log​πθ​(yi).s_{\theta}(y_{i}):=\nabla_{\theta}\log\pi_{\theta}(y_{i}).
+The leave-one-out policy-gradient estimator
+gRLOO​(θ)=1n​∑i=1n(r⁡(yi)−1n−1​∑j≠ir⁡(yj))​sθ​(yi)g_{\mathrm{RLOO}}(\theta)=\frac{1}{n}\sum_{i=1}^{n}\left(r(y_{i})-\frac{1}{n-1}\sum_{j\neq i}r(y_{j})\right)s_{\theta}(y_{i})
+can be written equivalently as
+gRLOO​(θ)=1n⁡(n−1)​∑i≠j12​(r⁡(yi)−r⁡(yj))​(sθ​(yi)−sθ​(yj)).g_{\mathrm{RLOO}}(\theta)=\frac{1}{n(n-1)}\sum_{i\neq j}\frac{1}{2}\left(r(y_{i})-r(y_{j})\right)\left(s_{\theta}(y_{i})-s_{\theta}(y_{j})\right).
+Proof.
+Starting from the leave-one-out estimator,
+gRLOO​(θ)=1n​∑i=1n(r⁡(yi)−1n−1​∑j≠ir⁡(yj))​sθ​(yi).g_{\mathrm{RLOO}}(\theta)=\frac{1}{n}\sum_{i=1}^{n}\left(r(y_{i})-\frac{1}{n-1}\sum_{j\neq i}r(y_{j})\right)s_{\theta}(y_{i}).
+Expanding,
+gRLOO​(θ)=1n​∑i=1nr⁡(yi)​sθ​(yi)−1n⁡(n−1)​∑i=1n∑j≠ir⁡(yj)​sθ​(yi).g_{\mathrm{RLOO}}(\theta)=\frac{1}{n}\sum_{i=1}^{n}r(y_{i})s_{\theta}(y_{i})-\frac{1}{n(n-1)}\sum_{i=1}^{n}\sum_{j\neq i}r(y_{j})s_{\theta}(y_{i}).
+We first make the left and right term symmetric by introducing dummy indices that allow us to re-write the first term as a pairwise sum:
+1n​∑i=1nr⁡(yi)​sθ​(yi)=1n​∑i=1n1n−1​∑j≠ir⁡(yi)​sθ​(yi)=1n⁡(n−1)​∑i≠jr⁡(yi)​sθ​(yi).\frac{1}{n}\sum_{i=1}^{n}r(y_{i})s_{\theta}(y_{i})=\frac{1}{n}\sum_{i=1}^{n}\frac{1}{n-1}\sum_{j\neq i}r(y_{i})s_{\theta}(y_{i})=\frac{1}{n(n-1)}\sum_{i\neq j}r(y_{i})s_{\theta}(y_{i}).
+Therefore,
+gRLOO​(θ)=1n⁡(n−1)​∑i≠j(r⁡(yi)​sθ​(yi)−r⁡(yj)​sθ​(yi)).g_{\mathrm{RLOO}}(\theta)=\frac{1}{n(n-1)}\sum_{i\neq j}\left(r(y_{i})s_{\theta}(y_{i})-r(y_{j})s_{\theta}(y_{i})\right).
+Since we can simply relabel ii with jj, we also have
+∑i≠j(r⁡(yi)​sθ​(yi)−r⁡(yj)​sθ​(yi))=∑i≠j(r⁡(yj)​sθ​(yj)−r⁡(yi)​sθ​(yj)).\sum_{i\neq j}\left(r(y_{i})s_{\theta}(y_{i})-r(y_{j})s_{\theta}(y_{i})\right)=\sum_{i\neq j}\left(r(y_{j})s_{\theta}(y_{j})-r(y_{i})s_{\theta}(y_{j})\right).
+Therefore, we can write the RLOO estimator as
+gRLOO​(θ)=1n⁡(n−1)​∑i≠j12​[r⁡(yi)​sθ​(yi)−r⁡(yj)​sθ​(yi)+r⁡(yj)​sθ​(yj)−r⁡(yi)​sθ​(yj)].g_{\mathrm{RLOO}}(\theta)=\frac{1}{n(n-1)}\sum_{i\neq j}\frac{1}{2}\left[r(y_{i})s_{\theta}(y_{i})-r(y_{j})s_{\theta}(y_{i})+r(y_{j})s_{\theta}(y_{j})-r(y_{i})s_{\theta}(y_{j})\right].
+Finally, factoring we have
+gRLOO​(θ)=1n⁡(n−1)​∑i≠j12​(r⁡(yi)−r⁡(yj))​(sθ​(yi)−sθ​(yj)).g_{\mathrm{RLOO}}(\theta)=\frac{1}{n(n-1)}\sum_{i\neq j}\frac{1}{2}\left(r(y_{i})-r(y_{j})\right)\left(s_{\theta}(y_{i})-s_{\theta}(y_{j})\right).
+as desired.
+∎
+A.3.1 Computing pair probability under the lattice QMC construction.
+Preliminaries.
+Let 𝒱∗\mathcal{V}^{\ast} denote the set of finite token sequences. Arithmetic
+sampling defines a deterministic decoder
+Dec0:[0,1)→𝒱∗,\operatorname{Dec}_{0}:[0,1)\to\mathcal{V}^{\ast},
+where Dec0⁡(u)\operatorname{Dec}_{0}(u) is the sequence obtained by running arithmetic decoding
+with latent u∈[0,1)u\in[0,1). For each sequence y∈𝒱∗y\in\mathcal{V}^{\ast}, define
+its arithmetic interval
+I0​(y):={u∈[0,1):Dec0⁡(u)=y}.I_{0}(y):=\{u\in[0,1):\operatorname{Dec}_{0}(u)=y\}.
+Equivalently,
+I0(y)=[L(y),L(y)+W(y))⊂[0,1),I_{0}(y)=[L(y),L(y)+W(y))\subset[0,1),
+where
+W⁡(y)=πθ​(y)=∏t=1Tπθ​(yt∣y<t).W(y)=\pi_{\theta}(y)=\prod_{t=1}^{T}\pi_{\theta}(y_{t}\mid y_{<t}).
+For the pair-probability calculation, it will be convenient to identify
+[0,1)[0,1) with the unit circle
+𝕊1=ℝ/ℤ.\mathbb{S}^{1}=\mathbb{R}/\mathbb{Z}.
+Under this identification, addition is modulo one, and I0​(y)I_{0}(y) is viewed as
+a subset I⁡(y)⊂S1I(y)\subset\mathbb{\mathbb{}}S^{1}. We will write the resulting
+decoder simply as
+Dec:𝕊1→𝒱∗.\operatorname{Dec}:\mathbb{S}^{1}\to\mathcal{V}^{\ast}.
+Lemma 1 (Pair probability as a circular overlap).
+Let b∼Unif⁡(𝕊1)b\sim\mathrm{Unif}(\mathbb{S}^{1}), and suppose the lattice QMC latents are
+uk=b+αk(mod1),u_{k}=b+\alpha_{k}\pmod{1},
+where αk∈𝕊1\alpha_{k}\in\mathbb{S}^{1} is deterministic. For k∈{i,j}k\in\{i,j\}, let
+yk∈𝒱∗y_{k}\in\mathcal{V}^{\ast} be a sequence of interest, and define
+Ik:=I⁡(yk).I_{k}:=I(y_{k}).
+Define the shifted interval
+Jk:=Ik−αk:={b∈𝕊1:b+αk∈Ik}.J_{k}:=I_{k}-\alpha_{k}:=\{b\in\mathbb{S}^{1}:\ b+\alpha_{k}\in I_{k}\}.
+Then
+qi​j​(yi,yj)\displaystyle q_{ij}(y_{i},y_{j})
+:=Pr⁡(Dec⁡(b+αi)=yi,Dec⁡(b+αj)=yj)=λ𝕊1​(Ji∩Jj),\displaystyle:=\Pr\!\left(\operatorname{Dec}(b+\alpha_{i})=y_{i},\;\operatorname{Dec}(b+\alpha_{j})=y_{j}\right)=\lambda_{\mathbb{S}^{1}}(J_{i}\cap J_{j}),
+where λ𝕊1\lambda_{\mathbb{S}^{1}} denotes normalized Lebesgue measure on
+𝕊1\mathbb{S}^{1}.
+Proof.
+By definition of IiI_{i},
+Dec(b+αi)=yi⟺b+αi∈Ii.\operatorname{Dec}(b+\alpha_{i})=y_{i}\qquad\Longleftrightarrow\qquad b+\alpha_{i}\in I_{i}.
+By definition, Ji=Ii−αiJ_{i}=I_{i}-\alpha_{i}, so the above is equivalent to
+b∈Ji.b\in J_{i}.
+Similarly,
+Dec(b+αj)=yj⟺b∈Jj.\operatorname{Dec}(b+\alpha_{j})=y_{j}\qquad\Longleftrightarrow\qquad b\in J_{j}.
+Therefore the joint event is exactly
+{b:Dec(b+αi)=yi,Dec(b+αj)=yj}=Ji∩Jj.\{b:\operatorname{Dec}(b+\alpha_{i})=y_{i},\ \operatorname{Dec}(b+\alpha_{j})=y_{j}\}=J_{i}\cap J_{j}.
+Since bb is uniform on 𝕊1\mathbb{S}^{1}, the probability of this event is
+qi​j​(yi,yj)=λ𝕊1​(Ji∩Jj).q_{ij}(y_{i},y_{j})=\lambda_{\mathbb{S}^{1}}(J_{i}\cap J_{j}).
+∎
+Thus, pair probabilities in a QMC group are determined by overlaps among the shifted intervals.
+Numerically stable calculation
+Lemma 1 shows that the pair probability is
+the length of the overlap Ji∩JjJ_{i}\cap J_{j}, where
+Jk=Ik−αk.J_{k}=I_{k}-\alpha_{k}.
+Naively, this involves materializing the arithmetic intervals which is numerically unstable since it requires computing the raw sequence probabilities.
+We now describe a numerically stable alternative.
+A useful way to think about how to compute this overlap is through how much we can perturb this shared
+random shift while maintaining the same two decoded sequences.
+Let b0b_{0} be the realized shared shift that generated the observed sequences.
+Thus
+uk=b0+αk(mod1),uk∈Ik.u_{k}=b_{0}+\alpha_{k}\pmod{1},\qquad u_{k}\in I_{k}.
+Now consider a candidate shifted value b0+δb_{0}+\delta. For sample kk, this
+perturbation keeps the decoded sequence equal to yky_{k} precisely when
+b0+δ∈Jk.b_{0}+\delta\in J_{k}.
+Equivalently, adding back the offset αk\alpha_{k},
+uk+δ∈Ik.u_{k}+\delta\in I_{k}.
+Thus Jk−b0J_{k}-b_{0} is exactly the set of perturbations δ\delta of the shared
+shift that keep sample kk decoding to yky_{k}.
+By translation invariance of Lebesgue measure on 𝕊1\mathbb{S}^{1}, we may center
+the calculation at b0b_{0}:
+λ𝕊1​(Ji∩Jj)=λ𝕊1​((Ji−b0)∩(Jj−b0)).\lambda_{\mathbb{S}^{1}}(J_{i}\cap J_{j})=\lambda_{\mathbb{S}^{1}}\bigl((J_{i}-b_{0})\cap(J_{j}-b_{0})\bigr).
+Moreover, without loss of generality, we can assume the shared anchor is at 00, and the problem can be reduced to computing which perturbations δ\delta keep both decoded sequences the same.
+The residual coordinate gives these allowable perturbations. For the
+kkth sample, define
+zk=uk−LkWk∈[0,1).z_{k}=\frac{u_{k}-L_{k}}{W_{k}}\in[0,1).
+Equivalently,
+uk=Lk+Wk​zk.u_{k}=L_{k}+W_{k}z_{k}.
+Thus zkz_{k} is the fractional position of the sampled latent inside its final
+arithmetic interval
+Ik=[Lk,Lk+Wk).I_{k}=[L_{k},L_{k}+W_{k}).
+It determines the left and right slacks of uku_{k} within IkI_{k}:
+ℓk:=uk−Lk=Wk​zk,rk:=Lk+Wk−uk=Wk​(1−zk).\ell_{k}:=u_{k}-L_{k}=W_{k}z_{k},\qquad r_{k}:=L_{k}+W_{k}-u_{k}=W_{k}(1-z_{k}).
+In words, ℓk\ell_{k} is how far we can move uku_{k} to the left before leaving
+IkI_{k}, and rkr_{k} is how far we can move uku_{k} to the right before leaving
+IkI_{k}.
+Therefore the perturbation that keep sample kk fixed are thes ones where uk+δu_{k}+\delta remains inside IkI_{k}.
+This is exactly when
+δ∈[−ℓk,rk)(mod1).\delta\in[-\ell_{k},r_{k})\pmod{1}.
+Since this condition must be satisfied so that both samples ii and jj remain fixed, we obtain
+qi​j(yi,yj)=λ𝕊1([−ℓi,ri)∩[−ℓj,rj)),q_{ij}(y_{i},y_{j})=\lambda_{\mathbb{S}^{1}}\left([-\ell_{i},r_{i})\cap[-\ell_{j},r_{j})\right),
+Again, the intersection is understood on the circle.
+Proposition 2 (Stable formula for the circular overlap).
+Proof.
+By the calculation above,
+qi​j​(yi,yj)=λ𝕊1​(Ki∩Kj),q_{ij}(y_{i},y_{j})=\lambda_{\mathbb{S}^{1}}(K_{i}\cap K_{j}),
+where
+Ki=[−ℓi,ri)(mod1),Kj=[−ℓj,rj)(mod1).K_{i}=[-\ell_{i},r_{i})\pmod{1},\qquad K_{j}=[-\ell_{j},r_{j})\pmod{1}.
+Cut the circle at 00. Then,
+Kk=[0,rk)∪[1−ℓk,1).K_{k}=[0,r_{k})\cup[1-\ell_{k},1).
+The overlap has four possible contributions.
+The first two conditions are best understood by considering how two sub-intervals within the unit interval can intersect.
+First, the two right pieces overlap by
+λ⁡([0,ri)∩[0,rj))=min⁡(ri,rj).\lambda\bigl([0,r_{i})\cap[0,r_{j})\bigr)=\min(r_{i},r_{j}).
+Second, the two left pieces overlap by
+λ([1−ℓi,1)∩[1−ℓj,1))=min(ℓi,ℓj).\lambda\bigl([1-\ell_{i},1)\cap[1-\ell_{j},1)\bigr)=\min(\ell_{i},\ell_{j}).
+The last conditions are more subtle and occur when there is wrap-around.
+First, the right piece of KiK_{i} can overlap the left piece of KjK_{j}:
+[0,ri)∩[1−ℓj,1).[0,r_{i})\cap[1-\ell_{j},1).
+This intersection is nonempty exactly when ri+ℓj>1r_{i}+\ell_{j}>1. In that case its
+length is ri+ℓj−1r_{i}+\ell_{j}-1. Thus its contribution is
+(ri+ℓj−1)+.(r_{i}+\ell_{j}-1)_{+}.
+Similarly, the left piece of KiK_{i} can overlap the right piece of KjK_{j},
+contributing
+(ℓi+rj−1)+.(\ell_{i}+r_{j}-1)_{+}.
+Adding the four contributions gives
+qi​j​(yi,yj)=min⁡(ℓi,ℓj)+min⁡(ri,rj)+(ri+ℓj−1)++(ℓi+rj−1)+.q_{ij}(y_{i},y_{j})=\min(\ell_{i},\ell_{j})+\min(r_{i},r_{j})+(r_{i}+\ell_{j}-1)_{+}+(\ell_{i}+r_{j}-1)_{+}.
+∎
+Ki=[−ℓi,ri)K_{i}=[-\ell_{i},r_{i})Kj=[−ℓj,rj)K_{j}=[-\ell_{j},r_{j})overlapcircle 𝕋\mathbb{T}unwrapped [0,1][0,1], cut at 00
+min⁡(ri,rj)\displaystyle\min(r_{i},r_{j})
+right slacks
+000011
+min⁡(ℓi,ℓj)\displaystyle\min(\ell_{i},\ell_{j})
+left slacks
+000011
+(ri+ℓj−1)+\displaystyle(r_{i}+\ell_{j}-1)_{+}
+wrap-around
+000011
+(ℓi+rj−1)+\displaystyle(\ell_{i}+r_{j}-1)_{+}
+wrap-around (mirror)
+000011
+Figure 15: The pairwise probability qi​j=λ𝕋​(Ki∩Kj)q_{ij}=\lambda_{\mathbb{T}}(K_{i}\cap K_{j}) decomposes into four terms by
+Proposition 2.
+In each row, we visualize the intersections, showing both the intersection on the circle (left) and the corresponding intersections on the unit interval (arbitrarily) cut at 00 (right).
+Rows 1–2 show the two pieces of the overlap adjacent to the cut at 00, with lengths min⁡(ri,rj)\min(r_{i},r_{j}) and min⁡(ℓi,ℓj)\min(\ell_{i},\ell_{j}).
+Rows 3–4 show the additional “cross” intersections that appear when one
+interval reaches far enough to meet the opposite side of the other interval,
+with lengths (ri+ℓj−1)+(r_{i}+\ell_{j}-1)_{+} and (ℓi+rj−1)+(\ell_{i}+r_{j}-1)_{+}.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from
+our major funders,
+member institutions, ,
+and all contributors.
+About
+·
+Help
+·
+Contact
+·
+Subscribe
+·
+Copyright
+·
+Privacy
+·
+Accessibility
+·
+Operational Status (opens in new tab)
+Major funding support from

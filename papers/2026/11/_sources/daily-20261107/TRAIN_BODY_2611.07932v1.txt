@@ -1,0 +1,222 @@
+Source: https://arxiv.org/html/2611.07932v1
+Extraction: HTML text before bibliography; figures omitted; section/table labels retained.
+AttnSR: Attention Step Reward for Long-Horizon Agentic RL
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Problem Formulation
+3 AttnSR : Actor Attention for Step Credit
+3.1 Where to assign credit: a step dependency graph
+3.2 How much to trust attention: correction and consensus
+3.3 Whether to reinforce a step: a centered budget
+3.4 Complexity and integration
+4 Experiments
+4.1 Experimental Setup
+Agentic Tasks.
+RL Training.
+Baselines and Controls.
+Evaluation Protocol.
+4.2 Main Results
+Additional ALFWorld Baselines.
+Statistical Evidence.
+4.3 Ablation, Control, and Transfer Analysis
+Positional Reward Control.
+Supplementary Training Configuration.
+Cross-backbone Check.
+Extension to GRPO.
+4.4 Learning Dynamics and Task-level Analysis
+Training and Checkpoints.
+Generalization and Task Categories.
+4.5 Inference-time Interaction Analysis
+Overall Interaction Cost.
+What Explains Shorter Trajectories?
+Scope of the Benefit.
+5 Related Work
+Agentic RL.
+Credit assignment.
+6 Conclusion
+References
+A Full checkpoint results
+B ALFWorld category-level results
+C Implementation details
+D Paired significance analysis
+E Inference-trajectory diagnostics
+Source and measurement.
+Outcome-conditioned and paired comparisons.
+Tool use and termination.
+F Scope of supplementary runs
+Asynchronous configuration.
+Qwen3 configuration.
+F.1 Qwen2.5-3B PPO checkpoints
+F.2 Qwen2.5-3B GRPO extension
+G Additional ALFWorld baselines
+H Notation
+License: CC BY 4.0
+arXiv:2611.07932v1 [cs.LG] 05 Nov 2026
+AttnSR: Attention Step Reward for Long-Horizon Agentic RL
+Mengsong Wu 1,2,3† Tianchen Zhou 3,4† Zhaochen Su 5† Zhenhua Liu 3‡
+Zhe Cui 3* Aimin Zhou 1,2*
+1 Shanghai Institute of AI for Education, East China Normal University
+2 Shanghai Innovation Institute 3 Hithink Research
+4 School of Data Science and Engineering, East China Normal University
+5 The Hong Kong University of Science and Technology
+cuizhe@myhexin.com amzhou@cs.ecnu.edu.cn
+Abstract
+Long-horizon LLM agents make multi-step decisions, yet outcome-reward-only reinforcement learning provides little direct supervision for individual steps. We introduce AttnSR , a step-level reward augmentation method that derives reward allocations from policy attention extracted during training replay, without a separately trained reward model or additional rollouts. AttnSR traces backward through the policy model attention graph to estimate the relevance of earlier steps to the final response. The terminal step, measured relative to a running baseline, determines whether these rewards reinforce or penalize the selected steps. In a controlled Qwen2.5-7B-Instruct study, AttnSR consistently outperforms the PPO baseline across all evaluated checkpoints on ALFWorld , raising final held-out success from 91.2% to 97.1%. The ablation experiment shows that the benefit depends on how intermediate rewards are assigned, rather than simple accumulation of step rewards over time. AttnSR also improves ScienceWorld at every checkpoint while cutting environment interactions by 29.9%. These results support policy attention as a practical prior for step-level reward allocation in long-horizon agentic RL. Code is available at https://github.com/fairyshine/AttnSR .
+2 2 footnotetext: Equal Contributions ‡ Project Lead * Corresponding authors
+1 Introduction
+Reinforcement learning (RL) with verifiable rewards ( Shao et al., 2024 ; DeepSeek-AI, 2025 ) is increasingly applied to agents that interleave reasoning and tool use ( Putta et al., 2024 ; Wang et al., 2025b ; Yao et al., 2023 ) . In environments such as ALFWorld , WebShop , and ScienceWorld , agents make sequences of decisions to complete a task ( Shridhar et al., 2021 ; Yao et al., 2022 ; Wang et al., 2022 ) .
+Vanilla PPO uses the outcome reward to estimate value targets and policy advantages ( Schulman et al., 2017 ; Schulman et al., 2016 ) , but says little about how intermediate actions contribute.
+Assigning credit to earlier decisions thus remains a core challenge in long-horizon RL ( Zhang, 2026 ) .
+Step-level rewards address this challenge by providing more localized training signals, but obtaining them can require step annotations, additional environment interactions, or a separately trained evaluator ( Lightman et al., 2024 ; Setlur et al., 2024 ; Kazemnejad et al., 2025 ) . This motivates using signals already available within the policy model to guide intermediate rewards, without incurring the substantial training and environment-interaction costs.
+Attention patterns in the policy model may provide such a signal, since they record how later decisions attend to earlier actions and observations. We hypothesize that these relationships provide a useful prior for allocating intermediate rewards, although attention alone does not establish causal contributions ( Jain and Wallace, 2019 ; Abnar and Zuidema, 2020 ) . The signal can be extracted during the existing forward pass of the policy model over collected trajectories. The method adds little computation and requires neither a separate attribution backward pass nor a learned progress estimator.
+Building on this hypothesis, we introduce Attention Step Reward ( AttnSR ), which uses the attention of the policy model to identify relevant earlier steps and turns the task outcome into intermediate training signals. Starting from the final step, it traces attention links backward to estimate the relevance of earlier actions and observations. These estimates determine which intermediate steps receive reward, while weaker or less consistent attention reduces their overall magnitude. Outcomes above the running average score yield positive intermediate rewards, and those below it yield negative rewards. These signals can in principle be used directly by step-level RL algorithms or placed at assistant-step endpoints for token-level RL. We study the latter integration in PPO, where the added rewards change value targets and policy advantages while retaining the critic architecture and losses.
+We evaluate AttnSR on ALFWorld , ScienceWorld , and WebShop using Qwen2.5-7B-Instruct with matched token-level PPO training. ALFWorld success rises from 91.2% to 97.1%, with larger gains on unseen tasks, whereas the positional ablation reaches 92.3%. On ScienceWorld, AttnSR yields higher official scores at all four reported checkpoints and 29.9% fewer mean environment steps. These results suggest that policy attention can serve as a useful signal for intermediate reward allocation, offering a way to enrich outcome-based supervision without additional rollouts or a separately trained reward model.
+Our contributions are summarized below.
+•
+We hypothesize that policy attention provides a relevance prior over interaction steps by indicating how later decisions attend to earlier actions and observations. Based on this hypothesis, we use attention-derived dependencies to distribute outcome information across steps for temporal credit assignment, treating attention as a heuristic relevance signal, not evidence of causal contribution.
+•
+We introduce AttnSR , a step-level reward augmentation scheme that combines attention-based allocation, confidence gating, and outcome centering. The signals can be used directly as step-level rewards or aligned with assistant-step endpoints for token-level objectives, and we study the latter integration with PPO. It needs neither counterfactual rollouts nor a separately trained reward model.
+•
+We evaluate AttnSR across three agentic benchmarks with ablation and trajectory analysis to characterize its performance gains and potential boundary conditions across tasks with different interaction lengths. The results are consistent with a stronger benefit on complex, long-horizon tasks, while suggesting more limited gains when trajectories are short.
+2 Problem Formulation
+We model each LLM-based agent interaction trajectory as a multi-turn conversation. Episode i i starts from a task query and contains K i K_{i} decision steps. Each step S i , k S_{i,k} comprises an assistant message A i , k A_{i,k} and its environment observation O i , k O_{i,k} when present, and the final message may have no observation. Let ℐ i , k \mathcal{I}_{i,k} be the assistant token indices at step k k , and e i , k ∈ ℐ i , k e_{i,k}\in\mathcal{I}_{i,k} its last trainable token, the step endpoint . We supply PPO with a task outcome reward R i ∈ [ 0 , 1 ] R_{i}\in[0,1] . In the canonical runs, R i R_{i} is binary success for ALFWorld , the normalized official score for WebShop , and the normalized final score for ScienceWorld . Format-error trajectories receive R i = 0 R_{i}=0 . Thus the binary success metric for WebShop and ScienceWorld is an evaluation threshold on the official score, not a replacement for the training reward. Table 16 in Appendix H summarizes the notation.
+Our terminal-only PPO baseline aligns rewards with trajectory tokens, indexed by u u , placing the outcome at the final assistant endpoint as
+r i , u PPO = R i 1 [ u = e i , K i ] , r_{i,u}^{\mathrm{PPO}}=R_{i}\,\mathbb{1}[u=e_{i,K_{i}}],
+(1)
+where 𝟙 ​ [ ⋅ ] \mathbb{1}[\cdot] is the indicator function. Observation tokens provide context but are masked from actor and critic losses. TD residuals and GAE compute value-function targets and policy advantages over valid assistant tokens, skipping masked positions ( Schulman et al., 2016 ; Schulman et al., 2017 ) . The outcome reward evaluates the whole trajectory without specifying contributions of individual actions.
+Let s i , k s_{i,k} denote a signed shaping reward assigned to intermediate step k < K i k<K_{i} . AttnSR augments the baseline reward sequence as
+r i , u AttnSR = r i , u PPO + ∑ k = 1 K i − 1 s i , k 1 [ u = e i , k ] . r_{i,u}^{\mathrm{AttnSR}}=r_{i,u}^{\mathrm{PPO}}+\sum_{k=1}^{K_{i}-1}s_{i,k}\,\mathbb{1}[u=e_{i,k}].
+(2)
+This retains R i R_{i} at the final endpoint and adds s i , k s_{i,k} at intermediate assistant endpoints. Algorithms that consume step-level rewards can use these signals directly in principle, and Equation 2 specifies their token-level placement for the PPO implementation studied here. Our goal is to derive s i , k s_{i,k} from actor attention and terminal outcomes. Section 3 defines its allocation, confidence gate, and sign.
+3 AttnSR : Actor Attention for Step Credit
+AttnSR constructs intermediate rewards by tracing how later decisions attend to earlier interaction steps. It uses these relationships to allocate rewards, with their magnitude and sign determined by the reliability of the attention signal and the trajectory outcome relative to a running baseline.
+3.1 Where to assign credit: a step dependency graph
+For each selected transformer layer l l , we construct a directed graph over interaction steps. Its components G i , AA ( l ) ​ [ j , k ] G_{i,\mathrm{AA}}^{(l)}[j,k] and G i , AO ( l ) ​ [ j , k ] G_{i,\mathrm{AO}}^{(l)}[j,k] measure attention from the assistant message at step j j to the assistant and observation messages at step k k , respectively. We sum causal attention probabilities over each historical message key tokens, then average over step j j query tokens and heads. Only k < j k<j edges are retained, and missing observations contribute zero AO mass. The combined graph is G i ( l ) = 0.5 ​ G i , AA ( l ) + 0.5 ​ G i , AO ( l ) G_{i}^{(l)}=0.5G_{i,\mathrm{AA}}^{(l)}+0.5G_{i,\mathrm{AO}}^{(l)} .
+During actor replay for old log-probabilities, we capture Q/K after rotary position embedding ( Su et al., 2024 ) and before fused attention ( Dao et al., 2022 ) , reconstructing the packed tensor/context-parallel sequence. Query blocks use full causal-prefix normalization before message aggregation, and the historical-step submatrix is not renormalized, which preserves its mass relative to other context tokens. Figure 1 illustrates how token attention becomes a step graph for reward construction.
+Relevance then flows backward from the terminal step, independently within each layer. Writing a i , k ( l ) ≥ 0 a_{i,k}^{(l)}\geq 0 for the relevance layer l l assigns to step k k ,
+a i , K i ( l ) = 1 , a i , k ( l ) = ρ ​ ∑ j > k a i , j ( l ) ​ G i ( l ) ​ [ j , k ] , a_{i,K_{i}}^{(l)}=1,\qquad a_{i,k}^{(l)}=\rho\sum_{j>k}a_{i,j}^{(l)}G_{i}^{(l)}[j,k],
+(3)
+where j ≤ K i j\leq K_{i} . Each backward path contributes its edge-weight product with decay ρ = 0.85 \rho=0.85 per hop, capturing direct and indirect dependencies. This graph-hop decay differs from the temporal-distance correction below. Only k < K i k<K_{i} scores enter reward allocation.
+3.2 How much to trust attention: correction and consensus
+To reduce recency preference, define terminal distance Δ i , k = K i − k \Delta_{i,k}=K_{i}-k and proximity d i , k = exp ( − ( Δ i , k − 1 ) / κ ) d_{i,k}=\exp(-(\Delta_{i,k}-1)/\kappa) . For K i > 1 K_{i}>1 , we standardize log relevance and proximity over intermediate steps as
+z i , k ( l ) = norm ⁡ ( log ⁡ max ⁡ ( a i , k ( l ) , ϵ ) ) + η ​ norm ⁡ ( d i , k ) , p i , k ( l ) = exp ⁡ ( z i , k ( l ) / T ) ∑ h < K i exp ⁡ ( z i , h ( l ) / T ) . z_{i,k}^{(l)}=\operatorname{norm}\!\left(\log\max(a_{i,k}^{(l)},\epsilon)\right)+\eta\operatorname{norm}(d_{i,k}),\qquad p_{i,k}^{(l)}=\frac{\exp(z_{i,k}^{(l)}/T)}{\sum_{h<K_{i}}\exp(z_{i,h}^{(l)}/T)}.
+(4)
+Here ϵ = 10 − 12 \epsilon=10^{-12} and norm ⁡ ( x ) = ( x − mean ⁡ ( x ) ) / std ⁡ ( x ) \operatorname{norm}(x)=(x-\operatorname{mean}(x))/\operatorname{std}(x) uses population standard deviation, returning zero for a single element or standard deviation at most 10 − 6 10^{-6} . We use T = 1 T=1 , κ = 4 \kappa=4 , and η = − 0.25 \eta=-0.25 . The negative proximity term reduces allocation to recent steps but does not set the sign.
+Because attribution varies across layers ( Abnar and Zuidema, 2020 ) , we fuse their independently computed allocations by a geometric mean,
+q i , k = exp ⁡ ( 1 L ​ ∑ l ∈ ℒ log ⁡ max ⁡ ( p i , k ( l ) , ϵ ) ) , p i , k = q i , k ∑ h < K i q i , h , q_{i,k}=\exp\left(\frac{1}{L}\sum_{l\in\mathcal{L}}\log\max\left(p_{i,k}^{(l)},\epsilon\right)\right),\qquad p_{i,k}=\frac{q_{i,k}}{\sum_{h<K_{i}}q_{i,h}},
+(5)
+where L = | ℒ | L=|\mathcal{L}| is the number of selected layers. Geometric fusion favors consistent support across layers, and the normalization runs over intermediate steps.
+Confidence controls the strength of the attention-derived reward. For layer l l , define the terminal covered mass as
+m i ( l ) = ∑ k < K i ( G i , AA ( l ) ​ [ K i , k ] + G i , AO ( l ) ​ [ K i , k ] ) ∈ [ 0 , 1 ] . m_{i}^{(l)}=\sum_{k<K_{i}}\left(G_{i,\mathrm{AA}}^{(l)}[K_{i},k]+G_{i,\mathrm{AO}}^{(l)}[K_{i},k]\right)\in[0,1].
+(6)
+This uses the summed AA and AO masses before the equal-weight graph mixture. For K i > 2 K_{i}>2 , define the normalized entropy
+H i ( l ) = − ∑ k < K i p i , k ( l ) ​ log ⁡ max ⁡ ( p i , k ( l ) , ϵ ) log ⁡ ( K i − 1 ) . H_{i}^{(l)}=-\frac{\sum_{k<K_{i}}p_{i,k}^{(l)}\log\max(p_{i,k}^{(l)},\epsilon)}{\log(K_{i}-1)}.
+(7)
+For K i = 2 K_{i}=2 , the unique intermediate step has allocation one and we set H i ( l ) = 0 H_{i}^{(l)}=0 . The confidence components are
+C i , mass ( l ) \displaystyle C_{i,\mathrm{mass}}^{(l)}
+= clip ⁡ ( m i ( l ) / 0.20 , 0 , 1 ) , \displaystyle=\operatorname{clip}(m_{i}^{(l)}/0.20,0,1),
+(8)
+C i , focus ( l ) \displaystyle C_{i,\mathrm{focus}}^{(l)}
+= clip ⁡ ( ( 1 − H i ( l ) ) / 0.15 , 0 , 1 ) , \displaystyle=\operatorname{clip}((1-H_{i}^{(l)})/0.15,0,1),
+(9)
+C i , layer \displaystyle C_{i,\mathrm{layer}}
+= 1 − mean l ⁡ TV ⁡ ( p i ( l ) , p i ) , \displaystyle=1-\operatorname{mean}_{l}\operatorname{TV}(p_{i}^{(l)},p_{i}),
+(10)
+C i \displaystyle C_{i}
+= mean l ⁡ ( C i , mass ( l ) ​ C i , focus ( l ) ) ​ C i , layer ∈ [ 0 , 1 ] , \displaystyle=\operatorname{mean}_{l}\!\left(C_{i,\mathrm{mass}}^{(l)}C_{i,\mathrm{focus}}^{(l)}\right)C_{i,\mathrm{layer}}\in[0,1],
+(11)
+where clip ⁡ ( x , 0 , 1 ) \operatorname{clip}(x,0,1) saturates to [ 0 , 1 ] [0,1] and TV ⁡ ( p , q ) = 1 2 ​ ∑ k | p k − q k | \operatorname{TV}(p,q)=\frac{1}{2}\sum_{k}|p_{k}-q_{k}| . Covered mass, concentration, and layer agreement measure historical attention, selectivity, and consistency, respectively. The values 0.20 0.20 and 0.15 0.15 are saturation thresholds. The resulting confidence is a shaping gate, not a calibrated probability of correct attribution.
+Zero total intermediate relevance sets that layer focus confidence to zero. For K i = 1 K_{i}=1 , we skip allocation, set C i = 0 C_{i}=0 , and retain terminal-only rewards.
+3.3 Whether to reinforce a step: a centered budget
+Attention indicates computational relevance, not whether a step contributed positively to success. We determine reward sign relative to a running outcome baseline. For collected training batch t t with mean outcome reward M t M_{t} , we initialize or update the baseline before shaping as
+R ¯ t = { M 1 , t = 1 , 0.99 ​ R ¯ t − 1 + 0.01 ​ M t , t > 1 , B i = β ​ C i ​ ( R i − R ¯ t ) , \bar{R}_{t}=\begin{cases}M_{1},&t=1,\\
+0.99\bar{R}_{t-1}+0.01M_{t},&t>1,\end{cases}\qquad B_{i}=\beta\,C_{i}(R_{i}-\bar{R}_{t}),
+(12)
+where β = 0.25 \beta=0.25 . The detached baseline is shared across the batch. Outcomes above it yield positive budgets, and those below it yield negative budgets. Thus sign reflects relative outcome quality, not binary success. For k < K i k<K_{i} , we assign
+s i , k = B i ​ p i , k = β ​ C i ​ ( R i − R ¯ t ) ​ p i , k , s_{i,k}=B_{i}\,p_{i,k}=\beta\,C_{i}(R_{i}-\bar{R}_{t})\,p_{i,k},
+(13)
+at endpoint e i , k e_{i,k} , retaining R i R_{i} at e i , K i e_{i,K_{i}} . For K i > 1 K_{i}>1 , intermediate rewards sum to B i B_{i} , and zero confidence yields no shaping. Format-error trajectories retain environment reward R i = 0 R_{i}=0 and participate in the EMA update. Algorithm 1 summarizes reward construction for one batch.
+Since C i , R i , R ¯ t ∈ [ 0 , 1 ] C_{i},R_{i},\bar{R}_{t}\in[0,1] , ∑ k < K i | s i , k | = | B i | ≤ β \sum_{k<K_{i}}|s_{i,k}|=|B_{i}|\leq\beta , so the upper bound is length-independent, while the realized budget depends on confidence and outcome. The undiscounted shaped return is R i + B i R_{i}+B_{i} , so policy invariance is not guaranteed. This is a training heuristic distinct from return-preserving redistribution ( Arjona-Medina et al., 2019 ) , and evaluation uses the original task metrics.
+3.4 Complexity and integration
+Blockwise aggregation into step buckets avoids storing full token attention matrices but retains quadratic query–key arithmetic and selected-layer buffers. It reuses the actor forward pass without additional rollouts or a separately trained reward model. Wall-clock and peak-memory overheads remain unmeasured. Rewards enter PPO before advantage estimation, keeping its critic and losses.
+Actor attention is detached when constructing rewards, while policy probabilities remain differentiable during optimization. Given pre-update critic values V u old V_{u}^{\mathrm{old}} and unnormalized GAE advantages A ^ u \hat{A}_{u} , the canonical PPO training signals are
+A ~ u = sg ⁡ ( Norm ⁡ ( A ^ ) u ) , y u = sg ⁡ ( A ^ u + V u old ) , \widetilde{A}_{u}=\operatorname{sg}\!\left(\operatorname{Norm}(\hat{A})_{u}\right),\qquad y_{u}=\operatorname{sg}\!\left(\hat{A}_{u}+V_{u}^{\mathrm{old}}\right),
+(14)
+where Norm \operatorname{Norm} uses the response mask and sg \operatorname{sg} denotes stop-gradient. The actor uses A ~ u \widetilde{A}_{u} in its clipped surrogate, and the critic fits returns y u y_{u} , constructed before advantage normalization, using the existing clipped value loss with reference V old V^{\mathrm{old}} . Both signals remain fixed within the batch, and neither loss backpropagates through GAE or reward construction.
+4 Experiments
+4.1 Experimental Setup
+Agentic Tasks.
+We evaluate on ALFWorld (274 held-out tasks, 140 seen and 134 unseen), WebShop (500 test tasks), and ScienceWorld (1,819 test tasks) ( Shridhar et al., 2021 ; Yao et al., 2022 ; Wang et al., 2022 ) , covering household interaction, online shopping, and scientific procedures. ALFWorld official score equals task success rate. WebShop and ScienceWorld additionally provide graded scores for partial progress, reported separately from binary success. Their evaluators mark success at normalized scores of at least 0.99 0.99 and 0.999 0.999 , respectively.
+RL Training.
+We use Qwen2.5-7B-Instruct ( Qwen Team, 2024 ) with a frozen base model and rank-64 LoRA adapters ( Hu et al., 2022 ) for actor and critic. Both learning rates are 5 × 10 − 6 5\times 10^{-6} , the global batch size is 8, and the reference KL coefficient is 0.02. PPO uses one rollout per prompt and one optimization epoch per batch. Separate policies train on each benchmark training split, excluding held-out tasks. Table 7 in Appendix C reports data sizes and update counts. Figure 2 shows how detached actor attention changes policy advantages and value targets through intermediate rewards, retaining the PPO losses. We evaluate after each of four data epochs. Training uses VeRL ( Sheng et al., 2025 ) , Megatron ( Shoeybi et al., 2019 ) , and vLLM ( Kwon et al., 2023 ) on 8 × \times H200 GPUs (140 GB each), with a 32,768-token context and no additional per-turn token or turn-count cap. Attention extraction uses L = 6 L=6 layers and 128-token query blocks. Appendix C lists all hyperparameters.
+Baselines and Controls.
+Terminal-only PPO matches AttnSR in model, rollouts, optimizer, and evaluation.
+Linear Step Reward, described in Section 4.3 , controls for positional shaping on ALFWorld.
+GRPO uses four rollouts per prompt for one epoch.
+Alongside the 7B GRPO reference, we compare 3B GRPO with an AttnSR token-advantage variant, as detailed in Appendix F.2 .
+PPO/GRPO optimization budgets differ.
+We additionally compare adaptations of TARL ( Tan et al., 2025 ) , AgentPRM ( Xi et al., 2025 ) , and FlowTracer ( Dong et al., 2026 ) on ALFWorld after four epochs of Qwen2.5-7B-Instruct LoRA training, using their final checkpoints. Appendix G gives the details.
+Evaluation Protocol.
+We decode greedily once per held-out task and report full-set metrics. The WebShop validation split is reserved for training-time validation. The main comparison uses epoch 4 without selecting the best test-set checkpoint. Format errors violate the required tool-call protocol and receive outcome reward zero without an additional training penalty. For statistical comparisons, exact-input matching retains all 274 ALFWorld and 500 WebShop tasks and 1,488 of 1,819 ScienceWorld tasks, as described in Appendix E . A two-sided exact McNemar test ( McNemar, 1947 ) assesses binary success differences, and a paired bootstrap ( Efron, 1979 ) with 10,000 resamples estimates 95% percentile intervals for success-rate and official-score differences. These intervals quantify sampling uncertainty over the matched held-out tasks, conditional on the trained policies.
+4.2 Main Results
+As shown in Table 1 , at epoch 4 AttnSR shows the clearest benefit on ALFWorld, smaller numerical gains on ScienceWorld, and mixed outcomes on WebShop. ALFWorld success rises from 91.24% to 97.08% (266/274), reducing failures from 24 to 8. ScienceWorld official score increases from 44.53% to 46.35%, and success from 28.59% to 30.90%. WebShop success rises from 40.20% to 41.00%, but official score falls from 70.74% to 69.71%.
+Additional ALFWorld Baselines.
+Table 1 (b) compares final success with TARL (96.72%), AgentPRM (91.97%), and FlowTracer (95.62%). AttnSR attains the highest observed success, 97.08%, although its margin over TARL is only one task (266 versus 265 of 274). These single-run results are descriptive, and the paired tests below concern the canonical PPO/AttnSR comparison.
+Statistical Evidence.
+Tests use exact-input-matched tasks rather than the full-set estimates in Table 1 . On ALFWorld, 20 tasks are solved only by AttnSR and 4 only by PPO, giving p = 0.002 p=0.002 and a 95% gain interval of [ + 2.55 , + 9.49 ] [+2.55,+9.49] points. Only ALFWorld remains significant after Bonferroni correction across the three success tests. ScienceWorld gains + 2.49 +2.49 points on 1,488 matched tasks, versus + 2.31 +2.31 on the full set, but its unadjusted p = 0.040 p=0.040 does not survive correction. As reported in Appendix D , its score interval and both WebShop intervals include zero.
+4.3 Ablation, Control, and Transfer Analysis
+Positional Reward Control.
+Linear Step Reward tests whether a simple temporal allocation can reproduce the ALFWorld gain. It retains the outcome reward, outcome centering, and budget scale 0.25 0.25 , but replaces attention allocation with increasing temporal weights and removes confidence gating. For K i > 1 K_{i}>1 ,
+w i , k lin = k ∑ j = 1 K i − 1 j , s i , k lin = 0.25 ​ ( R i − R ¯ t lin ) ​ w i , k lin . w^{\mathrm{lin}}_{i,k}=\frac{k}{\sum_{j=1}^{K_{i}-1}j},\qquad s^{\mathrm{lin}}_{i,k}=0.25(R_{i}-\bar{R}_{t}^{\mathrm{lin}})w^{\mathrm{lin}}_{i,k}.
+(15)
+Each run maintains its own outcome baseline. The control reaches 92.34% success, gaining 1.10 points over PPO versus 5.84 points for AttnSR , as shown in Table 3 . The control thus recovers less than one fifth of the gain.
+Table 5 in Appendix A shows that Linear Step Reward leads at epoch 1 but trails both methods at epochs 2–3 and AttnSR at epoch 4. Joint changes to allocation, gating, and realized budgets prevent isolating attention contribution or ruling out other dense rewards. Differences are descriptive because per-task outputs were not retained for paired testing.
+Supplementary Training Configuration.
+Single-trajectory asynchronous Qwen2.5-7B-Instruct training gains 4.67 points in Table 3 . Changed collection, importance weighting, and critic updates preclude component attribution or direct comparison with canonical PPO, as discussed in Appendix F .
+Cross-backbone Check.
+Qwen3-4B-Instruct-2507 gains 3.28 points, and Qwen2.5-3B-Instruct gains 7.66 points, rising from 218 to 239 successes in Table 3 . As shown in Figure 4 in the appendix, the 3B model improves on both seen and unseen tasks at all four checkpoints. Both retain the main PPO and shaping hyperparameters, and the 3B model uses relative-depth attention layers.
+Extension to GRPO.
+GRPO uses four rollouts per prompt for one epoch, matching the rollout count of four-epoch PPO with one rollout per prompt, but with fewer policy updates. 3B GRPO reweights group-normalized outcome advantages across action tokens, preserving each trajectory’s mean advantage with α = 0.25 \alpha=0.25 , as detailed in Appendix F.2 . In Table 3 , success rises from 34 to 55 tasks. Format-error rates of 36.86% and 34.67% and single runs limit interpretation.
+4.4 Learning Dynamics and Task-level Analysis
+Training and Checkpoints.
+As reported in Appendix A , AttnSR scores higher at all four ALFWorld and ScienceWorld checkpoints, with the largest gaps at epochs 4 and 3, respectively. WebShop gains at epochs 1–3 reverse slightly at epoch 4. The eight-epoch traces with learning rate 1e-6 in Figure 3 supplement these results, but neither establishes an asymptotic advantage.
+Generalization and Task Categories.
+ALFWorld success rises from 92.86% to 96.43% on seen tasks and 89.55% to 97.76% on unseen tasks, as shown in Table 1 . Clean , Heat , Cool , and Pick2 gain 6.89–10.87 points, while Pick and Look remain unchanged, as listed in Table 6 in the appendix. Gains on object-processing and two-object tasks are consistent with benefits on dependent actions, but amount to only three to five successes per family. PPO already reaches 100%/96.77% on Pick/Look, so complexity is confounded with headroom.
+4.5 Inference-time Interaction Analysis
+Table 3 covers 5,186 PPO/AttnSR and 2,593 GRPO trajectories. Steps and output length do not measure reasoning or generated-token compute. The paired analyses in Appendix E cover only the PPO and AttnSR policies.
+Overall Interaction Cost.
+Mean steps fall from 19.28 to 15.51 on ALFWorld ( − 19.56 % -19.56\% ) and from 30.68 to 21.51 on ScienceWorld ( − 29.88 % -29.88\% ), with higher success. Serialized output falls by 21.22% and 29.56%, respectively. WebShop rises from 5.93 to 8.03 steps without a clear gain.
+What Explains Shorter Trajectories?
+On 268 ScienceWorld tasks solved by both policies, mean steps fall from 11.06 to 7.40. The 246 joint ALFWorld successes instead increase from 11.19 to 11.99 steps, and the 157 joint WebShop successes from 5.11 to 6.19, as shown in Table 12 in the appendix. The aggregate ALFWorld saving accompanies fewer prolonged failures, since the 24 PPO failures average 103.83 steps versus 109.12 for the 8 AttnSR failures. As discussed in Appendix E , earlier unsuccessful stopping may also reduce aggregate length. These outcome-selected comparisons distinguish shorter solutions from fewer failures but do not establish a causal mechanism.
+Scope of the Benefit.
+WebShop has shorter PPO trajectories (5.93 steps versus 19.28/30.68 on ALFWorld/ScienceWorld), relatively close PPO/GRPO scores (70.74%/67.21%), and no detectable AttnSR gain. This suggests less benefit when shorter trajectories reduce delayed-credit difficulties. However, as noted in Table 1 , PPO and GRPO optimization budgets differ, so this comparison establishes neither equivalence nor convergence. Policy-dependent lengths also confound horizon and complexity. Greater benefit on complex, long-horizon tasks remains a hypothesis, not evidence that step rewards generally fail on short tasks.
+5 Related Work
+Agentic RL.
+Language agents interleave reasoning with actions ( Yao et al., 2023 ; Putta et al., 2024 ) , each spanning multiple tokens. This creates a distinction between token-level optimization and step-level credit assignment. POAD decomposes Bellman backups within and across actions ( Wen et al., 2024 ) , ArCHer pairs a turn-level critic with a token-level actor ( Zhou et al., 2024 ) , and GiGPO groups steps with matching anchor states to estimate critic-free relative advantages ( Feng et al., 2025 ) . These methods address the granularity of value or advantage estimation. AttnSR instead intervenes at the reward interface. It assigns outcome-conditioned rewards to interaction steps, which then enter the target computation of RL algorithms. In our token-level PPO implementation, these rewards are placed at assistant-step endpoints and propagated through GAE ( Schulman et al., 2017 ; Schulman et al., 2016 ) , retaining the critic architecture and optimization losses. We evaluate this reward interface in PPO and separately test attention-based token-advantage reweighting in GRPO.
+Credit assignment.
+Long horizons and partial observability complicate credit assignment from terminal outcomes ( Zhang, 2026 ) . VinePPO estimates intermediate values through Monte Carlo rollouts ( Kazemnejad et al., 2025 ) , AgentPRM learns step-level promise and progress ( Xi et al., 2025 ) , TARL uses an LLM judge for turn-level process supervision ( Tan et al., 2025 ) , and SWEET-RL trains an evaluator with privileged information ( Zhou et al., 2025 ) . Process supervision also uses step annotations ( Lightman et al., 2024 ) , estimated progress ( Setlur et al., 2024 ) , or trajectory preferences ( Liu et al., 2025 ) . Other approaches use counterfactual baselines ( Foerster et al., 2018 ) , hindsight estimators ( Tan et al., 2026 ) , learned progress in SPA-RL ( Wang et al., 2025a ) , or gradient saliency in ACPO ( Yin et al., 2025 ) . FlowTracer derives token credit from answer-targeted information flow on an attention-induced graph ( Dong et al., 2026 ) . AttnSR draws its allocation prior from actor attention, avoiding additional environment rollouts, a separately trained large reward model, or an attribution backward pass. This signal expresses relevance rather than verified causal importance ( Jain and Wallace, 2019 ; Abnar and Zuidema, 2020 ) . Confidence gating moderates its strength, while the centered outcome determines its sign. Unlike return-preserving redistribution in RUDDER ( Arjona-Medina et al., 2019 ) , AttnSR retains the outcome reward and adds intermediate rewards. It thus changes the return without guaranteeing policy invariance, and we evaluate on the original metrics.
+6 Conclusion
+AttnSR allocates outcome-conditioned rewards using actor attention, without extra rollouts or a learned reward model. With PPO, ALFWorld success rises from 91.2% to 97.1%, exceeding the linear control. ScienceWorld shows numerical gains with fewer interactions, while WebShop has no statistically detectable gain. Supplementary experiments show gains under both PPO and a GRPO token-advantage reweighting variant, with one training run per method. Future work will extend the evaluation to longer context lengths and interaction horizons, examining how attention-based credit allocation handles action dependencies spanning more distant steps.
+Ethics Statement
+This work studies training methods for simulated text-based agents. The experiments use benchmark environments and do not involve human subjects or collection of personal data. As with other agent-training methods, improved planning and tool-use capability could be transferred to applications with unintended consequences. Deployment should thus include task-specific safeguards and monitoring.
+Data Availability Statement
+We use publicly available ALFWorld, WebShop, and ScienceWorld benchmark environments and do not introduce a new dataset. The evaluation splits, checkpoint-level summaries, and derived tables used in this paper are included with the supplementary artifacts.
+Reproducibility Statement
+The training configuration, reward equations, evaluation splits, and checkpoint-level results are specified in this paper and its appendix. An anonymized repository will provide the reward extraction and allocation implementation, launch configurations, evaluation summaries, experiment record, significance analysis, and cached per-episode inputs. The main experiments use Qwen2.5-7B-Instruct, LoRA rank 64, VERL/Megatron training, vLLM rollout, and the fixed held-out sets of Section 4.1 .
+AI Use Statement
+Generative AI tools were used to assist with the organization and language editing of this manuscript, as well as with the development, debugging, and refinement of experimental code. The authors reviewed and verified all AI-assisted content, including technical claims, equations, experimental results, implementation details, and code, against the repository artifacts and experimental records. The authors remain fully responsible for the correctness, integrity, and reproducibility of this work.

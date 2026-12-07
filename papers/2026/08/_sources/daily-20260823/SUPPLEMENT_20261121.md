@@ -1,0 +1,55 @@
+# 2026-08-23 Daily 增量查漏依据
+
+执行日：2026-11-21（北京时间）；只查 2026-08-22 完整自然日，等价 UTC 半开区间 `[2026-08-21T16:00:00Z, 2026-08-22T16:00:00Z)`。[逐字原稿](baseline-before-supplement-20261121.md)保留原窗口、旧零候选、旧复核；已用 `cmp` 对比改前在盘原稿。只查 14 个每日来源，不扫描周级来源。未发现要求额外检查的按需会议批次、协议变更或外部制品；Qwen 的版本与实现核对属于 Qwen 日源。
+
+## 日源原日期与停止点
+
+| 来源 | 原始记录和停止边界 |
+| --- | --- |
+| SRC-OPENAI | [Research Index](https://openai.com/research/index/)及[官方 RSS](https://openai.com/news/rss.xml)返回 1,421 项。只取目标北京时间自然日；前后邻界 `Thu, 20 Aug 2026 07:00:00 GMT`（Intelligence Age）、`Mon, 24 Aug 2026 12:00:00 GMT`（GPT-5.6 in Kiro）；0 条落窗，未把整个 feed 当待审。 |
+| SRC-ANTHROPIC | [Research](https://www.anthropic.com/research)可见 HTML 与内嵌 `publishedOn` 的 August distinct 日期为 `2026-08-10`、`08-12`、`08-26`、`08-31`；[Claude Platform 发布记录](https://platform.claude.com/docs/en/release-notes/overview)日期索引为 08-20 后到 08-26。官方域限定目标日对 research/model/agent 主题查漏无确切命中；缺 Research 当日历史目录，不能把当前页当完整快照。 |
+| SRC-GOOGLE-AI | [DeepMind RSS](https://deepmind.google/blog/rss.xml)和 [Google Research RSS](https://research.google/blog/rss/)各 100 条；DeepMind `Fri, 21 Aug 2026 11:59:48 +0000`（游戏研究）至 `Wed, 26 Aug 2026 17:01:00 +0000`（转写）之间无当日条目。Google Research RSS 有 1 条日期信号：[可穿戴数据候选生物标志物](https://research.google/blog/an-ai-tool-for-prioritizing-candidate-biomarkers-from-wearable-sensor-data/)原 `pubDate=Fri, 21 Aug 2026 17:02:24 +0000`（08-22 01:02:24 BJT），正文 `August 21, 2026`（不补时区）。范围外，科学应用暂停，不取机制/结论；邻界是 08-21 10:54:00Z（地点理解）、08-25 19:10:59Z（AgentHands）。另查 [DeepMind Publications](https://deepmind.google/research/publications/)及 [Google Research Publications](https://research.google/pubs/) 与官方域日期/主线主题检索；未恢复当日完整论文目录。 |
+| SRC-META-AI | 查 [Research](https://ai.meta.com/research/)、[公开论文筛选](https://ai.meta.com/results/?content_types%5B0%5D=publication)、[Global Search](https://ai.meta.com/global_search/)及官网域 date/LLM 系统主题。论文筛选首页（止于 Next）与旧年份交错，不能拿当前条目推历史全量；[Newsroom 8 月索引](https://about.fb.com/news/2026/08/)可见日期跨 08-19→08-24，无目标日。未恢复 FAIR 当日完整历史列表。 |
+| SRC-QWEN | [迁移入口](https://qwenlm.github.io/)、[百炼官方模型变更](https://docs.bailian.console.aliyun.com/en/model-studio/newly-released-models) 08-20→08-24；作者组织模型接口仅用 `createdAt` 查制品线索，`Qwen/Qwen3.8-Flash-Next`/FP8 分别 `2026-08-24T08:24:59.000Z` / `08:25:23.000Z`，窗外且并非首次公开时间。[Qwen Code stable 与 nightly](#qwen-code-版本归属与受限采用命题)同日，一家族。 |
+| SRC-DEEPSEEK | [Research & News](https://deepseek.com/en/news/)与 [API Updates](https://api-docs.deepseek.com/updates/)到 08-21／09-10 近界。[Vision Exp API 正文](https://api-docs.deepseek.com/news/news260821/)与日志写明 `2026-08-21`，包括当天的 Harness 0.1.1；[作者模型仓库](https://huggingface.co/deepseek-ai/DeepSeek-V4-Flash-Vision-Exp)和[官方提交记录](https://huggingface.co/deepseek-ai/DeepSeek-V4-Flash-Vision-Exp/commits/main)为独立后续制品事件，不倒填：模型接口 `createdAt=2026-08-31T06:16:18.000Z`，首个 commit `1dac146dc3d0d3e75f6b044d854ce7553c3379a1` 同时，参考实现与卡片发布边界在 08-31，serving recipe 更新在 09-01。 |
+| SRC-MOONSHOT | [Platform Blog](https://platform.kimi.com/blog)可见概览从 2025 起向前，不能代替 2026；[当代官方 Kimi Code 更新](https://www.kimi.com/code/docs/en/kimi-code/whats-new.html) 08-20→08-27；[作者包](https://registry.npmjs.org/@moonshot-ai%2Fkimi-code) `0.38.0` 为 `2026-08-20T13:13:41.488Z`，目标日无包版本。官方 MoonshotAI 定点制品搜索未发现当日提交可升格为独立技术发行。 |
+| SRC-TENCENT-HUNYUAN | [动态 Research](https://hunyuan.tencent.com/research)遵照既有停止，未复访、探测或借其他入口绕开。原稿仅存原窗口的历史结果，不能证明本自然日的完整列表；本项不计零。 |
+| SRC-ZAI | [Research](https://www.zhipuai.cn/zh/research)按“全部”时间排序首页 08-14→08-26，核到列表跨窗；[官方版本说明](https://docs.z.ai/release-notes/new-released)的 08-26 原日期用于排除后续 Flash 发行，不重审 08-14 GLM-5.3。 |
+| SRC-BYTEDANCE-SEED | [Research / Blog](https://seed.bytedance.com/en/research)公开精选 Blog 可见边界到 08-05，另查[论文目录](https://seed.bytedance.com/en/public_papers)（第 1 页，1–20/278，08-18→08-26 跨窗，至 08-06 停止）及 Seed 限定目标日的系统主题搜索。08-26 条目既窗外亦不作为本次发现；不扫第二页或全组织历史。 |
+| SRC-BAIDU-ERNIE | [官方 Research](https://ernie.baidu.com/research/)可见全类别 2026-11-05→2026-05-09 跨窗；[ERNIE 官方制品 feed](https://github.com/PaddlePaddle/ERNIE/releases.atom)可见 4.5 release 仍为 `2025-06-30`。检查至此，没有当日具名新增发布。 |
+| SRC-XIAOMI-MIMO | [MiMo Paper](https://mimo.xiaomi.com/)可读最新研究卡为 `June 29, 2026`。按 Daily 主题定点核 [MiMo-Code release feed](https://github.com/XiaomiMiMo/MiMo-Code/releases.atom) 的近界 v0.1.13 (`updated=2026-08-19T11:00:09Z`)／v0.1.14 (`updated=2026-09-23T08:11:42Z`)，另核作者模型列表和目标日官方域发现，无窗内具名材料；Atom `updated` 不解释为发布时刻。 |
+| SRC-MINIMAX | [英文 Research](https://www.minimax.io/blog)、[中文 Research](https://www.minimaxi.com/blog)可见 Music 3.0 日期 `2026-08-13`，无当日正文；[官方财报新闻](https://www.minimax.io/news/minimax-announces-first-half-2026-financial-results-1787744160)为 `2026-08-26` 且不是技术增量。另核 [Agent Tech Blog](https://agent.minimax.io/docs/techblog) 可读标题日期、定点触达 [OpenAgentCore release](https://github.com/MiniMax-AI/OpenAgentCore/releases) 首页（最早可见 10 月，不作当日历史全量），无当日具名材料。 |
+
+官方域辅助查漏使用 08-22 对应的 `after:2026-08-20 before:2026-08-25`（仅发现边界；日期最终回原件）与模型、推理与训练、Agent、评价、多模态系统主题组合，停在首屏。作者 HF 使用 `/api/models?author=<org>&sort=createdAt&direction=-1&limit=100`，对 Qwen、deepseek-ai、moonshotai、zai-org、ByteDance-Seed、baidu、XiaomiMiMo、MiniMaxAI 仅比较可见创建字段的边界，返回区段均跨过 08-22，不把仓库创建/更新时间、搜索日期或无搜索结果当公开事件。没有从这些辅助入口恢复不到的具名在范围候选需要新增材料请求。
+
+## arXiv：日期限定的查漏与定点排除
+
+[官方公告与发号规则](https://info.arxiv.org/help/availability.html)说明周五/周六（美国东部）没有常规公开公告；周四 20:00 EDT 换算是周五 08:00 BJT，下一批通常周一 08:00 BJT。其公告过程也处理 replacements、withdrawal notices、cross listings 与 journal reference；周六无常规批不是“任何渠道都不可能公开”的推断。用 [DataCite 日期定义](https://support.datacite.org/docs/what-is-the-difference-between-the-created-and-registered-date-in-the-datacite-rest-api)区分登记、创建和公开。
+
+直接检查 [arXiv 官方 08-22 catchup](https://arxiv.org/catchup?subject=cs.LG&date=2026-08-22)，只替换 `subject` 遍及 12 个日报主题入口：`cs.CL`、`cs.LG`、`cs.DC`、`cs.AI`、`cs.CV`、`cs.RO`、`cs.AR`、`cs.PL`、`cs.OS`、`cs.PF`、`cs.IR`、`cs.MA`。12 页均实际 HTTP 200、标题均为对应类别 `on Sat, 22 Aug 2026`，无新投、cross-list 或 replacement 列表；因此停首屏，无题摘队列。[同入口 cs.LG 08-24 阳性对照](https://arxiv.org/catchup?subject=cs.LG&date=2026-08-24)有可见 New、Cross-lists、Replacements 小节（55／57／83），只验证入口能返回公告，不审该日内容。直接日期索引只支持这些分类；其余不从单类外推，另用官方时程和全分类登记联合补强。
+
+| 北京时间自然日 | DataCite 原查询：`client-id=arxiv.content`、`query=registered:[UTC起点 TO UTC终界]`、`page[size]=3` | 响应与停止 |
+| --- | --- | --- |
+| 2026-08-22（目标） | [2026-08-21T16:00:00Z TO 2026-08-22T15:59:59.999Z](https://api.datacite.org/dois?client-id=arxiv.content&query=registered%3A%5B2026-08-21T16%3A00%3A00Z%20TO%202026-08-22T15%3A59%3A59.999Z%5D&page%5Bsize%5D=3) | HTTP 可用，`data=[]`，`meta={total:0,totalPages:0,page:1}`，仅 self，无后页。全分类计数已为零，不再拆分主题查询。 |
+| 2026-08-21（相邻阳性） | [同条件，仅换日期](https://api.datacite.org/dois?client-id=arxiv.content&query=registered%3A%5B2026-08-20T16%3A00%3A00Z%20TO%202026-08-21T15%3A59%3A59.999Z%5D&page%5Bsize%5D=3) | `total=1142,totalPages=381,page=1`，存在 next；停在首 3 行，只作查询阳性对照，不是本日发现分母。[2608.19582](https://api.datacite.org/dois/10.48550/arxiv.2608.19582) 原 `registered=2026-08-21T01:55:42Z`。 |
+| 2026-08-23（相邻周末） | [同条件，仅换日期](https://api.datacite.org/dois?client-id=arxiv.content&query=registered%3A%5B2026-08-22T16%3A00%3A00Z%20TO%202026-08-23T15%3A59%3A59.999Z%5D&page%5Bsize%5D=3) | `total=0,totalPages=0,page=1`；仅作日界对照，不补下一日报。 |
+
+日期元数据不保证召回被迟登记或旧 DOI 的版本，所以再定点对照旧日报的 4 个具名 ID。原 arXiv v1 提交字段与 DataCite 对得上，四项 DOI 都是 `arxiv.content`/`findable`。按官方周五 14:00 EDT 到周一 14:00 EDT 提交对应周一 20:00 EDT 公告，最早日期为 08-25 BJT；已有报告把四项归于 08-25，DataCite 登记界也在同一自然日。以下时间保留原精度，不是实际公告时刻：
+
+| 精确身份 | v1 `Submitted`（UTC） | v1 `Updated`（UTC） | `registered`（UTC） | 处理 |
+| --- | --- | --- | --- | --- |
+| [2608.21836v1 LLM4LLM](https://arxiv.org/abs/2608.21836v1) / [DOI 记录](https://api.datacite.org/dois/10.48550/arxiv.2608.21836) | `2026-08-22T08:12:16Z` | `2026-08-25T00:25:03Z` | `2026-08-25T03:05:36.000Z` | 08-25 归属不变；无本窗修订。 |
+| [2608.21867v1 MemGuard](https://arxiv.org/abs/2608.21867v1) / [DOI 记录](https://api.datacite.org/dois/10.48550/arxiv.2608.21867) | `2026-08-22T09:25:23Z` | `2026-08-25T00:26:48Z` | `2026-08-25T03:06:17.000Z` | 同上。 |
+| [2608.21898v1 Training Needs Trustworthy Worlds](https://arxiv.org/abs/2608.21898v1) / [DOI 记录](https://api.datacite.org/dois/10.48550/arxiv.2608.21898) | `2026-08-22T10:18:45Z` | `2026-08-25T00:28:06Z` | `2026-08-25T03:06:59.000Z` | v2 `Submitted=2026-09-28T15:54:31Z`、`Updated=2026-09-29T03:15:15Z`，亦非本窗；不评窗外修订。 |
+| [2608.21964v1 Repo2Skill-Evo](https://arxiv.org/abs/2608.21964v1) / [DOI 记录](https://api.datacite.org/dois/10.48550/arxiv.2608.21964) | `2026-08-22T14:07:51Z` | `2026-08-25T00:32:34Z` | `2026-08-25T03:08:28.000Z` | 08-25 归属不变；无本窗修订。 |
+
+只查这 4 名旧样本及当日具名来源线索，没有查询全月或重开旧 217 个提交身份；无证据表明这 4 篇当日另有应纳入的原始发布事件，不声称排除所有第三方先公开途径。
+
+## Qwen Code 版本归属与受限采用命题
+
+- [官方稳定发行 v0.22.0](https://github.com/QwenLM/qwen-code/releases/tag/v0.22.0)显示发布时间原始 HTML `datetime=2026-08-22T14:58:36Z`，[作者 npm 发布元数据](https://registry.npmjs.org/@qwen-code%2Fqwen-code) `time["0.22.0"]=2026-08-22T14:56:59.352Z`（都是 08-22 BJT）；固定 commit `1c3a385d9bc83e0b2a1ce5a24454ce1d090595fb`。同日 [nightly](https://github.com/QwenLM/qwen-code/releases/tag/v0.21.14-nightly.20260822.7a4566cb3b) npm `2026-08-22T00:51:00.849Z`，源码有相同 digest 机制，同家族不重复计。较早 [v0.21.15](https://github.com/QwenLM/qwen-code/releases/tag/v0.21.15)（npm `2026-08-20T17:36:46.233Z`）和 [08-21 nightly](https://github.com/QwenLM/qwen-code/releases/tag/v0.21.14-nightly.20260821.9f2342d323)（`2026-08-21T01:15:06.693Z`）均未列 #9527，定点检查 resolver 符号亦无新实现。#9527 的 PR 在 08-20 已见、08-21 已合并；本次取可安装版本的当日发行，不宣称技术首次公开，也不改任何前日报。
+- 采用 [发行说明的 Security & Dependencies](https://github.com/QwenLM/qwen-code/releases/tag/v0.22.0#security--dependencies)与固定版 [resolver](https://github.com/QwenLM/qwen-code/blob/1c3a385d9bc83e0b2a1ce5a24454ce1d090595fb/.github/scripts/resolve-sandbox-image.mjs#L211-L318)、[工作流消费者](https://github.com/QwenLM/qwen-code/blob/1c3a385d9bc83e0b2a1ce5a24454ce1d090595fb/.github/workflows/qwen-autofix.yml#L1149-L1153)的窄切片：tag 可选择镜像版本，但不能作为执行身份；resolver 以本次拉取所报摘要和完整仓库身份匹配本地记录，返回 `repo@digest`，不能验证匹配时拒绝导出，已检查的消费者读 resolver 输出。回退到其他版本候选仍需要重新绑定；这不等于必须使用指定版本、验证发布者签名、隔离可信运行环境或整个 Agent 安全。[定点回归源](https://github.com/QwenLM/qwen-code/blob/1c3a385d9bc83e0b2a1ce5a24454ce1d090595fb/.github/scripts/resolve-sandbox-image.test.mjs#L142-L257)覆盖匹配接受和缺摘要、不匹配拒绝；只静态检查这些测试，未执行 Docker/CI，未复现任何攻击，性能不适用。
+- 同一个 release 的 [HITL 固定设计](https://github.com/QwenLM/qwen-code/blob/1c3a385d9bc83e0b2a1ce5a24454ce1d090595fb/docs/design/daemon-ask-user-question-restore.md)只在显式启用（默认关闭）、连接主会话且当前空闲、尾部仅有合格未回答询问时恢复等待，并重新发出带新 request ID 的请求，不重用旧许可，不支持混合工具或启动时自动恢复。仅作为同家族的交互恢复边界，不解释为持久授权、新执行能力或通用 exactly-once。
+- 同发行的 [依赖安全门](https://github.com/QwenLM/qwen-code/pull/9584)从报告模式改为阻断已声明高严重度门槛，在该仓清理基线后才启用，这是 CI 发布策略，不是 Agent 执行期间的鉴权；单独的依赖更新、可选工具默认值与交互界面调整未形成另一家族。没有把 release note 的无已知破坏性变更解释成所有环境均兼容。
+
+评分对象为“端到端镜像对象约束：选择到实际执行”，Design Delta 2（具体可执行身份更正）+ System Reach 2（拉取、解析与消费步骤）+ Durability 2（稳定对象边界）= 6；有实际安全正确性变化，走定点深入。Books 对读：[Ch72 Supply-chain Integrity](../../../../../books/part-06-ai-infrastructure/72-security.md#supply-chain-integrity)已明确 runtime 执行须为已审资产、在 admission/load 校验 image digest 和 attestation、签名不替代安全策略；[Ch81 Human-in-the-Loop](../../../../../books/part-07-agent/81-workflow.md#human-in-the-loop)已把审阅、等待和授权收进 workflow state，并区分未批准状态的后续交互恢复和重新授权。此发行是具体实现例证，现有正文无需重复修改。

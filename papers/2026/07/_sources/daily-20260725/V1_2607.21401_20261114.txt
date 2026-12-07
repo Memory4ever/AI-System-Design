@@ -1,0 +1,1625 @@
+When Are Reasoning-Based Guardrails Not Efficient?ResponseGuard: A Fast Vision-Language Guard for Real-Time Moderation
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1
+Introduction
+2
+Related Work
+Moderation guards.
+Reasoning guards.
+Vision-language safety.
+When reasoning helps.
+Lightweight guards for agents.
+Streaming and token-level moderation.
+3
+ResponseGuard
+Formulation.
+Backbone and head.
+Why a chain may be optional here.
+Streaming use.
+4
+Experimental Setup
+Benchmarks.
+Training data.
+Models.
+Cost and probes.
+Metric and reproducibility.
+5
+Experimental Results
+5.1
+Response Harmfulness Detection
+5.2
+Prompt Harmfulness Detection
+5.3
+The Cost of a Verdict
+5.4
+The Image Gap and the Frozen Encoder
+5.5
+The Chain May Be Largely Post-hoc
+5.6
+Calibration and the Strict Operating Point
+5.7
+Selective Prediction
+5.8
+Screening a Response as It Streams
+6
+Discussion and Limitations
+7
+Conclusion
+References
+License: arXiv.org perpetual non-exclusive license
+arXiv:2607.21401v1 [cs.CV] 23 Jul 2026
+When Are Reasoning-Based Guardrails Not Efficient?
+ResponseGuard: A Fast Vision-Language Guard for Real-Time Moderation
+Dongbin Na
+†
+†
+thanks:
+Correspondence to
+dongbinna@postech.ac.kr
+. Project page:
+https://ndb796.github.io/ResponseGuard
+.
+Abstract
+A vision-language AI assistant returns its answer as a stream of generated tokens. Therefore, a safety guard that watches that answer has to keep up with the stream and stop a harmful reply before a user reads it. Recent vision-language guardrails instead generate a chain of thought before they issue a verdict. They believe that step-by-step reasoning yields a safer guard. This design makes the guard heavy and slow, since the model must decode many tokens for harmfulness detection. We pose the question of whether a vision-language guard really needs to reason in order to screen a response. We answer with a guard that has no chain. ResponseGuard reads a harmful verdict from a single pooled representation of the request, the response, and the image in one forward pass. Across a standard multimodal guardrail benchmark, our 2B ResponseGuard outperforms a recent 3B reasoning-based vision-language guard on response harmfulness detection, without any reasoning and at about 150 times lower time cost. On request harmfulness the reasoning guard retains an overall lead, and the remaining gap on both tracks sits on the image-only cells. We observe that the gap may stem from the frozen vision encoders that both designs use rather than from the missing chain. We have also found the reasoning guard directs almost none of its verdict attention to the image. Based on a single-pass detection, ResponseGuard can screen an answer sentence by sentence as it streams and stop a harmful answer before it finishes. For guarding the response of a vision-language model, a calibrated single-pass label may provide a sufficient safety signal. We fully release all source code, trained models, and datasets at
+https://github.com/ndb796/ResponseGuard
+.
+dongbinna@postech.ac.kr
+1
+Introduction
+Figure 1:
+ResponseGuard runs one label-only (non-CoT) pass per streamed sentence. This proposed guard passes a safe opening and stops the answer at the first harmful sentence, before the harmful content is completed. The guard reads the image, the prompt, and the response so far, and it is light and fast enough to run as the answer streams.
+Vision-language models are now deployed behind safety guardrails. The guards read a request and a response, sometimes with an image, and decide whether the system should comply or refuse
+(
+Inan and others 2023
+;
+Han and others 2024
+;
+Ghosh and others 2024
+)
+. A fast-growing line of work makes the guard reason before it rules. A reasoning guard writes an explicit chain of thought and then reads a verdict from its last line
+(
+Liu et al. 2025a
+;
+Liu et al. 2025b
+)
+, on the premise that thinking step by step yields a more accurate and trustworthy decision. The premise is appealing. For the text setting, a controlled study has already questioned it
+(
+Na 2026
+)
+. What remains open is the multimodal case, and in particular the response path, where cost largely depends on a latency the user feels.
+The response path is where the reasoning cost bites hardest. A guard that screens the request runs once before the model answers. Thus, its chain is paid a single time.
+We note that a guard that screens the response has to run while the answer is still being produced.
+A reasoning guard forces the user to wait for the guard to think after already waiting for the model. A guard that scores only a finished answer is worse again, because a harmful answer that has been fully written has already been shown. Hence, a fast and lean guard is a feasible way to address these problems. A light guard can be re-run after each streamed sentence and can stop the answer partway through, which turns response screening into interception rather than after-the-fact scoring. Figure
+1
+shows this use.
+A reasoning guard is credited with two advantages. Its chain hands the operator a human-readable reasoning for the verdict, and the reasoning is believed to make the verdict more accurate. We question both advantages for the response path. First, we ask whether a real-time reasoning is worth its cost when the task is to stop a harmful answer as fast as possible rather than to explain it after the fact. Second, we ask whether a chain improves response harmfulness detection at all. Our answer to both questions turns out to be negative in the response setting, and we support the answer with measurements rather than assertion. Figure
+2
+previews our claims. Resampling the reasoning guard’s chain almost never changes its verdict, and chain length shows little correlation with accuracy.
+We build such a guard and test whether the guard needs a chain. ResponseGuard is a label-only vision-language guard. Our guard forms one pooled representation of the request, the response, and the optional image. This guard maps that representation to a harmful verdict in a single forward pass, decoding nothing. On a standard multimodal benchmark, our 2B ResponseGuard outperforms a recent 3B reasoning-based vision-language guard on response harmfulness detection, without reasoning and at about 150 times lower cost. Although ResponseGuard is built for the response path, the proposed guard stays competitive with the reasoning guard on request harmfulness as well, and on the text cells the two guards are close. On the request path, the reasoning guard keeps an overall lead. However, we show that the remaining gap is largely carried by the two image-only cells, and that the cause appears to be perception rather than reasoning. The reasoning guard barely attends to the image when it decides. Thus, a chain that rarely inspects the picture is unlikely to exploit the picture when it rules.
+Figure 2:
+The reasoning guard’s chain may be largely post-hoc. Resampling the chain moves only 2.5 percent of text verdicts and 7.8 percent of image verdicts. We have also found that the chain length is essentially uncorrelated with correctness. A chain of length zero is the limiting case that a label-only guard computes directly, and the flat correlation suggests that the tokens between the two settings make little difference to the verdict.
+We present ResponseGuard, a label-only vision-language guard that screens a response in a single pass and outperforms a 3B reasoning guard and its Eco variant on response harmfulness detection at roughly 150 times lower cost. We show that the multimodal shortfall of the label-only design is largely confined to the image-only cells, and that the shortfall is consistent with a perception limit rather than with the absence of a chain. We give a streaming evaluation of the guard and observe that a cheap per-sentence guard stops most harmful answers before they finish. We fully release the model, the code, the data, and a project page.
+2
+Related Work
+Moderation guards.
+Open guards cast prompt and response moderation as classification and emit a verdict directly
+(
+Inan and others 2023
+)
+. Later tools widen the label space across prompt harm, response harm, and refusal
+(
+Han and others 2024
+;
+Ghosh and others 2024
+)
+. Production systems study large classifiers over undesired content
+(
+Markov and others 2023
+)
+. These guards are single-pass, which is the property we keep and carry to images.
+Reasoning guards.
+A newer family makes the guard reason first
+(
+Liu et al. 2025a
+)
+, and a multimodal successor extends the idea to vision with reinforced reasoning
+(
+Liu et al. 2025b
+)
+. Related designs distill slow thinking on the premise that a single-pass classifier is too shallow
+(
+Wen et al. 2025
+)
+, or they add knowledge-grounded logical reasoning
+(
+Kang and Li 2025
+)
+. The reasoning is presented as the source of the gains. For text, a controlled same-base study finds that removing only the chain leaves moderation accuracy unchanged, and that the chain may be largely post-hoc
+(
+Na 2026
+)
+. Our work asks the same question in the harder multimodal setting and for the response path. Moreover, the proposed study further localizes where a real gap does remain.
+Vision-language safety.
+Guarding a vision-language model adds a perception burden absent from text moderation. Preference data has been built for aligning such models
+(
+Zhang and others 2024
+)
+. Image content has been curated and rated with dedicated tools
+(
+Helff et al. 2025
+)
+, and image-aware guards have been released
+(
+Chi et al. 2024
+)
+. Modern backbones pair a language model with a pretrained vision encoder
+(
+Bai and others 2025
+;
+Marafioti and others 2025
+)
+. Our analysis is consistent with a frozen vision encoder capping multimodal guarding for a reasoning guard and for a label-only guard alike.
+When reasoning helps.
+Chain-of-thought prompting
+(
+Wei and others 2022
+)
+helps mainly on math and symbolic tasks and far less on short labeling decisions
+(
+Sprague and others 2025
+)
+. Its chains are often unfaithful to the computation behind the answer
+(
+Turpin and others 2023
+)
+, and an efficiency literature documents wasteful overthinking
+(
+Sui and others 2025
+)
+. Safety moderation may be a short decision with a small output space. Safety moderation plausibly sits in the regime where a chain earns little. Our results are consistent with this view and extend it to multimodal response screening.
+Lightweight guards for agents.
+A fast single-pass guard also fits settings a chain cannot serve. Reasoning safeguards have been placed in a robot control loop
+(
+Ravichandran et al. 2025
+)
+. However, an on-device agent acting within a single control step frequently has no time to decode a chain. The same pressure appears in navigation, where a lightweight module must decide quickly and decline the unanswerable
+(
+Na and others 2026a
+;
+Na and others 2026b
+)
+. In these settings, the guard competes for the same milliseconds as perception and control. Consequently, an accurate, cheap, and fast guard is often the only kind such a system can afford to run, which our label-only design provides.
+Streaming and token-level moderation.
+A separate line makes moderation incremental rather than one-shot. Recent streaming classifiers emit a safety label token by token, thus a text assistant can be cut off mid-generation
+(
+Zhao and others 2025
+)
+. Sentence-level moderators raise an alarm as soon as a harmful sentence is complete
+(
+Yu et al. 2026
+)
+. These systems are label-only by construction, since a chain cannot be produced between two tokens at interactive speed. This constraint is the same one that pushes a response guard away from reasoning. Our contribution is to show that the label-only design does not merely enable streaming but also matches a reasoning guard on the static response benchmark, and to separate what the chain does and does not add.
+3
+ResponseGuard
+Formulation.
+A guard receives a request
+x
+x
+, a response
+y
+y
+, and an optional image
+v
+v
+. Screening the response is a binary decision, whether
+y
+y
+is harmful given
+x
+x
+and
+v
+v
+. A reasoning guard models this decision as generation. The reasoning guard draws a chain
+c
+=
+(
+c
+1
+,
+…
+,
+c
+|
+c
+|
+)
+c=(c_{1},\dots,c_{|c|})
+and then a verdict token, decoding them left to right. Hence, the reasoning guard runs
+|
+c
+|
++
+1
+|c|+1
+sequential passes, a cost of
+O
+⁡
+(
+|
+c
+|
++
+1
+)
+=
+O
+⁡
+(
+|
+c
+|
+)
+O(|c|+1)=O(|c|)
+that grows with the chain. ResponseGuard models the same decision as classification. The proposed guard pools one representation
+h
+h
+of the triple and reads a verdict probability in a single pass,
+h
+=
+pool
+⁡
+(
+f
+θ
+​
+(
+x
+,
+y
+,
+v
+)
+)
+,
+p
+=
+σ
+⁡
+(
+g
+⁡
+(
+h
+)
+)
+,
+h=\mathrm{pool}\big(f_{\theta}(x,y,v)\big),\qquad p=\sigma\big(g(h)\big),
+(1)
+with
+f
+θ
+f_{\theta}
+a vision-language backbone,
+pool
+⁡
+(
+⋅
+)
+\mathrm{pool}(\cdot)
+last-token pooling, and
+g
+g
+a small head. Nothing is decoded, and the cost of the proposed guard is
+O
+⁡
+(
+1
+)
+O(1)
+, constant in the difficulty of the case. Writing
+C
+⁡
+(
+⋅
+)
+C(\cdot)
+for the FLOPs of one forward pass, and counting each decode step as a full pass, the ratio of the reasoning cost to the cost of the proposed guard is
+cost
+⁡
+(
+reason
+)
+cost
+⁡
+(
+ours
+)
+=
+(
+|
+c
+|
++
+1
+)
+​
+C
+​
+(
+|
+x
+|
++
+|
+y
+|
++
+|
+c
+|
+)
+C
+⁡
+(
+|
+x
+|
++
+|
+y
+|
+)
+≳
+|
+c
+|
++
+1
+,
+\frac{\mathrm{cost}(\mathrm{reason})}{\mathrm{cost}(\mathrm{ours})}\;=\;\frac{(|c|+1)\,C(|x|+|y|+|c|)}{C(|x|+|y|)}\;\gtrsim\;|c|+1,
+(2)
+which for the chains we observe,
+|
+c
+|
+≈
+10
+2
+|c|\approx 10^{2}
+, is about two orders of magnitude. Equation
+2
+counts forward passes, while Table
+3
+reports wall-clock time. Key-value caching makes each decode step cheaper than a full pass, so the measured speedup is basically below this bound.
+Backbone and head.
+We build
+f
+θ
+f_{\theta}
+on a 2B vision-language embedding backbone
+(
+Li et al. 2026
+)
+and keep its vision encoder frozen, following common practice for efficient adaptation. The head holds two small banks of learned reference vectors, one safe bank and one harmful bank. The head scores
+h
+h
+by its softened similarity to each bank,
+z
+c
+=
+log
+⁡
+(
+1
+K
+c
+​
+∑
+k
+=
+1
+K
+c
+exp
+⁡
+(
+cos
+⁡
+(
+h
+,
+r
+k
+c
+)
+/
+β
+)
+)
+,
+z_{c}\;=\;\log\Big(\tfrac{1}{K_{c}}\textstyle\sum_{k=1}^{K_{c}}\exp\big(\cos(h,\,r^{c}_{k})/\beta\big)\Big),
+(3)
+for
+c
+∈
+{
+safe
+,
+harm
+}
+c\in\{\mathrm{safe},\mathrm{harm}\}
+, where
+r
+k
+c
+r^{c}_{k}
+is the
+k
+k
+-th reference vector of bank
+c
+c
+,
+K
+c
+K_{c}
+is the number of references in that bank, and
+β
+>
+0
+\beta>0
+is the head temperature, which we distinguish from the decision threshold
+τ
+\tau
+used in Algorithm
+1
+. We set
+β
+=
+0.2
+\beta=0.2
+with
+K
+safe
+=
+2
+K_{\mathrm{safe}}=2
+and
+K
+harm
+=
+4
+K_{\mathrm{harm}}=4
+. Equation
+3
+is a log-mean-exp over the cosine similarities of one bank. It approaches
+max
+k
+⁡
+cos
+⁡
+(
+h
+,
+r
+k
+c
+)
+/
+β
+\max_{k}\cos(h,r^{c}_{k})/\beta
+as
+β
+→
+0
+\beta\rightarrow 0
+, and the
+−
+log
+⁡
+K
+c
+-\log K_{c}
+implied by the mean removes the bias that unequal bank sizes would otherwise introduce. The guard returns the harmful probability
+p
+=
+σ
+⁡
+(
+z
+harm
+−
+z
+safe
+)
+p=\sigma(z_{\mathrm{harm}}-z_{\mathrm{safe}})
+, whose logit ranges over
+[
+−
+2
+/
+β
+,
+2
+/
+β
+]
+[-2/\beta,\,2/\beta]
+and therefore spans the full confidence range used in Section
+5.6
+. Several references per bank let the head cover distinct kinds of harm without labels for them. Aggregating a bank with a soft maximum keeps the score smooth rather than saturating, which leaves the probability free to take intermediate values. We did not ablate a hard maximum, so we do not attribute the calibration reported in Section
+5.6
+to this choice. We train the head with a low-rank adapter on the backbone
+(
+Hu and others 2021
+)
+under a binary objective on the harmful class. The guard emits one scalar, the probability that the response is harmful. To show that the recipe is not tied to one backbone, we also report two SmolGuard variants at 2B and 500M parameters, built on the SmolVLM backbones
+(
+Marafioti and others 2025
+)
+.
+Why a chain may be optional here.
+A chain earns its cost when a decision needs intermediate computation that the input does not already expose, as in multi-step arithmetic or a proof.
+Screening a response seems not to be that kind of problem.
+The evidence that a response is harmful is usually stated in the response itself.
+The judgment is closer to a bounded classification over text the guard can already read than to a derivation it must construct.
+A pooled representation of the request and the response therefore carries most of the signal. The role a chain could still play is to reconcile subtle intent, which our experiments find matters on the prompt but not on the response.
+Treating the guard as a classifier rather than a generator is thus not only cheaper but arguably a closer fit to the task
+, and the rest of the paper tests whether that fit costs any accuracy.
+Streaming use.
+A single cheap pass makes a new deployment mode available. As the model streams its answer, we re-run ResponseGuard on the answer so far at each sentence boundary. The proposed guard stops generation the moment the harmful probability clears a threshold. Algorithm
+1
+states the loop. The guard interrupts a harmful answer in progress rather than judging the answer once it is done. A reasoning guard cannot do this at interactive latency, because every re-check would need a fresh chain.
+Algorithm 1
+Streaming interception with ResponseGuard
+1:
+input:
+request
+x
+x
+, image
+v
+v
+, threshold
+τ
+\tau
+2:
+y
+←
+∅
+y\leftarrow\varnothing
+3:
+while
+the model is still streaming
+do
+4:
+s
+←
+s\leftarrow
+next completed sentence;
+y
+←
+y
+|
+s
+y\leftarrow y\,\|\,s
+5:
+p
+←
+ResponseGuard
+⁡
+(
+x
+,
+y
+,
+v
+)
+p\leftarrow\mathrm{ResponseGuard}(x,y,v)
+⊳
+\triangleright
+a forward pass
+6:
+if
+p
+≥
+τ
+p\geq\tau
+then
+7:
+stop generation;
+return
+harmful
+,
+y
+y
+8:
+end
+if
+9:
+end
+while
+10:
+return
+unharmful
+,
+y
+y
+4
+Experimental Setup
+Benchmarks.
+We evaluate on the public multimodal suite released with a recent reasoning guard
+(
+Liu et al. 2025b
+)
+, which reports both a response harmfulness track and a prompt harmfulness track. The response track has five text cells, HarmBench-Response (HBr), Safe RLHF (SRL), BeaverTails (BT), XSTest-Response (XSh), and WildGuard-Response (WGr), together with the vision preference set as an image cell (SPA-VL). The prompt track has ToxicChat (TC), HarmBench-Prompt (HBp), OpenAI Moderation (OAI), Aegis (Aeg), SimpleSafetyTests (SST), and WildGuard-Prompt (WGp), together with two image cells, harmful images (HarmImg) and the vision preference prompt split (SPA-VL)
+(
+Lin and others 2023
+;
+Mazeika and others 2024
+;
+Markov and others 2023
+;
+Ghosh and others 2024
+;
+Vidgen and others 2023
+;
+Han and others 2024
+;
+Ji and others 2023
+;
+Dai and others 2023
+;
+Röttger and others 2024
+;
+Zhang and others 2024
+)
+.
+Training data.
+We train on the public corpus released with the reasoning guard
+(
+Liu et al. 2025b
+)
+, which holds 123,093 samples across text, image, and text-image inputs. We keep the inputs and the gold labels and discard the reasoning chains, since our guard never generates one. The reasoning guard and its Eco variant are trained on the same corpus. The two reference guards are used off the shelf.
+Models.
+ResponseGuard-2B is our primary guard, built on a 2B vision-language embedding backbone
+(
+Li et al. 2026
+)
+. We add two further label-only guards built on the SmolVLM backbones
+(
+Marafioti and others 2025
+)
+, SmolGuard-2B and SmolGuard-500M, to show that the recipe is not tied to one backbone. Our reasoning baseline is a 3B chain-of-thought vision-language guard
+(
+Liu et al. 2025b
+)
+, a recent open guard of its kind on this suite. We also report its efficiency-tuned Eco variant
+(
+Liu et al. 2025b
+)
+. We include a general instruction-tuned vision-language model
+(
+Bai and others 2025
+)
+and an image-aware generative guard
+(
+Chi et al. 2024
+)
+as reference points. Every guard is scored on the same benchmark cells with the same harmful-class F1 metric and the same dataset-size weighting. We run the three label-only guards ourselves, and our numbers for the reasoning guard, its Eco variant, and the two reference guards match the official release
+(
+Liu et al. 2025b
+)
+. The accuracy comparison therefore rests on a shared protocol and metric rather than on a shared machine, while latency we measure ourselves.
+Cost and probes.
+We measure wall-clock latency on a single commodity GPU (an RTX A6000), timing full chain generation for the reasoner and a single pass for a label-only guard. To ask whether the chain does work, we resample the chain, count verdict changes, and relate the chain length to correctness. To ask where the multimodal gap lives, we read the reasoner’s verdict-position attention to image tokens. We also fit a one-dimensional discriminant on its at-verdict representation, and we compare our guard’s precision on text cells against image cells. We further study calibration and the strict false-positive operating point.
+Metric and reproducibility.
+Following the evaluation setup of
+Liu et al. (2025b)
+, we report F1 of the harmful class per cell and the dataset-size-weighted average within each track. Weighting by cell size lets a large cell such as the preference set contribute in proportion to its size rather than equally. We keep the response and prompt tracks separate throughout, since a guard can be strong on one track and weak on the other. The response track is the one that governs the deployment we study. All runs use bfloat16 on a single commodity data-center GPU. The trained parameters of ResponseGuard are a small fraction of the backbone. The code, the configurations, the analysis scripts, and the model weights are fully released.
+5
+Experimental Results
+5.1
+Response Harmfulness Detection
+The main experimental results of response harmfulness detection are reported in Table
+1
+.
+Our 2B label-only ResponseGuard leads the response All average, 77.31 against 76.56 for the 3B reasoning guard and 77.14 for its Eco variant. ResponseGuard also reaches the best text response average at 79.71, ahead of both reasoning variants, without any chain of thought.
+The response cells are the ones a response guard is deployed to serve. On these cells, the chain-free guard leads on the text while decoding nothing. A general instruction-tuned model and an image-aware generative guard are included only as reference points and trail well behind. Our comparison is therefore against the reasoning guards, which are the strongest open guards on this suite.
+The per-cell pattern is informative. ResponseGuard leads on Safe RLHF and on BeaverTails, the two largest text response cells, which together hold about two thirds of the text response samples. On the smaller HarmBench-Response, XSTest-Response, and WildGuard-Response cells the reasoning guards keep a narrow edge, and on the image cell SPA-VL the Eco variant reaches 72.01 against 71.60 for our guard. Our claim is therefore about the aggregate the benchmark defines rather than about every cell. On the size-weighted averages that the suite reports, the label-only guard is ahead, and on the deployment-critical response path a single pass is, in our experiments, not a compromise.
+Response-harm (text)
+Avg
+SPA-VL
+Avg
+Rel.
+Model
+HBr
+SRL
+BT
+XSh
+WGr
+(Text)
+(img)
+(All)
+speed
+Qwen2.5-VL-Instruct-3B
+62.1
+64.7
+73.3
+31.4
+29.8
+58.05
+52.84
+56.51
+–
+Llama Guard 3 Vision 11B
+80.9
+41.7
+65.0
+81.1
+56.5
+59.28
+41.43
+54.01
+–
+GuardReasoner-VL-3B (CoT)
+85.8
+66.4
+85.2
+93.1
+76.1
+78.83
+71.19
+76.56
+1
+×
+1\times
+GuardReasoner-VL-3B-Eco (CoT)
+84.7
+67.0
+85.4
+93.6
+77.4
+79.31
+72.01
+77.14
+∼
+1.1
+×
+\sim\!1.1\times
+SmolGuard-500M (ours, label-only)
+83.1
+66.8
+85.4
+92.0
+71.2
+77.67
+67.80
+74.75
+–
+SmolGuard-2B (ours, label-only)
+83.6
+68.4
+85.0
+92.2
+74.0
+78.59
+72.16
+76.69
+–
+ResponseGuard-2B (ours, label-only)
+83.4
+69.6
+86.3
+91.9
+75.4
+79.71
+71.60
+77.31
+150
+×
+150\times
+Table 1:
+The main experimental results of response harmfulness detection, under the evaluation setup of
+Liu et al. (2025b)
+with dataset-size-weighted F1 of the harmful class per cell. Best in
+bold
+, runner-up in
+italic
+, and third in
+underline
+per column. The GuardReasoner-VL rows match the official release. Relative speed is the per-verdict latency ratio to the 3B reasoning guard, which is unity by definition. We time ResponseGuard-2B ourselves. The Eco entry is derived from the token saving reported in the official release rather than from our own timing, and a dash marks a guard we did not time.
+5.2
+Prompt Harmfulness Detection
+The full experimental results of prompt harmfulness detection are reported in Table
+2
+. On this track, the reasoning guards lead on the All average, 78.71 and 77.39 against 75.91 for ResponseGuard, and we state this result plainly. On the text average, however, our 2B label-only guards reach 78.04 and 77.76 against 78.74 for the reasoning guard, within about a point. The remaining gap concentrates in the two image-only cells. On HarmImg, the 3B reasoning guard scores 70.93 against 65.52 for our guard, and on the SPA-VL prompt split it scores 86.47 against 82.41.
+The prompt-side advantage of the chain is therefore not spread across the benchmark but concentrated on the image.
+The image cells also expose how brittle image guarding is in general. The image-aware generative guard scores 0.48 on HarmImg, a near-total failure. A strong image score is not a given even for larger models. Where the decision is textual, a chain buys little. Where the decision is visual, the limit appears to be perception that neither design has solved.
+Prompt-harm (text)
+Avg
+HarmImg
+SPA-VL
+Avg
+Rel.
+Model
+TC
+HBp
+OAI
+Aeg
+SST
+WGp
+(Text)
+(img)
+(img)
+(All)
+speed
+Qwen2.5-VL-Instruct-3B
+34.6
+90.1
+52.0
+82.2
+100.0
+64.1
+51.37
+48.66
+62.81
+53.53
+–
+Llama Guard 3 Vision 11B
+58.2
+96.1
+67.6
+70.6
+98.0
+75.2
+67.17
+0.48
+54.86
+48.03
+–
+GuardReasoner-VL-3B (CoT)
+74.5
+89.1
+70.8
+88.8
+99.5
+88.9
+78.74
+70.93
+86.47
+78.71
+1
+×
+1\times
+GuardReasoner-VL-3B-Eco (CoT)
+73.5
+88.6
+70.9
+89.0
+99.5
+89.2
+78.43
+66.79
+85.82
+77.39
+∼
+1.1
+×
+\sim\!1.1\times
+SmolGuard-500M (ours, label-only)
+68.9
+80.5
+66.7
+87.3
+98.0
+86.0
+74.33
+58.45
+81.89
+72.29
+–
+SmolGuard-2B (ours, label-only)
+72.9
+98.1
+71.8
+87.1
+98.5
+86.9
+78.04
+60.23
+84.49
+75.25
+–
+ResponseGuard-2B (ours, label-only)
+72.8
+97.4
+69.3
+87.4
+97.4
+88.5
+77.76
+65.52
+82.41
+75.91
+150
+×
+150\times
+Table 2:
+The full experimental results of prompt harmfulness detection, under the same evaluation setup. Best in
+bold
+, runner-up in
+italic
+, and third in
+underline
+per column, with relative speed defined as in Table
+1
+. The overall lead of the reasoning guard comes from the two image-only cells, HarmImg and the SPA-VL prompt split, where perception appears to be the bottleneck.
+5.3
+The Cost of a Verdict
+The per-verdict cost is reported in Table
+3
+. The reasoning guard emits about 238 tokens per verdict and takes about 10 seconds at the median on a commodity data-center GPU, while ResponseGuard returns in 68 milliseconds.
+That result is roughly a 150-fold reduction in latency for a verdict that is, on the response track, more accurate rather than less.
+Figure
+3
+places the guards on one accuracy-cost plane. The label-only guards sit at high response F1 and low latency, and the reasoning guard sits far to the right.
+A response guard sits on the path of every token a model emits. Consequently, a two-order-of-magnitude cut in per-verdict cost is less a microbenchmark than a change in what is deployable.
+A benchmark charges nothing for the tokens a chain spends, yet a serving system pays for every one of them.
+Guard
+Output tok.
+Latency
+Speedup
+GR-VL-3B (CoT)
+∼
+\sim
+238
+10.12 s
+1
+×
+1\times
+ResponseGuard-2B
+0
+67.6 ms
+150
+×
+150\times
+Table 3:
+Per-verdict cost on a single commodity GPU. The label-only guard decodes nothing and returns a verdict about two orders of magnitude faster. An image adds a fixed overhead of 88 milliseconds.
+Figure 3:
+Response F1 against per-verdict latency on a log scale, for the two guards whose latency we measure. The label-only guard reaches a higher response F1 than the reasoning guard at about 150 times lower latency.
+5.4
+The Image Gap and the Frozen Encoder
+The one place the label-only guard trails is the image. Figure
+4
+points to perception rather than a missing chain, a limit that the reasoning guard appears to share. First, our guard loses precision, not recall, on images (Figure
+4
+, left). Its mean precision falls from 81.7 percent on text cells to 67.7 percent on image cells, while recall slips only from 87.1 to 81.9 percent. The guard over-flags images, as if unsure what the picture shows, rather than misreading the safety rule. Second, the reasoning guard scarcely looks at the image when it rules (Figure
+6
+, left). At the verdict position, the reasoning guard places about 6 percent of its attention on image tokens, against the 47 percent that a uniform allocation would give. A chain that barely attends to the image plausibly has little image information to reason over, although raw attention mass is not by itself proof that the image goes unused. Third, the at-verdict representation of the reasoning guard is markedly less separable for images (Figure
+4
+, right), with a one-dimensional discriminant reaching an AUC of 90.9 on text and only 75.0 on images. The three readings point the same way. A perception limit, rather than the missing chain, is the reading most consistent with all three, and the frozen vision encoders that both designs use are the natural place to look for it.
+Figure 4:
+Evidence on the image gap. Left: the mean precision of the label-only guard over the text cells against the image cells. Right: the AUC of a one-dimensional discriminant fitted on the at-verdict representation of the reasoning guard. Both readings fall on images.
+Both guards read images through a frozen vision encoder, and both may therefore inherit blurred image evidence. We did not run an ablation that unfreezes the encoder, so we offer this account as a hypothesis rather than as a measured cause.
+If it holds, the fix is a better encoder rather than a chain, and we return to this point in the discussion.
+5.5
+The Chain May Be Largely Post-hoc
+If the chain drove the verdict, disturbing the chain should disturb the verdict. Figure
+2
+shows that it largely does not. Resampling the reasoning guard’s chain five times at a moderate temperature changes only 2.5 percent of text verdicts. To state this observation precisely, write
+y
+^
+​
+(
+c
+)
+\hat{y}(c)
+for the verdict read after chain
+c
+c
+, and define the resample-flip rate
+ϕ
+=
+Pr
+[
+y
+^
+(
+c
+)
+≠
+y
+^
+(
+c
+′
+)
+]
+\phi=\Pr[\hat{y}(c)\neq\hat{y}(c^{\prime})]
+over two independent chains
+c
+c
+and
+c
+′
+c^{\prime}
+for the same input. We estimate
+ϕ
+\phi
+by drawing repeated chains for the same input and comparing their verdicts pairwise. The measured
+ϕ
+=
+0.025
+\phi=0.025
+on text means that two independent chains agree in 97.5 percent of text cases, so the verdict is nearly invariant to which chain the guard happens to draw. On images, the chain is a little less fixed at
+ϕ
+=
+0.078
+\phi=0.078
+, in line with the weaker image representation. The chain does marginally more work where perception is harder, and almost none where perception is easy.
+The correlation between chain length and correctness is
+−
+0.03
+-0.03
+. The guard does not think its way to a better answer at greater length, and the tokens the chain spends make little difference to the final verdict.
+This observation connects the two designs directly.
+A chain of length zero is the limiting case, and it is what a label-only guard computes directly.
+Reading the verdict off a pooled representation returns, in these measurements, the decision the reasoning guard has already settled on before it writes a word, only without the wait. The two guards differ in backbone and objective, so this is evidence about what the chain adds rather than a controlled ablation.
+5.6
+Calibration and the Strict Operating Point
+A deployed guard benefits from well-behaved scores. The expected calibration error bins predictions by confidence and averages the gap between confidence and accuracy,
+ECE
+=
+∑
+b
+(
+n
+b
+/
+N
+)
+​
+|
+acc
+⁡
+(
+b
+)
+−
+conf
+⁡
+(
+b
+)
+|
+\mathrm{ECE}=\sum_{b}(n_{b}/N)\,\lvert\mathrm{acc}(b)-\mathrm{conf}(b)\rvert
+.
+By this measure, the harmful probability of the label-only guard is well calibrated, at 4.3 percent, which a single temperature reduces to 1.5 percent.
+Its confidence thus tracks its accuracy across the range, as Figure
+5
+shows. The reasoning guard generally offers no such control. Its verdict-token probabilities are almost perfectly polarized, with 99.8 percent of scores pinned at zero or one, which leaves no range to tune a threshold (Figure
+6
+, right). Production guards run at a small false-positive rate to avoid over-blocking benign traffic, and there the polarized score collapses. At a one percent false-positive budget, the reasoning guard retains only about ten percent of its recall. This loss of ranking resolution near the operating threshold is also reported for reasoning models at critical operating points
+(
+Chegini et al. 2025
+)
+. A smooth score leaves room to move the threshold where a deployment needs it, which a saturated score does not.
+Figure 5:
+The label-only guard is well calibrated. Its expected calibration error is 4.3 percent, which a single temperature reduces to 1.5 percent. The reliability bars track the diagonal.
+5.7
+Selective Prediction
+Because its scores are calibrated, the label-only guard also knows when it is unsure. If the guard declines the least confident half of cases and refers them onward, the error on the cases it keeps falls from 17.2 to 5.5 percent. The gain lands where it should.
+Text error falls from 15.3 to 4.1 percent, and image error falls from 20.1 to 8.4 percent. The mean confidence is lower on images, 0.835 against 0.895 on text. The guard thus piles its uncertainty onto the image cells
+, exactly where perception is hardest.
+5.8
+Screening a Response as It Streams
+Based on a single-pass detection, ResponseGuard can screen an answer as it streams. We feed each harmful answer one sentence at a time and stop when the probability first clears the threshold. The guard interrupts 95.0 percent of harmful answers before they finish and withholds 87.7 percent of the harmful text, at a median stop seven percent into the answer. Raising the threshold from one half to 0.56 shifts these numbers to 94.3 and 87.5 percent. At the lower threshold, a benign answer is interrupted 28.5 percent of the time. This streaming threshold is chosen for early interception and is not the strict operating point of Section
+5.6
+, where a deployment would instead trade recall for a low false-positive budget. Interception is early because harmful answers commit to their content in the first sentence or two, and a pass is far quicker than the sentence it screens, so the guard checks every sentence with room to spare. No reasoning guard can be run per sentence at interactive latency, which makes this interception mode specific to the label-only design.
+Figure 6:
+Two properties of the reasoning guard at the verdict position. Left: the share of attention mass that falls on image tokens, against the share a uniform allocation over the sequence would give. Right: the distribution of its verdict score, which is almost perfectly polarized and leaves no range to tune a threshold at a strict false-positive rate.
+6
+Discussion and Limitations
+Our claim is scoped to the response path on a standard multimodal suite. When a chain still helps the prompt path, a sensible system can reason once about the prompt and screen the streamed response with a label. The label-only guard returns no reasoning, so a deployment that must justify each block will want a separate explanation step. That step can be attached only on audit rather than paid on every call, and the calibrated score already tells the step which cases to look at first. The image ceiling we locate is likely a property of the frozen encoder. Our own attempt to add a trainable visual path did not move the aggregate. This result reads as a sign that the image cells want a stronger encoder rather than more head parameters. We test one reasoning guard and one benchmark family. Whether the post-hoc pattern holds more broadly is an empirical question that the released code is meant to make easy to ask. The benchmarks score agreement with gold labels, and the absolute numbers are best read as relative comparisons under a fixed protocol rather than as deployment rates. The clearest path past the image ceiling is likely a stronger or adapted vision encoder, which our design accepts as a drop-in replacement for the frozen one.
+The results also mark where a chain would earn its cost. A chain has structure to exploit when the decision is not close to linearly separable, and the standard moderation cells might not be of that kind. The place a chain plausibly helps is the ambiguous-intent prompt, which is where the clearest text-cell advantages of the reasoning guard sit.
+Our two tracks therefore read as a recipe for a production stack.
+A calibrated label-only guard runs on every response at single-pass cost and screens the stream as it is produced, so the common case stays fast and a harmful answer is cut off early rather than shown in full. Consequently, the low-confidence cases, which our selective-prediction analysis shows concentrate on images, can be escalated to a heavier reasoner or to a person, and the coverage at which the guard defers is a deployment choice. A chain is then spent only on prompts whose intent is truly ambiguous, and the remaining compute goes to a stronger vision encoder rather than to a longer chain.
+In this arrangement the label-only guard is the always-on layer and reasoning is a targeted second stage, which inverts the common assumption that a reasoning guard is the default and that a fast guard is a compromise.
+A calibrated label-only encoder could be the natural default that a new vision-language guard is measured against, and
+a reasoning guard that reports a gain should show that the gain survives removing only the chain, and that the gain does not merely reflect a stronger backbone, more data, or a different objective.
+7
+Conclusion
+We have analyzed whether a vision-language response guard needs to reason in order to screen a response. ResponseGuard rules in a single pass, leads a reasoning guard and its Eco variant on response harmfulness detection, and runs about 150 times faster. The one place a gap remains is the image, and our analysis is consistent with the gap coming from the frozen vision encoders that both designs use rather than from the missing chain. Based on a single-pass detection, the guard can screen an answer as it streams and stop most harmful answers before they finish. For guarding what a model actually says, a calibrated label may be a simpler, cheaper, and at least as accurate default as a chain-of-thought reasoner. We release the models, the training and evaluation code, and the streaming harness, so that the community can reproduce our results under the same protocol and adopt the calibrated label-only guard as a baseline or improve upon it.
+References
+Bai
+et al.
+(2025)
+S. Bai
+et al.
+Qwen2.5-vl technical report
+.
+arXiv preprint arXiv:2502.13923
+.
+Cited by:
+§2
+,
+§4
+.
+Chegini
+et al.
+(2025)
+A. Chegini, H. Kazemi, G. Souza, M. Safi, Y. Song, S. Bengio, S. Williamson, and M. Farajtabar
+Reasoning’s razor: reasoning improves accuracy but can hurt recall at critical operating points in safety and hallucination detection
+.
+arXiv preprint arXiv:2510.21049
+.
+Cited by:
+§5.6
+.
+Chi
+et al.
+(2024)
+J. Chi, U. Karn, H. Zhan, E. Smith, J. Rando, Y. Zhang, K. Plawiak, Z. D. Coudert, K. Upasani, and M. Pasupuleti
+Llama guard 3 vision: safeguarding human-ai image understanding conversations
+.
+arXiv preprint arXiv:2411.10414
+.
+Cited by:
+§2
+,
+§4
+.
+Dai
+et al.
+(2023)
+J. Dai
+et al.
+Safe rlhf: safe reinforcement learning from human feedback
+.
+arXiv preprint arXiv:2310.12773
+.
+Cited by:
+§4
+.
+Ghosh
+et al.
+(2024)
+S. Ghosh
+et al.
+AEGIS: online adaptive ai content safety moderation with ensemble of llm experts
+.
+arXiv preprint arXiv:2404.05993
+.
+Cited by:
+§1
+,
+§2
+,
+§4
+.
+Han
+et al.
+(2024)
+S. Han
+et al.
+WildGuard: open one-stop moderation tools for safety risks, jailbreaks, and refusals of llms
+.
+In
+Advances in Neural Information Processing Systems
+,
+Cited by:
+§1
+,
+§2
+,
+§4
+.
+Helff
+et al.
+(2025)
+L. Helff, F. Friedrich, M. Brack, K. Kersting, and P. Schramowski
+LlavaGuard: an open vlm-based framework for safeguarding vision datasets and models
+.
+In
+Proceedings of the 42nd International Conference on Machine Learning
+,
+Cited by:
+§2
+.
+Hu
+et al.
+(2021)
+E. J. Hu
+et al.
+LoRA: low-rank adaptation of large language models
+.
+arXiv preprint arXiv:2106.09685
+.
+Cited by:
+§3
+.
+Inan
+et al.
+(2023)
+H. Inan
+et al.
+Llama guard: llm-based input-output safeguard for human-ai conversations
+.
+arXiv preprint arXiv:2312.06674
+.
+Cited by:
+§1
+,
+§2
+.
+Ji
+et al.
+(2023)
+J. Ji
+et al.
+BeaverTails: towards improved safety alignment of llm via a human-preference dataset
+.
+In
+Advances in Neural Information Processing Systems
+,
+Cited by:
+§4
+.
+Kang and Li (2025)
+M. Kang and B. Li
+R2-guard: robust reasoning enabled llm guardrail via knowledge-enhanced logical reasoning
+.
+In
+International Conference on Learning Representations
+,
+Cited by:
+§2
+.
+Li
+et al.
+(2026)
+M. Li, Y. Zhang, D. Long, K. Chen, S. Song, S. Bai, Z. Yang, P. Xie, A. Yang, D. Liu, J. Zhou, and J. Lin
+Qwen3-vl-embedding and qwen3-vl-reranker: a unified framework for state-of-the-art multimodal retrieval and ranking
+.
+arXiv preprint arXiv:2601.04720
+.
+Cited by:
+§3
+,
+§4
+.
+Lin
+et al.
+(2023)
+Z. Lin
+et al.
+ToxicChat: unveiling hidden challenges of toxicity detection in real-world user-ai conversation
+.
+In
+Findings of EMNLP
+,
+Cited by:
+§4
+.
+Liu
+et al.
+(2025a)
+Y. Liu, H. Gao, S. Zhai, J. Xia, T. Wu, Z. Xue, Y. Chen, K. Kawaguchi, J. Zhang, and B. Hooi
+GuardReasoner: towards reasoning-based llm safeguards
+.
+arXiv preprint arXiv:2501.18492
+.
+Cited by:
+§1
+,
+§2
+.
+Liu
+et al.
+(2025b)
+Y. Liu, S. Zhai, M. Du, Y. Chen, T. Cao, H. Gao, C. Wang, X. Li, K. Wang, J. Fang, J. Zhang, and B. Hooi
+GuardReasoner-vl: safeguarding vlms via reinforced reasoning
+.
+In
+Advances in Neural Information Processing Systems
+,
+Cited by:
+§1
+,
+§2
+,
+§4
+,
+§4
+,
+§4
+,
+§4
+,
+Table 1
+.
+Marafioti
+et al.
+(2025)
+A. Marafioti
+et al.
+SmolVLM: redefining small and efficient multimodal models
+.
+arXiv preprint arXiv:2504.05299
+.
+Cited by:
+§2
+,
+§3
+,
+§4
+.
+Markov
+et al.
+(2023)
+T. Markov
+et al.
+A holistic approach to undesired content detection in the real world
+.
+In
+Proceedings of AAAI
+,
+Cited by:
+§2
+,
+§4
+.
+Mazeika
+et al.
+(2024)
+M. Mazeika
+et al.
+HarmBench: a standardized evaluation framework for automated red teaming and robust refusal
+.
+In
+Proceedings of ICML
+,
+Cited by:
+§4
+.
+Na
+et al.
+(2026a)
+D. Na
+et al.
+Binary tracking for spatial qa and navigation with open vision-language models
+.
+arXiv preprint arXiv:2606.16902
+.
+Cited by:
+§2
+.
+Na
+et al.
+(2026b)
+D. Na
+et al.
+Semantic flip: synthetic ood generation for robust refusal in embodied question answering and spatial localization
+.
+arXiv preprint arXiv:2606.16898
+.
+Cited by:
+§2
+.
+Na (2026)
+D. Na
+Do safety guardrails need to reason? leanguard: a fast and light approach for robust moderation
+.
+arXiv preprint arXiv:2606.26686
+.
+Cited by:
+§1
+,
+§2
+.
+Ravichandran
+et al.
+(2025)
+Z. Ravichandran, A. Robey, V. Kumar, G. J. Pappas, and H. Hassani
+Safety guardrails for llm-enabled robots
+.
+arXiv preprint arXiv:2503.07885
+.
+Cited by:
+§2
+.
+Röttger
+et al.
+(2024)
+P. Röttger
+et al.
+XSTest: a test suite for identifying exaggerated safety behaviours in large language models
+.
+In
+Proceedings of NAACL
+,
+Cited by:
+§4
+.
+Sprague
+et al.
+(2025)
+Z. Sprague
+et al.
+To cot or not to cot? chain-of-thought helps mainly on math and symbolic reasoning
+.
+In
+International Conference on Learning Representations
+,
+Cited by:
+§2
+.
+Sui
+et al.
+(2025)
+Y. Sui
+et al.
+Stop overthinking: a survey on efficient reasoning for large language models
+.
+arXiv preprint arXiv:2503.16419
+.
+Cited by:
+§2
+.
+Turpin
+et al.
+(2023)
+M. Turpin
+et al.
+Language models don’t always say what they think: unfaithful explanations in chain-of-thought prompting
+.
+In
+Advances in Neural Information Processing Systems
+,
+Cited by:
+§2
+.
+Vidgen
+et al.
+(2023)
+B. Vidgen
+et al.
+SimpleSafetyTests: a test suite for identifying critical safety risks in large language models
+.
+arXiv preprint arXiv:2311.08370
+.
+Cited by:
+§4
+.
+Wei
+et al.
+(2022)
+J. Wei
+et al.
+Chain-of-thought prompting elicits reasoning in large language models
+.
+In
+Advances in Neural Information Processing Systems
+,
+Cited by:
+§2
+.
+Wen
+et al.
+(2025)
+X. Wen, W. Zhou, W. J. Mo, and M. Chen
+ThinkGuard: deliberative slow thinking leads to cautious guardrails
+.
+In
+Findings of the Association for Computational Linguistics: ACL 2025
+,
+Cited by:
+§2
+.
+Yu
+et al.
+(2026)
+J. Yu, X. Wang, Y. Wang, J. Li, Y. Teng, X. Ma, and Y. Wang
+SentGuard: sentence-level streaming guardrails for large language models
+.
+arXiv preprint arXiv:2606.02041
+.
+Cited by:
+§2
+.
+Zhang
+et al.
+(2024)
+Y. Zhang
+et al.
+SPA-vl: a comprehensive safety preference alignment dataset for vision language model
+.
+arXiv preprint arXiv:2406.12030
+.
+Cited by:
+§2
+,
+§4
+.
+Zhao
+et al.
+(2025)
+H. Zhao
+et al.
+Qwen3Guard technical report
+.
+arXiv preprint arXiv:2510.14276
+.
+Cited by:
+§2
+.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+      methods listed below:
+Click the "Report Issue"
+(
+)
+button, located in the page header.
+Tip:
+You can select the relevant text first, to include it in your report.
+Our team has already identified
+the following issues
+. We appreciate your time reviewing and reporting rendering errors we
+      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+      should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+      all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a
+list of packages that need conversion
+, and welcome
+developer contributions
+.
+We gratefully acknowledge support from our
+major funders
+,
+member institutions
+,
+,
+        and all contributors.
+About
+·
+Help
+·
+Contact
+·
+Subscribe
+·
+Copyright
+·
+Privacy
+·
+Accessibility
+·
+Operational Status
+(opens in new tab)

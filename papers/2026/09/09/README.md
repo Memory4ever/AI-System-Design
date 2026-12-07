@@ -2,11 +2,19 @@
 
 **规范：** V3
 **窗口：** 2026-09-08T09:00:00+08:00 ～ 2026-09-09T09:00:00+08:00
+**窗口说明：** 按用户 2026-11-21 恢复授权保留原滚动窗、候选日期、评分、链接和有效证据，只增加前一自然日遗漏。
+**补充窗口：** 2026-09-08 ～ 2026-09-08
+**冻结候选日期：** [原报告](../_sources/daily-20260909/baseline-before-supplement-20261121.md)
 **状态：** 完成
 **Books：** 纳入本次
 **检查时间：** 2026-09-09T09:20:48+08:00
+**补充检查时间：** 2026-11-21T21:55:24+08:00
 
 ## 1. 结论
+
+自然日补查新增 3 个家族，使本报告共保留 14 个：Qwen Code 同日两次发版作为一个家族，新增独立会话并行、同会话单写及 Live 发布资格分离的发布证据；Kimi Code 新增会话删除与清理顺序的接口证据；Meta Muse 公开隔离运行域、宿主侧外发许可和凭据分责的架构。三项完成受影响证据审阅，未将厂商架构或项目自身测试当作生产保证。Qwen 与 Meta 的限定机制分别已补入 Ch84 恢复段、Ch72 动作边界段；Kimi 仅报告。官方 arXiv 自然日没有批次，OpenAI Images 2.5 为旧候选，不重计；另有未能证实完整的官方目录。[增补来源记录](../_sources/daily-20260909/SUPPLEMENT_20261121.md)包含窗口、日期、去重和证据位置。
+
+**原滚动窗结果（保留历史范围）：**
 
 本窗按十四个每日来源检查，在日期、同族去重与题摘/变更说明的贡献判断后保留 11 个材料家族：1 项多模态模型与安全发布，2 项 UniRL 分布式控制/接口变更，3 项 VeOmni 训练正确性修复，4 项 Kimi Code Agent runtime 变更，以及 1 项 MiniMax provider evaluation contract。机构页面上的合作、社会项目和本阶段暂缓的 AI for Science 在候选前关闭；仓库内文档、命名、UI、单领域 reward/scorer 与无行为变化的普通重构也没有因“属于 AI 项目”而进入候选。
 
@@ -18,22 +26,24 @@ arXiv 的 cs.AI、cs.CL、cs.LG、cs.DC 官方 new-list 页面仍停留在北京
 
 本轮只检查每日来源，没有扫描每周来源。“已检查”只覆盖表中列出的官方入口、事件窗口和停止点，不扩张为机构全部内部研究。
 
+每行先保留原滚动窗事实，再记 09-08 自然日的覆盖与增量；可复查的入口、停止点和具体排除项见[增补来源记录](../_sources/daily-20260909/SUPPLEMENT_20261121.md#每日来源范围与停止点)。
+
 | 来源 | 检查范围与依据 | 结果 | 缺口 |
 | --- | --- | --- | --- |
-| SRC-OPENAI | [官方 RSS](https://openai.com/news/rss.xml)、[Images 2.5 发布页](https://openai.com/index/introducing-chatgpt-images-2-5/)与[System Card](https://deploymentsafety.openai.com/chatgpt-images-2-5/safety-evaluations)；量子实验与 Navier–Stokes 属暂缓的 AI for Science，其他合作/社会项目按范围关闭 | 已检查 | 无；限公开 RSS、发布页与 system card |
-| SRC-ANTHROPIC | [Research](https://www.anthropic.com/research)最新公开研究仍为 Sep04，越过窗口起点 | 已检查 | 无；限公开目录 |
-| SRC-GOOGLE-AI | [DeepMind Research](https://deepmind.google/research/)与[Google Research Publications](https://research.google/pubs/)；未确认本窗大模型或大模型 Infra 新事件，月份级科学条目不强行归日 | 已检查 | 部分卡片只有月份，不能据此作日级无遗漏断言 |
-| SRC-META-AI | [Meta AI Research](https://ai.meta.com/research/)仍返回不可提取空壳；同域定点检索未确认窗内 publication | 受阻 | 公开列表不可稳定提取，不能证明本窗为零 |
-| SRC-QWEN | 官方中英研究/文章入口按公开日期检查，最新可验证条目仍为 Sep03 | 已检查 | 无；限公开入口 |
-| SRC-DEEPSEEK | [官方更新日志](https://api-docs.deepseek.com/zh-cn/updates/)最新记录仍为 Aug21，随后 Aug13、Jul31 | 已检查 | 无；限公开日志 |
-| SRC-MOONSHOT | [Kimi Platform Blog](https://platform.kimi.com/blog)与 [MoonshotAI/kimi-code](https://github.com/MoonshotAI/kimi-code) 窗内 merged commits；逐项读取相关 PR，20 个窗内 commits 中 4 项达到长期贡献门槛 | 已检查 | 无；普通 commit 不等于候选 |
-| SRC-TENCENT-HUNYUAN | [Research](https://hunyuan.tencent.com/research)的官方 `publicList` 最新为 Aug28；[UniRL](https://github.com/Tencent-Hunyuan/UniRL) 窗内 merged PR 逐项检查，保留 #258、#377 | 已检查 | 无；以公开列表与仓库 artifact 为边界 |
-| SRC-ZAI | [官方 Research](https://www.zhipuai.cn/zh/research)最新日期仍为 Aug26，随后 Aug14、Jun16 | 已检查 | 无；限公开目录 |
-| SRC-BYTEDANCE-SEED | [Seed Research](https://seed.bytedance.com/en/research)与 [VeOmni](https://github.com/ByteDance-Seed/VeOmni) 窗内 merged PR；三项 correctness fix 保留，scorer/recipe/optional-extra 等局部变更关闭 | 已检查 | 无；限公开页面与仓库 artifact |
-| SRC-BAIDU-ERNIE | [ERNIE Blog](https://ernie.baidu.com/blog/zh/)最新公开记录仍为 May09 | 已检查 | 无；限公开目录 |
-| SRC-XIAOMI-MIMO | [Paper / Blog](https://mimo.xiaomi.com/)与 MiMo-Code 窗内 commits；desktop 公告与 provider-loader 局部修复未改变长期系统合同 | 受阻 | Blog 卡片缺日级时间，不能证明页面本窗为零 |
-| SRC-MINIMAX | [官方 Blog](https://www.minimax.io/blog)最新研究为 Aug13；[Provider Verifier #60](https://github.com/MiniMax-AI/MiniMax-Provider-Verifier/pull/60) 在窗内合入并改变图像输入边界验收 | 已检查 | 无；M3 行为只按披露 endpoint/config 采用 |
-| SRC-ARXIV | cs.AI/cs.CL/cs.LG/cs.DC 官方 new-list 及具体主题回查；最新仍是 09-07 08:00+08 已由 09-07 日报拥有的 Monday batch，本窗 0 个新 owner identity | 已检查 | 不把重列、cross-list 或 revision 变成新事件 |
+| SRC-OPENAI | [官方 RSS](https://openai.com/news/rss.xml)、[Images 2.5 发布页](https://openai.com/index/introducing-chatgpt-images-2-5/)与[System Card](https://deploymentsafety.openai.com/chatgpt-images-2-5/safety-evaluations)；自然日 RSS 1,421 条中 6 条，Images 已收，Jalapeño 与 serving 段重述旧源，其余客户案例、资助、机构倡议及 AI for Science 在候选前关闭 | 已检查 | 无；限公开 RSS、发布页与 system card |
+| SRC-ANTHROPIC | [Research](https://www.anthropic.com/research)原窗最新为 Sep04；自然日按 Publications 邻项 09-09／09-04 划定，无独立条目 | 已检查 | 无；限公开目录 |
+| SRC-GOOGLE-AI | [DeepMind Research](https://deepmind.google/research/)和[Google Research Publications](https://research.google/pubs/)原窗无已确认新事件；自然日两份 RSS 各 100 条，DeepMind 唯一的 AlphaGenome Atlas 为暂缓范围，Google Research 无条目 | 已检查 | 部分出版卡片只有月份，不作全历史日级无遗漏断言 |
+| SRC-META-AI | 原 [Meta AI Research](https://ai.meta.com/research/)列表不稳定；[官方 Research 的新入口](https://research.meta.ai/)露出 09-08 Muse 安全披露，发布页和原文交叉确认，新增一个候选；旧出版目录未完整恢复 | 受阻 | 已取得的 Muse 原件可采用；不以其证明旧列表已全览 |
+| SRC-QWEN | 中英研究列表邻项 09-18／09-03；自然日核 GitHub release 与 npm 时间，新增夜版和正式版同一家族 | 已检查 | 仅公开版与确切 tag 的实质差额 |
+| SRC-DEEPSEEK | [官方更新日志](https://api-docs.deepseek.com/zh-cn/updates/)原窗至 Aug21，现见 09-10／08-21 跨过自然日，未见当日独立变更 | 已检查 | 无；限公开日志 |
+| SRC-MOONSHOT | [Kimi Platform Blog](https://platform.kimi.com/blog)与 [MoonshotAI/kimi-code](https://github.com/MoonshotAI/kimi-code) 原窗 20 个 commits 中保留 4 项；自然日补查官方博客、npm 与北京时间凌晨的精确合入查询，新增 #3630 | 已检查 | 无；普通 commit 不等于候选 |
+| SRC-TENCENT-HUNYUAN | 原窗 [Research](https://hunyuan.tencent.com/research) `publicList` 最新为 Aug28；[UniRL](https://github.com/Tencent-Hunyuan/UniRL) 原窗保留 #258、#377。自然日延续既有平台停止，不复访或切换入口 | 受阻 | 原快照独立有效；无自然日完整官方目录，不断言零新增 |
+| SRC-ZAI | [官方 Research](https://www.zhipuai.cn/zh/research)可见 08-26、08-14；自然日加核发布说明相邻记录和 Open-AutoGLM 具名仓凌晨条目，无当日线索 | 已检查 | 无；限实际公开入口 |
+| SRC-BYTEDANCE-SEED | [Seed Research](https://seed.bytedance.com/en/research)与 [VeOmni](https://github.com/ByteDance-Seed/VeOmni) 原窗三项 correctness fix 保留；自然日 Publications 首页日期跨过目标日，VeOmni 的凌晨差额未发现独立合入 | 已检查 | 无；限公开页面与具名仓库 |
+| SRC-BAIDU-ERNIE | [ERNIE Blog](https://ernie.baidu.com/blog/zh/)可见 11-05／05-09 跨过 09-08；具名仓凌晨合入查询无条目 | 已检查 | 无；限公开目录与具名仓 |
+| SRC-XIAOMI-MIMO | [Paper / Blog](https://mimo.xiaomi.com/)与 MiMo-Code 原窗 desktop 公告/provider-loader 不入选；自然日 Paper 日期、MiMo CLI npm 及凌晨合入查询无当日事件 | 受阻 | Blog 卡片缺日级时间，仍不能证明 Blog 本窗为零 |
+| SRC-MINIMAX | [官方 Blog](https://www.minimax.io/blog)原窗至 Aug13；[Provider Verifier #60](https://github.com/MiniMax-AI/MiniMax-Provider-Verifier/pull/60) 保留。自然日按研究及 Code 技术博客日期和具名仓凌晨差额未发现新事件 | 已检查 | M3 行为仍只按披露 endpoint/config 采用 |
+| SRC-ARXIV | 原窗 cs.AI/cs.CL/cs.LG/cs.DC new-list 至已归 09-07 日报的 Monday batch；自然日 [Catchup](https://arxiv.org/catchup?subject=cs.CL&date=2026-09-08)的 12 个约定主题分类返回正确日期、无 New/Cross/Replacement 分组，09-07/09-09 正对照都存在分组 | 已检查 | 不转归相邻日，不以提交时间重建公开批次 |
 
 ## 3. 候选与判断
 
@@ -52,6 +62,9 @@ arXiv 的 cs.AI、cs.CL、cs.LG、cs.DC 官方 new-list 页面仍停留在北京
 | [Kimi Code #3492：reasoning_details round trip](https://github.com/MoonshotAI/kimi-code/pull/3492) | 2026-09-08T19:54:02+08:00 | summary 与 opaque continuation state 的身份、顺序和中断提交边界；2 + 2 + 2 = 6 | 深入完成 | 整合 — `AGENT-PLATFORM` [Ch84](../../../../books/part-07-agent/84-agent-platform.md) |
 | [Kimi Code #3654：保留 structured tool results](https://github.com/MoonshotAI/kimi-code/pull/3654) | 2026-09-08T21:40:30+08:00 | human-readable 与 typed payload 的非等价性和 spill 完整性；3 + 2 + 2 = 7 | 深入完成 | 整合 — `AGENT-MCP` [Ch83](../../../../books/part-07-agent/83-mcp.md) |
 | [MiniMax Provider Verifier #60：M3 image scaling contract](https://github.com/MiniMax-AI/MiniMax-Provider-Verifier/pull/60) | 2026-09-08T22:32:25+08:00 | provider 输入边界需要缩小、放大、像素上限与 orientation 的可执行矩阵；2 + 2 + 2 = 6 | 标准完成 | 已有覆盖 — `PLATFORM-EVALUATION-SYSTEM` [Ch66](../../../../books/part-06-ai-infrastructure/66-evaluation-system.md) |
+| [Qwen Code v0.23.1 与同日夜版：共享持久根的会话单写](https://github.com/QwenLM/qwen-code/releases/tag/v0.23.1) | 2026-09-08 | 升级后的不同运行进程可并行处理不同会话，同会话维持唯一写者，Live 发布资格与之分开；2 + 2 + 2 = 6 | 深入完成 | 整合 — `AGENT-PLATFORM` [Ch84](../../../../books/part-07-agent/84-agent-platform.md#长任务恢复依赖-event-log而不是-transcript) |
+| [Kimi Code #3630：会话删除与清理串行化](https://github.com/MoonshotAI/kimi-code/pull/3630) | 2026-09-08 | 对同一 ID 的关闭、日志清理及重建统一生命周期，删除确认只在成功提交后发布；2 + 2 + 2 = 6 | 深入完成 | 仅报告 — 本版会话删除 API 与通知边界，未给出可推广的崩溃事务、跨进程或可靠投递合同 |
+| [Meta Muse：How We Built Safety Into Muse](https://muse.ai/blog/security-and-safety-for-ai-agents-our-approach-with-muse) | 2026-09-08 | 运行域外的外发授权绑定实际请求，进程读取用户数据或身份不可核时取消自动许可；2 + 3 + 2 = 7 | 深入完成 | 整合 — `PLATFORM-SECURITY` [Ch72](../../../../books/part-06-ai-infrastructure/72-security.md#控制图隔离来源约束与执行观察的组合) |
 
 ## 4. 证据与知识整合
 
@@ -99,15 +112,40 @@ MCP adapter 过去只要 `content` 有可用文本/媒体就丢弃 `structuredCo
 
 测试矩阵补齐长边缩小、短边低于 112 的放大、横/竖方向和总像素边界，并把超限 case 从允许任意 200 的软断言改为：200 必须真正识别内容，或明确 4xx 拒绝。官方 endpoint 上 10 个用例通过，但响应不披露实际缩放尺寸，因此 `min_short_side` 目前只是 acceptance smoke；视频上限也没有真实长 fixture。Ch66 已要求输入处理、boundary、postcondition 与 false-pass 分开，故为已有覆盖，不把 provider 当前响应固定成所有部署的永恒合同。
 
+### [Qwen Code v0.23.1 与同日夜版：共享持久根的会话单写](https://github.com/QwenLM/qwen-code/releases/tag/v0.23.1)
+
+GitHub 的同日夜版与正式版分别在北京时间 06:01、23:56 可取，后者的 npm 制品过午夜是同版第二次分发；[#11207 合入](https://github.com/QwenLM/qwen-code/commit/55926e46172d6c1bc007af18a2a5e09a2157ae2c)在 09-07，来源身份不搬日。与仍保全局占用的早期制品对照，两精确 tag 的 runtime manager 改为首次创建时检查旧 owner，不再为本进程长期占用共享根；同会话继续强制 writer lease，Live 仍必须匹配独立的发布实例。维护者用 base/PR 双 Linux daemon、共享存储根和确定性 mock provider 证明所测异会话请求重叠、同会话冲突拒绝与正常交接后的前缀/父链；不推广为原生 Live、跨主机锁、竞争恢复或完整迁移的保证。Ch84 [长任务恢复段](../../../../books/part-07-agent/84-agent-platform.md#长任务恢复依赖-event-log而不是-transcript)已补“全局 owner 何时收窄为会话 lease”，保留旧版协调退出及混跑不确定时继续单 owner。此前 writer lease、审批类入站和 controller 变化不重计；[时间与直接证据](../_sources/daily-20260909/SUPPLEMENT_20261121.md#qwen-code同日两个发布制品与实际差额)。
+
+### [Kimi Code #3630：会话删除与清理串行化](https://github.com/MoonshotAI/kimi-code/pull/3630)
+
+[合入提交](https://github.com/MoonshotAI/kimi-code/commit/fa87d040c3086cdceb3bee24762451cf47af0336)在北京时间 03:00:41 公开。会话管理器把关闭、等待日志与缓存清理、持久删除放进同一 ID 的生命周期队列；清理失败不发删除完成并保留重试，排队创建在实际执行时绑定 controller，迟到的 WebSocket 状态先核活会话身份。服务发布核心事件之前 flush 持久索引，不代表每个客户端已收事件、清理失败会完全回滚、崩溃原子或安全擦除。作者报告受影响会话与 server 回归 1,344 项通过、1 项既有跳过，最终两个 server suites 171 项通过；本项目未复跑，也不把单管理器证据用于跨进程假设。相对原四项，这里处理不同的公共删除接口，不是取消或续写的重复。
+
+### [Meta Muse：How We Built Safety Into Muse](https://muse.ai/blog/security-and-safety-for-ai-agents-our-approach-with-muse)
+
+官方 Research、正文与同日产品首发共同确认 09-08；不是 09-02 Spark 1.3 模型发布。正文的 `Network egress` 与 `Human in the Loop` 把实际 connector/网络 effect 准入放到隔离运行域外，真实凭据只在获准请求上由边界服务使用。低风险自动许可还依赖可核的进程数据读取状态，进程已经读取用户数据或归属无法核实时回到明确审批，而不是由模型、匿名请求或工具名称签发外发资格。原文只支持架构披露，未公开足以复算的检测、误报、完整中介或端到端安全数据，不能把“接近 SOTA”的表述或 bug bounty 当作效果证据。Ch72 [动作边界段](../../../../books/part-06-ai-infrastructure/72-security.md#控制图隔离来源约束与执行观察的组合)只增加这条动态资格变化，不把它替换既有的 opaque handle、确定性 policy 或人工拒绝路径。
+
 ## 5. 缺口与下一步
 
 两个外部限制作为本窗**终态保留项**隔离：Meta Research 公开列表不可稳定提取；MiMo Blog 卡片缺少日级发布时间。它们不支持正面证据、Books 写回或本窗无遗漏断言，也不影响其余来源与 11 项候选到达安全终态。**定点重开条件：** 任一来源恢复带日级时间的完整官方列表时，只核对 2026-09-08 09:00～09-09 09:00 的事件身份，不重扫其他日期或已完成家族。
 
 OpenAI Images 2.5 的 50% latency 声明只保留为缺少 workload/hardware/SLO 的 vendor claim；MiniMax M3 无缩放后尺寸回执；UniRL #377 未完成真实 8-GPU EP sync；VeOmni #1159 未完成 HCCL/NPU 与端到端训练。这些均是已明确 non-proof 的证据边界，不是普通待办，也不阻止本日报闭环。下一日报从 09-09 09:00 之后的新事件继续，不重开本日旧 PR。本次不生成 Weekly，不启动暂停中的历史任务。
 
+**自然日增补保留项：** Meta 已取得 Muse 披露，不扩大成 09-08 旧 Publications 列表全量；MiMo 只缺该自然日 Blog 的原始时间；混元动态 Research 延续平台停止，原窗截图/列表不能替代 09-08 自然日证据。三者未见材料不支持覆盖完整性、候选、Books 或安全主张；只在收到相应官方当日日级目录、导出/截图或具名原始条目时定点恢复，不重跑整份日报。
+
+补窗无普通待办。Ch72 和 Ch84 已完成写后独立检查。窗外线索：[Anthropic 09-09 安全评估](https://www.anthropic.com/research/alignment-assessment-cybersecurity-incidents)只保留真实归属，不在本窗读取事件细节。
+
 ## 6. 复核
+
+**原滚动窗复核（非增补验收）：**
 
 复核者：`/root/sep09_review`（非作者 fresh-context reviewer）  
 结论：通过
 
 独立复核核对固定窗口、十四个 Daily 来源、11 个候选计数、GitHub 合入时刻、OpenAI/arXiv 跨日去重、primary/non-proof 边界、评分和五个 Books owner 的实际写入。复核要求把 GitHub 时间明确为 merge/commit 公开时刻，并指出局部 correctness PR 的 System Reach 不应因重要性自动评为 3；作者据此将 UniRL #377、三项 VeOmni、Kimi #3626/#3492/#3654 校准为 2，深入审阅和 Books 结论不变。格式校验和 `git diff --check` 通过；Meta 与 MiMo 的外部限制仍被隔离，不支持正面证据、Books 或无遗漏断言。Cross-model skipped: 本轮为父任务分派的非交互独立复核。
+
+**自然日增补复核：**
+
+复核者：独立复核（非作者）
+结论：通过
+
+核对当日 14 源、前后公告日期边界、11 行原候选与有效原证据及三个增补家族。Qwen 正式版以 GitHub 09-08 23:56:16 首发，隔日 npm 不另收；保留旧运行时的切换顺序、单会话写者与独立 Live 发布资格，未推广到跨主机。Kimi 原 PR 与合入时刻支持局部会话删除顺序，未声称跨进程原子；Meta 原作者只证明有限架构披露。重读 Ch84、Ch72 的实写段与 review notes，边界、旧方案和邻段衔接保留，处理既有候选前无额外书稿变动。受阻目录不支撑无遗漏断言。V3 校验及限定 `git diff --check` 通过。

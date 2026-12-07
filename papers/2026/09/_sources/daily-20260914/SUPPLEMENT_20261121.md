@@ -1,0 +1,32 @@
+# 2026-09-14 Daily：前一自然日漏源补查
+
+- 本次公开窗口仅北京时间 2026-09-13 00:00 至 09-14 00:00（不含终点），即 UTC 09-12 16:00 至 09-13 16:00。执行为 2026-11-21 22:21–22:27（北京），承接[初始发现](DISCOVERY_20261121.md)。
+- [原报告逐字快照](baseline-before-supplement-20260914.md)与工作前 Git blob `764526be5f71967f590c25014641f2cf7a10a504` 相同。只检查新增事件，09-14 Monday arXiv 批次和原有 109 项候选、日期、评分、证据和既有 Books 不重开。
+
+## 来源与停止点
+
+| ID | 实际入口、日期过滤和停止点 |
+| --- | --- |
+| SRC-OPENAI | [Research](https://openai.com/research/) 与 [官方 RSS](https://openai.com/news/rss.xml)；1,421 个 `pubDate` 筛在上列 UTC 区间无命中。只说明可见 RSS；原滚动窗 09-14 客户案例仍是原处置。 |
+| SRC-ANTHROPIC | [Research](https://www.anthropic.com/research) 与 [News](https://www.anthropic.com/news) 的模型架构、训练、Agent 与系统主题卡片；News 可见 09-10/09-15 两侧，无可归属到 09-13 的目标新项。定向搜索的监督承诺回到[作者原文](https://darioamodei.com/post/we-must-pace-the-frontier)，是 09-12 日期线索，且已在[前次定点处置](../../13/README.md#1-结论)，不是本日新技术正文。 |
+| SRC-GOOGLE-AI | [DeepMind Research](https://deepmind.google/research/) 与 [Google Research Publications](https://research.google/pubs/) 按目标主题看可见目录；[DeepMind RSS](https://deepmind.google/blog/rss.xml) 与 [Google Research RSS](https://research.google/blog/rss/) 各 100 项按 UTC 区间无命中。不能用 blog feeds 代替全部出版目录。 |
+| SRC-META-AI | [Research](https://ai.meta.com/research/) 返回可读主题入口，[Publications](https://ai.meta.com/results/?content_types%5B0%5D=publication) 与 [Blog](https://ai.meta.com/blog/) 返回 HTTP 200；当前结果不提供可核验且稳定的 09-13 出版切片。具名定向查没有可落日的结果，日级覆盖仍隔离。 |
+| SRC-QWEN | [原入口](https://qwenlm.github.io/)迁移后的[研究目录数据](https://qwen.ai/api/v2/article/retrieval?type=qwen_ai&language=en-US)与简中版同一 `extra.date` 切片：09-03 之后直接到 09-18；页面辅助字段不当文章发布时间。[Qwen-Image-2.1 模型目录](https://huggingface.co/api/models/Qwen/Qwen-Image-2.1) 的 `createdAt=2026-09-14T03:47:26Z` 仅是仓库创建时间（北京时间 09-14 11:47），[作者技术文章](https://qwen.ai/blog?id=qwen-image-2.1) 日期 09-20，两者都不提供本日公开证明。具名 Qwen Code 制品另见下。 |
+| SRC-DEEPSEEK | [官方文章](https://www.deepseek.com/en/news/deepseek-v4-1-flash/) 与 [官方更新日志](https://api-docs.deepseek.com/zh-cn/updates/) 的 9 月切片：V4.1 Flash 09-10 发布，09-14 是另外陈述的 API 安排，不移作 09-13 发布。 |
+| SRC-MOONSHOT | [Kimi Platform Blog](https://platform.kimi.com/blog)、[Kimi Code 官方更新](https://www.kimi.com/code/docs/kimi-code/whats-new.html)可见 09-11 K2.8 Preview 全量接入、09-14 v0.43.0；[Kimi Code npm](https://registry.npmjs.org/@moonshot-ai%2Fkimi-code) 的 119 个 `time` 字段（含元字段）无当日制品，两侧 `0.42.0` 为 09-09T06:24:39.794Z，`0.43.0` 为 09-14T12:10:41.073Z。[MoonshotAI kimi-cli releases](https://github.com/MoonshotAI/kimi-cli/releases)首屏可见 09-21、09-01 两侧，未扫描全组织提交。 |
+| SRC-TENCENT-HUNYUAN | 执行明确的停止要求：未打开混元动态入口，也未请求混元替代路径。原滚动窗的历史状态保留，但不能当作补充窗覆盖；仅受阻外部保留。 |
+| SRC-ZAI | [Research](https://www.zhipuai.cn/zh/research) 的可见日级研究卡片从 08-26 向前；[官方发布说明](https://docs.z.ai/release-notes/new-released)限模型发布记录，不以网页元数据或更新时间充当原始研究发布。列明定向档案未见有日内证据的条目。 |
+| SRC-BYTEDANCE-SEED | [Research](https://seed.bytedance.com/en/research)、[Publications](https://seed.bytedance.com/en/public_papers) 可见论文目录跨 09-19/09-01；[VeOmni releases](https://github.com/ByteDance-Seed/VeOmni/releases) 首屏跨 09-30/09-09，限这些已列研究或技术条目。 |
+| SRC-BAIDU-ERNIE | [技术博客](https://ernie.baidu.com/blog/zh/)、[Research](https://ernie.baidu.com/research/) 可见内容定向模型/系统主题；[ERNIE releases](https://github.com/PaddlePaddle/ERNIE/releases) 只见 2025-06-30 一项。未由这些入口核出当日具名发布。 |
+| SRC-XIAOMI-MIMO | [Paper / Blog](https://mimo.xiaomi.com/) 及 [MiMo-Code tags](https://github.com/XiaomiMiMo/MiMo-Code/tags) 首屏（09-22 / 09-02）定点检查；仓库结果不替代 Blog 日级归属，公开入口仍不足以恢复该日档案。 |
+| SRC-MINIMAX | [英语](https://www.minimax.io/blog)、[简中](https://www.minimax.cn/blog) 官方 Blog 的有日期条目跨 08-13/10-19；[Agent Tech Blog](https://agent.minimax.io/docs/techblog) 可见最早日期 09-19；`minimax-code` [p2](https://github.com/MiniMax-AI/minimax-code/releases?page=2) 到 09-20，`OpenAgentCore` [p2](https://github.com/MiniMax-AI/OpenAgentCore/releases?page=2) 到 09 月下旬，两项目 p3 不见新 release；只处理列明档案。 |
+| SRC-ARXIV | [官方 09-13 Catchup](https://arxiv.org/catchup/cs.CL/2026-09-13) 同一路径替换 `cs.CL/LG/AI/CV/DC/RO/AR/PL/OS/PF/IR/MA`，12/12 HTTP 200 且有效 URL 为目标日，均没有 New / Cross-list / Replacement 公告组；[09-11 同入口](https://arxiv.org/catchup/cs.CL/2026-09-11)阳性对照有三个分组。与[公告日程](https://info.arxiv.org/help/availability.html)一致；提交、次日公告和旧报告不移到周日。 |
+
+补检词限 `September 13 2026 / 2026-09-13 + 登记机构或具名项目 + research/model/release/agent` 与日期边界；第三方产品时间线只作为 Qwen-Image-2.1 具名发现，最终日期采用上列官方字段，不由索引填候选。没有可识别的按需注册来源正式批次、协议或框架版本触发；未扫描每周来源。
+
+## 校准与具名预发行
+
+- 非作者首批准入校准允许仅对 #11615 影响的超时配置契约深入，按发布/纠错例外；不复制 peer、provenance 或前版项目处置，无独立长期增量不改书。这不是写后终审。
+- [目标 GitHub release](https://github.com/QwenLM/qwen-code/releases/tag/v0.23.3-nightly.20260912.54aa66834b) 标为 Pre-release，作者发行为 `relative-time@datetime=2026-09-12T22:03:27Z`，北京时间 09-13 06:03:27。[CLI npm 时间字典](https://registry.npmjs.org/@qwen-code%2Fqwen-code) 同版 `2026-09-12T22:14:28.770Z`，[精确制品](https://registry.npmjs.org/@qwen-code%2Fqwen-code/0.23.3-nightly.20260912.54aa66834b) 的 `gitHead=c812796415583177b231c4a61abb6863d2ff5500` 与 release 提交一致，一次计数，以先发 GitHub 归属，不称补丁首次披露。
+- release 的默认比较起于旧稳定版，实际用[与前一天 nightly 的比较](https://github.com/QwenLM/qwen-code/compare/v0.23.3-nightly.20260911.aaa6a32aae...v0.23.3-nightly.20260912.54aa66834b) 的 34 个提交定位受影响合同。#11560 peer 已是 [09-13 Daily](../../13/README.md#4-证据与知识整合)的发行机制，#11455 提交来源在 [09-12 Daily](../../12/README.md#4-证据与知识整合)已处理，#11634 流式重试亦在前版累计说明中，并非这次相邻差额。差额中 #10347 是局部错误分类与自动重试适配，不扩展可见输出后透明重放；#11567 是 provider 专用恢复元数据的适配范围收窄（辅以 #11701 的特定 provider 出口修补），不能作通用隐私/可移植性论证；#10237 是团队任务认领的局部并发修正，不能推广到任意外部 Tool effect 的一次性执行。这些不是独立的当日制品，也不把同族兼容修复、功能文档和普通维护分别计分。
+- [#11615 采用的固定提交](https://github.com/QwenLM/qwen-code/commit/f49dda1b2f20a08d4a468c54eb1385b157e35356)及上述精确制品，分别与前版[运行逻辑](https://github.com/QwenLM/qwen-code/blob/881b35c3dd426822dbfcf01e569897edc4da8815/packages/core/src/hooks/hookRunner.ts#L40-L46)、[设置描述](https://github.com/QwenLM/qwen-code/blob/881b35c3dd426822dbfcf01e569897edc4da8815/packages/cli/src/config/settingsSchema.ts#L243-L247)和[命令 hook 指南](https://github.com/QwenLM/qwen-code/blob/881b35c3dd426822dbfcf01e569897edc4da8815/docs/users/features/hooks.md#L47-L56)对读。前版 schema 显示秒，但命令 runner 与命令用户指南约定毫秒、默认 60000ms。新版本[固定 resolver](https://github.com/QwenLM/qwen-code/blob/c812796415583177b231c4a61abb6863d2ff5500/packages/core/src/hooks/hook-timeout.ts#L99-L132)消除此文档/执行路径落差，并兼容可解析的数字字符串。固定[测试](https://github.com/QwenLM/qwen-code/blob/c812796415583177b231c4a61abb6863d2ff5500/packages/core/src/hooks/hook-timeout.test.ts#L40-L125)覆盖默认、无效值、两侧阈值及警告；本次只读代码、测试与作者说明，没有本机执行。PR 初稿中的 600s 默认被拆为 [#11688](https://github.com/QwenLM/qwen-code/pull/11688) 的后续议题，不是本次已交付。

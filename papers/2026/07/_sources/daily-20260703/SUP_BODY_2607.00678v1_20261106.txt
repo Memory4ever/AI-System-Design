@@ -1,0 +1,1558 @@
+ABot-M0.5: Unified Mobility-and-Manipulation World Action Model
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Alignment-Aware World-Action Learning
+2.1 Problem Setting
+2.2 Core Bottlenecks in Mobile Manipulation
+Temporal Granularity Mismatch
+Action Structure Mismatch
+Rollout Condition Mismatch
+Summary
+3 The ABot-M0.5 Model
+3.1 Overall Architecture and Notation
+3.2 Intermediate Latent Action Modeling
+Latent Action Extraction and Alignment
+Conditional Flow Matching for Latent Actions
+3.3 Dual-Level Mixture-of-Transformers
+Modality-Level Disentanglement
+Action-Level Disentanglement
+Structured Joint Attention
+Subspace-Aware CFM Supervision
+3.4 Dream Forcing for Train-Test Aligned Action Prediction
+Train–Test Gap in Action Prediction
+Two-Phase Forwarding Strategy
+4 Training Paradigm
+4.1 Pretraining Data
+4.2 World Model Pretraining
+4.3 Latent Action Model Pretraining
+4.4 Progressive Supervised Fine-Tuning
+Stage I: Joint World Model and Inverse Dynamics Fine-Tuning
+Stage II: Dream Forcing for Inference-Aligned Fine-Tuning
+Training Rationale
+4.5 Efficient Structured Attention and Latent Augmentation
+Efficient Structured Attention
+Offset-Based Latent Augmentation
+Role in the Full Training Pipeline
+5 Experiments
+5.1 Experimental Setup
+Benchmarks
+Baselines
+Metrics
+Implementation Details
+5.2 Main Results on Mobile Manipulation
+Benchmark Protocol
+Main Comparison
+Discussion
+Qualitative Analysis
+5.3 Results on Manipulation Benchmarks
+RoboTwin 2.0
+LIBERO / LIBERO-Plus
+Generalization beyond mobile manipulation
+5.4 Ablation Studies
+Effect of Intermediate Latent Action
+Effect of Action-Decoupled MoT
+Effect of Dream Forcing
+Effect of Pretraining and SFT
+Summary
+5.5 Real-World Experiments
+Experimental Setup
+Experimental Results
+6 Conclusion and Future Work
+7 Contributions
+References
+8 Appendix
+License: CC BY-NC-SA 4.0
+arXiv:2607.00678v1 [cs.CV] 01 Jul 2026
+\contribution
+See Contributions section for a full author list.
+ABot-M0.5: Unified Mobility-and-Manipulation World Action Model
+AMAP CV Lab
+Abstract
+Mobile manipulation is a key capability for general-purpose robots, yet remains challenging for current embodied learning methods. VLA policies are typically reactive and lack explicit world modeling, while existing World Action Models (WAMs) are still poorly aligned with the structure of mobile manipulation: they operate on coarse video chunks, model entangled navigation-manipulation actions, and train inverse dynamics under supervision that does not match autoregressive inference. As a result, they often miss fine-grained contact dynamics, suffer from action-distribution conflicts, and accumulate errors over long-horizon rollouts.
+We propose ABot-M0.5, a new WAM built on the insight that mobile manipulation requires alignment at three levels: temporal granularity, action space, and train-test consistency. To align temporal granularity, we introduce intermediate latent actions that capture local visual state transitions and serve as an bridging action space between video latents and embodiment-specific controls. To align action space, we design a dual-level Mixture-of-Transformers architecture that disentangles both modality representations and heterogeneous action subspaces such as base movement and arm manipulation. To align inference conditions, we propose the dream-forcing training strategy that progressively trains inverse dynamics on model-predicted videos, improving train-test alignment and robustness during autoregressive prediction.
+Experiments on challenging mobile and fine-grained manipulation benchmarks demonstrate that ABot-M0.5 achieves state-of-the-art performance in both long-horizon task success and fine-grained control accuracy. These results highlight the critical importance of granularity-aligned, action-disentangled, and inference-consistent world-action modeling.
+Date:
+July 1, 2026
+Code:
+https://github.com/amap-cvlab/ABot-Manipulation
+Contents
+1 Introduction
+2 Alignment-Aware World-Action Learning
+2.1 Problem Setting
+2.2 Core Bottlenecks in Mobile Manipulation
+3 The ABot-M0.5 Model
+3.1 Overall Architecture and Notation
+3.2 Intermediate Latent Action Modeling
+3.3 Dual-Level Mixture-of-Transformers
+3.4 Dream Forcing for Train-Test Aligned Action Prediction
+4 Training Paradigm
+4.1 Pretraining Data
+4.2 World Model Pretraining
+4.3 Latent Action Model Pretraining
+4.4 Progressive Supervised Fine-Tuning
+4.5 Efficient Structured Attention and Latent Augmentation
+5 Experiments
+5.1 Experimental Setup
+5.2 Main Results on Mobile Manipulation
+5.3 Results on Manipulation Benchmarks
+5.4 Ablation Studies
+5.5 Real-World Experiments
+6 Conclusion and Future Work
+7 Contributions
+References
+8 Appendix
+1 Introduction
+Figure 1: Overview of ABot-M0.5. ABot-M0.5 is a granularity-aligned, action-disentangled, and train-test-consistent world-action model for mobile manipulation.
+Top: The 3-stage training pipeline (Pretrain, SFT1, SFT2 ) progressively improves the model. The final Dream-Forcing stage (SFT2) uses model-predicted videos to train inverse dynamics, significantly boosting robustness.
+Left & Center: To solve structural mismatches, we design a Video →\rightarrow Latent Action →\rightarrow Action pipeline for temporal alignment, and use a dual-level architecture to decouple different action spaces (e.g., base movement and arm manipulation), making the framework adaptable to diverse robot embodiments.
+Right: ABot-M0.5 achieves state-of-the-art performance on both simulation benchmarks (radar chart) and real-world mobile manipulation tasks (bar charts).
+Bottom: Real-world execution sequences (e.g., Arrange Flower, Find Toaster) show successful long-horizon mobile manipulation, where blue and green colors distinguish the navigation and manipulation phases.
+Mobile manipulation is a defining capability for general-purpose robots: a capable embodied agent must not only manipulate objects, but also navigate through cluttered environments, maintain long-horizon task context, and execute precise interactions under changing viewpoints and scene dynamics [60, 74, 32, 24]. Despite rapid recent progress in embodied AI, current embodied learning paradigms still fall short of this goal. Reactive Vision-Language-Action (VLA) policies lack explicit world modeling and long-horizon memory [5, 31, 4, 54, 53], while emerging world-model-based methods, though promising, are still not structured in a way that matches the demands of mobile manipulation [72, 3, 20, 21].
+The central limitation is not merely insufficient model scale, but a structural mismatch between current world-action learning methods and the requirements of mobile manipulation. Effective mobile manipulation requires alignment at three levels. First, temporal granularity must be aligned, since coarse video prediction must ultimately support fine-grained, step-level control; otherwise, subtle but crucial dynamics such as contact onset, grasp closure, and alignment correction are easily blurred or lost [21]. Second, action space must be aligned, since navigation and manipulation follow fundamentally different dynamics—for example, low-frequency global base motion versus high-frequency local arm control—yet are often optimized within a single entangled action space, leading to interference and suboptimal specialization [6, 5]. Third, train-test consistency must be aligned, since actions at deployment time are conditioned on the model’s own predicted future observations rather than ground-truth futures, creating train-test mismatch and compounding errors over long autoregressive rollouts [72, 33, 20, 21].
+ABot-M0.5 is designed around this alignment principle. Rather than addressing these issues as isolated patches, it provides a unified framework for alignment-aware world-action learning in mobile manipulation. To align temporal granularity, ABot-M0.5 introduces frame-level latent actions between video latents and robot actions, forming a fine-grained intermediate action space that captures local visual state transitions and is less tied to any specific embodiment. This factorizes the direct video-to-action mapping into a video-to-latent-action-to-action pipeline, allowing the model to recover motion intent from coarse visual dynamics and translate it into executable low-level control. To align action structure, ABot-M0.5 adopts a dual-level Mixture-of-Transformers architecture that disentangles both modality-specific representations and heterogeneous action subspaces, enabling base motion and arm manipulation to be modeled separately within a unified system. To align inference conditions, ABot-M0.5 further employs a Dream Forcing training strategy that exposes inverse dynamics learning to self-dreamed videos, directly aligning the conditioning context of training with that of inference, thus improving robustness to prediction errors.
+Extensive experiments on challenging mobile manipulation and manipulation benchmarks show that ABot-M0.5 achieves strong performance in both long-horizon and fine-grained manipulation tasks. These results indicate that progress in mobile manipulation depends not only on scaling model capacity or data volume, but also on aligning world modeling, action abstraction, and deployment-time behavior within a single coherent framework [44]. More broadly, they point to a practical path for extending WAMs from stationary manipulation to mobile manipulation.
+Our main contributions are as follows:
+•
+We identify three core structural bottlenecks that limit existing WAMs in mobile manipulation: temporal granularity mismatch between coarse video prediction and fine-grained control, action structure mismatch between heterogeneous mobility and manipulation behaviors, and context mismatch between training and autoregressive inference.
+•
+We propose ABot-M0.5, a new WAM architecture for mobile manipulation that addresses these bottlenecks through intermediate latent actions, a dual-level Mixture-of-Transformers design, and Dream Forcing, enabling fine-grained motion abstraction, structured action decoupling, and train-test consistent inverse dynamics learning.
+•
+We demonstrate strong results on challenging mobile manipulation and manipulation benchmarks, with clear gains in long-horizon task success and fine-grained manipulation accuracy, and validate the contribution of each component through extensive ablations.
+2 Alignment-Aware World-Action Learning
+This section formalizes mobile manipulation as an alignment-aware world-action learning problem. Rather than treating mobile manipulation as a simple long-horizon extension of stationary manipulation, we view it as a setting in which world modeling, action modeling, and deployment-time rollout must be jointly aligned. This perspective provides a unified explanation for why current embodied learning methods struggle in mobile manipulation, and motivates the design of ABot-M0.5 in the next section.
+2.1 Problem Setting
+We consider language-conditioned mobile manipulation tasks in which a robot must execute long-horizon behaviors by jointly performing navigation and object interaction in visually complex environments
+[60, 74, 32]. At each time step tt, the agent receives a language instruction ll, a multi-view visual observation oto_{t}, and optionally a history of past observations and actions. The goal is to generate low-level executable actions ata_{t} that complete the task over an extended horizon while remaining consistent with future world evolution.
+Formally, let ot={It(1),…,It(Nc)}o_{t}=\{I_{t}^{(1)},\dots,I_{t}^{(N_{c})}\} denote the multi-view observation at time tt, where NcN_{c} is the number of cameras and It(i)I_{t}^{(i)} is the image captured by the ii-th camera. Given an observation history o≤to_{\leq t}, an action history a<ta_{<t}, and a language instruction ll, the policy aims to predict future behavior over a horizon HH. In reactive policies, this is often formulated as a direct conditional mapping over a chunk size HH [6, 31, 4, 10]:
+at:t+H−1∼π(⋅∣o≤t,a<t,l).a_{t:t+H-1}\sim\pi(\cdot\mid o_{\leq t},a_{<t},l).
+(1)
+Such a formulation is effective when the required action mainly depends on the current observation and the temporal horizon is short. However, it becomes increasingly brittle in mobile manipulation, where future decisions depend not only on the current state, but also on how the environment is expected to evolve under the robot’s own future actions.
+World Action Models (WAMs) address this limitation by jointly modeling future observations and future actions [72, 3, 76, 71, 33]. Let zt+1:t+Hz_{t+1:t+H} denote the compressed video latent of the future observations over the time horizon t+1:t+Ht+1:t+H. Instead of directly predicting actions from the current observation, a WAM models a structured future trajectory:
+(zt+1:t+H,at:t+H−1)∼p(⋅∣o≤t,a<t,l).(z_{t+1:t+H},a_{t:t+H-1})\sim p(\cdot\mid o_{\leq t},a_{<t},l).
+(2)
+This formulation introduces explicit future world modeling and provides a natural interface for long-horizon rollout, since future prediction and action prediction are embedded in the same autoregressive process.
+However, directly applying existing WAM formulations to mobile manipulation remains insufficient. Mobile manipulation differs from stationary manipulation in at least three ways. First, future world evolution spans larger viewpoint changes and more diverse scene transitions due to robot movement. Second, the action space becomes heterogeneous, since both mobility and manipulation must be generated within a single policy. Third, rollout robustness becomes more important, because long-horizon mobile tasks amplify small prediction errors over time.
+These differences suggest that mobile manipulation should not be viewed merely as a larger version of stationary manipulation. Instead, it should be treated as a world-action learning problem with stricter structural requirements on representation, control, and rollout.
+To make this explicit, the core challenge in mobile manipulation lies in bridging two fundamentally different spaces: the coarse, long-term future video latents zt+1:t+Hz_{t+1:t+H} that capture global world evolution, and the fine-grained, heterogeneous executable robot actions at:t+H−1a_{t:t+H-1}. Directly mapping the video latent to executable robot action is notoriously difficult due to the severe granularity and semantic gaps between them.
+For notational simplicity in the following text, we will abstract away the explicit horizon HH and denote zt+1:t+Hz_{t+1{:}t+H} and at:t+H−1a_{t{:}t+H-1} simply as zt+1z_{t+1} and ata_{t}, respectively.
+Ideally, a successful mobile manipulation policy should learn a coherent hierarchical process: it must first anticipate how the visual world will evolve (zt+1z_{t+1}), then distill this macroscopic evolution into frame-level intermediate motion intents that capture local visual state transitions, and finally ground these intents into embodiment-specific low-level controls (ata_{t}). Formally, this desired hierarchy can be conceptualized as:
+Video Latent ​zt+1→Frame-level Motion Intents⏟Bridging Space→Robot Action ​at,\text{Video Latent }z_{t+1}\rightarrow\underbrace{\text{Frame-level Motion Intents}}_{\text{Bridging Space}}\rightarrow\text{Robot Action }a_{t},
+(3)
+where the intermediate bridging space serves as the crucial link connecting future world dynamics with fine-grained physical execution. However, how to effectively define, learn, and align this intermediate space remains an open question. In the next section, we will address this by introducing latent actions to instantiate this bridging space, along with tailored architectures and training strategies to achieve full alignment.
+2.2 Core Bottlenecks in Mobile Manipulation
+Under the formulation above, the key limitation of existing methods is not merely insufficient model scale, but a structural mismatch between how current WAMs are trained and the requirements of mobile manipulation [72, 3, 76]. We identify three core bottlenecks.
+Temporal Granularity Mismatch
+Existing WAMs typically model future observations in temporally compressed chunks. This design is computationally efficient and suitable for long-horizon video prediction, but it creates a mismatch between the temporal granularity of world modeling and that of control generation. In practice, future video latents may summarize multiple frames within a chunk, whereas robot actions must often be generated at every frame or control step.
+This mismatch is especially problematic in mobile manipulation, where fine-grained interactions determine success. Behaviors such as grasp closure, contact onset, object release, fine alignment, and local collision avoidance often unfold over very short temporal windows. When world modeling is performed only at a coarse chunk level, these local transitions may be smoothed out or omitted, making it difficult for the policy to recover the precise motion intent required for execution.
+Action Structure Mismatch
+Mobile manipulation introduces a heterogeneous action space that differs substantially from the action space of stationary manipulation. The robot must control both global mobility and local manipulation, and these two forms of behavior obey very different dynamics. Base movement tends to be low-frequency, smooth, and globally oriented. Arm manipulation, by contrast, is higher-frequency, local, and sensitive to contact-rich dynamics. Treating them as a single entangled action space forces the model to optimize over conflicting patterns within one shared representation.
+This mismatch has two consequences. First, it increases optimization difficulty. Gradients from mobility-dominated trajectories and manipulation-dominated trajectories may interfere, preventing the model from specializing to either mode effectively. Second, it weakens compositionality. In many mobile manipulation tasks, base control and arm control must coordinate while remaining structurally distinct.
+Rollout Condition Mismatch
+A third bottleneck arises from the discrepancy between how inverse dynamics is trained and how actions are actually generated at inference time. During training, inverse dynamics is usually conditioned on ground-truth future observations or their latent representations. During inference, however, such ground-truth futures are unavailable. The model must instead act based on its own predicted visual rollouts, which inevitably contain noise, uncertainty, and sometimes severe errors such as blurring, object drift, or hallucinated content.
+This train-test mismatch creates a form of exposure bias in world-action learning, related to the distribution-shift studied in sequence prediction and imitation learning [2, 56]. The inverse dynamics model is optimized under ideal future conditions, but deployed under imperfect self-generated futures. In long-horizon mobile manipulation, the discrepancy compounds over time and can eventually derail execution.
+Summary
+These three bottlenecks reveal a shared pattern: current methods are insufficiently aligned with the structure of mobile manipulation. Coarse visual prediction is misaligned with fine control, entangled action learning is misaligned with heterogeneous robot behavior, and ground-truth-conditioned training is misaligned with autoregressive deployment. ABot-M0.5 is designed around this observation. The next section presents the full model, including latent actions for temporal alignment, a dual-level Mixture-of-Transformers for structured action modeling, and Dream-Forcing for rollout-aligned inverse dynamics learning.
+3 The ABot-M0.5 Model
+This section details the architecture of ABot-M0.5. Guided by the alignment perspective introduced in Section 2, our model directly addresses the three structural bottlenecks in mobile manipulation: temporal granularity mismatch, action structure mismatch, and train-test condition mismatch. At a high level, ABot-M0.5 factorizes world-action learning into a hierarchical cascade: it first predicts future visual dynamics, refines them into frame-level motion intents, and finally generates embodiment-specific executable actions.
+3.1 Overall Architecture and Notation
+ABot-M0.5 is a video-action World Action Model built upon the Wan2.2 video diffusion backbone [66]. Given a language instruction ll and a sequence of multi-view observations, it jointly models future video latents, frame-level latent actions, and executable robot actions within a unified generative framework.
+At the perception stage, a 3D VAE compresses continuous video observations ot={It(1),…,It(Nc)}o_{t}=\{I_{t}^{(1)},\dots,I_{t}^{(N_{c})}\} into compact spatiotemporal video latents ztz_{t}, while a text encoder (e.g., UMT5) maps ll into conditional features. Crucially, we introduce a frame-level latent action mtm_{t} to capture local visual state transitions, serving as a bridging representation between coarse video latents and fine-grained control. The generation process follows a structured cascade over clean (noise-free) variables:
+zt+1→mt→at,z_{t+1}\rightarrow m_{t}\rightarrow a_{t},
+(4)
+where zt+1z_{t+1}, mtm_{t}, and ata_{t} denote the clean future video latent, clean latent action, and clean executable action, respectively. This factorization decomposes direct video-to-action prediction into three distinct stages: world modeling, motion abstraction, and control generation.
+Table 1: Main notation used in ABot-M0.5.
+Symbol
+Meaning
+Symbol
+Meaning
+tt
+Time step
+oto_{t}
+Raw multi-view observation
+ItI_{t}
+Raw frame
+zt+1z_{t+1}
+Video latent
+mtm_{t}
+Frame-level latent action
+ata_{t}
+Executable robot action
+atmovea_{t}^{\mathrm{move}}
+Mobility action
+atmanipa_{t}^{\mathrm{manip}}
+Manipulation action
+HH
+Prediction horizon
+NcN_{c}
+Number of cameras
+XtX_{t}
+Token
+z^t+1\hat{z}_{t+1}, m^t\hat{m}_{t},a^t\hat{a}_{t}
+Dreamed latents
+ll
+Language instruction
+z~t+1\tilde{z}_{t+1}, m~t\tilde{m}_{t}, a~t\tilde{a}_{t}
+Noisy latents
+τ\tau
+Diffusion time step (τ∈[0,1]\tau\in[0,1])
+pz,pm,pap_{z},p_{m},p_{a}
+Latent distributions
+To optimize this hierarchical cascade, we employ Conditional Flow Matching (CFM) as the unified generative objective across all stages. Taking the first stage (world modeling) as an example, given the ground-truth clean video latent zt+1z_{t+1} and standard Gaussian noise ϵ∼𝒩⁡(0,I)\epsilon\sim\mathcal{N}(0,I), we construct a conditional probability path at time step τ∼𝒰⁡(0,1)\tau\sim\mathcal{U}(0,1). The video prediction objective is defined as:
+ℒz=𝔼zt+1,ϵ,τ​[‖vθz​(zt+1τ,z<t+1,m<t,a<t,τ,l)−(zt+1−ϵ)‖22],\mathcal{L}_{\mathrm{z}}=\mathbb{E}_{z_{t+1},\epsilon,\tau}\left[\left\|v_{\theta}^{z}\big(z_{t+1}^{\tau};z_{<t+1},m_{<t},a_{<t},\tau,l\big)-(z_{t+1}-\epsilon)\right\|_{2}^{2}\right],
+(5)
+where zt+1τ=τ​zt+1+(1−τ)​ϵz_{t+1}^{\tau}=\tau z_{t+1}+(1-\tau)\epsilon is the interpolated state, and vθzv_{\theta}^{z} is the network regressing the target velocity field. Crucially, the conditioning context for zt+1z_{t+1} strictly includes only historical states (z≤t,m<t,a<tz_{\leq t},m_{<t},a_{<t}) and the language instruction ll. The subsequent stages (predicting mtm_{t} and ata_{t}) follow analogous CFM objectives, but with progressively expanded receptive fields conditioned on the previously generated variables in the cascade (e.g., conditioning mtm_{t} on the predicted zt+1z_{t+1}). This mathematically guarantees that the training-time information flow perfectly mirrors the autoregressive generation order used at inference.
+Architecturally, the model processes three parallel token streams:
+Xt=[Xt+1z,Xtm,Xta],X_{t}=[X_{t+1}^{z},X_{t}^{m},X_{t}^{a}],
+(6)
+where Xt+1zX_{t+1}^{z}, XtmX_{t}^{m}, and XtaX_{t}^{a} correspond to video latent tokens, latent action tokens, and action tokens. To reflect the causal dependencies dictated by the above conditional objectives, we enforce an asymmetric information flow: video latent tokens (Xt+1zX_{t+1}^{z}) are masked from attending to latent action tokens (XtmX_{t}^{m}), as future motions are inherently unknown during video prediction. Conversely, action tokens (XtaX_{t}^{a}) explicitly attend to XtmX_{t}^{m}, ensuring that final control is grounded in fine-grained motion intentions.
+To realize this alignment, the architecture integrates three key mechanisms, which are detailed in the subsequent subsections:
+(1) an Intermediate Latent Action Modeling module that bridges the temporal granularity gap;
+(2) a Dual-level Mixture-of-Transformers (D-MoT) that structurally decouples heterogeneous action subspaces (e.g., base mobility vs. arm manipulation) while maintaining modality-specific optimization; and
+(3) a Dream Forcing Mechanism that exposes the action stream to self-generated visual predictions, fundamentally resolving the train-test distribution shift.
+Figure 2 illustrates the overall architecture of ABot-M0.5 and Table 1 summarizes the core notation.
+The remainder of this section elaborates on the design and implementation of these three core components.
+Figure 2: Overall architecture of ABot-M0.5. The model jointly predicts future video latents, frame-level latent actions, and executable actions through a structured, asymmetric cascade design of a dual-level MoT. The Action-Decoupled MoT disentangled action into mobile and manipulation and predict together .
+3.2 Intermediate Latent Action Modeling
+As established in Section 2.2, directly mapping coarse video latents to low-level actions creates severe temporal and structural mismatches. To resolve this, ABot-M0.5 introduces frame-level latent actions (m0,tm_{0,t}) as an intermediate, embodiment-agnostic representation. This design factorizes the generation process into a structured three-stage cascade:
+Context→World Modelingzt+1→Motion Abstractionmt→Control Decodingat.\text{Context}\xrightarrow{\text{World Modeling}}z_{t+1}\xrightarrow{\text{Motion Abstraction}}m_{t}\xrightarrow{\text{Control Decoding}}a_{t}.
+(7)
+Specifically, the model first predicts future video latents zt+1z_{t+1} to capture macroscopic environmental evolution (Stage 1). It then refines these coarse dynamics into frame-level latent actions mtm_{t} to represent fine-grained motion intents (Stage 2). Finally, it translates these intents into embodiment-specific executable actions ata_{t} (Stage 3). By explicitly modeling this hierarchy, the system decouples embodiment-agnostic physical priors from hardware-specific kinematics, enabling robust generalization across heterogeneous robot platforms.
+Latent Action Extraction and Alignment
+A key advantage of latent actions is that they depend solely on visual state transitions, enabling extraction from large-scale, action-free video datasets without requiring robot kinematic labels [73, 34, 62]. Given consecutive frames (It,It+1)(I_{t},I_{t+1}), we utilize a frozen, pretrained latent action encoder EmE_{m} to extract local motion representations:
+mt=Em​(It,It+1)∈ℝdm,m_{t}=E_{m}(I_{t},I_{t+1})\in\mathbb{R}^{d_{m}},
+(8)
+where dmd_{m} is the feature dimension. In multi-camera setups, we extract latent actions from each view and organize them into a unified spatiotemporal tensor. For a chunk with HH control steps and NcN_{c} camera views, the aggregated latent action tensor is structured as M={mtv​i​e​w}∈ℝH×Nc×dmM=\{m_{t}^{view}\}\in\mathbb{R}^{H\times N_{c}\times d_{m}}.
+Under this formulation, similar physical interactions (e.g., grasping an object) are mapped to proximate regions in the shared latent action space ℳ\mathcal{M}, regardless of the underlying robot morphology. This alignment is crucial for transferring physical priors across diverse embodiments.
+Conditional Flow Matching for Latent Actions
+We formulate the generation of latent actions as a Conditional Flow Matching (CFM) problem, a simulation-free objective increasingly adopted in continuous-action robot policies [37, 4, 52, 54].
+Given the ground-truth clean latent action mtm_{t} and standard Gaussian noise ϵ∼𝒩⁡(0,I)\epsilon\sim\mathcal{N}(0,I), we construct a conditional probability path at time step τ∼𝒰⁡(0,1)\tau\sim\mathcal{U}(0,1). The objective is defined as:
+ℒm=𝔼mt,ϵ,τ​[‖vθ​(mtτ,z≤t+1,m<t,a<t,τ,l)−(mt−ϵ)‖22],\mathcal{L}_{\mathrm{m}}=\mathbb{E}_{m_{t},\epsilon,\tau}\left[\left\|v_{\theta}\big(m_{t}^{\tau};z_{\leq t+1},m_{<t},a_{<t},\tau,\,l\big)-(m_{t}-\epsilon)\right\|_{2}^{2}\right],
+(9)
+where mtτ=τ​mt+(1−τ)​ϵm_{t}^{\tau}=\tau m_{t}+(1-\tau)\epsilon is the interpolated state, and vθv_{\theta} is the neural network regressing the target velocity field.
+This loss supervises the model to synthesize high-fidelity latent actions through iterative denoising. By training exclusively on visual transitions conditioned on anticipated world dynamics, the model captures fine-grained, embodiment-agnostic motion intents that robustly guide the downstream control decoder.
+3.3 Dual-Level Mixture-of-Transformers
+While latent actions address the temporal granularity mismatch between world modeling and control, mobile manipulation also requires structured handling of heterogeneous action dynamics. To this end, ABot-M0.5 introduces a Dual-level Mixture-of-Transformers (D-MoT) architecture that disentangles heterogeneity at both the modality level and the action level.
+Modality-Level Disentanglement
+The first level of D-MoT operates across the three parallel token streams: video latents (XzX^{z}), latent actions (XmX^{m}), and executable actions (XaX^{a}). Although these streams share the same Transformer trunk for cross-modal reasoning, they differ fundamentally in semantics and temporal roles. To prevent representational collapse, each modality is equipped with its own dedicated input projection, timestep embedding, and output head. This design ensures that the model maintains distinct representational spaces for world dynamics, motion intents, and hardware control, while still enabling flexible information exchange through shared self-attention layers.
+Action-Level Disentanglement
+The second level of D-MoT operates strictly within the executable action stream (XaX^{a}). In mobile manipulation, the action vector ata_{t} inherently contains both mobility and manipulation dimensions, which exhibit distinct temporal frequencies and physical loss landscapes. Jointly predicting them with a single homogeneous head often leads to gradient interference, where the high-frequency manipulation signals dominate or destabilize the low-frequency mobility predictions.
+To address this challenge, we explicitly decouple the action space ata_{t} into two distinct subspaces: manipulation atm​a​n​i​pa_{t}^{manip} and mobility atm​o​v​ea_{t}^{move}. Specifically, as shown in Figure 3, we enforce a strict channel-to-subtower assignment, where each sub-tower is equipped with its own dedicated feed-forward network (FFN) and prediction head. This design enables each sub-tower to specialize in its dedicated action space, ensuring strictly decoupled learning dynamics between base mobility and arm manipulation.
+Structured Joint Attention
+Despite the strict decoupling in the feed-forward layers, the model must still support coordinated reasoning between movement and manipulation (e.g., base repositioning directly affects grasp feasibility). To achieve this, D-MoT employs joint self-attention over the concatenated token streams at each layer. Under carefully designed causal and conditional masks, latent-action, mobility-action, and manipulation-action tokens participate in unified attention computation, while their subsequent FFN transformations remain branch-specific. This provides structured specialization without sacrificing cross-subspace coordination.
+Subspace-Aware CFM Supervision
+We supervise the final action generation stage via conditional flow matching (CFM). To stabilize learning and prevent error accumulation across the cascade, we adopt a teacher-forced upstream conditioning protocol during training, where the action decoder receives ground-truth video latents z≤k+1z_{\leq k+1} and latent actions m≤km_{\leq k}. Furthermore, we make the noisy actions within the same chunk mutually visible to enable cross-subspace coordination. To maintain train-test consistency and improve inference efficiency, both subspaces share a single denoising timestep, aligning with the parallel joint denoising procedure at inference time and eliminating the need for separate noise schedules.
+Formally, at time tt, the model predicts executable actions conditioned on the teacher-forced upstream representations and clean historical actions a<t={ajmove,ajmanip}j<ta_{<t}=\{a_{j}^{\mathrm{move}},a_{j}^{\mathrm{manip}}\}_{j<t}. We sample a shared denoising timestep τ∈[0,1]\tau\in[0,1] for both action subspaces and independently draw Gaussian noises ϵmove,ϵmanip∼𝒩⁡(0,I)\epsilon^{\mathrm{move}},\epsilon^{\mathrm{manip}}\sim\mathcal{N}(0,I). The noisy mobility and manipulation actions are constructed as:
+atmove,τ=τ​atmove+(1−τ)​ϵmove,atmanip,τ=τ​atmanip+(1−τ)​ϵmanip.a_{t}^{\mathrm{move},\tau}=\tau a_{t}^{\mathrm{move}}+(1-\tau)\epsilon^{\mathrm{move}},\quad a_{t}^{\mathrm{manip},\tau}=\tau a_{t}^{\mathrm{manip}}+(1-\tau)\epsilon^{\mathrm{manip}}.
+(10)
+The CFM objectives for the two branches are then defined as:
+ℒamove=𝔼atmove,ϵmove,τ​[‖vθmove​(atmove,τ,z≤t+1,m≤t,a<t,atmanip,τ,τ,l)−(atmove−ϵmove)‖22],\mathcal{L}_{\mathrm{a}}^{\mathrm{move}}=\mathbb{E}_{a_{t}^{\mathrm{move}},\epsilon^{\mathrm{move}},\tau}\left[\left\|v_{\theta}^{\mathrm{move}}\left(a_{t}^{\mathrm{move},\tau};z_{\leq t+1},m_{\leq t},a_{<t},a_{t}^{\mathrm{manip},\tau},\tau,l\right)-\left(a_{t}^{\mathrm{move}}-\epsilon^{\mathrm{move}}\right)\right\|_{2}^{2}\right],
+(11)
+ℒamanip=𝔼atmanip,ϵmanip,τ​[‖vθmanip​(atmanip,τ,z≤t+1,m≤t,a<t,atmove,τ,τ,l)−(atmanip−ϵmanip)‖22],\mathcal{L}_{\mathrm{a}}^{\mathrm{manip}}=\mathbb{E}_{a_{t}^{\mathrm{manip}},\epsilon^{\mathrm{manip}},\tau}\left[\left\|v_{\theta}^{\mathrm{manip}}\left(a_{t}^{\mathrm{manip},\tau};z_{\leq t+1},m_{\leq t},a_{<t},a_{t}^{\mathrm{move},\tau},\tau,l\right)-\left(a_{t}^{\mathrm{manip}}-\epsilon^{\mathrm{manip}}\right)\right\|_{2}^{2}\right],
+(12)
+where each branch takes the noisy action of the other branch as input, enabling cross-subspace coordination.
+The overall action objective is a weighted sum:
+ℒa=λmove​ℒamove+λmanip​ℒamanip,\mathcal{L}_{\mathrm{a}}=\lambda_{\mathrm{move}}\mathcal{L}_{\mathrm{a}}^{\mathrm{move}}+\lambda_{\mathrm{manip}}\mathcal{L}_{\mathrm{a}}^{\mathrm{manip}},
+(13)
+where λmove\lambda_{\mathrm{move}} and λmanip\lambda_{\mathrm{manip}} balance the contributions of the two subspaces. Together, this subspace-aware CFM supervision closes the final stage of the zt+1→mt→atz_{t+1}\rightarrow m_{t}\rightarrow a_{t} cascade. By grounding action denoising in both anticipated world dynamics and fine-grained motion intents while maintaining cross-subspace information flow, the model is encouraged to produce temporally coherent and physically plausible action chunks.
+Figure 3: Dual-level Mixture-of-Transformers. The architecture disentangles modality-specific representations and heterogeneous action subspaces while preserving coordinated reasoning through shared attention. We omit the video and latent action expert for clarity.
+3.4 Dream Forcing for Train-Test Aligned Action Prediction
+Figure 4: Training paradigms for World Action Models. Existing WAM training paradigms (a) and (b) suffer from train-test mismatch, as they condition on data distributions absent during inference. (a) In Teacher Forcing, the model is trained to denoise actions conditioned on clean, ground-truth future videos. (b) In Diffusion Forcing, the model jointly denoises future videos and actions with varying timesteps. Although the joint denoising scheme can be adapted for inference, it is difficult to mirror the exact timestep compositions used during training, thereby increasing the learning complexity and exacerbating the distribution gap. (c) Our Dream Forcing conditions action prediction on self-dreamed videos generated by the model itself. This paradigm closely mirrors the inference process, achieving faithful train-test alignment and bridging the distribution gap inherent in prior methods.
+Train–Test Gap in Action Prediction
+Existing world action models (WAMs) mainly follow two training paradigms. The first is teacher-forcing paradigm [33, 50, 17], where action tokens are denoised conditioned on ground-truth video tokens. The second is diffusion forcing [72, 71, 3], where video and action tokens are jointly denoised within a unified diffusion process.
+Despite their effectiveness, we identify a fundamental train-test gap in both paradigms, particularly for action prediction, as illustrated in Figure 4. In Teacher Forcing (Figure 4(a)), the action model is trained with access to clean GT video latents [33, 50, 17]. However, such GT latents are unavailable at inference time; the model must instead condition on self-generated video latents that inevitably contain prediction errors and visual artifacts. This mismatch leads to severe exposure bias [46, 57, 22], where the action predictor has never been trained to interpret or compensate for its own dreamed visual states, leading to substantially degradation in action generation.
+Diffusion forcing (Figure 4(b)) partially mitigates this issue by exposing action prediction to noisy video latents during training [72, 71, 3]. However, it introduces another form of discrepancy. During training, video and action tokens may appear under diverse and independently sampled noise timesteps, whereas inference follows a specific denoising trajectory whose exact timestep composition is difficult to reproduce. As a result, the model must learn action prediction under a broad set of artificial noise configurations, increasing optimization complexity and still leaving a mismatch between the training distribution and the actual inference-time conditioning context.
+To address these limitations, we propose Dream Forcing, a novel training paradigm that directly aligns the conditioning context of training with that of inference. Instead of conditioning action tokens on GT video latents or arbitrarily noised latents, Dream Forcing trains the action predictor on self-dreamed video latents produced by the model itself, as shown in Figure 4(c). This design exposes the action model to the same type of imperfect visual states it will encounter at inference time, enabling it to learn robust action generation under model-induced prediction errors and thereby substantially reducing the train-test gap.
+Two-Phase Forwarding Strategy
+To implement the Dream Forcing training paradigm, we depart from the conventional approach of jointly optimizing multimodal tokens in a single forward pass. Instead, we introduce a two-phase forward pass strategy that decouples the generation of dreamed latents (Phase A) from the optimization of action prediction (Phase B).
+The goal of Phase A is to synthesize the dreamed conditioning latents. Unlike autoregressive forcing methods in video generation [22, 39, 81, 13] that must sequentially roll out multiple future chunks, our closed-loop robotic setting only requires dreaming the latest future chunk. This is because historical chunks are continually grounded in real-world ground-truth (GT) observations during deployment [33]. Consequently, rather than relying on a time-consuming sequential rollout, we employ a parallel generation strategy that produces all required dreamed latents for a batch in a single forward pass. Furthermore, since standard multi-step diffusion sampling remains computationally prohibitive for on-the-fly latent generation during training, we follow Self Forcing [22] and adopt a few-step denoising procedure to ensure training efficiency.
+In Phase B, the model executes a second forward pass to predict actions conditioned on the dreamed latents synthesized in Phase A. Specifically, this shifts the action predictive distribution from the standard Teacher Forcing formulation:
+at∼pa(⋅∣z≤t+1,m≤t,a<t,l),a_{t}\sim p_{a}(\cdot\mid z_{\leq t+1},m_{\leq t},a_{<t},l),
+(14)
+to our Dream Forcing formulation:
+at∼pa(⋅∣z^t+1,z≤t,m^t,m<t,a<t,l),a_{t}\sim p_{a}(\cdot\mid\hat{z}_{t+1},z{\leq t},\hat{m}_{t},m{<t},a_{<t},l),
+(15)
+where only the future conditioning latents zt+1,mtz_{t+1},m_{t} are replaced with their self-dreamed counterparts z^t+1,m^t\hat{z}_{t+1},\hat{m}_{t}.
+By exposing the action prediction model to imperfect, dreamed visual contexts, Dream Forcing effectively eliminates the train-test distributional gap.
+Figure 5: Illustration of two-phase training strategy in Dream Forcing. In Phase A, the model performs a standard forward pass to predict the velocity field, yielding clean dreamed latents z^t+1,m^t\hat{z}_{t+1},\hat{m}_{t}, which are sent to Phase B as conditions to conduct a second forward pass to predict the final action a^t\hat{a}_{t}.
+Taken together, these components form the core model design of ABot-M0.5. Intermediate Latent Action Modeling address the temporal gap between world modeling and control, dual-level MoT addresses heterogeneity in modality and action structure, and Dream Forcing aligns inverse dynamics learning with autoregressive rollout. The next section describes how these components are trained progressively from large-scale pretraining to inference-aligned fine-tuning.
+4 Training Paradigm
+To fully realize the representational and generative potential of ABot-M0.5, we adopt a progressive training paradigm that moves from large-scale world modeling to rollout-consistent action learning. The overall strategy is motivated by the structure of the model itself. Since ABot-M0.5 jointly relies on future video prediction, frame-level latent action abstraction, and executable action generation, effective training must establish these capabilities in stages rather than optimizing them all from scratch under the most difficult rollout setting. We therefore organize training into three phases: large-scale pretraining for world modeling, self-supervised pretraining for latent action extraction, and progressive supervised fine-tuning for inverse dynamics learning. In addition, we introduce system-level optimizations to support efficient long-sequence video-action training.
+4.1 Pretraining Data
+The pretraining corpus of ABot-M0.5 is constructed by combining large-scale public robot datasets with synthetic robotic data. The objective is to provide broad coverage over embodiments, environments, task structures, and manipulation dynamics, so that the model can acquire transferable priors before downstream fine-tuning.
+All datasets are standardized into a unified data format for consistent processing, training, and evaluation. Following the data pipeline established in prior ABot work, we aggregate data from the following sources:
+•
+OXE [11]: a large-scale multi-embodiment robotic dataset covering diverse scenes, tasks, and platforms. It provides broad visual and behavioral diversity and serves as a foundational source of embodied experience.
+•
+OXE-AugE [25]: an augmented extension of OXE designed to improve embodiment diversity, especially for single-arm morphologies.
+•
+Agibot-Beta [1]: a high-quality dataset with structured task design, coherent action sequences, and long-horizon manipulation trajectories.
+•
+RoboCOIN [69]: a cross-embodiment dataset emphasizing dual-arm manipulation and hierarchical task structure.
+•
+RoboMind [68]: a long-horizon manipulation dataset spanning both single-arm and dual-arm platforms, with strong cross-platform diversity.
+•
+Galaxea [26]: a dataset with rich sensor signals and fine-grained sub-task annotations for complex, long-horizon manipulation.
+•
+InternData-A1 [64]: a large-scale synthetic robotic dataset constructed in simulation, covering diverse embodiments, manipulation skills, and scene configurations.
+These datasets complement one another along several axes. OXE and OXE-AugE provide scale and embodiment diversity, Agibot-Beta and Galaxea provide higher-quality long-horizon task structure, RoboCOIN and RoboMind enrich cross-embodiment and dual-arm coverage, and InternData-A1 introduces synthetic scale and broader scene variation.
+Galaxea also goes beyond arm-only operations by incorporating diverse base mobility tasks, where both are coordinated to complete long-horizon mobile manipulation.
+Taken together, they enable ABot-M0.5 to learn robust visual dynamics and transferable motion priors before exposure to task-specific action supervision. We additionally include large-scale public robot corpora for diversity and robustness, including RoboNet [15], BridgeData V2 [65], and DROID [27].
+The same data infrastructure also supports latent action pretraining. Because frame-level latent actions depend only on visual frame pairs rather than control labels, large amounts of unlabeled or weakly labeled video can still contribute to motion abstraction learning. This broadens the effective supervision available to the model beyond standard action-annotated robotic datasets.
+4.2 World Model Pretraining
+The first phase of training focuses on pretraining the visual world model component of our framework. Initialized from the pretrained Wan2.2 5B weights [66], the model is trained as an action-unconditioned future video predictor in an autoregressive (AR) manner. We perform full-parameter fine-tuning to adapt the Internet-scale spatiotemporal priors to robotic environments. This stage serves several critical purposes: it equips the model with robust scene and object representations, improves the quality of future latent predictions (which later serve as conditioning signals for action generation), and decouples visual world modeling from inverse dynamics learning, thereby significantly reducing the burden on downstream fine-tuning.
+A key challenge in training on heterogeneous embodiment data is the significant semantic gap introduced by diverse camera configurations across different robot platforms and datasets, making it difficult for the video generation model to learn a consistent spatial representation when camera semantics are entangled. To address this, we introduce a fixed semantic slot allocation strategy. Specifically, we define four canonical video slots with predefined semantic roles: the first two slots are reserved for third-person views that capture the global scene and robot body configuration, while the last two slots are reserved for wrist-mounted views that provide fine-grained hand-object interaction details. For datasets that contain more than four camera views, we randomly sample a subset to fill the available slots, thereby introducing view-level data augmentation and preventing the model from overfitting to any particular camera arrangement. For datasets with fewer views than available slots, we apply zero padding to the unused slots.
+To prevent zero-padded views from interfering with computation, missing views are represented as all-zero latent tensors and masked out in the self-attention layers, making them invisible to all valid views. The training objective is computed exclusively over valid views. Specifically, we optimize the visual world model using the conditional flow matching loss in the latent space, formulated as:
+ℒzpretrain=𝔼zt,ϵ,τ​[‖vθz​(ztτ,z<t,τ,l)−(zt−ϵ)‖22],\mathcal{L}_{\mathrm{z}}^{\mathrm{pretrain}}=\mathbb{E}_{z_{t},\epsilon,\tau}\left[\left\|v_{\theta}^{z}\big(z_{t}^{\tau};z_{<t},\tau,l\big)-(z_{t}-\epsilon)\right\|_{2}^{2}\right],
+(16)
+where vθzv_{\theta}^{z} denotes the parameterized velocity field, ztτz_{t}^{\tau} is the interpolated latent at noise level τ\tau, z<tz_{<t} represents the autoregressive historical context, and ll is the conditioning input. We mask out this loss on padded regions so that no gradient propagates from artificial padding. This ensures the optimization is driven entirely by real visual observations and allows the model to seamlessly ingest multi-view data from heterogeneous robot embodiments with varying camera setups.
+The pretrained world model is especially important in mobile manipulation. Compared with stationary manipulation, mobile tasks exhibit larger visual changes due to base movement, scene relocation, and changing camera viewpoints. A weak world model would therefore provide unstable or low-quality future predictions, severely limiting the effectiveness of downstream action learning. By pretraining world dynamics at scale, ABot-M0.5 starts fine-tuning from a much stronger representation of embodied future evolution.
+Figure 6: Model structure of ALAM.
+4.3 Latent Action Model Pretraining
+The second phase pretrains the latent action encoder used to construct frame-level motion supervision. Unlike executable robot actions, latent actions are defined in terms of visual transitions between consecutive frames. This makes them suitable for self-supervised training on large-scale video data.
+To obtain the latent action encoder EmE_{m}, we adopt the training framework proposed in ALAM [62], shown in Figure 6. Given a triplet of temporally ordered observations (oi,oj,ok)(o_{i},o_{j},o_{k}) with i<j<ki<j<k, the latent action model learns transition embeddings that capture how the observation changes over time. To encourage these embeddings to form a structured motion space, we impose algebraic consistency constraints over the learned transitions.
+Specifically, let mijm_{i}^{j} denote the latent action from oio_{i} to ojo_{j}. We enforce additive consistency:
+ℒadd=‖mik−(mij+mjk)‖22,\mathcal{L}_{\mathrm{add}}=\left\|m_{i}^{k}-(m_{i}^{j}+m_{j}^{k})\right\|_{2}^{2},
+(17)
+which encourages longer temporal transitions to be approximately decomposable into shorter ones. We also enforce reversal consistency:
+ℒrev=‖mij+mji‖22,\mathcal{L}_{\mathrm{rev}}=\left\|m_{i}^{j}+m_{j}^{i}\right\|_{2}^{2},
+(18)
+which encourages the transition from oio_{i} to ojo_{j} to be the inverse of the transition from ojo_{j} to oio_{i}.
+In addition to these relational constraints, the model is trained with reconstruction and vector-quantization objectives to ensure that the latent code remains informative and compact. The full pretraining objective is motivated by structured latent-action learning and flow-based policy generation [62, 37, 63]:
+ℒLAM=λvq​ℒvq+λrec​ℒrec+λperc​ℒperc+λadd​ℒadd+λrev​ℒrev.\mathcal{L}_{\mathrm{LAM}}=\lambda_{\mathrm{vq}}\mathcal{L}_{\mathrm{vq}}+\lambda_{\mathrm{rec}}\mathcal{L}_{\mathrm{rec}}+\lambda_{\mathrm{perc}}\mathcal{L}_{\mathrm{perc}}+\lambda_{\mathrm{add}}\mathcal{L}_{\mathrm{add}}+\lambda_{\mathrm{rev}}\mathcal{L}_{\mathrm{rev}}.
+(19)
+After pretraining, we retain only the latent action encoder EmE_{m} and discard the decoder and vector-quantization modules. The encoder is then frozen and used as an offline feature extractor to generate latent action labels for robot trajectories. In this way, the latent action supervision used by ABot-M0.5 is learned from large-scale visual motion rather than handcrafted from robot control signals.
+This stage is crucial for two reasons. First, it provides a fine-grained intermediate representation that compensates for the temporal coarseness of future video latents. Second, it allows motion knowledge from unlabeled videos to be transferred into robotic action learning, thereby expanding the effective scope of pretraining beyond purely action-annotated robotic datasets.
+4.4 Progressive Supervised Fine-Tuning
+After world model pretraining and latent action pretraining, ABot-M0.5 enters supervised fine-tuning on downstream robotic data. This stage introduces explicit action supervision and aligns the model with task-specific control distributions. Rather than directly training under the final rollout regime, we use a progressive strategy that first stabilizes world-action learning under clean future conditions and then gradually transitions to rollout-consistent conditioning.
+Stage I: Joint World Model and Inverse Dynamics Fine-Tuning
+At the beginning of supervised fine-tuning, the pretrained world model still exhibits domain shift relative to the target datasets. Although it already encodes useful spatiotemporal priors, its future predictions are not yet sufficiently accurate to serve as reliable conditions for downstream action learning. If the inverse dynamics model were trained immediately on predicted futures, visual prediction errors would interfere with action learning before the model has adapted to the new data distribution.
+We therefore begin with a stabilized fine-tuning stage in which latent action prediction and executable action prediction are conditioned on ground-truth future video latents. Under this setting, the model jointly predicts future video latents, latent actions, and executable actions:
+zt+1\displaystyle z_{t+1}
+∼pz(⋅∣z≤t,m<t,a<t,l),\displaystyle\sim p_{z}(\cdot\mid z_{\leq t},m_{<t},a_{<t},l),
+(20)
+mt\displaystyle m_{t}
+∼pm(⋅∣z≤t+1,m<t,a<t,l),\displaystyle\sim p_{m}(\cdot\mid z_{\leq t+1},m_{<t},a_{<t},l),
+(21)
+at\displaystyle a_{t}
+∼pa(⋅∣z≤t+1,m≤t,a<t,l).\displaystyle\sim p_{a}(\cdot\mid z_{\leq t+1},m_{\leq t},a_{<t},l).
+(22)
+By aggregating Equations 9, 5 and 13, the total training loss is
+ℒSFT1=λz​ℒz+λm​ℒm+λa​ℒa.\mathcal{L}_{\mathrm{SFT1}}=\lambda_{z}\mathcal{L}_{\mathrm{z}}+\lambda_{m}\mathcal{L}_{\mathrm{m}}+\lambda_{a}\mathcal{L}_{\mathrm{a}}.
+(23)
+This stage provides a stable environment for action learning. Since future visual conditioning is clean, the inverse dynamics model can focus on learning the mapping from future world evolution and latent motion intention to executable control, rather than compensating for noisy or inaccurate predictions. In effect, Stage I initializes the interaction between the world model and the action model under controlled conditions.
+Stage II: Dream Forcing for Inference-Aligned Fine-Tuning
+Once the model reaches an initially converged regime, we transition to inference-aligned fine-tuning. At inference time, the model does not have access to ground-truth future video latents; instead, it must rely entirely on its own predicted future latents. To reduce this train-test discrepancy, we replace ground-truth future conditioning zt+1z_{t+1} and mtm_{t} with model-predicted future conditioning z^t+1\hat{z}_{t+1} and m^t\hat{m}_{t} when predicting action:
+at\displaystyle a_{t}
+∼pa(⋅∣z^t+1,z≤t,m^t,m<t,a<t,l).\displaystyle\sim p_{a}(\cdot\mid\hat{z}_{t+1},z_{\leq t},\hat{m}_{t},m_{<t},a_{<t},l).
+(24)
+And the Equations 11 and 12 are modified as:
+ℒ~amove=𝔼atmove,ϵ,τ​[‖vθmove​(atmove,τ,z^≤t+1,m^≤t,a<t,atmanip,τ,τ,l)−(atmove−ϵ)‖22],\tilde{\mathcal{L}}_{\mathrm{a}}^{\mathrm{move}}=\mathbb{E}_{a_{t}^{\mathrm{move}},\epsilon,\tau}\left[\left\|v_{\theta}^{\mathrm{move}}\big(a_{t}^{\mathrm{move},\tau};\hat{z}_{\leq t+1},\hat{m}_{\leq t},a_{<t},a_{t}^{\mathrm{manip},\tau},\tau,l\big)-(a_{t}^{\mathrm{move}}-\epsilon)\right\|_{2}^{2}\right],
+(25)
+and
+ℒ~amanip=𝔼atmanip,ϵ,τ​[‖vθmanip​(atmanip,τ,z^≤t+1,m^≤t,a<t,atmove,τ,τ,l)−(atmanip−ϵ)‖22].\tilde{\mathcal{L}}_{\mathrm{a}}^{\mathrm{manip}}=\mathbb{E}_{a_{t}^{\mathrm{manip}},\epsilon,\tau}\left[\left\|v_{\theta}^{\mathrm{manip}}\big(a_{t}^{\mathrm{manip},\tau};\hat{z}_{\leq t+1},\hat{m}_{\leq t},a_{<t},a_{t}^{\mathrm{move},\tau},\tau,l\big)-(a_{t}^{\mathrm{manip}}-\epsilon)\right\|_{2}^{2}\right].
+(26)
+Then the overall loss becomes:
+ℒSFT2\displaystyle\mathcal{L}_{\mathrm{SFT2}}
+=λz​ℒz+λm​ℒm+λa​ℒ~a\displaystyle=\lambda_{z}\mathcal{L}_{\mathrm{z}}+\lambda_{m}\mathcal{L}_{\mathrm{m}}+\lambda_{a}\tilde{\mathcal{L}}_{\mathrm{a}}
+(27)
+=λz​ℒz+λm​ℒm+λa​(λamove​ℒ~amove+λamanip​ℒ~amanip)\displaystyle=\lambda_{z}\mathcal{L}_{\mathrm{z}}+\lambda_{m}\mathcal{L}_{\mathrm{m}}+\lambda_{a}(\lambda_{a}^{\mathrm{move}}\tilde{\mathcal{L}}_{\mathrm{a}}^{\mathrm{move}}+\lambda_{a}^{\mathrm{manip}}\tilde{\mathcal{L}}_{\mathrm{a}}^{\mathrm{manip}})
+(28)
+This stage implements the dream-forcing mechanism introduced in Section 3.4. Future latent actions and executable actions are now predicted under model-generated futures rather than perfect future observations. As a result, the inverse dynamics model learns to tolerate video prediction noise, slight object drift, and imperfect future rollout conditions.
+Figure 7: Attention masks of different training stages.
+Training Rationale
+The full fine-tuning strategy can be understood as a progressive alignment process. Stage I aligns the world model and action model on the downstream domain while shielding the inverse dynamics model from early prediction noise. Stage II then aligns the conditioning regime of action learning with the deployment regime of autoregressive rollout. In this way, the model is not merely optimized for one-step prediction accuracy, but for stable long-horizon performance under its own generated futures.
+4.5 Efficient Structured Attention and Latent Augmentation
+The training pipeline described above requires long-sequence joint modeling over multiple token streams and multiple modalities. Without additional optimization, such training would be prohibitively expensive. We therefore introduce two practical techniques that improve efficiency and data utilization while preserving the intended semantics of the model.
+Efficient Structured Attention
+ABot-M0.5 uses a structured sparse self-attention pattern to encode causal order, modality separation, and conditional visibility between token streams. A naive implementation with explicit block masks over the full attention matrix incurs substantial computational waste, especially for long sequences.
+To address this, we reformulate the structured attention pattern as a set of dense sub-problems and implement them with variable-length FlashAttention [14]. Concretely, for each sample, frame, and token category, we precompute the valid ranges of query and key indices implied by the structured attention mask. These valid ranges are then packed into contiguous query-key-value segments, and multiple attention sub-problems are executed within a single variable-length FlashAttention kernel. This yields an implementation that is mathematically equivalent to the original structured attention pattern but much more GPU-efficient.
+Compared with a FlexAttention-style baseline, this design substantially reduces kernel overhead, avoids unnecessary block padding, and lowers memory consumption. In practice, it provides approximately a 5×5\times speedup in the combined forward-backward pass for long-sequence video-action modeling.
+Offset-Based Latent Augmentation
+To reduce the computational cost of repeatedly encoding raw video during training, we precompute video latent features at a fixed temporal stride HH. A conventional implementation partitions a video starting from the first frame and always maps frames [t​H,(t+1)​H][tH,(t+1)H] to the tt-th latent feature. While simple, this rigid alignment effectively underutilizes the raw video and limits the diversity of latent segmentations seen during training.
+We therefore introduce an offset-based indexing strategy. Instead of always starting from the first frame, we allow the starting offset ss to vary within
+s∈{0,1,…,H−1}.s\in\{0,1,\dots,H-1\}.
+(29)
+Under a given offset ss, frames [s+t​H,…,s+(t+1)​H][s+tH,...,s+(t+1)H] are mapped to the tt-th latent feature. Since there are HH possible offsets, this increases the number of valid latent segmentations by a factor of HH. The resulting augmentation improves temporal diversity and empirically enhances robustness to small timing variations.
+Role in the Full Training Pipeline
+These optimizations are not isolated engineering details. Efficient structured attention makes large-scale joint video-action training feasible under the multi-stream architecture of ABot-M0.5, while offset-based latent augmentation improves data efficiency and temporal robustness. Together, they enable the progressive training pipeline to scale to long-horizon mobile manipulation without compromising the structural design of the model.
+Taken together, the training paradigm of ABot-M0.5 combines large-scale world modeling, self-supervised motion abstraction, progressive action alignment, and efficient system-level optimization. This combination is critical to translating the architectural advantages of the model into practical performance on mobile manipulation benchmarks and real-world deployment. The next section evaluates this training strategy and the resulting model across a broad range of simulated and real-world tasks.
+5 Experiments
+Figure 8: Visualization of some results on RoboCasa365. We show video frames of both real camera observations and model-dreamed scenarios for each sample. Here we decompose the task into several subtasks, using yellow and green to distinguish between mobility and manipulation, respectively.
+We evaluate ABot-M0.5 on a diverse set of mobile manipulation, manipulation, and real-world benchmarks to answer four questions. First, does the proposed framework improve long-horizon mobile manipulation performance over strong VLA and WAM baselines? Second, do the proposed architectural and training designs also benefit fine-grained manipulation beyond the mobile setting? Third, which components are responsible for the gains? Fourth, can the resulting model be deployed reliably in real-world scenarios? To answer these questions, we conduct experiments on RoboCasa365, RoboTwin 2.0, LIBERO / LIBERO-Plus, and real-world robotic tasks, together with detailed ablations and efficiency analysis.
+5.1 Experimental Setup
+Benchmarks
+We evaluate ABot-M0.5 on the following benchmarks.
+•
+RoboCasa365 [45]: a challenging mobile manipulation benchmark involving household tasks with both atomic and composite subtasks. It is the primary benchmark used to evaluate long-horizon mobile manipulation.
+•
+RoboTwin 2.0 [9]: a multi-task bimanual manipulation benchmark with both clean and randomized settings, used to evaluate generalization under scene variation.
+•
+LIBERO / LIBERO-Plus [38, 16]: compositional manipulation benchmarks that evaluate multi-task and long-horizon tabletop manipulation.
+•
+Real-World Tasks: a set of real robotic tasks designed to test whether the learned world-action policy transfers beyond simulation.
+Benchmark implementations follow the official setups of RoboCasa365, RoboTwin 2.0, and LIBERO/LIBERO-Plus.
+Baselines
+We compare our method with prior Video-Language-Action (VLA) and World Action Models (WAMs).
+To ensure a comprehensive and objective evaluation, we carefully select baselines that encompass the most widely adopted, state-of-the-art, and most recent works, as well as those most closely related to our approach. Specifically, on the LIBERO-Plus benchmark, we extend our comparison beyond standard VLA models to include hybrid VLA+WM and pure WAM architectures, with a particular focus on highlighting the distinct advantages of our method over existing WAMs.
+Metrics
+For each benchmark, we follow the official protocol and report benchmark-standard metrics. The primary evaluation metric is task success rate. For RoboCasa365, we additionally report performance across atomic seen, composite seen, and composite unseen task categories. For RoboTwin 2.0, we report average success rate under clean and randomized scenes across 50 tasks. For LIBERO and LIBERO-Plus, we report the standard benchmark success rate metric averaged across tasks. For real-world experiments, we evaluate on 5 tasks and report both success rate and process score.
+Implementation Details
+Unless otherwise specified, ABot-M0.5 is trained using the progressive pipeline described in Section 4. The video latent backbone, latent action encoder, and inverse dynamics components are jointly fine-tuned under the proposed training paradigm. For mobile manipulation, the action head models both mobility and manipulation controls. For non-mobile manipulation benchmarks, the same overall architecture is retained, with action routing specialized to the corresponding embodiment and control dimensions.
+5.2 Main Results on Mobile Manipulation
+We first evaluate ABot-M0.5 on RoboCasa365, which serves as the primary benchmark for mobile manipulation. RoboCasa365 is particularly suitable for evaluating the proposed framework because many tasks require both long-horizon planning and precise manipulation, and because the benchmark contains diverse atomic and composite tasks under realistic household layouts.
+Benchmark Protocol
+We follow the standard RoboCasa365 evaluation setup and report average performance together with category-specific results on atomic seen, composite seen, and composite unseen tasks. These categories capture increasingly challenging settings, from relatively localized interactions to longer task chains and unseen task compositions.
+Main Comparison
+Table 2 summarizes the comparison between ABot-M0.5 and representative baselines. ABot-M0.5 achieves strong overall performance, with particularly clear gains on long-horizon composite tasks. This is consistent with the design goals of the model: temporal alignment helps preserve fine-grained control-relevant dynamics, action decoupling improves structured coordination between mobility and manipulation, and Dream-Forcing improves robustness under long rollout.
+Table 2: Evaluation results on RoboCasa365 Benchmark (pretraining). ABot-M0.5 outperforms prior methods, achieving state-of-the-art performance. Furthermore, we introduce an enhanced condensed memory mechanism, which yields further performance gains and sets a new record. A detailed discussion of this extension will be presented in our future work.
+Method
+Average
+Atomic-Seen
+Composite-Seen
+Composite-Unseen
+Diffusion Policy [10]
+6.1%
+15.7%
+0.2%
+1.3%
+π0\pi_{0} [4]
+14.8%
+34.6%
+6.1%
+1.1%
+π0.5\pi_{0.5} [54]
+16.9%
+39.6%
+7.1%
+1.2%
+GR00T-N1.5 [48]
+23.9%
+50.7%
+14.8%
+2.7%
+GR00T-N1.6 [49]
+21.9%
+51.1%
+9.4%
+1.7%
+GigaWorld-Policy 0.1 [71]
+20.7%
+44.4%
+11.8%
+2.9%
+RLDX-1 [28]
+33.2%
+63.0%
+27.5%
+5.4%
+Qwen-RobotManip [75]
+35.9%
+68.6%
+20.1%
+14.9%
+Qwen-RobotManip-Context [75]
+33.8%
+63.9%
+22.6%
+11.2%
+ABot-M0.5 (Ours)
+40.4%
+75.9%
+38.3%
+2.7%
+ABot-M0.5 (+Condensed Memory)
+46.6%
+79.4%
+48.3%
+7.9%
+Table 3: Evaluation results on RoboCasa365 benchmark (Target). The suffixes -S and -U denote seen and unseen settings, respectively.
+Method
+Atomic-S
+Composite-S
+Composite-U
+Average
+Target 100%
+GR00T-N1.5 [48]
+60.6%
+35.0%
+33.3%
+43.7%
+Fast-WAM [76]
+59.1%
+36.4%
+33.2%
+43.5%
+Lingbot-VA [33]
+63.5%
+37.3%
+32.1%
+45.1%
+ABot-M0.5 (Ours)
+70.6%
+44.3%
+45.6%
+54.2%
+Target 10%
+GR00T-N1.5 [48]
+38.7%
+11.0%
+11.2%
+21.0%
+ABot-M0.5 (Ours)
+49.0%
+23.4%
+15.4%
+30.1%
+Discussion
+The gains on composite tasks are especially important. Compared with stationary manipulation, composite mobile manipulation tasks expose the model to stronger viewpoint changes, longer action chains, and more severe error accumulation during rollout. The improvement of ABot-M0.5 in these settings suggests that the proposed framework is not merely improving low-level action prediction, but is better aligned with the structural requirements of long-horizon embodied control.
+Qualitative Analysis
+Figure 8 presents representative qualitative rollout examples on RoboCasa365. ABot-M0.5 is able to maintain coherent task progression across navigation and manipulation phases, while preserving fine-grained control during object interaction.
+5.3 Results on Manipulation Benchmarks
+Although ABot-M0.5 is designed with mobile manipulation in mind, its core ideas are not limited to mobile settings. In particular, fine-grained latent action abstraction and rollout-aligned inverse dynamics learning should also benefit pure manipulation tasks. We therefore evaluate the model on RoboTwin 2.0 and LIBERO / LIBERO-Plus.
+RoboTwin 2.0
+RoboTwin 2.0 evaluates multi-task bimanual manipulation under both clean and randomized scene settings. The clean setting tests execution under standard scene configurations, while the randomized setting evaluates robustness to background, layout, lighting, and tabletop variation. We adopt the standard training and evaluation protocol and report average task success rate.
+Table 4: Evaluation results on RoboTwin 2.0 benchmark.
+Model
+Clean (Easy)
+Randomized (Hard)
+Average
+X-VLA [79]
+72.80
+72.84
+72.82
+π0.5\pi_{0.5} [54]
+82.70
+76.80
+79.75
+ABot-M0 [70]
+86.06
+85.08
+85.57
+Qwen-VLA [67]
+86.10
+87.20
+86.65
+Fast-WAM [76]
+91.90
+91.80
+91.85
+Lingbot-VA [33]
+92.93
+91.55
+92.24
+HoloBrain-0 [36]
+91.90
+92.30
+92.10
+AttenA+ [51]
+93.10
+91.90
+92.50
+G0.5 [18]
+93.70
+92.80
+93.30
+Qwen-RobotManip [75]
+93.70
+94.00
+93.85
+ABot-M0.5 (Ours)
+94.00
+94.20
+94.10
+As shown in Table 4, ABot-M0.5 performs strongly under both clean and randomized settings. This indicates that the model does not rely solely on the mobile-specific structure of RoboCasa365, but also generalizes well to high-dimensional multi-task manipulation. In particular, the latent action abstraction appears to improve fine-grained control generation even when mobility is absent, while the rollout-aligned training contributes to robustness under visual variation.
+LIBERO / LIBERO-Plus
+LIBERO and LIBERO-Plus focus on compositional tabletop manipulation and long-horizon multi-task generalization. These benchmarks test whether the model can preserve precise manipulation capabilities while maintaining broader compositional structure.
+ABot-M0.5 achieves leading or competitive performance on these benchmarks, indicating that the architecture does not sacrifice fine-grained manipulation performance when extended to mobile settings.
+Table 5 and Table 6 report the main quantitative results.
+Table 5: Evaluation results on LIBERO benchmark.
+Method
+L-Spatial
+L-Object
+L-Goal
+L-Long
+Average
+Diffusion Policy [10]
+78.5
+87.5
+73.5
+64.8
+76.1
+OpenVLA [31]
+84.7
+88.4
+79.2
+53.7
+76.5
+SpatialVLA [55]
+88.2
+89.9
+78.6
+55.5
+78.1
+CoT-VLA [78]
+87.5
+91.6
+87.6
+69.0
+83.9
+π0\pi_{0}-Fast [52]
+96.4
+96.8
+88.6
+60.2
+85.5
+GR00T-N1 [47]
+94.4
+97.6
+93.0
+90.6
+93.9
+π0\pi_{0} [4]
+98.0
+96.8
+94.4
+88.4
+94.4
+F1 [43]
+98.2
+97.8
+95.4
+91.3
+95.7
+InternVLA-M1 [12]
+98.0
+99.0
+93.8
+92.6
+95.9
+Discrete Diffusion VLA [35]
+97.2
+98.6
+97.4
+92.0
+96.3
+π0.5\pi_{0.5} [54]
+98.8
+98.2
+98.0
+92.4
+96.9
+GR00T-N1.6 [49]
+97.7
+98.5
+97.5
+94.4
+97.0
+OpenVLA-OFT [29]
+97.6
+98.4
+97.9
+94.5
+97.1
+Fast-WAM [76]
+98.2
+100.0
+97.0
+95.2
+97.6
+Motus [3]
+96.8
+99.8
+96.6
+97.6
+97.7
+X-VLA [79]
+98.2
+98.6
+97.8
+97.6
+98.1
+ImageWAM [77]
+97.2
+99.2
+98.8
+98.4
+98.4
+Lingbot-VA [33]
+98.5
+99.6
+97.2
+98.5
+98.5
+ABot-M0 [70]
+98.8
+99.8
+99.0
+96.6
+98.6
+Being-H0.5 [40]
+99.2
+99.6
+99.4
+97.4
+98.9
+SaiVLA-0 [58]
+99.8
+100.0
+98.2
+97.8
+99.0
+PriorVLA [19]
+99.4
+99.8
+99.4
+97.6
+99.1
+Qwen-RobotManip [75]
+-
+-
+-
+-
+99.1
+Qwen-RobotManip-Context [75]
+-
+-
+-
+-
+99.2
+Being-H0.7 [41]
+-
+-
+-
+-
+99.2
+CORAL [42]
+99.6
+99.8
+99.0
+98.8
+99.3
+ABot-M0.5 (Ours)
+100.0
+99.8
+99.4
+98.4
+99.4
+Table 6: Zero-shot performance on LIBERO-Plus benchmark. All methods are trained only on the standard LIBERO dataset without fine-tuning on the LIBERO-Plus dataset. Given the high sensitivity of WAMs to visual perturbations, we primarily compare against existing WAM models (best results in bold), where our method outperforms to achieve the overall SOTA. Previous VLA models are also included for reference, with their top results underlined.
+Method
+Camera
+Robot
+Language
+Light
+Background
+Noise
+Layout
+Total
+VLAs
+OpenVLA [31]
+0.8
+3.5
+23.0
+8.1
+34.8
+15.2
+28.5
+15.6
+OpenVLA-OFT [29]
+56.4
+31.9
+79.5
+88.7
+93.3
+75.8
+74.2
+69.6
+OpenVLA-OFT_w [29]
+10.4
+38.7
+70.5
+76.8
+93.6
+49.9
+69.9
+55.8
+Openvla-OFT_m [29]
+55.6
+21.7
+81.0
+92.7
+91.0
+78.6
+68.7
+67.9
+NORA [23]
+2.2
+37.0
+65.1
+45.7
+58.6
+12.8
+62.1
+39.0
+WorldVLA [8]
+0.1
+27.9
+41.6
+43.7
+17.1
+10.9
+38.0
+25.0
+UniVLA [7]
+1.8
+46.2
+69.6
+69.0
+81.0
+21.2
+31.9
+42.9
+π0\pi_{0} [4]
+13.8
+6.0
+58.8
+85.0
+81.4
+79.0
+68.9
+53.6
+π0\pi_{0}-Fast [52]
+65.1
+21.6
+61.0
+73.2
+73.2
+74.4
+68.8
+61.6
+RIPT-VLA [61]
+55.2
+31.2
+77.6
+88.4
+91.6
+73.5
+74.2
+68.4
+ABot-M0 [70]
+60.4
+67.9
+86.4
+96.2
+91.6
+86.4
+82.6
+80.5
+ACoT-VLA [80]
+72.6
+82.6
+87.5
+97.7
+96.5
+87.8
+88.1
+86.6
+Qwen-RobotManip [75]
+87.2
+75.5
+85.6
+96.6
+97.7
+97.7
+87.3
+89.0
+Qwen-RobotManip-Context [75]
+89.9
+83.9
+86.5
+98.6
+99.9
+97.9
+87.5
+91.4
+VLA+WM
+VLA-JEPA [59]
+63.3
+67.1
+85.4
+95.6
+93.6
+66.3
+85.1
+79.5
+WAMs
+Fast-WAM [76]
+16.4
+44.5
+68.9
+78.2
+53.7
+37.7
+60.7
+51.5
+Being-H0.7 [41]
+-
+-
+-
+-
+-
+-
+-
+82.1
+Cosmos-Policy [30]
+75.8
+63.3
+81.7
+96.5
+88.9
+92.7
+82.2
+82.2
+ImageWAM [77]
+80.8
+50.3
+91.4
+98.1
+85.5
+93.8
+80.5
+83.1
+ABot-M0.5 (Ours)
+70.5
+87.4
+88.6
+94.0
+89.7
+75.5
+85.2
+83.4
+Generalization beyond mobile manipulation
+These results are important for interpreting the proposed framework. They suggest that the benefits of ABot-M0.5 are not limited to a particular benchmark or to mobility-heavy settings. Instead, the gains appear to come from more general improvements in how future world evolution, local motion abstraction, and inverse dynamics are organized within the model.
+5.4 Ablation Studies
+We next perform ablation studies to understand the contribution of each major component. The ablations are designed to directly test the three alignment principles introduced earlier: temporal alignment, action structure alignment, and rollout alignment.
+Effect of Intermediate Latent Action
+To quantify the impact of Intermediate Latent Action Modeling, we compare our full framework against alternative configurations that either omit the latent action stream or generate actions directly from video latents. As shown in Figure 9 and Table 8, removing latent actions consistently degrades performance, particularly on tasks requiring precise manipulation and contact-rich interactions. This validates that coarse-grained video latents alone are insufficient for fine-grained control. When latent actions are integrated, the choice of training strategy plays a crucial role. The naive baseline, which directly maps video latents to actions yields a success rate of 87.60%. Merging multi-view latent actions with actions along the channel dimension (Channel Concat) conflates distinct modality semantics under a shared denoising schedule, which limits the success rate to 91.06%. Treating them as independent streams but sharing temporal indices without modal segregation (2-Stage Separate) allows unrestricted cross-attention, leading to representation leakage and a success rate of 90.86%. In contrast, our 3-Stage Separate strategy assigns disjoint temporal and modal indicators to the video, latent action, and action streams, employing a structured attention mask to enforce strict causality. This formulation prevents video tokens from attending to latent action tokens, thereby eliminating leakage while allowing actions to condition on latent actions, thereby safeguarding modal boundaries and achieving a superior success rate of 94.0%.
+Figure 9: Different structures of latent action embeddings.
+Under this 3-Stage Separate formulation, we further analyze the impact of conditioning dropout (pdropp_{\text{drop}}) during training. While randomly masking latent actions is a standard practice to enable unconditional fallback, it introduces a train-test discrepancy under our cascade inference scheme where denoised latent actions are always available. Consequently, setting pdrop=0.2p_{\text{drop}}=0.2 degrades the success rate to 91.06% due to an unstable conditioning signal during training. Conversely, setting pdrop=0p_{\text{drop}}=0 ensures perfect attention alignment between training and inference, allowing the action stream to reliably leverage the latent actions and boosting the success rate to 94.0%. These results empirically validate that independent tokenization, hierarchical conditioning, and strict train-inference alignment are jointly essential for maximizing control precision.
+Table 7: Ablation study of latent-action strategies on RoboTwin 2.0 (Clean).
+Training Strategy
+Drop
+Success Rate
+Baseline
+-
+87.60
+2-Stage Separate
+0
+90.86
+2-Stage Channel Concat
+0
+91.06
+3-Stage Separate
+0.2
+91.06
+3-Stage Separate
+0
+94.00
+Table 8: Ablation study on Dream Forcing (DF) and different training stage of SFT on RoboCasa365 Target 100%.
+Training Stage
+Training Steps
+Atomic-Seen
+SFT1 (Base)
+50k
+67.55
+SFT1
++5k (55k)
+66.78
+SFT1
++10k (60k)
+68.90
+SFT2 (+DF)
++5k (55k)
+70.56
+Figure 10: Training dynamics of different MoT architecture designs. Adding action-decoupled MoT demonstrates a faster convergence rate compared to the modal-level MoT.
+Effect of Action-Decoupled MoT
+We evaluate the impact of the action-decoupled MoT on a selected subset of the RoboCasa365 Composite-Seen, which comprises long-horizon mobile manipulation tasks that demand frequent transitions between base navigation and arm manipulation. Specifically, we compare our action-decoupled MoT against the Modality-level MoT baseline that uses a single transformer for action modality prediction. Experimental results show that the action-decoupled MoT achieves 0.480.48, outperforming the Modality-level MoT baseline which achieves 0.340.34. Moreover, the training dynamics in Figure 10 show that the action-decoupled MoT converges faster, demonstrating the effectiveness of action decoupling in reducing cross-action space gradient interference.
+Effect of Dream Forcing
+To validate the efficacy of Dream Forcing, we conduct ablation studies on the RoboCasa365 target atomic seen subset, with quantitative results summarized in Table 8. We initialize our experiments from a shared warm-start checkpoint (optimized for 50k steps under the standard paradigm without Dream Forcing), which establishes a strong baseline with an average success rate of 67.55%67.55\%.
+Activating Dream Forcing and continuing training for mere 5k additional steps yields a substantial performance boost, elevating the success rate to 70.56%70.56\% (an absolute improvement of 3.01%3.01\% ). In contrast, continuing to optimize from the identical 50k-step checkpoint under the original teacher forcing manner leads to slight performance degradation, with the success rate dipping to 66.78 after 5k extra steps. Even after 10k additional steps, the success rate only recovers to 68.90%68.90\%, still falling short of the 70.56%70.56\% achieved by Dream Forcing with only half the computational budget. These results demonstrate that Dream Forcing effectively bridges the train-test gap to boost the action prediction accuracy.
+Figure 11: Attention maps of different training strategies. We calculate Text-video
+Text-conditioned attention maps under different training stages and model variants. Pretraining and downstream fine-tuning progressively improve the alignment between textual semantics and task-relevant visual regions.
+Effect of Pretraining and SFT
+We first quantitatively evaluate the impact of pretraining on the RoboCasa365 Atomic-Seen subset under the Target 10% setting, which includes 16 training tasks with 50 trajectories randomly sampled per task. Using the same ABot-M0.5 architecture and SFT protocol, our pretrained model achieves a success rate of 49.0% after fine-tuning. In contrast, a model initialized from Wan2.2 and directly fine-tuned on the same downstream data yields only 17.8%, resulting in a large gap of 31.2%. This gap indicates that SFT alone fails to learn enough visual dynamics and manipulation behaviors from limited demonstrations. Instead, our pretraining provides transferable visual and interaction priors, making downstream adaptation much more sample-efficient.
+To investigate this improvement, we visualize text-conditioned attention maps for the word “Mug” across three camera views (see Figure 11). The original Wan model produces scattered attention and is often distracted by background clutter. After pretraining, this incorrect focus is reduced, and attention shifts toward the robotic arm and interaction regions, showing that the model has learned action-related visual priors. SFT further aligns these priors with task semantics. While Wan+SFT improves target activation, its attention remains unstable and is still distracted by other objects. In contrast, Pretrained+SFT produces the most focused and accurate attention, tightly concentrating on the target and its manipulation region across all views while ignoring irrelevant background objects.
+Overall, pretraining and SFT work together to improve performance: pretraining establishes transferable visual and interaction priors, while SFT adapts them for downstream tasks. This combination is crucial in settings with limited data, where directly fine-tuning leads to poor task performance.
+Summary
+Across all settings, each component plays a distinct and complementary role. Pretraining helps the network focus more on foreground interactive objects, while SFT enables it to locate target objects more accurately. The introduction of latent actions strengthens temporal alignment and the modality transition from video to actions, making the system more precise and stable in manipulation tasks. Meanwhile, the action-decoupled MoT separates different action spaces, which significantly improves performance in mobile manipulation tasks. Finally, the second-stage SFT, guided by Dream-Forcing, further boosts robustness, enabling the agent to perform more reliably and achieve better results during actual testing. Together, these components form a coherent design rather than a simple combination of independent tricks.
+Figure 12: Results of real-world experiments. The performance of ABot-M0.5 was evaluated on five manipulation tasks from two task categories. Our method achieved state-of-the-art performance across all metrics.
+Figure 13: Visualization of some real-world results of ABot-M0.5. We show video frames of both real camera observations and model-dreamed scenarios for each sample.
+5.5 Real-World Experiments
+Finally, we evaluated ABot-M0.5 on a real robotic platform to assess its transferability from simulation to physical deployment. The evaluation focused on two complementary capabilities: fine-grained manipulation requiring high spatial precision, and long-horizon embodied control requiring sustained reasoning and execution over multiple interaction steps.
+Experimental Setup
+Experiments were conducted on an Agilex Piper robotic arm (6-DoF, single arm). To evaluate data efficiency under practical deployment conditions, only 50 real-world demonstrations were collected for each task. We compare our method with π0.5\pi_{0.5} [54] and Fast-WAM [76] on two kinds of tasks:
+(1) Fine manipulation task:
+We evaluated the model on a peg cylinder task, where the robot was instructed to insert a cylinder block into its corresponding hole. Successful execution requires accurate instruction grounding, precise visual localization, and stable closed-loop control, making the task particularly sensitive to errors in vision–action alignment.
+(2) Long-horizon tasks:
+We further evaluated ABot-M0.5 on three multi-stage manipulation tasks: plate arrangement, fruit arrangement, and flower arrangement. These tasks require the robot to interpret language instructions, continuously reason over evolving scene states, and coordinate a sequence of object interactions to accomplish the final goal.
+Experimental Results
+As shown in Figure 12, ABot-M0.5 consistently achieved strong performance across all evaluated tasks. Taking the fine-grained Peg Cylinder task as an example, our model achieved a 70% success rate and a 96% process score, which are clearly higher than those of π0.5\pi_{0.5} (50% and 90%) and FastWAM (30% and 77%). As the last case shown in Figure 13, the model reliably localized the target object and completed precise insertion under language guidance. This result suggests that the proposed latent action representation effectively makes up for the limited ability of coarse-grained video representations to capture fine motion dynamics, leading to much better precision in manipulation.
+The long-horizon tasks present a different challenge, requiring the robot to maintain task context while continuously adapting to environmental changes. Across the Organize Plate, Arrange Fruits, Cup Stacking, and Arrange Flower tasks, ABot-M0.5 executed coherent multi-step behaviors. Specifically, it achieved success rates of 70%, 80%, 80%, and 60% respectively, while FastWAM only reached 20% to 40% in these complex scenarios. Moreover, our model maintained high process scores (above 88%) across all these tasks. This indicates that the WAM architecture effectively models long-range temporal dependencies and supports stable sequential decision making, avoiding the build-up of errors often seen in baseline models.
+Notably, the same model performs well on both fine-grained and long-horizon manipulation without task-specific changes. This flexibility highlights the benefit of Dual-level MoT for separating different modalities and action distributions. Furthermore, the consistently high process scores demonstrate that Dream-Forcing successfully reduces the gap between training and inference, resulting in more robust execution after deployment. Overall, these results provide strong evidence that ABot-M0.5 can be effectively transferred to real-world robotic deployment with consistent and reliable performance.
+6 Conclusion and Future Work
+We present ABot-M0.5, a unified World Action Model that jointly optimizes temporal alignment and action abstraction to build robust mobile manipulation agents.
+To address the structural mismatches in existing WAMs, we introduce three core innovations. First, we introduce intermediate latent actions to bridge the granularity gap between video and actions. Second, we design a dual-level Mixture-of-Transformers architecture to separate different action spaces. Finally, we propose Dream Forcing to bridge the critical train-test gap in action prediction by conditioning action learning on self-dreamed latents.
+Experiments across RoboCasa365, RoboTwin 2.0, LIBERO/LIBERO-Plus, and real-world tasks show that ABot-M0.5 achieves state-of-the-art performance in both long-horizon mobile and fine-grained manipulation, surpassing leading VLA and WAM baselines. These results confirm that extending world models to mobile manipulation is achievable not merely by scaling, but through the systematic engineering of future prediction, action decoupling, and deployment-time robustness.
+Looking forward, we aim to scale this framework to broader real-world data and diverse robot embodiments, moving beyond controlled lab settings to validate its generalization in complex, unstructured real-world mobile manipulation. We also plan to systematically investigate the Scaling Laws of WAMs, exploring how task performance scales with model capacity, data volume, and compute budget, thereby providing theoretical guidance for future architecture design. To tackle open-ended long-horizon tasks, we will design more efficient memory mechanisms capable of compressing and retrieving long-term context without catastrophic forgetting. Furthermore, we will focus on optimizing inference time through advanced decoding strategies and hardware-aware acceleration, ensuring real-time policy execution on edge devices. Together, these efforts will push the boundaries of embodied intelligence, transitioning WAMs from simulation and lab prototypes to truly deployable, general-purpose physical agents.
+7 Contributions
+Author contributions in the following areas are as follows:
+•
+Data Collection & Standardization: Yandan Yang, Ronghan Chen, Yuzhi Chen, Haoyun Liu, Dekang Qi
+•
+Model & Training: Ronghan Chen, Zuojin Tang, Tong Lin, Yandan Yang
+•
+Post-Training & Evaluation: Zuojin Tang, Tianlun Li, Haoning Wu, Ronghan Chen, Tong Lin, Mingxin Wang, Bin Hu
+•
+Real-Robot Experiments & Deployment: Dongjie Huo, Lulu Zheng, Botai Yuan
+•
+Writing: Yandan Yang, Ronghan Chen, Zuojin Tang, Dekang Qi, Haoyun Liu
+•
+Challenge Submission: Yanqing Zhu‡, Wei Mei, Yuze Xuan, Haolong Yang, Dongjie Huo
+•
+Project Lead: Xinyuan Chang
+•
+Advisor: Mu Xu†, Zhiheng Ma
+22footnotetext: Corresponding Author: xumu.xm@alibaba-inc.com33footnotetext: Lead for Challenge Submission.
+References
+[1]
+AgiBot-World-Contributors, Q. Bu, J. Cai, L. Chen, X. Cui, Y. Ding, S. Feng, S. Gao, X. He, X. Hu, et al. (2025)
+AgiBot world colosseo: a large-scale manipulation platform for scalable and intelligent embodied systems.
+arXiv preprint arXiv:2503.06669.
+Cited by: 3rd item.
+[2]
+S. Bengio, O. Vinyals, N. Jaitly, and N. Shazeer (2015)
+Scheduled sampling for sequence prediction with recurrent neural networks.
+arXiv preprint arXiv:1506.03099.
+Cited by: §2.2.
+[3]
+H. Bi, H. Tan, S. Xie, Z. Wang, S. Huang, H. Liu, R. Zhao, Y. Feng, C. Xiang, Y. Rong, et al. (2025)
+Motus: a unified latent action world model.
+arXiv preprint arXiv:2512.13030.
+Cited by: §1,
+§2.1,
+§2.2,
+§3.4,
+§3.4,
+Table 5.
+[4]
+K. Black, N. Brown, D. Driess, A. Esmail, M. Equi, C. Finn, N. Fusai, L. Groom, K. Hausman, B. Ichter, et al. (2024)
+π0\pi_{0}: A vision-language-action flow model for general robot control.
+arXiv preprint arXiv:2410.24164.
+Cited by: §1,
+§2.1,
+§3.2,
+Table 2,
+Table 5,
+Table 6.
+[5]
+A. Brohan, N. Brown, J. Carbajal, Y. Chebotar, X. Chen, K. Choromanski, T. Ding, D. Driess, A. Dubey, C. Finn, et al. (2023)
+RT-2: vision-language-action models transfer web knowledge to robotic control.
+arXiv preprint arXiv:2307.15818.
+Cited by: §1,
+§1.
+[6]
+A. Brohan, N. Brown, J. Carbajal, Y. Chebotar, J. Dabis, C. Finn, K. Gopalakrishnan, K. Hausman, A. Herzog, J. Hsu, et al. (2023)
+RT-1: robotics transformer for real-world control at scale.
+arXiv preprint arXiv:2212.06817.
+Cited by: §1,
+§2.1.
+[7]
+Q. Bu, Y. Yang, J. Cai, S. Gao, G. Ren, M. Yao, P. Luo, and H. Li (2025)
+Univla: learning to act anywhere with task-centric latent actions.
+RSS.
+Cited by: Table 6.
+[8]
+J. Cen, C. Yu, H. Yuan, Y. Jiang, S. Huang, J. Guo, X. Li, Y. Song, H. Luo, F. Wang, et al. (2025)
+WorldVLA: towards autoregressive action world model.
+arXiv preprint arXiv:2506.21539.
+Cited by: Table 6.
+[9]
+T. Chen, Z. Chen, B. Chen, Z. Cai, Y. Liu, Z. Li, Q. Liang, X. Lin, Y. Ge, Z. Gu, et al. (2025)
+RoboTwin 2.0: a scalable data generator and benchmark with strong domain randomization for robust bimanual robotic manipulation.
+arXiv preprint arXiv:2506.18088.
+Cited by: 2nd item.
+[10]
+C. Chi, Z. Xu, S. Feng, E. Cousineau, Y. Du, B. Burchfiel, R. Tedrake, and S. Song (2025)
+Diffusion policy: visuomotor policy learning via action diffusion.
+The International Journal of Robotics Research 44 (10-11), pp. 1684–1704.
+Cited by: §2.1,
+Table 2,
+Table 5.
+[11]
+O. X. Collaboration (2023)
+Open x-embodiment: robotic learning datasets and rt-x models.
+arXiv preprint arXiv:2310.08864.
+Cited by: 1st item.
+[12]
+I. Contributors (2025)
+InternVLA-m1: a spatially guided vision-language-action framework for generalist robot policy.
+arXiv preprint arXiv:2510.13778.
+Cited by: Table 5.
+[13]
+J. Cui, J. Wu, M. Li, T. Yang, X. Li, R. Wang, A. Bai, Y. Ban, and C. Hsieh (2025)
+Self-forcing++: towards minute-scale high-quality video generation.
+arXiv preprint arXiv:2510.02283.
+Cited by: §3.4.
+[14]
+T. Dao, D. Y. Fu, S. Ermon, A. Rudra, and C. Re (2022)
+FlashAttention: fast and memory-efficient exact attention with io-awareness.
+arXiv preprint arXiv:2205.14135.
+Cited by: §4.5.
+[15]
+S. Dasari, F. Ebert, S. Tian, S. Nair, B. Bucher, K. Schmeckpeper, S. Singh, S. Levine, and C. Finn (2020)
+RoboNet: large-scale multi-robot learning.
+arXiv preprint arXiv:1910.11215.
+Cited by: §4.1.
+[16]
+S. Fei, S. Wang, J. Shi, Z. Dai, J. Cai, P. Qian, L. Ji, X. He, S. Zhang, Z. Fei, J. Fu, J. Gong, and X. Qiu (2025)
+LIBERO-plus: in-depth robustness analysis of vision-language-action models.
+arXiv preprint arXiv:2510.13626.
+Cited by: 3rd item.
+[17]
+Y. Feng, H. Tan, X. Mao, C. Xiang, G. Liu, S. Huang, H. Su, and J. Zhu (2025)
+Vidar: embodied video diffusion model for generalist manipulation.
+arXiv preprint arXiv:2507.12898.
+Cited by: §3.4,
+§3.4.
+[18]
+Galaxea Team (2026)
+Galaxea g0.5 technical report.
+External Links: Link
+Cited by: Table 4.
+[19]
+X. Guo, B. Xie, W. Chai, X. Deng, T. Wang, Z. Wu, and X. Chen (2026)
+PriorVLA: prior-preserving adaptation for vision-language-action models.
+arXiv preprint arXiv:2605.10925.
+Cited by: Table 5.
+[20]
+D. Ha and J. Schmidhuber (2018)
+World models.
+arXiv preprint arXiv:1803.10122.
+Cited by: §1,
+§1.
+[21]
+D. Hafner, J. Pasukonis, J. Ba, and T. Lillicrap (2024)
+Mastering diverse domains through world models.
+arXiv preprint arXiv:2301.04104.
+Cited by: §1,
+§1.
+[22]
+X. Huang, Z. Li, G. He, M. Zhou, and E. Shechtman (2026)
+Self forcing: bridging the train-test gap in autoregressive video diffusion.
+Advances in Neural Information Processing Systems 38, pp. 167283–167308.
+Cited by: §3.4,
+§3.4.
+[23]
+C. Hung, Q. Sun, P. Hong, A. Zadeh, C. Li, U. Tan, N. Majumder, S. Poria, et al. (2025)
+Nora: a small open-sourced generalist vision language action model for embodied tasks.
+arXiv preprint arXiv:2504.19854.
+Cited by: Table 6.
+[24]
+D. Huo, H. Liu, G. Liu, D. Qi, Z. Sun, M. Gao, J. He, Y. Yang, X. Chang, F. Xiong, et al. (2026)
+ABot-Claw: a foundation for persistent, cooperative, and self-evolving robotic agents.
+arXiv preprint arXiv:2604.10096.
+Cited by: §1.
+[25]
+G. Ji, H. Polavaram, L. Y. Chen, S. Bajamahal, Z. Ma, S. Adebola, C. Xu, and K. Goldberg (2025)
+OXE-auge: a large-scale robot augmentation of oxe for scaling cross-embodiment policy learning.
+arXiv preprint arXiv:2512.13100.
+Cited by: 2nd item.
+[26]
+T. Jiang, T. Yuan, Y. Liu, C. Lu, J. Cui, X. Liu, S. Cheng, J. Gao, H. Xu, and H. Zhao (2025)
+Galaxea open-world dataset and g0 dual-system vla model.
+arXiv preprint arXiv:2509.00576.
+Cited by: 6th item.
+[27]
+A. Khazatsky, K. Pertsch, S. Nair, A. Balakrishna, S. Dasari, S. Karamcheti, S. Nasiriany, M. K. Srirama, L. Y. Chen, K. Ellis, et al. (2025)
+DROID: a large-scale in-the-wild robot manipulation dataset.
+arXiv preprint arXiv:2403.12945.
+Cited by: §4.1.
+[28]
+D. Kim, H. Jang, M. Koo, S. Jang, T. Kim, B. Kim, B. Yoon, C. Jang, D. Choi, D. Han, et al. (2026)
+Rldx-1 technical report.
+arXiv preprint arXiv:2605.03269.
+Cited by: Table 2.
+[29]
+M. J. Kim, C. Finn, and P. Liang (2025)
+Fine-tuning vision-language-action models: optimizing speed and success.
+RSS.
+Cited by: Table 5,
+Table 6,
+Table 6,
+Table 6.
+[30]
+M. J. Kim, Y. Gao, T. Lin, Y. Lin, Y. Ge, G. Lam, P. Liang, S. Song, M. Liu, C. Finn, et al. (2026)
+Cosmos policy: fine-tuning video models for visuomotor control and planning.
+arXiv preprint arXiv:2601.16163.
+Cited by: Table 6.
+[31]
+M. J. Kim, K. Pertsch, S. Karamcheti, T. Xiao, A. Balakrishna, S. Nair, R. Rafailov, E. Foster, G. Lam, P. Sanketi, et al. (2024)
+OpenVLA: an open-source vision-language-action model.
+arXiv preprint arXiv:2406.09246.
+Cited by: §1,
+§2.1,
+Table 5,
+Table 6.
+[32]
+C. Li, R. Zhang, J. Wong, C. Gokmen, S. Srivastava, R. Martin-Martin, C. Wang, G. Levine, W. Ai, B. Martinez, et al. (2024)
+BEHAVIOR-1k: a human-centered, embodied ai benchmark with 1,000 everyday activities and realistic simulation.
+arXiv preprint arXiv:2403.09227.
+Cited by: §1,
+§2.1.
+[33]
+L. Li, Q. Zhang, Y. Luo, S. Yang, R. Wang, F. Han, M. Yu, Z. Gao, N. Xue, X. Zhu, et al. (2026)
+Causal world modeling for robot control.
+arXiv preprint arXiv:2601.21998.
+Cited by: §1,
+§2.1,
+§3.4,
+§3.4,
+§3.4,
+Table 3,
+Table 4,
+Table 5.
+[34]
+A. Liang, P. Czempin, M. Hong, Y. Zhou, E. Biyik, and S. Tu (2025)
+CLAM: continuous latent action models for robot learning from unlabeled demonstrations.
+arXiv preprint arXiv:2505.04999.
+Cited by: §3.2.
+[35]
+Z. Liang, Y. Li, T. Yang, C. Wu, S. Mao, T. Nian, L. Pei, S. Zhou, X. Yang, J. Pang, et al. (2025)
+Discrete diffusion vla: bringing discrete diffusion to action decoding in vision-language-action policies.
+arXiv preprint arXiv:2508.20072.
+Cited by: Table 5.
+[36]
+X. Lin, T. Lin, Y. Du, H. Xie, Y. Jin, J. Li, S. Wu, Q. Wang, M. Li, M. Zhao, et al. (2026)
+HoloBrain-0 technical report.
+arXiv preprint arXiv:2602.12062.
+Cited by: Table 4.
+[37]
+Y. Lipman, R. T. Q. Chen, H. Ben-Hamu, M. Nickel, and M. Le (2023)
+Flow matching for generative modeling.
+arXiv preprint arXiv:2210.02747.
+Cited by: §3.2,
+§4.3.
+[38]
+B. Liu, Y. Zhu, C. Gao, Y. Feng, Q. Liu, Y. Zhu, and P. Stone (2023)
+LIBERO: benchmarking knowledge transfer for lifelong robot learning.
+arXiv preprint arXiv:2306.03310.
+Cited by: 3rd item.
+[39]
+K. Liu, W. Hu, J. Xu, Y. Shan, and S. Lu (2025)
+Rolling forcing: autoregressive long video diffusion in real time.
+arXiv preprint arXiv:2509.25161.
+Cited by: §3.4.
+[40]
+H. Luo, Y. Wang, W. Zhang, S. Zheng, Z. Xi, C. Xu, H. Xu, H. Yuan, C. Zhang, Y. Wang, et al. (2026)
+Being-h0. 5: scaling human-centric robot learning for cross-embodiment generalization.
+arXiv preprint arXiv:2601.12993.
+Cited by: Table 5.
+[41]
+H. Luo, W. Zhang, Y. Feng, S. Zheng, H. Xu, C. Xu, Z. Xi, Y. Fu, and Z. Lu (2026)
+Being-h0. 7: a latent world-action model from egocentric videos.
+arXiv preprint arXiv:2605.00078.
+Cited by: Table 5,
+Table 6.
+[42]
+Y. Luo, W. Chen, T. Liang, and Z. Li (2026)
+Coral: scalable multi-task robot learning via lora experts.
+arXiv preprint arXiv:2603.09298.
+Cited by: Table 5.
+[43]
+Q. Lv, W. Kong, H. Li, J. Zeng, Z. Qiu, D. Qu, H. Song, Q. Chen, X. Deng, and J. Pang (2025)
+F1: a vision-language-action model bridging understanding and generation to actions.
+arXiv preprint arXiv:2509.06951.
+Cited by: Table 5.
+[44]
+Y. Ma, Z. Song, Y. Zhuang, J. Hao, and I. King (2026)
+A survey on vision-language-action models for embodied ai.
+IEEE Transactions on Neural Networks and Learning Systems.
+External Links: Document
+Cited by: §1.
+[45]
+S. Nasiriany, S. Nasiriany, A. Maddukuri, and Y. Zhu (2026)
+RoboCasa365: a large-scale simulation framework for training and benchmarking generalist robots.
+arXiv preprint arXiv:2603.04356.
+Cited by: 1st item.
+[46]
+M. Ning, M. Li, J. Su, A. A. Salah, and I. Onal Ertugrul (2024)
+Elucidating the exposure bias in diffusion models.
+In International Conference on Learning Representations,
+Vol. 2024, pp. 15167–15189.
+Cited by: §3.4.
+[47]
+NVIDIA, J. Bjorck, F. Castañeda, N. Cherniadev, X. Da, R. Ding, L. ". Fan, Y. Fang, D. Fox, F. Hu, S. Huang, J. Jang, Z. Jiang, J. Kautz, K. Kundalia, L. Lao, Z. Li, Z. Lin, K. Lin, G. Liu, E. Llontop, L. Magne, A. Mandlekar, A. Narayan, S. Nasiriany, S. Reed, Y. L. Tan, G. Wang, Z. Wang, J. Wang, Q. Wang, J. Xiang, Y. Xie, Y. Xu, Z. Xu, S. Ye, Z. Yu, A. Zhang, H. Zhang, Y. Zhao, R. Zheng, and Y. Zhu (2025)
+GR00T n1: an open foundation model for generalist humanoid robots.
+External Links: 2503.14734,
+Link
+Cited by: Table 5.
+[48]
+NVIDIA (2026)
+GR00T n1.5: an improved open foundation model for generalist humanoid robots.
+Note: https://research.nvidia.com/labs/gear/gr00t-n1_5/
+Cited by: Table 2,
+Table 3,
+Table 3.
+[49]
+NVIDIA (2026)
+GR00T n1.6: an improved open foundation model for generalist humanoid robots.
+Note: https://research.nvidia.com/labs/gear/gr00t-n1_6/
+Cited by: Table 2,
+Table 5.
+[50]
+J. Pai, L. Achenbach, V. Montesinos, B. Forrai, O. Mees, and E. Nava (2025)
+Mimic-video: video-action models for generalizable robot control beyond vlas.
+arXiv preprint arXiv:2512.15692.
+Cited by: §3.4,
+§3.4.
+[51]
+D. Peng, F. Ma, J. Cao, Q. Zhang, X. Xie, J. Guo, P. Luo, A. F. Luo, B. Zhou, and J. Ma (2026)
+AttenA+: rectifying action inequality in robotic foundation models.
+arXiv preprint arXiv:2605.13548.
+Cited by: Table 4.
+[52]
+K. Pertsch, K. Stachowicz, B. Ichter, D. Driess, S. Nair, Q. Vuong, O. Mees, C. Finn, and S. Levine (2025)
+FAST: efficient action tokenization for vision-language-action models.
+arXiv preprint arXiv:2501.09747.
+Cited by: §3.2,
+Table 5,
+Table 6.
+[53]
+Physical Intelligence, B. Ai, A. Amin, R. Aniceto, A. Balakrishna, G. Balke, K. Black, G. Bokinsky, S. Cao, T. Charbonnier, et al. (2026)
+π0.7{\pi}_{0.7}: A steerable generalist robotic foundation model with emergent capabilities.
+arXiv preprint arXiv:2604.15483.
+Cited by: §1.
+[54]
+Physical Intelligence, K. Black, N. Brown, J. Darpinian, K. Dhabalia, D. Driess, A. Esmail, M. Equi, C. Finn, N. Fusai, et al. (2025)
+π0.5\pi_{0.5}: A vision-language-action model with open-world generalization.
+arXiv preprint arXiv:2504.16054.
+Cited by: §1,
+§3.2,
+§5.5,
+Table 2,
+Table 4,
+Table 5.
+[55]
+D. Qu, H. Song, Q. Chen, Y. Yao, X. Ye, Y. Ding, Z. Wang, J. Gu, B. Zhao, D. Wang, et al. (2025)
+Spatialvla: exploring spatial representations for visual-language-action model.
+RSS.
+Cited by: Table 5.
+[56]
+S. Ross, G. J. Gordon, and J. A. Bagnell (2011)
+A reduction of imitation learning and structured prediction to no-regret online learning.
+arXiv preprint arXiv:1011.0686.
+Cited by: §2.2.
+[57]
+F. Schmidt (2019)
+Generalization in generation: a closer look at exposure bias.
+In Proceedings of the 3rd Workshop on Neural Generation and Translation,
+pp. 157–167.
+Cited by: §3.4.
+[58]
+X. Shi, W. Huang, M. Zou, and X. Sun (2026)
+SaiVLA-0: cerebrum–pons–cerebellum tripartite architecture for compute-aware vision-language-action.
+arXiv preprint arXiv:2603.08124.
+Cited by: Table 5.
+[59]
+J. Sun, W. Zhang, Z. Qi, S. Ren, Z. Liu, H. Zhu, G. Sun, X. Jin, and Z. Chen (2026)
+Vla-jepa: enhancing vision-language-action model with latent world model.
+arXiv preprint arXiv:2602.10098.
+Cited by: Table 6.
+[60]
+A. Szot, A. Clegg, E. Undersander, E. Wijmans, Y. Zhao, J. Turner, N. Maestre, M. Mukadam, D. Chaplot, O. Maksymets, et al. (2022)
+Habitat 2.0: training home assistants to rearrange their habitat.
+arXiv preprint arXiv:2106.14405.
+Cited by: §1,
+§2.1.
+[61]
+S. Tan, K. Dou, Y. Zhao, and P. Krähenbühl (2025)
+Interactive post-training for vision-language-action models.
+arXiv preprint arXiv:2505.17016.
+Cited by: Table 6.
+[62]
+Z. Tang, H. Liu, X. Chang, C. Wu, D. Huo, Y. Yang, B. Liu, Z. Cai, F. Xiong, M. Xu, et al. (2026)
+ALAM: algebraically consistent latent action model for vision-language-action models.
+arXiv preprint arXiv:2605.10819.
+Cited by: §3.2,
+§4.3,
+§4.3.
+[63]
+Z. Tang, S. Yuan, X. Bai, Z. Jing, D. Ma, G. Pan, and B. Liu (2026)
+One token per frame: reconsidering visual bandwidth in world models for vla policy.
+arXiv preprint arXiv:2605.07931.
+Cited by: §4.3.
+[64]
+Y. Tian, Y. Yang, Y. Xie, Z. Cai, X. Shi, N. Gao, H. Liu, X. Jiang, Z. Qiu, F. Yuan, et al. (2025)
+InternData-a1: pioneering high-fidelity synthetic data for pre-training generalist policy.
+arXiv preprint arXiv:2511.16651.
+Cited by: 7th item.
+[65]
+H. Walke, K. Black, A. Lee, M. J. Kim, M. Du, C. Zheng, T. Zhao, P. Hansen-Estruch, Q. Vuong, A. He, et al. (2024)
+BridgeData v2: a dataset for robot learning at scale.
+arXiv preprint arXiv:2308.12952.
+Cited by: §4.1.
+[66]
+T. Wan, A. Wang, B. Ai, B. Wen, C. Mao, C. Xie, D. Chen, F. Yu, H. Zhao, J. Yang, et al. (2025)
+Wan: open and advanced large-scale video generative models.
+arXiv preprint arXiv:2503.20314.
+Cited by: §3.1,
+§4.2.
+[67]
+Q. Wang, M. Li, J. Guan, J. Ye, S. Xie, Y. Liu, J. Chen, Z. Liang, J. Zhang, X. Hu, et al. (2026)
+Qwen-vla: unifying vision-language-action modeling across tasks, environments, and robot embodiments.
+arXiv preprint arXiv:2605.30280.
+Cited by: Table 4.
+[68]
+K. Wu, C. Hou, J. Liu, Z. Che, X. Ju, Z. Yang, M. Li, Y. Zhao, Z. Xu, G. Yang, et al. (2024)
+RoboMIND: benchmark on multi-embodiment intelligence normative data for robot manipulation.
+arXiv preprint arXiv:2412.13877.
+Cited by: 5th item.
+[69]
+S. Wu, X. Liu, S. Xie, P. Wang, X. Li, B. Yang, Z. Li, K. Zhu, H. Wu, Y. Liu, et al. (2025)
+RoboCOIN: an open-sourced bimanual robotic data collection for integrated manipulation.
+arXiv preprint arXiv:2511.17441.
+Cited by: 4th item.
+[70]
+Y. Yang, S. Zeng, T. Lin, X. Chang, D. Qi, J. Xiao, H. Liu, R. Chen, Y. Chen, D. Huo, et al. (2026)
+ABot-m0: vla foundation model for robotic manipulation with action manifold learning.
+arXiv preprint arXiv:2602.11236.
+Cited by: Table 4,
+Table 5,
+Table 6.
+[71]
+A. Ye, B. Wang, C. Ni, G. Huang, G. Zhao, H. Li, H. Li, J. Li, J. Lv, J. Liu, et al. (2026)
+GigaWorld-policy: an efficient action-centered world–action model.
+arXiv preprint arXiv:2603.17240.
+Cited by: §2.1,
+§3.4,
+§3.4,
+Table 2.
+[72]
+S. Ye, Y. Ge, K. Zheng, S. Gao, S. Yu, G. Kurian, S. Indupuru, Y. L. Tan, C. Zhu, J. Xiang, et al. (2026)
+World action models are zero-shot policies.
+arXiv preprint arXiv:2602.15922.
+Cited by: §1,
+§1,
+§2.1,
+§2.2,
+§3.4,
+§3.4.
+[73]
+S. Ye, J. Jang, B. Jeon, S. Joo, J. Yang, B. Peng, A. Mandlekar, R. Tan, Y. Chao, B. Y. Lin, et al. (2025)
+Latent action pretraining from videos.
+arXiv preprint arXiv:2410.11758.
+Cited by: §3.2.
+[74]
+S. Yenamandra, A. Ramachandran, K. Yadav, A. Wang, M. Khanna, T. Gervet, T. Yang, V. Jain, A. W. Clegg, J. Turner, et al. (2024)
+HomeRobot: open-vocabulary mobile manipulation.
+arXiv preprint arXiv:2306.11565.
+Cited by: §1,
+§2.1.
+[75]
+H. Yuan, Z. Liang, A. Chen, Y. Wang, H. Li, P. Lin, Y. Huang, Z. Lei, T. Zhang, J. Zhang, et al. (2026)
+Qwen-robotmanip technical report: alignment unlocks scale for robotic manipulation foundation models.
+arXiv preprint arXiv:2606.17846.
+Cited by: Table 2,
+Table 2,
+Table 4,
+Table 5,
+Table 5,
+Table 6,
+Table 6.
+[76]
+T. Yuan, Z. Dong, Y. Liu, and H. Zhao (2026)
+Fast-wam: do world action models need test-time future imagination?.
+arXiv preprint arXiv:2603.16666.
+Cited by: §2.1,
+§2.2,
+§5.5,
+Table 3,
+Table 4,
+Table 5,
+Table 6.
+[77]
+Y. Zhang, W. Zhang, Z. Qi, H. Zhang, H. Lin, J. Zhang, Y. Mu, X. Yang, W. Zeng, and X. Jin (2026)
+ImageWAM: do world action models really need video generation, or just image editing?.
+arXiv preprint arXiv:2606.19531.
+Cited by: Table 5,
+Table 6.
+[78]
+Q. Zhao, Y. Lu, M. J. Kim, Z. Fu, Z. Zhang, Y. Wu, Z. Li, Q. Ma, S. Han, C. Finn, et al. (2025)
+Cot-vla: visual chain-of-thought reasoning for vision-language-action models.
+In CVPR,
+Cited by: Table 5.
+[79]
+J. Zheng, J. Li, Z. Wang, D. Liu, X. Kang, Y. Feng, Y. Zheng, J. Zou, Y. Chen, J. Zeng, et al. (2025)
+X-vla: soft-prompted transformer as scalable cross-embodiment vision-language-action model.
+ICLR.
+Cited by: Table 4,
+Table 5.
+[80]
+L. Zhong, Y. Liu, Y. Wei, Z. Xiong, S. Liu, and G. Ren (2026)
+Acot-vla: action chain-of-thought for vision-language-action models.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 8152–8162.
+Cited by: Table 6.
+[81]
+H. Zhu, M. Zhao, G. He, H. Su, C. Li, and J. Zhu (2026)
+Causal forcing: autoregressive diffusion distillation done right for high-quality real-time interactive video generation.
+arXiv preprint arXiv:2602.02214.
+Cited by: §3.4.
+\beginappendix
+8 Appendix
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

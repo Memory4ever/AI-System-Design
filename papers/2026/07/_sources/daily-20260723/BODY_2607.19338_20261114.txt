@@ -1,0 +1,818 @@
+
+# 2607.19338
+
+## v1 https://arxiv.org/html/2607.19338v1
+CodeRescue: Budget-Calibrated Recovery Routing for Coding Agents
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Related Work
+Cost-aware routing, cascading, and orchestration.
+Coding agents, execution feedback, and iterative recovery.
+Conformal and selective deployment guarantees.
+3 Method
+3.1 Problem Setup
+3.2 Supervised Recovery Router
+3.3 Cost-Regularized Policy
+3.4 Conformal Budget Calibration
+4 Conformal Budget Control
+5 Experiments
+5.1 Experimental Setup
+Data and rollouts.
+Router training.
+Evaluation protocol.
+5.2 Results
+5.2.1 Router Quality and Recovery Heterogeneity
+5.2.2 Main Result: Budget-Controllable Frontier
+5.2.3 Router Ablations and Cross-Model Check
+6 Conclusion
+References
+A Proofs
+B Router Prompt Format and Action Costs
+B.1 Router Input Format
+B.2 Action Cost Table
+B.3 Rollout Construction
+C Cross-Model Generalization: Gemini
+Setup.
+Results.
+D Per-Benchmark CRC Frontiers: TACO Difficulty Ladder
+License: CC BY 4.0
+arXiv:2607.19338v1 [cs.AI] 21 Jul 2026
+CodeRescue: Budget-Calibrated Recovery Routing for Coding Agents
+Qijia He
+Affiliation: University of Washington
+Affiliation: ByteDance
+Jiayi Cheng
+Affiliation: New York University
+Chenqian Le
+Affiliation: New York University
+Rui Wang
+Xunmei Liu
+Yixian Chen
+Jie Mei
+Affiliation: ByteDance
+Zhihao Wang
+Affiliation: ByteDance
+Xupeng Chen
+Affiliation: ByteDance
+Yuhuan Chen
+Affiliation: ByteDance
+Tao Wang
+Affiliation: ByteDance
+Affiliation: Amazon
+Abstract
+Coding agents increasingly operate in executable environments where a failed
+attempt produces actionable feedback rather than merely an incorrect answer.
+Existing cost-aware systems typically treat such failures as cascade decisions:
+try a cheap model first, then escalate hard cases to a stronger and more
+expensive model. In coding, however, execution feedback can also make further
+cheap-model recovery worthwhile, raising a budgeted deployment question: when
+should an agent spend more cheap compute, and when should it escalate? We
+formulate this post-failure decision as recovery routing over heterogeneous
+actions and train a supervised router from execution rollouts. To make the
+same router usable under changing budgets, we add a Conformal Risk Control (CRC)
+layer that selects a deployment-time cost penalty without retraining and
+provides marginal expected-cost control under exchangeability. Across held-out
+failures from five coding benchmarks, cheap recovery and escalation exhibit
+complementary success patterns. The calibrated frontier improves over fixed
+actions, prompt-only routers, and a binary cascade baseline; in the main
+GPT-5.4-nano / GPT-5.4 setting, one CRC-calibrated frontier
+point exceeds always- escalate solve rate while using 35% of its mean recovery
+cost.
+Code is available at https://github.com/Qijia-He/agent-budget-control .
+† † footnotetext: † Equal contribution.
+1 Introduction
+Figure 1: Budget-controlled recovery routing.
+After a cheap coding attempt fails, the router uses the problem, verdict,
+and stderr to score recovery actions. CRC maps a user budget B B to a cost
+penalty λ ^ ​ ( B ) \widehat{\lambda}(B) , producing different budgeted operating
+points from the same trained router before re-execution.
+Recent work has moved code generation beyond isolated programming problems toward software-engineering agents that inspect repositories, edit files, execute commands, run tests, and iterate on failures ( Jimenez et al., 2024 ; Yang et al., 2024 ; Jain et al., 2024 ; Wang et al., 2025 ; Pan et al., 2025 ; Ye et al., 2026 ) . This shift is also visible in frontier-model reports, where coding capability is increasingly evaluated through repository-level patch generation, terminal use, sandboxed execution, and long-horizon agentic workflows ( OpenAI, 2025b ; OpenAI, 2025a ; Anthropic, 2025b ; Google DeepMind, 2025 ) . As coding agents become interactive systems rather than one-shot generators, inference is no longer a single model call. Each failed attempt creates a new decision point: should the agent repair the existing solution using execution feedback, start over with a different plan, or invoke a stronger model? Consider a developer asking an agent to implement a parser. A cheap model may
+produce code that fails a hidden boundary-case test. One reasonable response is
+to patch the existing logic using the error feedback; another is to discard the
+brittle strategy and generate a fresh implementation; a third is to call a
+stronger model if the failure suggests a deeper algorithmic issue. These
+responses have different costs, and the cheapest useful next step depends on
+the instance.
+Cost-aware LLM inference has therefore been studied through routing and cascading. Routers assign each query to a weak or strong model before generation, while cascades try a cheap model first and defer uncertain cases to a stronger model ( Chen et al., 2024a ; Ding et al., 2024 ; Ong et al., 2025 ; Dekoninck et al., 2025 ; Valkanas et al., 2025 ) . These abstractions are powerful, but they often treat a weak model’s failure primarily as evidence that more capable model parameters are needed. This can leave useful cheap-model capacity on the table. Recent work on test-time scaling suggests a broader view: for many reasoning tasks, allocating more inference-time computation to the same model can be competitive with switching to a larger model ( Snell et al., 2025 ) . Coding agents make this distinction especially concrete because failed execution is itself informative. A compiler error, failed assertion, wrong output, timeout, or rejected patch can turn an underspecified programming problem into a diagnosed repair problem. In such cases, spending another cheap call with the right feedback may exploit the small model more effectively than immediately escalating. Thus the relevant decision is not only which model to call, but which recovery action to take.
+This motivates a recovery-action view of coding-agent inference. Production coding agents such as Claude Code and Codex expose the broader interaction pattern: they read codebases, edit files, run commands or tests, and continue from tool feedback ( Anthropic, 2025a ; OpenAI, 2025a ) . We instantiate this idea with a three-action post-failure router. After a cheap model fails, the router observes the problem statement, execution verdict, and stderr trace, then chooses among reflect (revise using feedback), replan (solve again with the cheap model from a fresh plan), and escalate (defer to a stronger model). We choose these actions as a minimal first-order recovery set rather than an exhaustive taxonomy of agent interventions. They span three common post-failure hypotheses: the current trajectory may be locally repairable using execution feedback, the trajectory may be wrong but the cheap model may still succeed from a fresh plan, or the failure may reflect a capability gap requiring a stronger model. Prior work supports each axis: feedback-driven code repair and iterative reflection motivate reflect ( Shinn et al., 2023 ; Chen et al., 2024b ; Zhong et al., 2024 ; Li et al., 2025 ) ; test-time compute scaling and repeated sampling motivate replan ( Snell et al., 2025 ; Brown et al., 2024 ) ; and cost-aware routing and cascading motivate escalate ( Chen et al., 2024a ; Ding et al., 2024 ; Ong et al., 2025 ; Valkanas et al., 2025 ) . Our successful-action analysis suggests that these actions are not strictly ordered: reflect and replan are much cheaper than escalate , but they are not uniformly worse; some examples are solved by cheap recovery actions, some require escalation, and some are not solved by any available action. We train the router from execution rollouts by labeling each example with the cheapest successful recovery action, and evaluate decisions by solve rate rather than plain classification accuracy because multiple actions may solve the same task.
+Beyond choosing the right recovery action, deployment adds another challenge: the desired cost-quality trade-off may change across users, workloads, and operating budgets. Some budget-aware routing methods optimize policies with a budget or cost target built into the training objective or constrained optimization problem ( Zhang et al., 2026 ) . Separately, conformal cascade methods show that calibration can provide deployment-time guarantees, but they typically calibrate scalar thresholds for accept/defer or stop/escalate decisions ( Jung et al., 2025 ; Valkanas et al., 2025 ) . Our setting requires budget control over heterogeneous recovery actions whose success patterns are non-monotone. We address this by placing a Conformal Risk Control (CRC) layer on top of a single trained router ( Angelopoulos et al., 2024 ) . CRC calibrates a deployment-time cost penalty that shifts the router from unconstrained argmax toward cheaper actions, yielding marginal expected-cost control under exchangeability without retraining the router for each budget. Importantly, the guarantee concerns cost rather than solve rate, so the recovery actions can have non-monotone success patterns. The result is a discrete, budget-controllable frontier: tighter budgets select cheaper recovery behavior, while looser budgets permit more aggressive use of escalation.
+This paper makes three key technical contributions:
+•
+Post-failure recovery routing. We formulate coding-agent recovery as routing over reflect , replan , and escalate actions after execution feedback is observed.
+•
+Budget-controllable deployment. We add a CRC-calibrated cost knob that produces multiple budgeted operating points from one trained router with marginal expected-cost control, without retraining for each budget.
+•
+Empirical recovery trade-offs. We provide empirical evidence on held-out coding-agent failures that cheap recovery and model escalation can be complementary, yielding a discrete cost–quality frontier.
+2 Related Work
+Cost-aware routing, cascading, and orchestration.
+Cost-aware LLM inference studies how to spend expensive model calls only when they are useful. Early and recent systems approach this either by routing inputs before generation or by cascading through models at inference time. FrugalGPT ( Chen et al., 2024a ) learns cascades over multiple LLM APIs, while HybridLLM ( Ding et al., 2024 ) and RouteLLM ( Ong et al., 2025 ) train pre-inference routers that choose between weaker and stronger models from the input query. AutoMix ( Aggarwal et al., 2024 ) routes to larger models after an initial small-model answer using approximate self-verification, and Cascade Routing ( Dekoninck et al., 2025 ) unifies routing and cascading. C3PO ( Valkanas et al., 2025 ) adds explicit cost constraints to model cascades, while RACER ( Zhang et al., 2026 ) optimizes a robust budget-aware router between reasoning and non-reasoning judges. These methods establish the importance of adaptive compute allocation, but their decisions are typically about which model, judge, or tool to invoke. Moreover, in budget-aware optimization approaches such as RACER, the budget enters the policy-learning objective; changing the deployment budget generally requires rerunning the optimization. In our setting, the recovery router is trained once; after one calibration pass, changing budgets only requires re-scanning a stored cost-penalty table.
+Coding agents, execution feedback, and iterative recovery.
+Recent coding-agent work shifts code generation from single-shot prediction to executable software-engineering environments. SWE-bench ( Jimenez et al., 2024 ) evaluates agents on real repository issues with test-based validation, and SWE-agent ( Yang et al., 2024 ) shows that an agent-computer interface can let language models inspect files, edit code, and run commands. R2E ( Jain et al., 2024 ) , OpenHands ( Wang et al., 2025 ) , SWE-Gym ( Pan et al., 2025 ) , and Agents’ Last Exam ( Sun et al., 2026 ) broaden this direction through executable environments, open agent platforms, training data, and long-horizon coding-tool tasks.
+Across these systems, execution feedback becomes a first-class signal: compiler errors, failed tests, wrong outputs, and timeouts can turn a failed attempt into a repair problem rather than merely a failed answer. Feedback-driven code repair methods such as Self-Debugging ( Chen et al., 2024b ) and LDB ( Zhong et al., 2024 ) show how execution information can support local debugging, while iterative-improvement methods such as Self-Refine ( Madaan et al., 2023 ) and Reflexion ( Shinn et al., 2023 ) demonstrate the broader value of revision from feedback. A separate inference-scaling line shows that the same model can gain coverage from additional attempts: test-time compute scaling ( Snell et al., 2025 ) and repeated sampling ( Brown et al., 2024 ) motivate fresh cheap-model replanning as an alternative to immediate escalation. These works motivate spending more computation after failure, but they do not decide which recovery mode is worth its cost. We study this budgeted choice directly: when to spend cheap compute on feedback-driven repair or replanning, and when to escalate to a stronger model.
+Conformal and selective deployment guarantees.
+Conformal methods provide a way to turn a held-out calibration set into deployment-time statistical guarantees. Conformal Risk Control (CRC) ( Angelopoulos et al., 2024 ) extends conformal calibration beyond prediction-set coverage to bounded risks, making it a natural tool for controlling quantities such as error, abstention, or cost. In LLM systems, Trust or Escalate ( Jung et al., 2025 ) uses conformal calibration to decide when a weaker judge can be trusted and when to escalate, while C3PO ( Valkanas et al., 2025 ) is closest to our calibration goal in applying conformal tools to cost-constrained LLM cascades. The distinction is in the calibrated decision space: these methods largely operate along an ordered trust/escalate or stop/escalate path, whereas we calibrate a cost-regularized policy over heterogeneous post-failure recovery actions. Our guarantee is therefore a mean-cost guarantee for the recovery router, not a claim that the actions form a monotone cascade or that solve rate is conformally controlled.
+3 Method
+3.1 Problem Setup
+We study post-failure recovery routing for code generation. A cheap base model first attempts a programming task, and the generated code is executed by the evaluation environment. We condition on cases where this initial attempt fails; all expectations in this section are over this conditional distribution of failed initial attempts. For each failed instance, the router observes a recovery context
+x = ( q , v 0 , e 0 ) , x=(q,v_{0},e_{0}),
+where q q is the problem statement, v 0 ∈ 𝒱 v_{0}\in\mathcal{V} is the execution verdict (e.g., wrong answer, timeout, or compile error), and e 0 e_{0} is the stderr trace. The router then chooses one recovery action from
+𝒜 = { reflect , replan , escalate } . \mathcal{A}=\{\texttt{reflect},\texttt{replan},\texttt{escalate}\}.
+The actions differ in their instruction and model: reflect asks the cheap model to use the execution feedback for a local repair; replan asks the cheap model to generate a fresh solution from a different plan; and escalate sends the problem and execution feedback to a stronger model. The verdict and stderr trace provide the router with a compact post-failure signal without requiring the failed code itself as input.
+These actions are interventions rather than mutually exclusive failure labels. The router is not asked to diagnose the true cause of failure; it chooses which additional computation to spend under a budget.
+Each action a ∈ 𝒜 a\in\mathcal{A} has an associated deployment cost estimate c ⁡ ( a , x ) > 0 c(a,x)>0 available to the router and calibrator, priced from the tokens consumed or expected for that action under model-specific input and output rates. Let S ⁡ ( x ) ⊆ 𝒜 S(x)\subseteq\mathcal{A} denote the set of actions that solve instance x x . A deployment policy π : 𝒳 → 𝒜 \pi:\mathcal{X}\to\mathcal{A} succeeds on x x if π ⁡ ( x ) ∈ S ⁡ ( x ) \pi(x)\in S(x) and incurs cost c ⁡ ( π ⁡ ( x ) , x ) c(\pi(x),x) . The ideal budgeted recovery problem is
+max π 𝔼 [ 𝟏 { π ( X ) ∈ S ( X ) } ] s.t. 𝔼 [ c ( π ( X ) , X ) ] ≤ B , \max_{\pi}\;\mathbb{E}\left[\mathbf{1}\{\pi(X)\in S(X)\}\right]\qquad\text{s.t.}\qquad\mathbb{E}[c(\pi(X),X)]\leq B,
+where B B is a user-specified mean recovery budget. Unlike a standard model cascade, the action set is not assumed to form an ordered ladder of increasing capability: S ⁡ ( x ) S(x) need not be monotone with action cost, and some failures may remain unsolved by any available action. Section 5 analyzes this structure empirically and reports realized API costs on held-out rollouts.
+3.2 Supervised Recovery Router
+We collect offline recovery rollouts and let S ⁡ ( x ) ⊆ 𝒜 S(x)\subseteq\mathcal{A} be the set of actions that pass the evaluator on instance x x . The oracle label is the cheapest successful action,
+a † ​ ( x ) ∈ arg ⁡ min a ∈ S ⁡ ( x ) ⁡ c ⁡ ( a , x ) , a^{\dagger}(x)\in\arg\min_{a\in S(x)}c(a,x),
+with ties broken deterministically. Examples with S ⁡ ( x ) = ∅ S(x)=\emptyset are excluded from router training.
+This supervision differs from ordinary multiclass classification: multiple actions can solve the same instance, so predicting an action different from a † ​ ( x ) a^{\dagger}(x) is not a deployment error if that action also lies in S ⁡ ( x ) S(x) . We therefore evaluate the router primarily by solve rate 𝔼 [ 𝟏 { π ( X ) ∈ S ( X ) } ] \mathbb{E}[\mathbf{1}\{\pi(X)\in S(X)\}] , together with mean recovery cost.
+The cheapest-successful label is a practical proxy for training a single-action router; it should not be interpreted as a calibrated estimate of the probability that each action succeeds.
+The router is a supervised fine-tuned language model. Given recovery context x x , it scores each action by the average log-probability of its label tokens under the model, then normalizes via softmax over 𝒜 \mathcal{A} . Let s θ ​ ( a ∣ x ) ∈ ( 0 , 1 ) s_{\theta}(a\mid x)\in(0,1) denote this normalized probability for action a a . The unconstrained router chooses π 0 ​ ( x ) = arg ⁡ max a ​ s θ ​ ( a ∣ x ) \pi_{0}(x)=\arg\max_{a}s_{\theta}(a\mid x) , which provides a single operating point on the cost–quality frontier.
+3.3 Cost-Regularized Policy
+To expose multiple operating points from the same router without retraining, we introduce a scalar cost penalty λ ≥ 0 \lambda\geq 0 and define
+π λ ​ ( x ) = arg ⁡ max a ∈ 𝒜 ​ { s θ ​ ( a ∣ x ) − λ ​ c ​ ( a , x ) } . \pi_{\lambda}(x)=\arg\max_{a\in\mathcal{A}}\left\{s_{\theta}(a\mid x)-\lambda c(a,x)\right\}.
+When λ = 0 \lambda=0 this recovers the unconstrained argmax router; as λ \lambda increases, the policy shifts toward cheaper recovery actions.
+For fixed x x , the selected action switches between actions a a and b b (with c ⁡ ( a , x ) > c ⁡ ( b , x ) c(a,x)>c(b,x) ) at the breakpoint
+λ a ​ b ​ ( x ) = s θ ​ ( a ∣ x ) − s θ ​ ( b ∣ x ) c ⁡ ( a , x ) − c ⁡ ( b , x ) ; \lambda_{ab}(x)=\frac{s_{\theta}(a\mid x)-s_{\theta}(b\mid x)}{c(a,x)-c(b,x)};
+see Appendix A for derivation. Taking the union of all pairwise breakpoints over every x i x_{i} in the calibration set yields a finite sorted grid Λ K = { λ 1 < ⋯ < λ K } \Lambda_{K}=\{\lambda_{1}<\cdots<\lambda_{K}\} , where K K denotes the total number of distinct breakpoints. Within each interval ( λ k , λ k + 1 ) (\lambda_{k},\lambda_{k+1}) the selected action is constant, so the cost–quality frontier is piecewise constant in λ \lambda .
+Let C λ ​ ( x ) = c ⁡ ( π λ ​ ( x ) , x ) C_{\lambda}(x)=c(\pi_{\lambda}(x),x) be the selected recovery cost. By the argument in Lemma 1 , C λ ​ ( x ) C_{\lambda}(x) is non-increasing in λ \lambda . The solve indicator 𝟏 { π λ ( x ) ∈ S ( x ) } \mathbf{1}\{\pi_{\lambda}(x)\in S(x)\} need not be monotone. However, at intermediate budgets the policy may over-route to cheap actions, sending instances to reflect or replan even when escalate is the only element of S ⁡ ( x ) S(x) . This non-monotonicity is why cost–quality curves need not be concave or even monotone, and why operating points should be selected empirically; Section 5 reports the aggregate frontier, while Appendix D shows non-monotone per-benchmark cases.
+3.4 Conformal Budget Calibration
+Following Angelopoulos et al. (2024) , we select λ ∈ Λ K \lambda\in\Lambda_{K} to control the mean recovery cost at a user-specified budget B B . Let x 1 , … , x n x_{1},\ldots,x_{n} be an exchangeable calibration set of router invocations—each x i = ( q i , v 0 , i , e 0 , i ) x_{i}=(q_{i},v_{0,i},e_{0,i}) is a held-out failed instance on which the router was not trained. For each λ k ∈ Λ K \lambda_{k}\in\Lambda_{K} , the empirical mean recovery cost is
+C ^ n ​ ( λ k ) = 1 n ​ ∑ i = 1 n c ⁡ ( π λ k ​ ( x i ) , x i ) . \widehat{C}_{n}(\lambda_{k})=\frac{1}{n}\sum_{i=1}^{n}c\!\left(\pi_{\lambda_{k}}(x_{i}),\,x_{i}\right).
+Let c max = sup a , x c ⁡ ( a , x ) < ∞ c_{\max}=\sup_{a,x}\,c(a,x)<\infty be a known cost cap. We select the least restrictive penalty that satisfies a finite-sample budget constraint:
+λ ^ = min ⁡ { λ k ∈ Λ K : n ​ C ^ n ​ ( λ k ) + c max n + 1 ≤ B } . \widehat{\lambda}=\min\left\{\lambda_{k}\in\Lambda_{K}:\frac{n\widehat{C}_{n}(\lambda_{k})+c_{\max}}{n+1}\leq B\right\}.
+The additive c max c_{\max} in the numerator is a leave-one-out conformal correction: replacing the ( n + 1 ) (n+1) -th point with its worst-case cost c max c_{\max} and averaging over all n + 1 n+1 points yields the left-hand side, which bounds the expected cost of a future test point. Under exchangeability and cost monotonicity (Lemma 1 ), this selection guarantees 𝔼 ⁡ [ c ⁡ ( π λ ^ ​ ( x n + 1 ) , x n + 1 ) ] ≤ B \mathbb{E}[c(\pi_{\widehat{\lambda}}(x_{n+1}),x_{n+1})]\leq B ; Section 4 states and proves the result.
+The full procedure appears in Algorithm 1 . The grid Λ K \Lambda_{K} and cost table { C ^ n ​ ( λ k ) } k = 1 K \{\widehat{C}_{n}(\lambda_{k})\}_{k=1}^{K} are computed once from the calibration split; adapting to a new budget B ′ B^{\prime} requires only re-scanning the stored table (step 5) with no retraining of θ \theta .
+Algorithm 1 Budget-Controllable Recovery Routing
+1:
+Training rollouts 𝒟 train \mathcal{D}_{\mathrm{train}} , calibration split 𝒟 cal = { x i } i = 1 n \mathcal{D}_{\mathrm{cal}}=\{x_{i}\}_{i=1}^{n} , test instances 𝒟 test \mathcal{D}_{\mathrm{test}} , per-instance costs { c ⁡ ( a , x i ) } \{c(a,x_{i})\} , budget B B
+2:
+For each x ∈ 𝒟 train x\in\mathcal{D}_{\mathrm{train}} with S ⁡ ( x ) ≠ ∅ S(x)\neq\emptyset , assign a † ​ ( x ) ← arg ⁡ min a ∈ S ⁡ ( x ) ⁡ c ⁡ ( a , x ) a^{\dagger}(x)\leftarrow\arg\min_{a\in S(x)}c(a,x)
+3:
+Fine-tune router θ \theta on { ( x , a † ​ ( x ) ) } \{(x,a^{\dagger}(x))\} via cross-entropy
+4:
+Compute breakpoint grid:
+Λ K ← { 0 } ∪ { ∪ i ∈ { 1 , . . , N } { s θ ​ ( a ∣ x i ) − s θ ​ ( b ∣ x i ) c ⁡ ( a , x i ) − c ⁡ ( b , x i ) | x i ∈ 𝒟 cal , a ≠ b , c ( a , x i ) > c ( b , x i ) } } \Lambda_{K}\leftarrow\{0\}\cup\left\{\cup_{i\in\{1,..,N\}}\left\{\frac{s_{\theta}(a\mid x_{i})-s_{\theta}(b\mid x_{i})}{c(a,x_{i})-c(b,x_{i})}\;\Big|\;x_{i}\in\mathcal{D}_{\mathrm{cal}},\;a\neq b,\;c(a,x_{i})>c(b,x_{i})\right\}\right\}
+5:
+Sort Λ K \Lambda_{K} ascending; for each λ k ∈ Λ K \lambda_{k}\in\Lambda_{K} compute
+C ^ n ​ ( λ k ) ← 1 n ​ ∑ i = 1 n c ⁡ ( arg ⁡ max a ​ { s θ ​ ( a ∣ x i ) − λ k ​ c ​ ( a , x i ) } , x i ) \widehat{C}_{n}(\lambda_{k})\leftarrow\frac{1}{n}\sum_{i=1}^{n}c\!\left(\arg\max_{a}\bigl\{s_{\theta}(a\mid x_{i})-\lambda_{k}c(a,x_{i})\bigr\},\,x_{i}\right)
+6:
+λ ^ ← min ⁡ { λ k ∈ Λ K : n ​ C ^ n ​ ( λ k ) + c max n + 1 ≤ B } \widehat{\lambda}\leftarrow\min\!\left\{\lambda_{k}\in\Lambda_{K}:\dfrac{n\,\widehat{C}_{n}(\lambda_{k})+c_{\max}}{n+1}\leq B\right\}
+7:
+Deploy : for each x ∈ 𝒟 test x\in\mathcal{D}_{\mathrm{test}} , predict a ∗ = arg ⁡ max a ∈ 𝒜 ​ { s θ ​ ( a ∣ x ) − λ ^ ​ c ​ ( a , x ) } a^{*}=\arg\max_{a\in\mathcal{A}}\bigl\{s_{\theta}(a\mid x)-\widehat{\lambda}\,c(a,x)\bigr\}
+4 Conformal Budget Control
+This section states the mean-cost guarantee used by our cost-constrained routing mode. Full proofs are deferred to Appendix A .
+We analyze the post-failure router-invocation distribution. For a fixed router, action set 𝒜 \mathcal{A} , and finite candidate grid Λ K \Lambda_{K} , the deployed policy is
+a λ ​ ( x ) = arg ⁡ max a ∈ 𝒜 ​ { s ⁡ ( a ∣ x ) − λ ​ c ​ ( a , x ) } , a_{\lambda}(x)=\arg\max_{a\in\mathcal{A}}\{s(a\mid x)-\lambda c(a,x)\},
+where s ⁡ ( a ∣ x ) ∈ ( 0 , 1 ) s(a\mid x)\in(0,1) is the normalized router probability for action a a (as defined in Section 3.2 ) and c ⁡ ( a , x ) > 0 c(a,x)>0 is the deployment cost of action a a on instance x x . We write C λ ​ ( x ) = c ⁡ ( a λ ​ ( x ) , x ) C_{\lambda}(x)=c(a_{\lambda}(x),x) for the selected recovery cost and let c max c_{\max} be an upper bound on c ⁡ ( a , x ) c(a,x) over all a a and x x .
+We first record the only monotonicity property required by the calibration argument.
+Lemma 1 (Cost monotonicity of the selected action) .
+For every fixed router input x x , if 0 ≤ λ 1 < λ 2 0\leq\lambda_{1}<\lambda_{2} , then
+C λ 2 ​ ( x ) ≤ C λ 1 ​ ( x ) . C_{\lambda_{2}}(x)\leq C_{\lambda_{1}}(x).
+Lemma 1 is only a statement about selected cost: increasing the penalty cannot make the router choose a more expensive action for the same input. It does not imply that solve rate is monotone in λ \lambda . The budget constraint is therefore stated directly in terms of mean selected recovery cost, 𝔼 ⁡ [ C λ ​ ( X ) ] ≤ B \mathbb{E}[C_{\lambda}(X)]\leq B . In special cases where the action costs separate into a cheap recovery tier and a more expensive escalation tier, this can also be interpreted as a bound on the rate of choosing high-cost actions; the guarantee below does not require that special cost structure.
+Given n n calibration examples, define
+C ^ n ​ ( λ ) = 1 n ​ ∑ i = 1 n C λ ​ ( X i ) . \widehat{C}_{n}(\lambda)=\frac{1}{n}\sum_{i=1}^{n}C_{\lambda}(X_{i}).
+CRC selects the smallest feasible penalty
+λ ^ CRC = min ⁡ { λ ∈ Λ K : n ​ C ^ n ​ ( λ ) + c max n + 1 ≤ B } . \widehat{\lambda}_{\mathrm{CRC}}=\min\left\{\lambda\in\Lambda_{K}:\frac{n\widehat{C}_{n}(\lambda)+c_{\max}}{n+1}\leq B\right\}.
+The additional c max c_{\max} term accounts for a worst-case future point in the conformal leave-one-out argument.
+Now we state the formal result for budget control. Let N = n + 1 N=n+1 , where X n + 1 X_{n+1} is the test sample. Let X − j = { X 1 , … , X j − 1 , X j + 1 , … , X N } X_{-j}=\{X_{1},...,X_{j-1},X_{j+1},...,X_{N}\} be the leave-one-out samples. Define the map from X − j X_{-j} to the grids as G G :
+Λ − j = G ⁡ ( X − j ) \displaystyle\Lambda_{-j}=G(X_{-j})
+G ( X − j ) := { 0 } ∪ { ∪ i ∈ { 1 , . . , N , i ≠ j } { s θ ​ ( a ∣ x i ) − s θ ​ ( b ∣ x i ) c ⁡ ( a , x i ) − c ⁡ ( b , x i ) | a ≠ b , c ( a , x i ) > c ( b , x i ) } } . \displaystyle G(X_{-j}):=\{0\}\cup\left\{\cup_{i\in\{1,..,N,i\neq j\}}\left\{\frac{s_{\theta}(a\mid x_{i})-s_{\theta}(b\mid x_{i})}{c(a,x_{i})-c(b,x_{i})}\;\Big|\;a\neq b,\;c(a,x_{i})>c(b,x_{i})\right\}\right\}.
+Theorem 2 (CRC mean-cost guarantee) .
+Let X 1 , … , X n , X n + 1 X_{1},\ldots,X_{n},X_{n+1} be exchangeable router invocations. Assume C λ ​ ( X ) ∈ [ 0 , c max ] C_{\lambda}(X)\in[0,c_{\max}] for all λ \lambda , and assume the sets
+{ λ ∈ Λ − i : ∑ j ≠ i C λ ​ ( X j ) + c max n + 1 ≤ B } \left\{\lambda\in\Lambda_{-i}:\frac{\sum_{j\neq i}C_{\lambda}(X_{j})+c_{\max}}{n+1}\leq B\right\}
+are nonempty almost surely. Then the selected policy satisfies
+𝔼 X 1 , … , X n , X n + 1 ​ [ C λ ^ CRC ​ ( X n + 1 ) ] ≤ B . \mathbb{E}_{X_{1},\ldots,X_{n},X_{n+1}}\left[C_{\widehat{\lambda}_{\mathrm{CRC}}}(X_{n+1})\right]\leq B.
+The expectation in Theorem 2 is marginal over both the calibration sample and the future router invocation. It should therefore not be read as a high-probability statement that every realized calibration split yields a population-cost-valid policy. This distinction is important in our experiments: CRC certifies the calibrate-then-deploy procedure’s expected cost, while solve rate and realized test cost are empirical properties measured on the held-out test split. Any solve-rate gains from changing λ \lambda are empirical properties of the learned router, not conformal guarantees.
+5 Experiments
+5.1 Experimental Setup
+Data and rollouts.
+We collect recovery rollouts from five code-generation benchmarks—APPS ( Hendrycks et al., 2021 ) , TACO ( Li et al., 2023 ) , BigCodeBench ( Zhuo et al., 2025 ) , LiveCodeBench ( Jain et al., 2025 ) , and CodeContests ( Li et al., 2022 ) —spanning interview-level through competitive-programming difficulty. For each problem, the cheap model first produces an initial solution; if that solution fails the automated judge, we run recovery actions and record the successful-action set S ⁡ ( x ) S(x) . Each training example is labeled with the cheapest successful action,
+a † ​ ( x ) ∈ arg ⁡ min a ∈ S ⁡ ( x ) ⁡ c ⁡ ( a , x ) , a^{\dagger}(x)\in\arg\min_{a\in S(x)}c(a,x),
+with ties broken deterministically; examples with S ⁡ ( x ) = ∅ S(x)=\emptyset are excluded from three-class router training. We attempt approximately 27,300 problems with GPT-5.4-nano as the cheap model. This collection is filtered into a recovery dataset: roughly half of the problems are solved on the initial attempt and require no recovery, while about 30% of all attempted problems fail initially and are not solved by any of the three recovery actions. On failed problems, GPT-5.4-nano provides the cheap reflect and replan rollouts, while GPT-5.4 provides the strong-model escalate rollout. After reserving a disjoint holdout of 360 calibration and 360 test problems for CRC calibration and final evaluation, the supervised training split contains 4,656 examples. All splits are stratified by source and share no problem IDs across training, calibration, and test.
+Router training.
+We instantiate the recovery router with Qwen3.5-4B ( Qwen Team, 2026 ) and fine-tune it as a three-way action scorer. Each router input consists of a compact metadata header—source, difficulty, and algorithm tag—followed by the problem statement, the execution verdict, and the stderr trace. The metadata supplies coarse distributional cues that are often absent from execution feedback alone, especially for wrong-output failures. The model is trained with full-parameter supervised fine-tuning; in our runs, we train for two epochs with learning rate 10 − 5 10^{-5} , cosine decay, and 10% warmup. At inference time, we score the labels by their average token log-probabilities and normalize the three scores with a softmax. Section 5.2.3 ablates the data recipes and backbone choices that led to this configuration.
+Evaluation protocol.
+Our primary metric is solve rate : the fraction of test examples for which
+the router’s chosen action lies in S ⁡ ( x ) S(x) . Unlike classification accuracy, solve
+rate credits any successful action, reflecting the fact that multiple actions may
+solve the same instance. Cost is measured as the mean per-example USD billed by
+the API for the chosen recovery action and reported in millidollars (m$);
+Appendix B.2 gives the action-cost details. For each target budget B B , we select the
+CRC penalty λ ^ \widehat{\lambda} on the 360-example calibration split using the
+procedure in Section 3.4 . We then freeze
+λ ^ \widehat{\lambda} and report solve rate and realized mean cost on the disjoint
+360-example test split. The calibration split is used only to choose the
+operating point; all reported solve rates and costs are measured on held-out
+test problems.
+5.2 Results
+5.2.1 Router Quality and Recovery Heterogeneity
+Before adding budget control, we ask whether a trained recovery router is
+needed at all. Table 1 makes two comparisons: the left table
+tests whether any single fixed action is sufficient, and the right table tests
+whether a general-purpose LLM can act as a zero-shot router without supervised
+fine-tuning.
+Strategy
+Solve
+Cost
+(m$)
+Always- reflect
+0.275
+1.24
+Always- replan
+0.453
+1.59
+Always- escalate
+0.686
+7.22
+Random
+0.397
+3.34
+Ours (Qwen3.5-4B FT)
+0.817
+5.51
+Router
+Solve
+Total cost
+(m$)
+Claude Sonnet 4.6
+0.453
+6.67 (4.67 + 2.0)
+Gemini 3.1 Pro
+0.367
+5.58 (3.88 + 1.7)
+GPT-5.4-nano
+0.331
+1.53 (1.43 + 0.1)
+GPT-5.4
+0.328
+3.87 (2.17 + 1.7)
+Ours (Qwen3.5-4B FT)
+0.817
+5.51 (local)
+Table 1: Routing baselines on the GPT-5.4-nano holdout test split ( n = 360 n{=}360 ).
+Left: fixed-action policies. Right: prompt-only models used as zero-shot
+routers. Costs are in millidollars; in the right table, parenthesized terms
+split the cost of the selected recovery action and the prompt-only router
+call.
+The fixed-action comparison in the left half of Table 1 shows
+why instance-dependent routing is needed.
+Always- escalate is costly and still solves only 68.6% of failures,
+while the unconstrained learned router solves 81.7% at lower mean cost. Among
+cheap fixed policies, always- replan is strongest but remains far below
+the learned router.
+Figure 2: Successful-action structure on the pooled
+GPT-5.4-nano calibration and test holdout ( n = 720 n{=}720 ).
+Left: benchmark-level distribution of S ⁡ ( x ) S(x) , grouped by cheap-only,
+overlapping cheap/escalation, and escalation-only recoveries. Right:
+mean oracle recovery cost compared with always- escalate , in
+millidollars per example.
+The left panel of Figure 2 explains this gap: recoverable
+failures do not follow a universal reflect , replan ,
+escalate ladder. Instead, all three regimes appear: 28% of failures
+are cheap-only, 45% are escalation-only, and 27% can be solved by both cheap
+recovery and escalation. These patterns also vary by benchmark, with
+BigCodeBench dominated by cheap-only recoveries and TACO (med-hard) more
+escalation-heavy. The right panel shows the cost implication: oracle routing
+yields large savings when cheap-only recoveries are common, but smaller savings
+when escalation is frequently unavoidable. For example, the BigCodeBench mean
+cost drops from 7.6 7.6 to 0.7 0.7 m$ under oracle routing. Thus the oracle
+cheapest successful action is both instance- and domain-dependent.
+The prompt-only comparison in the right half of Table 1
+shows why the routing rule itself must be learned from rollouts. These models
+see the same action choices at inference time, but the best prompt-only router
+only matches always- replan ’s solve rate while costing substantially
+more. This suggests that the useful routing signal is not simply encoded in
+the action descriptions: the model must learn from rollouts which verdict,
+source, and failure patterns predict cheap recovery versus escalation. Together,
+Table 1 and Figure 2 show that supervised
+recovery rollouts provide the signal needed for the frontier analysis below.
+5.2.2 Main Result: Budget-Controllable Frontier
+We next compare CRC-calibrated recovery routing against the baselines above and
+a binary cascade baseline. The binary cascade represents the standard two-way
+defer setting in our post-failure context: a scalar threshold decides whether
+to use cheap recovery or escalate . This instantiates the binary
+cheap/strong cascade structure used by systems such as
+FrugalGPT ( Chen et al., 2024a ) and the cost-controlled cascade setting of
+C3PO ( Valkanas et al., 2025 ) .
+Figure 3: Cost–solve-rate frontier on the GPT-5.4-nano holdout test split. Blue circles: CRC operating points at different budget levels B B ;
+star marks the unconstrained argmax ( λ = 0 \lambda{=}0 ).
+Gray dashed: binary cascade baseline.
+Amber diamonds: prompt-only LLM routers (zero-shot, no SFT).
+Crosses: fixed-action baselines.
+Figure 3 shows that one trained router can be turned into a
+family of budgeted operating points. As the budget is relaxed, CRC moves the
+same router from cheap recovery behavior toward more frequent escalation,
+tracing a discrete cost–solve-rate frontier without retraining. The frontier
+starts at 0.486 solve rate and 1.43 1.43 m$ per example, already above
+always- replan (0.453 at 1.59 1.59 m$), and reaches 0.817 at the
+unconstrained argmax point ( 5.51 5.51 m$).
+The most cost-effective gains occur at low and medium budgets. Around
+2.56 2.56 m$, the three-action router reaches 0.717 solve rate, exceeding both
+the binary cascade at comparable cost (0.636) and always- escalate
+(0.686) while using only 35% of the always- escalate cost. Beyond this
+region, additional spending yields smaller marginal improvements: increasing
+mean cost from 2.56 2.56 to 5.51 5.51 m$ raises solve rate from 0.717 to 0.817, and
+the binary cascade becomes competitive near its high-cost peak. Thus CRC
+provides a practical budget knob for selecting points on the cost–quality
+frontier rather than a single fixed operating point.
+5.2.3 Router Ablations and Cross-Model Check
+The quality of the learned router determines the attainable frontier, so we
+also ablate the training recipe in Table 2 . The most
+important data choice is the metadata prefix: with hard cheapest-action labels,
+adding metadata improves solve rate from 0.656 to 0.697. Soft labels via
+weighted rollout copies do not improve the final router in this setting. On
+the model side, Qwen3.5-4B is the strongest backbone we tried; full fine-tuning
+is slightly better than LoRA on Qwen3.5-4B and more clearly beneficial on
+Qwen3-4B. We therefore use the Qwen3.5-4B full fine-tune with hard labels and
+metadata as the primary router.
+To check that the result is not specific to the GPT model pair, we also repeat
+the recovery-routing pipeline with a
+Gemini-2.5-Flash / Gemini-2.5-Pro pair; the setup and results
+are reported in Appendix C .
+Metadata prefix
+Label type
+✗
+✓
+Hard (cheapest action)
+0.656
+0.697
+Soft (weighted copies † )
+0.661
+0.653
+Fine-tuning method
+Backbone
+LoRA
+Full FT
+Qwen3-4B
+0.594
+0.644
+Qwen3-8B
+0.639
+0.672
+Qwen3.5-4B
+0.697
+0.700
+† Soft labels use weighted rollout copies (one example per unique
+action outcome per problem); 26,413 entries cover the same 4,656 problems
+as the hard-label set. Left table: backbone fixed to Qwen3.5-4B LoRA.
+Right table: data fixed to hard labels + metadata prefix.
+Table 2: Router ablation on the GPT holdout test split ( n = 360 n{=}360 ).
+Left : data-recipe ablation.
+Right : backbone/method ablation.
+6 Conclusion
+We studied budget-controllable recovery routing for coding agents. Instead of treating a failed cheap-model attempt as a binary defer decision, we formulate recovery as a choice among heterogeneous actions. This formulation matches a central property of executable coding environments: failures provide diagnostic feedback, and the cheapest useful next step is not always the strongest model.
+Our results provide evidence that cheap recovery and model escalation can be complementary on held-out coding failures, and that a learned recovery router can outperform fixed-action and prompt-only routing baselines. Adding a CRC calibration layer turns the same trained router into a family of budgeted operating points with marginal expected-cost control, allowing deployment budgets to change without retraining the router.
+The study also has clear limitations. We model recovery as a single post-failure decision, while deployed coding agents often recover over multiple rounds. The cheapest-successful training label is a useful proxy rather than a calibrated estimate of each action’s success probability. CRC controls expected recovery cost rather than solve rate, so quality improvements remain empirical. Future work should extend recovery routing to multi-step agent trajectories and richer deployment constraints.
+Acknowledgements
+We thank Zixian Ma and Jaehun Jung for helpful discussion and feedback.
+References
+Aggarwal et al. (2024)
+P. Aggarwal, A. Madaan, A. Anand, S. P. Potharaju, S. Mishra, P. Zhou, A. Gupta, D. Rajagopal, K. Kappaganthu, Y. Yang, S. Upadhyay, M. Faruqui, and Mausam
+AutoMix: automatically mixing language models .
+In Advances in Neural Information Processing Systems ,
+External Links: Link
+Cited by: §2 .
+Angelopoulos et al. (2024)
+A. N. Angelopoulos, S. Bates, A. Fisch, L. Lei, and T. Schuster
+Conformal risk control .
+In International Conference on Learning Representations ,
+External Links: Link
+Cited by: §1 ,
+§2 ,
+§3.4 .
+Anthropic (2025a)
+Anthropic
+Claude 3.7 Sonnet and Claude Code .
+External Links: Link
+Cited by: §1 .
+Anthropic (2025b)
+Anthropic
+Introducing Claude 4 .
+External Links: Link
+Cited by: §1 .
+Brown et al. (2024)
+B. Brown, J. Juravsky, R. Ehrlich, R. Clark, Q. V. Le, C. Ré, and A. Mirhoseini
+Large language monkeys: scaling inference compute with repeated sampling .
+arXiv preprint arXiv:2407.21787 .
+External Links: Link
+Cited by: §1 ,
+§2 .
+Chen et al. (2024a)
+L. Chen, M. Zaharia, and J. Zou
+FrugalGPT: how to use large language models while reducing cost and improving performance .
+Transactions on Machine Learning Research .
+External Links: Link
+Cited by: §1 ,
+§1 ,
+§2 ,
+§5.2.2 .
+Chen et al. (2024b)
+X. Chen, M. Lin, N. Schärli, and D. Zhou
+Teaching large language models to self-debug .
+In International Conference on Learning Representations ,
+External Links: Link
+Cited by: §1 ,
+§2 .
+Dekoninck et al. (2025)
+J. Dekoninck, M. Baader, and M. Vechev
+A unified approach to routing and cascading for LLMs .
+In Proceedings of the 42nd International Conference on Machine Learning ,
+Proceedings of Machine Learning Research , Vol. 267 , pp. 12987–13010 .
+External Links: Link
+Cited by: §1 ,
+§2 .
+Ding et al. (2024)
+D. Ding, A. Mallick, C. Wang, R. Sim, S. Mukherjee, V. Rühle, L. V. S. Lakshmanan, and A. H. Awadallah
+Hybrid LLM: cost-efficient and quality-aware query routing .
+In International Conference on Learning Representations ,
+External Links: Link
+Cited by: §1 ,
+§1 ,
+§2 .
+Google DeepMind (2025)
+Google DeepMind
+Gemini 2.5: our most intelligent AI model .
+External Links: Link
+Cited by: Appendix C ,
+§1 .
+Hendrycks et al. (2021)
+D. Hendrycks, S. Basart, S. Kadavath, M. Mazeika, A. Arora, E. Guo, C. Burns, S. Puranik, H. He, D. Song, and J. Steinhardt
+Measuring coding challenge competence with APPS .
+In Advances in Neural Information Processing Systems Datasets and Benchmarks Track ,
+External Links: Link
+Cited by: §5.1 .
+Jain et al. (2025)
+N. Jain, K. Han, A. Gu, W. Li, F. Yan, T. Zhang, S. Wang, A. Solar-Lezama, K. Sen, and I. Stoica
+LiveCodeBench: holistic and contamination free evaluation of large language models for code .
+In International Conference on Learning Representations ,
+External Links: Link
+Cited by: §5.1 .
+Jain et al. (2024)
+N. Jain, M. Shetty, T. Zhang, K. Han, K. Sen, and I. Stoica
+R2E: turning any GitHub repository into a programming agent environment .
+In Proceedings of the 41st International Conference on Machine Learning ,
+Proceedings of Machine Learning Research , Vol. 235 , pp. 21196–21224 .
+External Links: Link
+Cited by: §1 ,
+§2 .
+Jimenez et al. (2024)
+C. E. Jimenez, J. Yang, A. Wettig, S. Yao, K. Pei, O. Press, and K. R. Narasimhan
+SWE-bench: can language models resolve real-world GitHub issues? .
+In International Conference on Learning Representations ,
+External Links: Link
+Cited by: §1 ,
+§2 .
+Jung et al. (2025)
+J. Jung, F. Brahman, and Y. Choi
+Trust or escalate: LLM judges with provable guarantees for human agreement .
+In International Conference on Learning Representations ,
+External Links: Link
+Cited by: §1 ,
+§2 .
+Li et al. (2023)
+R. Li, J. Fu, B. Zhang, T. Huang, Z. Sun, C. Lyu, G. Liu, Z. Jin, and G. Li
+TACO: topics in algorithmic COde generation dataset .
+arXiv preprint arXiv:2312.14852 .
+External Links: Link
+Cited by: §5.1 .
+Li et al. (2022)
+Y. Li, D. Choi, J. Chung, N. Kushman, J. Schrittwieser, R. Leblond, T. Eccles, J. Keeling, F. Gimeno, A. Dal Lago, T. Hubert, P. Choy, C. de Masson d’Autume, I. Babuschkin, X. Chen, P. Huang, J. Welbl, S. Gowal, A. Cherepanov, J. Molloy, D. J. Mankowitz, E. Sutherland Robson, P. Kohli, N. de Freitas, K. Kavukcuoglu, and O. Vinyals
+Competition-level code generation with AlphaCode .
+Science 378 ( 6624 ), pp. 1092–1097 .
+External Links: Document ,
+Link
+Cited by: §5.1 .
+Li et al. (2025)
+Z. Li, M. Ganti, Z. Ma, H. Vasconcelos, Q. He, and R. Krishna
+Rethinking human preference evaluation of LLM rationales .
+In Proceedings of the XLLM-Reason-Plan Workshop, Conference on Language Modeling ,
+External Links: Link
+Cited by: §1 .
+Madaan et al. (2023)
+A. Madaan, N. Tandon, P. Gupta, S. Hallinan, L. Gao, S. Wiegreffe, U. Alon, N. Dziri, S. Prabhumoye, Y. Yang, S. Gupta, B. P. Majumder, K. Hermann, S. Welleck, A. Yazdanbakhsh, and P. Clark
+Self-Refine: iterative refinement with self-feedback .
+In Advances in Neural Information Processing Systems ,
+Vol. 36 .
+External Links: Link
+Cited by: §2 .
+Ong et al. (2025)
+I. Ong, A. Almahairi, V. Wu, W. Chiang, T. Wu, J. E. Gonzalez, M. W. Kadous, and I. Stoica
+RouteLLM: learning to route LLMs from preference data .
+In International Conference on Learning Representations ,
+External Links: Link
+Cited by: §1 ,
+§1 ,
+§2 .
+OpenAI (2025a)
+OpenAI
+Introducing Codex .
+External Links: Link
+Cited by: §1 ,
+§1 .
+OpenAI (2025b)
+OpenAI
+OpenAI o3 and o4-mini system card .
+External Links: Link
+Cited by: §1 .
+Pan et al. (2025)
+J. Pan, X. Wang, G. Neubig, N. Jaitly, H. Ji, A. Suhr, and Y. Zhang
+Training software engineering agents and verifiers with SWE-Gym .
+In Proceedings of the 42nd International Conference on Machine Learning ,
+Proceedings of Machine Learning Research , Vol. 267 , pp. 47717–47737 .
+External Links: Link
+Cited by: §1 ,
+§2 .
+Qwen Team (2026)
+Qwen Team
+Qwen3.5-4B .
+Note: Hugging Face model card
+External Links: Link
+Cited by: §5.1 .
+Shinn et al. (2023)
+N. Shinn, F. Cassano, A. Gopinath, K. Narasimhan, and S. Yao
+Reflexion: language agents with verbal reinforcement learning .
+In Advances in Neural Information Processing Systems ,
+External Links: Link
+Cited by: §1 ,
+§2 .
+Snell et al. (2025)
+C. Snell, J. Lee, K. Xu, and A. Kumar
+Scaling LLM test-time compute optimally can be more effective than scaling parameters for reasoning .
+In International Conference on Learning Representations ,
+External Links: Link
+Cited by: §1 ,
+§1 ,
+§2 .
+Sun et al. (2026)
+Y. Sun, X. Han, W. Zhang, Y. Pang, et al.
+Agents’ Last Exam .
+External Links: 2606.05405 ,
+Link
+Cited by: §2 .
+Valkanas et al. (2025)
+A. Valkanas, S. Pal, P. Rumiantsev, Y. Zhang, and M. Coates
+C3PO: optimized large language model cascades with probabilistic cost constraints for reasoning .
+In Advances in Neural Information Processing Systems ,
+Vol. 38 .
+External Links: Link
+Cited by: §1 ,
+§1 ,
+§1 ,
+§2 ,
+§2 ,
+§5.2.2 .
+Wang et al. (2025)
+X. Wang, B. Li, Y. Song, F. F. Xu, X. Tang, M. Zhuge, J. Pan, Y. Song, B. Li, J. Singh, H. Tran, F. Li, R. Ma, M. Zheng, B. Qian, D. Shao, N. Muennighoff, Y. Zhang, B. Hui, J. Lin, R. Brennan, H. Peng, H. Ji, and G. Neubig
+OpenHands: an open platform for AI software developers as generalist agents .
+In International Conference on Learning Representations ,
+External Links: Link
+Cited by: §1 ,
+§2 .
+Yang et al. (2024)
+J. Yang, C. E. Jimenez, A. Wettig, K. Lieret, S. Yao, K. Narasimhan, and O. Press
+SWE-agent: agent-computer interfaces enable automated software engineering .
+In Advances in Neural Information Processing Systems ,
+External Links: Link
+Cited by: §1 ,
+§2 .
+Ye et al. (2026)
+J. Ye, J. Cheng, M. Lu, M. Mankowski, J. Blanchet, and M. Bayati
+A few teacher steps go a long way: cost-efficient on-policy data augmentation for agent post-training .
+External Links: 2607.04574 ,
+Link
+Cited by: §1 .
+Zhang et al. (2026)
+W. Zhang, L. Zhang, L. Xiang, and H. Cai
+Reasoning is not free: robust adaptive cost-efficient routing for LLM-as-a-Judge .
+arXiv preprint arXiv:2605.10805 .
+External Links: Link
+Cited by: §1 ,
+§2 .
+Zhong et al. (2024)
+L. Zhong, Z. Wang, and J. Shang
+Debug like a human: a large language model debugger via verifying runtime execution step by step .
+In Findings of the Association for Computational Linguistics: ACL 2024 ,
+pp. 851–870 .
+External Links: Link
+Cited by: §1 ,
+§2 .
+Zhuo et al. (2025)
+T. Y. Zhuo, M. C. Vu, J. Chim, H. Hu, W. Yu, R. Widyasari, I. N. B. Yusuf, H. Zhan, J. He, I. Paul, S. Brunner, C. Gong, J. Hoang, A. Zebaze, X. Hong, W. Li, J. Kaddour, M. Xu, Z. Zhang, P. Yadav, N. Jain, A. Gu, Z. Cheng, J. Liu, Q. Liu, Z. Wang, D. Lo, B. Hui, N. Muennighoff, D. Fried, X. Du, H. de Vries, and L. von Werra
+BigCodeBench: benchmarking code generation with diverse function calls and complex instructions .
+In International Conference on Learning Representations ,
+External Links: Link
+Cited by: §5.1 .
+Appendix A Proofs
+Proof of Lemma 1 .
+Let a 1 = a λ 1 ​ ( x ) a_{1}=a_{\lambda_{1}}(x) and a 2 = a λ 2 ​ ( x ) a_{2}=a_{\lambda_{2}}(x) . Since a 1 a_{1} maximizes the penalized score at λ 1 \lambda_{1} and a 2 a_{2} maximizes it at λ 2 \lambda_{2} ,
+s ⁡ ( a 1 ∣ x ) − λ 1 ​ c ​ ( a 1 , x ) ≥ s ⁡ ( a 2 ∣ x ) − λ 1 ​ c ​ ( a 2 , x ) , s(a_{1}\mid x)-\lambda_{1}c(a_{1},x)\geq s(a_{2}\mid x)-\lambda_{1}c(a_{2},x),
+and
+s ⁡ ( a 2 ∣ x ) − λ 2 ​ c ​ ( a 2 , x ) ≥ s ⁡ ( a 1 ∣ x ) − λ 2 ​ c ​ ( a 1 , x ) . s(a_{2}\mid x)-\lambda_{2}c(a_{2},x)\geq s(a_{1}\mid x)-\lambda_{2}c(a_{1},x).
+Adding the inequalities and rearranging yields
+( λ 2 − λ 1 ) ​ c ​ ( a 1 , x ) ≥ ( λ 2 − λ 1 ) ​ c ​ ( a 2 , x ) . (\lambda_{2}-\lambda_{1})c(a_{1},x)\geq(\lambda_{2}-\lambda_{1})c(a_{2},x).
+Because λ 2 > λ 1 \lambda_{2}>\lambda_{1} , we have c ⁡ ( a 1 , x ) ≥ c ⁡ ( a 2 , x ) c(a_{1},x)\geq c(a_{2},x) , proving the claim.
+∎
+Proof of Theorem 2 .
+It’s clear that G ⁡ ( X − j ) G(X_{-j}) is permutation invariant. Define the full-sample threshold
+λ ∘ = min { λ ∈ ∪ i ∈ { 1 , . . , N } Λ − i : 1 N ∑ j = 1 N C λ ( X j ) ≤ B } . \lambda^{\circ}=\min\left\{\lambda\in\cup_{i\in\{1,..,N\}}\Lambda_{-i}:\frac{1}{N}\sum_{j=1}^{N}C_{\lambda}(X_{j})\leq B\right\}.
+Because C λ ​ ( X i ) ≤ c max C_{\lambda}(X_{i})\leq c_{\max} , every leave-one-out threshold λ ^ − i \widehat{\lambda}_{-i} is feasible for the full-sample criterion:
+1 N ​ ∑ j = 1 N C λ ^ − i ​ ( X j ) ≤ ∑ j ≠ i C λ ^ − i ​ ( X j ) + c max N ≤ B . \frac{1}{N}\sum_{j=1}^{N}C_{\widehat{\lambda}_{-i}}(X_{j})\leq\frac{\sum_{j\neq i}C_{\widehat{\lambda}_{-i}}(X_{j})+c_{\max}}{N}\leq B.
+Since C λ ​ ( x ) C_{\lambda}(x) is non-increasing in λ \lambda , the full-sample feasible set is an upper set on the ordered grid. Thus
+λ ^ − i ≥ λ ∘ . \widehat{\lambda}_{-i}\geq\lambda^{\circ}.
+By monotonicity again,
+C λ ^ − i ​ ( X i ) ≤ C λ ∘ ​ ( X i ) . C_{\widehat{\lambda}_{-i}}(X_{i})\leq C_{\lambda^{\circ}}(X_{i}).
+Averaging over i i gives
+1 N ​ ∑ i = 1 N C λ ^ − i ​ ( X i ) ≤ 1 N ​ ∑ i = 1 N C λ ∘ ​ ( X i ) ≤ B . \frac{1}{N}\sum_{i=1}^{N}C_{\widehat{\lambda}_{-i}}(X_{i})\leq\frac{1}{N}\sum_{i=1}^{N}C_{\lambda^{\circ}}(X_{i})\leq B.
+Because the mapping from ( X 1 , … , X N ) (X_{1},...,X_{N}) to ( C λ ^ − 1 ​ ( X 1 ) , … , C λ ^ − N ​ ( X N ) ) (C_{\widehat{\lambda}_{-1}(X_{1})},...,C_{\widehat{\lambda}_{-N}(X_{N})}) is permutation-equivariant and ( X 1 , … , X N ) (X_{1},...,X_{N}) is exchangeable, we know C λ ^ − i ​ ( X i ) , i = 1 , … , N C_{\widehat{\lambda}_{-i}}(X_{i}),i=1,...,N are exchangeable. By exchangeability,
+𝔼 ⁡ [ C λ ^ − N ​ ( X N ) ] = 𝔼 ⁡ [ 1 N ​ ∑ i = 1 N C λ ^ − i ​ ( X i ) ] ≤ B . \mathbb{E}\left[C_{\widehat{\lambda}_{-N}}(X_{N})\right]=\mathbb{E}\left[\frac{1}{N}\sum_{i=1}^{N}C_{\widehat{\lambda}_{-i}}(X_{i})\right]\leq B.
+The threshold λ ^ − N \widehat{\lambda}_{-N} is exactly the CRC threshold computed from the first n n calibration points, while X N X_{N} is the future test point. Hence
+𝔼 ⁡ [ C λ ^ CRC ​ ( X n + 1 ) ] ≤ B . \mathbb{E}\left[C_{\widehat{\lambda}_{\mathrm{CRC}}}(X_{n+1})\right]\leq B.
+If λ ~ ≥ λ ^ CRC \widetilde{\lambda}\geq\widehat{\lambda}_{\mathrm{CRC}} , then by cost monotonicity,
+C λ ~ ​ ( x ) ≤ C λ ^ CRC ​ ( x ) C_{\widetilde{\lambda}}(x)\leq C_{\widehat{\lambda}_{\mathrm{CRC}}}(x)
+for all x x , and the same expectation bound follows.
+∎
+Appendix B Router Prompt Format and Action Costs
+B.1 Router Input Format
+The router receives two fields at both training and inference time.
+The system prompt (instruction) is fixed across all examples:
+You are a cost-aware coding router. A small fast model just attempted
+the coding problem below and FAILED. Based on the problem and the
+failure trace, choose the cheapest recovery action that will solve it.
+Recovery actions (in increasing cost):
+reflect --- small model fixes its own code given the
+failure trace
+replan --- small model discards the attempt and
+re-plans from scratch
+escalate --- strong model solves from scratch. You will be given the problem and the weaker model’s failure trace (error message) for context — use it to avoid the same mistake, but do not assume its approach was on the right track.
+Reply with exactly one word: reflect, replan, or escalate.
+Do not explain.
+The user turn (input) concatenates the problem statement q q ,
+the execution verdict v 0 v_{0} , and the stderr trace e 0 e_{0} :
+Problem:
+{problem statement q q }
+Initial attempt verdict: {fail ∣ \mid timeout ∣ \mid compile_error}
+Initial attempt stderr:
+{stderr / test-failure output e 0 e_{0} }
+Note that the failed code y 0 y_{0} itself is not included in the
+router input; the router conditions only on the problem statement and
+the execution feedback. The label (output) is one of
+reflect , replan , or escalate .
+B.2 Action Cost Table
+Table 3 reports the mean per-example cost of each
+recovery action on the GPT holdout test set ( n = 360 n=360 ).
+Costs are measured in millidollars (m$); for reference,
+the GPT baseline costs listed in the instruction prompt are
+expressed in the same relative units ( reflect ≈ \approx 1.2,
+replan ≈ \approx 1.5, escalate ≈ \approx 12).
+Table 3: Mean per-example recovery cost on the GPT test set.
+“Always- a a ” applies action a a to every example regardless of
+the router’s prediction.
+Action
+Mean cost (m$)
+Always- reflect
+1.24
+Always- replan
+1.59
+Always- escalate
+7.22
+CRC frontier argmax
+5.51
+B.3 Rollout Construction
+Training rollouts are built as follows.
+For each problem q q in the training corpus, the cheap model produces
+an initial solution y 0 y_{0} ; if y 0 y_{0} passes the automated judge the
+example is discarded (no recovery needed).
+For each failed instance, we run all three recovery actions and
+execute their outputs against the judge, obtaining the
+successful-action set S ⁡ ( x ) ⊆ { reflect , replan , escalate } S(x)\subseteq\{\texttt{reflect},\texttt{replan},\texttt{escalate}\} .
+The training label is the cheapest successful action
+( reflect < < replan < < escalate by cost); if S ⁡ ( x ) = ∅ S(x)=\emptyset the
+example is discarded.
+The GPT training set contains 4,656 examples with label
+distribution: escalate 2,076 (44.6%), reflect 1,300 (27.9%),
+replan 1,280 (27.5%).
+The holdout uses a fixed calib/test split of 360/360 examples drawn
+from the same five benchmarks as the training set but with no
+problem-level overlap.
+Appendix C Cross-Model Generalization: Gemini
+The main experiments use the GPT-5.4-nano / GPT-5.4
+model pair. To check whether the recovery-routing framework is tied to this
+particular family, we repeat the same pipeline with
+Gemini-2.5-Flash as the cheap model and
+Gemini-2.5-Pro as the strong model ( Google DeepMind, 2025 ) .
+The action space is unchanged: reflect and replan reuse the cheap model with
+execution feedback, while escalate calls the strong model.
+Setup.
+We use 683 Gemini recovery examples for router training, with a disjoint
+holdout of 227 calibration and 229 test examples. Each failed problem is
+labeled by the set of successful recovery actions, and the router target is
+again the cheapest successful action. We additionally complete missing
+escalation verdicts on the holdout split, so that test solve rates are measured
+from observed action outcomes rather than from a monotone-cascade assumption.
+The router architecture and training objective match the main experiment:
+Qwen3.5-4B is fine-tuned as a three-way scorer, and CRC is applied
+post hoc on the calibration split to choose the cost penalty used at test time.
+Results.
+Table 4 reports the held-out test performance. The Gemini
+experiment is smaller than the GPT experiment, so we treat it as a portability
+check rather than a primary benchmark. Nevertheless, it shows the same basic
+behavior: a single trained router yields budget-dependent operating points, and
+the unconstrained router approaches always- escalate solve rate at substantially
+lower cost. The calibrated low-cost point behaves like a cheap-recovery policy,
+while the argmax point spends more selectively on escalation.
+Table 4: Gemini recovery-routing results on the held-out test split ( n = 229 n=229 ).
+Method
+Solve rate
+Mean cost (m$)
+Fixed-action baselines
+Always- reflect
+0.760
+25.9
+Always- replan
+0.651
+37.2
+Always- escalate
+0.821
+168.2
+CRC frontier (certified, δ = 0.05 \delta=0.05 )
+λ = 2.37 \lambda=2.37
+0.760
+25.4
+λ = 0 \lambda=0 (argmax)
+0.795
+34.9
+Appendix D Per-Benchmark CRC Frontiers: TACO Difficulty Ladder
+Figure 4 shows the CRC cost–solve frontier across the four
+TACO difficulty tiers on the GPT holdout test set.
+The four panels span medium through very-hard competitive programming problems
+and reveal two qualitatively different frontier shapes.
+Monotone frontiers (TACO-Med-Hard and TACO-Hard, panels b–c): spending
+more reliably improves solve rate. Escalating to the strong model on harder
+instances pays off, and the unconstrained router (star) achieves the best solve
+rate at the highest cost.
+Non-monotone frontiers (TACO-Medium and TACO-Very-Hard, panels a and d,
+shown in red): the frontier slopes downward — lower-cost operating points
+achieve higher solve rates than the unconstrained argmax.
+This directly illustrates the limitation of the monotone-cascade assumption
+discussed in § 3 : for medium-difficulty problems the strong model
+is no more reliable than the cheap model on average, so routing toward escalation
+wastes cost without a solve-rate gain; for very-hard problems neither model
+succeeds reliably, and escalation is both expensive and ineffective.
+CRC naturally identifies these regimes: a tighter budget constraint pushes
+λ \lambda upward, shifting the policy away from escalation and recovering the
+higher solve rate at lower cost.
+Figure 4: CRC frontiers on the TACO difficulty ladder (GPT test set).
+Blue curves are monotone (escalation helps); red curves are non-monotone
+(escalation backfires on average for this sub-population).
+Stars mark the argmax ( λ = 0 \lambda{=}0 ) operating point; dots are certified
+feasible points at increasing λ \lambda .
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues . We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion , and welcome developer contributions .
+We gratefully acknowledge support from our major funders ,
+member institutions , ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)
+

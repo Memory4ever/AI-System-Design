@@ -1,0 +1,2321 @@
+ARLoop: Fully-Open Pre-trained Looped Transformers with Attention Residuals
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Related work
+Looped transformers.
+Pretraining looped transformers at scale.
+3 ARLoop
+3.1 Preliminaries
+Terminology.
+Standard Transformer with PreNorm residual.
+Looped transformer.
+Attention Residuals.
+3.2 Applying Attention Residuals to Looped Transformer
+Sliding window depth attention.
+4 Controlled Evaluation of ARLoop
+General setup.
+ARLoop training setup.
+Baselines.
+Evaluation.
+4.1 Results
+ARLoop consistently outperforms existing residual designs in language modeling.
+Sliding-window attention matches full-history attention at shallow recurrence, and even outperforms it in perplexity at deeper recurrences.
+Why sliding-window depth attention works for looped transformers.
+5 Scaling to Practical Pretraining of Looped Transformers
+Setup.
+Evaluation.
+Baselines.
+5.1 Results
+ARLoop scales to realistic LLM pretraining, with substantial improvements on math and coding over PreNormLoop .
+Further scaling makes ARLoop competitive with strong LLMs at a similar scale.
+Deeper recurrence in ARLoop contributes more strongly to subsequent computation on math and coding tasks.
+6 Further discussion
+Dynamic versus fixed recurrence.
+Inference-time scaling.
+Training efficiency.
+7 Conclusion
+References
+A Controlled experiment details
+A.1 Architecture and Training.
+Value residuals.
+Training configuration.
+A.2 evaluation setup
+A.3 Ablation without value residuals
+A.4 Per-task results for controlled pretraining
+A.5 Additional analysis of sliding-window depth attention
+Depth-attention weights and residual block similarity across scales.
+Non-recurrent comparison at matched effective depth.
+A.6 The effect of residual block and sliding window sizes
+B Large-scale pretraining details
+B.1 Architecture and Training
+Architecture.
+Pretraining recipe.
+Data source mixture.
+B.2 Evaluation setup
+C Layer effects and output effects on MBPP and MATH
+Layer effect metric.
+Output effect metric
+D Dynamic recurrence and recurrence extrapolation
+D.1 Training setup and fixed-versus-dynamic results
+Setup.
+Results.
+D.2 Inference-time recurrence extrapolation
+Setup.
+Results.
+E Baselines from Prior Work
+Sandwich Norm.
+DeepLoop.
+Parcae.
+F Training Cost
+License: arXiv.org perpetual non-exclusive license
+arXiv:2611.05234v1 [cs.CL] 03 Nov 2026
+ARLoop : Fully-Open Pre-trained Looped Transformers with Attention Residuals
+Yuekun Yao
+Affiliation: The Ohio State University
+Yupei Du
+Affiliation: Saarland University * Correspondence: {yao.1267,sun.397}@osu.edu Models: ARLoop-1.2B ARLoop-0.6B PreNormLoop-0.6B Code: github.com/OSU-NLP-Group/ARLoop
+Dawei Zhu
+Affiliation: Saarland University * Correspondence: {yao.1267,sun.397}@osu.edu Models: ARLoop-1.2B ARLoop-0.6B PreNormLoop-0.6B Code: github.com/OSU-NLP-Group/ARLoop
+Huan Sun
+Affiliation: The Ohio State University
+Abstract
+Looped transformers increase effective depth by repeatedly applying a shared set of transformer layers, offering a parameter-efficient way to scale computation.
+However, standard residual connections aggregate information across recurrent depth into a single stream, providing limited control over which intermediate representations from preceding layers should be reused.
+In this paper, we introduce ARLoop , a looped transformer architecture based on attention residuals ( Kimi Team, 2026 ) , where the input of each layer is selectively aggregated through attention over model depth.
+Distinct from standard transformers, we find that looped transformers do not require access to the full residual history:
+sliding-window depth attention matches or outperforms full-history attention at larger recurrent depths.
+Across controlled experiments with multiple parameter scales (140M and 370M) and recurrent depths ( R R = = 1 1 to 5 5 ), ARLoop consistently outperforms prior residual designs for looped transformers.
+More importantly, we further scale ARLoop to 0.6B and 1.2B parameters under a realistic LLM pretraining recipe, demonstrating that the gains transfer to realistic pretraining, with particularly strong improvements on math and coding tasks.
+Our 1.2B model, pretrained on only 0.5T tokens with three recurrences, outperforms
+Huginn-3.5B (the only fully-open looped LLM as of our release date)
+across all evaluated tasks and is competitive with similar-sized non-looped
+models such as Qwen3.5-2B despite being trained on substantially less data. 1 1
+1
+We publicly release all artifacts, including training code, data processing code, intermediate checkpoints, and final ARLoop models.
+1 Introduction
+Figure 1:
+Performance of ARLoop on general reasoning, knowledge, mathematics, and coding benchmarks. ARLoop-1.2B outperforms both Huginn-3.5B and Qwen3.5-2B on all eight benchmarks, while ARLoop-0.6B outperforms its parameter-matched PreNormLoop baseline on seven of eight benchmarks.
+Looped transformers repeatedly apply a small set of shared transformer layers,
+increasing effective depth without increasing the number of distinct parameters
+( Dehghani et al., 2019 ; Yang et al., 2024 ; Saunshi et al., 2025 ) .
+This provides an appealing alternative to conventional depth scaling:
+the same parameters can be reused for additional computation,
+and the number of recurrences provides an explicit axis along which
+training and inference compute can be varied.
+Recent work has demonstrated that such models can improve
+generalization on controlled multi-hop reasoning tasks ( Kohli et al., 2026 ) .
+Meanwhile, growing interest has focused on scaling looped transformers
+for parameter-efficient pretraining of large language models (LLMs)
+( Geiping et al., 2025 ; Zhu et al., 2025 ) .
+A central question, however, is how to make looped transformers effectively
+exploit the additional computation provided by recurrent depth .
+Increasing recurrent depth repeatedly produces new intermediate representations,
+but standard transformer residual connections, such as PreNorm
+( Xiong et al., 2020 ) ,
+provide only a limited mechanism for controlling how information produced
+at earlier depths is reused.
+Under PreNorm, residual updates from previous depths are accumulated
+into a single residual stream with fixed unit coefficients.
+As recurrence increases, more updates are accumulated into the same state,
+while later computations have no explicit mechanism for selecting
+which representations produced at earlier depths are useful.
+Existing work has improved looped transformers through residual scaling
+or normalization
+( Geiping et al., 2025 ; Li et al., 2026 ; Prairie et al., 2026 ) ,
+but limited systematic comparisons leave it unclear which residual design best enables models
+to make use of recurrent computation.
+Moreover, these prior residual designs have mostly been evaluated under
+relatively small-scale pretraining setups, leaving their effectiveness
+on more complex generative tasks such as mathematical reasoning and
+code generation underexplored.
+Motivated by recent advances in attention residuals for standard transformers
+( Kimi Team, 2026 ) ,
+we investigate how selective residual access should be adapted to recurrent depth.
+Compared with PreNorm, attention residuals replace the uniform aggregation
+of earlier residual updates with attention-weighted aggregation,
+allowing each layer to selectively access representations from preceding depths.
+Unlike standard transformers, however, recurrent depth repeatedly applies
+the same parameters
+and can produce highly redundant representations
+across recurrences ( Zeitoun et al., 2026 ; Wang et al., 2026a ) , raising the question of whether access to the full
+residual history is necessary.
+Our contributions are twofold.
+First, we introduce ARLoop , a looped transformer architecture
+that adapts attention residuals to recurrent depth.
+Across multiple parameter scales (140M and 370M) and recurrence depths
+( R = 1 R=1 to R = 5 R=5 ), ARLoop consistently improves validation perplexity
+over PreNorm and outperforms prior residual designs
+( Geiping et al., 2025 ; Li et al., 2026 ; Prairie et al., 2026 ) under our rigorous controlled evaluation setting.
+Distinct from standard transformers, we find that access to the full residual
+history is unnecessary for looped transformers:
+sliding-window depth attention matches or outperforms full-history attention
+at larger recurrence depths.
+Our analysis further shows that depth attention concentrates on recent
+residual sources and that representations across recurrences are highly
+redundant, explaining the effectiveness of sliding-window attention.
+More importantly, we demonstrate that ARLoop scales to work under a realistic LLM pretraining recipe.
+Despite using a much smaller training budget (i.e. 0.5T tokens), our strongest ARLoop-1.2B substantially outperforms
+Huginn-3.5B ( Geiping et al., 2025 ) (the only fully-open looped LLM as of our release date), and achieves performance competitive with strong non-looped LLMs such as Qwen3.5-2B.
+At scale, we find that ARLoop generally outperforms PreNorm, with especially promising improvements on math and coding tasks (e.g. +5.2 points on GSM8K and +3.1 points on MBPP).
+We release training code and checkpoints, making ARLoop fully-open for future study.
+2 Related work
+Looped transformers.
+Looped transformers, also known as recurrent-depth transformers or universal transformers ( Dehghani et al., 2019 ; Lan et al., 2020 ; Yang et al., 2024 ) , are widely studied as memory-efficient alternatives to transformers.
+As they are increasingly scaled to LLM pretraining ( Csordás et al., 2024 ; Geiping et al., 2025 ; Bae et al., 2025 ) , recent work has explored residual designs for better information propagation across recurrent depth, including Parcae, DeepLoop, and HyperLoop ( Li et al., 2026 ; Zeitoun et al., 2026 ; Prairie et al., 2026 ; Knupp et al., 2026 ) .
+Compared with these approaches, ARLoop consistently matches or outperforms them across parameter and recurrence budgets in our controlled experiments. We further show that these gains extend beyond language modeling perplexity to mathematical reasoning and code generation, which remain underexplored in prior work.
+Pretraining looped transformers at scale.
+Recent work has begun scaling looped transformers for pretraining.
+Geiping et al. (2025) introduced Huginn, a 3.5B-parameter looped LLM trained with up to 64 recurrences, while Zhu et al. (2025) further scaled the training data with Ouro, a 1.4B model using up to four recurrences.
+Subsequent work has explored looped LLMs with mixture-of-experts architectures such as Loopies ( Gao et al., 2026 ) , SMELT ( Wang et al., 2026b ) , as well as larger data scales for advanced capabilities, including Nanbeige4.2-3B ( Lab et al., 2026 ) and LoopCoder-v2 ( Yang et al., 2026 ) .
+Despite these promising results, many looped LLMs release only model weights
+or do not release weights at all, leaving the training and data recipe unclear.
+The only exception is Huginn, which releases all training artifacts.
+In particular, Huginn reports that PreNorm does not effectively exploit recurrent depth and instead relies on conservative optimization setups for stable training.
+Our work systematically studies residual design for looped transformers and further validates the resulting architecture under a realistic LLM pretraining recipe, substantially outperforming Huginn despite using smaller parameter, data, and recurrence budgets.
+3 ARLoop
+We first describe the formulation of our looped transformer and then how we adapt attention residuals for it.
+We refer to the resulting model as ARLoop .
+3.1 Preliminaries
+Terminology.
+Throughout the paper, we use sublayer to refer to either a self-attention or a feed-forward network (FFN) module,
+transformer layer to refer to a pair of self-attention and FFN sublayers,
+and residual block to refer to a group of consecutive sublayers used as a source in attention residuals, as introduced below.
+Standard Transformer with PreNorm residual.
+We start by defining a standard decoder-only transformer ( Vaswani et al., 2017 ; Radford et al., 2019 ) with a PreNorm residual stream.
+Let x x be a sequence of tokens, and let
+𝒉 0 ∈ ℝ n × d \bm{h}_{0}\in\mathbb{R}^{n\times d} denote their embeddings.
+A standard transformer consists of L L layers, each of which contains a self-attention sublayer followed by an FFN.
+For the i i -th sublayer, its input h i − 1 h_{i-1} and output h i h_{i} can be written as
+𝒉 i \displaystyle{\bm{h}}_{i}
+= 𝒉 i − 1 + f i ( Norm ( 𝒉 i − 1 ) ) , i = 1 , … , 2 L \displaystyle=\bm{h}_{i-1}+{f_{i}}(\operatorname{Norm}(\bm{h}_{i-1})),\quad i=1,\ldots,2L
+(1)
+where f i f_{i} denotes either a self-attention or an FFN function.
+We can then define 𝒉 𝒊 = ℱ i ​ ( h i − 1 ) \bm{h_{i}}=\mathcal{F}_{i}(h_{i-1}) , and the entire transformer can be written as
+𝒚 = LMHead ∘ ℱ 2 ​ L ∘ ⋯ ∘ ℱ 1 ( 𝒉 0 ) , \bm{y}=\operatorname{LMHead}\circ\mathcal{F}_{2L}\circ\cdots\circ\mathcal{F}_{1}(\bm{h}_{0}),
+where LMHead \operatorname{LMHead} denotes the language-modeling head that maps the final hidden states to output logits.
+Looped transformer.
+Following the notation above, an L L -layer looped transformer reuses the same transformer stack 𝒮 \mathcal{S} (e.g. ℱ 4 ∘ ℱ 3 ∘ ℱ 2 ∘ ℱ 1 \mathcal{F}_{4}\circ\mathcal{F}_{3}\circ\mathcal{F}_{2}\circ\mathcal{F}_{1} ) for R R recurrences.
+Although 𝒮 \mathcal{S} can consist of any subset of the L L distinct transformer blocks, in this paper we only consider looping the full stack of transformer blocks (i.e. 𝒮 = ℱ 2 ​ L ∘ ⋯ ∘ ℱ 1 \mathcal{S}=\mathcal{F}_{2L}\circ\cdots\circ\mathcal{F}_{1} ).
+Hence, our looped transformer can be written as
+𝒚 = LMHead ∘ 𝒮 ( R ) ∘ ⋯ ∘ 𝒮 ( 1 ) ( 𝒉 0 ) , \bm{y}=\operatorname{LMHead}\circ\mathcal{S}^{(R)}\circ\cdots\circ\mathcal{S}^{(1)}(\bm{h}_{0}),
+where 𝒮 ( 1 ) = ⋯ = 𝒮 ( R ) = 𝒮 \mathcal{S}^{(1)}=\cdots=\mathcal{S}^{(R)}=\mathcal{S} ,
+since the same transformer stack is shared across all recurrences.
+The resulting unrolled network therefore has an effective depth of 2 ​ L ​ R 2LR sublayers,
+while containing only 2 ​ L 2L distinct transformer sublayers.
+Attention Residuals.
+Unrolling Equation 1 gives us
+𝒉 i = 𝒉 0 + ∑ j = 1 i 𝒇 j ​ ( Norm ⁡ ( 𝒉 j − 1 ) ) \bm{h}_{i}=\bm{h}_{0}+\sum_{j=1}^{i}\bm{f}_{j}(\operatorname{Norm}(\bm{h}_{j-1})) , which implies that under PreNorm, every residual update produced at an earlier sublayer contributes to all subsequent residual states with a fixed unit coefficient.
+Attention Residuals ( Kimi Team, 2026 ) replace this fixed aggregation with attention-based aggregation over residual sources across depth.
+Specifically, we define the input embedding as 𝒛 0 := 𝒉 0 \bm{z}_{0}:=\bm{h}_{0} ,
+and formulate attention residuals as
+𝒛 j \displaystyle\bm{z}_{j}
+= f j ​ ( Norm ⁡ ( 𝒉 j − 1 ) ) , α i , j = Softmax j ∈ { 0 , … , i } ⁡ ( 𝒒 i ⊤ ​ Norm ⁡ ( 𝒛 j ) ) , \displaystyle=f_{j}\left(\operatorname{Norm}(\bm{h}_{j-1})\right),\qquad\alpha_{i,j}=\operatorname{Softmax}_{j\in\{0,\ldots,i\}}\left(\bm{q}_{i}^{\top}\operatorname{Norm}(\bm{z}_{j})\right),
+(2)
+𝒉 i \displaystyle\bm{h}_{i}
+= α i , 0 ​ 𝒉 0 + ∑ j = 1 i α i , j ​ 𝒛 j . \displaystyle=\alpha_{i,0}\bm{h}_{0}+\sum_{j=1}^{i}\alpha_{i,j}\bm{z}_{j}.
+(3)
+where 𝒒 i \bm{q}_{i} is a learned query vector of the i i -th sublayer.
+Compared with PreNorm (i.e. Equation 1 ), Attention Residuals (i.e. Equation 3 ) assign an attention-based coefficient α i , j \alpha_{i,j} to each residual update 𝒛 j \bm{z}_{j} , rather than aggregating all residual updates with unit coefficients.
+Equation 3 introduces a new residual source after every
+sublayer, causing the number of sources to grow linearly with effective
+depth. Following Kimi Team (2026) , we therefore use
+block attention residuals , which group consecutive sublayers and
+aggregate their residual updates into block-level representations.
+Specifically, for a block of S S consecutive sublayers, we define its
+representation as
+𝒃 k = ∑ j = ( k − 1 ) ​ S + 1 k ​ S 𝒛 j \bm{b}_{k}=\sum_{j=(k-1)S+1}^{kS}\bm{z}_{j}
+(4)
+At each sublayer, attention is computed over the input embedding,
+the representations of preceding completed blocks, and the partial sum
+of residual updates within the current block.
+Thus, residual updates are accumulated additively within a block as in
+PreNorm, while attention-based aggregation is performed across blocks.
+This reduces the number of stored residual sources from individual
+sublayer outputs to block-level representations, substantially reducing
+the
+overhead of full attention residuals.
+We use block attention residuals for all ARLoop
+models unless stated
+otherwise.
+Figure 2: An example illustrating attention residuals in looped transformers.
+(a) Each loop contains one transformer layer (i.e. a self-attention and an FFN), with parameters shared across loops.
+We group every S = 2 S=2 sublayers into a residual block, yielding
+b 1 = z 1 + z 2 b_{1}=z_{1}+z_{2} and b 2 = z 3 + z 4 b_{2}=z_{3}+z_{4} .
+(b) Full-history depth attention ( Kimi Team, 2026 ) accesses all available residual sources.
+(c) Sliding-window depth attention retains the embedding and a window of recent residual sources.
+3.2 Applying Attention Residuals to Looped Transformer
+Since attention residuals only change how each sublayer aggregates representations
+from preceding depths, they can be naturally applied to looped transformers.
+Figure 2 a illustrates a simplified example in which
+each recurrence contains two sublayers.
+As the depth grows, residual updates are grouped into one or more residual
+blocks following Equation 4 .
+Each effective sublayer has its own learned query vector
+(i.e. q i q_{i} in Figure 2 b),
+which attends over the residual sources available at that depth.
+Compared with PreNorm-based looped transformers, this allows sublayers at
+deeper recurrences to selectively access representations produced at earlier
+recurrent depths.
+Sliding window depth attention.
+Standard attention residuals allow each depth-attention operation to access
+all preceding residual blocks as candidate sources, which we refer to as
+full-history depth attention .
+In a looped transformer, however, the same set of parameters is
+repeatedly applied across recurrences, potentially introducing redundancy among
+representations produced at different recurrent depths.
+Indeed, prior work has observed high similarity between hidden states across
+recurrences in looped transformers
+( Zeitoun et al., 2026 ) .
+This motivates us to ask whether access to the full residual history is necessary,
+or whether recent residual states already provide sufficient information.
+Specifically, we study if sliding-window depth attention (Figure 2 c) can match full-history depth attention.
+Let
+ℬ = { b 0 , b 1 , … , b m } \mathcal{B}=\{b_{0},b_{1},\ldots,b_{m}\}
+denote the residual sources available to a depth-attention operation,
+where b 0 b_{0} denotes the input embedding and b m b_{m} is the most recent residual block.
+Given a window size W W , sliding-window depth attention restricts the source set to
+ℬ W = { b 0 , b max ⁡ ( 1 , m − W + 1 ) , … , b m } . \mathcal{B}_{W}=\{b_{0},b_{\max(1,m-W+1)},\ldots,b_{m}\}.
+Thus, the input embedding remains directly accessible at every depth,
+while depth attention is performed only over the W W most recent residual blocks.
+Note that sliding-window depth attention has also been studied in standard transformers,
+where it reduces the gains of attention residuals over PreNorm
+( Kimi Team, 2026 ) .
+In contrast, as we will show in Section 4 ,
+sliding-window depth attention can match and even outperform full-history
+attention in looped transformers, particularly at larger recurrence depths.
+We therefore make sliding-window depth attention the default in ARLoop for R > 2 R>2 .
+4 Controlled Evaluation of ARLoop
+We first use controlled experiments to evaluate how effectively ARLoop reuses information across recurrent depth, examining both its benefits for language modeling and the contribution of its key design choices.
+General setup.
+We evaluate ARLoop under a controlled setup using 140M- and 370M-parameter
+decoder-only transformers with 6 and 12 transformer layers, respectively.
+Following Prairie et al. (2026) , we pretrain these models
+on 11.2B and 29.6B tokens from FineWeb-Edu ( Penedo et al., 2024 ) ,
+respectively, with a context length of 2048.
+Following the general architecture of Karpathy (2025) , each transformer layer uses
+multi-head attention and a standard MLP.
+For optimization, we use AdamW ( Kingma and Ba, 2017 ) with a cosine learning rate schedule.
+Complete architecture and training details are provided in Appendix A.1 .
+ARLoop training setup.
+For all ARLoop models, we use fixed recurrence, such that
+the number of recurrences R R is fixed throughout training.
+For the 140M and 370M models, we group every 6 and 12 consecutive sublayers,
+respectively, into a residual block.
+Since each recurrence contains 12 sublayers at 140M and 24 sublayers at 370M,
+this yields two residual blocks per recurrence at both scales.
+Following the design in Section 3.2 , we use full-history depth
+attention for R ≤ 2 R\leq 2 and sliding-window depth attention for R > 2 R>2 .
+For the sliding-window variant, we retain the input embedding and the three
+most recent residual blocks.
+Baselines.
+We use a PreNorm-based looped transformer with the residual in Equation 1 as our default baseline,
+which we call PreNormLoop .
+We also compare against previously proposed residual designs
+for looped transformers, including Sandwich Norm
+( Geiping et al., 2025 ; Zhu et al., 2025 ) ,
+DeepLoop ( Li et al., 2026 ) ,
+and Parcae ( Prairie et al., 2026 ) , both with and without input injection ( Bansal et al., 2022 ) .
+We provide the formulations of these baselines in
+Appendix E .
+We train all models with a fixed number of recurrences R = 1 , 3 , 5 R=1,3,5 at the 140M scale and R = 1 , 3 R=1,3 at the 370M scale due to computational cost.
+We implement and train these methods under a unified training setup,
+keeping all training hyperparameters fixed across methods
+except for the learning rate.
+Details of learning-rate tuning are provided in
+Appendix A.1 .
+Besides comparison with prior methods, we also train two variants of ARLoop to better understand our method.
+Specifically, we train (1) ARLoop full , which applies full-history depth attention; and (2) ARLoop sw , which applies sliding-window depth attention, and compare them with the PreNormLoop baseline.
+We train each model with a fixed number of recurrences, using one model for each
+R ∈ { 2 , 3 , 4 } R\in\{2,3,4\} .
+Evaluation.
+We use perplexity (PPL) on a held-out validation set of 10M tokens from Fineweb-Edu as the main evaluation metric.
+In addition, we also evaluate performance on a broad set of downstream tasks.
+Our downstream aggregate is the unweighted mean over ARC-Challenge, ARC-Easy ( Clark et al., 2018 ) ,
+HellaSwag ( Zellers et al., 2019 ) , LAMBADA under both the OpenAI and standard formulations ( Paperno et al., 2016 ) , OpenBookQA ( Mihaylov et al., 2018 ) , PIQA ( Bisk et al., 2019 ) , RACE ( Lai et al., 2017 ) , SciQ ( Welbl et al., 2017 ) , and WinoGrande ( Sakaguchi et al., 2019 ) .
+We use normalized accuracy for HellaSwag, OpenBookQA, and PIQA, and accuracy for the remaining tasks.
+Complete evaluation details are provided in Appendix A.2 .
+4.1 Results
+Model
+140M
+370M
+R = 1 R=1
+R = 3 R=3
+R = 5 R=5
+R = 1 R=1
+R = 3 R=3
+Sandwich-Norm ( Geiping et al., 2025 )
+18.98
+17.19
+16.59
+13.92
+12.97
+DeepLoop ( Li et al., 2026 )
+18.72
+17.05
+16.52
+13.69
+12.78
+Parcae w/o input injection ( Prairie et al., 2026 )
+18.37
+16.60
+16.01
+13.55
+12.31
+Parcae w. input injection ( Prairie et al., 2026 )
+18.37
+16.55
+15.96
+13.55
+12.30
+PreNormLoop
+18.37
+16.91
+16.34
+13.55
+12.48
+ARLoop
+18.26
+16.38
+15.84
+13.32
+12.17
+Table 1: Validation perplexity ( ↓ \downarrow ) for models at the 140M and 370M scales.
+ARLoop consistently outperforms existing residual designs in language modeling.
+We first compare the validation perplexity of ARLoop in Table 1 against residual designs proposed in prior work.
+Across different parameter, data, and recurrence budgets, ARLoop consistently achieves the lowest validation perplexity among PreNormLoop and the other residual designs, demonstrating the effectiveness of selective access to representations from earlier depths.
+Compared with PreNormLoop , ARLoop yields larger gains at deeper recurrences (e.g. − 0.11 -0.11 PPL at R = 1 R=1 versus − 0.53 -0.53 at R = 3 R=3 ),
+suggesting that ARLoop makes more effective use of the additional computation provided by recurrent depth.
+Scale
+R R
+PPL ↓ \downarrow
+Downstream ↑ \uparrow
+PreNormLoop
+ARLoop full
+ARLoop sw
+PreNormLoop
+ARLoop full
+ARLoop sw
+140M
+2
+17.48
+17.27
+17.30
+42.22
+41.96
+42.27
+3
+16.91
+16.46
+16.38
+42.72
+43.69
+43.09
+4
+16.59
+16.07
+16.03
+43.27
+44.09
+43.73
+370M
+2
+12.83
+12.68
+12.55
+48.98
+48.70
+49.25
+3
+12.48
+12.27
+12.17
+49.29
+50.23
+50.67
+4
+12.27
+12.01
+11.99
+50.19
+50.93
+50.76
+Table 2: Validation perplexity and average zero-shot downstream
+accuracy (%).
+Bold marks the best result for each metric within each row.
+Sliding-window attention matches full-history attention at shallow recurrence, and even outperforms it in perplexity at deeper recurrences.
+We next ask whether looped transformers need direct access to the full residual
+history as recurrent depth increases.
+Table 2 compares PreNorm ( PreNormLoop ), full-history depth attention
+( ARLoop full ), and sliding-window depth attention ( ARLoop sw ).
+In terms of perplexity, although ARLoop sw performs worse than full-history depth attention
+(i.e. ARLoop full ) at R = 2 R=2 of 140M scale, it achieves the best performance at larger recurrence depths and large parameter scales.
+Both variants also generally outperform PreNormLoop in downstream accuracy, suggesting that the effectiveness of our method extends to general knowledge and reasoning tasks.
+Given that the sliding-window variant also reduces computational overhead, we therefore adopt
+the sliding-window variant ARLoop sw
+as the default ARLoop .
+Why sliding-window depth attention works for looped transformers.
+To understand why recent residual blocks are sufficient, we visualize the
+attention weights assigned to each residual source by ARLoop full with
+R = 4 R=4 in Figure 3 (Left).
+Depth attention places most of its mass on recent residual sources
+(e.g., at sublayer 47, the three most recent residual blocks
+and the embedding block receive 96% of the total attention weight),
+suggesting that direct access to distant residual history contributes relatively
+little to the representations used at deeper recurrences.
+We hypothesize that this locality arises from parameter sharing across recurrences: repeatedly applying the same transformer layers produces redundant
+representations, while more recent sources have already undergone refinement through additional
+recurrent computation.
+Consequently, retaining direct access to distant residual sources may provide little additional information and could even introduce unnecessary interference.
+To examine this hypothesis, we further visualize the pairwise cosine similarity between residual blocks in Figure 3 (Right).
+Residual sources across recurrences exhibit high similarity, supporting the presence of substantial redundancy across recurrent depth.
+We observe the same pattern across other parameter scales and recurrence settings, with complete results provided in Appendix A.5 .
+Importantly, this behavior differs from a standard transformer with matched
+effective depth, where representations exhibit substantially lower cross-depth similarity, and
+applying the same sliding-window restriction degrades performance
+(Appendix A.5 ).
+Together, these results suggest that local depth attention is particularly
+well suited to the recurrent-depth structure of looped transformers.
+Figure 3:
+Left : Attention weights over residual sources (i.e. blocks) at each sublayer for the 140M ARLoop full model with R = 4 R=4 , averaged over the validation set.
+Green lines indicate the sliding windows used in the corresponding ARLoop sw variant.
+Right : Pairwise cosine similarity between residual blocks for the same model.
+5 Scaling to Practical Pretraining of Looped Transformers
+Having established the effectiveness of ARLoop in controlled experiments, we now scale it to billion-parameter models, bringing together carefully curated pretraining data mixtures and a multi-stage training strategy to build strong, fully-open ARLoop -based LLMs.
+Setup.
+We adopt a pretraining recipe similar to SmolLM
+( Allal et al., 2025 ; HuggingFaceTB, 2025 ) .
+Compared with the controlled experiments in Section 4 ,
+we replace multi-head attention with grouped-query attention ( Ainslie et al., 2023 )
+and use SwiGLU ( Shazeer, 2020 ) in place of the standard FFN sublayers to better align with modern LLM architectures ( Qwen Team, 2025 ) .
+For pretraining data, we use FineWeb-Edu ( Penedo et al., 2024 ) , FineMath, and Stack-Edu ( Allal et al., 2025 ) as the primary sources.
+We use the same cosine learning rate schedule and adopt a multi-stage training
+strategy, introducing higher-quality data in later stages following
+HuggingFaceTB (2025) and Allen Institute for AI (2025) .
+We also extend the context length to 4096 tokens.
+Such a realistic pretraining recipe enables us to evaluate our models not only on general knowledge and reasoning tasks, but also on mathematical reasoning and code generation.
+We provide complete architecture, training, and data-mixture details in
+Appendix B.1 .
+Using this recipe, we train three models:
+(1) PreNormLoop-0.6B , a 0.6B PreNormLoop model with 18 transformer layers and R = 3 R=3 , trained on 180B tokens;
+(2) ARLoop-0.6B , a 0.6B ARLoop model with the same architecture, recurrence, and training budget; and
+(3) ARLoop-1.2B , a 1.2B ARLoop model with 24 transformer layers and R = 3 R=3 , trained on 500B tokens.
+For both ARLoop models, we adopt the sliding-window configuration from Section 4 .
+Evaluation.
+We use ARC-Challenge ( Clark et al., 2018 ) , HellaSwag ( Zellers et al., 2019 ) , WinoGrande ( Sakaguchi et al., 2019 ) , and OpenBookQA ( Mihaylov et al., 2018 )
+to evaluate general knowledge and reasoning;
+GSM8K ( Cobbe et al., 2021 ) and MATH ( Hendrycks et al., 2021 ; Lewkowycz et al., 2022 )
+for mathematical reasoning;
+and MBPP ( Austin et al., 2021 ) and HumanEval ( Chen et al., 2021 ) for code generation.
+Complete evaluation details are provided in Appendix B.2 .
+Baselines.
+We additionally compare against both existing looped language models
+and strong non-looped LLMs of similar or larger sizes.
+The recurrent-depth baselines include Huginn ( Geiping et al., 2025 )
+and Ouro ( Zhu et al., 2025 ) ,
+while the non-looped open models include Qwen3.5-2B ( Qwen Team, 2026 ) ,
+Gemma 3-4B ( Gemma Team, 2025 ) ,
+OLMo 2-7B and OLMo 3-7B ( Team OLMo et al., 2024 ; Allen Institute for AI, 2025 ) .
+The non-looped open models are included mainly as references rather than for head-to-head comparison.
+For all of these models, we re-evaluate the corresponding base checkpoints
+using the same evaluation harness to ensure consistent evaluation.
+Among these models,
+we particularly focus on Huginn because it is a fully-open looped LLM trained with a comparable data scale, but with substantially larger parameter and recurrence budgets (e.g. 3.5B parameters and up to 64 recurrences).
+Note that we do not compare with other residual methods such as Parcae or DeepLoop ( Prairie et al., 2026 ; Li et al., 2026 ; Zeitoun et al., 2026 ) in this realistic pretraining comparison.
+Such previous work generally validates their methods only at small data scales (e.g. below 50B tokens) or with a single pretraining source (e.g. FineWeb-Edu), leaving the capabilities of the resulting models on more complex tasks such as math and coding open.
+Our contribution specifically targets this question, aiming to show ARLoop remains effective on such generative tasks under realistic pretraining settings.
+Model
+Looped
+FLOPs
+Data (T)
+ARC-C
+Hella.
+Wino.
+OBQA
+GSM8K
+MATH
+MBPP
+HumanEval
+Open-weight LLMs
+Qwen3.5-2B
+None
+432
+36
+54.3
+67.5
+66.4
+37.8
+60.6
+35.8
+49.5
+32.9
+Gemma 3-4B
+None
+96
+4.0
+58.4
+77.7
+72.3
+43.0
+38.1
+25.4
+60.1
+34.2
+Ouro-1.4B
+4
+259
+7.7
+59.9
+74.4
+70.5
+41.4
+78.2
+70.5
+68.3
+52.4
+Fully-open LLMs
+OLMo 2-7B
+None
+180
+4.1
+64.6
+82.0
+76.8
+45.6
+68.1
+20.9
+32.0
+12.2
+OLMo 3-7B
+None
+252
+5.9
+61.0
+76.4
+73.8
+42.4
+73.8
+43.6
+66.1
+14.0
+Huginn-3.5B
+32
+28
+0.18
+33.6
+50.6
+52.7
+33.4
+5.1
+3.7
+14.8
+10.3
+Huginn-3.5B
+32
+127
+0.8
+44.2
+68.0
+62.4
+40.0
+26.1
+14.1
+33.3
+20.7
+PreNormLoop-0.6B (Ours)
+3
+2
+0.18
+46.3
+60.6
+61.2
+39.8
+35.7
+20.9
+33.1
+17.6
+ARLoop-0.6B (Ours)
+3
+2
+0.18
+45.5
+62.5
+61.8
+40.8
+40.9
+26.3
+36.2
+20.1
+ARLoop-1.2B (Ours)
+3
+10
+0.5
+56.3
+71.5
+66.8
+45.5
+63.1
+37.8
+52.1
+33.1
+Table 3: Comparison of open-weight and fully-open language models.
+Training FLOPs are estimated using the 6 ​ N ​ D 6ND approximation and reported in units of 10 21 10^{21} .
+Data (T) denotes pretraining tokens in trillions.
+Looped denotes the default number of recurrences used by each model. Rows in light blue refer to looped language models, including our fully-open models.
+5.1 Results
+ARLoop scales to realistic LLM pretraining, with substantial improvements on math and coding over PreNormLoop .
+Table 3 reports our large-scale training results.
+Under the same 0.6B parameter scale, 180B-token training budget, and R = 3 R=3 recurrence,
+ARLoop-0.6B outperforms PreNormLoop-0.6B on 7 of 8 evaluated tasks.
+The gains are particularly large on mathematical reasoning and code generation,
+including +5.2 points on GSM8K and +3.1 points on MBPP.
+These results suggest that the benefits of ARLoop indeed transfer to a realistic LLM pretraining recipe.
+Interestingly, while the gains in validation perplexity are relatively modest in
+the controlled experiments, they become substantially larger on complex generative tasks.
+This highlights the importance of evaluating residual designs beyond perplexity
+and multiple-choice benchmarks, which is missing in existing work ( Prairie et al., 2026 ; Li et al., 2026 ; Zeitoun et al., 2026 ) .
+Figure 4:
+Layer effects on 50 MATH examples for PreNormLoop-0.6B and ARLoop-0.6B .
+Shaded regions mark Loop1 (layers 0–17), Loop2 (18–35), and Loop3 (36–53).
+Further scaling makes ARLoop competitive with strong LLMs at a similar scale.
+Scaling ARLoop to 1.2B parameters and 500B training tokens yields substantial improvements across all evaluated benchmarks.
+In particular,
+ARLoop-1.2B outperforms Huginn on every task in Table 3 ,
+despite using fewer parameters, fewer training tokens, and substantially fewer recurrent steps.
+Although ARLoop-1.2B underperforms Ouro ( Zhu et al., 2025 ) on most tasks,
+we attribute this gap primarily to their substantially larger pretraining data budget and its use of higher-quality pretraining data sources.
+Instead, our training recipe relies on open and commonly used data sources.
+Our model is also competitive with Qwen3.5-2B despite its substantially smaller pretraining budget,
+matching or exceeding it on all evaluated benchmarks.
+ARLoop-1.2B also outperforms
+Gemma-3-4B on both math benchmarks and OLMo models on HumanEval,
+demonstrating competitive math and coding capabilities
+against substantially larger non-looped LLMs.
+These results show that attention residuals can substantially strengthen looped LLMs,
+making them competitive with strong non-looped LLMs at similar parameter scales.
+Deeper recurrence in ARLoop contributes more strongly to subsequent computation on math and coding tasks.
+To better understand the gains of ARLoop on math and coding tasks, we adopt the layer effect metric from Csordás et al. (2025) to quantify how much each layer contributes to representations at subsequent layers.
+We randomly sample 50 examples from MATH and, for each example, intervene on the representation of a source layer and measure the resulting change in the outputs of deeper layers.
+Figure 4 compares the layer effects between PreNormLoop-0.6B and ARLoop-0.6B .
+We find that layers in the second and third recurrences of ARLoop make substantially larger contributions to subsequent layers than the corresponding deeper layers in PreNormLoop-0.6B .
+This suggests that ARLoop makes greater use of representations computed at later recurrent depths, consistent with its stronger performance on tasks that benefit from deeper computation.
+We report the detailed score computation and results on MBPP in Appendix C .
+6 Further discussion
+Dynamic versus fixed recurrence.
+Existing looped language models often vary the number of recurrences during training
+to support multiple effective depths
+( Geiping et al., 2025 ; Prairie et al., 2026 ; Kohli et al., 2026 ; Bae et al., 2025 ) .
+We compare such dynamic-recurrence training with fixed R = 4 R=4 training and find
+that fixed recurrence consistently achieves better validation perplexity and
+downstream performance at both the 140M and 370M scales.
+We therefore use fixed recurrence in our main experiments.
+Complete training setups and results are provided in
+Appendix D.1 .
+Inference-time scaling.
+We also investigate whether the improved residual access of ARLoop
+enables inference-time recurrence extrapolation, i.e. benefiting from more
+recurrences than observed during training ( Fan et al., 2025 ; Kohli et al., 2026 ) .
+Consistent with prior observations for looped language models
+( Prairie et al., 2026 ; Zhu et al., 2025 ) ,
+we find that performance improves up to the maximum training recurrence but
+does not further improve beyond it.
+This suggests that selective access to earlier representations alone does not
+unlock recurrence extrapolation: effectively composing information within the
+trained depth range and generalizing recurrent computation beyond that range
+appear to be distinct problems.
+Complete experimental details are provided in
+Appendix D.2 .
+Model
+140M
+370M
+0.6B
+1.2B
+Memory (GiB) ↓ \downarrow
+PreNorm
+32.8
+80.0
+66.5
+65.4
+ARLoop full
+33.0
+80.1
+66.6
+65.4
+ARLoop sw
+32.9
+80.1
+66.6
+65.4
+Throughput (tokens/s) ↑ \uparrow
+PreNorm
+131.1k
+45.8k
+28.9k
+15.0k
+ARLoop full
+107.5k
+39.1k
+24.8k
+13.0k
+ARLoop sw
+114.5k
+40.9k
+25.9k
+13.6k
+Table 4: Training memory and throughput at R = 4 R=4 on a single NVIDIA H100, with batch sizes of 8, 8, 4, and 2 for the 140M, 370M, 0.6B, and 1.2B models, respectively.
+Training efficiency.
+ARLoop introduces additional computation due to the attention residual calculation for each sublayer.
+When activation checkpointing (e.g. recomputation of intermediate hidden states) is not enabled, the residual sources used by attention residual are already retained for backpropagation, resulting in negligible additional memory overhead.
+We report training memory and throughput for our experimental setups in Table 4 .
+Across all model scales, ARLoop uses essentially the same amount of memory as PreNorm.
+In terms of throughput, ARLoop full is approximately 15% slower than PreNorm on average, while sliding window attention residual reduces this gap to approximately 10%.
+We expect that further kernel optimization could reduce this overhead, as depth attention introduces relatively little additional arithmetic computation but incurs additional high-bandwidth memory traffic.
+7 Conclusion
+We introduce ARLoop , a looped transformer architecture that adapts attention residuals to recurrent depth.
+Through controlled experiments across multiple parameter scales, ARLoop consistently outperforms PreNorm and prior residual designs for looped transformers.
+Distinct from standard transformers, we find that looped transformers do not require access to the full residual history: sliding-window depth attention can match or outperform full-history attention at larger recurrence depths.
+More importantly, we demonstrate that these gains transfer to realistic LLM pretraining.
+At the 0.6B scale, ARLoop substantially improves over a matched PreNorm model, with particularly large gains on math and coding tasks.
+Our strongest model ARLoop-1.2B substantially outperforms the fully-open looped LLM Huginn and is competitive with Qwen3.5-2B despite being trained on substantially less data.
+Together, these results demonstrate that selective residual access provides an effective way for looped transformers to better exploit recurrent computation at scale.
+Acknowledgments
+We thank the OSU NLP group for their thoughtful comments. This research was supported in part by NSF CAREER Award #1942980, Coefficient Giving (formerly Open Philanthropy), gift funding from Amazon, and the Ohio Supercomputer Center ( Ohio Supercomputer Center, 1987 ) .
+The views and conclusions expressed herein are those of the authors and do not necessarily reflect the official policies of the U.S. Government, either expressed or implied. The U.S. Government is authorized to reproduce and distribute reprints for government purposes notwithstanding any copyright notice herein.
+References
+Ahmad et al. (2025)
+W. U. Ahmad, S. Narenthiran, S. Majumdar, A. Ficek, S. Jain, J. Huang, V. Noroozi, and B. Ginsburg
+OpenCodeReasoning: advancing data distillation for competitive coding .
+External Links: 2504.01943 ,
+Link
+Cited by: Table 14 .
+Ainslie et al. (2023)
+J. Ainslie, J. Lee-Thorp, M. de Jong, Y. Zemlyanskiy, F. Lebrón, and S. Sanghai
+GQA: training generalized multi-query transformer models from multi-head checkpoints .
+External Links: 2305.13245 ,
+Link
+Cited by: §5 .
+Allal et al. (2025)
+L. B. Allal, A. Lozhkov, E. Bakouch, G. M. Blázquez, G. Penedo, L. Tunstall, A. Marafioti, H. Kydlíček, A. P. Lajarín, V. Srivastav, et al.
+SmolLM2: when smol goes big—data-centric training of a small language model .
+arXiv preprint arXiv:2502.02737 .
+Cited by: Table 14 ,
+Table 14 ,
+Table 14 ,
+Table 14 ,
+Table 14 ,
+§5 .
+Allen Institute for AI (2025)
+Allen Institute for AI
+Olmo-3-1025-7B model card .
+External Links: Link
+Cited by: §5 ,
+§5 .
+Austin et al. (2021)
+J. Austin, A. Odena, M. Nye, M. Bosma, H. Michalewski, D. Dohan, E. Jiang, C. Cai, M. Terry, Q. Le, and C. Sutton
+Program synthesis with large language models .
+arXiv preprint arXiv:2108.07732 .
+Cited by: §5 .
+Bae et al. (2025)
+S. Bae, Y. Kim, R. Bayat, S. Kim, J. Ha, T. Schuster, A. Fisch, H. Harutyunyan, Z. Ji, A. Courville, and S. Yun
+Mixture-of-recursions: learning dynamic recursive depths for adaptive token-level computation .
+External Links: 2507.10524 ,
+Link
+Cited by: §2 ,
+§6 .
+Bansal et al. (2022)
+A. Bansal, A. Schwarzschild, E. Borgnia, Z. Emam, F. Huang, M. Goldblum, and T. Goldstein
+End-to-end algorithm synthesis with recurrent networks: extrapolation without overthinking .
+Advances in Neural Information Processing Systems 35 , pp. 20232–20242 .
+Cited by: Appendix E ,
+§4 .
+Bisk et al. (2019)
+Y. Bisk, R. Zellers, R. L. Bras, J. Gao, and Y. Choi
+PIQA: reasoning about physical commonsense in natural language .
+External Links: 1911.11641 ,
+Link
+Cited by: §4 .
+Chen et al. (2021)
+M. Chen, J. Tworek, H. Jun, Q. Yuan, H. P. de Oliveira Pinto, J. Kaplan, H. Edwards, Y. Burda, N. Joseph, G. Brockman, et al.
+Evaluating large language models trained on code .
+arXiv preprint arXiv:2107.03374 .
+Cited by: §5 .
+Clark et al. (2018)
+P. Clark, I. Cowhey, O. Etzioni, T. Khot, A. Sabharwal, C. Schoenick, and O. Tafjord
+Think you have solved question answering? try arc, the ai2 reasoning challenge .
+External Links: 1803.05457 ,
+Link
+Cited by: §4 ,
+§5 .
+Cobbe et al. (2021)
+K. Cobbe, V. Kosaraju, M. Bavarian, M. Chen, H. Jun, L. Kaiser, M. Plappert, J. Tworek, J. Hilton, R. Nakano, et al.
+Training verifiers to solve math word problems .
+arXiv preprint arXiv:2110.14168 .
+Cited by: §5 .
+Csordás et al. (2024)
+R. Csordás, K. Irie, J. Schmidhuber, C. Potts, and C. D. Manning
+MoEUT: mixture-of-experts universal transformers .
+In The Thirty-eighth Annual Conference on Neural Information Processing Systems ,
+External Links: Link
+Cited by: §2 .
+Csordás et al. (2025)
+R. Csordás, C. D. Manning, and C. Potts
+Do language models use their depth efficiently? .
+External Links: 2505.13898 ,
+Link
+Cited by: Appendix C ,
+Appendix C ,
+Appendix C ,
+§5.1 .
+Dehghani et al. (2019)
+M. Dehghani, S. Gouws, O. Vinyals, J. Uszkoreit, and L. Kaiser
+Universal transformers .
+In International Conference on Learning Representations ,
+External Links: Link
+Cited by: §1 ,
+§2 .
+Fan et al. (2025)
+Y. Fan, Y. Du, K. Ramchandran, and K. Lee
+Looped transformers for length generalization .
+In The Thirteenth International Conference on Learning Representations ,
+External Links: Link
+Cited by: §6 .
+Gao et al. (2024)
+L. Gao, J. Tow, B. Abbasi, S. Biderman, S. Black, A. DiPofi, C. Foster, L. Golding, J. Hsu, A. Le Noac’h, H. Li, K. McDonell, N. Muennighoff, C. Ociepa, J. Phang, L. Reynolds, H. Schoelkopf, A. Skowron, L. Sutawika, E. Tang, A. Thite, B. Wang, K. Wang, and A. Zou
+The language model evaluation harness .
+Zenodo .
+External Links: Document ,
+Link
+Cited by: §A.2 .
+Gao et al. (2026)
+Z. Gao, Y. Chen, Y. Xiao, X. Yang, R. Tao, J. Zhou, and B. Dai
+Loop the loopies! .
+External Links: 2607.16051 ,
+Link
+Cited by: §2 .
+Geiping et al. (2025)
+J. Geiping, S. M. McLeish, N. Jain, J. Kirchenbauer, S. Singh, B. R. Bartoldson, B. Kailkhura, A. Bhatele, and T. Goldstein
+Scaling up test-time compute with latent reasoning: a recurrent depth approach .
+In ES-FoMo III: 3rd Workshop on Efficient Systems for Foundation Models ,
+External Links: Link
+Cited by: §A.1 ,
+§A.1 ,
+Table 7 ,
+§D.1 ,
+Appendix E ,
+Appendix E ,
+§1 ,
+§1 ,
+§1 ,
+§1 ,
+§2 ,
+§2 ,
+§4 ,
+Table 1 ,
+§5 ,
+§6 .
+Gemma Team (2025)
+Gemma Team
+Gemma 3 technical report .
+arXiv preprint arXiv:2503.19786 .
+Cited by: §5 .
+Hendrycks et al. (2021)
+D. Hendrycks, C. Burns, S. Kadavath, A. Arora, S. Basart, E. Tang, D. Song, and J. Steinhardt
+Measuring mathematical problem solving with the MATH dataset .
+arXiv preprint arXiv:2103.03874 .
+Cited by: §5 .
+Huang et al. (2026)
+B. Huang, C. Shi, J. Chen, S. Wen, Z. Liu, E. Xing, and X. Ma
+Towards looped models done right, part ii: rethinking at fixed points .
+External Links: 2610.06833 ,
+Link
+Cited by: Appendix E .
+HuggingFaceTB (2025)
+HuggingFaceTB
+SmolLM3-3B-Base model card .
+External Links: Link
+Cited by: §B.1 ,
+§5 .
+Karpathy (2025)
+A. Karpathy
+Nanochat: the best chatgpt that $100 can buy .
+GitHub .
+External Links: Link
+Cited by: §A.1 ,
+§4 .
+Kimi Team (2026)
+Kimi Team
+Attention residuals .
+External Links: 2603.15031 ,
+Document ,
+Link
+Cited by: §A.6 ,
+§1 ,
+Figure 2 ,
+§3.1 ,
+§3.1 ,
+§3.2 ,
+Abstract .
+Kingma and Ba (2017)
+D. P. Kingma and J. Ba
+Adam: a method for stochastic optimization .
+External Links: 1412.6980 ,
+Link
+Cited by: §4 .
+Knupp et al. (2026)
+J. Knupp, J. H. Metzen, J. Bohn, G. Groh, and K. Kersting
+Depth-recurrent attention mixtures: giving latent reasoning the attention it deserves .
+External Links: 2601.21582 ,
+Link
+Cited by: §2 .
+Kohli et al. (2026)
+H. Kohli, S. Parthasarathy, H. Sun, and Y. Yao
+Loop, think, & generalize: implicit reasoning in recurrent-depth transformers .
+External Links: 2604.07822 ,
+Link
+Cited by: §1 ,
+§6 ,
+§6 .
+Lab et al. (2026)
+N. Lab, :, C. Yang, C. Huang, F. Lan, H. Chen, H. Zhou, H. Song, J. Cao, J. Zhu, J. Niu, K. Wang, L. Huang, Q. Liang, R. Le, R. Feng, S. Sun, T. Gu, T. Zhang, T. Luo, Y. Song, Y. Xing, Y. Wen, Z. Xu, Z. Chen, and Z. Li
+Nanbeige4.2-3b: unlocking agentic capabilities in a compact model .
+External Links: 2607.22083 ,
+Link
+Cited by: §2 .
+Lai et al. (2017)
+G. Lai, Q. Xie, H. Liu, Y. Yang, and E. Hovy
+RACE: large-scale ReAding comprehension dataset from examinations .
+In Proceedings of the 2017 Conference on Empirical Methods in Natural Language Processing , M. Palmer, R. Hwa, and S. Riedel (Eds.) ,
+Copenhagen, Denmark , pp. 785–794 .
+External Links: Link ,
+Document
+Cited by: §4 .
+Lan et al. (2020)
+Z. Lan, M. Chen, S. Goodman, K. Gimpel, P. Sharma, and R. Soricut
+ALBERT: a lite bert for self-supervised learning of language representations .
+In International Conference on Learning Representations ,
+External Links: Link
+Cited by: §2 .
+Lewkowycz et al. (2022)
+A. Lewkowycz, A. Andreassen, D. Dohan, E. Dyer, H. Michalewski, V. Ramasesh, A. Slone, C. Anil, I. Schlag, T. Gutman-Solo, Y. Wu, B. Neyshabur, G. Gur-Ari, and V. Misra
+Solving quantitative reasoning problems with language models .
+External Links: 2206.14858 ,
+Link
+Cited by: §5 .
+Li et al. (2026)
+S. Li, Y. Zhang, J. Guo, Q. Gu, and M. Wang
+DeepLoop: depth scaling for looped transformers .
+External Links: 2607.13491 ,
+Link
+Cited by: §A.1 ,
+Table 7 ,
+Appendix E ,
+§1 ,
+§1 ,
+§2 ,
+§4 ,
+Table 1 ,
+§5 ,
+§5.1 .
+Liu et al. (2023)
+J. Liu, C. S. Xia, Y. Wang, and L. Zhang
+Is your code generated by chatgpt really correct? rigorous evaluation of large language models for code generation .
+External Links: 2305.01210 ,
+Link
+Cited by: §B.2 .
+Lozhkov et al. (2024)
+A. Lozhkov, R. Li, L. B. Allal, F. Cassano, J. Lamy-Poirier, N. Tazi, A. Tang, D. Pykhtar, J. Liu, Y. Wei, T. Liu, M. Tian, D. Kocetkov, A. Zucker, Y. Belkada, Z. Wang, Q. Liu, D. Abulkhanov, I. Paul, Z. Li, W. Li, M. Risdal, J. Li, J. Zhu, T. Y. Zhuo, E. Zheltonozhskii, N. O. O. Dade, W. Yu, L. Krauß, N. Jain, Y. Su, X. He, M. Dey, E. Abati, Y. Chai, N. Muennighoff, X. Tang, M. Oblokulov, C. Akiki, M. Marone, C. Mou, M. Mishra, A. Gu, B. Hui, T. Dao, A. Zebaze, O. Dehaene, N. Patry, C. Xu, J. McAuley, H. Hu, T. Scholak, S. Paquet, J. Robinson, C. J. Anderson, N. Chapados, M. Patwary, N. Tajbakhsh, Y. Jernite, C. M. Ferrandis, L. Zhang, S. Hughes, T. Wolf, A. Guha, L. von Werra, and H. de Vries
+StarCoder 2 and the stack v2: the next generation .
+External Links: 2402.19173
+Cited by: Table 14 ,
+Table 14 ,
+Table 14 .
+Mihaylov et al. (2018)
+T. Mihaylov, P. Clark, T. Khot, and A. Sabharwal
+Can a suit of armor conduct electricity? a new dataset for open book question answering .
+External Links: 1809.02789 ,
+Link
+Cited by: §4 ,
+§5 .
+Moshkov et al. (2025)
+I. Moshkov, D. Hanley, I. Sorokin, S. Toshniwal, C. Henkel, B. Schifferer, W. Du, and I. Gitman
+AIMO-2 winning solution: building state-of-the-art mathematical reasoning models with openmathreasoning dataset .
+arXiv preprint arXiv:2504.16891 .
+Cited by: Table 14 .
+Ohio Supercomputer Center (1987)
+Ohio Supercomputer Center
+Ohio supercomputer center .
+Ohio Supercomputer Center .
+External Links: Link
+Cited by: Acknowledgments .
+Paperno et al. (2016)
+D. Paperno, G. Kruszewski, A. Lazaridou, N. Q. Pham, R. Bernardi, S. Pezzelle, M. Baroni, G. Boleda, and R. Fernández
+The LAMBADA dataset: word prediction requiring a broad discourse context .
+In Proceedings of the 54th Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers) , K. Erk and N. A. Smith (Eds.) ,
+Berlin, Germany , pp. 1525–1534 .
+External Links: Link ,
+Document
+Cited by: §4 .
+Penedo et al. (2024)
+G. Penedo, H. Kydlíček, L. Ben Allal, A. Lozhkov, M. Mitchell, C. Raffel, L. von Werra, and T. Wolf
+The FineWeb datasets: decanting the web for the finest text data at scale .
+arXiv preprint arXiv:2406.17557 .
+Cited by: Table 14 ,
+§4 ,
+§5 .
+Prairie et al. (2026)
+H. Prairie, Z. Novack, T. Berg-Kirkpatrick, and D. Y. Fu
+Parcae: scaling laws for stable looped language models .
+External Links: 2604.12946 ,
+Link
+Cited by: §A.1 ,
+§A.1 ,
+§A.1 ,
+§A.1 ,
+Table 7 ,
+§D.1 ,
+Appendix E ,
+§1 ,
+§1 ,
+§2 ,
+§4 ,
+§4 ,
+Table 1 ,
+Table 1 ,
+§5 ,
+§5.1 ,
+§6 ,
+§6 .
+Qwen Team (2025)
+Qwen Team
+Qwen3 technical report .
+arXiv preprint arXiv:2505.09388 .
+Cited by: §5 .
+Qwen Team (2026)
+Qwen Team
+Qwen3.5-2B-Base model card .
+External Links: Link
+Cited by: §5 .
+Radford et al. (2019)
+A. Radford, J. Wu, R. Child, D. Luan, D. Amodei, I. Sutskever, et al.
+Language models are unsupervised multitask learners .
+OpenAI blog 1 ( 8 ), pp. 9 .
+Cited by: §3.1 .
+Sakaguchi et al. (2019)
+K. Sakaguchi, R. L. Bras, C. Bhagavatula, and Y. Choi
+WinoGrande: an adversarial winograd schema challenge at scale .
+External Links: 1907.10641 ,
+Link
+Cited by: §4 ,
+§5 .
+Saunshi et al. (2025)
+N. Saunshi, N. Dikkala, Z. Li, S. Kumar, and S. J. Reddi
+Reasoning with latent thoughts: on the power of looped transformers .
+In The Thirteenth International Conference on Learning Representations ,
+External Links: Link
+Cited by: §1 .
+Sennrich et al. (2016)
+R. Sennrich, B. Haddow, and A. Birch
+Neural machine translation of rare words with subword units .
+In Proceedings of the 54th Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers) , K. Erk and N. A. Smith (Eds.) ,
+Berlin, Germany , pp. 1715–1725 .
+External Links: Link ,
+Document
+Cited by: §A.1 .
+Shazeer (2020)
+N. Shazeer
+GLU variants improve transformer .
+External Links: 2002.05202 ,
+Link
+Cited by: §5 .
+Team OLMo et al. (2024)
+Team OLMo, P. Walsh, L. Soldaini, D. Groeneveld, K. Lo, S. Arora, A. Bhagia, Y. Gu, S. Huang, M. Jordan, et al.
+2 OLMo 2 Furious .
+arXiv preprint arXiv:2501.00656 .
+Cited by: Table 14 ,
+§5 .
+Toshniwal et al. (2024)
+S. Toshniwal, W. Du, I. Moshkov, B. Kisacanin, A. Ayrapetyan, and I. Gitman
+OpenMathInstruct-2: accelerating ai for math with massive open-source instruction data .
+arXiv preprint arXiv:2410.01560 .
+Cited by: Table 14 .
+Vaswani et al. (2017)
+A. Vaswani, N. Shazeer, N. Parmar, J. Uszkoreit, L. Jones, A. N. Gomez, Ł. Kaiser, and I. Polosukhin
+Attention is all you need .
+In Advances in Neural Information Processing Systems , I. Guyon, U. V. Luxburg, S. Bengio, H. Wallach, R. Fergus, S. Vishwanathan, and R. Garnett (Eds.) ,
+Vol. 30 , pp. .
+External Links: Link
+Cited by: §3.1 .
+Wang et al. (2026a)
+G. Wang, C. Liu, C. Wang, C. Zhou, Y. Sun, Y. Wu, S. Zhen, L. Scimeca, and Y. Abbasi-Yadkori
+HRM-Text: efficient pretraining beyond scaling .
+arXiv preprint arXiv:2605.20613 .
+Cited by: §1 .
+Wang et al. (2022)
+H. Wang, S. Ma, L. Dong, S. Huang, D. Zhang, and F. Wei
+DeepNet: scaling transformers to 1,000 layers .
+External Links: 2203.00555 ,
+Link
+Cited by: Appendix E .
+Wang et al. (2026b)
+S. Wang, G. Zhang, K. Luo, Y. Wu, S. Liu, J. Liu, W. Huang, S. Yan, and J. Li
+SMELT: scaling laws for compute-matched moe looped transformers .
+External Links: 2609.01343 ,
+Link
+Cited by: §2 .
+Welbl et al. (2017)
+J. Welbl, N. F. Liu, and M. Gardner
+Crowdsourcing multiple choice science questions .
+In Proceedings of the 3rd Workshop on Noisy User-generated Text , L. Derczynski, W. Xu, A. Ritter, and T. Baldwin (Eds.) ,
+Copenhagen, Denmark , pp. 94–106 .
+External Links: Link ,
+Document
+Cited by: §4 .
+Xiong et al. (2020)
+R. Xiong, Y. Yang, D. He, K. Zheng, S. Zheng, C. Xing, H. Zhang, Y. Lan, L. Wang, and T. Liu
+On layer normalization in the transformer architecture .
+External Links: 2002.04745 ,
+Link
+Cited by: §1 .
+Yang et al. (2026)
+J. Yang, S. Guo, W. Zhang, T. Zheng, Y. Du, H. Li, J. Wu, Y. Song, Y. Xing, Q. Cai, et al.
+LoopCoder-v2: only loop once for efficient test-time computation scaling .
+arXiv preprint arXiv:2606.18023 .
+Cited by: §2 .
+Yang et al. (2024)
+L. Yang, K. Lee, R. D. Nowak, and D. Papailiopoulos
+Looped transformers are better at learning learning algorithms .
+In The Twelfth International Conference on Learning Representations ,
+External Links: Link
+Cited by: §1 ,
+§2 .
+Yuan et al. (2025)
+W. Yuan, J. Yu, S. Jiang, K. Padthe, Y. Li, D. Wang, I. Kulikov, K. Cho, Y. Tian, J. E. Weston, and X. Li
+NaturalReasoning: reasoning in the wild with 2.8m challenging questions .
+External Links: 2502.13124 ,
+Link
+Cited by: Table 14 .
+Zeitoun et al. (2026)
+A. Zeitoun, L. Torroba-Hennigen, and Y. Kim
+Hyperloop transformers .
+External Links: 2604.21254 ,
+Link
+Cited by: §1 ,
+§2 ,
+§3.2 ,
+§5 ,
+§5.1 .
+Zellers et al. (2019)
+R. Zellers, A. Holtzman, Y. Bisk, A. Farhadi, and Y. Choi
+HellaSwag: can a machine really finish your sentence? .
+External Links: 1905.07830 ,
+Link
+Cited by: §4 ,
+§5 .
+Zhou et al. (2025)
+Z. Zhou, T. Wu, Z. Jiang, F. Obeid, and Z. Lan
+Value residual learning .
+External Links: 2410.17897 ,
+Link
+Cited by: §A.1 .
+Zhu et al. (2025)
+R. Zhu, Z. Wang, K. Hua, T. Zhang, Z. Li, H. Que, B. Wei, Z. Wen, F. Yin, H. Xing, et al.
+Scaling latent reasoning via looped language models .
+arXiv preprint arXiv:2510.25741 .
+Cited by: §B.2 ,
+Appendix E ,
+§1 ,
+§2 ,
+§4 ,
+§5 ,
+§5.1 ,
+§6 .
+Appendix A Controlled experiment details
+A.1 Architecture and Training.
+Table 5 specifies the 140M and 370M model families used in Section 4 .
+The table describes the shared backbone of PreNorm, ARLoop full , and ARLoop sw . Each recurrence reuses the entire physical layer stack; increasing R R increases the effective depth without adding Transformer layers.
+Depth-attention queries and normalization parameters are specific to each effective sublayer.
+At the final effective depth, we apply a separate attention-residual aggregation to produce the representation passed to the language modeling head.
+We use a scaled-zero initialization, which is the same strategy as Prairie et al. (2026) .
+The additional baselines retain the same model dimensions and use their respective residual updates and initialization rules.
+Value residuals.
+Following the default setup of Karpathy (2025) , we use value residuals ( Zhou et al., 2025 ) in all experiments.
+Specifically, at alternating effective layers (e.g., the 1st, 3rd, and 5th layers), we inject a gated token embedding into the value vectors of the self-attention sublayer.
+These token-specific embedding parameters are distinct from the input embeddings.
+Value residual learning has been shown to improve LLM pretraining ( Zhou et al., 2025 ) and has also been adopted in recent looped-transformer architectures ( Prairie et al., 2026 ) .
+Although value residuals are not a contribution of our work, we find them important for obtaining strong looped-transformer performance, particularly at smaller scales.
+Importantly, removing value residuals substantially degrades our sliding-window depth-attention variant.
+They are even more important for Sandwich-Norm looped transformers: without value residuals, training becomes unstable and the loss remains near 7.5 rather than continuing to decrease.
+This pattern is consistent with the failed Sandwich-Norm training run reported by Geiping et al. (2025, Figure 5, Bad Run 1) .
+We hypothesize that this instability is related to representation collapse at large effective depths, where representations of different tokens become increasingly similar, and
+repeated injection of token-specific information through value residuals mitigates this effect.
+Empirically, adding value residuals eliminates the observed training failure and makes the Sandwich-Norm variant trainable in our setting.
+140M
+370M
+PreNorm
+ARLoop
+PreNorm
+ARLoop
+Architecture
+Physical Transformer layers L L
+6
+6
+12
+12
+Hidden dimension d model d_{\mathrm{model}}
+768
+768
+1,024
+1,024
+MLP dimension d intermediate d_{\mathrm{intermediate}}
+3,072
+3,072
+4,096
+4,096
+Attention heads (query / key–value)
+6 / 6
+6 / 6
+8 / 8
+8 / 8
+Head dimension
+128
+128
+128
+128
+Shared details
+Attention
+Causal multi-head attention with QK-Norm
+MLP activation
+ReLU 2
+Position embeddings
+RoPE ( θ = 50,000 \theta=50{,}000 )
+Vocabulary size
+32,768
+Normalization
+RMSNorm ( ϵ = 10 − 5 \epsilon=10^{-5} )
+Context length
+2,048
+Linear biases
+None
+Tied input/output embeddings
+Yes
+Recurrence
+Training / evaluation recurrence R R
+Fixed, R ∈ { 1 , 2 , 3 , 4 , 5 } R\in\{1,2,3,4,5\} (depending on comparison)
+Effective Transformer depth L ​ R LR
+6 ​ R 6R
+6 ​ R 6R
+12 ​ R 12R
+12 ​ R 12R
+Residual block size (sublayers)
+–
+6
+–
+12
+Transformer layers per AttnRes block
+–
+3
+–
+6
+Sliding window W W
+–
+3 + embedding
+–
+3 + embedding
+Table 5: Architecture details for the controlled 140M and 370M experiments. Each Transformer layer contains an attention sublayer and an MLP sublayer. The AttnRes block and window settings apply to the corresponding residual variants; Table 2 lists the evaluated configurations. PreNorm uses additive pre-normalized residual updates, while ARLoop learns the input mixture at each effective sublayer.
+Training configuration.
+We train on 11.2B tokens at 140M and 29.6B tokens at 370M, using a 32,768 vocabulary and packed FineWeb-Edu data.
+We train the vocabulary using BPE ( Sennrich et al., 2016 ) on FineWeb-Edu data, following Prairie et al. (2026) .
+The global batch size is 256 sequences of length 2,048, or 524,288 tokens per optimizer update. We use AdamW with β 1 = 0.9 \beta_{1}=0.9 , β 2 = 0.95 \beta_{2}=0.95 , ϵ = 10 − 8 \epsilon=10^{-8} , weight decay 0.1, and gradient clipping at 1.0. The cosine learning-rate schedule has 1,000 warmup updates.
+Runs use BF16 mixed precision.
+Validation uses a fixed set of 4,096 sequences at the model’s training recurrence, which is approximately 10M tokens.
+When comparing against residual designs from related work, we empirically observe that Sandwich-Norm requires a lower learning rate than PreNorm. We therefore sweep learning rates over
+{ 8 × 10 − 4 , 1 × 10 − 3 , 2 × 10 − 3 , 4 × 10 − 3 , 6 × 10 − 3 , 8 × 10 − 3 } \{8\times 10^{-4},1\times 10^{-3},2\times 10^{-3},4\times 10^{-3},6\times 10^{-3},8\times 10^{-3}\}
+and select the best learning rate separately for PreNorm and Sandwich-Norm ( Geiping et al., 2025 ) .
+For the 140M models, we use a learning rate of 6 × 10 − 3 6\times 10^{-3} for PreNorm and 2 × 10 − 3 2\times 10^{-3} for Sandwich-Norm. For the 370M models, we use 4 × 10 − 3 4\times 10^{-3} for PreNorm and 1 × 10 − 3 1\times 10^{-3} for Sandwich-Norm.
+Parcae ( Prairie et al., 2026 ) and our attention residual methods use the same learning rate as PreNorm to enable comparison against the strongest baseline.
+DeepLoop ( Li et al., 2026 ) uses the same learning rate as Sandwich-Norm, as both methods apply residual normalization and empirically favor lower learning rates.
+A.2 evaluation setup
+Table 6 specifies the metrics used in Section 4 . For downstream evaluation, we use the language model evaluation harness ( Gao et al., 2024 ) with the same task definitions across residual designs.
+Normalized accuracy divides candidate log-likelihoods by the task’s length normalization before selecting an answer.
+Benchmark
+Settings / reported metric
+Framework
+Language modeling
+FineWeb-Edu (held out)
+PPL
+Zero-shot downstream evaluation
+ARC-Challenge
+Log-likelihood, 0-shot; accuracy
+lm-eval-harness
+ARC-Easy
+Log-likelihood, 0-shot; accuracy
+lm-eval-harness
+HellaSwag
+Log-likelihood, 0-shot; normalized accuracy
+lm-eval-harness
+LAMBADA (OpenAI)
+Last-word prediction, 0-shot; accuracy
+lm-eval-harness
+LAMBADA (standard)
+Last-word prediction, 0-shot; accuracy
+lm-eval-harness
+OpenBookQA
+Log-likelihood, 0-shot; normalized accuracy
+lm-eval-harness
+PIQA
+Log-likelihood, 0-shot; normalized accuracy
+lm-eval-harness
+RACE
+Log-likelihood, 0-shot; accuracy
+lm-eval-harness
+SciQ
+Log-likelihood, 0-shot; accuracy
+lm-eval-harness
+WinoGrande
+Log-likelihood, 0-shot; accuracy
+lm-eval-harness
+Table 6: Evaluation protocol for the controlled 140M and 370M experiments.
+A.3 Ablation without value residuals
+Table 7 reports results for the 140M, R = 3 R=3 setting with gated value embeddings disabled.
+The corresponding results with value residuals enabled are reported in Table 1 .
+Collapse indicates that the training loss fails to decrease, with token representations becoming nearly identical, due to residual normalization.
+Even without value residuals, ARLoop continues to outperform prior residual designs, showing that its gains are not attributable to the use of value residuals.
+Model
+140M, R = 3 R=3 , w/o value res. (Val PPL ↓ \downarrow )
+PreNorm
+18.19
+Sandwich-Norm ( Geiping et al., 2025 )
+Collapse
+DeepLoop ( Li et al., 2026 )
+18.44
+Parcae + input injection ( Prairie et al., 2026 )
+17.83
+ARLoop full
+17.52
+ARLoop sw
+18.20
+Table 7: Validation perplexity without value residuals.
+Bold marks the best available result.
+A.4 Per-task results for controlled pretraining
+Table 8 reports the individual task accuracies underlying the averages in Table 2 , grouped by model scale.
+R R
+Residual design
+ARC-C
+ARC-E
+HellaSwag
+LAMBADA
+OpenAI
+LAMBADA
+Standard
+OBQA
+PIQA
+RACE
+SciQ
+WinoGrande
+Avg.
+140M
+1
+PreNorm
+21.84
+56.36
+34.49
+25.77
+19.13
+32.20
+63.49
+28.33
+82.40
+50.04
+41.41
+ARLoop full
+23.72
+55.22
+33.90
+25.58
+18.18
+32.20
+64.15
+28.90
+83.90
+52.49
+41.82
+2
+PreNorm
+23.55
+56.40
+35.40
+26.97
+21.56
+28.40
+63.93
+32.34
+82.30
+51.38
+42.22
+ARLoop full
+23.63
+55.51
+35.64
+27.19
+19.85
+29.80
+63.87
+30.72
+83.20
+50.20
+41.96
+ARLoop sw
+22.61
+57.53
+35.77
+26.99
+21.35
+31.80
+63.11
+30.53
+81.80
+51.22
+42.27
+3
+PreNorm
+24.40
+56.23
+36.08
+29.58
+22.43
+29.80
+65.13
+29.95
+82.10
+51.46
+42.72
+ARLoop full
+24.74
+58.67
+36.88
+29.90
+23.04
+32.00
+64.85
+30.14
+84.50
+52.17
+43.69
+ARLoop sw
+23.38
+57.95
+37.23
+30.70
+22.24
+30.60
+64.85
+30.05
+85.00
+48.93
+43.09
+4
+PreNorm
+23.55
+57.74
+37.08
+28.72
+23.54
+32.00
+64.74
+30.81
+83.60
+50.91
+43.27
+ARLoop full
+24.32
+58.50
+38.16
+31.21
+23.75
+33.80
+64.80
+30.14
+83.90
+52.33
+44.09
+ARLoop sw
+25.26
+57.83
+38.12
+30.31
+24.47
+32.00
+64.36
+31.00
+82.70
+51.22
+43.73
+370M
+1
+PreNorm
+26.37
+62.08
+43.86
+35.38
+28.57
+35.40
+68.93
+32.25
+85.30
+51.85
+47.00
+ARLoop full
+28.92
+62.33
+44.20
+36.72
+29.90
+33.20
+67.63
+31.48
+85.50
+54.62
+47.45
+2
+PreNorm
+30.03
+64.14
+46.57
+37.34
+29.15
+36.40
+70.18
+32.63
+87.50
+55.88
+48.98
+ARLoop full
+28.16
+65.07
+47.15
+37.45
+30.29
+36.60
+68.23
+32.54
+87.10
+54.38
+48.70
+ARLoop sw
+29.52
+65.45
+47.75
+38.09
+32.51
+36.60
+69.31
+32.44
+85.80
+55.01
+49.25
+3
+PreNorm
+27.47
+64.94
+48.23
+38.17
+32.64
+38.20
+68.55
+31.77
+88.90
+53.99
+49.29
+ARLoop full
+29.86
+67.42
+49.63
+37.76
+34.56
+37.60
+69.70
+32.92
+88.40
+54.46
+50.23
+ARLoop sw
+30.89
+65.82
+49.72
+40.35
+34.17
+37.40
+69.80
+32.92
+88.30
+57.38
+50.67
+4
+PreNorm
+30.46
+64.90
+49.31
+39.12
+34.74
+36.80
+69.10
+33.88
+88.00
+55.56
+50.19
+ARLoop full
+30.89
+65.74
+50.92
+40.29
+34.78
+39.00
+69.48
+33.97
+89.10
+55.09
+50.93
+ARLoop sw
+30.46
+65.40
+50.30
+41.80
+34.68
+38.40
+70.95
+32.82
+87.30
+55.49
+50.76
+Table 8: Zero-shot downstream accuracy (%) for the 140M and 370M models in Table 2 . HellaSwag, OpenBookQA (OBQA), and PIQA use normalized accuracy; all other tasks use accuracy.
+Training and evaluation use the same recurrence R R ; R = 1 R=1 is non-recurrent. ARLoop full and ARLoop sw use residual blocks of 6 sublayers at 140M and 12 at 370M; ARLoop sw retains the input embedding and the three most recent blocks. Bold indicates the highest accuracy within each scale and recurrence group.
+A.5 Additional analysis of sliding-window depth attention
+Here we present the complete analysis of sliding-window depth attention, extending Figure 3 to other model scales and recurrence settings.
+We also examine whether sliding-window depth attention is similarly effective for standard non-recurrent transformers under the same controlled experimental setup.
+Depth-attention weights and residual block similarity across scales.
+Figure 5 reports the remaining ARLoop full configurations at 140M, R = 3 R=3 , and 370M, R ∈ { 3 , 4 } R\in\{3,4\} . Depth-attention weights are normalized over visible sources for visualization.
+Gray cells denote unavailable sources.
+Green outlines identify the sliding window we used in the corresponding ARLoop sw , including the current partial block when present.
+Cosine similarity is computed token-wise between residual-block representations and averaged over 512 validation sequences of length 2,048.
+Across model scales and recurrence settings, both the attention weights and pairwise cosine similarities exhibit patterns consistent with those observed in Section 4.1 .
+Figure 5: Additional full-history diagnostics: (a) 140M, R = 3 R=3 ; (b) 370M, R = 3 R=3 ; and (c) 370M, R = 4 R=4 . Top: residual-source attention weights, with green outlines marking the embedding plus the three most recent blocks. Bottom: pairwise residual-block cosine similarity, with E denoting the embedding.
+Non-recurrent comparison at matched effective depth.
+We additionally evaluate a non-recurrent transformer with 24 distinct layers, matching the 48 effective sublayers of the six-layer 140M looped model with R = 4 R=4 .
+It retains the same 768-dimensional hidden states, six attention heads, block size of six sublayers, context length of 2,048, and 11.2B-token training budget.
+This comparison therefore matches the effective depth and width of the looped model, but not its parameter count.
+Architecture
+Full history
+Sliding window ( W = 3 W=3 )
+Δ \Delta PPL
+Looped: L = 6 L=6 , R = 4 R=4
+16.07
+16.03
+− 0.04 -0.04
+Non-recurrent: L = 24 L=24 , R = 1 R=1
+13.65
+16.78
++ 3.13 +3.13
+Table 9: Validation perplexity at matched effective depth. Both models use the same training and architecture setups, except that non-recurrence models use more unique parameters to match the effective depth.
+The sliding window retains the embedding plus three blocks.
+As shown in Table 9 , sliding-window depth attention slightly improves the looped model, whereas directly applying the same window to the non-recurrent transformer substantially degrades performance.
+To better understand this difference, we further visualize the pairwise cosine similarity between residual blocks in the non-recurrent model in Figure 6 .
+The non-recurrent transformer exhibits a markedly different pattern from the looped models, with substantially lower similarity across residual blocks.
+This suggests that distinct depths in standard transformers contain less redundant representations, consistent with our hypothesis that the high redundancy across recurrences in looped transformers makes sliding-window depth attention particularly well suited to their recurrent-depth structure.
+Figure 6: Residual-block similarity for the non-recurrent 24-layer, W = 3 W=3 model, measured on the same validation positions as the looped-model cosine diagnostics. E is the embedding; blocks 1–8 belong to one forward pass, not separate recurrences.
+A.6 The effect of residual block and sliding window sizes
+We additionally study the effect of residual block size, i.e. the number of sublayers contained in each residual block, and sliding-window size, i.e. the number of recent residual blocks retained by sliding-window depth attention.
+We primarily use the 140M ARLoop for these studies.
+Table 10 reports the validation perplexities of models trained with different residual block sizes across recurrence settings.
+We find that using finer-grained residual blocks (i.e. smaller block sizes) does not consistently improve validation perplexity.
+While finer-grained blocks are beneficial for non-recurrent transformers, consistent with Kimi Team (2026) , we find that their benefit diminishes as the number of recurrences increases, and smaller blocks can even hurt performance at larger R R .
+We hypothesize that this is related to the same phenomenon observed in Section 4.1 : residual-block representations are highly redundant across recurrences, and using smaller blocks introduces more residual sources from earlier recurrences, potentially further increasing this redundancy.
+Table 11 reports the results of ARLoop sw with sliding windows retaining the most recent 2 2 , 3 3 , 4 4 , or 5 5 residual blocks.
+Among the settings we evaluate, retaining three residual blocks performs best overall.
+We leave a more systematic exploration of the optimal sliding-window design to future work.
+Model
+Recurrence
+Residual block size
+(sublayers)
+2
+4
+6
+140M
+6 layers
+Non-recurrent
+18.20
+18.25
+18.26
+Loop = 2 =2
+17.19
+17.18
+17.27
+Loop = 3 =3
+16.59
+16.48
+16.46
+Loop = 4 =4
+16.13
+16.02
+16.07
+Table 10: Validation PPL for completed 140M full-history block-size experiments. The best result within each model and recurrence is bolded.
+Model
+Recurrence
+Sliding-window blocks W W
+2
+3
+4
+5
+140M ARLoop sw
+4
+16.17
+16.03
+16.07
+16.14
+Table 11: Validation PPL versus sliding-window size for 140M ARLoop sw models with residual blocks of six sublayers. W W counts retained residual blocks; the input embedding is always retained.
+Appendix B Large-scale pretraining details
+B.1 Architecture and Training
+Architecture.
+Table 12 details the model backbones used in Section 5 .
+Compared with the controlled setup, we replace multi-head attention with grouped-query attention to reduce the number of key and value heads, and replace the ReLU 2 MLP with SwiGLU.
+The full transformer stack is reused at each recurrence.
+For both model scales, ARLoop uses the embedding and the three most recent residual blocks for sliding-window depth attention.
+PreNorm
+0.6B
+ARLoop
+0.6B
+ARLoop
+1.2B
+Physical Transformer layers L L
+18
+18
+24
+Hidden dimension
+1,536
+1,536
+2,048
+SwiGLU intermediate dimension
+4,608
+4,608
+5,632
+Query / key–value heads
+16 / 4
+16 / 4
+16 / 4
+Head dimension
+96
+96
+128
+Residual block size (sublayers)
+–
+18
+24
+Fixed recurrence R R
+3
+3
+3
+Effective depth (sublayers)
+108
+108
+144
+Residual blocks per recurrence
+–
+2
+2
+Attention
+Causal grouped-query attention with QK-Norm
+MLP
+SwiGLU
+Position embeddings
+RoPE ( θ = 50,000 \theta=50{,}000 )
+Tokenizer / vocabulary
+SmolLM2 / 49,152
+Normalization
+RMSNorm ( ϵ = 10 − 5 \epsilon=10^{-5} )
+Context length
+4,096
+Linear biases
+None
+Tied input/output embeddings
+Yes
+Depth-attention window
+–
+Embedding + three recent blocks
+Training tokens
+180B
+180B
+500B
+Global batch (sequences)
+256
+256
+512
+Peak / minimum learning rate
+× 10 − 3 3\!\times\!10^{-3} / × 10 − 5 3\!\times\!10^{-5}
+× 10 − 3 3\!\times\!10^{-3} / × 10 − 5 3\!\times\!10^{-5}
+× 10 − 3 2\!\times\!10^{-3} / × 10 − 5 2\!\times\!10^{-5}
+Table 12: Architecture and optimization settings for large-scale pretraining.
+Residual block/window settings apply only to ARLoop . Each physical layer contains one attention and one MLP sublayer.
+Pretraining recipe.
+We use AdamW with ( β 1 , β 2 ) = ( 0.9 , 0.95 ) (\beta_{1},\beta_{2})=(0.9,0.95) , ϵ = 10 − 8 \epsilon=10^{-8} , weight decay 0.1, and gradient clipping at 1.0.
+A cosine learning-rate schedule follows 1,000 warmup updates and decays to 1% of the peak learning rate.
+Table 12 reports the scale-specific peak learning rates and global batch sizes.
+Training uses BF16 mixed precision with packed sequences of 4,096 tokens.
+Our pretraining recipe largely follows SmolLM ( HuggingFaceTB, 2025 ) and consists of three training stages, with progressively larger proportions of math and coding data.
+Figure 7 summarizes how the domain mixture changes throughout training.
+The stage boundaries are placed at 60% and 80% of the total token budget.
+General web data dominate the first stage, while later stages increase the proportions of mathematical and coding data; the final stage additionally introduces reasoning-oriented data sources.
+The learning-rate schedule runs continuously across the full training budget, without restarting warmup or cosine decay at stage transitions.
+Figure 7: Three-stage pretraining recipe. The upper panels show the domain sampling shares at each stage.
+The lower panel shows the learning rate schedules: 1,000 warmup updates followed by cosine decay to 1% of the peak.
+Source-level allocations are listed in Table 14 .
+Data source mixture.
+The 0.6B and 1.2B models use the same data-source proportions within each stage, with total training budgets of 180B and 500B tokens, respectively.
+Stage 1 accounts for 60% of each training run, while Stages 2 and 3 each account for 20%.
+Table 14 reports the resulting per-stage token allocations.
+StackExchange is grouped with general data, while notebooks, GitHub issues, OpenCodeReasoning, and Stack-Edu are grouped with coding data.
+Dolmino Math aggregates several of its mathematical sub-sources, and Stack-Edu aggregates 15 programming-language subsets.
+B.2 Evaluation setup
+Table 13 summarizes the benchmark-specific evaluation settings.
+For ARC-Challenge, HellaSwag, and WinoGrande, we use few-shot evaluation to follow commonly used evaluation protocols for existing LLMs ( Zhu et al., 2025 ) .
+We use lm-evaluation-harness for evaluating general and mathematical reasoning tasks, and EvalPlus ( Liu et al., 2023 ) for coding tasks.
+For our models, lm-evaluation-harness evaluation is performed in BF16 with a 4,096-token context length, and no chat template.
+For mathematical reasoning and coding generation, we use greedy decoding with a maximum of 1,024 new tokens.
+GSM8K reports the flexible-extract exact-match metric, while MATH reports Math-Verify scores.
+MBPP and HumanEval use the original EvalPlus completion prompts, stop conditions, and sanitization procedures.
+For the re-evaluated scores of prior LLMs reported in Table 3 , we use each model’s native tokenizer and the same task protocols specified in Table 13 .
+Benchmark
+Settings / reported metric
+Framework
+General knowledge and reasoning
+ARC-Challenge
+Log-likelihood, 25-shot; normalized accuracy
+lm-eval-harness
+HellaSwag
+Log-likelihood, 10-shot; normalized accuracy
+lm-eval-harness
+WinoGrande
+Log-likelihood, 5-shot; accuracy
+lm-eval-harness
+OpenBookQA
+Log-likelihood, 0-shot; normalized accuracy
+lm-eval-harness
+Mathematical reasoning
+GSM8K
+Generation, 5-shot CoT; flexible-extract EM
+lm-eval-harness
+MATH
+Generation, 4-shot Minerva; Math-Verify
+lm-eval-harness
+Code generation
+MBPP
+Generation, 0-shot; pass@1
+EvalPlus
+HumanEval
+Generation, 0-shot; pass@1
+EvalPlus
+Table 13: Evaluation setup for large-scale pretraining. We evaluate pretrained base checkpoints without chat templates.
+CoT denotes chain-of-thought demonstrations. MATH uses the full 5,000-example test set.
+These settings also apply to the external checkpoints re-evaluated for Table 3 .
+Domain
+Dataset source
+0.6B model (180B tokens)
+1.2B model (500B tokens)
+Stage 1
+Stage 2
+Stage 3
+Total
+Stage 1
+Stage 2
+Stage 3
+Total
+General
+FineWeb-Edu ( Penedo et al., 2024 )
+89.02
+26.36
+22.06
+137.44
+247.29
+73.22
+61.27
+381.78
+StackExchange
+2.16
+0.64
+0.04
+2.84
+6.00
+1.78
+0.10
+7.88
+Math
+FineMath 3+ ( Allal et al., 2025 )
+1.08
+0.36
+0.07
+1.51
+3.00
+1.00
+0.20
+4.20
+InfiWebMath 3+ ( Allal et al., 2025 )
+1.08
+0.36
+0.07
+1.51
+3.00
+1.00
+0.20
+4.20
+FineMath 4+ ( Allal et al., 2025 )
+1.08
+1.96
+0.90
+3.94
+3.00
+5.44
+2.50
+10.94
+InfiWebMath 4+ ( Allal et al., 2025 )
+1.08
+0.92
+0.72
+2.72
+3.00
+2.56
+2.00
+7.56
+OpenMathReasoning ( Moshkov et al., 2025 )
+–
+–
+0.36
+0.36
+–
+–
+1.00
+1.00
+Natural Reasoning ( Yuan et al., 2025 )
+–
+–
+0.36
+0.36
+–
+–
+1.01
+1.01
+OpenMathInstruct2 ( Toshniwal et al., 2024 )
+–
+–
+2.04
+2.04
+–
+–
+5.66
+5.66
+Dolmino Math ( Team OLMo et al., 2024 )
+–
+–
+0.18
+0.18
+–
+–
+0.51
+0.51
+Coding
+OpenCodeReasoning ( Ahmad et al., 2025 )
+–
+–
+2.47
+2.47
+–
+–
+6.87
+6.87
+Kaggle notebooks ( Lozhkov et al., 2024 )
+0.37
+0.02
+0.02
+0.41
+1.02
+0.07
+0.06
+1.15
+Stack v2 Jupyter ( Lozhkov et al., 2024 )
+1.08
+0.36
+0.54
+1.98
+3.00
+1.00
+1.51
+5.51
+GitHub Issues ( Lozhkov et al., 2024 )
+0.18
+0.04
+0.07
+0.30
+0.51
+0.12
+0.20
+0.83
+Stack-Edu ( Allal et al., 2025 )
+10.87
+4.97
+6.09
+21.93
+30.19
+13.82
+16.91
+60.91
+Total
+108.00
+36.00
+36.00
+180.00
+300.00
+100.00
+100.00
+500.00
+Table 14: Source-level allocation (billion tokens for each cell) for large-scale pretraining.
+Appendix C Layer effects and output effects on MBPP and MATH
+We follow the causal-intervention formulation of
+Csordás et al. (2025) , adapted to our recurrent architecture.
+We compare the final ARLoop-0.6B and PreNormLoop-0.6B
+checkpoints, each with 18 physical layers and three
+recurrences, yielding 54 54 effective layers.
+Within each task, both models are evaluated on the same randomly sampled
+50 test examples, drawn from 378 examples for MBPP and 5,000 for MATH.
+We use zero-shot prompts and teacher forcing over the canonical solution
+code for MBPP or the full reference solution for MATH.
+For each unrolled layer s s , we perform an intervention by ablating its
+self-attention and MLP sublayer contributions and rerun the forward pass on the
+same input.
+Layer effect metric.
+Following Csordás et al. (2025) , we quantify the effect of an
+intervention by measuring the change it induces relative to the original run.
+Let 𝒂 ℓ , t \bm{a}_{\ell,t} and 𝒎 ℓ , t \bm{m}_{\ell,t} denote the attention and MLP
+sublayer outputs, respectively, at unrolled layer ℓ \ell and token position
+t t . We define the local layer contribution as
+𝒄 ℓ , t = 𝒂 ℓ , t + 𝒎 ℓ , t . \bm{c}_{\ell,t}=\bm{a}_{\ell,t}+\bm{m}_{\ell,t}.
+(5)
+For PreNorm, this corresponds to the additive update contributed by the
+transformer layer. We use the same quantity for ARLoop so that the
+two architectures are compared using the same local computation,
+independently of how residual sources are subsequently aggregated.
+Let 𝒄 ¯ ℓ , t ( s ) \bar{\bm{c}}_{\ell,t}^{(s)} denote the corresponding contribution
+after ablating layer s s . For each later layer ℓ > s \ell>s , we measure the
+relative change in its computation as
+E s → ℓ , t layer = ‖ 𝒄 ℓ , t − 𝒄 ¯ ℓ , t ( s ) ‖ 2 ‖ 𝒄 ℓ , t ‖ 2 . E^{\mathrm{layer}}_{s\rightarrow\ell,t}=\frac{\left\|\bm{c}_{\ell,t}-\bar{\bm{c}}_{\ell,t}^{(s)}\right\|_{2}}{\left\|\bm{c}_{\ell,t}\right\|_{2}}.
+(6)
+This measures the effect of intervening on layer s s on the local contribution
+of a subsequent layer ℓ \ell .
+For an example e e , let 𝒯 e \mathcal{T}_{e} denote its teacher-forced solution
+positions.
+For each pair of intervention and later layers ( s , ℓ ) (s,\ell) , we first take
+the maximum E s → ℓ , t layer E^{\mathrm{layer}}_{s\rightarrow\ell,t} over these positions,
+and then the maximum across the 50 examples.
+The layer effect of intervention layer s s is then obtained by averaging
+these values over all strictly later layers.
+Output effect metric
+We additionally measure how each intervention affects the model output.
+Let 𝒑 t \bm{p}_{t} and 𝒑 ¯ t ( s ) \bar{\bm{p}}_{t}^{(s)} denote the full-vocabulary
+probability distributions before and after ablating layer s s .
+Following Csordás et al. (2025) , we measure the output effect
+using their L 2 L_{2} distance:
+E s , t out = ‖ 𝒑 t − 𝒑 ¯ t ( s ) ‖ 2 . E^{\mathrm{out}}_{s,t}=\left\|\bm{p}_{t}-\bar{\bm{p}}_{t}^{(s)}\right\|_{2}.
+(7)
+As above, we take the maximum over teacher-forced solution positions and
+then across the 50 examples for each intervention layer.
+Finally, for both metrics, we normalize the resulting 54-dimensional
+effect vector by its sum across intervention layers.
+The resulting curves therefore show how the effects are distributed across
+the 54 unrolled layers rather than their absolute magnitudes.
+Figure 8: Output influence (left) and layer-contribution influence (right) on 50 shared zero-shot MBPP examples. Curves compare the ARLoop-0.6B and PreNormLoop-0.6B checkpoints at R = 3 R=3 , using max aggregation and normalization by each curve’s total influence. Dashed lines separate the three recurrences.
+Figure 9: Output influence (left) and layer-contribution influence (right) on 50 shared zero-shot MATH examples, with the same aggregation and normalization as Figure 8 . The right panel supplies the data for Figure 4 . Dashed lines separate the three recurrences.
+Appendix D Dynamic recurrence and recurrence extrapolation
+This section provides the setup and detailed results for the investigations summarized in Section 6 .
+D.1 Training setup and fixed-versus-dynamic results
+Setup.
+The models use the controlled-pretraining architectures and data described in Appendix A.1 , with 140M and 370M models, except that the recurrence number is not fixed across training.
+We consider three recurrence-training strategies:
+ARLoop full (i.e. fixed recurrences), ARLOOP-Poisson-Seq , and ARLOOP-Poisson-Batch .
+ARLoop uses full-history depth attention trained with fixed R = 4 R=4 , rather than the default sliding-window variant used for deep recurrence in the main comparison.
+For dynamic recurrence, we consider two strategies:
+(1) per-sequence recurrence sampled from a Poisson distribution
+( Prairie et al., 2026 ) ; and
+(2) per-batch recurrence sampled from a Poisson distribution
+( Geiping et al., 2025 ) .
+For the Poisson variants, we sample
+R ~ ∼ Poisson ⁡ ( 4 ) , R = min ⁡ ( 4 , max ⁡ ( 1 , R ~ ) ) , \tilde{R}\sim\operatorname{Poisson}(4),\qquad R=\min\!\left(4,\max\!\left(1,\tilde{R}\right)\right),
+(8)
+In the per-sequence setting, recurrence depth is sampled independently for each sequence,
+whereas the per-batch variants use a single sampled depth for the entire batch.
+Because per-batch dynamic training requires fewer FLOPs on updates that sample shallow recurrence depths,
+we train these models on proportionally more tokens so that the total training FLOPs are matched.
+Fixed and per-sequence runs use 11.2B/29.6B tokens at 140M/370M.
+Per-batch Poisson runs use 13.6B/36.2B tokens.
+Eval R R
+Training recurrence
+140M
+370M
+Val PPL ↓ \downarrow
+downstream avg. ↑ \uparrow
+Val PPL ↓ \downarrow
+downstream avg. ↑ \uparrow
+4
+ARLoop full ( R = 4 R=4 )
+16.07
+44.09
+12.01
+50.93
+ARLOOP-Poisson-Seq
+16.69
+43.24
+12.33
+49.62
+ARLOOP-Poisson-Batch
+16.52
+43.30
+12.36
+50.53
+Table 15: Fixed versus dynamic recurrence training.
+Dynamic Poisson draws have mean 4 and are clamped to [ 1 , 4 ] [1,4] .
+Bold marks the best result at each scale.
+Results.
+Table 15 presents the results of this comparison.
+At evaluation recurrence R = 4 R=4 , fixed-depth training achieves the best validation perplexity and downstream average among the tested configurations at each scale.
+Hence we adopt fixed recurrences in our main experiment setups.
+Despite the negative results of dynamic recurrences, we do not claim that it should be replaced by fixed recurrences.
+Such dynamic variants allow flexible computation allocation during inference, and are still a popular choice for looped LLMs.
+D.2 Inference-time recurrence extrapolation
+We present the details of the study on inference-time recurrence extrapolation of ARLoop .
+Setup.
+We evaluate the per-sequence Poisson model described above at each recurrence
+R = 1 , … , 8 R=1,\ldots,8 , using the same validation set as in Section 4 .
+During training, the recurrence is bounded by R ≤ 4 R\leq 4 ; evaluation at
+R > 4 R>4 therefore requires computation at effective depths that are never
+encountered during the original training.
+Since our attention-residual mechanism uses a learned query for each
+effective sublayer, evaluating beyond the maximum training recurrence
+introduces queries at previously unseen depths.
+We randomly initialize these additional queries and train only their
+parameters on an additional 0.5B FineWeb-Edu tokens, while freezing all
+other model parameters.
+This provides a favorable setting for recurrence extrapolation: rather
+than requiring the model to reuse or extrapolate query parameters to
+unseen depths, the newly introduced queries are explicitly optimized to
+aggregate the residual history available at those depths.
+Figure 10: Validation perplexity versus evaluation recurrence for the per-sequence Poisson dynamic full-history ARLoop models in Table 15 . Each curve evaluates the same completed checkpoint at R = 1 , … , 8 R=1,\ldots,8 . The vertical dashed line at R = 4 R=4 marks the maximum training recurrence; the gray shaded region denotes evaluation beyond this depth. Horizontal dashed lines retain the fixed- R = 4 R=4 baseline reference levels (16.07 at 140M and 12.01 at 370M), not recurrence sweeps of the fixed models. Panels use separate vertical scales.
+Results.
+Figure 10 shows that perplexity does not
+continue to improve beyond the maximum training recurrence at either model
+scale.
+This remains the case even when the query parameters at unseen depths are
+explicitly trained to learn the optimal aggregation of information from preceding depths.
+These results support the conclusion in Section 6 :
+in our experiments, improved access to residual history alone is insufficient
+to produce useful recurrence extrapolation beyond the depths encountered
+during training.
+Appendix E Baselines from Prior Work
+We describe the residual designs used as baselines in
+Section 4 , following the notation in Section 3 .
+Sandwich Norm.
+Sandwich Norm ( Geiping et al., 2025 ; Zhu et al., 2025 )
+adds an output normalization to each PreNorm residual update:
+h ( i ) = Norm ⁡ ( h ( i − 1 ) + f i ​ ( Norm ⁡ ( h ( i − 1 ) ) ) ) h^{(i)}=\mathrm{Norm}\left(h^{(i-1)}+f_{i}(\mathrm{Norm}(h^{(i-1)}))\right)
+(9)
+This normalizes the residual stream after every sublayer,
+preventing uncontrolled growth across recurrent depth.
+DeepLoop.
+DeepLoop ( Li et al., 2026 )
+extends DeepNorm ( Wang et al., 2022 ) to looped transformers by scaling the
+skip connection:
+h ( i ) = Norm ⁡ ( α ​ h ( i − 1 ) + f i ​ ( Norm ⁡ ( h ( i − 1 ) ) ) ) , h^{(i)}=\mathrm{Norm}\left(\alpha h^{(i-1)}+f_{i}(\mathrm{Norm}(h^{(i-1)}))\right),
+(10)
+where α = ( 2 ​ L ​ R ) 1 / 2 \alpha=(2LR)^{1/2} for L L physical layers
+and R R recurrences.
+DeepLoop further scales the initialization of selected
+residual-branch weight matrices by
+β = ( 8 L R ) − 1 / 2 \beta=(8LR)^{-1/2} .
+Unlike DeepNorm, which uses an exponent of 1 / 4 1/4 ,
+DeepLoop uses 1 / 2 1/2 to account for parameter sharing
+across recurrences.
+Parcae.
+Parcae ( Prairie et al., 2026 )
+introduces a stable state transition across recurrences.
+Let s ( r ) = h ( 2 ​ L ​ r ) s^{(r)}=h^{(2Lr)} denote the output of recurrence r r .
+The recurrent update takes the form
+s ( r ) = 𝒮 ⁡ ( A ¯ ​ s ( r − 1 ) + B ¯ ​ e ) , s^{(r)}=\mathcal{S}\left(\bar{A}s^{(r-1)}+\bar{B}e\right),
+(11)
+where e e denotes the normalized input embedding.
+Parcae parameterizes the transition matrices as
+A = Diag ⁡ ( − exp ⁡ ( a ) ) , A ¯ = exp ⁡ ( Δ ​ A ) , B ¯ = Δ ​ B , A=\mathrm{Diag}(-\exp(a)),\qquad\bar{A}=\exp(\Delta A),\qquad\bar{B}=\Delta B,
+(12)
+where a a , Δ \Delta , and B B are learnable parameters,
+with Δ \Delta constrained to be positive.
+This ensures that A ¯ \bar{A} has eigenvalues smaller
+than one in magnitude, stabilizing the recurrent state.
+Intuitively, the hidden state is decayed by a learnable
+diagonal matrix between recurrences, while the input
+embedding is injected into the state before the next recurrence.
+The latter mechanism, known as input injection
+( Bansal et al., 2022 ) , has been shown to benefit
+looped transformers ( Geiping et al., 2025 ; Huang et al., 2026 ) ,
+but is not used in our ARLoop .
+We evaluate Parcae both with and without input injection
+(by setting B ¯ = 0 \bar{B}=0 in the latter).
+Notably, the original Parcae architecture applies recurrence
+only to the middle layers, leaving the initial and final layers
+outside the recurrent stack.
+For a fair comparison, our implementation instead applies
+recurrence to the full transformer stack, consistent with
+the other models in our experiments.
+Appendix F Training Cost
+We train our models on NVIDIA A100 80GB, H100, and B200 GPUs.
+The controlled experiments require approximately 12K GPU hours in total, including early-stage exploration.
+Pretraining the PreNormLoop-0.6B and ARLoop-0.6B models takes approximately one week on 8 H100 GPUs.
+The ARLoop-1.2B model is trained on 16 B200 GPUs for approximately two weeks.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues . We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion , and welcome developer contributions .
+We gratefully acknowledge support from our major funders ,
+member institutions , ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

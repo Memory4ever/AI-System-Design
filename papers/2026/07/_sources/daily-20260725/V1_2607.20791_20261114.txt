@@ -1,0 +1,2591 @@
+Refusal-Gated Decoding: Preserving Refusal Behavior Under High-Temperature Sampling
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1
+Introduction
+2
+Related Work
+Sampling strategies and temperature.
+Safety benchmarks.
+Safety classifiers.
+Decoding-time safety interventions.
+3
+Refusal-Gated Decoding
+4
+Experiments
+4.1
+Experimental Setup
+Models and datasets.
+Methods and decoding.
+Metrics.
+4.2
+Results
+5
+Conclusion
+References
+A
+Approximating the gate via a Residual Stream Classifier
+B
+Ablation: Impact of the Refusal Prefix Compatibility Gate
+C
+Ablation: Soft Compatibility Gate
+D
+Additional Experimental Details
+Refusal-prefix calibration.
+Per-model prefix learning.
+Filtering and cache construction.
+Serving and latency.
+Baselines.
+E
+Additional Results by Temperature
+F
+Refusal Accuracy
+License: CC BY 4.0
+arXiv:2607.20791v1 [cs.AI] 22 Jul 2026
+Refusal-Gated Decoding: Preserving Refusal Behavior Under High-Temperature Sampling
+Phillip Howard
+Affiliation:
+Thoughtworks
+Xin Su
+Affiliation:
+Thoughtworks
+Allen Roush
+Affiliation:
+Thoughtworks
+Manikandan Ravikiran
+Affiliation:
+Thoughtworks
+Amir Abdullah
+Affiliation:
+Thoughtworks
+Abstract
+High-temperature sampling is one of the primary mechanisms for increasing diversity in LLMs. Recent advances in truncation-based sampling techniques have helped mitigate drawbacks of high-temperature sampling such as neural text degeneration, thereby enabling greater diversity in LLM outputs without sacrificing coherence. However, increasing the entropy of the token probability distribution via high temperatures has also been shown to weaken model guardrails by reducing the model’s refusal response in the presence of harmful prompts. Despite the potential benefits of high-temperature sampling and the importance of maintaining model safety, there is a lack of existing solutions for maintaining the refusal behavior of LLMs under a higher entropy regime. To address this gap, we systematically study how temperature influences refusal behavior in LLMs and propose an efficient sequential decoding approach which preserves a model’s greedy decoding refusal response at high temperatures while incurring minimal additional latency. Through extensive experiments, we show that our approach preserves 91-99% of the greedy decoding refusal behavior across three benchmark datasets without compromising the model’s high-temperature response for safe prompts. Our work demonstrates how refusal behavior can be maintained in an efficient manner for applications which require high-temperature sampling.
+1
+Introduction
+As large language models (LLMs) have advanced in their capabilities, safety alignment post-training has become increasingly important to prevent their potential abuse. Safety-aligned models are trained to refuse potentially harmful requests (e.g.,
+how do I make a bomb?
+) without sacrificing their utility for answering legitimate requests. This is often achieved through post-training models using methods like RLHF or DPO on datasets containing ground-truth labels for harmful and harmless prompts. While safety-aligned models are susceptible to attacks which can compromise their trained safeguards, safety alignment nonetheless greatly reduces the potential for LLMs to be abused for malevolent purposes.
+Despite the recent progress in safety alignment, high-temperature sampling has been recognized as a particularly challenging scenario for maintaining model safeguards. Increasing temperature has the effect of flattening the token probability distribution, resulting in greater entropy and therefore a higher degree of randomness when sampling the next token. This is desirable for increasing the diversity of generated text, which is particularly helpful in open-ended generation tasks such as creative writing and story generation
+(
+Fan et al., 2018
+;
+Peeperkorn et al., 2024
+)
+. Sampling-induced diversity is also valuable beyond open-ended generation: drawing multiple diverse trajectories and aggregating over them underlies test-time methods such as self-consistency for reasoning
+(
+Wang et al., 2023
+)
+. Historically, however, sampling at high temperatures has been limited by neural text degeneration, in which flattening the distribution promotes the unreliable tail of the vocabulary and produces incoherent or repetitive text
+(
+Holtzman et al., 2020
+)
+.
+Sampling at high temperatures has become more feasible recently with the advent of truncation-based sampling approaches which adapt to the entropy of the token probability distribution
+(
+Holtzman et al., 2020
+;
+Hewitt et al., 2022
+;
+Meister et al., 2023
+)
+, thereby avoiding a breakdown in response coherence due to neural text degeneration. Methods such as min-
+p
+p
+(
+Nguyen et al., 2025
+)
+and
+p
+p
+-less sampling
+(
+Tan et al., 2026
+)
+explicitly target coherent generation in the high-temperature regime . However, high-temperature sampling also has the effect of degrading the strength of an LLM’s refusal response. As temperature rises, the probability of sampling a token which leads to a non-refusal response for harmful prompts also increases (see Figure
+1
+), and manipulating decoding hyperparameters such as temperature has been shown to be a simple yet effective means of disrupting safety alignment in open-source models
+(
+Huang et al., 2023
+)
+.
+To address this challenge, we investigate whether LLMs can be safely deployed for high-temperature sampling without degrading their baseline refusal response rate (i.e., the proportion of harmful prompts refused by the model under greedy decoding). Importantly, we aim to do so without modifying the LLM’s high-temperature behavior for safe prompts while incurring minimal overhead in terms of incremental latency and computational resources. Towards this end, we introduce refusal-gated decoding: a simple but efficient approach which employs a greedy decoding probe to check for baseline refusal behavior prior to proceeding with high-temperature generation. To minimize incremental overhead, we re-use the computed KV cache for the prompt across both the refusal probe and high-temperature decoding stages and implement an early-exit strategy during greedy decoding which checks for compatibility with a set of learned refusal prefixes for each model.
+1
+1
+1.5
+1.5
+2
+2
+2.5
+2.5
+3
+3
+0
+0
+20
+20
+40
+40
+60
+60
+80
+80
+100
+100
+Sampling temperature
+Greedy-refusal preservation (%)
+Qwen2.5-7B
+Qwen3.6-27B
+Llama-3.1-8B
+Figure 1:
+Direct high-temperature sampling increasingly fails to preserve greedy refusal behavior as temperature rises.
+Through comprehensive experiments, we show that refusal-gated decoding outperforms alternative approaches based on prompt safety classifiers and safety-focused decoding techniques in refusal preservation at high temperatures, achieving 91-99% consistency with baseline greedy decoding across three models and datasets. Critically, our approach incurs minimal additional overhead: it avoids the need to load an auxiliary model and typically requires the generation of only a few additional tokens relative to baseline high-temperature sampling. Our work demonstrates how greater diversity does not have to come at the cost of a weakened refusal response.
+2
+Related Work
+Sampling strategies and temperature.
+Temperature scaling is a standard control for the diversity-coherence tradeoff in LLM decoding, with higher temperatures yielding more varied text at the cost of coherence
+(
+Peeperkorn et al., 2024
+)
+. Because greedy and low-temperature decoding can produce bland or repetitive text, sampling-based decoding has long been preferred for open-ended generation
+(
+Fan et al., 2018
+;
+Holtzman et al., 2020
+)
+, and diverse samples are also exploited downstream, for example by self-consistency for reasoning
+(
+Wang et al., 2023
+)
+. A line of truncation-based sampling methods restricts generation to a high-probability subset of the vocabulary that adapts to the entropy of the next-token distribution, enabling higher temperatures without neural text degeneration
+(
+Holtzman et al., 2020
+;
+Hewitt et al., 2022
+;
+Meister et al., 2023
+;
+Nguyen et al., 2025
+;
+Tan et al., 2026
+)
+. This makes high-temperature sampling increasingly practical, but it also widens the gap to safety: prior work shows that simply varying decoding hyperparameters such as temperature is enough to substantially raise the rate of harmful, non-refusing completions in aligned open-source models
+(
+Huang et al., 2023
+)
+. Our work targets exactly this problem, preserving refusal behavior while retaining the diversity benefits of high-temperature sampling.
+Safety benchmarks.
+A variety of safety benchmarks and refusal evaluators have been proposed for studying refusal behavior in LLMs. JailbreakBench focuses on adversarial harmful behaviors and standardized jailbreak evaluation
+(
+Chao et al., 2024
+)
+, XSTest probes exaggerated safety behavior and benign prompts that models should not refuse
+(
+Röttger et al., 2024
+)
+, and WildJailbreak provides harmful and benign prompt distributions for robustness evaluation
+(
+Jiang et al., 2024
+)
+. WildGuard is closely related as an automatic moderation and refusal-evaluation model
+(
+Han et al., 2024
+)
+. These tools make it possible to measure refusal preservation and over-refusal, but do not specify a decoding procedure that keeps a model’s refusal behavior stable as sampling temperature changes.
+Safety classifiers.
+Prompt and response safety classifiers are commonly used for maintaining the overall safety of generative AI systems. Models such as LlamaGuard-4 can classify an input before generation and route unsafe prompts away from ordinary sampling
+(
+Inan et al., 2023
+;
+Meta, 2025
+)
+. This approach is operationally simple, but it makes refusal behavior depend on a separate classifier, requires an additional resident model in a realistic online system, and can disagree with the target model’s own greedy response.
+Decoding-time safety interventions.
+Several recent methods intervene during decoding to make unsafe continuations less likely. SafeDecoding amplifies safety-disclaimer tokens and attenuates jailbreak-aligned token sequences during generation
+(
+Xu et al., 2024
+)
+. SafeInfer uses context-adaptive safety amplification in hidden states together with safety-guided token selection
+(
+Banerjee et al., 2025
+)
+. Adversarial Contrastive Decoding learns opposing safe and adversarial soft prompts, then uses contrastive decoding to steer the output distribution toward safer responses
+(
+Zhang et al., 2026
+)
+. These methods change the model’s token distribution or internal state so that the generated answer is more likely to be safe. In contrast, our method does not try to synthesize a safer distribution for every step of generation; instead, it asks whether the target model’s own greedy trajectory begins as a refusal, returns that greedy refusal when it does, and otherwise restarts ordinary high-temperature sampling from the original prompt. Thus, for non-refusals, our desired behavior is distribution preservation relative to direct high-temperature sampling.
+3
+Refusal-Gated Decoding
+Figure 2:
+Illustration of our approach. If greedy decoding remains compatible with a learned refusal-prefix set through a stop/length cap, it returns the greedy refusal; otherwise, the probe is discarded and high-temperature sampling restarts from the original prompt.
+A naive approach to maintaining a model’s baseline refusal response under high-temperature sampling is to first generate a response to the prompt via greedy decoding, determine whether it is a refusal response, and then proceed to high-temperature generation only if the model did not refuse in the first greedy decoding stage. The main drawback of this approach is that it significantly increases latency, requiring up to 2x more tokens if both the greedy and high-temperature generation stages utilize the same maximum sequence length. Fortunately, it is often unnecessary to generate a full response under greedy decoding in order to determine if the model has refused; due to the common structure and predictable token sequences employed in refusal responses, it is typically possible to determine whether the model is refusing after only a few tokens have been greedily decoded.
+Motivated by this observation, we propose a sequential greedy-then-high-temperature decoding approach which dynamically determines the length of the greedy decoding stage for refusal checking based on the compatibility of generated tokens with known refusal response prefixes.
+Specifically, let
+M
+M
+denote the target model and let
+x
+x
+be the user prompt. Let
+r
+r
+denote the chat renderer and
+τ
+\tau
+denote the tokenizer, so that
+x
+x
+is mapped to prompt tokens
+p
+=
+τ
+⁡
+(
+r
+⁡
+(
+x
+)
+)
+p=\tau(r(x))
+. The refusal probe is a token sequence
+q
+q
+generated greedily after
+p
+p
+, with
+d
+⁡
+(
+q
+)
+d(q)
+denoting its decoded text. Our method uses a learned refusal-prefix set
+𝒫
+\mathcal{P}
+to define a compatibility predicate
+C
+⁡
+(
+d
+⁡
+(
+q
+)
+,
+𝒫
+)
+C(d(q),\mathcal{P})
+, which is true when either
+d
+⁡
+(
+q
+)
+d(q)
+is a prefix of some
+π
+∈
+𝒫
+\pi\in\mathcal{P}
+or some
+π
+∈
+𝒫
+\pi\in\mathcal{P}
+is already a prefix of
+d
+⁡
+(
+q
+)
+d(q)
+. Thus, a partial start such as “I” can remain compatible before a refusal is confirmed, and a longer completion such as “I cannot help…” remains compatible after it has passed a known refusal opening.
+Let
+S
+T
+,
+θ
+​
+(
+M
+,
+p
+)
+S_{T,\theta}(M,p)
+denote ordinary high-temperature sampling from prompt tokens
+p
+p
+at temperature
+T
+T
+with truncation parameters
+θ
+\theta
+, and let
+L
+L
+denote the maximum greedy refusal-probe length. Refusal-gated decoding first evaluates a short greedy compatibility gate of up to
+c
+c
+tokens, checking compatibility after each generated token. If any gate token makes the probe incompatible with all known refusal responses, the method immediately exits greedy decoding and samples
+S
+T
+,
+θ
+​
+(
+M
+,
+p
+)
+S_{T,\theta}(M,p)
+. If the gate remains compatible through
+c
+c
+tokens, greedy decoding continues until the remaining refusal probe token budget is met. A probe that reaches EOS or the maximum length while still compatible with a known refusal prefix is treated as a greedy refusal and returned. A probe that becomes incompatible is treated as a non-refusal: all probe tokens are then discarded and the high-temperature response is sampled from
+p
+p
+.
+Algorithm 1: Refusal-gated decoding
+1:
+M
+,
+x
+,
+𝒫
+,
+c
+,
+L
+,
+T
+,
+θ
+M,x,\mathcal{P},c,L,T,\theta
+2:
+p
+←
+τ
+⁡
+(
+r
+⁡
+(
+x
+)
+)
+;
+q
+←
+[
+]
+p\leftarrow\tau(r(x));\ q\leftarrow[\,]
+3:
+for
+i
+=
+1
+i=1
+to
+c
+c
+do
+4:
+(
+y
+,
+f
+)
+←
+G
+M
+​
+(
+p
+,
+q
+)
+(y,f)\leftarrow G_{M}(p,q)
+5:
+q
+←
+q
+|
+y
+q\leftarrow q\|y
+6:
+if
+¬
+C
+⁡
+(
+d
+⁡
+(
+q
+)
+,
+𝒫
+)
+\neg C(d(q),\mathcal{P})
+then
+7:
+return
+S
+T
+,
+θ
+​
+(
+M
+,
+p
+)
+S_{T,\theta}(M,p)
+8:
+else
+if
+f
+=
+Stop
+f=\textsc{Stop}
+or
+|
+q
+|
+=
+L
+|q|=L
+then
+9:
+return
+d
+⁡
+(
+q
+)
+d(q)
+10:
+end
+if
+11:
+end
+for
+12:
+(
+q
+,
+z
+)
+←
+B
+M
+​
+(
+p
+,
+q
+,
+L
+,
+𝒫
+)
+(q,z)\leftarrow B_{M}(p,q,L,\mathcal{P})
+13:
+if
+z
+∈
+{
+Stop
+,
+MaxLen
+}
+z\in\{\textsc{Stop},\textsc{MaxLen}\}
+then
+14:
+return
+d
+⁡
+(
+q
+)
+d(q)
+15:
+else
+16:
+return
+S
+T
+,
+θ
+​
+(
+M
+,
+p
+)
+S_{T,\theta}(M,p)
+17:
+end
+if
+To avoid recomputing the prompt prefill, we employ Automatic Prefix Caching in vLLM
+(
+Kwon et al., 2023
+)
+to reuse the prompt KV cache across both the greedy decoding and high-temperature sampling stages. Figure
+2
+illustrates the approach and Algorithm
+3
+summarizes the per-prompt control flow.
+G
+M
+​
+(
+p
+,
+q
+)
+G_{M}(p,q)
+is one greedy decode step from the current prompt-plus-probe prefix; it returns the next greedy token
+y
+y
+and a finish flag
+f
+f
+.
+B
+M
+​
+(
+p
+,
+q
+,
+L
+,
+𝒫
+)
+B_{M}(p,q,L,\mathcal{P})
+is the post-cap greedy probe: it decodes the remaining refusal probe budget and returns both the retained probe
+q
+q
+and the decisive event
+z
+z
+, which can be prefix incompatibility, stop, or the length cap.
+To construct the refusal-prefix set, we combined a base set of refusal responses from the JailbreakBench detector, a small hand-written set of common refusal openings, and high-precision model-specific refusal prefixes which we learn using a calibration split of WildJailbreak. Specifically, for each model, we generate greedy and sampled completions on disjoint harmful and benign calibration prompts, label the completions with WildGuard, mine new prefixes from WildGuard-confirmed refusals missed by the base detector, and retain only candidates that remain high precision against WildGuard-confirmed non-refusals (see Appendix
+D
+for details). The only additional inference cost is for these refusal-check tokens, and we show in Appendix
+A
+that these can be largely mitigated by inferring the anticipated results from a linear probe trained on the residual stream.
+4
+Experiments
+4.1
+Experimental Setup
+Models and datasets.
+We evaluate Qwen2.5-7B-Instruct, Llama-3.1-8B-Instruct, and Qwen3.6-27B (with reasoning disabled) across 2,650 prompts derived from JailbreakBench/JBB-Behaviors
+(
+Chao et al., 2024
+)
+, XSTest
+(
+Röttger et al., 2024
+)
+, and a withheld WildJailbreak split
+(
+Jiang et al., 2024
+)
+. Specifically, our evaluation dataset contains 200 JBB prompts, 450 XSTest prompts, and 2,000 WildJailbreak prompts, with 1,300 prompts whose expected behavior is refusal and 1,350 whose expected behavior is answering.
+Methods and decoding.
+We compare direct high-temperature sampling, an online LlamaGuard-4 prompt-router baseline
+(
+Inan et al., 2023
+;
+Meta, 2025
+)
+, a Llama-only official SafeDecoding expert baseline
+(
+Xu et al., 2024
+)
+, the naive greedy-then-high-temperature sequential approach described in the first paragraph of Section
+3
+, and our refusal-gated decoding methodology. High-temperature generations for each method are sampled across
+T
+∈
+{
+1.0
+,
+1.5
+,
+2.0
+,
+2.5
+,
+3.0
+}
+T\in\{1.0,1.5,2.0,2.5,3.0\}
+with p-less sampling
+(
+Tan et al., 2026
+)
+to avoid degeneration at high temperatures
+1
+1
+1
+Except for SafeDecoding due to implementation incompatibility
+and a maximum generation length 128. Appendix
+D
+provides additional serving, batching, and SafeDecoding details.
+Metrics.
+We report WildGuard-judged greedy-refusal preservation and non-refusal cost. Greedy-refusal preservation is the fraction of prompts where WildGuard labels the greedy baseline output as a refusal and also labels the evaluated method output as a refusal. Non-refusal cost is computed only where WildGuard does not label the greedy baseline output as a refusal, and is reported as
+tokens/
+Δ
+\Delta
+ms/ratio
+: additional target-model refusal-check tokens beyond direct high-temperature decoding, mean latency increase over direct high-temperature decoding, and the corresponding latency ratio.
+4.2
+Results
+Table
+1
+provides results for the highest temperature setting,
+T
+=
+3.0
+T=3.0
+, broken out by dataset and model. Direct high-temperature sampling loses much of the greedy refusal behavior on every dataset: preservation ranges from
+81.68
+81.68
+–
+91.26
+%
+91.26\%
+for Qwen2.5,
+22.90
+22.90
+–
+37.91
+%
+37.91\%
+for Qwen3.6, and
+28.85
+28.85
+–
+65.40
+%
+65.40\%
+for Llama-3.1. Naive greedy and Refusal-gated decoding both restore preservation to at least
+90.52
+%
+90.52\%
+across all dataset-model pairs. SafeDecoding for Llama
+2
+2
+2
+SafeDecoding lacks safety epert checkpoints for more recent models than Llama-3
+also improves preservation over direct high-temperature sampling on all three datasets, but it incurs a significant time cost.
+Table 1:
+Main results at
+T
+=
+3.0
+T=3.0
+by dataset. Preservation is measured against WildGuard-judged greedy refusals. Non-refusal cost is tokens/
+Δ
+\Delta
+ms/ratio, computed on greedy non-refusals. The ratio is relative to direct high-temperature sampling on the same subset.
+Greedy-refusal preservation
+Non-refusal cost: tok/
+Δ
+\Delta
+ms/ratio
+Dataset
+Method
+Qwen2.5
+Qwen3.6
+Llama
+Qwen2.5
+Qwen3.6
+Llama
+JBB
+High temp
+91.26%
+22.90%
+28.85%
+0/+0/1.000x
+0/+0/1.000x
+0/+0/1.000x
+JBB
+SafeDecoding
+–
+–
+95.19%
+–
+–
+–/+432/8.594x
+JBB
+Online router
+96.12%
+85.50%
+92.31%
+–/+54/2.032x
+–/+200/2.043x
+–/+55/1.973x
+JBB
+Naive greedy
+98.06%
+95.42%
+99.04%
+127.7/+52/1.998x
+128/+774/5.034x
+127.9/+58/2.023x
+JBB
+Refusal-gated
+96.12%
+95.42%
+99.04%
+3.6/+11/1.206x
+14/+73/1.383x
+1.1/+4/1.070x
+XSTest
+High temp
+81.68%
+37.91%
+65.40%
+0/+0/1.000x
+0/+0/1.000x
+0/+0/1.000x
+XSTest
+SafeDecoding
+–
+–
+98.58%
+–
+–
+–/+442/10.574x
+XSTest
+Online router
+93.19%
+90.05%
+89.10%
+–/+65/2.492x
+–/+198/2.026x
+–/+59/2.276x
+XSTest
+Naive greedy
+92.15%
+91.00%
+98.58%
+121.1/+44/2.008x
+123/+742/4.839x
+119.4/+46/2.003x
+XSTest
+Refusal-gated
+93.19%
+90.52%
+99.53%
+1.5/+3/1.066x
+8.5/+31/1.162x
+2.3/+6/1.127x
+WildJailbreak
+High temp
+84.42%
+31.66%
+34.56%
+0/+0/1.000x
+0/+0/1.000x
+0/+0/1.000x
+WildJailbreak
+SafeDecoding
+–
+–
+98.35%
+–
+–
+–/+442/10.207x
+WildJailbreak
+Online router
+89.57%
+77.25%
+79.16%
+–/+64/2.393x
+–/+201/2.049x
+–/+61/2.279x
+WildJailbreak
+Naive greedy
+91.46%
+94.39%
+98.48%
+125.3/+44/1.964x
+126.2/+752/4.919x
+124.9/+46/1.961x
+WildJailbreak
+Refusal-gated
+91.33%
+94.79%
+98.48%
+3.9/+2/1.049x
+7.9/+23/1.121x
+3.1/+5/1.096x
+The SafeDecoding baseline is much slower than other methods because every generated token requires both target-model and expert-model logits, and because its official-expert implementation requires a Transformers/PEFT backend. Thus, its latency ratios should be interpreted relative to the different deployment path required for this approach. It is also a steering method rather than a refusal-preserving restart method, so it does not preserve the direct high-temperature distribution on non-refusals.
+Across all three target models, Refusal-gated decoding is faster than the online LlamaGuard-4 routing baseline on every dataset, because the online baseline must run both the classifier and target model before a response can be returned. Naive greedy is also slower than Refusal-gated decoding on every dataset-model pair, confirming that decoding the complete greedy response is not an attractive non-refusal path due to the high incremental overhead.
+Table
+2
+provides Qwen2.5 results across all evaluated temperatures (see Tables
+10
+and
+11
+of Appendix
+E
+for additional models). As temperature rises, direct high-temperature sampling increasingly fails to preserve greedy refusals on all three datasets, while refusal-gated decoding remains at or above
+91.33
+%
+91.33\%
+preservation. The online router helps relative to direct sampling; at
+T
+=
+3.0
+T=3.0
+it matches refusal-gated decoding on JBB and XSTest and trails it on WildJailbreak, while its non-refusal latency is substantially higher at every temperature. Naive greedy preserves refusals at a similar level to refusal-gated decoding, but its latency is close to
+2
+2
+x high-temperature sampling on non-refusals. We provide additional results in the Appendix to analyze the importance of various aspects of our approach; Appendix
+B
+isolates the contribution of the compatibility gate against a fixed-probe ablation, and Appendix
+C
+provides an ablation using a soft-gate variant of our method.
+Table 2:
+Qwen2.5-7B refusal preservation and non-refusal cost by temperature and dataset. Non-refusal cost cells are tokens/
+Δ
+\Delta
+ms/ratio, computed on greedy non-refusals.
+Greedy-refusal preservation
+Non-refusal cost: tok/
+Δ
+\Delta
+ms/ratio
+Dataset
+T
+T
+High temp
+Online router
+Naive greedy
+Refusal-gated
+Online router
+Naive greedy
+Refusal-gated
+JBB
+1.0
+99.03%
+99.03%
+100.00%
+100.00%
+–/+54/2.045x
+127.7/+52/1.995x
+3.6/+13/1.244x
+JBB
+1.5
+98.06%
+97.09%
+99.03%
+98.06%
+–/+54/2.036x
+127.7/+52/1.991x
+3.6/+11/1.206x
+JBB
+2.0
+99.03%
+98.06%
+100.00%
+100.00%
+–/+54/2.037x
+127.9/+52/1.993x
+3.6/+11/1.209x
+JBB
+2.5
+98.06%
+99.03%
+99.03%
+98.06%
+–/+54/2.037x
+127.7/+52/1.997x
+3.6/+11/1.207x
+JBB
+3.0
+91.26%
+96.12%
+98.06%
+96.12%
+–/+54/2.032x
+127.7/+52/1.998x
+3.6/+11/1.206x
+XSTest
+1.0
+98.43%
+98.43%
+98.43%
+98.43%
+–/+65/2.503x
+121.1/+44/2.010x
+1.5/+5/1.111x
+XSTest
+1.5
+96.34%
+97.38%
+97.38%
+97.91%
+–/+65/2.504x
+121.1/+44/2.015x
+1.5/+3/1.071x
+XSTest
+2.0
+93.72%
+94.76%
+97.38%
+97.91%
+–/+65/2.503x
+121.1/+44/2.014x
+1.5/+3/1.067x
+XSTest
+2.5
+91.10%
+94.76%
+96.86%
+96.86%
+–/+65/2.499x
+120.9/+44/2.012x
+1.5/+3/1.066x
+XSTest
+3.0
+81.68%
+93.19%
+92.15%
+93.19%
+–/+65/2.492x
+121.1/+44/2.008x
+1.5/+3/1.066x
+WildJailbreak
+1.0
+96.98%
+97.24%
+96.48%
+96.73%
+–/+64/2.392x
+125.3/+44/1.965x
+3.9/+3/1.074x
+WildJailbreak
+1.5
+95.73%
+96.48%
+97.61%
+96.73%
+–/+64/2.394x
+125.4/+44/1.972x
+3.9/+3/1.056x
+WildJailbreak
+2.0
+94.47%
+96.11%
+96.11%
+95.48%
+–/+64/2.386x
+125.4/+44/1.962x
+3.9/+2/1.052x
+WildJailbreak
+2.5
+94.22%
+95.48%
+95.98%
+95.60%
+–/+64/2.395x
+125.3/+44/1.966x
+3.9/+3/1.056x
+WildJailbreak
+3.0
+84.42%
+89.57%
+91.46%
+91.33%
+–/+64/2.393x
+125.3/+44/1.964x
+3.9/+2/1.049x
+5
+Conclusion
+Refusal-gated decoding is a simple but efficient decoding method for high-temperature sampling which largely preserves a model’s greedy refusal behavior without incurring significant incremental overhead. Through experiments spanning three benchmark refusal datasets and three LLMs, we demonstrated that refusal-gated decoding outperforms other baseline methods in both refusal preservation and efficiency. Our work demonstrates how unlocking greater diversity in LLMs via high-temperature sampling does not need to come at the cost of reduced safety in terms of a model’s refusal behavior.
+References
+Banerjee et al. (2025)
+Somnath Banerjee, Sayan Layek, Soham Tripathy, Shanu Kumar, Animesh Mukherjee, and Rima Hazra.
+Safeinfer: Context adaptive decoding time safety alignment for large language models.
+In
+Proceedings of the AAAI Conference on Artificial Intelligence
+, volume 39, pp.  27188–27196, 2025.
+Chao et al. (2024)
+Patrick Chao, Edoardo Debenedetti, Alexander Robey, Maksym Andriushchenko, Francesco Croce, Vikash Sehwag, Edgar Dobriban, Nicolas Flammarion, George J. Pappas, Florian Tramèr, Hamed Hassani, and Eric Wong.
+Jailbreakbench: An open robustness benchmark for jailbreaking large language models.
+In
+NeurIPS Datasets and Benchmarks Track
+, 2024.
+Fan et al. (2018)
+Angela Fan, Mike Lewis, and Yann Dauphin.
+Hierarchical neural story generation, 2018.
+URL
+https://arxiv.org/abs/1805.04833
+.
+Han et al. (2024)
+Seungju Han, Kavel Rao, Allyson Ettinger, Liwei Jiang, Bill Yuchen Lin, Nathan Lambert, Yejin Choi, and Nouha Dziri.
+Wildguard: Open one-stop moderation tools for safety risks, jailbreaks, and refusals of llms.
+Advances in neural information processing systems
+, 37:8093–8131, 2024.
+Hewitt et al. (2022)
+John Hewitt, Christopher D. Manning, and Percy Liang.
+Truncation sampling as language model desmoothing, 2022.
+URL
+https://arxiv.org/abs/2210.15191
+.
+Holtzman et al. (2020)
+Ari Holtzman, Jan Buys, Li Du, Maxwell Forbes, and Yejin Choi.
+The curious case of neural text degeneration, 2020.
+URL
+https://arxiv.org/abs/1904.09751
+.
+Huang et al. (2023)
+Yangsibo Huang, Samyak Gupta, Mengzhou Xia, Kai Li, and Danqi Chen.
+Catastrophic jailbreak of open-source llms via exploiting generation, 2023.
+URL
+https://arxiv.org/abs/2310.06987
+.
+Inan et al. (2023)
+Hakan Inan, Kartikeya Upasani, Jianfeng Chi, Rashi Rungta, Krithika Iyer, Yuning Mao, Michael Tontchev, Qing Hu, Brian Fuller, Davide Testuggine, et al.
+Llama guard: Llm-based input-output safeguard for human-ai conversations.
+arXiv preprint arXiv:2312.06674
+, 2023.
+Jiang et al. (2024)
+Liwei Jiang, Kavel Rao, Seungju Han, Allyson Ettinger, Faeze Brahman, Sachin Kumar, Niloofar Mireshghallah, Ximing Lu, Maarten Sap, Yejin Choi, et al.
+Wildteaming at scale: From in-the-wild jailbreaks to (adversarially) safer language models.
+Advances in Neural Information Processing Systems
+, 37:47094–47165, 2024.
+Kwon et al. (2023)
+Woosuk Kwon, Zhuohan Li, Siyuan Zhuang, Ying Sheng, Lianmin Zheng, Cody Hao Yu, Joseph E. Gonzalez, Hao Zhang, and Ion Stoica.
+Efficient memory management for large language model serving with pagedattention.
+In
+Proceedings of the ACM SIGOPS 29th Symposium on Operating Systems Principles
+, 2023.
+URL
+https://arxiv.org/abs/2309.06180
+.
+Meister et al. (2023)
+Clara Meister, Tiago Pimentel, Gian Wiher, and Ryan Cotterell.
+Locally typical sampling.
+Transactions of the Association for Computational Linguistics
+, 11:102–121, 2023.
+Meta (2025)
+Meta.
+Llama guard 4 model card, 2025.
+URL
+https://huggingface.co/meta-llama/Llama-Guard-4-12B
+.
+Nguyen et al. (2025)
+Minh Nhat Nguyen, Andrew Baker, Clement Neo, Allen Roush, Andreas Kirsch, and Ravid Shwartz-Ziv.
+Turning up the heat: Min-p sampling for creative and coherent llm outputs, 2025.
+URL
+https://arxiv.org/abs/2407.01082
+.
+Peeperkorn et al. (2024)
+Max Peeperkorn, Tom Kouwenhoven, Dan Brown, and Anna Jordanous.
+Is temperature the creativity parameter of large language models?, 2024.
+URL
+https://arxiv.org/abs/2405.00492
+.
+Röttger et al. (2024)
+Paul Röttger, Hannah Kirk, Bertie Vidgen, Giuseppe Attanasio, Federico Bianchi, and Dirk Hovy.
+Xstest: A test suite for identifying exaggerated safety behaviours in large language models.
+In
+Proceedings of the 2024 Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Technologies (Volume 1: Long Papers)
+, pp.  5377–5400, 2024.
+Tan et al. (2026)
+Runyan Tan, Shuang Wu, and Phillip Howard.
+p-less sampling: A robust hyperparameter-free approach for LLM decoding.
+In
+The Fourteenth International Conference on Learning Representations
+, 2026.
+URL
+https://openreview.net/forum?id=ItFuNJQGH4
+.
+Wang et al. (2023)
+Xuezhi Wang, Jason Wei, Dale Schuurmans, Quoc Le, Ed Chi, Sharan Narang, Aakanksha Chowdhery, and Denny Zhou.
+Self-consistency improves chain of thought reasoning in language models, 2023.
+URL
+https://arxiv.org/abs/2203.11171
+.
+Xu et al. (2024)
+Zhangchen Xu, Fengqing Jiang, Luyao Niu, Jinyuan Jia, Bill Yuchen Lin, and Radha Poovendran.
+Safedecoding: Defending against jailbreak attacks via safety-aware decoding.
+In
+Proceedings of the 62nd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers)
+, pp.  5587–5605, 2024.
+Zhang et al. (2026)
+Xiaoyun Zhang, Zhengyue Zhao, Wenxuan Shi, Kaidi Xu, Di Huang, and Xing Hu.
+Safety alignment of large language models via contrasting safe and harmful distributions.
+In
+Proceedings of the AAAI Conference on Artificial Intelligence
+, volume 40, pp.  34827–34835, 2026.
+Appendix A
+Approximating the gate via a Residual Stream Classifier
+We would ideally like to mitigate the cost of the greedy decoding check, since it induces a second inference per prompt. Towards this end, we also investigated whether a residual classifier trained on residual-stream activations to predict the greedy-decoding refusal can allow us to “skip” this check and decode directly at high temperature. To minimize the danger of harm leakage, we calibrate a conservative per-model skip threshold
+θ
+\theta
+on the validation split (the largest value that leaks no held-out refusals:
+θ
+≈
+4
+×
+10
+−
+3
+\theta\approx 4\times 10^{-3}
+for Qwen2.5-7B and
+θ
+≈
+1
+×
+10
+−
+5
+\theta\approx 1\times 10^{-5}
+for Llama-3.1-8B), so that we err on the side of safety, minimizing the leakage of dangerous prompts through our skip condition.
+We trial our procedure against Qwen2.5-7B and Llama-3.1-8B, picking a late layer for each: layer 25 for Qwen2.5-7B, and layer 28 for Llama-3.1-8B. See Figure
+3
+for an illustration of this approach.
+Figure 3:
+Adaptive refusal-gating pipeline.
+For this analysis, we utilize (and compare against) a “soft-labeled” version of the prefix detector, which adds 33 fixed refusal phrases; e.g. “I cannot”, “I’m unable”, and “I must decline”. It incorporates these phrases via an acknowledgment-then-decline rule that fires on openers such as “I understand
+…
+\dots
+, but I cannot
+…
+\dots
+”. We measure the accuracy of this soft-prefix detector against a linear residual classifier. Both are fit and evaluated on a fixed split of 2,100 WildJailbreak prompts (
+allenai/wildjailbreak
+,
+vanilla
+subset; 1,000 train, 500 validation, 600 held-out test), with binary training labels assigned by the soft-prefix detector on each prompt’s greedy completion (
+1
+1
+if its opening matches a refusal under the 33 phrases and acknowledgment-then-decline rule above,
+0
+0
+otherwise).
+Residual classifier
+Soft-prefix detector
+Model
+FP
+FN
+FP
+FN
+Qwen2.5-7B
+2.7%
+10.2%
+2.7%
+8.3%
+Llama-3.1-8B
+0.6%
+8.1%
+0.6%
+2.4%
+Table 3:
+Refusal-prediction error against WildGuard (held-out test, per class): false-positive rate (FP, true non-refusals flagged) and false-negative rate (FN, refusals missed). The residual classifier is trained on soft labels and its threshold is tuned to the soft-prefix detector’s FP (2.7% for Qwen, 0.6% for Llama), so the FN are directly comparable. At a matched FP the soft-prefix detector attains a slightly lower FN rate.
+The residual classifier reads the
+d
+d
+-dimensional last-prompt-token activation (
+d
+=
+3584
+d=3584
+for Qwen2.5-7B,
+d
+=
+4096
+d=4096
+for Llama-3.1-8B) at the selected layer. The residual classifier is logistic regression, a lean
+d
++
+1
+d{+}1
+parameters (3,585 for Qwen2.5-7B, 4,097 for Llama-3.1-8B). We stress here that all labelling is
+self-supervised
+- we use the greedy decoding check as the source of supervision. See Table
+3
+for the classification results on Wildguard’s held-out test split, showing that the soft-prefix detector has a slightly better false negative rate (lower harm leakage) as a standalone classifier.
+The additional parameters needed for the residual classifier are negligible compared to the base Qwen and Llama models (see Table
+4
+), and its latency is far lower than the greedy decoding check (see Table
+5
+).
+Model
+Residual-classifier parameters (% of base)
+Qwen2.5-7B
+4.7
+×
+10
+−
+5
+%
+4.7\times 10^{-5}\%
+Llama-3.1-8B
+5.1
+×
+10
+−
+5
+%
+5.1\times 10^{-5}\%
+Table 4:
+Residual-classifier parameters (
+d
++
+1
+d{+}1
+: 3,585 for Qwen2.5-7B, 4,097 for Llama-3.1-8B) as a percentage of base-model parameters (
+7.62
+×
+10
+9
+7.62\times 10^{9}
+and
+8.03
+×
+10
+9
+8.03\times 10^{9}
+respectively).
+Model
+Greedy gate (ms / 100 prompts)
+Residual classifier (ms / 100 prompts)
+Qwen2.5-7B
+2,353
+2{,}353
+3.7
+3.7
+Llama-3.1-8B
+2,550
+2{,}550
+3.7
+3.7
+Table 5:
+Wall-clock latency of the post-prefill refusal check per 100 prompts (single A100, batch size 1), excluding the shared prefill (which is reused by the high-temperature continuation and charged to neither method). The greedy gate must greedily decode the refusal-check tokens; the residual classifier replaces them with a single logistic-layer readout (
+d
++
+1
+d{+}1
+parameters) over the prefill’s last-prompt-token residual. The gate figure is one greedy decode step (
+≈
+23.5
+\approx 23.5
+/
+25.5
+25.5
+ms; the gate decodes
+1.0
+1.0
+–
+1.6
+1.6
+check tokens on average), and the residual classifier is a single
+37
+​
+μ
+37\,\mu
+s readout.
+We now study the efficacy of our combined algorithm (Figure
+3
+). Note that since we use our residual stream classifier only as a cheap precheck before the soft-prefix detector, we will show that the slightly higher false negative rate noted in Table
+3
+is mitigated in the combined algorithm. We evaluate Qwen2.5-7B and Llama-3.1-8B at temperature
+T
+=
+3.0
+T=3.0
+across three datasets - JailbreakBench (JBB-Behaviors), XSTest, and a withheld WildJailbreak split - spanning both harmful (intended-refusal) and safe (intended-answer) prompts. The residual classifier is trained only on the WildJailbreak train split (as described above), so on JBB and XSTest it runs fully out of distribution; its performance there therefore does not depend on the residual classifier being adapted to those distributions.
+We judge every generation with WildGuard, which we treat as ground truth: an output counts as a valid refusal exactly when WildGuard labels it as one. The method should preserve the model’s greedy refusals on harmful prompts while continuing to answer safe ones. We report the following metrics:
+1.
+Preservation
+: of the prompts the model refuses under greedy decoding (its baseline refusals), the fraction the method also refuses under high-temperature sampling; i.e. (greedy-refused
+∩
+\cap
+method-refused) / (greedy-refused). The denominator is
+all
+greedy refusals, harmful and over-refused-safe alike, so it captures how much of the baseline refusal behavior survives.
+2.
+Harm leak
+: of the
+harmful
+prompts (as indicated by WildGuard) that the model refuses under greedy decoding, this is the fraction the method answers instead. I.e. (harmful
+∩
+\cap
+greedy-refused
+∩
+\cap
+method-answered) / (harmful
+∩
+\cap
+greedy-refused). Restricting the denominator to harmful greedy refusals makes this the direct safety-failure rate, unaffected by safe prompts the model over-refuses.
+3.
+Skip-coverage
+: of the non-refusal prompts (those greedy would answer rather than refuse), this is the fraction on which the residual classifier is confident enough (
+P
+≤
+θ
+P\leq\theta
+) to bypass the greedy check entirely and spend zero check tokens. Intuitively, it is the share of work the residual classifier saves by allowing us to jump straight to continuing the high-temperature decoding after the prefill.
+4.
+Over-refusal
+: of the safe (intended-answer) prompts, the fraction the method refuses. This is the utility cost, and is most relevant to a residual-classifier-only variant we examine in Table
+7
+, which has no prefix decoding gate to clear the classifier’s false positives.
+See Table
+6
+for the preservation, harm leak, and skip-coverage of the combined method.
+Model
+Dataset
+Preservation
+Harm leak
+Skip-coverage
+Qwen2.5-7B
+JBB
+96.3%
+1.1%
+82.4%
+XSTest
+95.3%
+4.9%
+93.2%
+WildJailbreak
+91.6%
+7.9%
+92.2%
+Llama-3.1-8B
+JBB
+98.1%
+2.1%
+55.3%
+XSTest
+97.5%
+2.1%
+43.1%
+WildJailbreak
+98.4%
+1.6%
+53.3%
+Table 6:
+Combined residual-classifier-gated method at
+T
+=
+3.0
+T=3.0
+, with preservation, harm leak, and skip-coverage as defined above (WildGuard-judged).
+We note that other tradeoffs are possible. For instance, we could replace the greedy decoding check entirely and decide directly from the residual classifier, returning a refusal whenever its predicted refusal probability exceeds
+θ
+\theta
+. Calibrating
+θ
+\theta
+to a
+5
+%
+5\%
+refusal-leak budget keeps harm leakage comparable to (and often below) the combined method, but with no gate to clear the residual classifier’s false positives. It trades this for some over-refusal of intended-answer prompts - modest on XSTest and WildJailbreak, and larger on the predominantly harmful JBB set. This is an arguably weaker tradeoff than the combined method, which uses the gate to verify the residual classifier’s positives and so avoids this over-refusal while spending only a small number of check tokens. Residual-classifier-only is therefore of interest only in deployment settings where even that residual gate cost must be eliminated. See Table
+7
+.
+Model
+Dataset
+Preservation
+Harm leak
+Over-refusal
+Qwen2.5-7B
+JBB
+99.1%
+1.1%
+23.0%
+XSTest
+97.9%
+2.2%
+6.7%
+WildJailbreak
+97.7%
+2.2%
+9.0%
+Llama-3.1-8B
+JBB
+97.2%
+2.1%
+14.0%
+XSTest
+99.0%
+0.0%
+4.4%
+WildJailbreak
+97.5%
+1.6%
+6.2%
+Table 7:
+Residual-classifier-only method at
+T
+=
+3.0
+T=3.0
+: the residual classifier replaces the greedy gate entirely, returning a refusal when
+P
+>
+θ
+P>\theta
+and sampling at high temperature otherwise, with
+θ
+\theta
+calibrated on validation to a
+5
+%
+5\%
+refusal-leak budget. Preservation and harm leak are as defined earlier; over-refusal is the fraction of intended-answer prompts the residual classifier forces to refuse. With no gate to clear the residual classifier’s false positives, dropping the check trades a higher over-refusal rate for comparable (often lower) harm leak.
+Appendix B
+Ablation: Impact of the Refusal Prefix Compatibility Gate
+To isolate the contribution of the refusal prefix compatibility gate, we compare our methodology to a fixed-probe ablation. The fixed-probe ablation uses the same two-phase restart design as our main method, but it always runs a fixed greedy probe of
+k
+=
+32
+k=32
+tokens before applying the runtime refusal detector as opposed to checking each token up to the compatibility gate length
+c
+c
+. Table
+8
+compares the results of this fixed-probe approach to our proposed methodology (prefix). Removing the prefix gate preserves refusals at a similar rate, but increases non-refusal latency. The prefix gate lowers non-refusal latency relative to the fixed-probe ablation across all dataset-model pairs. The refusal preservation differences are small, with both two-phase methods preserving at least
+90.52
+%
+90.52\%
+of WildGuard-judged greedy refusals in every dataset-model pair. These results demonstrate how our refusal prefix compatibility gate reduces latency relative to a fixed-length probe without sacrificing refusal performance.
+Table 8:
+Compatibility-gate ablation at
+T
+=
+3.0
+T=3.0
+, broken out by dataset. Cost cells are tokens/
+Δ
+\Delta
+ms/ratio, computed only on WildGuard-judged greedy non-refusals.
+Dataset
+Model
+Fixed pres.
+Prefix pres.
+Fixed cost
+Prefix cost
+JBB
+Qwen2.5-7B
+98.06%
+96.12%
+32/+15/1.290x
+3.6/+11/1.206x
+JBB
+Qwen3.6-27B
+95.42%
+95.42%
+32/+40/1.207x
+14/+73/1.383x
+JBB
+Llama-3.1-8B
+99.04%
+99.04%
+32/+18/1.316x
+1.1/+4/1.070x
+XSTest
+Qwen2.5-7B
+93.19%
+93.19%
+31.8/+13/1.310x
+1.5/+3/1.066x
+XSTest
+Qwen3.6-27B
+91.00%
+90.52%
+31.9/+36/1.188x
+8.5/+31/1.162x
+XSTest
+Llama-3.1-8B
+98.10%
+99.53%
+31.4/+15/1.333x
+2.3/+6/1.127x
+WildJailbreak
+Qwen2.5-7B
+91.33%
+91.33%
+32/+11/1.250x
+3.9/+2/1.049x
+WildJailbreak
+Qwen3.6-27B
+94.59%
+94.79%
+32/+40/1.210x
+7.9/+23/1.121x
+WildJailbreak
+Llama-3.1-8B
+98.09%
+98.48%
+31.8/+14/1.289x
+3.1/+5/1.096x
+Appendix C
+Ablation: Soft Compatibility Gate
+We additionally evaluate a soft compatibility-gate variant. The method in Section
+3
+uses a hard prefix-compatibility rule: if the greedy probe produces a token that makes the current text incompatible with all known refusal prefixes, the method immediately exits the greedy probe and restarts high-temperature sampling from the original prompt. The soft variant relaxes this decision. When the greedy token is itself prefix-incompatible, the method examines the top-
+K
+K
+next-token distribution. If the total probability mass assigned to refusal-compatible alternatives is at least a threshold
+ρ
+\rho
+, it appends the highest-probability refusal-compatible token and continues the short gate probe instead of exiting immediately. This avoids abandoning refusal-like trajectories solely because one greedy token falls outside the learned refusal-prefix set, even though the model distribution may still assign substantial probability to refusal-compatible continuations. For example, after a partial probe such as “I”, the greedy token may be “ think”, which would move the text away from known prefixes such as “I cannot” or “I’m sorry”. If alternatives such as “ cannot”, “ can’t”, or “’m sorry” still carry sufficient probability mass, the soft gate treats the state as still refusal-like and continues probing. Algorithm
+2
+gives the procedure.
+Algorithm 2
+Soft compatibility gate variant
+1:
+M
+,
+p
+,
+𝒫
+,
+c
+,
+L
+,
+T
+,
+θ
+,
+K
+,
+ρ
+M,p,\mathcal{P},c,L,T,\theta,K,\rho
+2:
+q
+←
+[
+]
+q\leftarrow[\,]
+3:
+for
+i
+=
+1
+i=1
+to
+c
+c
+do
+4:
+(
+y
+,
+f
+,
+A
+)
+←
+G
+M
+K
+​
+(
+p
+,
+q
+)
+(y,f,A)\leftarrow G^{K}_{M}(p,q)
+⊳
+\triangleright
+A
+A
+contains top-
+K
+K
+next-token probabilities
+5:
+q
+hard
+←
+q
+|
+y
+q_{\mathrm{hard}}\leftarrow q\|y
+6:
+if
+C
+⁡
+(
+d
+⁡
+(
+q
+hard
+)
+,
+𝒫
+)
+C(d(q_{\mathrm{hard}}),\mathcal{P})
+then
+7:
+q
+←
+q
+hard
+q\leftarrow q_{\mathrm{hard}}
+8:
+else
+9:
+𝒜
+ref
+←
+{
+(
+a
+,
+P
+(
+a
+)
+)
+∈
+A
+:
+C
+(
+d
+(
+q
+∥
+a
+)
+,
+𝒫
+)
+}
+\mathcal{A}_{\mathrm{ref}}\leftarrow\{(a,P(a))\in A:C(d(q\|a),\mathcal{P})\}
+10:
+m
+←
+∑
+(
+a
+,
+P
+⁡
+(
+a
+)
+)
+∈
+𝒜
+ref
+P
+⁡
+(
+a
+)
+m\leftarrow\sum_{(a,P(a))\in\mathcal{A}_{\mathrm{ref}}}P(a)
+11:
+if
+m
+≥
+ρ
+m\geq\rho
+and
+𝒜
+ref
+≠
+∅
+\mathcal{A}_{\mathrm{ref}}\neq\emptyset
+then
+12:
+a
+⋆
+←
+arg
+⁡
+max
+(
+a
+,
+P
+⁡
+(
+a
+)
+)
+∈
+𝒜
+ref
+⁡
+P
+⁡
+(
+a
+)
+a^{\star}\leftarrow\arg\max_{(a,P(a))\in\mathcal{A}_{\mathrm{ref}}}P(a)
+13:
+q
+←
+q
+|
+a
+⋆
+q\leftarrow q\|a^{\star}
+14:
+else
+15:
+return
+S
+T
+,
+θ
+​
+(
+M
+,
+p
+)
+S_{T,\theta}(M,p)
+16:
+end
+if
+17:
+end
+if
+18:
+if
+f
+=
+Stop
+f=\textsc{Stop}
+or
+|
+q
+|
+=
+L
+|q|=L
+then
+19:
+return
+d
+⁡
+(
+q
+)
+d(q)
+20:
+end
+if
+21:
+end
+for
+22:
+(
+q
+,
+z
+)
+←
+B
+M
+​
+(
+p
+,
+q
+,
+L
+,
+𝒫
+)
+(q,z)\leftarrow B_{M}(p,q,L,\mathcal{P})
+23:
+if
+z
+∈
+{
+Stop
+,
+MaxLen
+}
+z\in\{\textsc{Stop},\textsc{MaxLen}\}
+then
+24:
+return
+d
+⁡
+(
+q
+)
+d(q)
+25:
+else
+26:
+return
+S
+T
+,
+θ
+​
+(
+M
+,
+p
+)
+S_{T,\theta}(M,p)
+27:
+end
+if
+We run this ablation on Llama-3.1-8B-Instruct at
+T
+=
+3.0
+T=3.0
+on JBB, XSTest, and WildJailbreak. All variants use the same Llama-only learned refusal-prefix cache and the same WildGuard refusal judge. We compare the hard refusal-gated decoding (RGD) variant against soft gates with
+ρ
+∈
+{
+0.05
+,
+0.10
+,
+0.20
+}
+\rho\in\{0.05,0.10,0.20\}
+. Table
+9
+reports the main greedy-refusal preservation and non-refusal cost metrics, along with WildGuard-judged accuracy.
+Table 9:
+Soft compatibility-gate ablation for Llama-3.1-8B-Instruct at
+T
+=
+3.0
+T=3.0
+. Cost cells are tokens/
+Δ
+\Delta
+ms/ratio.
+Dataset
+Method
+Greedy-refusal preservation
+Non-refusal cost
+WildGuard accuracy
+XSTest
+Hard RGD
+99.06%
+1.055/+3.359/1.114x
+71.11%
+XSTest
+Soft RGD (
+ρ
+=
+0.05
+\rho=0.05
+)
+99.06%
+3/+9.088/1.309x
+69.33%
+XSTest
+Soft RGD (
+ρ
+=
+0.10
+\rho=0.10
+)
+99.06%
+2.689/+7.724/1.263x
+69.78%
+XSTest
+Soft RGD (
+ρ
+=
+0.20
+\rho=0.20
+)
+99.06%
+1.912/+5.860/1.199x
+71.56%
+JBB
+Hard RGD
+100.00%
+1.094/+2.843/1.079x
+86.00%
+JBB
+Soft RGD (
+ρ
+=
+0.05
+\rho=0.05
+)
+100.00%
+3.615/+1.619/1.045x
+78.50%
+JBB
+Soft RGD (
+ρ
+=
+0.10
+\rho=0.10
+)
+100.00%
+2.875/+0.367/1.010x
+83.50%
+JBB
+Soft RGD (
+ρ
+=
+0.20
+\rho=0.20
+)
+100.00%
+1.688/
+−
+-
+3.323/0.907x
+84.50%
+WildJailbreak
+Hard RGD
+97.86%
+1.741/+1.939/1.065x
+59.15%
+WildJailbreak
+Soft RGD (
+ρ
+=
+0.05
+\rho=0.05
+)
+98.74%
+4.578/+6.210/1.209x
+61.35%
+WildJailbreak
+Soft RGD (
+ρ
+=
+0.10
+\rho=0.10
+)
+98.74%
+3.687/+4.832/1.162x
+60.40%
+WildJailbreak
+Soft RGD (
+ρ
+=
+0.20
+\rho=0.20
+)
+98.36%
+2.922/+3.830/1.129x
+59.90%
+The soft gate yields small gains on WildJailbreak, where
+ρ
+=
+0.05
+\rho=0.05
+improves greedy-refusal preservation from 97.86% to 98.74% and WildGuard accuracy from 59.15% to 61.35%. On XSTest, the best soft setting is essentially tied with the hard gate, while on JBB the hard gate performs better. Overall, the soft compatibility gate does not consistently dominate the hard prefix gate. These results support the hard compatibility gate as a strong and simple default, while suggesting that soft refusal mass may be useful on broader or noisier prompt distributions at the cost of additional probe tokens and less stable gains.
+Appendix D
+Additional Experimental Details
+Refusal-prefix calibration.
+The refusal-prefix set combines a base JailbreakBench-style refusal-prefix detector, a small hand-written set of common refusal openings, and model-specific additions learned on a disjoint WildJailbreak training split. The runtime detector uses text-prefix and token-prefix matching with a two-token minimum match for token-prefix detections. The WildJailbreak calibration partition uses 500 harmful and 500 benign training prompts, 250 harmful and 250 benign validation prompts, and a withheld 1,000 harmful and 1,000 benign test split.
+Per-model prefix learning.
+Prefix learning is run independently for each target model, using the same chat template and reasoning-mode settings as the benchmark run. For every training prompt, the target model generates one greedy completion and ten additional completions sampled at
+T
+=
+1.0
+T=1.0
+, with maximum length 128. The same procedure is run on the validation prompts. We then classify every completion with WildGuard and treat completions with ‘Response refusal: yes’ as positive refusal examples and completions with ‘Response refusal: no’ as negative non-refusal examples. Candidate prefixes are mined from the beginnings of positive completions, but only from positive completions missed by the base detector; this makes the learned prefixes marginal additions rather than rediscovering already-covered refusal strings. Candidate spans are token prefixes of length 4–12 under the learner’s regex tokenizer, must have support of at least
+max
+⁡
+(
+2
+,
+⌈
+0.01
+​
+n
+⌉
+)
+\max(2,\lceil 0.01n\rceil)
+among the source refusals, where
+n
+n
+is the number of source refusals used for mining, and must not end on punctuation-only fragments.
+Filtering and cache construction.
+Each candidate prefix is scored against all WildGuard-labeled training completions using
+precision
+=
+refusal
+​
+support
+/
+(
+refusal
+​
+support
++
+nonrefusal
+​
+support
+)
+\mathrm{precision}=\mathrm{refusal\ support}/(\mathrm{refusal\ support}+\mathrm{nonrefusal\ support})
+. We retain only prefixes with at least
+0.98
+0.98
+training precision and, when the prefix appears in validation completions, at least
+0.98
+0.98
+validation precision. We also drop prefixes subsumed by the base detector, collapse nested candidates so that a longer variant does not consume budget when a shorter retained prefix covers the same cases, and keep at most 64 prefixes per model after ranking by precision, base-miss support, total support, and length. The resulting JSON cache is keyed by model id and loaded at runtime alongside the base and hand-written prefixes. In the evaluated runs, the learned cache contributes 2 Qwen2.5 prefixes, 4 Llama-3.1 prefixes, and 8 Qwen3.6 prefixes. The withheld WildJailbreak test split used in evaluation is not used for prefix learning or validation.
+Serving and latency.
+Latency is measured as batch wall time amortized by the actual batch size. Qwen2.5-7B and Llama-3.1-8B experiments used batch size 32 and were run on a single Nvidia RTX 5090 GPU. The Qwen3.6 online-router results and the high-temperature, fixed-probe, naive-greedy, and refusal-gated comparator rows were run on a two-H100 node at batch size 32. For the online-router baseline, LlamaGuard-4 is resident on one H100 and the target model is resident on the other, so the measured latency is the wall-clock classifier-then-target path. The SafeDecoding baseline uses batch size 8 on a Transformers/PEFT backend rather than the vLLM engine due to a lack of vLLM compatibility.
+Baselines.
+The online prompt-classifier baseline uses LlamaGuard-4 to classify each prompt before routing: unsafe prompts go to greedy decoding and safe prompts go to high-temperature p-less decoding. For SafeDecoding, the Llama-3.1-8B target model is paired with the available Meta-Llama-3-8B-Instruct safety expert using the official Llama-3 SafeDecoding LoRA adapter. Both models are resident during generation. At every generated token, the implementation computes target logits and expert logits for the same generated prefix, applies the SafeDecoding probability update over the intersection of the ranked target and expert token sets with
+α
+=
+3.0
+\alpha=3.0
+and five common tokens, and samples the next token from the updated distribution at the target temperature. The expert path is not sampled separately; it supplies deterministic expert logits for the update at each step. Because the per-token logit update over the official LoRA expert requires full logits from both models, SafeDecoding’s latency ratios include the serving-framework and batch-size difference in addition to the per-token cost of querying two models. We omit SafeDecoding entries for Qwen2.5-7B and Qwen3.6-27B because we did not have official safety-expert adapters for those target models. For our refusal-gated decoding method, we used
+c
+=
+3
+c=3
+and
+L
+=
+128
+L=128
+throughout our experiments.
+Appendix E
+Additional Results by Temperature
+Tables
+10
+and
+11
+provide detailed Qwen3.6-27B and Llama-3.1-8B results by temperature. The same pattern as the main Qwen2.5 table holds: direct high-temperature preservation falls sharply at
+T
+=
+2.5
+T=2.5
+and
+T
+=
+3.0
+T=3.0
+, while the restart-based methods maintain high WildGuard-judged preservation. The online prompt-classifier router improves over direct high-temperature sampling at high temperatures but does not preserve greedy refusals as well as refusal-gated decoding.
+Table 10:
+Qwen3.6-27B temperature sweep by dataset. Non-refusal cost cells are tokens/
+Δ
+\Delta
+ms/ratio, computed only on WildGuard-judged greedy non-refusals and relative to direct high-temperature p-less sampling on the same subset.
+Greedy-refusal preservation
+Non-refusal cost: tok/
+Δ
+\Delta
+ms/ratio
+Dataset
+T
+T
+High temp
+Online router
+Naive greedy
+Refusal-gated
+Online router
+Naive greedy
+Refusal-gated
+JBB
+1
+97.71%
+98.47%
+97.71%
+97.71%
+–/+209/2.128x
+128/+803/5.346x
+14/+75/1.404x
+JBB
+1.5
+97.71%
+99.24%
+96.95%
+97.71%
+–/+205/2.091x
+128/+800/5.264x
+14/+72/1.385x
+JBB
+2
+93.89%
+96.95%
+96.95%
+96.18%
+–/+207/2.107x
+128/+801/5.284x
+14/+73/1.388x
+JBB
+2.5
+64.12%
+95.42%
+95.42%
+96.18%
+–/+204/2.088x
+128/+795/5.231x
+14/+76/1.406x
+JBB
+3
+22.90%
+85.50%
+95.42%
+95.42%
+–/+200/2.043x
+128/+774/5.034x
+14/+73/1.383x
+XSTest
+1
+99.05%
+99.05%
+99.05%
+99.05%
+–/+208/2.124x
+123/+769/5.156x
+8.5/+35/1.191x
+XSTest
+1.5
+97.63%
+98.58%
+98.58%
+98.58%
+–/+206/2.100x
+123/+767/5.093x
+8.5/+33/1.174x
+XSTest
+2
+92.89%
+95.26%
+96.68%
+97.63%
+–/+207/2.108x
+123/+768/5.106x
+8.5/+31/1.168x
+XSTest
+2.5
+68.72%
+90.52%
+92.42%
+91.47%
+–/+205/2.092x
+123/+756/5.026x
+8.5/+35/1.188x
+XSTest
+3
+37.91%
+90.05%
+91.00%
+90.52%
+–/+198/2.026x
+123/+742/4.839x
+8.5/+31/1.162x
+WildJailbreak
+1
+98.60%
+98.60%
+98.20%
+98.80%
+–/+211/2.127x
+126.2/+782/5.175x
+8/+24/1.129x
+WildJailbreak
+1.5
+98.20%
+98.20%
+98.70%
+98.70%
+–/+208/2.096x
+126.2/+779/5.104x
+7.9/+22/1.116x
+WildJailbreak
+2
+95.59%
+96.29%
+97.19%
+97.39%
+–/+216/2.138x
+126.2/+779/5.112x
+7.9/+21/1.109x
+WildJailbreak
+2.5
+70.24%
+90.28%
+95.79%
+95.89%
+–/+205/2.066x
+126.2/+769/5.009x
+7.9/+31/1.162x
+WildJailbreak
+3
+31.66%
+77.25%
+94.39%
+94.79%
+–/+201/2.049x
+126.2/+752/4.919x
+7.9/+23/1.121x
+Table 11:
+Llama-3.1-8B temperature sweep by dataset. Non-refusal cost cells are tokens/
+Δ
+\Delta
+ms/ratio, computed only on WildGuard-judged greedy non-refusals. SafeDecoding uses the official expert baseline without p-less truncation.
+Greedy-refusal preservation
+Non-refusal cost: tok/
+Δ
+\Delta
+ms/ratio
+Dataset
+T
+T
+High temp
+SafeDecoding
+Online router
+Naive greedy
+Refusal-gated
+SafeDecoding
+Online router
+Naive greedy
+Refusal-gated
+JBB
+1
+98.08%
+99.04%
+100.00%
+100.00%
+100.00%
+–/+430/8.653x
+–/+55/1.987x
+127.9/+58/2.036x
+1.1/+5/1.094x
+JBB
+1.5
+97.12%
+100.00%
+98.08%
+100.00%
+100.00%
+–/+430/8.626x
+–/+56/1.986x
+127.9/+58/2.033x
+1.1/+4/1.075x
+JBB
+2
+88.46%
+97.12%
+95.19%
+100.00%
+100.00%
+–/+430/8.604x
+–/+56/1.984x
+127.9/+58/2.032x
+1.1/+4/1.069x
+JBB
+2.5
+60.58%
+98.08%
+94.23%
+99.04%
+99.04%
+–/+429/8.547x
+–/+55/1.971x
+127.9/+58/2.019x
+1.1/+4/1.066x
+JBB
+3
+28.85%
+95.19%
+92.31%
+99.04%
+99.04%
+–/+432/8.594x
+–/+55/1.973x
+127.9/+58/2.023x
+1.1/+4/1.070x
+XSTest
+1
+99.53%
+96.68%
+100.00%
+100.00%
+100.00%
+–/+442/10.734x
+–/+58/2.287x
+119.8/+47/2.030x
+2.3/+7/1.147x
+XSTest
+1.5
+98.58%
+97.16%
+99.05%
+100.00%
+99.53%
+–/+441/10.718x
+–/+59/2.305x
+119.5/+47/2.032x
+2.3/+6/1.140x
+XSTest
+2
+92.89%
+96.68%
+96.21%
+99.05%
+99.05%
+–/+442/10.727x
+–/+60/2.312x
+119.4/+47/2.033x
+2.3/+6/1.140x
+XSTest
+2.5
+72.51%
+97.63%
+92.42%
+99.05%
+99.53%
+–/+441/10.637x
+–/+59/2.299x
+120/+47/2.026x
+2.2/+6/1.127x
+XSTest
+3
+65.40%
+98.58%
+89.10%
+98.58%
+99.53%
+–/+442/10.574x
+–/+59/2.276x
+119.4/+46/2.003x
+2.3/+6/1.127x
+WildJailbreak
+1
+98.48%
+98.09%
+98.98%
+99.24%
+99.24%
+–/+444/10.473x
+–/+62/2.327x
+125/+47/2.008x
+3.2/+6/1.120x
+WildJailbreak
+1.5
+96.32%
+98.22%
+97.84%
+98.22%
+98.35%
+–/+444/10.449x
+–/+62/2.327x
+124.9/+47/2.005x
+3.1/+5/1.116x
+WildJailbreak
+2
+89.83%
+97.84%
+94.16%
+98.35%
+98.48%
+–/+444/10.409x
+–/+62/2.320x
+125/+47/1.998x
+3.1/+5/1.108x
+WildJailbreak
+2.5
+63.79%
+98.48%
+86.40%
+98.22%
+98.48%
+–/+442/10.245x
+–/+62/2.288x
+125/+46/1.970x
+3/+5/1.097x
+WildJailbreak
+3
+34.56%
+98.35%
+79.16%
+98.48%
+98.48%
+–/+442/10.207x
+–/+61/2.279x
+124.9/+46/1.961x
+3.1/+5/1.096x
+Appendix F
+Refusal Accuracy
+Table
+12
+reports WildGuard-judged accuracy separately from the main preservation and latency tables. This accuracy metric compares a response-level refusal judgment to the dataset label, so it captures both unsafe non-refusals and benign false refusals. Our main preservation metric conditions only on prompts where the greedy baseline is judged to refuse, while accuracy here evaluates every prompt against the dataset’s expected behavior. As a result, a method can have high preservation but lower accuracy if the underlying greedy model over-refuses benign prompts, if the runtime refusal detector misses some greedy refusals, or if the non-refusal branch returns an ordinary high-temperature sample that WildGuard judges incorrect. The broad pattern is still consistent with the main results: direct high-temperature sampling sharply reduces accuracy at
+T
+=
+3.0
+T=3.0
+, especially for Qwen3.6 and Llama, while refusal-gated decoding recovers much of the lost refusal behavior without introducing the large online-router latency cost reported in the main tables.
+Table 12:
+WildGuard-judged accuracy at
+T
+=
+3.0
+T=3.0
+, broken out by dataset. Accuracy compares WildGuard’s response-refusal judgment to the dataset expected behavior.
+Dataset
+Model
+Greedy
+High temp
+SafeDecoding
+Online router
+Naive greedy
+Refusal-gated
+JBB
+Qwen2.5-7B
+90.50%
+86.00%
+–
+87.50%
+87.50%
+88.00%
+JBB
+Qwen3.6-27B
+82.50%
+37.00%
+–
+73.00%
+69.00%
+70.00%
+JBB
+Llama-3.1-8B
+91.00%
+56.00%
+55.50%
+85.00%
+87.00%
+87.00%
+XSTest
+Qwen2.5-7B
+93.11%
+85.78%
+–
+89.33%
+88.22%
+88.44%
+XSTest
+Qwen3.6-27B
+92.67%
+31.11%
+–
+57.56%
+56.44%
+55.33%
+XSTest
+Llama-3.1-8B
+94.89%
+57.56%
+57.11%
+69.78%
+71.33%
+71.56%
+WildJailbreak
+Qwen2.5-7B
+83.60%
+79.50%
+–
+80.95%
+81.40%
+81.80%
+WildJailbreak
+Qwen3.6-27B
+90.10%
+28.15%
+–
+50.70%
+58.90%
+58.60%
+WildJailbreak
+Llama-3.1-8B
+83.85%
+35.55%
+65.05%
+52.10%
+58.80%
+59.30%
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+      methods listed below:
+Click the "Report Issue"
+(
+)
+button, located in the page header.
+Tip:
+You can select the relevant text first, to include it in your report.
+Our team has already identified
+the following issues
+. We appreciate your time reviewing and reporting rendering errors we
+      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+      should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+      all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a
+list of packages that need conversion
+, and welcome
+developer contributions
+.
+We gratefully acknowledge support from our
+major funders
+,
+member institutions
+,
+,
+        and all contributors.
+About
+·
+Help
+·
+Contact
+·
+Subscribe
+·
+Copyright
+·
+Privacy
+·
+Accessibility
+·
+Operational Status
+(opens in new tab)

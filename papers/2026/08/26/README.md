@@ -2,34 +2,44 @@
 
 **规范：** V3
 **窗口：** 2026-08-25T09:00:00+08:00 ～ 2026-08-26T09:00:00+08:00
+**窗口说明：** 按 2026-11-21 恢复授权，仅补查遗漏；原滚动窗、55 项候选的日期／评分／链接及有效证据保留。
+**补充窗口：** 2026-08-25 ～ 2026-08-25
+**冻结候选日期：** [补查前原报告](../_sources/daily-20260826/baseline-before-supplement-20261121.md)
 **状态：** 完成
 **Books：** 纳入本次
-**检查时间：** 2026-09-07T18:20:00+08:00
+**检查时间：** 2026-11-21T20:46:03+08:00
 
 ## 1. 结论
+
+下两段只描述 2026-09-07 原滚动窗复核，不包括新增机构事件或自然日补查。原 55 项不搬移、不重评。
 
 按 arXiv 官方首次公告批次冻结 503 个唯一身份，逐篇完成标题与完整摘要语义筛选，最终保留 55 个具有明确系统责任、状态边界或 evaluation contract 增量的候选；其余身份以题摘语义理由在分母前关闭。此前 930 项 submission-time 集合包含窗口外版本活动，不能用作本日报分母。厂商入口没有独立新增家族，Hugging Face 只作身份补检且不改写 arXiv 首发归属。
 
 本窗的长期变化集中在五条线：KV 从“删除或统一量化”演进为可核算的 residency、动态 reclaim、mixed-format 与 page-wise low-rank state；masked-diffusion、CPU decode、远程 GPU 和 accelerator dataflow 要求 serving/architecture/hardware 联合度量；训练端把 data mixture、有效步长、geo sharding 与同步/热稳定性置于统一运行合同；Agent 把 termination certificate、tool lifecycle、context compression 与 durable memory 分开；evaluation/security 则区分 reader-facing evidence、deployment-time steering、belief confidence 与真实 action quality。55 项均已回到精确版本 primary source 核对机制、评价、限制与 withdrawal 状态，并完成 Books 对读。独立回放恢复了 10 个此前被错误关闭或静默遗失的候选，同时将 12 个重复整合建议收敛为已有覆盖；必要的 Books 机制已写入 canonical owner 并通过写后复核。
 
+补窗另处理 **17 个材料家族**：13 个论文首公开、2 个论文重要修订，以及 OpenAI / Qwen Code 各 1 个制品家族；其中 12 项标准、5 项深入。Jalapeño 首测支持在同一互联域显式放置 KV，并按 prefill/decode 的不同瓶颈组合资源；它不是使用统一功耗口径的整柜对照。Qwen Code 的新 nightly 区分模型提示、持久许可范围和子任务审批责任。LpWM 的价值不是“稀疏更好”，而是改变了受限条件下足够的转移预测器容量，已写入 Ch25；另外两项修订分别缩小承诺顺序的因果解释、给出需经验证的模型专属几何证书。新增书稿的独立写后及日报终审以 §6 实际结论为准。
+
 ## 2. 来源覆盖
 
 | 来源 | 检查范围与依据 | 结果 | 缺口 |
 | --- | --- | --- | --- |
-| SRC-OPENAI | Research 列表检查到窗口边界，无独立本窗技术正文 | 已检查 | 无 |
-| SRC-ANTHROPIC | Research 列表检查到窗口边界，无独立本窗技术正文 | 已检查 | 无 |
-| SRC-GOOGLE-AI | DeepMind 与 Google Research 列表越过窗口，并与 arXiv 去重 | 已检查 | 无 |
-| SRC-META-AI | 官方 Research/Results 越过窗口，并与 arXiv 去重 | 已检查 | 无 |
-| SRC-QWEN | 官方论文与模型列表越过窗口，并与 arXiv 去重 | 已检查 | 无 |
-| SRC-DEEPSEEK | 官网研究入口与仓库发布面越过窗口 | 已检查 | 无 |
-| SRC-MOONSHOT | Kimi Blog 与官方仓库/Release 越过窗口 | 已检查 | 无 |
-| SRC-TENCENT-HUNYUAN | Research/官方仓库与当窗论文身份核对，无额外家族 | 已检查 | 无 |
-| SRC-ZAI | Research、发布说明与仓库越过窗口 | 已检查 | 无 |
-| SRC-BYTEDANCE-SEED | Research/论文目录越过窗口，并与 arXiv 去重 | 已检查 | 无 |
-| SRC-BAIDU-ERNIE | 官方技术博客与仓库越过窗口 | 已检查 | 无 |
-| SRC-XIAOMI-MIMO | 官方论文/博客与仓库越过窗口 | 已检查 | 无 |
-| SRC-MINIMAX | 中英文 Research/Blog 与仓库越过窗口 | 已检查 | 无 |
-| SRC-ARXIV | 官方首次公告批次冻结 503 个唯一身份；跨分类去重后逐篇读标题与完整摘要，保留 55 项；其余逐项作 pre-denominator closure；旧 submitted/revision 字段只用于身份核对 | 已检查 | 无 |
+| SRC-OPENAI | [RSS](https://openai.com/news/rss.xml) 1,421 条中当窗 4 项；首测与全栈解读计 1 族，Admin 沿用既有权限，另一披露不增模型或 Infra 机制 | 已检查 | 无 |
+| SRC-ANTHROPIC | [Research](https://www.anthropic.com/research) 返回 August 08-10/12/26/31；Platform 08-20→08-26 | 已检查 | 公开目录切片无完整历史快照 |
+| SRC-GOOGLE-AI | [DeepMind 第 2 页](https://deepmind.google/blog/page/2/) 从 September 经 7 项 August 到 July；[Google Research RSS](https://research.google/blog/rss/) 08-21→AgentHands（北京时间 08-26）；论文目录仅主题定点 | 已检查 | RSS 与精选切片不等每日论文全集 |
+| SRC-META-AI | [FAIR 结果](https://ai.meta.com/results/?content_types%5B0%5D=publication) / [Blog](https://ai.meta.com/blog/) 可读切片与限时主题搜索，未定位当窗确证 | 受阻 | 无稳定可分页的当日日历截面，不判零 |
+| SRC-QWEN | [官方模型目录](https://qwen.ai/api/v2/article/retrieval?type=qwen_ai&language=en-US) 当窗无日期命中；[npm](https://registry.npmjs.org/@qwen-code%2Fqwen-code) 仅精确 08-25 nightly，和前一版去重后定点审 | 已检查 | 不据 changelog 推断整版行为 |
+| SRC-DEEPSEEK | [官方 API 更新](https://api-docs.deepseek.com/updates/) 09-10→08-21→08-13，公开组织创建序列扫到 08-13 deepseek-harness | 已检查 | 仓库创建时间不证明全部制品发版 |
+| SRC-MOONSHOT | [平台博客](https://platform.kimi.com/blog)与研究目录近界 07-31；Kimi Code 0.38.0（08-20）→0.39.0（08-27），组织仓无 8 月新建项 | 已检查 | 只对已读切片作判断 |
+| SRC-TENCENT-HUNYUAN | 官方动态 Research“全部”保留已生效的停止边界；本次未访问，也未换入口或工具绕行 | 受阻 | 未取得历史目录，不断言新窗零命中 |
+| SRC-ZAI | [Research](https://www.zhipuai.cn/zh/research) 08-14→08-26；release notes 08-18→08-26；仓库新建切片 08-06→08-26 | 已检查 | GLM-5.3-Flash 是北京时间 08-26，不移入本窗 |
+| SRC-BYTEDANCE-SEED | [论文目录](https://seed.bytedance.com/en/public_papers) 第 1 页 08-26→08-18，Research 精选 08-05，组织仓近界 08-17 | 已检查 | 精选目录不替代全站历史 |
+| SRC-BAIDU-ERNIE | [Research All](https://ernie.baidu.com/research/) 可见 19 个日期，近界 05-09 与 11-05；GitHub release 只见 2025-06-30 的 ernie-4.5 | 已检查 | 无当窗定位的技术正文 |
+| SRC-XIAOMI-MIMO | [公开 Paper / Blog](https://mimo.xiaomi.com/) 与 [组织仓](https://github.com/XiaomiMiMo) 创建日期切片；未找到可定日的正文或新仓 | 受阻 | 公开页没有可审的当月日期截面 |
+| SRC-MINIMAX | [EN](https://www.minimax.io/blog) / [ZH](https://www.minimax.cn/blog) 08-13→10-19；Agent Tech Blog 只到 09-19，组织新建记录 08-17 后无当窗项 | 已检查 | 只覆盖具名技术入口与可见制品 |
+| SRC-ARXIV | 12 个 [08-25 官方 Catchup](https://arxiv.org/catchup?subject=cs.CL&date=2026-08-25) 到 New/Cross/Replacement 尾；按主线找具名题摘、跨列去重并核精确版本。原 503→55 属历史滚动窗，不作为新窗分母 | 已检查 | 分类不是候选全集；9 个 replacement 信号中仅 2 项实质变更入表 |
+| 补检：[DataCite](https://api.datacite.org/dois/10.48550/arXiv.2608.22215) | 17 个具名 DOI 的 exact-ID 字段，只辅助日期和身份；当日公布以官方 Catchup 为主 | 已检查 | 登记时间不是实际公开时刻 |
+
+实际停止位置、精确日期回执与代表性排除见[当日补查证据](../_sources/daily-20260826/SUPPLEMENT_20261121.md)，原分类实据见[官方发现记录](../_sources/daily-20260826/DISCOVERY_20261121.md)。
 
 ## 3. 候选与判断
 
@@ -90,6 +100,23 @@
 | [PeakBench: Benchmarking Resource-Aware Tool Invocation in LLM Agents](https://arxiv.org/abs/2608.24509v1) | 2026-08-26T08:00:00+08:00 | 分离 tool dependency planning 与 resource-constrained physical scheduling，避免逻辑正确掩盖资源溢出；3 + 3 + 2 = 8 | 深入完成 | 整合：AGENT-WORKFLOW，[Ch81](../../../../books/part-07-agent/81-workflow.md)；加入 logical-plan/physical-schedule 双层验收 |
 | [When “Must” Becomes “Maybe”: Constraint Weakening in LLM Agent Workflows](https://arxiv.org/abs/2608.24569v1) | 2026-08-26T08:00:00+08:00 | 证明摘要、计划与 handoff 可保留内容却削弱 action-binding constraint，需显式保留 authority/fallback/consequence；3 + 3 + 3 = 9 | 深入完成 | 整合：AGENT-WORKFLOW，[Ch81](../../../../books/part-07-agent/81-workflow.md)；加入 operational-state preservation 与下游 containment |
 | [Evidence Blindness in Direct Corpus Interaction: Persistent Navigation with AtlasNav](https://arxiv.org/abs/2608.24764v1) | 2026-08-26T08:00:00+08:00 | 将 evidence availability 分解为 surfacing、opening 与 decisive-fragment realization，并复用持久 corpus structure；3 + 3 + 2 = 8 | 深入完成 | 整合：AGENT-RAG，[Ch76](../../../../books/part-07-agent/76-rag.md)；加入 finite-budget evidence realization 与 persistent navigation |
+| [Jalapeño first results](https://openai.com/index/jalapeno-first-results/) | 2026-08-25 | 同域显式放置 KV、按阶段匹配算力、内存与互联，为固定两池提供硬件共设计的可行对照；2 + 3 + 2 = 7 | 深入完成 | 已有覆盖：INFER-PD-DISAGGREGATION，[Ch55](../../../../books/part-05-inference-system/55-pd-disaggregation.md#共驻与分离之间把同一资源池分时或分区使用) 已解释同域分时/分区及分池回退 |
+| [Qwen Code v0.22.0-nightly.20260825.22bb5e8b9f](https://github.com/QwenLM/qwen-code/releases/tag/v0.22.0-nightly.20260825.22bb5e8b9f) | 2026-08-25 | 绑定已保存脚本的许可范围、明确委派审批输送与会话缓存读边界，而非把模型提示当授权；2 + 2 + 2 = 6 | 深入完成 | 已有覆盖：PLATFORM-SECURITY，[Ch72](../../../../books/part-06-ai-infrastructure/72-security.md) 已分开提示、授权对象与 effect gate |
+| [Risa: Disagree to Explore, Agree to Commit](https://arxiv.org/html/2608.22191v1) | 2026-08-25 | 根据探索和提交阶段改变内部 routing 一致性用途，并在同候选池核选择收益；2 + 2 + 2 = 6 | 标准完成 | 仅报告：router 指纹是特定 MoE 的候选排序，不是补丁验收 |
+| [Dual-Layer Agentic Memory](https://arxiv.org/html/2608.22215v1) | 2026-08-25 | 在线不写／新增／更新的成本级联与离线选择性参数固化分开；2 + 2 + 2 = 6 | 标准完成 | 仅报告：固定知识流未可靠验收撤销、失效传播或跨域迁移 |
+| [WAM-OPD](https://arxiv.org/html/2608.22364v1) | 2026-08-25 | 学生轨迹决定训练状态，动作分支仍消费自己的预测视频，减少训练与运行条件错位；2 + 2 + 2 = 6 | 标准完成 | 仅报告：两任务先导、固定 trace 更新后不继续保证 on-policy |
+| [Modality Masking Mechanism (M3)](https://arxiv.org/html/2608.22419v1) | 2026-08-25 | 同一 query-based VLA 内区分按视角/动作 query 的 structured mask 与通用 dropout；2 + 2 + 2 = 6 | 标准完成 | 仅报告：特定双臂相机与控制设置，不重新定义缺传感器时动作许可 |
+| [MOSH-WM](https://arxiv.org/html/2608.22750v1) | 2026-08-25 | 把可读的 mask-derived 相空间和外观/身份 context 分开，并比较长滚动误差；2 + 2 + 2 = 6 | 标准完成 | 仅报告：被动合成视频，不能替代动作干预/物理控制验收 |
+| [LpWM: A Case for Sparse Representations in World Models](https://arxiv.org/html/2608.22764v1) | 2026-08-25 | 用有限期网格构造和稠密／稀疏容量扫描分开证明，显示表示几何可改变足够的转移预测器容量；2 + 2 + 3 = 7 | 深入完成 | 整合：MULTIMODAL-WORLD-MODELS，[Ch25 §Anti-collapse](../../../../books/part-03-multimodal-world-models/25-multimodal-world-models.md#anti-collapse-约束还要保留可规划的几何) |
+| [Experience-Amortized Reranking (EARM)](https://arxiv.org/html/2608.22767v1) | 2026-08-25 | 将直接打分和历史补全后的相关性分账，有限在线预算逐次校正候选排序；2 + 2 + 2 = 6 | 标准完成 | 仅报告：单一对话记忆流，冷启动和 shift 无自适应保证 |
+| [ParallelWorld](https://arxiv.org/html/2608.22971v1) | 2026-08-25 | 未来搜索可逐层验中间观察并剪枝，暴露并行宽度增加不总提高任务表现；2 + 1 + 2 = 5 | 标准完成 | 仅报告：受限 embodied 问答，完整预算及真机控制未验 |
+| [Structured Suffix Modeling](https://arxiv.org/html/2608.23167v1) | 2026-08-25 | 去噪可按 suffix 区域保留少量位置，并保留上轮提案状态而非统一重置；2 + 2 + 2 = 6 | 标准完成 | 仅报告：所测固定 canvas / 模型的贪心近似，不给流式提交或质量保证 |
+| [EchoWM](https://arxiv.org/html/2608.23189v1) | 2026-08-25 | 统一离散与连续相机控制的度量轨迹，区分 AV 共同生成与摄像机跟随；2 + 2 + 2 = 6 | 标准完成 | 仅报告：相机意图不授角色、物体或物理控制语义 |
+| [DG-Mem](https://arxiv.org/html/2608.23268v1) | 2026-08-25 | 用整套注入规则的边际贡献训练检索权重，测试时固定外部记忆；2 + 2 + 2 = 6 | 标准完成 | 仅报告：有限留出题的作者评价，不证明规则真实、独立或可迁移 |
+| [CounterAlign](https://arxiv.org/html/2608.21740v1) | 2026-08-25 | 错配指令监督 critic／discriminator，不能当有效 actor 示范；2 + 2 + 2 = 6 | 标准完成 | 仅报告：数据支持域内的反事实样本，不是环境反事实真值 |
+| [INDI: Act with Intent](https://arxiv.org/html/2608.23478v1) | 2026-08-25 | 执行视频仅供训练教师，部署动作解码器用当前观察推断局部意图；2 + 2 + 2 = 6 | 标准完成 | 仅报告：受测策略和局部示范范围，不把教师意图当行动授权 |
+| [Answer First, Reason Later v2](https://arxiv.org/html/2608.05687v2) | 2026-08-25 | 重要修订：等时延迟答案位与推理位，缩窄 v1 的因果主张；不重复评分 | 深入完成 | 已有覆盖：MULTIMODAL-GENERATIVE-PARADIGMS，[Ch24 Masked generation](../../../../books/part-03-multimodal-world-models/24-multimodal-generative-paradigms.md#masked-generation未知位置与已知位置) 的提交位置与步密度 |
+| [Finite-Sample Metric Non-Collapse v2](https://arxiv.org/html/2608.07265v2) | 2026-08-25 | 重要修订：加入已训练模型的有限点集后验检验，区别证书与训练前类一致阈值；不重复评分 | 深入完成 | 仅报告：有限网格、紧域及正则余量前提，实际通用 encoder 尚无同类保证 |
 
 ## 4. 证据与知识整合
 
@@ -313,21 +340,101 @@ PeakBench 以 executable dependency annotation 与 measured resource profile 分
 
 AtlasNav 将有限预算下的 evidence realization 分为 surfaced、opened 与 decisive-fragment exposed，并以一次构建的 persistent corpus atlas 代替每次查询在线重建结构。BrowseComp-Plus、PhantomWiki 与企业语料结果不证明所有 corpus 都适合相同索引；Ch76 已把可访问性、导航状态、证据实现和最终 sufficiency 分离。
 
+以下为本次补窗的证据，不替换上述原 55 项。
+
+### [Jalapeño first results](https://openai.com/index/jalapeno-first-results/)
+
+§Architecting/Appendix 显示厂商把 compute-heavy prefill、bandwidth-heavy decode 留在同一连通域，并通过显式放置模型状态减少跨域移动。InferenceX 比较 nominal 8k/1k 的 GPT‑OSS 120B/GB200、DeepSeek R1 670B MXFP4 和 Kimi K2.5 1T MXFP4/GB300，分别看 matched TBT、峰值与 E2E；这些不是同一个工作点。作者以额定 package TDP 归一，不是双方芯片、整机或机架同口径实测。精确 batch/concurrency、实际流量、质量等价和完整 SLO 缺失，不搬倍数。 [同日解读](https://openai.com/index/the-full-stack-behind-abundant-intelligence/)同族。Ch55 已解释同域动态分区、带宽仍共享与独立两池回退；Ch49 已解释显式数据移动。此对照不证明单域一定优于分池，也未公开能替换现有策略的调度机制。
+
+### [Qwen Code v0.22.0-nightly.20260825.22bb5e8b9f](https://github.com/QwenLM/qwen-code/releases/tag/v0.22.0-nightly.20260825.22bb5e8b9f)
+
+按发布约束变化作局部深审。[#9806](https://github.com/QwenLM/qwen-code/pull/9806) 是模型可见的显式 opt-in 描述，不是执行 gate。[#9837](https://github.com/QwenLM/qwen-code/pull/9837) 的实际变更禁止 inline script 持久预许可，已保存文件的持久范围绑定到所选路径而非内容哈希。[#9793](https://github.com/QwenLM/qwen-code/pull/9793) 明确把批准送到可处理的上级，否则拒绝；[#9471](https://github.com/QwenLM/qwen-code/pull/9471) 使会话作用域不匹配时背景快照读取退让。核作者回归报告及发布提交链，不把回归当完整产品实施或生产保证。Ch72 的实际授权对象和 effect-time 核验已承载原则，Ch78 的“请求意图不能扩大执行范围”也解释软提示边界。
+
+### [Risa: Disagree to Explore, Agree to Commit](https://arxiv.org/html/2608.22191v1)
+
+§§3.3–3.6、4、5、7 把同一决策位置的 MoE router 信号分别用于探索分支的差异和补丁提交位置的一致性。SWE-bench Verified 的 uniform / text / routing 选择从同一 steered patch 池取样，Qwen 迁移须重拟角色质心；该终选对照不证明 steering 所有成本回收。生成时和终选时的验证还须分开：选择不运行独立测试不等补丁无需 evaluator。依赖开放 router trace 及任务格式，不套到密集或闭源模型。
+
+### [Dual-Layer Agentic Memory](https://arxiv.org/html/2608.22215v1)
+
+§§3.2–3.4、4.1–4.5 让小模型先判外部事实写入类型，低把握才问大模型，再在独立 slow path 选择参数固化。与穷尽储存/不写等对照分开测流式问答与调用成本；结论绑定 1.7B/8B 级联、作者的 streaming benchmark 与特定训练步骤。维护规则、SFT、验证都要付费；要可撤销、可审计或跨来源有冲突时，参数记忆不能取代有版本的外部记录。
+
+### [WAM-OPD](https://arxiv.org/html/2608.22364v1)
+
+§§4.1–4.4、5.3、6 以释放版学生采集的历史为固定训练源，teacher 标注视频与动作，学生 action 分支用自己的生成视频作为条件。原学生和 LoRA 更新在两个 RoboTwin 2.0 clean pilot 任务配对比较；改善不等广泛仿真或实机。更新后状态分布会改变，需要重新采集才能维持 on-policy；共享 adapters 的双损失交互尚未隔离，不以视频改善替代执行验收。
+
+### [Modality Masking Mechanism (M3)](https://arxiv.org/html/2608.22419v1)
+
+§§3–5，Tables 3–4：训练用部分视角和 query 缺失作为观测扰动；没有把硬件传感器移除作为部署优化。固定 query-based VLA 的消融中，保留 ego camera、对 wrist view 的成组 mask 与 query mask 组合优于泛化 dropout，证据只覆盖这组双臂视角、任务和评估。某传感器是真正必要的安全输入时，应继续要求它有效，而非因训练结果许可盲执行。
+
+### [MOSH-WM](https://arxiv.org/html/2608.22750v1)
+
+§§3–5 把冻结 slot encoder 的 mask moments / temporal difference 当可追踪的状态坐标，以 learned energy 仅软引导 bounded increment；causal visual context 另管外观，按时刻合成可解码 slots。OBJ3D 的固定 prefix、后续 rollout、角色状态与外观曲线及消融支持局部设计；CLEVRER/Physion 的迁移设置和指标并不完全相同。不能把 soft Hamiltonian 当已验证能量守恒，也不能从被动影片导出任意动作物理。
+
+### [LpWM: A Case for Sparse Representations in World Models](https://arxiv.org/html/2608.22764v1)
+
+§§2–4、Proposition 1/Corollary 1、Fig. 3 与容量扫描将构造与实测分开。紧状态/动作域、对状态一致 Lipschitz 的确定离散系统可用一热量化格及依动作选取的矩阵推进，固定期误差随覆盖细化而降；代价是高维格数量随维度急增，学到的分布式稀疏码不承继这份精确性质。相同 encoder 架构下，简单 Wall 近饱和，PushT 最弱预测两边都失败、LeWM 差距在中间容量显现，容量高时接近；VICReg 对比是另一训练目标。Ch25 在 anti-collapse 后写入“表示改变足够的预测器容量”一段，保留稠密、简单预测器及独立闭环验收的适用条件；独立写后已核。
+
+### [Experience-Amortized Reranking (EARM)](https://arxiv.org/html/2608.22767v1)
+
+§§III–VI、VIII：语义索引召回后，以此前查询累积的稀疏相关性矩阵估计漏打分的候选，仍直接评分一部分；不让未来查询评分进入先前的时间点。对话记忆基准比较 semantic retrieval、LLM relevance 和混合补全，回答质量与直接评分预算分算。预算随 query index 固定，历史和 LLM 点式分数失配会传播放大；依旧需要冷启动或漂移时直接评分，不能把矩阵估计当新的事实。
+
+### [ParallelWorld](https://arxiv.org/html/2608.22971v1)
+
+§§3、4.1–4.4：在 ESI-Bench 比较单步探索与多步展望，把中间模拟转移交给 verifier 剪枝、最后只用入选轨迹回答。在同 answer backbone 下，固定 (K) 与预定义宽度对照含 Regional Boundary 上 (K=2/3) 反胜的例子，不由准确率断言全流程省算或普适最优。仿真偏差、丢弃分支的互补证据及 verifier 错误仍在。
+
+### [Structured Suffix Modeling](https://arxiv.org/html/2608.23167v1)
+
+§§3.2、4.1–4.8 将 suffix 按局部／中部／尾部的结构角色保留不同位置，并从上轮 decode 带入候选表征。对同模型的窗口基线与区域消融显示，中部边界和尾部保留影响速度及准确性，但叠加 early termination、并行解码和 KV 的长序列 headline 不能当单机制倍率。仅限所测 DLM、保持 canvas 与实际生成协议可比；保留表征不等提交 token 或保持采样分布。
+
+### [EchoWM](https://arxiv.org/html/2608.23189v1)
+
+§§3.3、4.2–4.5、5.1/5.5、7：先将离散命令和连续 pose 映射到统一相对 6-DoF 度量轨迹，按数据条件逐步协调画面、声音和控制。导航基准和消融支持所测相机跟随、AV 时序与画面质量，不证明可查询物体状态、角色动作许可、碰撞或确定性转移；越出校准运动域仍需别的验证。
+
+### [DG-Mem](https://arxiv.org/html/2608.23268v1)
+
+§§3、4、5 将 exemplar 与 schema 分为两层，冻结 model 和 test-time memory；训练离线只变动注入规则子集，用集合边际收益调规则检索。作者在 MathVista、MMMU/Pro 上比较无记忆和单层记忆及归因消融。样本子集与固定回答器决定得分，交互权重不等逐规则因果真值；离线 rollout、构建与重估成本仍在，不因关闭权重就宣称在线免费或抗漂移。
+
+### [CounterAlign](https://arxiv.org/html/2608.21740v1)
+
+§§3、4.2–4.5：在已有成功演示上换指令生成错配标注，主要改善 alignment reward / critic。LIBERO-PRO 与实机受测设置的消融显示，直接在 actor 端拿错配示范训练并不稳定增加收益；训练对照应固定 demonstration 量。语义等价或模糊指令可能构成错标，不按模型内 reward 当真实反事实状态或通用安全条件。
+
+### [INDI: Act with Intent](https://arxiv.org/html/2608.23478v1)
+
+§§3、4.1/4.4、Appendix B.1：训练教师从已执行片段给局部意图目标，部署解码器只能读当前普通输入恢复意图。匹配 GR00T 对照固定示范和优化预算，Table 6 区分额外自由 latent、动作后未来视觉监督和 intent-aware 方案，示范规模不同的 checkpoint 不当同预算对照。不能因 teacher 解读有用就把它视为真实意图或交给它动作权。
+
+### [Answer First, Reason Later v2](https://arxiv.org/html/2608.05687v2)
+
+§§3.5–3.6、4.3–4.4、6：640 个 GSM8K 派生四选一例，持有一个答案 slot 或时间最接近的推理 token，相同延迟及每步提交数。三模型上答案位延迟优于匹配推理位，但未匹配 token 的语义影响；答案位预留改变自身提交时机，代码生成对照未分辨到收益。旧 v1 中 frontier gating 与提交位置的判断保留；此次用更严格比较限定因果解释，不能从强制输出接口推到任意自由生成。Ch24 已分清每步提交密度和可提交位置，保不确定度，不再改书。
+
+### [Finite-Sample Metric Non-Collapse v2](https://arxiv.org/html/2608.07265v2)
+
+§7.5 Proposition 7.14 允许训练后在有限网检查 directional defect、separated-pair margin 和 dynamics residual，并用已验证的 Lipschitz 与 fill-distance 余量控制连续域；区别 §7.3 对全部近似极小点的训练前阈值。给定紧域、正则预算、覆盖和有界校准误差才能把证书交给 §8 的有限期 planning corollary；只扫网格样本或看到平均预测误差小是诊断，不是证书。保留 v1 理论与 spline/摆实验条件，不推广到任意 learned encoder 或真实闭环。
+
 ## 5. 缺口与下一步
 
-无
+以下前两段只留作原滚动窗的历史停止记录。
 
 503 个唯一身份已经按完整题目与摘要完成语义准入，最终分母为 55；55/55 均已完成 exact-v1 HTML/PDF、机制、评价、限制与 withdrawal 核验，当前页面未见 withdrawn 标记。最终处置为：29 项已有覆盖，26 项完成 Books 整合，没有仅报告或待审项。其余身份以范围外、单领域应用、局部指标改进或重复现有长期命题等具体理由在分母前关闭。
 
 此前漏失的 10 项已经全部恢复到候选表与 Source Review。智谱 Research 页的 `GLM-5.3-Flash` 事件为 `2026-08-26T14:00:00Z`（北京时间 22:00），归属 08-27 Daily，不扩张本窗；当前没有待补材料、待审证据或待写 Books 条目。
 
+- 本窗无尚可执行的待办。终态保留项不用于正面证据、Books 或无遗漏断言；以下是定点重开条件。
+- 腾讯混元动态 Research 的既有平台停止限制仍生效。只有平台恢复并允许访问本窗“全部”目录，或用户提供带日期的官方目录原件时，才定点重开。Meta 和 MiMo 缺可复核的当日历日索引；若后来取得官方日期快照或具体同日正文，只定点重开受影响行，辅助检索不代替完整召回。
+- Jalapeño 的硬件路径与额定功耗归一仅为厂商案内证据；需要同模型、质量及实际负载下双方的完整 benchmark run 元数据和同口径系统功率，才重开倍率或能源结论。现在不把这些命题作为候选正文或 Books 的正面证据。
+- 窗外线索：[AgentHands](https://research.google/blog/agenthands-generating-interactive-hand-gestures-for-spatially-grounded-agent-conversations-in-xr/) 的 RSS 原值为 `2026-08-25T19:10:59Z`，北京 08-26；若在真实归属日报恢复，先核其姿态生成机制和 XR 场景的可迁移差额。本日不重开 08-27，也不计入补窗。
+
 ## 6. 复核
 
-复核者：fresh-context 独立智能体
-结论：通过
+原滚动窗复核者：fresh-context 独立智能体
+原滚动窗结论：通过
 
 独立回放确认窗口为 `2026-08-25 09:00～2026-08-26 09:00`（Asia/Shanghai），503 个 arXiv 唯一身份按 official-announcement owner 归属本日；55 个候选均属于该批次，表格与 55 个 Source Review 一一对应，V2 加总和审阅路由一致。55/55 的 exact-v1 HTML 或 PDF 可访问，未见 withdrawn 标记。`2608.24115` PonderPounce 与 `2608.24214` MetaRAG 不在本日批次，未被错误纳入；`2608.24070` Compression Trinity 没有独立于既有组合压缩结论的新 canonical 机制，分母前关闭合理。
 
 false-negative 复核恢复了 10 项；false-positive 复核将 12 个重复写作建议降为已有覆盖。26 个 `Integrate` 均在正确 canonical owner 的机制正文中形成可定位的 Why/Mechanism/Trade-off/Evidence boundary，29 个 `Existing Coverage` 也逐项回到现有具体命题，没有用抽象 owner 名称替代对读。
 
-本日报的来源、候选分母、证据、Books 写回与写后语义审计均已闭合。
+上面的历史通过只对原 55 项及原窗口生效。
+
+复核者：`/root`（独立于补查作者 `/root/aug26_author`）
+结论：通过
+
+按本日实际日源和批次复核 17 个新增家族及其处置；独立从五个主题类别公告核 13/13 项新刊、从替换段核 2/2 项 exact-v2，并定点核早期 ACL / 作者原文、领域排除及有明确变更信号的修订。复查 Jalapeño 首测和同族说明不混功耗/延迟口径；Qwen 说明、执行授权与缓存身份三者分开。LpWM 在 Ch25 的真实段落与章尾来源已写后复核，限定一热网格的理论条件、预测器容量对照和原稠密路径，不作全局线性或实机保证。对照原 55 行、原窗口与 §4 证据未改，V3、引用及 `git diff --check` 通过。外部目录限制不计为零，也不计为全部覆盖。

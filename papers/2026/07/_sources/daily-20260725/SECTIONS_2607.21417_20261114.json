@@ -1,0 +1,697 @@
+[
+  {
+    "tag": "h5",
+    "id": "modal-title",
+    "text": "Report GitHub Issue"
+  },
+  {
+    "tag": "p",
+    "id": "selectedTextModalDescription",
+    "text": "Content selection saved. Describe the issue below:"
+  },
+  {
+    "tag": "h1",
+    "id": null,
+    "text": "Towards Privacy-Preserving Federated Prompt Tuning under Data Heterogeneity: A Subspace-Decomposed Expert Approach"
+  },
+  {
+    "tag": "p",
+    "id": "abstract1.1",
+    "text": "Federated prompt tuning (FPT) enables collaborative adaptation of vision–language models (VLMs) using lightweight prompts. Existing methods often address heterogeneity and privacy through a split-prompt design under local differential privacy (DP), combining a shared prompt for global transfer with private prompts for local adaptation. However, a single shared prompt may over-smooth diverse transferable knowledge, weakening the balance between personalization and generalization. Multi-expert prompts (MEPs) can better capture this diversity, but enlarge the communicated space, increasing DP noise and communication cost while making robust expert composition more difficult. We propose FedSEPT , a privacy-preserving Fed erated S ubspace-decomposed E xpert P rompt T uning. Specifically, we employ Subspace-decomposed Expert Modeling (SEM) to parameterize multiple prompt experts with shared low-rank factors, a fixed public basis, and private residuals, thereby confining communication and DP perturbation to a compact factor space while enabling direct server aggregation in a common coordinate system. We further design Instance-aware Expert Fusion (IEF), which adaptively combines semantically complementary experts via on-device routing and performs efficient logit-level fusion using cached expert-specific text features. Extensive experiments on 11 heterogeneous benchmarks show that, under the same privacy constraints, FedSEPT achieves a better trade-off between local adaptation and global generalization than strong baselines."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "1. Introduction"
+  },
+  {
+    "tag": "p",
+    "id": "S1.p1.1",
+    "text": "Prompt tuning has been established as a standard paradigm for adapting large vision–language models (VLMs) by optimizing only lightweight context vectors while freezing the backbone ( Radford et al., 2021 ; Zhou et al., 2022b ; Zhou et al., 2022a ; Yao et al., 2023 ) . When combined with federated learning (FL) ( McMahan et al., 2017 ) , it gives rise to federated prompt tuning (FPT), which enables multiple clients to collaboratively adapt a shared foundation model without centralizing raw local data ( Zhao et al., 2023 ; Guo et al., 2023b ) . By communicating only prompt-related updates, FPT offers a parameter-efficient path for deploying VLMs in distributed environments such as mobile and edge systems. Despite its promise, practical FPT must confront two fundamental problems in real-world FL systems. On the one hand, client data often exhibit statistical heterogeneity, with substantial variation in label distributions, visual domains, and semantic concepts ( Kairouz and McMahan, 2021 ; Wang et al., 2026 ) . Such non-IID characteristics render a monolithic global adaptation suboptimal for individual local contexts. On the other hand, prompt updates can leak sensitive information, and an honest-but-curious or untrusted server may infer private client attributes through model updates via attacks such as membership inference ( Nasr et al., 2019 ; Nguyen et al., 2026 ) and gradient inversion ( Geiping et al., 2020 ; Sami et al., 2025 ) . Hence, privacy-preserving FPT under data heterogeneity emerges as a critical desideratum: the learned prompts should not only adapt to diverse local distributions, but also preserve transferable knowledge across clients, while the shared updates remain rigorously protected by formal privacy guarantees."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p2.1",
+    "text": "To address heterogeneity, existing FPT methods commonly adopt a personalized split-prompt paradigm ( Yang et al., 2023 ; Guo et al., 2023a ; Cui et al., 2024 ; Li et al., 2024 ; Fang et al., 2025 ; Zheng et al., 2025 ) , decomposing prompts into a shared global and a private local component. The shared part captures transferable knowledge across clients, whereas the private part remains on-device for local specialization. To protect the shared updates, local differential privacy (DP) ( Dwork, 2006 ) is then enforced by perturbing transmitted updates before communication, often via differentially private stochastic gradient descent (DP-SGD) ( Abadi et al., 2016 ) , which clips per-example gradients and injects calibrated Gaussian noise ( Wei et al., 2022 ; Lee et al., 2025 ) . While this paradigm provides a practical foundation for secure and heterogeneous collaboration, most existing frameworks still rely on a monolithic shared prompt to encode all transferable knowledge. This design becomes restrictive under severe heterogeneity, where clients often cluster around diverse latent semantics or visual regularities ( Ye et al., 2023 ; Bai et al., 2024b ) . Compressing such transferable cues into a single prompt yields an over-smoothed consensus, which blurs semantically distinct patterns and weakens the balance between local specialization and global generalization."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p3.1",
+    "text": "A natural remedy is therefore to move from a single shared prompt to multi-expert prompts (MEPs), where multiple shared prompt experts explicitly capture different modes of transferable knowledge. However, realizing an effective privacy-preserving FPT with MEPs immediately introduces two key challenges, as illustrated in Fig. 1 . 1 Privacy-Efficiency Dimensionality Curse . From the perspective of private optimization, introducing multiple shared experts substantially enlarges the dimensionality of communicated updates. Under local DP, this becomes particularly problematic because the expected squared norm of injected DP noise scales with the dimensionality of the privatized parameter space ( Zhou et al., 2021 ; Wang et al., 2024 ) . As a result, naively applying DP-SGD to high-dimensional MEPs can severely distort the delicate semantic geometry inherited from pretrained VLMs. Meanwhile, the linear growth of communication overhead with the number of expert prompts becomes prohibitive for bandwidth-limited edge devices. 2 Robust Expert Composition Barrier . From the perspective of expert utilization, the value of MEPs lies not in parameter expansion, but in whether multiple expert prompts can be seamlessly composed into an effective representation. This becomes more pronounced under local DP, where each shared expert prompt is perturbed independently, making conventional routing strategies less effective. Sparse top-1 selection ( Fedus et al., 2022 ) can make the model brittle by over-relying on a single noisy expert prompt, whereas naive uniform averaging ( Huang et al., 2023 ) weakens instance-level adaptation by ignoring input differences. Therefore, achieving a better balance between robust cross-client transfer and instance-specific adaptation requires a more effective expert fusion mechanism that can mitigate the impact of any single noisy expert while preserving input-dependent expert specialization. These limitations lead to a pivotal question: How can we equip privacy-preserving FPT with MEPs that achieve a stronger personalization–generalization trade-off, while remaining privacy-efficient under local DP?"
+  },
+  {
+    "tag": "p",
+    "id": "S1.p4.1",
+    "text": "To this end, we propose FedSEPT , a novel privacy-preserving Fed erated S ubspace-decomposed E xpert P rompt T uning. Motivated by prior evidence that adaptation updates of pretrained models often exhibit low-dimensional or low-rank structure ( Aghajanyan et al., 2021 ; Hu et al., 2022 ) , the key idea of FedSEPT is to enhance the expressiveness of shared knowledge while restricting private federated collaboration to a compact and stable space. First , to address 1 , we introduce S ubspace-decomposed E xpert M odeling (SEM) , which represents each prompt expert using a shared low-rank factor, a fixed public basis, and a client-private residual. DP-SGD is applied exclusively to the compact shared factors, ensuring local DP while avoiding high-dimensional perturbation. Only these low-rank factors are communicated and aggregated, substantially reducing communication cost, while the fixed public basis provides a consistent parameterization across clients. Second , to tackle 2 , we develop I nstance-aware E xpert F usion (IEF) , where an on-device router combines semantically complementary experts into an input-dependent representation. This design improves robustness against noisy experts while retaining instance-wise adaptation, thereby circumventing the pitfalls of both hard top-1 selection and uniform averaging. To make fusion efficient, we cache per-expert text features and perform fusion at the logit layer, avoiding repeated text encoding from dynamically mixed prompts. Our main contributions are:"
+  },
+  {
+    "tag": "p",
+    "id": "S1.I1.i1.p1.1",
+    "text": "We propose FedSEPT , a federated MEP tuning framework that explicitly disentangles structured diversity under local DP."
+  },
+  {
+    "tag": "p",
+    "id": "S1.I1.i2.p1.1",
+    "text": "We introduce Subspace-decomposed Expert Modeling (SEM), leveraging low-rank synchronization and fixed public basis to ensure privacy-efficient sharing and consistent global aggregation."
+  },
+  {
+    "tag": "p",
+    "id": "S1.I1.i3.p1.1",
+    "text": "We design Instance-aware Expert Fusion (IEF), enabling robust and efficient composition of semantically complementary noisy experts through on-device routing and logit-level fusion."
+  },
+  {
+    "tag": "p",
+    "id": "S1.I1.i4.p1.1",
+    "text": "Extensive experiments on 11 benchmarks demonstrate that, under the same privacy constraints, FedSEPT achieves a superior trade-off between local adaptation and global generalization. Code is available at https://github.com/yuCoryx/FedSEPT ."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "2. Related Work"
+  },
+  {
+    "tag": "p",
+    "id": "S2.p1.1",
+    "text": "Personalized Federated Prompt Learning. Federated prompt learning (FPL) achieves parameter efficiency by collaboratively optimizing lightweight prompts over frozen backbones. While early methods such as FedPrompt ( Zhao et al., 2023 ) and PromptFL ( Guo et al., 2023b ) validated this approach, their reliance on a global prompt limits adaptability under heterogeneity. To reconcile global sharing with local specialization, personalized FPL methods largely adopt decomposition-based designs. pFedPrompt ( Guo et al., 2023a ) optimizes local visual attention while maintaining shared language prompts. pFedPG ( Yang et al., 2023 ) introduces a prompt generation framework, utilizing a server-side generator for personalized prompts. FedPGP ( Cui et al., 2024 ) further models prompts as a superposition of shared and low-rank personalized components, FedOTP ( Li et al., 2024 ) introduces feature-level alignment via optimal transport, and FedPHA ( Fang et al., 2025 ) tackles structural heterogeneity via fixed-length global anchors and variable-length local carriers. Despite adapting effectively, these methods adhere to a single-shared-prompt paradigm, which tends to over-smooth heterogeneous transferable patterns and restricts the modeling of diverse shared knowledge. A recent exception, pFedMoAP ( Luo et al., 2025 ) , adopts a mixture-of-experts (MoE) ( Shazeer et al., 2017 ) composition. However, its proximity-based retrieval confines expert selection to similar peers, prioritizing experience reuse within local neighborhoods over discovering semantically complementary sources. As a result, it does not fully exploit the structural potential of multi-expert modeling for integrating diverse global knowledge toward cross-client generalization."
+  },
+  {
+    "tag": "p",
+    "id": "S2.p2.1",
+    "text": "Privacy-Preserving Federated Prompt Learning. Although FPL exchanges only a small number of prompt parameters, it still exposes client information through communicated updates and remains vulnerable to a semi-honest or curious server. Existing privacy-preserving FPL methods mainly fall into two categories. The first utilizes cryptographic protocols, such as secure aggregation or encrypted collaboration, to prevent direct access to client updates. For example, SecFPP ( Hou et al., 2025 ) strengthens privacy protection through secure aggregation, but such methods typically incur substantial system overhead, which limits their practicality in cross-device settings. The second line adopts DP, where noise is injected into prompt-related updates to provide formal privacy guarantees. Representative efforts such as DP-FPL ( Tran et al., 2025 ) offer better deployability, yet they struggle with the privacy-utility trade-off in high-dimensional prompt spaces and often overlook privacy risks during the training phase. More importantly, prior privacy-preserving FPL methods are largely tailored for single-prompt or weakly structured shared representations, and thus do not directly address how to preserve diverse transferable knowledge under local DP."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "3. Preliminaries and Motivation"
+  },
+  {
+    "tag": "p",
+    "id": "S3.p1.1",
+    "text": "Federated Prompt Tuning (FPT). In an FL system with K clients, each holding a private dataset 𝒟 k , FPT adapts a frozen VLM—such as CLIP ( Radford et al., 2021 ) , comprising a text encoder f ⁡ ( ⋅ ) and an image encoder g ⁡ ( ⋅ ) —to downstream tasks by optimizing only a learnable prompt 𝐏 ∈ ℝ L × d ( Guo et al., 2023b ) . Let 𝒫 c = { 𝐏 , w c } be the prompted text input for class c , where w c is the class token. For an image x , the prediction probability for class c is given by:"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E1",
+    "text": "| (1) | | q ⁡ ( y ^ = c ∣ x ) = exp ⁡ ( sim ⁡ ( g ⁡ ( x ) , f ⁡ ( 𝒫 c ) ) / τ ) ∑ j = 1 C exp ⁡ ( sim ⁡ ( g ⁡ ( x ) , f ⁡ ( 𝒫 j ) ) / τ ) , |"
+  },
+  {
+    "tag": "p",
+    "id": "S3.p1.2",
+    "text": "where sim ⁡ ( ⋅ , ⋅ ) denotes cosine similarity and τ is the temperature. Each client minimizes the local cross-entropy loss:"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E2",
+    "text": "| (2) | | min ⁡ 𝔼 ( x , y ) ∼ 𝒟 k ​ [ ℒ ce ​ ( x , y ) ] , ℒ ce ​ ( x , y ) = − log ⁡ q ⁡ ( y ^ = y ∣ x ) . |"
+  },
+  {
+    "tag": "p",
+    "id": "S3.p1.3",
+    "text": "At each communication round t , clients upload their prompts 𝐏 k ( t ) , which the server aggregates via weighted averaging and broadcasts as the updated global prompt 𝐏 ( t + 1 ) for the next round."
+  },
+  {
+    "tag": "p",
+    "id": "S3.p2.1",
+    "text": "Differential Privacy (DP). DP ( Dwork, 2006 ) ensures that a randomized mechanism’s output is insensitive to any single training sample."
+  },
+  {
+    "tag": "p",
+    "id": "S3.Thmtheorem1.p1.1",
+    "text": "A randomized mechanism ℳ : 𝒳 → ℛ satisfies ( ϵ , δ ) -DP if for any two neighboring datasets 𝒟 , 𝒟 ′ differing by one sample, and for any measurable subset S ⊆ ℛ , Pr [ ℳ ( 𝒟 ) ∈ S ] ≤ e ϵ Pr [ ℳ ( 𝒟 ′ ) ∈ S ] + δ , where ϵ bounds the privacy loss and δ ∈ [ 0 , 1 ) allows a small failure probability."
+  },
+  {
+    "tag": "p",
+    "id": "S3.p3.1",
+    "text": "In this work, we adopt the local DP setting to defend against an honest-but-curious or untrusted server. Unlike centralized DP, local DP requires each client to privatize its communicated updates before transmission ( Wei et al., 2022 ; Lee et al., 2025 ) , so that the server never observes raw client gradients or unprotected prompt updates."
+  },
+  {
+    "tag": "p",
+    "id": "S3.p4.1",
+    "text": "Split-Prompt FPT under Local DP. To cope with data heterogeneity while enforcing local DP, existing FPT methods frequently employ a personalized split-prompt architecture, which decomposes the prompt into a shared and a client-specific component ( Cui et al., 2024 ; Li et al., 2024 ; Fang et al., 2025 ) :"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E3",
+    "text": "| (3) | | 𝐏 = 𝐏 g + 𝐏 l or 𝐏 = [ 𝐏 g : 𝐏 l ] , |"
+  },
+  {
+    "tag": "p",
+    "id": "S3.p4.2",
+    "text": "where 𝐏 g captures transferable knowledge across clients, while 𝐏 l remains on-device for local adaptation. Under this paradigm, client-side DP-SGD ( Abadi et al., 2016 ; Lee et al., 2025 ) is applied strictly to the shared component 𝐏 g . Given a minibatch ℬ , the per-example gradients with respect to 𝐏 g are clipped and perturbed with Gaussian noise:"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E4",
+    "text": "| (4) | | 𝐠 ~ ℬ = 1 | ℬ | ​ [ ∑ ( x i , y i ) ∈ ℬ Clip ​ ( ∇ 𝐏 g ℓ ​ ( x i , y i ) , R ) + 𝒩 ⁡ ( 𝟎 , σ 2 ​ R 2 ​ 𝐈 ) ] . |"
+  },
+  {
+    "tag": "p",
+    "id": "S3.p4.3",
+    "text": "where Clip ​ ( 𝐠 i , R ) = 𝐠 i ⋅ min ⁡ ( 1 , R / ‖ 𝐠 i ‖ 2 ) is the clipping operator with threshold R , σ is the noise multiplier. The shared prompt 𝐏 g is then updated using the privatized gradient before upload, while the client-specific component 𝐏 l remains local."
+  },
+  {
+    "tag": "p",
+    "id": "S3.p5.1",
+    "text": "Motivation. Existing split-prompt FPT methods still rely on a single shared prompt 𝐏 g to capture transferable knowledge across clients. Under severe heterogeneity, diverse transferable cues from different clients are difficult to encode in one static shared context, which can lead to an over-homogenized shared prompt and a weaker personalization–generalization trade-off."
+  },
+  {
+    "tag": "p",
+    "id": "S3.p6.1",
+    "text": "Transitioning to multi-expert prompts (MEPs) provides a logical pathway forward, theoretically allowing distinct experts to specialize in diverse transferable patterns. Yet, extending privacy-preserving FPT with MEPs is non-trivial. First , introducing multiple experts enlarges the communicated parameter space, so DP perturbation is injected into a higher-dimensional update and the communication burden increases accordingly. Second , effective expert utilization becomes harder under local DP, since each expert is perturbed separately: sparse selection is brittle to noisy experts, whereas uniform averaging weakens input-specific adaptation. These challenges call for a federated MEP-tuning framework that is both privacy-efficient and capable of robust, input-adaptive expert fusion. Notations are summarized in Appendix A ."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "4. Methodology"
+  },
+  {
+    "tag": "p",
+    "id": "S4.p1.1",
+    "text": "We present FedSEPT , a Fed erated S ubspace-decomposed E xpert P rompt T uning based on Subspace-decomposed Expert Modeling (SEM) and Instance-aware Expert Fusion (IEF), together with a federated private optimization procedure."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "4.1. Subspace-Decomposed Expert Modeling"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.p1.1",
+    "text": "We begin by parameterizing multiple prompt experts in a compact shared space, while retaining client-specific structures locally."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "4.1.1. Expert Parameterization"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.SSS1.p1.1",
+    "text": "Each client maintains a library of M prompt experts. For client k , the m -th expert prompt is parameterized as"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E5",
+    "text": "| (5) | | 𝐏 k m = 𝐀 k m 𝐁 0 + 𝐑 k , m = 1 , … , M , |"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.SSS1.p1.2",
+    "text": "where 𝐀 k m ∈ ℝ L × r is the low-dimensional expert factor, 𝐁 0 ∈ ℝ r × d is a public data-independent basis, and 𝐑 k ∈ ℝ L × d is a client-specific residual. Here, L is the prompt length, d is the embedding dimension, and r ≪ d is the subspace dimension. The component 𝐀 k m ​ 𝐁 0 captures transferable knowledge, whereas 𝐑 k models client-specific information and remains local. Therefore, only { 𝐀 k m } m = 1 M are communicated and aggregated, separating global knowledge sharing from local personalization."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.SSS1.p2.1",
+    "text": "The basis 𝐁 0 is initialized independently of client data, distributed to all clients, and fixed throughout training. This shared basis places expert factors in the same coordinate system, which is necessary because low-rank factorizations are not unique: for any orthogonal matrix 𝐐 ∈ ℝ r × r , 𝐀𝐁 = ( 𝐀𝐐 ⊤ ) ​ ( 𝐐𝐁 ) . Learning client-specific bases would produce factor representations in incompatible coordinate systems, rendering direct averaging unreliable. By fixing a shared public basis, SEM aligns all expert factors within a common coordinate system and enables straightforward server aggregation. Meanwhile, the low-rank parameterization reduces the number of communicated parameters from M ​ L ​ d to M ​ L ​ r ."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "4.1.2. Expert Diversity Regularization"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.SSS2.p1.1",
+    "text": "Although the experts share the same basis, they should capture complementary patterns rather than redundant representations. We stack the vectorized expert factors as 𝐇 k = [ vec ⁡ ( 𝐀 k 1 ) , … , vec ⁡ ( 𝐀 k M ) ] ⊤ ∈ ℝ M × L ​ r , normalize its rows, and penalize the off-diagonal entries of the Gram matrix:"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E6",
+    "text": "| (6) | | ℒ div = ‖ Norm ⁡ ( 𝐇 k ) ​ Norm ⁡ ( 𝐇 k ) ⊤ ⊙ ( 𝟏 M × M − 𝐈 M ) ‖ F 2 , |"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.SSS2.p1.2",
+    "text": "where Norm ⁡ ( ⋅ ) denotes row-wise ℓ 2 normalization, and 𝐈 M is the identity matrix. Minimizing ℒ div discourages expert collapse and promotes specialization in complementary transferable knowledge."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "4.2. Instance-Aware Expert Fusion"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.p1.1",
+    "text": "With a diverse set of experts established, we next design an input-dependent mechanism to compose them for each sample."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "4.2.1. Instance-Aware Routing"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.SSS1.p1.1",
+    "text": "We employ a lightweight client-specific router to predict expert weights from visual features. Given an image x with normalized visual feature 𝐯 ⁡ ( x ) , client k extracts a task-specific representation using a learnable probe query 𝐮 k and computes the expert weights through a linear gate:"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E7",
+    "text": "| (7) | | 𝐡 k = MultiHeadAttn ⁡ ( 𝐮 k , 𝐯 ⁡ ( x ) , 𝐯 ⁡ ( x ) ) , 𝝅 k ​ ( x ) = Softmax ⁡ ( 𝐖 gate , k ​ 𝐡 k ) . |"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.SSS1.p1.2",
+    "text": "All routing parameters ( 𝐮 k and 𝐖 gate , k ) are personalized on-device."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.SSS1.p2.1",
+    "text": "To prevent a winner-takes-all collapse where a few dominant experts monopolize the assignments, we regularize the mean routing weights over a minibatch ℬ using a load-balancing loss:"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E8",
+    "text": "| (8) | | 𝝅 ¯ k = 1 | ℬ | ​ ∑ x i ∈ ℬ 𝝅 k ​ ( x i ) , ℒ gate = ∑ m = 1 M π ¯ k , m ​ log ⁡ ( M ​ π ¯ k , m ) . |"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "4.2.2. Logit-level Fusion"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.SSS2.p1.1",
+    "text": "Instance-aware composition could be performed at the prompt level by 𝐏 k ​ ( x ) = ( ∑ m = 1 M π k , m ​ ( x ) ​ 𝐀 k m ) ​ 𝐁 0 + 𝐑 k . However, such a design renders text features input-dependent, forcing the text encoder to re-evaluate every image-class pair and thereby negating the caching benefits of prompt tuning. We overcome this by shifting fusion to the logit level."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.SSS2.p2.1",
+    "text": "For each expert prompt 𝐏 k m and class c , we compute the normalized text feature 𝐭 k , c m = f ⁡ ( 𝒫 k , c m ) / ‖ f ⁡ ( 𝒫 k , c m ) ‖ 2 , where 𝒫 k , c m denotes the prompted class text using 𝐏 k m . Crucially, these per-expert text features are computed once after each prompt update and cached locally for reuse across samples. The per-expert class logits are obtained via standard cosine similarity, z k , c m ​ ( x ) = ⟨ 𝐯 ⁡ ( x ) , 𝐭 k , c m ⟩ / τ . Finally, we fuse these independent expert predictions into a single logit using the predicted sample-wise routing weights:"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E9",
+    "text": "| (9) | | z k , c ​ ( x ) = ∑ m = 1 M π k , m ​ ( x ) ​ z k , c m ​ ( x ) , p k ​ ( y ^ = c ∣ x ) = exp ⁡ ( z k , c ​ ( x ) ) ∑ j = 1 C exp ⁡ ( z k , j ​ ( x ) ) . |"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.SSS2.p2.2",
+    "text": "This late-fusion strategy replaces repeated text-encoder passes, which scale with | ℬ | ⋅ C , by inexpensive vector dot-products and lightweight routing, making dynamic expert composition practical in both training and inference."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "4.3. Federated Private Optimization"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS3.p1.1",
+    "text": "During local training, client k jointly optimizes the classification objective and the two structural regularizers:"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E10",
+    "text": "| (10) | | ℒ total = ℒ ce + λ div ​ ℒ div + λ gate ​ ℒ gate . |"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS3.p2.1",
+    "text": "To enforce local DP, we apply DP-SGD only to the shared factors 𝐀 k = { 𝐀 k m } m = 1 M . For a minibatch ℬ , they are updated as"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E11",
+    "text": "| (11) | | 𝐀 k = 𝐀 k − η | ℬ | ​ [ ∑ ( x , y ) ∈ ℬ Clip ​ ( ∇ 𝐀 k ℓ ​ ( x , y ) , R ) + 𝒩 ⁡ ( 0 , σ k 2 ​ R 2 ​ 𝐈 ) ] . |"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS3.p2.2",
+    "text": "where R is the clipping norm, σ k is the noise multiplier for client k ."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS3.p3.1",
+    "text": "After local optimization, each client k uploads its privatized shared factors 𝐀 k to the server. Since all clients use the same fixed public basis, the server performs expert-wise weighted aggregation directly:"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E12",
+    "text": "| (12) | | 𝐀 m , ( t + 1 ) = ∑ k n k ∑ j n j 𝐀 k m , ( t ) , m = 1 , … , M , |"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS3.p3.2",
+    "text": "where 𝐀 m , ( t + 1 ) denotes the updated global shared factor associated with the m -th expert at round t + 1 . The aggregated set 𝐀 ( t + 1 ) = { 𝐀 m , ( t + 1 ) } m = 1 M is then broadcast to participating clients for the next round. The overall training procedure is summarized in Alg. 1 ."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS3.p4.1",
+    "text": "Privacy Guarantee of FedSEPT. We now establish the privacy guarantee under the local DP threat model."
+  },
+  {
+    "tag": "p",
+    "id": "S4.Thmtheorem1.p1.1",
+    "text": "For client k , let q k = | ℬ | / n k denote the minibatch sampling rate, and let S k be the total number of local DP-SGD steps performed over all communication rounds. For any δ ∈ ( 0 , 1 ) , there exists a constant c > 0 such that, if the noise multiplier satisfies σ k ≥ c ⋅ q k ​ S k ​ ln ⁡ ( 1 / δ ) / ϵ , then the sequence of updates released by client k satisfies ( ϵ , δ ) -DP."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS3.p5.1",
+    "text": "At each local step, FedSEPT clips per-sample gradients of the shared expert factors and adds Gaussian noise before updating the released parameters. Each step is thus a subsampled Gaussian mechanism with sampling rate q k and noise multiplier σ k . By the moments-accountant analysis of DP-SGD ( Abadi et al., 2016 ) , composing privacy loss over S k steps yields the stated ( ϵ , δ ) -DP guarantee. Subsequent server aggregation based only on privatized factors incurs no additional privacy loss by DP post-processing ( Dwork, 2006 ) . ∎"
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "5. Experiments"
+  },
+  {
+    "tag": "table",
+    "id": "S5.T1.7",
+    "text": "| | | Food101 | Caltech101 | Flowers102 | DTD | OxfordPets | Methods | In | Cross | HM | In | Cross | HM | In | Cross | HM | In | Cross | HM | In | Cross | HM | PromptFL ( Guo et al., 2023b ) | 73.81 | 73.86 | 73.83 | 81.91 | 81.42 | 81.66 | 16.74 | 17.39 | 17.06 | 16.28 | 17.31 | 16.78 | 67.97 | 65.52 | 66.72 | FedPGP ( Cui et al., 2024 ) | 66.80 | 62.36 | 64.50 | 84.01 | 82.17 | 83.08 | 26.66 | 25.07 | 25.84 | 28.70 | 13.48 | 18.34 | 65.10 | 61.64 | 63.32 | FedOTP ( Li et al., 2024 ) | 95.56 | 45.35 | 61.51 | 98.98 | 67.32 | 80.14 | 86.12 | 42.13 | 56.58 | 91.42 | 11.64 | 20.65 | 99.10 | 50.41 | 66.83 | FedPHA ( Fang et al., 2025 ) | 95.34 | 25.48 | 40.21 | 98.96 | 55.52 | 71.13 | 95.79 | 22.38 | 36.28 | 92.27 | 7.28 | 13.50 | 98.98 | 19.60 | 32.72 | pFedMoAP ( Luo et al., 2025 ) | 81.04 | 69.40 | 74.77 | 83.41 | 81.38 | 82.38 | 84.00 | 49.25 | 62.09 | 18.32 | 19.17 | 18.73 | 74.10 | 67.01 | 70.38 | DP-FPL ( Tran et al., 2025 ) | 81.46 | 79.89 | 80.67 | 88.02 | 87.28 | 87.65 | 80.70 | 44.66 | 57.50 | 22.92 | 22.71 | 22.82 | 70.43 | 66.28 | 68.29 | FedSEPT | 92.22 | 71.82 | 80.75 | 97.68 | 82.40 | 89.39 | 92.72 | 50.11 | 65.06 | 79.89 | 25.99 | 39.22 | 97.56 | 83.95 | 90.24 |"
+  },
+  {
+    "tag": "table",
+    "id": "S5.T2.7",
+    "text": "| | | CIFAR-10 | CIFAR-100 | | β = 0.1 | β = 0.3 | β = 0.5 | β = 0.1 | β = 0.3 | β = 0.5 | Methods | In | Cross | HM | In | Cross | HM | In | Cross | HM | In | Cross | HM | In | Cross | HM | In | Cross | HM | PromptFL ( Guo et al., 2023b ) | 86.03 | 85.50 | 85.76 | 87.32 | 85.77 | 86.54 | 87.03 | 85.65 | 86.33 | 61.43 | 61.47 | 61.45 | 62.04 | 61.98 | 62.01 | 61.87 | 61.86 | 61.86 | FedPGP ( Cui et al., 2024 ) | 84.63 | 83.62 | 84.12 | 87.25 | 86.40 | 86.82 | 85.68 | 85.02 | 85.35 | 54.89 | 54.99 | 54.94 | 51.17 | 51.36 | 51.26 | 56.05 | 55.78 | 55.91 | FedOTP ( Li et al., 2024 ) | 96.63 | 59.97 | 74.01 | 95.54 | 76.86 | 85.19 | 93.77 | 82.14 | 87.57 | 84.61 | 48.27 | 61.47 | 77.20 | 59.29 | 67.07 | 73.91 | 62.90 | 67.96 | FedPHA ( Fang et al., 2025 ) | 96.69 | 54.95 | 70.08 | 95.28 | 70.90 | 81.30 | 93.79 | 79.29 | 85.93 | 85.64 | 46.92 | 60.63 | 78.28 | 56.62 | 65.71 | 74.38 | 60.49 | 66.72 | pFedMoAP ( Luo et al., 2025 ) | 91.89 | 79.43 | 85.21 | 91.93 | 81.92 | 86.64 | 90.84 | 83.28 | 86.90 | 63.64 | 57.07 | 60.17 | 61.11 | 58.71 | 59.89 | 60.54 | 58.77 | 59.64 | DP-FPL ( Tran et al., 2025 ) | 86.42 | 86.49 | 86.45 | 87.01 | 86.63 | 86.82 | 87.37 | 87.07 | 87.22 | 56.45 | 54.65 | 55.54 | 54.29 | 54.15 | 54.22 | 56.26 | 56.32 | 56.29 | FedSEPT | 92.59 | 83.48 | 87.80 | 92.77 | 85.81 | 89.15 | 90.85 | 86.86 | 88.81 | 77.54 | 58.67 | 66.80 | 72.42 | 63.64 | 67.75 | 70.27 | 65.96 | 68.05 |"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "5.1. Experimental Setup"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS1.p1.1",
+    "text": "Datasets. We evaluate FedSEPT across 11 benchmark datasets, categorized into three statistical heterogeneity settings."
+  },
+  {
+    "tag": "p",
+    "id": "S5.I1.i1.p1.1",
+    "text": "Pathological label skew . For fine-grained classification, we use five CLIP benchmark datasets: Food101 ( Bossard et al., 2014 ) , Caltech101 ( Fei-Fei et al., 2004 ) , Flowers102 ( Nilsback and Zisserman, 2008 ) , DTD ( Cimpoi et al., 2014 ) and OxfordPets ( Parkhi et al., 2012 ) . Following standard few-shot protocols ( Cui et al., 2024 ; Fang et al., 2025 ) , each client is assigned disjoint class sets to construct strict label heterogeneity."
+  },
+  {
+    "tag": "p",
+    "id": "S5.I1.i2.p1.1",
+    "text": "Practical label skew . For larger-scale and more realistic non-IID settings, we partition CIFAR-10 and CIFAR-100 ( Krizhevsky et al., 2009 ) via a symmetric Dirichlet distribution β ∈ { 0.1 , 0.3 , 0.5 } , thereby simulating heterogeneous client-level label distributions in edge networks."
+  },
+  {
+    "tag": "p",
+    "id": "S5.I1.i3.p1.1",
+    "text": "Domain and label skews . To assess robustness against compound shifts, we employ four domain adaptation benchmarks: PACS (4 domains) ( Gong et al., 2012 ) , Office31 (3 domains) ( Saenko et al., 2010 ) , OfficeHome (4 domains) ( Venkateswara et al., 2017 ) , and DomainNet (5 domains) ( Peng et al., 2019 ) . We apply a hierarchical partitioning strategy by first allocating specific domains to distinct clients, and then applying a secondary Dirichlet partition β ∈ { 0.1 , 0.3 , 0.5 } to inject intra-domain label skew."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS1.p1.2",
+    "text": "This rigorously tests the model’s ability to disentangle domain styles from class features. Details are provided in Appendix B.1 ."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS1.p2.1",
+    "text": "Counterparts. We compare FedSEPT with personalized federated prompt learning methods, including PromptFL ( Guo et al., 2023b ) , FedPGP ( Cui et al., 2024 ) , FedOTP ( Li et al., 2024 ) , FedPHA ( Fang et al., 2025 ) , pFedMoAP ( Luo et al., 2025 ) , and the privacy-preserving baseline DP-FPL ( Tran et al., 2025 ) . For a fair comparison under the same local-DP threat model, we apply DP only to the parameters uploaded to the server under an identical privacy budget. Accordingly, for DP-FPL, noise is added only to its communicated prompt component, while the locally decomposed prompt component remains unperturbed and is never uploaded. The non-private counterparts are similarly equipped with local DP on their shared global prompts."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS1.p3.1",
+    "text": "Implementation Details. We follow a unified implementation protocol ( Fang et al., 2025 ; Yang et al., 2025 ) . We use the pre-trained CLIP ( Radford et al., 2021 ) with a ViT-B/16 backbone. We run communication rounds T = 50 with local epochs E = 1 . Training and testing batch sizes are 32 and 128, respectively. Local optimization is SGD with learning rate 0.001. For the CLIP datasets, we set K = 10 clients, each holding a disjoint subset of classes. For CIFAR-10 and CIFAR-100, we scale to K = 100 clients with a 10% per-round participation rate to mimic realistic device availability. For multi-domain datasets, data from each domain is split across two clients, making K twice the number of domains. Prompts of length L = 16 and dimension d = 512 are initialized from a normal distribution. Unless otherwise specified, we set the privacy budget to ϵ = 1.0 and δ = 10 − 5 , with clipping threshold R = 1.0 . The noise scale σ is computed according to Theorem 4.1 . FedSEPT uses M = 4 experts, a subspace rank of r = 16 , and four attention heads for routing, with λ div = λ gate = 10 . More details are provided in Appendix B.2 ."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS1.p4.1",
+    "text": "Evaluation Metrics. We report two complementary metrics under heterogeneous federated settings. In-Client denotes the accuracy on each client’s test set, reflecting client-level personalization ability. Cross-Client denotes the accuracy on the aggregated test sets of all other clients, reflecting generalization beyond the local client distribution. We further report their harmonic mean (HM) , HM = 2 ⋅ Acc in ⋅ Acc cross Acc in + Acc cross , which better captures the trade-off between personalization and cross-client generalization. For each method, we report the mean client performance over the last 5 rounds."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "5.2. Performance Comparison"
+  },
+  {
+    "tag": "table",
+    "id": "S5.T3.7",
+    "text": "| | | PACS | Office31 | | β = 0.1 | β = 0.3 | β = 0.5 | β = 0.1 | β = 0.3 | β = 0.5 | Methods | In | Cross | HM | In | Cross | HM | In | Cross | HM | In | Cross | HM | In | Cross | HM | In | Cross | HM | PromptFL ( Guo et al., 2023b ) | 97.15 | 92.16 | 94.59 | 96.13 | 94.97 | 95.55 | 95.49 | 94.50 | 94.99 | 78.00 | 79.54 | 78.76 | 78.54 | 79.59 | 79.06 | 77.29 | 78.59 | 77.93 | FedPGP ( Cui et al., 2024 ) | 96.51 | 83.36 | 89.45 | 90.15 | 88.57 | 89.35 | 96.96 | 92.63 | 94.75 | 64.49 | 60.31 | 62.33 | 63.18 | 62.41 | 62.79 | 70.23 | 69.49 | 69.86 | FedOTP ( Li et al., 2024 ) | 98.70 | 87.12 | 92.55 | 98.03 | 92.73 | 95.31 | 98.07 | 93.28 | 95.62 | 94.73 | 78.44 | 85.82 | 93.40 | 82.38 | 87.54 | 93.76 | 83.53 | 88.35 | FedPHA ( Fang et al., 2025 ) | 98.63 | 85.41 | 91.55 | 98.15 | 91.81 | 94.87 | 98.15 | 91.92 | 94.93 | 95.75 | 76.93 | 85.31 | 94.02 | 81.40 | 87.26 | 94.88 | 82.68 | 88.36 | pFedMoAP ( Luo et al., 2025 ) | 97.97 | 87.72 | 92.56 | 97.80 | 92.57 | 95.11 | 97.67 | 92.75 | 95.15 | 83.64 | 77.61 | 80.52 | 83.45 | 79.87 | 81.62 | 83.49 | 79.70 | 81.55 | DP-FPL ( Tran et al., 2025 ) | 97.15 | 92.26 | 94.64 | 97.37 | 95.08 | 96.21 | 97.39 | 95.30 | 96.33 | 79.72 | 80.48 | 80.10 | 79.71 | 80.62 | 80.16 | 81.09 | 81.72 | 81.41 | FedSEPT | 97.61 | 92.54 | 95.01 | 97.94 | 95.21 | 96.56 | 98.06 | 95.65 | 96.84 | 91.48 | 81.49 | 86.20 | 91.70 | 84.45 | 87.93 | 92.87 | 84.50 | 88.49 |"
+  },
+  {
+    "tag": "table",
+    "id": "S5.T3.8",
+    "text": "| | | OfficeHome | DomainNet | | β = 0.1 | β = 0.3 | β = 0.5 | β = 0.1 | β = 0.3 | β = 0.5 | Methods | In | Cross | HM | In | Cross | HM | In | Cross | HM | In | Cross | HM | In | Cross | HM | In | Cross | HM | PromptFL ( Guo et al., 2023b ) | 79.98 | 79.89 | 79.93 | 79.71 | 79.66 | 79.68 | 80.05 | 79.93 | 79.99 | 71.88 | 61.72 | 66.41 | 71.90 | 61.34 | 66.20 | 71.77 | 62.05 | 66.56 | FedPGP ( Cui et al., 2024 ) | 79.92 | 76.25 | 78.04 | 77.86 | 75.35 | 76.58 | 79.02 | 77.41 | 78.21 | 74.61 | 57.09 | 64.68 | 73.01 | 60.60 | 66.23 | 73.26 | 61.50 | 66.87 | FedOTP ( Li et al., 2024 ) | 89.92 | 73.00 | 80.58 | 88.68 | 78.95 | 83.53 | 88.35 | 79.53 | 83.71 | 82.60 | 54.19 | 65.45 | 82.09 | 56.01 | 66.59 | 81.92 | 57.79 | 67.77 | FedPHA ( Fang et al., 2025 ) | 89.47 | 73.39 | 80.64 | 88.90 | 77.61 | 82.87 | 88.38 | 78.60 | 83.20 | 83.07 | 51.70 | 63.73 | 81.91 | 56.80 | 67.08 | 81.61 | 57.58 | 67.52 | pFedMoAP ( Luo et al., 2025 ) | 84.70 | 76.24 | 80.25 | 83.02 | 78.82 | 80.86 | 83.17 | 79.16 | 81.11 | 70.91 | 62.08 | 66.20 | 80.37 | 57.74 | 67.20 | 80.16 | 58.09 | 67.36 | DP-FPL ( Tran et al., 2025 ) | 82.40 | 81.60 | 82.00 | 82.00 | 81.26 | 81.63 | 82.39 | 81.88 | 82.14 | 76.59 | 59.22 | 66.79 | 75.34 | 61.38 | 67.65 | 75.18 | 63.45 | 68.82 | FedSEPT | 88.81 | 78.69 | 83.44 | 87.89 | 80.90 | 84.25 | 87.48 | 82.22 | 84.77 | 83.03 | 56.25 | 67.07 | 81.49 | 59.17 | 68.56 | 81.26 | 61.31 | 69.89 |"
+  },
+  {
+    "tag": "table",
+    "id": "S5.F4.3",
+    "text": "| | | | (a) Weight sensitivity | (b) Effect of the low-rank expert | (c) Effect of the subspace rank"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS2.p1.1",
+    "text": "Pathological Label Skew and Data Scarcity. As shown in Tab. 1 , FedSEPT achieves the best HM on all five datasets under pathological label skew. Its gains are particularly pronounced on Food101, DTD, and OxfordPets, where stronger Cross-Client accuracy than highly personalized methods such as FedOTP and FedPHA leads to substantially higher HM while retaining competitive In-Client performance. Fig. 3 further shows that reducing the number of shots mainly impairs cross-client generalization. Nevertheless, FedSEPT maintains strong Cross-Client accuracy and competitive In-Client performance across most low-shot settings. These results indicate that FedSEPT mitigates over-personalization and remains robust under both severe label isolation and limited local supervision."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS2.p2.1",
+    "text": "Practical Label Skew. Tab. 2 shows that FedSEPT remains consistently effective in larger-scale and more realistic federated settings. While PromptFL and FedPGP are competitive in some Cross-Client cases, they are generally weaker in In-Client accuracy; conversely, FedOTP and FedPHA often preserve stronger local accuracy but generalize less effectively across clients. As a result, FedSEPT achieves the best overall trade-off, especially on CIFAR-100."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS2.p3.1",
+    "text": "Domain and Label Skews. From Tab. 3 , FedSEPT achieves the best HM across all domain-and-label-skew settings. On PACS, the HM gains primarily stem from stronger Cross-Client accuracy while retaining competitive In-Client performance. On Office31 and OfficeHome, the gains are driven primarily by substantially stronger In-Client accuracy while maintaining competitive Cross-Client performance. On DomainNet, FedSEPT achieves a better balance between local fitting and cross-client transfer."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "5.3. Diagnostic Analysis"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS3.p1.1",
+    "text": "Hyperparameter Analysis. As shown in Fig. 4 , most combinations of ℒ div and ℒ gate outperform the unregularized baseline, with stronger gate regularization generally yielding stable improvements and a broad high-performing region. Increasing the number of experts initially enhances transferable diversity, whereas larger M provides no consistent gains and may introduce redundancy. Similarly, a moderate subspace rank offers a favorable balance between representation capacity and parameter efficiency, while larger ranks yield only limited improvements. We therefore adopt λ div = λ gate = 10 , M = 4 , and r = 16 as robust default settings."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS3.p2.1",
+    "text": "Ablation Study. We evaluate the main components under three representative data skews. Single removes both SEM and IEF, reducing FedSEPT to a single full-dimensional prompt. Full MEPs retains multiple full-dimensional experts but removes the low-rank decomposition, while w/o 𝐑 k removes the private residual. For fusion, Top-1 performs hard expert selection, whereas Uniform assigns equal weights without instance-aware routing. All component variants yield lower HM than FedSEPT across OxfordPets, CIFAR-10, and OfficeHome. Full MEPs remains consistently inferior, showing that the gains do not arise merely from adding more prompts. Removing 𝐑 k causes substantial degradation, especially on OxfordPets and OfficeHome, confirming the value of local personalization. Top-1 and Uniform also underperform the full model, demonstrating the effectiveness of soft instance-aware fusion."
+  },
+  {
+    "tag": "table",
+    "id": "S5.T4.5",
+    "text": "| | | OxfordPets | CIFAR-10 ( β = 0.1 ) | OfficeHome ( β = 0.1 ) | Method | In | Cross | HM | In | Cross | HM | In | Cross | HM | Single | 78.05 | 75.22 | 76.61 | 85.02 | 85.33 | 85.17 | 81.07 | 80.07 | 80.57 | Full MEPs | 77.66 | 73.92 | 75.74 | 86.20 | 86.62 | 86.41 | 81.62 | 80.85 | 81.24 | w/o 𝐑 k | 74.89 | 72.08 | 73.46 | 86.65 | 87.12 | 86.88 | 77.40 | 77.18 | 77.29 | Top-1 | 97.53 | 80.35 | 88.11 | 90.86 | 75.56 | 82.51 | 88.20 | 77.51 | 82.52 | Uniform | 97.29 | 82.75 | 89.43 | 92.20 | 81.87 | 86.73 | 87.93 | 77.74 | 82.53 | FedSEPT | 97.56 | 83.95 | 90.24 | 92.59 | 83.48 | 87.80 | 88.81 | 78.69 | 83.44 |"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "5.4. System Efficiency"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS4.p1.1",
+    "text": "We evaluate client-side efficiency in terms of bidirectional communication per round, inference latency and FLOPs, mean training time per round, and peak GPU memory during single-batch inference. FedSEPT-NC denotes the first inference pass before expert text features are cached, whereas FedSEPT-PF replaces logit-level fusion with prompt-level fusion and repeatedly invokes the text encoder for input-dependent prompts. With L = 16 , d = 512 , M = 4 , and r = 16 , full-prompt methods transmit 2 ​ L ​ d = 16,384 floating-point parameters per round, including upload and download, while FedSEPT exchanges only 2 ​ M ​ L ​ r = 2,048 shared-factor parameters, reducing communication from 64 to 8 KiB in 32-bit precision. As shown in Tab. 5 , cached FedSEPT achieves the lowest inference latency and FLOPs at 2.346 ms and 35.1 GFLOPs. FedSEPT-NC incurs a one-time cost for computing expert text features, whereas FedSEPT-PF is costlier in latency, training time, and memory because it repeatedly executes the text encoder. Although FedSEPT adds modest training overhead over several single-prompt baselines, its memory usage remains comparable, confirming the efficiency of low-dimensional communication and cached logit-level fusion."
+  },
+  {
+    "tag": "table",
+    "id": "S5.T5.5",
+    "text": "| | Method | Comm. (KiB) | Lat. (ms) | FLOPs (G) | Train (s/r) | Mem. (MB) | PromptFL | 64.00 | 2.889 | 255.6 | 0.787 | 809.7 | FedPGP | 64.00 | 2.893 | 255.6 | 0.892 | 809.7 | FedOTP | 64.00 | 3.395 | 476.1 | 0.927 | 821.6 | FedPHA | 64.00 | 2.932 | 255.6 | 0.919 | 826.4 | pFedMoAP | 64.00 | 2.917 | 255.7 | 0.892 | 806.5 | DP-FPL | 64.00 | 2.901 | 255.6 | 0.858 | 809.8 | FedSEPT-NC | 8.00 | 4.592 | 917.1 | 1.110 | 813.8 | FedSEPT-PF | 8.00 | 17.340 | 255.6 | 2.798 | 3546.7 | FedSEPT | 8.00 | 2.346 | 35.1 | 1.051 | 814.4 |"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "5.5. Defense Assessment Under Privacy Attacks"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS5.p1.1",
+    "text": "We evaluate two privacy attacks: membership inference attacks (MIAs) ( Nasr et al., 2019 ; Bai et al., 2024a ) and gradient inversion attacks (GIAs) ( Zhu et al., 2019 ; Geiping et al., 2020 ) ."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS5.p2.1",
+    "text": "Membership Inference. We consider logistic-regression attackers under two threat models and report mean AUC, final AUC, and HM accuracy. (1) The update-only attacker uses server-visible client updates. From each uploaded prompt tensor, it extracts the ℓ 2 norm, coordinate-wise quantiles, sparsity, and temporal drift, including update norms and cosine similarity over a sliding window. A standardized logistic-regression classifier then distinguishes member samples from non-members drawn from other clients. As shown in Fig. 5 (a), the attack remains close to random guessing, with FedSEPT’s final AUC ranging from 0.4487 to 0.5021 across privacy budgets. (2) The stronger update-and-query attacker additionally queries the final personalized model and augments the update features with prediction statistics, including maximum confidence, prediction margin, entropy, true-class probability, and cross-entropy loss. Since these outputs depend on unshared local states, they provide a stronger leakage channel. Fig. 5 (b) shows that local DP reduces FedSEPT’s final AUC from 0.9471 without DP to 0.5521 – 0.5790 for ϵ ∈ { 0.25 , 0.5 , 0.75 , 1.0 } , while preserving HM accuracy of up to 90.68 % . FedSEPT may exhibit slightly higher AUC than low-utility baselines because its accurate personalized predictions provide more informative query features; privacy leakage should therefore be interpreted jointly with utility."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS5.p3.1",
+    "text": "Multi-client Gradient Inversion. We audit four clients with four samples each. Since the server observes only prompt parameters before and after local training rather than per-step gradients, the attacker approximates an effective gradient as g ^ = − ( θ post − θ pre ) / η , where η is the local learning rate. Following DLG ( Zhu et al., 2019 ) and Inverting Gradients ( Geiping et al., 2020 ) , the attacker initializes a dummy image from random noise and optimizes it with Adam so that the surrogate prompt-learner gradient matches g ^ . We use multiple restarts, retain the lowest-loss reconstruction, apply total-variation regularization, and clamp pixels to the valid range after each step. We report pixel-level reconstruction quality using PSNR, semantic leakage using CLIP cosine similarity and top-1 agreement, and update matching using gradient cosine similarity. As shown in Tab. 6 , local DP suppresses semantic leakage for FedSEPT, reducing CLIP cosine similarity from 0.529 to − 0.013 and top-1 agreement from 0.938 to 0 ."
+  },
+  {
+    "tag": "p",
+    "id": "S5.F5.3",
+    "text": "(a) Update-only MIAs"
+  },
+  {
+    "tag": "p",
+    "id": "S5.F5.4",
+    "text": "(b) Update-and-query MIAs"
+  },
+  {
+    "tag": "table",
+    "id": "S5.T6.5",
+    "text": "| | | No DP | ϵ = 1 | Method | PSNR | CLIPCos | Top-1 | GradCos | PSNR | CLIPCos | Top-1 | GradCos | PromptFL | 8.992 | 0.501 | 0.750 | 0.859 | 8.862 | 0.057 | 0.063 | 0.032 | FedPGP | 9.083 | 0.052 | 0.400 | 0.217 | 9.074 | 0.016 | 0.063 | 0.040 | FedOTP | 9.189 | 0.497 | 0.938 | 0.790 | 8.896 | 0.034 | 0.000 | 0.026 | FedPHA | 8.808 | 0.456 | 0.500 | 0.858 | 8.680 | 0.054 | 0.125 | 0.032 | pFedMoAP | 8.940 | 0.500 | 0.875 | 0.603 | 8.870 | 0.046 | 0.313 | 0.031 | DP-FPL | 8.986 | 0.459 | 0.938 | 0.362 | 8.720 | 0.066 | 0.188 | 0.039 | FedSEPT | 9.620 | 0.529 | 0.938 | 0.236 | 8.952 | -0.013 | 0.000 | 0.052 |"
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "6. Conclusion"
+  },
+  {
+    "tag": "p",
+    "id": "S6.p1.1",
+    "text": "In this paper, we proposed FedSEPT, a privacy-preserving federated prompt tuning framework for heterogeneous clients. By combining subspace-decomposed expert modeling with instance-aware expert fusion, FedSEPT enables privacy-efficient and robust multi-expert collaboration under local DP. Extensive experiments on 11 benchmarks show that, under the same privacy budget, FedSEPT achieves a better trade-off between local adaptation and global generalization than existing baselines. The ablation study and attack analysis further confirm its effectiveness and privacy robustness."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Acknowledgments"
+  },
+  {
+    "tag": "p",
+    "id": "Sx1.p1.1",
+    "text": "This work was supported by the Beijing Advanced Innovation Center for Future Blockchain and Privacy Computing, the National Natural Science Foundation of China (U25B2070, 62372493), and the Beijing Natural Science Foundation (Z230001)."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "References"
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Appendix A Notations"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p1.1",
+    "text": "Tab. 7 summarizes the notation used throughout this paper."
+  },
+  {
+    "tag": "table",
+    "id": "A1.T7.5",
+    "text": "| | Notation | Description | K , T , E | Number of clients, communication rounds, and local epochs. | ℬ , n k , C | Minibatch, local sample size, and number of classes. | f ⁡ ( ⋅ ) , g ⁡ ( ⋅ ) | Frozen text encoder and image encoder. | 𝐏 , 𝐏 g , 𝐏 l | Learnable prompt, shared global prompt, and client-specific local prompt. | M , L , d , r | Number of experts, prompt length, embedding dimension, and low-rank dimension. | 𝐏 k m , 𝐁 0 , 𝐑 k | The m -th expert prompt, fixed public basis, and client-private residual. | 𝐀 k m , 𝐀 , 𝐀 k | Expert factor for expert m , and global and local expert-factor sets. | 𝐯 ⁡ ( x ) , 𝐮 k , 𝐖 gate , k | Normalized visual feature, client-specific probe query, and gating matrix. | 𝝅 k ​ ( x ) , π k , m ​ ( x ) , 𝝅 ¯ k | Client-specific expert weights, weight of expert m , and mean routing distribution. | z k , c m , z k , c , 𝐭 k , c m | Expert-specific logit, fused logit, and normalized text feature for class c . | ℒ div , ℒ gate | Expert-diversity and routing regularizers. | ℒ ce , ℒ total | Cross-entropy loss and total local objective. | ϵ , δ | Privacy budget and failure probability. | σ k , R , S k | Client noise multiplier, clipping threshold, and total DP-SGD steps. |"
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Appendix B Experimental Details"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "B.1. Details of Datasets"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "B.1.1. Fine-grained recognition benchmarks"
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS1.SSS1.p1.1",
+    "text": "We use five standard CLIP evaluation datasets: Food101 , Caltech101 , Flowers102 , DTD , and OxfordPets . These datasets differ in visual granularity, ranging from generic object categories to fine-grained semantic distinctions, and are therefore suitable for assessing the transferability of learned prompts under heterogeneous client distributions."
+  },
+  {
+    "tag": "p",
+    "id": "A2.I1.i1.p1.1",
+    "text": "Food101 ( Bossard et al., 2014 ) consists of 101 food categories and is challenging due to strong visual similarity across classes as well as substantial variation in presentation, ingredients, and conditions."
+  },
+  {
+    "tag": "p",
+    "id": "A2.I1.i2.p1.1",
+    "text": "Caltech101 ( Fei-Fei et al., 2004 ) is a classic object recognition benchmark containing 101 object categories together with one background category. It covers a broad range of everyday objects and exhibits moderate intra-class variation."
+  },
+  {
+    "tag": "p",
+    "id": "A2.I1.i3.p1.1",
+    "text": "Flowers102 ( Nilsback and Zisserman, 2008 ) contains 102 flower categories with subtle differences in color, petal arrangement, and shape, making it a representative fine-grained classification benchmark."
+  },
+  {
+    "tag": "p",
+    "id": "A2.I1.i4.p1.1",
+    "text": "DTD ( Cimpoi et al., 2014 ) (Describable Textures Dataset) contains 47 texture categories annotated by human-describable attributes such as striped , bubbly , and zigzagged . Unlike object-centric benchmarks, DTD emphasizes appearance and texture cues."
+  },
+  {
+    "tag": "p",
+    "id": "A2.I1.i5.p1.1",
+    "text": "OxfordPets ( Parkhi et al., 2012 ) contains 37 categories of cat and dog breeds. Because many classes differ only in subtle local appearance, it is commonly used to evaluate fine-grained adaptation quality."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "B.1.2. Generic object classification benchmarks"
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS1.SSS2.p1.1",
+    "text": "To evaluate performance on standard natural image recognition tasks, we additionally use CIFAR-10 and CIFAR-100 ( Krizhevsky et al., 2009 ) . These datasets provide complementary testbeds with relatively simple and more fine-grained label spaces, respectively."
+  },
+  {
+    "tag": "p",
+    "id": "A2.I2.i1.p1.1",
+    "text": "CIFAR-10 ( Krizhevsky et al., 2009 ) contains 10 natural object classes, including vehicles and animals. Its compact scale and balanced original distribution make it a standard benchmark for controlled federated partitioning."
+  },
+  {
+    "tag": "p",
+    "id": "A2.I2.i2.p1.1",
+    "text": "CIFAR-100 ( Krizhevsky et al., 2009 ) extends CIFAR-10 to 100 classes, yielding substantially finer semantic granularity and a more challenging recognition problem under heterogeneous client distributions."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "B.1.3. Multi-domain benchmarks"
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS1.SSS3.p1.1",
+    "text": "To assess robustness under cross-domain variation, we further consider PACS , Office31 , OfficeHome , and DomainNet . These benchmarks contain multiple visual domains with distinct styles, acquisition conditions, or abstraction levels, and are thus well suited for evaluating federated adaptation under domain shift."
+  },
+  {
+    "tag": "p",
+    "id": "A2.I3.i1.p1.1",
+    "text": "PACS ( Gong et al., 2012 ) consists of seven categories from four domains: Photo , Art Painting , Cartoon , and Sketch . The large gap between photographic and artistic domains makes it a challenging benchmark for domain generalization."
+  },
+  {
+    "tag": "p",
+    "id": "A2.I3.i2.p1.1",
+    "text": "Office31 ( Saenko et al., 2010 ) contains 31 object categories from three domains: Amazon , DSLR , and Webcam . It is a widely used benchmark for cross-domain object recognition."
+  },
+  {
+    "tag": "p",
+    "id": "A2.I3.i3.p1.1",
+    "text": "OfficeHome ( Venkateswara et al., 2017 ) contains 65 categories from four domains: Art , Clipart , Product , and Real-World . Compared with Office31, it presents larger scale and stronger style diversity."
+  },
+  {
+    "tag": "p",
+    "id": "A2.I3.i4.p1.1",
+    "text": "DomainNet ( Peng et al., 2019 ) is a large-scale benchmark originally containing six domains; following common practice ( Yang et al., 2025 ) , we use five domains in our experiments. Its diversity and scale make it one of the most challenging datasets for multi-domain evaluation."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "B.2. Details of Baseline Implementation"
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS2.p1.1",
+    "text": "To ensure a fair and transparent comparison, we re-implemented the baseline methods—FedPGP ( Cui et al., 2024 ) , FedOTP ( Li et al., 2024 ) , FedPHA ( Fang et al., 2025 ) , and pFedMoAP ( Luo et al., 2025 ) —within a unified FL framework. All baselines strictly follow the experimental protocol detailed in Sec. 5 , sharing identical data partitioning, training schedules, backbone architectures, and optimization configurations. Beyond these commonalities, each method utilizes its specific default hyperparameters."
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS2.p2.1",
+    "text": "For FedPGP, we use a rank-4 decomposition for personalized prompts. The contrastive loss weight is set to μ = 100 and the temperature to 0.5 . Only the global prompt undergoes server aggregation, while the local low-rank factors remain on-device. For FedOTP, each client maintains two sets of prompts: a global prompt for server aggregation and a private prompt for local retention. The optimal transport solver defaults to Sinkhorn, configured with THRESH = 10 − 3 , EPS = 0.1 , and a maximum of 100 iterations. For FedPHA, we set α = 1.0 , ratio = 0.8 , and λ orth = 1 . Only the global prompt is aggregated centrally. The local prompt length is randomly sampled between 4 and 16 for each client and remains strictly personalized. For pFedMoAP, the number of experts is set to min ⁡ ( 8 , num_users ) , utilizing nearest for sparse expert selection. Additional parameters are set as follows: GATING_HEADS = 4 , GATING_EMBED_DIM = 128 , λ = 0.5 , and SCALING = 10.0 . During training, the server aggregates solely the prompt context, leaving the gating parameters client-specific. For DP-FPL, we use a rank- 16 personalized low-rank decomposition with an additional local residual. Only the global prompt is uploaded and aggregated, while all personalized components remain on-device. QR-based re-factorization is applied after each local epoch, and DP clipping and noise are imposed only on the global prompt gradients."
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS2.p3.1",
+    "text": "Unless otherwise specified, all remaining hyperparameters are kept identical across baselines, including CTX_INIT = False , CSC = False , PREC = fp16 , and CLASS_TOKEN_POSITION = end . We use the Opacus library to calibrate the noise multiplier σ k for each client according to its minibatch sampling rate q k = | ℬ | / n k and the actual number of DP-SGD optimizer steps S k accumulated over all rounds in which the client participates. For a client that performs a complete pass over its local dataset in each participating round, S k = T ​ E ​ ⌈ n k | ℬ | ⌉ , where T denotes the number of rounds in which client k participates. All experiments are conducted on two NVIDIA A100 GPUs, each with 80 GB of memory."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Instructions for reporting errors"
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the methods listed below:"
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "Tip: You can select the relevant text first, to include it in your report."
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "Our team has already identified the following issues . We appreciate your time reviewing and reporting rendering errors we may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability should not be a barrier to accessing research. Thank you for your continued support in championing open access for all."
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion , and welcome developer contributions ."
+  }
+]

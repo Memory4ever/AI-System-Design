@@ -1,0 +1,1639 @@
+{
+  "name": "HTML_12324",
+  "url": "https://arxiv.org/html/2607.12324v1",
+  "checked_at": "2026-11-14T00:38:10.311845+08:00",
+  "status": 200,
+  "final_url": "https://arxiv.org/html/2607.12324v1",
+  "bytes": 369024,
+  "body": "EMO: Energy Efficiency Modeling and Optimization for AI Workloads \nSkip to main content \nReport GitHub Issue \n× \nTitle: \nContent selection saved. Describe the issue below: \nDescription: \nSubmit without GitHub \nSubmit in GitHub \nWhy HTML? \nReport Issue \nBack to Abstract \nDownload PDF \nContents \nReading mode \nColour theme \nAbstract \nI \nIntroduction \nII \nRelated Work \nIII \nKey Insights \nIII-A \nWorkload-Agnostic Slack Discovery via Execution Graph \nIII-B \nKernel Packing Balances Modeling Fidelity and Overhead \nIV \nDesign of EMO \nIV-A \nOverview \nIV-B \nProfiling \nIV-C \nWhat-if Analysis on DAG \nIV-D \nPacking Strategies \nIV-E \nPack Modeling \nIV-F \nEnergy Efficiency Optimization \nV \nEvaluation \nV-A \nSetup \nV-B \nPerformance and Energy Modeling \nV-C \nEnd-to-End Energy Optimization \nV-C \n1 \nTensor Parallel and Intra-GPU Asynchrony \nV-C \n2 \nPipeline Parallel and Inter-GPU Asynchrony \nV-C \n3 \nOffloading and CPU-GPU Asynchrony \nV-D \nOverhead Analysis \nVI \nDiscussion \nVI-A \nGeneralization \nVI-B \nOptimization Scalability \nVII \nConclusion \nReferences \nLicense: CC BY-NC-SA 4.0 \narXiv:2607.12324v1 [cs.PF] 14 Jul 2026 \nEMO: Energy Efficiency Modeling and Optimization for AI Workloads \nJiyu Luo \nAffiliation: \nUniversity of Science and Technology \nof China \nHefei, China \nluojiyu@mail.ustc.edu.cn \nShaoyu Chen \nAffiliation: \nUniversity of Science and Technology \nof China \nHefei, China \nrktrem@mail.ustc.edu.cn \nJingwei Sun \nAffiliation: \nUniversity of Science and Technology \nof China \nHefei, China \nsunjw@ustc.edu.cn \nAffiliation: \nShengcai Liu \nAffiliation: \nSouthern University of Science and \nTechnology \nShenzhen, China \nGuangdong Provincial Key Laboratory of \nBrain-Inspired Intelligent Computation \nShenzhen, China \nliusc3@sustech.edu.cn \nKe Tang \nAffiliation: \nSouthern University of Science and \nTechnology \nShenzhen, China \nGuangdong Provincial Key Laboratory of \nBrain-Inspired Intelligent Computation \nShenzhen, China \ntangk3@sustech.edu.cn \nGuangzhong Sun \nAffiliation: \nUniversity of Science and Technology \nof China \nHefei, China \ngzsun@ustc.edu.cn \nAbstract \nThe massive energy consumption of GPU-accelerated AI workloads challenges sustainable computing. We observe that execution asynchrony (e.g., CPU-GPU, concurrent streams, multi-GPU) creates slack, allowing non-critical kernels to run at lower frequencies to save energy without impacting end-to-end latency. However, existing approaches fail to simultaneously achieve workload generality and fine-grained slack discovery, while high-fidelity modeling incurs prohibitive overhead. \nWe present EMO, a lightweight framework exploiting these fine-grained opportunities. First, to identify \nwhere \nto optimize, EMO constructs a low-level dependency graph capturing asynchrony and performs what-if timing analysis to precisely identify slack windows. Second, to determine \nhow \nto optimize, EMO introduces dependency-aware kernel packing. It aggregates kernels to preserve critical paths while collapsing redundant details, enabling high-fidelity latency-energy modeling with minimal profiling cost. Finally, EMO combines graph analysis and pack-level models to formulate energy optimization as a constrained combinatorial problem, efficiently solving for optimal frequency policies under given latency targets.\nEvaluations show EMO reduces energy consumption by 15%–28% with only 2%–5% performance loss and negligible overhead. \nIndex Terms: \nEnergy Efficiency, Dynamic Voltage and Frequency Scaling (DVFS), Performance Modeling \nI \nIntroduction \nThe rapid advancement of deep learning has dramatically increased computational power demands across increasingly diverse AI workloads, including training and inference \n[ \n1 \n, \n2 \n, \n3 \n, \n4 \n, \n5 \n] \n, leading to widespread adoption of GPUs and specialized accelerators in both cloud and on-premise datacenters.\nAs models and datasets continue to scale, the resulting surge in energy consumption has become a critical concern.\nStudies indicate that training large language models such as GPT-3 can consume energy on the order of gigawatt-hours (GWh) \n[ \n6 \n, \n7 \n, \n8 \n, \n9 \n] \n, driving energy costs to represent a substantial portion of total AI infrastructure expenditure. This escalating power consumption not only inflates operational costs but also constrains scalability and sustainability objectives \n[ \n10 \n, \n11 \n] \n. \nDynamic Voltage and Frequency Scaling (DVFS) is widely supported on modern accelerators, providing trade-offs between performance and energy. Hardware-integrated techniques such as CRISP \n[ \n12 \n] \n, PCSTALL \n[ \n13 \n] \n, and ReGate \n[ \n14 \n] \nenable nanosecond-level responsiveness but rely on customized hardware support or simulators, limiting their applicability. In contrast, software runtimes expose DVFS through vendor APIs and offer superior flexibility and portability, making them the predominant approach for energy optimization in production systems \n[ \n15 \n, \n16 \n] \n. \nExisting software approaches generally fall into two categories: model-free and model-based. Model-free methods \n[ \n17 \n, \n18 \n, \n19 \n, \n16 \n, \n15 \n] \navoid detailed modeling by using online metrics (e.g., utilization) to reactively adjust frequencies. Model-based methods \n[ \n20 \n, \n21 \n, \n22 \n, \n23 \n, \n24 \n] \nconstruct detailed performance-energy models to determine optimal frequency scaling policies.\nHowever, a fundamental limitation persists across both categories. Neither approach effectively captures fine-grained slack of the AI execution graph, leading to missed optimization opportunities.\nWe identify two fundamental challenges in achieving optimal energy efficiency: \nFig. 1: \nAsynchronous execution creates slack where non-critical kernels can run at lower frequencies to save energy without end-to-end performance loss. \nChallenge 1: The Dilemma of Slack Discovery: Generality vs. Granularity. \nModern AI workloads exhibit complex, asynchronous parallelism where tasks span CPUs, GPUs, and network interconnects concurrently. This asynchrony creates \nexecution slack \n, defined as time windows where kernels are not on the critical path of the workload. As illustrated in Figure \n1 \n, we can decrease the frequency of a kernel within this slack to save energy. This does not affect the end-to-end iteration time because the delay is hidden by other concurrent tasks. \nHowever, discovering this slack presents a fundamental dilemma between generality and granularity. Existing model-free approaches are workload-agnostic and highly general, but they rely on coarse-grained metrics like average GPU utilization \n[ \n15 \n] \n. A kernel might exhibit high utilization but still be non-critical because it is waiting for a dependency (e.g., network communication). Consequently, they either miss savings or aggressively scale down critical kernels, causing performance degradation. Conversely, existing model-based approaches \n[ \n21 \n] \ncan identify fine-grained slack, but they strongly rely on specific workload semantics (e.g. microbatches, pipeline stages). This heavy reliance inherently sacrifices workload generality, rendering them ineffective for arbitrary or emerging AI models. \nChallenge 2: The Tension between Modeling Fidelity and Profiling Overhead. \nExploiting execution slack requires fine-grained DVFS decisions at per-kernel granularity or millisecond-scale to distinguish critical operations. It relies on a high-fidelity latency-energy model that predicts how changing frequency affects latency and energy for specific kernels under specific dependency contexts. \nHowever, obtaining this fidelity creates a fundamental conflict with profiling overhead. Accurate modeling typically demands exhaustive runtime profiling \n[ \n25 \n, \n26 \n] \nor pre-built lookup tables \n[ \n27 \n] \nto map variations across all frequency settings. Such detailed characterization incurs prohibitive costs, as any change in workload, input size, or hardware configuration necessitates repeating the process. This creates a tension: while high-fidelity modeling is essential for identifying slack, the associated profiling overhead renders it impractical for dynamic production environments. \nTo address these challenges, this paper presents \nEMO \n, a lightweight \nE \nnergy \nM \nodeling and \nO \nptimizing framework that systematically discovers and exploits fine-grained energy optimization opportunities in AI workloads. Our design is built on two design insights: (1) optimization potential lies within low-level execution dependencies, and (2) effective latency-energy modeling requires a proper granularity that balances fidelity with runtime efficiency. \nEMO operates in three phases.\nFirst, it abstracts the workload execution into a fine-grained \nExecution Graph \n. This graph captures GPU compute events, CPU events, and communication primitives, along with their happens-before constraints.\nSecond, to reduce modeling overhead, EMO employs \ndependency-aware kernel packing \n. Instead of profiling every GPU kernel, EMO aggregates kernels into representative packs that preserve critical dependencies while collapsing redundant scheduling details. EMO combines lightweight profiling with microbenchmark-based predictors to build accurate latency-energy models for these packs.\nFinally, EMO integrates these pack-level models into the execution graph to perform a holistic what-if analysis.\nIt formulates the energy minimization task as a constrained combinatorial optimization problem and employs a dynamic programming algorithm to efficiently derive the optimal frequency policy within a performance budget. \nOur contributions are as follows: \n• \nWe propose a general and lightweight framework for energy modeling and optimization. It performs what-if analysis on low-level dependency graphs. This approach captures comprehensive asynchronous behaviors, enabling the precise identification of execution slack and optimization opportunities that prior methods miss. \n• \nWe introduce dependency-aware kernel packing techniques that substantially reduce profiling overhead for fine-grained modeling. By combining profiling results with microbench-based performance prediction, we enable accurate and efficient estimation of the latency and energy consumption for each pack under various frequency settings. \n• \nWe formulate energy efficiency optimization as a combinatorial optimization problem and design an efficient algorithm that yields near-optimal solutions. Evaluations show EMO reduces energy consumption by 15%–28% with only 2%–5% performance loss and negligible overhead. \nTABLE I: \nComparison of various energy optimization methods. \nRelated Work \nSlack Discovery \nGranularity \nWorkload \nGenerality \nProfiling \nOverhead \nOnline Adaptation \nOverhead \nPlatform \nMF-GPOEO \n[ \n19 \n] \nCoarse \n✓ \nLow \nHigh \nNVIDIA \nZEUS \n[ \n17 \n] \nCoarse \n✓ \nLow \nHigh \nNVIDIA \nEnvPipe \n[ \n20 \n] \nFine \n✗ \nHigh \nLow \nNVIDIA \nPERSEUS \n[ \n21 \n] \nFine \n✗ \nHigh \nLow \nNVIDIA \nGEEPAFS \n[ \n16 \n] \nCoarse \n✓ \nLow \nHigh \nNVIDIA \nμ \n\\mu \n-Serve \n[ \n18 \n] \nCoarse \n✓ \nLow \nHigh \nNVIDIA \nEVeREST \n[ \n15 \n] \nCoarse \n✓ \nLow \nHigh \nNVIDIA, AMD \nthrottLL’eM \n[ \n22 \n] \nFine \n✗ \nHigh \nLow \nNVIDIA \nDynamoLLM \n[ \n27 \n] \nFine \n✗ \nHigh \nLow \nNVIDIA \nWang et. al. \n[ \n23 \n] \nCoarse \n✓ \nModerate \nLow \nAscend \nEMO (Ours) \nFine \n✓ \nLow \nLow \nNVIDIA \nII \nRelated Work \nModeling Energy Efficiency. \nAccurate optimization of energy efficiency on GPUs requires detailed knowledge of workload and performance characteristics under different frequency configurations.\nGuerreiro et al. \n[ \n25 \n, \n28 \n, \n26 \n, \n29 \n, \n30 \n, \n31 \n] \nconstruct analytical or machine learning models by collecting runtime performance metrics to predict kernel performance and energy consumption.\nFor large-scale AI workloads, the profiling overhead associated with collecting fine-grained data becomes prohibitive. Some approaches sidestep runtime profiling by leveraging static information \n[ \n32 \n, \n33 \n] \nto predict performance characteristics without execution. Lookup table approaches \n[ \n27 \n, \n21 \n] \nrecord kernel or forward/backward pass latency and energy consumption offline under different frequencies to reduce profiling overhead. However, hardware limitations complicate fine-grained energy measurement at millisecond granularity, often requiring hundreds of kernel executions to obtain accurate energy readings \n[ \n25 \n] \n.\nMoreover, these profiling efforts must be regenerated when workloads change, incurring substantial additional overhead. \nOptimizing Energy Consumption. \nWe categorize energy optimization methods into two categories: model-free and model-based approaches. Model-free methods typically employ feedback-based frequency tuning \n[ \n19 \n, \n16 \n, \n15 \n, \n17 \n, \n18 \n] \nand operate on coarse-grained system metrics such as utilization.\nAlthough recent works like \nμ \n\\mu \n-Serve \n[ \n18 \n] \nintroduce operator-level frequency sensitivity modeling, they essentially remain feedback-driven approaches that cannot capture fine-grained execution slack. Consequently, the lack of comprehensive dependency modeling prevents them from accurately identifying optimization opportunities, resulting in suboptimal energy efficiency. Additionally, feedback-based tuning often results in slow or incomplete convergence, requiring extensive online exploration that disrupts normal runtime execution. \nModel-based approaches \n[ \n27 \n, \n20 \n, \n21 \n, \n22 \n, \n23 \n, \n34 \n, \n35 \n] \nleverage pre-constructed models to formulate energy optimization as a structured search problem.\nWang et al. \n[ \n23 \n] \ncollect power consumption data to build analytical models that predict kernel energy and execution time, then employ genetic algorithms to search for optimal frequency policies.\nBeyond kernel-level modeling, some studies focus on workload-specific analysis to uncover optimization opportunities. Works such as Perseus \n[ \n20 \n, \n21 \n] \nexploit asynchrony in pipeline-parallel execution to mask frequency scaling latencies, proposing two types of “energy bloat” that correspond to inter-GPU asynchrony in our taxonomy.\nSimilarly, works such as throttLL’eM \n[ \n27 \n, \n22 \n, \n36 \n] \nperform in-depth analysis of LLM serving workloads to optimize energy consumption. Although such workload-specific analysis enables deeper optimization, it inherently limits generalizability. Currently, no existing approach provides fine-grained optimization capabilities that generalize across arbitrary workloads. \nTable \nI \nprovides a qualitative comparison of representative energy optimization techniques across several dimensions: (1) the granularity of their slack discovery, (2) their workload generality, (3) profiling overhead, (4) online adaptation overhead, and (5) supported platforms. Our approach, EMO, establishes a new balance: achieving fine-grained, workload-agnostic energy optimization with minimal profiling and online adaptation overhead, making it practical for deployment in diverse AI computing environments. \nIII \nKey Insights \nOur design is guided by two key insights that address the fundamental challenges of optimizing end-to-end energy efficiency for diverse AI workloads. \nFig. 2: \nAbstraction Layers in Modern AI Systems \nIII-A \nWorkload-Agnostic Slack Discovery via Execution Graph \nTo identify where energy can be saved without hurting performance, we must first understand the complex execution flow of AI workloads. Modern AI systems are not monolithic; they are orchestrated across heterogeneous resources involving GPU computation, interconnect communication, and diverse CPU operations ranging from control logic to compute-heavy offloading. This interaction creates inherent asynchrony, which we categorize into three types: \n(1) \nCPU-GPU Asynchrony: \nCPU and GPU execute tasks independently during memory-constrained offloading or heterogeneous computation \n[ \n37 \n, \n38 \n, \n39 \n, \n40 \n] \n. \n(2) \nIntra-GPU Asynchrony: \nCommunication and computation proceed concurrently within a single GPU, particularly in data parallelism and tensor parallelism implementations \n[ \n41 \n, \n42 \n, \n43 \n] \n. \n(3) \nInter-GPU Asynchrony: \nMultiple GPUs perform different tasks or exhibit varying computational intensities, causing load imbalance or straggler effects in pipeline parallelism and heterogeneous environments \n[ \n44 \n, \n45 \n, \n46 \n] \n. \nCapturing these asynchronous behaviors is crucial for locating execution slack. However, as shown in Figure \n2 \n, the choice of abstraction level determines the visibility of these opportunities. High-level abstractions, such as model architectures or framework computation graphs, focus on logical data dependencies but obscure the runtime parallelism (e.g., overlapping communication with computation). Conversely, hardware-level instruction traces provide full detail but are too noisy and expensive to collect for runtime optimization. \nWe identify the \nExecution Primitive \nlevel as the optimal abstraction layer to break the dilemma between generality and granularity. This level consists of CUDA kernels, runtime API calls, and NCCL operations. Regardless of the upper-level model semantics or frameworks, all workloads ultimately decompose into these fundamental primitives. By constructing an \nExecution Graph \nat this level, we can explicitly map the happens-before dependencies between primitives. This graph provides the fine-grained visibility needed to pinpoint execution slack, while remaining workload-agnostic. It enables us to perform precise “what-if” analysis to predict how frequency adjustments on specific primitives propagate through the graph and affect end-to-end latency, without relying on any predefined model structures. \nFig. 3: \nExecution trace on an RTX 3080 Ti demonstrating the overhead of frequency scaling. Six identical kernels are executed sequentially, and a frequency change from 1800 MHz to 900 MHz is initiated at 10 ms, and taking effect during the fourth kernel. \nIII-B \nKernel Packing Balances Modeling Fidelity and Overhead \nWhile the execution graph reveals \nwhere \noptimization opportunities exist, the challenge shifts to \nhow \nto efficiently model and select frequencies. As highlighted in Challenge 2, a fundamental tension exists between modeling fidelity and profiling overhead. Characterizing the energy and latency sensitivity of every individual kernel to achieve high fidelity incurs prohibitive runtime costs. \nWhile recent studies \n[ \n27 \n] \nreport that GPU frequency adjustments incur overheads and degrade throughput, our profiling reveals a different hardware reality. As illustrated in Figure \n3 \n, when we execute identical kernels and initiate a frequency change, the adjustment process is entirely asynchronous. It does not block GPU execution or create bubbles, and the actual hardware-level frequency transition occurs with negligible interference to the running kernels. \nAlthough the scaling process is non-blocking, the DVFS command still requires an interval of 5 to 15 milliseconds \n[ \n26 \n] \nto take effect.\nWhile we can pre-issue commands to align the actual frequency transition with the start of slack windows, this delay fundamentally limits the control granularity.\nConsequently, modeling performance at a sub-millisecond per-kernel resolution is wasteful and provides redundant information that the DVFS controller cannot exploit. \nThis observation leads to our second insight: Kernel Packing. To eliminate wasteful profiling, we define a pack as a continuous sequence of GPU compute kernels aggregated to match this control granularity. We specifically isolate compute kernels because they are the primary energy consumers sensitive to frequency scaling, whereas communication \n[ \n47 \n] \nand CPU tasks are generally frequency-tolerant. By evaluating at the pack level, EMO reduces the number of entities requiring profiling, collapsing redundant scheduling details. \nHowever, arbitrary packing would obscure the structural insights gained from the execution graph. To resolve this, EMO introduces \ndependency-aware \nkernel packing in the next section. It aggregates kernels only when such grouping preserves the critical-path relationships identified in the graph. \nFig. 4: \nA Kernel Packing Example \nIV \nDesign of EMO \nIV-A \nOverview \nBuilding on the insights discussed above, we introduce EMO, a general and lightweight framework for energy modeling and optimization across diverse AI workloads. As illustrated in Figure \n5 \n, EMO comprises three key components: ➊ the \nProfiling \nphase, ➋ the \nModeling \nphase, and ➌ the \nOptimization \nphase. \nCentral to this framework is the \nGraph Analysis \nwithin the modeling phase. For a given AI workload, EMO first employs a trace profiler to capture low-level execution primitives and their dependencies, constructing a Directed Acyclic Graph (DAG) that fully characterizes the workload’s asynchronous behavior.\nIt then performs a what-if Analysis on the DAG to formally quantify how frequency scaling of GPU compute kernels affects end-to-end latency and total energy consumption. Based on the dependency structure revealed by the DAG, we select appropriate packing strategies to aggregate GPU kernels into coarse-grained packs. \nFor a small subset of representative packs, we utilize a lightweight pack profiler to record runtime performance metrics. These metrics are fed into a microbenchmark-based model to predict the latency and energy sensitivity of each pack to frequency changes. Finally, by integrating pack-level modeling with the holistic DAG analysis, EMO asynchronously searches for and applies near-optimal frequency configurations at runtime. This enables continuous online energy efficiency optimization, adapting to workload characteristics without interrupting or significantly impacting execution. \nFig. 5: \nOverview of EMO \nIV-B \nProfiling \nAlthough several mature GPU profilers exist, such as NVIDIA Nsight Systems, Nsight Compute \n[ \n48 \n, \n49 \n] \n, PyTorch Profiler \n[ \n50 \n] \n, and various simulation-based tools \n[ \n51 \n, \n52 \n, \n53 \n] \n, these solutions do not fully satisfy EMO’s requirements for lightweight, flexible-purpose profiling.\nIn particular, they lack native support for kernel packing, efficient pack-level metric collection, and low-level execution graph construction. To address these limitations, we implement EMOprofiler directly on top of CUPTI \n[ \n54 \n] \n. EMOprofiler consists of two main components: the trace profiler and the pack profiler. \nThe \nTrace Profiler \ncaptures key execution primitives and their dependencies during program execution. We utilize three categories of primitives to represent all program events as nodes in the graph. First, for \nCPU Events \n, we capture all CUDA Runtime APIs via CUPTI’s Activity API. We define the interval between two consecutive runtime APIs as a fixed CPU computation event. This design is based on the observation that GPU frequency scaling does not impact CPU latency, and CPU-side logic or computation are inherently captured within these intervals. Second, for \nGPU Kernels \n, we record CUDA kernels via CUPTI’s Activity API. Finally, regarding \nCommunication \n, NCCL operations are instrumented via \nLD_PRELOAD \nto record details such as communication domains and participants. \nAccurately capturing dependencies as DAG edges is essential for reconstructing asynchronous and overlapping execution, which is critical for understanding the impact of frequency scaling. Similar to the asynchrony categories in the Section \nIII \n, we classify dependencies into three categories: \n(1) \nCPU-GPU \n: Explicit dependencies including kernel launch APIs, CUDA stream/event synchronizations, and memory copy APIs. \n(2) \nIntra-GPU \n: Explicit dependencies where synchronization between streams is established via CUDA EventRecord and enforced with CUDA StreamWaitEvent, enabling control computation and communication overlap. \n(3) \nInter-GPU \n: Implicit dependencies where various communication APIs use polling mechanisms to synchronize across devices \n[ \n55 \n] \n. \nThe \nPack Profiler \nenables online collection of pack-level metrics. By intercepting kernel launches via CUPTI Callbacks APIs, EMOprofiler inserts user-range profiling APIs before and after each identified pack, following the packing strategies in Section \nIV-D \n. Similar to existing work \n[ \n26 \n, \n25 \n, \n28 \n] \n, we collect several key metrics that provide the foundation for subsequent performance and energy modeling, as summarized in Table \nII \n. \nTABLE II: \nGPU Performance Metrics \nID \nDescription \nCyc \nSM active cycles \nWarp \nAvg. active warps per cycle \nDRR/W \nDRAM bytes read and written \nL1/L2 \nL1TEX or L2 access bytes \nALU \nArithmetic/logic instructions \nFMA \nFused multiply-add instructions \nFP64 \nDouble-precision (FP64) instructions \nMem \nMemory access instructions \nTen \nTensor core instructions \nIV-C \nWhat-if Analysis on DAG \nUsing the information collected by the trace profiler, we construct an execution graph in which each execution primitive is represented as a node, and dependencies are represented as directed edges. For the what-if analysis, our goal is to determine how frequency changes in GPU compute kernels or packs affect end-to-end latency. Formally, the execution graph is a directed acyclic graph (DAG), denoted as \nG \n= \n( \nV \n, \nE \n) \nG=(V,E) \n, where each node \nv \n∈ \nV \nv\\in V \ncorresponds to an event, and each edge \n( \ni \n, \nj \n) \n∈ \nE \n(i,j)\\in E \nencodes a precedence constraint: event \ni \ni \nmust finish before event \nj \nj \ncan begin. This DAG structure captures both the parallelism and dependency relationships within the workload. For each node \nv \nv \n, we define its completion time as: \nC \nv \n= \nt \nv \n+ \nmax \nk \n∈ \npred \n⁡ \n( \nv \n) \n⁡ \nC \nk \n, \n\\displaystyle C_{v}=t_{v}+\\max_{k\\in\\mathrm{pred}(v)}C_{k}, \n(1) \nwhere \nt \nv \nt_{v} \nis the execution time of node \nv \nv \nmeasured during trace profiling, and \npred \n⁡ \n( \nv \n) \n\\mathrm{pred}(v) \ndenotes the set of predecessor nodes for \nv \nv \n.\nThe end-to-end latency and total energy consumption of the workflow are then given by: \nT \nDAG \n= \nmax \nv \n∈ \nV \n⁡ \nC \nv \n, \nE \nDAG \n= \n∑ \nv \n∈ \nV \ne \nv \n+ \nE \nidle \n, \n\\displaystyle T_{\\mathrm{DAG}}=\\max_{v\\in V}C_{v},\\quad E_{\\mathrm{DAG}}=\\sum_{v\\in V}e_{v}+E_{\\text{idle}}, \n(2) \nwhere \ne \nv \ne_{v} \nis the energy consumed by node \nv \nv \n, and \nE \nidle \nE_{\\text{idle}} \nrepresents idle energy consumption. \nTo optimize \nE \nDAG \nE_{\\mathrm{DAG}} \nand \nT \nDAG \nT_{\\mathrm{DAG}} \n, we consider adjusting the GPU frequency. When the operating frequency changes, both \nt \nv \nt_{v} \nand \ne \nv \ne_{v} \nbecome functions of the frequency. For each node: \nt \nv \n→ \nt \nv \n( \nf \nv \n) \n, \ne \nv \n→ \ne \nv \n( \nf \nv \n) \n, \n\\displaystyle t_{v}\\rightarrow t_{v}^{(f_{v})},\\quad e_{v}\\rightarrow e_{v}^{(f_{v})}, \n(3) \nwhere \nf \nv \nf_{v} \nis the operating frequency during the execution of node \nv \nv \n. Note that for non-GPU-kernel nodes, the execution time or energy may not be affected by GPU frequency. \nWe define a frequency policy \nP \n= \n{ \n⟨ \nT \ni \n, \nF \ni \n⟩ \n∣ \nP=\\{\\,\\langle T_{i},F_{i}\\rangle\\mid \ni \n= \n1 \n, \n2 \n, \n… \n} \ni=1,2,...\\,\\} \n, where \nT \ni \nT_{i} \nare the time points at which frequency changes occur, and \nF \ni \nF_{i} \nare the corresponding frequency settings. For simplicity, we omit GPU IDs, although in practice, each GPU may be governed by its own policy. The optimization objective is to find a feasible policy \nP \nP \nthat minimizes total energy consumption, subject to an end-to-end latency constraint: \narg \n⁡ \nmin \nP \nEnergy \n= \n∑ \nv \n∈ \nV \ne \nv \n( \nf \nv \n) \n+ \nE \nidle \ns.t. \nT \nDAG \n= \nmax \nv \n∈ \nV \n⁡ \nC \nv \n≤ \nT \nset \n, \nC \nv \n= \nt \nv \n( \nf \nv \n) \n+ \nmax \nk \n∈ \npred \n⁡ \n( \nv \n) \nC \nk \n, \n∀ \nv \n∈ \nV \n, \nΔ \nT \ni \n= \nT \ni \n+ \n1 \n− \nT \ni \n≥ \nϵ \n, \n1 \n≤ \ni \n≤ \n| \nP \n| \n, \n\\displaystyle\\begin{aligned} \\arg\\min_{P}\\quad\\ &\\texttt{Energy}=\\sum_{v\\in V}e_{v}^{(f_{v})}+E_{\\text{idle}}\\\\\n\\text{s.t.}\\quad\\ &T_{\\mathrm{DAG}}=\\max_{v\\in V}C_{v}\\leq T_{\\mathrm{set}},\\\\\n&C_{v}=t_{v}^{(f_{v})}+\\max_{k\\in\\mathrm{pred}(v)}C_{k},\\quad\\forall v\\in V,\\\\\n&\\Delta T_{i}=T_{i+1}-T_{i}\\geq\\epsilon,\\quad 1\\leq i\\leq|P|,\\\\\n\\end{aligned} \n(4) \nwhere \nf \nv \n= \nF \ni \nif \nmax \nk \n∈ \npred \n⁡ \n( \nv \n) \n⁡ \nC \nk \n∈ \n[ \nT \ni \n, \nT \ni \n+ \n1 \n] \n. \n\\displaystyle f_{v}=F_{i}\\quad\\text{if}\\quad\\max_{k\\in\\mathrm{pred}(v)}C_{k}\\in[T_{i},T_{i+1}]. \nThis formulation provides a general objective to guide energy optimization under performance constraints. When the frequency policy \nP \nP \nchanges, the frequency \nf \nv \nf_{v} \nof node \nv \nv \nchanges accordingly. This alters the node’s duration \nt \nv \n( \nf \nv \n) \nt_{v}^{(f_{v})} \n. If this change causes node \nv \nv \nto fall on the critical path, the end-to-end execution time \nT \nDAG \nT_{\\mathrm{DAG}} \nwill shift. \nIV-D \nPacking Strategies \nKernel packing essentially aggregates the GPU compute kernels into larger units in the DAG. While kernel packing effectively reduces profiling overhead, it also disrupts the original execution graph’s dependencies. This disruption can potentially invalidate the end-to-end performance analysis described in Equation \n2 \n. \nThe DAG’s end-to-end latency is determined by each node’s critical predecessor \nk \nv \n∗ \nk_{v}^{*} \n, defined as: \nk \nv \n∗ \n= \narg \n⁡ \nmax \nk \n∈ \npred \n⁡ \n( \nv \n) \n⁡ \nC \nk \n, \n\\displaystyle k_{v}^{*}=\\arg\\max_{k\\in\\mathrm{pred}(v)}C_{k}, \n(5) \nwhere the edge \nk \nv \n∗ \n→ \nv \nk_{v}^{*}\\rightarrow v \nrepresents a critical dependency, and \nv \nv \nbecomes the critical successor of \nk \nv \n∗ \nk_{v}^{*} \n. \nFig. 6: \nIncorrect packing strategy leads to loss of critical dependencies. \nWhen kernels are packed together, only the incoming dependencies of the first kernel and the outgoing dependencies of the last kernel are preserved. All intermediate dependencies are lost. As illustrated in Figure \n6 \n, incorrect packing leads to the loss of critical dependencies. For instance, if we pack K3 and K4, we lose the critical dependency from K3 to Comm2. This loss results in incorrect critical path analysis and inaccurate performance predictions. \n⬇ \n1 \n# \nInput: \nV \n(Sorted \nGPU \nkernels) \n2 \npacks \n, \ncurr_pack \n= \n[], \n[] \n3 \nfor \nv \nin \nV \n: \n4 \nif \nnot \ncurr_pack \n: \n5 \ncurr_pack \n= \n[ \nv \n]; \ncontinue \n6 \n7 \n# \nLast \nnode \nin \ncurrent \npack \n8 \nu \n= \ncurr_pack \n[-1] \n9 \n10 \n# \nDependency \nSafety \n1 \n11 \nr1 \n= \n( \nstream \n( \nv \n)== \nstream \n( \nv \n. \ncrit_pred \n)) \n12 \n# \nDependency \nSafety \n2 \n13 \nr2 \n= \nall \n( \nstream \n( \nk \n)== \nstream \n( \nu \n) \n\\ \n14 \nfor \nk \nin \nu \n. \ncrit_succ \n) \n15 \n# \nGranularity \nControl \n16 \nr3 \n= \nduration \n( \ncurr_pack \n) \n+ \nt_v \n< \nΔ \nmax \n\\Delta_{\\max} \n17 \n18 \n# \nCheck \nRules \n19 \nif \nr1 \nand \nr2 \nand \nr3 \n: \n20 \ncurr_pack \n. \nappend \n( \nv \n) \n21 \nelse \n: \n22 \npacks \n. \nappend \n( \ncurr_pack \n) \n23 \ncurr_pack \n= \n[ \nv \n] \n24 \n25 \npacks \n. \nappend \n( \ncurr_pack \n) \nListing 1: \nDependency-Aware Greedy Packing \nOur goal is to design a packing strategy ensuring that these lost dependencies would never become critical dependencies under any frequency setting. Based on the property that GPU compute kernel execution time monotonically increases as frequency decreases, we propose a \nDependency-Aware Greedy Packing \napproach governed by the following three rules: \n1. \nDependency Safety 1: \nFor all non-initial nodes \ni \ni \nwithin a pack, ensure that \ni \ni \nand its critical predecessor \nk \ni \n∗ \nk_{i}^{*} \nbelong to the same stream. \n2. \nDependency Safety 2: \nFor all non-final nodes \ni \ni \nwithin a pack, ensure that \ni \ni \nand all its critical successors belong to the same stream. \n3. \nGranularity Control: \nThe cumulative execution time of a pack under the default frequency should not exceed a predefined threshold \nΔ \nmax \n\\Delta_{\\max} \n. \nThe first two rules preserve key dependencies (Figure \n6 \n), while the third ensures appropriate DVFS control granularity. Since GPU frequency adjustments typically require 5–15 ms to take effect, setting \nΔ \nmax \n= \n5 \n\\Delta_{\\max}=5 \nms balances control resolution with packing benefits. It is worth noting that because the DVFS transition latency is explicitly modeled in the constraints of Equation \n4 \n, the pack duration does not need to strictly align with this latency. Listing \n1 \ndetails the procedure where we iterate through kernels in topological order and merge them only if these constraints are satisfied. \nTo further reduce overhead, we employ pack-level sampling by hashing the sequence of kernel names within each pack. Unlike individual kernels, whose performance varies significantly based on context and cannot be easily clustered \n[ \n56 \n] \n, packs encapsulate sufficient contextual information to allow reliable sampling. Consequently, we profile only the first occurrence of each unique pack. These strategies collectively guide the pack profiler in acquiring accurate performance metrics for the modeling described in the subsequent section. \nIV-E \nPack Modeling \nUnlike general performance prediction models that estimate execution metrics from scratch \n[ \n57 \n] \n, our modeling task is much more focused: we already possess the exact characteristics of a pack at the maximum (default) frequency. Our goal is to predict its scaling behavior at lower frequencies. \nHowever, machine learning-based approaches \n[ \n29 \n] \nare infeasible for this task because acquiring ground-truth energy labels at the pack level is impractical. GPU power sensors have a low sampling frequency (e.g., \n∼ \n\\sim \n50ms) \n[ \n28 \n] \n, making it impossible to directly measure millisecond-scale packs. Measuring hundreds of looped packs to accumulate measurable energy is also inaccurate, since isolating real workload packs from live execution destroys runtime context and memory states. \nThese limitations lead us to adopt a simplified yet highly accurate microbenchmark-based characterization methodology established in prior studies \n[ \n28 \n, \n25 \n, \n58 \n, \n59 \n] \n.\nWe use a combination of microbenchmarks as a proxy for each original pack, shifting the measurement burden from packs to microbenchmarks, which can be easily isolated and repeated for precise ground-truth energy profiling.\nThis approach incurs only a \none-time offline overhead \nwhile enabling rapid online predictions using the metrics collected in Table \nII \n. \nSpecifically, we utilize a suite of 12 microbenchmarks. Building upon Guerreiro et al. \n[ \n28 \n] \n, we augment standard scalar and memory benchmarks with specialized Tensor Core workloads (HMMA and IMMA) to capture the matrix-heavy nature of modern AI models. We profile the power and latency of these microbenchmarks offline across all frequency states to construct a metric matrix \n𝐁 \n∈ \nℝ \nn \n× \nm \n\\mathbf{B}\\in\\mathbb{R}^{n\\times m} \n. \nAt runtime, we characterize the target pack by collecting a feature vector \n𝐛 \n∈ \nℝ \nn \n\\mathbf{b}\\in\\mathbb{R}^{n} \nat the default frequency. We then decompose the pack’s behavior into a linear combination of our microbenchmarks by solving a non-negative least squares (NNLS) problem \n[ \n58 \n] \nto find the composition weights \n𝐱 \n= \n( \nx \n1 \n, \n… \n, \nx \nm \n) \n⊤ \n∈ \nℝ \nm \n\\mathbf{x}=(x_{1},\\ldots,x_{m})^{\\top}\\in\\mathbb{R}^{m} \n: \narg \n⁡ \nmin \n𝐱 \n⁡ \n‖ \n𝐁𝐱 \n− \n𝐛 \n‖ \n2 \ns.t. \nx \ni \n≥ \n0 \n, \n∀ \ni \n∈ \n{ \n1 \n, \n… \n, \nm \n} \n. \n\\displaystyle\\arg\\min_{\\mathbf{x}}\\|\\mathbf{B}\\mathbf{x}-\\mathbf{b}\\|^{2}\\quad\\text{s.t.}\\quad x_{i}\\geq 0,\\quad\\forall i\\in\\{1,\\ldots,m\\}. \n(6) \nWith the weights \n𝐱 \n\\mathbf{x} \nresolved, the predicted energy \nE \nf \nE_{f} \nand latency \nT \nf \nT_{f} \nof the pack at any target frequency \nf \nf \nare efficiently computed as the weighted sum of the pre-profiled microbenchmark metrics: \nE \nf \n​ \n[ \nP \n] \n= \n∑ \ni \n= \n1 \nm \nx \ni \n⋅ \nE \nf \n​ \n[ \nB \ni \n] \n, \nT \nf \n​ \n[ \nP \n] \n= \n∑ \ni \n= \n1 \nm \nx \ni \n⋅ \nT \nf \n​ \n[ \nB \ni \n] \n. \n\\displaystyle\\begin{aligned} E_{f}[\\texttt{P}]&=\\sum_{i=1}^{m}x_{i}\\cdot E_{f}[\\texttt{B}_{i}],\\quad T_{f}[\\texttt{P}]&=\\sum_{i=1}^{m}x_{i}\\cdot T_{f}[\\texttt{B}_{i}].\\end{aligned} \n(7) \nThis lightweight analytic model allows EMO to instantly derive frequency scaling behaviors, decoupling energy modeling from online power measurements. \nAlgorithm 1 \nEnd-to-End Prediction (What-If Analysis) \n0: \nDAG \nG \n= \n( \nV \n, \nE \n) \nG=(V,E) \n; frequency policy \nP \nP \n; Modeling tables \nT \nf \n, \nE \nf \nT_{f},E_{f} \nfor packs; idle power \np \nidle \n​ \n[ \nf \n] \np_{\\text{idle}}[f] \n0: \nEnd-to-end time \nT \nT \n, total energy \nE \nE \n1: \nInitialize \nc \n​ \no \n​ \nm \n​ \np \n​ \n[ \nv \n] \ncomp[v] \n, \np \n​ \nr \n​ \ne \n​ \nd \n​ \n[ \nv \n] \npred[v] \nfor all \nv \n∈ \nV \nv\\in V \n2: \nE \na \n← \n0 \nE_{a}\\leftarrow 0 \n, \nE \ni \n← \n0 \nE_{i}\\leftarrow 0 \n// active and idle energy \n3: \nfor \nnode \nv \nv \nin topological order of \nG \nG \ndo \n4: \ns \n​ \nt \n​ \na \n​ \nr \n​ \nt \n← \nc \n​ \no \n​ \nm \n​ \np \n​ \n[ \np \n​ \nr \n​ \ne \n​ \nd \n​ \n[ \nv \n] \n] \nstart\\leftarrow comp[pred[v]] \n5: \nif \nv \nv \nis a pack \nthen \n6: \nf \n← \nF \ni \nf\\leftarrow F_{i} \nwhere \ns \n​ \nt \n​ \na \n​ \nr \n​ \nt \n∈ \n[ \nT \ni \n, \nT \ni \n+ \n1 \n) \nstart\\in[T_{i},T_{i+1}) \nin \nP \nP \n7: \nd \n​ \nu \n​ \nr \n← \nT \nf \n​ \n[ \nv \n] \ndur\\leftarrow T_{f}[v] \n, \ne \n← \nE \nf \n​ \n[ \nv \n] \ne\\leftarrow E_{f}[v] \n8: \nelse \n9: \nd \n​ \nu \n​ \nr \n← \nt \nv \ndur\\leftarrow t_{v} \n, \ne \n← \n0 \ne\\leftarrow 0 \n10: \nend \nif \n11: \nc \n​ \no \n​ \nm \n​ \np \n​ \n[ \nv \n] \n← \ns \n​ \nt \n​ \na \n​ \nr \n​ \nt \n+ \nd \n​ \nu \n​ \nr \ncomp[v]\\leftarrow start+dur \n, \nE \na \n← \nE \na \n+ \ne \nE_{a}\\leftarrow E_{a}+e \n12: \nfor \neach \nu \nu \nin successors of \nv \nv \ndo \n13: \nif \n! \np \n​ \nr \n​ \ne \n​ \nd \n​ \n[ \nu \n] \npred[u] \nor \nc \n​ \no \n​ \nm \n​ \np \n​ \n[ \nv \n] \n> \nc \n​ \no \n​ \nm \n​ \np \n​ \n[ \np \n​ \nr \n​ \ne \n​ \nd \n​ \n[ \nu \n] \n] \ncomp[v]>comp[pred[u]] \nthen \n14: \np \n​ \nr \n​ \ne \n​ \nd \n​ \n[ \nu \n] \n← \nv \npred[u]\\leftarrow v \n15: \nend \nif \n16: \nend \nfor \n17: \nend \nfor \n18: \nfor \neach \n[ \nT \ni \n, \nT \ni \n+ \n1 \n) \n[T_{i},T_{i+1}) \nin \nP \nP \ndo \n19: \nE \ni \n← \nE \ni \n+ \nidle_time \n[ \nT \ni \n, \nT \ni \n+ \n1 \n) \n× \np \nidle \n​ \n[ \nF \ni \n] \nE_{i}\\leftarrow E_{i}+\\texttt{idle\\_time}_{[T_{i},T_{i+1})}\\times p_{\\text{idle}}[F_{i}] \n20: \nend \nfor \n21: \nT \n← \nmax \nv \n∈ \nV \n⁡ \nc \n​ \no \n​ \nm \n​ \np \n​ \n[ \nv \n] \nT\\leftarrow\\max_{v\\in V}comp[v] \n22: \nE \n← \nE \na \n+ \nE \ni \nE\\leftarrow E_{a}+E_{i} \n23: \nreturn \nT \n, \nE \nT,E \nIV-F \nEnergy Efficiency Optimization \nWe have formulated frequency policy optimization as the problem in Formulation \n4 \n. To efficiently evaluate optimization objectives, we integrate the pack-level models into the global execution graph to perform a holistic what-if analysis. \nGiven a frequency policy, we can efficiently predict end-to-end execution using our performance models and execution graph. Algorithm \n1 \ndetails this prediction process: we perform a single topological traversal of the DAG, updating each pack’s time and energy consumption under its assigned frequency while tracking critical predecessors. We then account for idle energy consumption to obtain end-to-end predictions. Since this requires only one topological traversal, the time complexity is \nO \n⁡ \n( \n| \nV \n| \n+ \n| \nE \n| \n) \nO(|V|+|E|) \n. \nAlgorithm 2 \nSearch Near-optimal Frequency Policy \n0: \nfrequency intervals \n{ \n[ \np \ni \n, \np \ni \n+ \n1 \n) \n} \n\\{[p_{i},p_{i+1})\\} \n; constraint \nT \nmax \nT_{\\max} \n; supported frequencies \n{ \nF \n} \n\\{F\\} \n; Predict function \nPred \n⁡ \n( \nP \n) \n\\mathrm{Pred}(P) \n; \n0: \nP \n∗ \nP^{*} \n: near-optimal policy \n1: \nInitialize \nP \n0 \nP_{0} \n= default freq in all intervals \n2: \n( \nt \n0 \nt_{0} \n, \nE \n0 \nE_{0} \n) = \nPred \n⁡ \n( \nP \n0 \n) \n\\mathrm{Pred}(P_{0}) \n3: \nInitialize \nd \n​ \np \n​ \n[ \n0 \n] \n​ \n[ \nt \n0 \n] \n← \n( \nE \n0 \n, \nP \n0 \n) \ndp[0][t_{0}]\\leftarrow(E_{0},P_{0}) \n4: \nfor \ni \n= \n0 \ni=0 \nto \n| \nP \n| \n− \n1 \n|P|-1 \ndo \n5: \nfor \neach \n( \nt \n, \n( \nE \n, \nP \n) \n) \n(t,(E,P)) \nin \nd \n​ \np \n​ \n[ \ni \n] \ndp[i] \ndo \n6: \nfor \neach \nf \n∈ \nF \nf\\in F \ndo \n7: \nP \n′ \n← \nP^{\\prime}\\leftarrow \nset freq \nf \nf \nin \n[ \np \ni \n, \np \ni \n+ \n1 \n) \n[p_{i},p_{i+1}) \nin \nP \nP \n8: \n( \nt \n′ \n, \nE \n′ \n) \n← \n(t^{\\prime},E^{\\prime})\\leftarrow \nPred \n⁡ \n( \nP \n′ \n) \n\\mathrm{Pred}(P^{\\prime}) \n9: \nif \nt \n′ \n≤ \nT \nmax \nt^{\\prime}\\leq T_{\\max} \nand \nE \n′ \n< \nd \n​ \np \n​ \n[ \ni \n+ \n1 \n] \n​ \n[ \nt \n′ \n] \n. \nenergy \nE^{\\prime}<dp[i+1][t^{\\prime}].\\text{energy} \nthen \n10: \nd \n​ \np \n​ \n[ \ni \n+ \n1 \n] \n​ \n[ \nt \n′ \n] \n← \n( \nE \n′ \n, \nP \n′ \n) \ndp[i+1][t^{\\prime}]\\leftarrow(E^{\\prime},P^{\\prime}) \n11: \nend \nif \n12: \nend \nfor \n13: \nend \nfor \n14: \nClear \nd \n​ \np \n​ \n[ \ni \n− \n1 \n] \ndp[i-1] \nif \ni \n> \n0 \ni>0 \n// memory recycle \n15: \nend \nfor \n16: \n( \nE \n∗ \n, \nP \n∗ \n) \n← \n(E^{*},P^{*})\\leftarrow \nmin \nt \n≤ \nT \nm \n​ \na \n​ \nx \n⁡ \nd \n​ \np \n​ \n[ \nN \n] \n​ \n[ \nt \n] \n\\min_{t\\leq T_{max}}dp[N][t] \n17: \nreturn \nP \n∗ \nP^{*} \nFig. 7: \nPerformance and energy modeling accuracy across different workloads and GPU configurations. The top row shows execution time predictions with MAPE, while the bottom row displays energy consumption predictions. EMO achieves low prediction errors across diverse scenarios. \nHowever, finding the optimal policy is challenging. Even coarse-grained versions of this problem are NP-hard \n[ \n21 \n] \n. Therefore, we introduce several simplifications to enable efficient search. The energy optimization problem on graphs shares similarities with the knapsack problem \n[ \n21 \n] \n. Inspired by this connection, we develop a pseudo-polynomial time algorithm. We first discretize the performance constraint and fix the frequency change time points \nT \ni \nT_{i} \n. This discretization introduces minimal error since we can set an arbitrarily fine granularity (e.g., 1 ms), and our problem formulation already imposes minimum interval constraints on frequency transitions. \nAs shown in Algorithm \n2 \n, we employ dynamic programming with a state array \nd \n​ \np \n​ \n[ \ni \n] \n​ \n[ \nt \n] \ndp[i][t] \nstoring the minimum energy consumption when the first \ni \ni \nfrequency change points have been processed and the end-to-end time is \nt \nt \n. This is a pseudo-polynomial algorithm, as the time complexity is proportional to \nΔ \n​ \nT \n= \nT \nset \n− \nT \n0 \n\\Delta T=T_{\\text{set}}-T_{0} \n, where \nT \n0 \nT_{0} \nis the end-to-end latency at maximum frequency (frequency scaling can only increase execution time). Since each state update requires invoking the prediction algorithm, the total time complexity is \nO \n⁡ \n( \n| \nP \n| \n⋅ \n| \nF \n| \n⋅ \nΔ \n​ \nT \n⋅ \n( \n| \nV \n| \n+ \n| \nE \n| \n) \n) \nO(|P|\\cdot|F|\\cdot\\Delta T\\cdot(|V|+|E|)) \n, where \n| \nP \n| \n|P| \nis the number of frequency change points and \n| \nF \n| \n|F| \nis the number of available frequency levels. \nV \nEvaluation \nV-A \nSetup \nWorkloads and Hardware. \nWe evaluate EMO across workloads that demonstrate the three asynchronous patterns from Section \nIII \n.\nFirst, we evaluate tensor-parallel training via DeepSpeed Domino \n[ \n42 \n] \nfor computation-communication overlap.\nSecond, we examine pipeline-parallel training with DeepSpeed \n[ \n60 \n] \nfor inter-GPU asynchrony.\nThird, we test KTransformers \n[ \n61 \n] \ninference with Mixture-of-Experts (MoE) offloading for CPU-GPU asynchrony. \nOur hardware testbed includes two NVIDIA RTX 3080 Ti GPUs (consumer-grade), and eight A100-80GB GPUs (datacenter). On the 3080 Ti platform, due to memory constraints, we train LLaMA2-0.5B and Qwen2-0.5B \n[ \n1 \n] \n.\nOn the A100 cluster, we train GPT3-6.7B \n[ \n62 \n] \nand Qwen2-7B \n[ \n1 \n] \n, and perform inference on DeepSeek-V2-Lite \n[ \n2 \n] \n. \nFrequency Control and Energy Monitoring. \nWe employ Zeus’s daemon process (zeusd) \n[ \n17 \n] \nfor frequency management, avoiding the need for administrative privileges.\nWhile our method supports both memory and SM/core frequency scaling, A100 GPUs restrict memory frequency adjustment, so we focus on SM frequency control in our experiments.\nEnergy is monitored via NVIDIA Management Library, reporting 5-iteration averages to account for measurement variability. \nBaselines. \nWe compare with both model-free and model-based approaches. Model-free baselines include Zeus \n[ \n17 \n] \n, which optimizes energy using power limits, and GEEPAFS \n[ \n16 \n] \n, which employs online modeling with GPU memory bandwidth utilization. For model-based comparison, we use Perseus \n[ \n21 \n] \nin pipeline-parallel scenarios, as it represents the state-of-the-art in phase-aware frequency scaling. Other relevant works, such as Wang et al. \n[ \n23 \n] \nand EVeREST \n[ \n15 \n] \n, are omitted due to the lack of open-source implementations. \nFig. 8: \nPrediction accuracy of latency and energy under fine-grained random frequency policies for LLaMA2 with Tensor Parallelism on RTX 3080 Ti. \nV-B \nPerformance and Energy Modeling \nAs discussed in Section \nIV-E \n, directly validating runtime pack-level energy is impractical due to the low sampling frequency of GPU power sensors. Consequently, we validate EMO’s fidelity through end-to-end measurements. Unlike individual packs, end-to-end execution spans a sufficient duration for GPU power sensors to capture reliable ground-truth energy. \nSpecifically, our evaluation aims to verify whether EMO can accurately predict the end-to-end execution time \nT \nT \nand total energy \nE \nE \nunder any given frequency policy \nP \nP \n. By feeding a predefined policy \nP \nP \ninto Algorithm \n1 \n, EMO aggregates all pack-level predictions to estimate the global metrics, which are then compared against actual hardware measurements. \nWe first evaluate static policies across diverse workloads (LLaMA2, GPT-3, and Qwen2) on RTX 3080Ti and A100 platforms, where the entire workload runs at a fixed frequency \nF \nF \n(i.e., \nP \n= \n{ \n⟨ \n0 \n, \nF \n⟩ \n} \nP=\\{\\langle 0,F\\rangle\\} \n). As shown in Figure \n7 \n, EMO achieves a Mean Absolute Percentage Error (MAPE) below 3% for most configurations. Notably, it accurately captures the non-linear trend where energy sometimes increases at lower frequencies due to prolonged execution time ( \nE \n= \nP \n​ \no \n​ \nw \n​ \ne \n​ \nr \n⋅ \nt \nE=Power\\cdot t \n). \nTo further validate pack-level precision, we consider\na highly complex scenario with fine-grained varying frequencies.\nAs shown in Figure \n8 \n,\nwe evaluate five offline-generated random policies.\nIn each policy, the GPU frequency is reassigned every 20ms to a random level between 900 MHz and 1800 MHz.\nDespite this complexity, EMO’s end-to-end predictions remain highly consistent with actual measurements. Since the end-to-end prediction strictly aggregates all pack-level models via Algorithm \n1 \n, this high accuracy under rapid frequency transitions proves the reliability of the underlying pack models. \nV-C \nEnd-to-End Energy Optimization \nWe quantify effectiveness using Energy Savings ( \nE \n​ \nS \nES \n) and Performance Loss ( \nP \n​ \nL \nPL \n). Let \nE \no \n​ \nr \n​ \ni \nE_{ori} \nand \nT \no \n​ \nr \n​ \ni \nT_{ori} \nbe the energy and latency at default frequency, and \nE \no \n​ \np \n​ \nt \nE_{opt} \nand \nT \no \n​ \np \n​ \nt \nT_{opt} \nbe the metrics under optimized policies. They are calculated as: \nE \n​ \nS \n= \nE \no \n​ \nr \n​ \ni \n− \nE \no \n​ \np \n​ \nt \nE \no \n​ \nr \n​ \ni \n× \n100 \n% \n, \nP \n​ \nL \n= \nT \no \n​ \np \n​ \nt \n− \nT \no \n​ \nr \n​ \ni \nT \no \n​ \nr \n​ \ni \n× \n100 \n% \n. \nES=\\frac{E_{ori}-E_{opt}}{E_{ori}}\\times 100\\%,\\quad PL=\\frac{T_{opt}-T_{ori}}{T_{ori}}\\times 100\\%. \n(8) \nTABLE III: \nComparison of various energy optimization methods for tensor-parallel training workloads \nModel Config \nMetrics \nZEUS-5% \nGEEPAFS-2% \nGEEPAFS-5% \nEMO-2% \nEMO-5% \nTP-2-LLaMA2 \nOn 3080 Ti \nEnergy Saving \n14.72% \n16.97% \n19.41% \n19.94% \n27.56% \nPerformance Loss \n4.82% \n1.87% \n6.20% \n1.33% \n4.84% \nTP-2-GPT3 \nOn A100 \nEnergy Saving \n2.19% \n0.40% \n1.45% \n7.00% \n8.19% \nPerformance Loss \n4.56% \n2.59% \n4.87% \n2.36% \n4.15% \nTP-4-GPT3 \nOn A100 \nEnergy Saving \n5.15% \n0.69% \n3.76% \n12.08% \n15.98% \nPerformance Loss \n5.64% \n2.80% \n5.63% \n1.99% \n5.37% \nTP-8-GPT3 \nOn A100 \nEnergy Saving \n2.31% \n9.65% \n14.16% \n15.82% \n20.53% \nPerformance Loss \n3.21% \n2.77% \n4.21% \n3.20% \n4.78% \nTABLE IV: \nEnergy savings (%) comparison for pipeline-parallel training. Numbers in parentheses indicate actual performance loss (%). \nModel Config \nPartition Strategy \nZEUS \nGEEPAFS \nPERSEUS \nEMO \nPP-2-QWEN2 \nUniform \n0.40 (4.91) \n4.22 (3.78) \n6.06 (3.92) \n8.86 (0.28) \nParameter \n0.22 (2.78) \n5.60 (1.71) \n6.54 (3.25) \n14.42 (1.05) \nPP-4-QWEN2 \nUniform \n0.33 (2.04) \n5.80 (3.73) \n11.38 (4.39) \n18.97 (1.78) \nParameter \n1.17 (2.04) \n3.83 (4.69) \n6.55 (4.29) \n16.22 (1.70) \nPP-8-QWEN2 \nUniform \n0.64 (1.45) \n10.66 (5.38) \n15.79 (7.84) \n18.89 (0.25) \nParameter \n1.14 (2.56) \n5.69 (3.14) \nN/A \n17.17 (3.27) \nV-C \n1 \nTensor Parallel and Intra-GPU Asynchrony \nTensor Parallelism (TP) splits operators across GPUs, requiring frequent communication. The main optimization opportunity here is intra-GPU asynchrony: the overlap between computation and communication on different CUDA streams. The degree of this overlap determines the execution slack.\nTable \nIII \npresents the energy optimization results for TP training workloads. EMO consistently outperforms both model-free approaches (GEEPAFS and Zeus) across different configurations. \nIn scenarios with significant communication bottlenecks, such as TP-2 on the RTX 3080 Ti and TP-8 on the A100, the execution slack is substantial. EMO effectively identifies these non-critical periods to achieve 27.56% and 20.53% energy savings, significantly surpassing the savings achieved by GEEPAFS. Zeus underperforms here because it relies on power capping rather than the direct frequency scaling \n[ \n15 \n] \n. \nConversely, configurations like TP-2-A100 exhibit minimal slack. Existing methods like GEEPAFS fail here because they rely on utilization drops for coarse-grained frequency scaling. Since GPU utilization remains high during communication waits, it cannot distinguish critical computation from non-critical communication, leading to excessive performance loss.\nEMO overcomes this limitation by exploiting intra-GPU asynchrony with millisecond granularity, making it highly effective for TP workloads that demand multi-phase, fine-grained optimization. In our experiments, we adjust frequencies every 20ms, a precision enabled by our high modeling accuracy. \nV-C \n2 \nPipeline Parallel and Inter-GPU Asynchrony \nWe evaluate pipeline-parallel (PP) training on A100 GPUs using Qwen2-7B with 2, 4, and 8-GPU configurations. We utilize DeepSpeed’s two partitioning strategies: uniform (equal layers per stage) and parameter-based (equal parameter size per stage). PP workloads exhibit inter-GPU asynchrony, where GPUs wait for neighbor data dependencies. These pipeline bubbles form the execution slack.\nTable \nIV \ncompares EMO against baselines for PP training under strict performance constraints (targeting zero performance loss). EMO achieves up to 18.97% energy savings for PP-4 (uniform) with minimal performance impact (1.78%). Perseus, despite targeting PP, achieves only 11.38% savings with higher variability (4.39%). \nThis stems from EMO’s superior bubble utilization. While both methods identify the execution slack created by bubbles, Perseus operates at a coarse-grained \nPass Level \n, applying a single frequency to an entire forward or backward stage. This is inefficient because operations within a pass have varying frequency sensitivities. Within the same fixed time budget (the bubble size), Perseus is limited by the most sensitive parts of the pass. In contrast, EMO operates at the \nPack Level \n, aggressively slowing frequency-insensitive packs while keeping sensitive ones fast, extracting greater savings. \nFurthermore, Perseus struggles with short pipeline stages, such as the extremely brief first stage in the 8-GPU parameter-based partitioning. Relying on online measurements, it encounters the hardware limitation discussed in Section \nV-B \n: GPU power sensors sample too slowly to profile such short phases, causing Perseus to fail (marked as N/A). In contrast, EMO completely bypasses online energy measurement and generates robust policies even for highly imbalanced pipelines. \nV-C \n3 \nOffloading and CPU-GPU Asynchrony \nFigure \n9 \nshows optimization results for DeepSeek-V2-Lite inference via KTransformers. It enables inference under memory constraints by offloading MoE layers to the CPU, while GPUs handle attention computation. This setup creates a CPU-bottlenecked scenario with low GPU utilization. Consequently, reducing GPU frequency rarely impacts end-to-end performance. \nIn this scenario, GEEPAFS’s utilization-based approach also performs well, achieving results close to EMO. EMO achieves 42.2% energy reduction with only 0.8% latency increase, compared to GEEPAFS’s 37.1% energy savings with 0.1% latency increase. EMO’s slight advantage lies in its stable policies, whereas GEEPAFS requires periodic online exploration, a fundamental limitation of model-free methods. \nFig. 9: \nEnergy optimization results for DeepSeek-V2-Lite inference with KTransformers offloading. \nV-D \nOverhead Analysis \nFigure \n10 \ncompares profiling overhead on A100 GPUs using PP workloads to benchmark against Perseus. Model-free baselines (ZEUS, GEEPAFS) are excluded here due to their negligible profiling costs. \nAs shown in the figure,\nPerseus incurs substantial overhead to generate stable lookup tables, despite modeling at coarse pass levels. In contrast, EMO maintains under 5s overhead across all configurations. Remarkably, despite its finer pack-level granularity, EMO profiles orders of magnitude faster. \nFigure \n10 \nalso presents an ablation study to quantify the efficiency gains. Raw kernel profiling (EMO-w/o Packing and Sampling) is prohibitively expensive ( \n≥ \n\\geq \n2000s). Packing (EMO-w/o Sampling) drastically reduces modeled instances, and sampling (EMO) further avoids redundant profiling. Consequently, EMO is up to \n1100 \n× \n1100\\times \nfaster than raw profiling and \n50 \n× \n50\\times \n– \n200 \n× \n200\\times \nfaster than Perseus. \nWhile model-free approaches offer lower overhead, they suffer from limited optimization and unstable convergence. EMO successfully balances accuracy with deployment practicality, making it suitable for production environments requiring minimal overhead. \nFig. 10: \nProfiling overhead comparison on pipeline parallel workloads. \nVI \nDiscussion \nVI-A \nGeneralization \nWhile our evaluation focuses on three fundamental parallelism paradigms, EMO’s design is inherently extensible to more complex hybrid parallelization strategies and heterogeneous computing environments. This generality stems from our decision to model at the level of execution primitives rather than high-level framework operations. By abstracting the workload into a low-level dependency graph, EMO decouples itself from specific model architectures. Furthermore, constructing the graph via CUPTI tracing ensures compatibility with runtime optimizations like CUDA Graphs. \nAlthough EMO currently targets stable patterns, execution variability is often structured and predictable. In LLM serving, graph topology remains highly similar across requests. Integrating output length prediction \n[ \n22 \n] \ncould allow EMO to dynamically adapt policies without full re-profiling. \nVI-B \nOptimization Scalability \nOur pseudo-polynomial algorithm provides optimal solutions, but search time grows with GPU scale. Fortunately, exhaustive search is often unnecessary. In tensor- and data-parallel setups, we can optimize a single GPU’s graph and replicate the policy. Only heterogeneous or pipeline-parallel workloads require multi-device graph merging. \nAlthough optimization search in Algorithm \n2 \nruns asynchronously without consuming GPU resources, EMO can alternatively integrate approximation methods. For example, reinforcement learning \n[ \n63 \n] \nor evolutionary search methods \n[ \n23 \n, \n64 \n] \ncan efficiently explore the solution space, trading strict optimality for bounded search times in large-scale deployments. \nVII \nConclusion \nThis paper presented EMO, a lightweight framework for energy optimization across diverse AI workloads. By introducing the execution graph abstraction, EMO captures fine-grained slack windows while maintaining workload generality. Our kernel packing techniques balance modeling accuracy and profiling overhead. Through pack modeling and intelligent graph analysis, EMO achieves up to 28% energy savings with minimal performance impact across diverse AI workloads. \nAcknowledgment \nWe utilized a generative AI tool to assist in improving the\ngrammar and readability of this manuscript. \nReferences \n[1] \nA. Yang, B. Yang, B. Hui, B. Zheng, B. Yu, C. Zhou, C. Li, C. Li, D. Liu, F. Huang, G. Dong, H. Wei, H. Lin, J. Tang, J. Wang, J. Yang, J. Tu, J. Zhang, J. Ma, J. Yang, J. Xu, J. Zhou, J. Bai, J. He, J. Lin, K. Dang, K. Lu, K. Chen, K. Yang, M. Li, M. Xue, N. Ni, P. Zhang, P. Wang, R. Peng, R. Men, R. Gao, R. Lin, S. Wang, S. Bai, S. Tan, T. Zhu, T. Li, T. Liu, W. Ge, X. Deng, X. Zhou, X. Ren, X. Zhang, X. Wei, X. Ren, X. Liu, Y. Fan, Y. Yao, Y. Zhang, Y. Wan, Y. Chu, Y. Liu, Z. Cui, Z. Zhang, Z. Guo, and Z. Fan \n(2024) \nQwen2 technical report \n. \nExternal Links: \n2407.10671 \n, \nLink \nCited by: \n§I \n, \n§V-A \n. \n[2] \nDeepSeek-AI, A. Liu, B. Feng, B. Wang, B. Wang, B. Liu, C. Zhao, C. Dengr, C. Ruan, D. Dai, D. Guo, D. Yang, D. Chen, D. Ji, E. Li, F. Lin, F. Luo, G. Hao, G. Chen, G. Li, H. Zhang, H. Xu, H. Yang, H. Zhang, H. Ding, H. Xin, H. Gao, H. Li, H. Qu, J. L. Cai, J. Liang, J. Guo, J. Ni, J. Li, J. Chen, J. Yuan, J. Qiu, J. Song, K. Dong, K. Gao, K. Guan, L. Wang, L. Zhang, L. Xu, L. Xia, L. Zhao, L. Zhang, M. Li, M. Wang, M. Zhang, M. Zhang, M. Tang, M. Li, N. Tian, P. Huang, P. Wang, P. Zhang, Q. Zhu, Q. Chen, Q. Du, R. J. Chen, R. L. Jin, R. Ge, R. Pan, R. Xu, R. Chen, S. S. Li, S. Lu, S. Zhou, S. Chen, S. Wu, S. Ye, S. Ma, S. Wang, S. Zhou, S. Yu, S. Zhou, S. Zheng, T. Wang, T. Pei, T. Yuan, T. Sun, W. L. Xiao, W. Zeng, W. An, W. Liu, W. Liang, W. Gao, W. Zhang, X. Q. Li, X. Jin, X. Wang, X. Bi, X. Liu, X. Wang, X. Shen, X. Chen, X. Chen, X. Nie, X. Sun, X. Wang, X. Liu, X. Xie, X. Yu, X. Song, X. Zhou, X. Yang, X. Lu, X. Su, Y. Wu, Y. K. Li, Y. X. Wei, Y. X. Zhu, Y. Xu, Y. Huang, Y. Li, Y. Zhao, Y. Sun, Y. Li, Y. Wang, Y. Zheng, Y. Zhang, Y. Xiong, Y. Zhao, Y. He, Y. Tang, Y. Piao, Y. Dong, Y. Tan, Y. Liu, Y. Wang, Y. Guo, Y. Zhu, Y. Wang, Y. Zou, Y. Zha, Y. Ma, Y. Yan, Y. You, Y. Liu, Z. Z. Ren, Z. Ren, Z. Sha, Z. Fu, Z. Huang, Z. Zhang, Z. Xie, Z. Hao, Z. Shao, Z. Wen, Z. Xu, Z. Zhang, Z. Li, Z. Wang, Z. Gu, Z. Li, and Z. Xie \n(2024) \nDeepSeek-v2: a strong, economical, and efficient mixture-of-experts language model \n. \nExternal Links: \n2405.04434 \n, \nLink \nCited by: \n§I \n, \n§V-A \n. \n[3] \nZ. Feng, Q. Chen, N. Lu, Y. Li, S. Cheng, S. Peng, D. Tang, S. Liu, and Z. Zhang \n(2025) \nIs prm necessary? problem-solving rl implicitly induces prm capability in llms \n. \nIn \nAdvances in Neural Information Processing Systems \n, \nD. Belgrave, C. Zhang, H. Lin, R. Pascanu, P. Koniusz, M. Ghassemi, and N. Chen (Eds.) \n, \nVol. \n38 \n, \npp. 32424–32442 \n. \nCited by: \n§I \n. \n[4] \nJ. Wu, N. Lu, S. Liu, K. Wang, Y. Yang, B. Lin, C. J. Zhang, L. Qing, and K. Tang \n(2026) \nTrain at moving edge: online-verified prompt selection for efficient rl training of large reasoning model \n. \nExternal Links: \n2603.25184 \n, \nLink \nCited by: \n§I \n. \n[5] \nN. Lu, S. Liu, J. Wu, W. Chen, Z. Zhang, Y. Ong, Q. Wang, and K. Tang \n(2025) \nSafe delta: consistently preserving safety when fine-tuning LLMs on diverse datasets \n. \nIn \nProceedings of the 42nd International Conference on Machine Learning \n, \nA. Singh, M. Fazel, D. Hsu, S. Lacoste-Julien, F. Berkenkamp, T. Maharaj, K. Wagstaff, and J. Zhu (Eds.) \n, \nProceedings of Machine Learning Research \n, Vol. \n267 \n, \npp. 40537–40559 \n. \nExternal Links: \nLink \nCited by: \n§I \n. \n[6] \nS. Samsi, D. Zhao, J. McDonald, B. Li, A. Michaleas, M. Jones, W. Bergeron, J. Kepner, D. Tiwari, and V. Gadepally \n(2023) \nFrom words to watts: benchmarking the energy costs of large language model inference \n. \nIn \n2023 IEEE High Performance Extreme Computing Conference (HPEC) \n, \nVol. \n, \npp. 1–9 \n. \nExternal Links: \nLink \nCited by: \n§I \n. \n[7] \nN. Jegham, M. Abdelatti, L. Elmoubarki, and A. Hendawi \n(2025) \nHow hungry is ai? benchmarking energy, water, and carbon footprint of llm inference \n. \nExternal Links: \n2505.09598 \n, \nLink \nCited by: \n§I \n. \n[8] \nD. Patterson, J. Gonzalez, Q. Le, C. Liang, L. Munguia, D. Rothchild, D. So, M. Texier, and J. Dean \n(2021) \nCarbon emissions and large neural network training \n. \nExternal Links: \n2104.10350 \n, \nLink \nCited by: \n§I \n. \n[9] \nC. Rodriguez, L. Degioanni, L. Kameni, R. Vidal, and G. Neglia \n(2024) \nEvaluating the Energy Consumption of Machine Learning: Systematic Literature Review and Experiments \n. \narXiv \n( \nen \n). \nNote: \narXiv:2408.15128 [cs] \nExternal Links: \nDocument \n, \nLink \nCited by: \n§I \n. \n[10] \n(2025) \nGlobal Data Center Trends 2025 — cbre.com \n. \nNote: \nhttps://www.cbre.com/insights/reports/global-data-center-trends-2025 \nCited by: \n§I \n. \n[11] \nA. Tschand, A. T. R. Rajan, S. Idgunji, A. Ghosh, J. Holleman, C. Kiraly, P. Ambalkar, R. Borkar, R. Chukka, T. Cockrell, O. Curtis, G. Fursin, M. Hodak, H. Kassa, A. Lokhmotov, D. Miskovic, Y. Pan, M. P. Manmathan, L. Raymond, T. St. John, A. Suresh, R. Taubitz, S. Zhan, S. Wasson, D. Kanter, and V. J. Reddi \n(2025) \nMLPerf Power: Benchmarking the Energy Efficiency of Machine Learning Systems from \nμ \n\\mu \nWatts to MWatts for Sustainable AI \n. \nIn \n2025 IEEE International Symposium on High Performance Computer Architecture (HPCA) \n, \nLas Vegas, NV, USA \n, \npp. 1201–1216 \n( \nen \n). \nExternal Links: \nISBN 979-8-3315-0647-6 \n, \nLink \nCited by: \n§I \n. \n[12] \nR. Nath and D. Tullsen \n(2015) \nThe crisp performance model for dynamic voltage and frequency scaling in a gpgpu \n. \nIn \n2015 48th Annual IEEE/ACM International Symposium on Microarchitecture (MICRO) \n, \nVol. \n, \npp. 281–293 \n. \nExternal Links: \nLink \nCited by: \n§I \n. \n[13] \nS. Bharadwaj, S. Das, K. Mazumdar, B. M. Beckmann, and S. Kosonocky \n(2023) \nPredict; Don’t React for Enabling Efficient Fine-Grain DVFS in GPUs \n. \nIn \nProceedings of the 28th ACM International Conference on Architectural Support for Programming Languages and Operating Systems, Volume 4 \n, \nVancouver BC Canada \n, \npp. 253–267 \n( \nen \n). \nExternal Links: \nISBN 979-8-4007-0394-2 \n, \nDocument \n, \nLink \nCited by: \n§I \n. \n[14] \nY. Xue and J. Huang \n(2025) \nReGate: enabling power gating in neural processing units \n. \nIn \nProceedings of the 58th IEEE/ACM International Symposium on Microarchitecture \n, \nMICRO ’25 \n, \nNew York, NY, USA \n, \npp. 1160–1177 \n. \nExternal Links: \nISBN 9798400715730 \n, \nDocument \n, \nLink \nCited by: \n§I \n. \n[15] \nA. Yue, P. Yew, and S. Mehta \n(2025) \nEVeREST: An Effective and Versatile Runtime Energy Saving Tool for GPUs \n. \nIn \nProceedings of the 30th ACM SIGPLAN Annual Symposium on Principles and Practice of Parallel Programming \n, \nLas Vegas NV USA \n, \npp. 57–69 \n( \nen \n). \nExternal Links: \nISBN 979-8-4007-1443-6 \n, \nDocument \n, \nLink \nCited by: \nTABLE I \n, \n§I \n, \n§I \n, \n§I \n, \n§II \n, \n§V-A \n, \n§V-C1 \n. \n[16] \nY. Zhang, Q. Wang, Z. Lin, P. Xu, and B. Wang \n(2024) \nImproving GPU Energy Efficiency through an Application-transparent Frequency Scaling Policy with Performance Assurance \n. \nIn \nProceedings of the Nineteenth European Conference on Computer Systems \n, \nAthens Greece \n, \npp. 769–785 \n( \nen \n). \nExternal Links: \nISBN 979-8-4007-0437-6 \n, \nDocument \n, \nLink \nCited by: \nTABLE I \n, \n§I \n, \n§I \n, \n§II \n, \n§V-A \n. \n[17] \nJ. You, J. Chung, and M. Chowdhury \n(2023) \nZeus: understanding and optimizing GPU energy consumption of DNN training \n. \nIn \n20th USENIX Symposium on Networked Systems Design and Implementation (NSDI 23) \n, \nBoston, MA \n, \npp. 119–139 \n. \nExternal Links: \nISBN 978-1-939133-33-5 \n, \nLink \nCited by: \nTABLE I \n, \n§I \n, \n§II \n, \n§V-A \n, \n§V-A \n. \n[18] \nH. Qiu, W. Mao, A. Patke, S. Cui, S. Jha, C. Wang, H. Franke, Z. T. Kalbarczyk, T. Başar, and R. K. Iyer \n(2024) \nPower-aware deep learning model serving with \nμ \n\\mu \n-serve \n. \nIn \nProceedings of the 2024 USENIX Conference on Usenix Annual Technical Conference \n, \nUSENIX ATC’24 \n, \nUSA \n. \nExternal Links: \nLink \n, \nISBN 978-1-939133-41-0 \nCited by: \nTABLE I \n, \n§I \n, \n§II \n. \n[19] \nF. Wang, M. Hao, W. Zhang, and Z. Wang \n(2024) \nModel-Free GPU Online Energy Optimization \n. \nIEEE Transactions on Sustainable Computing \n9 \n( \n2 \n), \npp. 141–154 \n( \nen \n). \nExternal Links: \nISSN 2377-3782, 2377-3790 \n, \nDocument \n, \nLink \nCited by: \nTABLE I \n, \n§I \n, \n§II \n. \n[20] \nS. Choi, I. Koo, J. Ahn, M. Jeon, and Y. Kwon \n(2023) \nEnvPipe: performance-preserving DNN training framework for saving energy \n. \nIn \n2023 USENIX Annual Technical Conference (USENIX ATC 23) \n, \nBoston, MA \n, \npp. 851–864 \n. \nExternal Links: \nISBN 978-1-939133-35-9 \n, \nLink \nCited by: \nTABLE I \n, \n§I \n, \n§II \n. \n[21] \nJ. Chung, Y. Gu, I. Jang, L. Meng, N. Bansal, and M. Chowdhury \n(2024) \nReducing energy bloat in large model training \n. \nIn \nProceedings of the ACM SIGOPS 30th Symposium on Operating Systems Principles \n, \nSOSP ’24 \n, \nNew York, NY, USA \n, \npp. 144–159 \n. \nExternal Links: \nISBN 9798400712517 \n, \nDocument \n, \nLink \nCited by: \nTABLE I \n, \n§I \n, \n§I \n, \n§II \n, \n§II \n, \n§IV-F \n, \n§V-A \n. \n[22] \nA. K. Kakolyris, D. Masouros, P. Vavaroutsos, S. Xydis, and D. Soudris \n(2025) \nthrottLL’eM: Predictive GPU Throttling for Energy Efficient LLM Inference Serving \n. \nIn \n2025 IEEE International Symposium on High Performance Computer Architecture (HPCA) \n, \nLas Vegas, NV, USA \n, \npp. 1363–1378 \n( \nen \n). \nExternal Links: \nISBN 979-8-3315-0647-6 \n, \nDocument \n, \nLink \nCited by: \nTABLE I \n, \n§I \n, \n§II \n, \n§VI-A \n. \n[23] \nZ. Wang, Y. Zhang, F. Wei, B. Wang, Y. Liu, Z. Hu, J. Zhang, X. Xu, J. He, X. Wang, W. Dou, G. Chen, and C. Tian \n(2025) \nUsing Analytical Performance/Power Model and Fine-Grained DVFS to Enhance AI Accelerator Energy Efficiency \n. \nIn \nProceedings of the 30th ACM International Conference on Architectural Support for Programming Languages and Operating Systems, Volume 1 \n, \nRotterdam Netherlands \n, \npp. 1118–1132 \n( \nen \n). \nExternal Links: \nISBN 979-8-4007-0698-1 \n, \nDocument \n, \nLink \nCited by: \nTABLE I \n, \n§I \n, \n§II \n, \n§V-A \n, \n§VI-B \n. \n[24] \nJ. Geng, Z. Zhu, W. Liu, X. Zhou, and B. Li \n(2024) \nPowerLens: An Adaptive DVFS Framework for Optimizing Energy Efficiency in Deep Neural Networks \n. \nIn \nProceedings of the 61st ACM/IEEE Design Automation Conference \n, \nSan Francisco CA USA \n, \npp. 1–6 \n( \nen \n). \nExternal Links: \nISBN 979-8-4007-0601-1 \n, \nDocument \n, \nLink \nCited by: \n§I \n. \n[25] \nJ. Guerreiro, A. Ilic, N. Roma, and P. Tomas \n(2018) \nGPGPU Power Modeling for Multi-domain Voltage-Frequency Scaling \n. \nIn \n2018 IEEE International Symposium on High Performance Computer Architecture (HPCA) \n, \nVienna \n, \npp. 789–800 \n( \nen \n). \nExternal Links: \nISBN 978-1-5386-3659-6 \n, \nDocument \n, \nLink \nCited by: \n§I \n, \n§II \n, \n§IV-B \n, \n§IV-E \n. \n[26] \nQ. Wang and X. Chu \n(2020) \nGPGPU Performance Estimation With Core and Memory Frequency Scaling \n. \nIEEE Transactions on Parallel and Distributed Systems \n31 \n( \n12 \n), \npp. 2865–2881 \n( \nen \n). \nExternal Links: \nISSN 1045-9219, 1558-2183, 2161-9883 \n, \nDocument \n, \nLink \nCited by: \n§I \n, \n§II \n, \n§III-B \n, \n§IV-B \n. \n[27] \nJ. Stojkovic, C. Zhang, Í. Goiri, J. Torrellas, and E. Choukse \n(2025) \nDynamoLLM: Designing LLM Inference Clusters for Performance and Energy Efficiency \n. \nIn \n2025 IEEE International Symposium on High Performance Computer Architecture (HPCA) \n, \nLas Vegas, NV, USA \n, \npp. 1348–1362 \n( \nen \n). \nExternal Links: \nISBN 979-8-3315-0647-6 \n, \nDocument \n, \nLink \nCited by: \nTABLE I \n, \n§I \n, \n§II \n, \n§II \n, \n§III-B \n. \n[28] \nJ. Guerreiro, A. Ilic, N. Roma, and P. Tomas \n(2019) \nModeling and Decoupling the GPU Power Consumption for Cross-Domain DVFS \n. \nIEEE Transactions on Parallel and Distributed Systems \n30 \n( \n11 \n), \npp. 2494–2506 \n( \nen \n). \nExternal Links: \nISSN 1045-9219, 1558-2183, 2161-9883 \n, \nDocument \n, \nLink \nCited by: \n§II \n, \n§IV-B \n, \n§IV-E \n, \n§IV-E \n, \n§IV-E \n. \n[29] \nG. Alavani, J. Desai, S. Saha, and S. Sarkar \n(2023) \nProgram Analysis and Machine Learning–based Approach to Predict Power Consumption of CUDA Kernel \n. \nACM Transactions on Modeling and Performance Evaluation of Computing Systems \n8 \n( \n4 \n), \npp. 1–24 \n( \nen \n). \nExternal Links: \nISSN 2376-3639, 2376-3647 \n, \nDocument \n, \nLink \nCited by: \n§II \n, \n§IV-E \n. \n[30] \nL. Braun, S. Nikas, C. Song, V. Heuveline, and H. Fröning \n(2021) \nA Simple Model for Portable and Fast Prediction of Execution Time and Power Consumption of GPU Kernels \n. \nACM Transactions on Architecture and Code Optimization \n18 \n( \n1 \n), \npp. 1–25 \n( \nen \n). \nExternal Links: \nISSN 1544-3566, 1544-3973 \n, \nDocument \n, \nLink \nCited by: \n§II \n. \n[31] \nQ. Wang, C. Liu, and X. Chu \n(2020) \nGPGPU performance estimation for frequency scaling using cross-benchmarking \n. \nGPGPU 2020 - Proceedings of the 2020 General Purpose Processing Using GPU \n, \npp. 31–40 \n. \nNote: \nISBN: 9781450370257 \nExternal Links: \nLink \nCited by: \n§II \n. \n[32] \nP. S.K., S. Taluri, B. S, L. Karwa, and Y. Simmhan \n(2024) \nPowerTrain: Fast, generalizable time and power prediction models to optimize DNN training on accelerated edges \n. \nFuture Generation Computer Systems \n161 \n, \npp. 329–344 \n( \nen \n). \nExternal Links: \nISSN 0167739X \n, \nDocument \n, \nLink \nCited by: \n§II \n. \n[33] \nQ. Wang, L. Li, W. Luo, Y. Zhang, and B. Wang \n(2024) \nDSO: A GPU Energy Efficiency Optimizer by Fusing Dynamic and Static Information \n. \nIn \n2024 IEEE/ACM 32nd International Symposium on Quality of Service (IWQoS) \n, \nGuangzhou, China \n, \npp. 1–6 \n( \nen \n). \nExternal Links: \nISBN 979-8-3503-5012-8 \n, \nDocument \n, \nLink \nCited by: \n§II \n. \n[34] \nG. Ali, M. Side, S. Bhalachandra, N. J. Wright, and Y. Chen \n(2023) \nPerformance-Aware Energy-Efficient GPU Frequency Selection using DNN-based Models \n. \nIn \nProceedings of the 52nd International Conference on Parallel Processing \n, \nSalt Lake City UT USA \n, \npp. 433–442 \n( \nen \n). \nExternal Links: \nISBN 979-8-4007-0843-5 \n, \nDocument \n, \nLink \nCited by: \n§II \n. \n[35] \nF. Wang, W. Zhang, S. Lai, M. Hao, and Z. Wang \n(2022) \nDynamic GPU Energy Optimization for Machine Learning Training Workloads \n. \nIEEE Transactions on Parallel and Distributed Systems \n, \npp. 1–1 \n( \nen \n). \nExternal Links: \nISSN 1045-9219, 1558-2183, 2161-9883 \n, \nDocument \n, \nLink \nCited by: \n§II \n. \n[36] \nJ. Stojkovic, C. Zhang, Í. Goiri, E. Choukse, H. Qiu, R. Fonseca, J. Torrellas, and R. Bianchini \n(2025) \nTAPAS: Thermal- and Power-Aware Scheduling for LLM Inference in Cloud Platforms \n. \nIn \nProceedings of the 30th ACM International Conference on Architectural Support for Programming Languages and Operating Systems, Volume 2 \n, \nRotterdam Netherlands \n, \npp. 1266–1281 \n( \nen \n). \nExternal Links: \nISBN 979-8-4007-1079-7 \n, \nDocument \n, \nLink \nCited by: \n§II \n. \n[37] \nP. Vellaisamy, T. Labonte, S. Chakraborty, M. Turner, S. Sury, and J. P. Shen \n(2025) \nCharacterizing and optimizing llm inference workloads on cpu-gpu coupled architectures \n. \nExternal Links: \n2504.11750 \n, \nLink \nCited by: \nitem (1) \n. \n[38] \nT. Sen, H. Shen, and A. P. Iyer \n(2025) \nFlex: fast, accurate dnn inference on low-cost edges using heterogeneous accelerator execution \n. \nIn \nProceedings of the Twentieth European Conference on Computer Systems \n, \nEuroSys ’25 \n, \nNew York, NY, USA \n, \npp. 507–523 \n. \nExternal Links: \nISBN 9798400711961 \n, \nDocument \n, \nLink \nCited by: \nitem (1) \n. \n[39] \nJ. Ren, S. Rajbhandari, R. Y. Aminabadi, O. Ruwase, S. Yang, M. Zhang, D. Li, and Y. He \n(2021) \nZeRO-Offload: democratizing Billion-Scale model training \n. \nIn \n2021 USENIX Annual Technical Conference (USENIX ATC 21) \n, \npp. 551–564 \n. \nExternal Links: \nISBN 978-1-939133-23-6 \n, \nLink \nCited by: \nitem (1) \n. \n[40] \nZ. Zhu, C. Giannoula, M. Andoorveedu, Q. Su, K. Mangalam, B. Zheng, and G. Pekhimenko \n(2025) \nMist: efficient distributed training of large language models via memory-parallelism co-optimization \n. \nIn \nProceedings of the Twentieth European Conference on Computer Systems \n, \nEuroSys ’25 \n, \nNew York, NY, USA \n, \npp. 1298–1316 \n. \nExternal Links: \nISBN 9798400711961 \n, \nDocument \n, \nLink \nCited by: \nitem (1) \n. \n[41] \nL. Chang, W. Bao, Q. Hou, C. Jiang, N. Zheng, Y. Zhong, X. Zhang, Z. Song, C. Yao, Z. Jiang, H. Lin, X. Jin, and X. Liu \n(2024) \nFLUX: fast software-based communication overlap on gpus through kernel fusion \n. \nExternal Links: \n2406.06858 \n, \nLink \nCited by: \nitem (2) \n. \n[42] \nG. Wang, C. Zhang, Z. Shen, A. Li, and O. Ruwase \n(2024) \nDomino: eliminating communication in llm training via generic tensor slicing and overlapping \n. \nExternal Links: \n2409.15241 \n, \nLink \nCited by: \nitem (2) \n, \n§V-A \n. \n[43] \nS. Zhang, N. Zheng, H. Lin, Z. Jiang, W. Bao, C. Jiang, Q. Hou, W. Cui, S. Zheng, L. Chang, Q. Chen, and X. Liu \n(2025) \nComet: fine-grained computation-communication overlapping for mixture-of-experts \n. \nExternal Links: \n2502.19811 \n, \nLink \nCited by: \nitem (2) \n. \n[44] \nD. Narayanan, A. Harlap, A. Phanishayee, V. Seshadri, N. R. Devanur, G. R. Ganger, P. B. Gibbons, and M. Zaharia \n(2019) \nPipeDream: generalized pipeline parallelism for dnn training \n. \nIn \nProceedings of the 27th ACM Symposium on Operating Systems Principles \n, \nSOSP ’19 \n, \nNew York, NY, USA \n, \npp. 1–15 \n. \nExternal Links: \nISBN 9781450368735 \n, \nDocument \n, \nLink \nCited by: \nitem (3) \n. \n[45] \nT. Um, B. Oh, M. Kang, W. Lee, G. Kim, D. Kim, Y. Kim, M. Muzzammil, and M. Jeon \n(2024) \nMetis: fast automatic distributed training on heterogeneous GPUs \n. \nIn \n2024 USENIX Annual Technical Conference (USENIX ATC 24) \n, \nSanta Clara, CA \n, \npp. 563–578 \n. \nExternal Links: \nISBN 978-1-939133-41-0 \n, \nLink \nCited by: \nitem (3) \n. \n[46] \nJ. Lin, Z. Jiang, Z. Song, S. Zhao, M. Yu, Z. Wang, C. Wang, Z. Shi, X. Shi, W. Jia, Z. Liu, S. Wang, H. Lin, X. Liu, A. Panda, and J. Li \n(2025) \nUnderstanding stragglers in large model training using what-if analysis \n. \nExternal Links: \n2505.05713 \n, \nLink \nCited by: \nitem (3) \n. \n[47] \nZ. Jia, L. N. Bhuyan, and D. Wong \n(2024) \nPCCL: energy-efficient llm training with power-aware collective communication \n. \nIn \n2024 IEEE 42nd International Conference on Computer Design (ICCD) \n, \nVol. \n, \npp. 84–91 \n. \nExternal Links: \nLink \nCited by: \n§III-B \n. \n[48] \nNVIDIA \n(2025) \nNVIDIA nsight compute \n. \nNote: \nhttps://developer.nvidia.com/nsight-compute \nCited by: \n§IV-B \n. \n[49] \nNVIDIA \n(2025) \nNVIDIA nsight systems \n. \nNote: \nhttps://developer.nvidia.com/nsight-systems \nCited by: \n§IV-B \n. \n[50] \nPyTorch \n(2025) \nPyTorch profiler \n. \nNote: \nhttps://docs.pytorch.org/docs/stable/profiler.html \nCited by: \n§IV-B \n. \n[51] \nH. Zhu, A. Phanishayee, and G. Pekhimenko \n(2020) \nDaydream: accurately estimating the efficacy of optimizations for dnn training \n. \nIn \nProceedings of the 2020 USENIX Conference on Usenix Annual Technical Conference \n, \nUSENIX ATC’20 \n, \nUSA \n. \nExternal Links: \nISBN 978-1-939133-14-4 \n, \nLink \nCited by: \n§IV-B \n. \n[52] \nG. X. Yu, Y. Gao, P. Golikov, and G. Pekhimenko \n(2021) \nHabitat: a Runtime-Based computational performance predictor for deep neural network training \n. \nIn \n2021 USENIX Annual Technical Conference (USENIX ATC 21) \n, \npp. 503–521 \n. \nExternal Links: \nISBN 978-1-939133-23-6 \n, \nLink \nCited by: \n§IV-B \n. \n[53] \nJ. Bang, Y. Choi, M. Kim, Y. Kim, and M. Rhu \n(2024) \nVTrain: a simulation framework for evaluating cost-effective and compute-optimal large language model training \n. \nIn \n2024 57th IEEE/ACM International Symposium on Microarchitecture (MICRO) \n, \nVol. \n, \npp. 153–167 \n. \nExternal Links: \nLink \nCited by: \n§IV-B \n. \n[54] \nNVIDIA \n(2025) \nNVIDIA cuda profiling tools interface (cupti) \n. \nNote: \nhttps://developer.nvidia.com/cupti \nCited by: \n§IV-B \n. \n[55] \nNVIDIA \n(2025) \nNVIDIA nccl \n. \nNote: \nhttps://github.com/NVIDIA/nccl \nCited by: \nitem (3) \n. \n[56] \nE. Chung, S. Na, S. H. Kang, and H. Kim \n(2025) \nSwift and trustworthy large-scale gpu simulation with fine-grained error modeling and hierarchical clustering \n. \nIn \nProceedings of the 58th IEEE/ACM International Symposium on Microarchitecture \n, \nMICRO ’25 \n, \nNew York, NY, USA \n, \npp. 1397–1411 \n. \nExternal Links: \nISBN 9798400715730 \n, \nDocument \n, \nLink \nCited by: \n§IV-D \n. \n[57] \nV. Kandiah, S. Peverelle, M. Khairy, J. Pan, A. Manjunath, T. G. Rogers, T. M. Aamodt, and N. Hardavellas \n(2021) \nAccelWattch: A Power Modeling Framework for Modern GPUs \n. \nIn \nMICRO-54: 54th Annual IEEE/ACM International Symposium on Microarchitecture \n, \nVirtual Event Greece \n, \npp. 738–753 \n( \nen \n). \nExternal Links: \nISBN 978-1-4503-8557-2 \n, \nDocument \n, \nLink \nCited by: \n§IV-E \n. \n[58] \nJ. Luo, T. Yan, Q. Xu, J. Sun, and G. Sun \n(2024) \nSiesta: synthesizing proxy applications for mpi programs \n. \nIn \n2024 IEEE International Conference on Cluster Computing (CLUSTER) \n, \nVol. \n, \npp. 14–26 \n. \nExternal Links: \nLink \nCited by: \n§IV-E \n, \n§IV-E \n. \n[59] \nJ. Luo, Q. Xu, T. Yan, J. Sun, and G. Sun \n(2026) \nHFProxy: synthesizing portable and high-fidelity proxy applications for mpi programs \n. \nACM Trans. Archit. Code Optim. \n23 \n( \n1 \n). \nExternal Links: \nISSN 1544-3566 \n, \nLink \n, \nDocument \nCited by: \n§IV-E \n. \n[60] \nJ. Rasley, S. Rajbhandari, O. Ruwase, and Y. He \n(2020) \nDeepSpeed: system optimizations enable training deep learning models with over 100 billion parameters \n. \nIn \nProceedings of the 26th ACM SIGKDD International Conference on Knowledge Discovery & Data Mining \n, \nKDD ’20 \n, \nNew York, NY, USA \n, \npp. 3505–3506 \n. \nExternal Links: \nISBN 9781450379984 \n, \nDocument \n, \nLink \nCited by: \n§V-A \n. \n[61] \nH. Chen, W. Xie, B. Zhang, J. Tang, J. Wang, J. Dong, S. Chen, Z. Yuan, C. Lin, C. Qiu, Y. Zhu, Q. Ou, J. Liao, X. Chen, Z. Ai, Y. Wu, and M. Zhang \n(2025) \nKTransformers: unleashing the full potential of cpu/gpu hybrid inference for moe models \n. \nIn \nProceedings of the ACM SIGOPS 31st Symposium on Operating Systems Principles \n, \nCited by: \n§V-A \n. \n[62] \nT. B. Brown, B. Mann, N. Ryder, M. Subbiah, J. Kaplan, P. Dhariwal, A. Neelakantan, P. Shyam, G. Sastry, A. Askell, S. Agarwal, A. Herbert-Voss, G. Krueger, T. Henighan, R. Child, A. Ramesh, D. M. Ziegler, J. Wu, C. Winter, C. Hesse, M. Chen, E. Sigler, M. Litwin, S. Gray, B. Chess, J. Clark, C. Berner, S. McCandlish, A. Radford, I. Sutskever, and D. Amodei \n(2020) \nLanguage models are few-shot learners \n. \nExternal Links: \n2005.14165 \n, \nLink \nCited by: \n§V-A \n. \n[63] \nY. Wang, M. Hao, H. He, W. Zhang, Q. Tang, X. Sun, and Z. Wang \n(2024) \nDRLCAP: Runtime GPU Frequency Capping With Deep Reinforcement Learning \n. \nIEEE Transactions on Sustainable Computing \n9 \n( \n5 \n), \npp. 712–726 \n( \nen \n). \nExternal Links: \nISSN 2377-3782, 2377-3790 \n, \nDocument \n, \nLink \nCited by: \n§VI-B \n. \n[64] \nS. Liu, C. Chen, X. Qu, K. Tang, and Y. Ong \n(2024) \nLarge language models as evolutionary optimizers \n. \nIn \n2024 IEEE Congress on Evolutionary Computation (CEC) \n, \nVol. \n, \npp. 1–8 \n. \nExternal Links: \nDocument \n, \nLink \nCited by: \n§VI-B \n. \nExperimental support, please \nview the build logs \nfor errors. Generated by \nL \nA \nT \nE \nxml \n. \nInstructions for reporting errors \nWe are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile\n      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the\n      methods listed below: \nClick the \"Report Issue\" \n( \n) \nbutton, located in the page header. \nTip: \nYou can select the relevant text first, to include it in your report. \nOur team has already identified \nthe following issues \n. We appreciate your time reviewing and reporting rendering errors we\n      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability\n      should not be a barrier to accessing research. Thank you for your continued support in championing open access for\n      all. \nHave a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a \nlist of packages that need conversion \n, and welcome \ndeveloper contributions \n. \nWe gratefully acknowledge support from our \nmajor funders \n, \nmember institutions \n, \n,\n        and all contributors. \nAbout \n· \nHelp \n· \nContact \n· \nSubscribe \n· \nCopyright \n· \nPrivacy \n· \nAccessibility \n· \nOperational Status \n(opens in new tab)",
+  "links": [
+    {
+      "text": "Skip to main content ",
+      "href": "#infobox"
+    },
+    {
+      "text": "",
+      "href": "https://arxiv.org/IgnoreMe"
+    },
+    {
+      "text": "",
+      "href": "https://arxiv.org/"
+    },
+    {
+      "text": "Why HTML? ",
+      "href": "https://info.arxiv.org/about/accessible_HTML.html"
+    },
+    {
+      "text": "Back to Abstract ",
+      "href": "/abs/2607.12324v1"
+    },
+    {
+      "text": "Download PDF ",
+      "href": "/pdf/2607.12324v1"
+    },
+    {
+      "text": "Abstract ",
+      "href": "#abstract1"
+    },
+    {
+      "text": "I Introduction ",
+      "href": "#S1"
+    },
+    {
+      "text": "II Related Work ",
+      "href": "#S2"
+    },
+    {
+      "text": "III Key Insights ",
+      "href": "#S3"
+    },
+    {
+      "text": "III-A Workload-Agnostic Slack Discovery via Execution Graph ",
+      "href": "#S3.SS1"
+    },
+    {
+      "text": "III-B Kernel Packing Balances Modeling Fidelity and Overhead ",
+      "href": "#S3.SS2"
+    },
+    {
+      "text": "IV Design of EMO ",
+      "href": "#S4"
+    },
+    {
+      "text": "IV-A Overview ",
+      "href": "#S4.SS1"
+    },
+    {
+      "text": "IV-B Profiling ",
+      "href": "#S4.SS2"
+    },
+    {
+      "text": "IV-C What-if Analysis on DAG ",
+      "href": "#S4.SS3"
+    },
+    {
+      "text": "IV-D Packing Strategies ",
+      "href": "#S4.SS4"
+    },
+    {
+      "text": "IV-E Pack Modeling ",
+      "href": "#S4.SS5"
+    },
+    {
+      "text": "IV-F Energy Efficiency Optimization ",
+      "href": "#S4.SS6"
+    },
+    {
+      "text": "V Evaluation ",
+      "href": "#S5"
+    },
+    {
+      "text": "V-A Setup ",
+      "href": "#S5.SS1"
+    },
+    {
+      "text": "V-B Performance and Energy Modeling ",
+      "href": "#S5.SS2"
+    },
+    {
+      "text": "V-C End-to-End Energy Optimization ",
+      "href": "#S5.SS3"
+    },
+    {
+      "text": "V-C 1 Tensor Parallel and Intra-GPU Asynchrony ",
+      "href": "#S5.SS3.SSS1"
+    },
+    {
+      "text": "V-C 2 Pipeline Parallel and Inter-GPU Asynchrony ",
+      "href": "#S5.SS3.SSS2"
+    },
+    {
+      "text": "V-C 3 Offloading and CPU-GPU Asynchrony ",
+      "href": "#S5.SS3.SSS3"
+    },
+    {
+      "text": "V-D Overhead Analysis ",
+      "href": "#S5.SS4"
+    },
+    {
+      "text": "VI Discussion ",
+      "href": "#S6"
+    },
+    {
+      "text": "VI-A Generalization ",
+      "href": "#S6.SS1"
+    },
+    {
+      "text": "VI-B Optimization Scalability ",
+      "href": "#S6.SS2"
+    },
+    {
+      "text": "VII Conclusion ",
+      "href": "#S7"
+    },
+    {
+      "text": "References ",
+      "href": "#bib"
+    },
+    {
+      "text": "License: CC BY-NC-SA 4.0 ",
+      "href": "https://info.arxiv.org/help/license/index.html#licenses-available"
+    },
+    {
+      "text": "1 ",
+      "href": "#bib.bib55"
+    },
+    {
+      "text": "2 ",
+      "href": "#bib.bib57"
+    },
+    {
+      "text": "3 ",
+      "href": "#bib.bib62"
+    },
+    {
+      "text": "4 ",
+      "href": "#bib.bib63"
+    },
+    {
+      "text": "5 ",
+      "href": "#bib.bib64"
+    },
+    {
+      "text": "6 ",
+      "href": "#bib.bib31"
+    },
+    {
+      "text": "7 ",
+      "href": "#bib.bib30"
+    },
+    {
+      "text": "8 ",
+      "href": "#bib.bib32"
+    },
+    {
+      "text": "9 ",
+      "href": "#bib.bib12"
+    },
+    {
+      "text": "10 ",
+      "href": "#bib.bib29"
+    },
+    {
+      "text": "11 ",
+      "href": "#bib.bib22"
+    },
+    {
+      "text": "12 ",
+      "href": "#bib.bib33"
+    },
+    {
+      "text": "13 ",
+      "href": "#bib.bib8"
+    },
+    {
+      "text": "14 ",
+      "href": "#bib.bib59"
+    },
+    {
+      "text": "15 ",
+      "href": "#bib.bib18"
+    },
+    {
+      "text": "16 ",
+      "href": "#bib.bib11"
+    },
+    {
+      "text": "17 ",
+      "href": "#bib.bib16"
+    },
+    {
+      "text": "18 ",
+      "href": "#bib.bib24"
+    },
+    {
+      "text": "19 ",
+      "href": "#bib.bib6"
+    },
+    {
+      "text": "16 ",
+      "href": "#bib.bib11"
+    },
+    {
+      "text": "15 ",
+      "href": "#bib.bib18"
+    },
+    {
+      "text": "20 ",
+      "href": "#bib.bib5"
+    },
+    {
+      "text": "21 ",
+      "href": "#bib.bib17"
+    },
+    {
+      "text": "22 ",
+      "href": "#bib.bib21"
+    },
+    {
+      "text": "23 ",
+      "href": "#bib.bib19"
+    },
+    {
+      "text": "24 ",
+      "href": "#bib.bib10"
+    },
+    {
+      "text": "1 ",
+      "href": "#S1.F1"
+    },
+    {
+      "text": "15 ",
+      "href": "#bib.bib18"
+    },
+    {
+      "text": "21 ",
+      "href": "#bib.bib17"
+    },
+    {
+      "text": "25 ",
+      "href": "#bib.bib25"
+    },
+    {
+      "text": "26 ",
+      "href": "#bib.bib1"
+    },
+    {
+      "text": "27 ",
+      "href": "#bib.bib23"
+    },
+    {
+      "text": "19 ",
+      "href": "#bib.bib6"
+    },
+    {
+      "text": "17 ",
+      "href": "#bib.bib16"
+    },
+    {
+      "text": "20 ",
+      "href": "#bib.bib5"
+    },
+    {
+      "text": "21 ",
+      "href": "#bib.bib17"
+    },
+    {
+      "text": "16 ",
+      "href": "#bib.bib11"
+    },
+    {
+      "text": "18 ",
+      "href": "#bib.bib24"
+    },
+    {
+      "text": "15 ",
+      "href": "#bib.bib18"
+    },
+    {
+      "text": "22 ",
+      "href": "#bib.bib21"
+    },
+    {
+      "text": "27 ",
+      "href": "#bib.bib23"
+    },
+    {
+      "text": "23 ",
+      "href": "#bib.bib19"
+    },
+    {
+      "text": "25 ",
+      "href": "#bib.bib25"
+    },
+    {
+      "text": "28 ",
+      "href": "#bib.bib28"
+    },
+    {
+      "text": "26 ",
+      "href": "#bib.bib1"
+    },
+    {
+      "text": "29 ",
+      "href": "#bib.bib4"
+    },
+    {
+      "text": "30 ",
+      "href": "#bib.bib3"
+    },
+    {
+      "text": "31 ",
+      "href": "#bib.bib2"
+    },
+    {
+      "text": "32 ",
+      "href": "#bib.bib14"
+    },
+    {
+      "text": "33 ",
+      "href": "#bib.bib9"
+    },
+    {
+      "text": "27 ",
+      "href": "#bib.bib23"
+    },
+    {
+      "text": "21 ",
+      "href": "#bib.bib17"
+    },
+    {
+      "text": "25 ",
+      "href": "#bib.bib25"
+    },
+    {
+      "text": "19 ",
+      "href": "#bib.bib6"
+    },
+    {
+      "text": "16 ",
+      "href": "#bib.bib11"
+    },
+    {
+      "text": "15 ",
+      "href": "#bib.bib18"
+    },
+    {
+      "text": "17 ",
+      "href": "#bib.bib16"
+    },
+    {
+      "text": "18 ",
+      "href": "#bib.bib24"
+    },
+    {
+      "text": "18 ",
+      "href": "#bib.bib24"
+    },
+    {
+      "text": "27 ",
+      "href": "#bib.bib23"
+    },
+    {
+      "text": "20 ",
+      "href": "#bib.bib5"
+    },
+    {
+      "text": "21 ",
+      "href": "#bib.bib17"
+    },
+    {
+      "text": "22 ",
+      "href": "#bib.bib21"
+    },
+    {
+      "text": "23 ",
+      "href": "#bib.bib19"
+    },
+    {
+      "text": "34 ",
+      "href": "#bib.bib15"
+    },
+    {
+      "text": "35 ",
+      "href": "#bib.bib7"
+    },
+    {
+      "text": "23 ",
+      "href": "#bib.bib19"
+    },
+    {
+      "text": "20 ",
+      "href": "#bib.bib5"
+    },
+    {
+      "text": "21 ",
+      "href": "#bib.bib17"
+    },
+    {
+      "text": "27 ",
+      "href": "#bib.bib23"
+    },
+    {
+      "text": "22 ",
+      "href": "#bib.bib21"
+    },
+    {
+      "text": "36 ",
+      "href": "#bib.bib20"
+    },
+    {
+      "text": "I ",
+      "href": "#S1.T1"
+    },
+    {
+      "text": "37 ",
+      "href": "#bib.bib34"
+    },
+    {
+      "text": "38 ",
+      "href": "#bib.bib35"
+    },
+    {
+      "text": "39 ",
+      "href": "#bib.bib36"
+    },
+    {
+      "text": "40 ",
+      "href": "#bib.bib37"
+    },
+    {
+      "text": "41 ",
+      "href": "#bib.bib38"
+    },
+    {
+      "text": "42 ",
+      "href": "#bib.bib40"
+    },
+    {
+      "text": "43 ",
+      "href": "#bib.bib39"
+    },
+    {
+      "text": "44 ",
+      "href": "#bib.bib41"
+    },
+    {
+      "text": "45 ",
+      "href": "#bib.bib42"
+    },
+    {
+      "text": "46 ",
+      "href": "#bib.bib43"
+    },
+    {
+      "text": "2 ",
+      "href": "#S3.F2"
+    },
+    {
+      "text": "27 ",
+      "href": "#bib.bib23"
+    },
+    {
+      "text": "3 ",
+      "href": "#S3.F3"
+    },
+    {
+      "text": "26 ",
+      "href": "#bib.bib1"
+    },
+    {
+      "text": "47 ",
+      "href": "#bib.bib58"
+    },
+    {
+      "text": "5 ",
+      "href": "#S4.F5"
+    },
+    {
+      "text": "48 ",
+      "href": "#bib.bib46"
+    },
+    {
+      "text": "49 ",
+      "href": "#bib.bib47"
+    },
+    {
+      "text": "50 ",
+      "href": "#bib.bib48"
+    },
+    {
+      "text": "51 ",
+      "href": "#bib.bib50"
+    },
+    {
+      "text": "52 ",
+      "href": "#bib.bib51"
+    },
+    {
+      "text": "53 ",
+      "href": "#bib.bib52"
+    },
+    {
+      "text": "54 ",
+      "href": "#bib.bib44"
+    },
+    {
+      "text": "III ",
+      "href": "#S3"
+    },
+    {
+      "text": "55 ",
+      "href": "#bib.bib45"
+    },
+    {
+      "text": "IV-D ",
+      "href": "#S4.SS4"
+    },
+    {
+      "text": "26 ",
+      "href": "#bib.bib1"
+    },
+    {
+      "text": "25 ",
+      "href": "#bib.bib25"
+    },
+    {
+      "text": "28 ",
+      "href": "#bib.bib28"
+    },
+    {
+      "text": "II ",
+      "href": "#S4.T2"
+    },
+    {
+      "text": "2 ",
+      "href": "#S4.E2"
+    },
+    {
+      "text": "6 ",
+      "href": "#S4.F6"
+    },
+    {
+      "text": "⬇ ",
+      "href": "data:text/plain;base64,IyBJbnB1dDogViAoU29ydGVkIEdQVSBrZXJuZWxzKQpwYWNrcywgY3Vycl9wYWNrID0gW10sIFtdCmZvciB2IGluIFY6CiAgICBpZiBub3QgY3Vycl9wYWNrOgogICAgICAgIGN1cnJfcGFjayA9IFt2XTsgY29udGludWUKCiAgICAjIExhc3Qgbm9kZSBpbiBjdXJyZW50IHBhY2sKICAgIHUgPSBjdXJyX3BhY2tbLTFdCgogICAgIyBEZXBlbmRlbmN5IFNhZmV0eSAxCiAgICByMSA9IChzdHJlYW0odik9PXN0cmVhbSh2LmNyaXRfcHJlZCkpCiAgICAjIERlcGVuZGVuY3kgU2FmZXR5IDIKICAgIHIyID0gYWxsKHN0cmVhbShrKT09c3RyZWFtKHUpIFwKICAgICAgICAgICAgIGZvciBrIGluIHUuY3JpdF9zdWNjKQogICAgIyBHcmFudWxhcml0eSBDb250cm9sCiAgICByMyA9IGR1cmF0aW9uKGN1cnJfcGFjaykgKyB0X3YgPCAkXERlbHRhX3tcbWF4fSQKCiAgICAjIENoZWNrIFJ1bGVzCiAgICBpZiByMSBhbmQgcjIgYW5kIHIzOgogICAgICAgIGN1cnJfcGFjay5hcHBlbmQodikKICAgIGVsc2U6CiAgICAgICAgcGFja3MuYXBwZW5kKGN1cnJfcGFjaykKICAgICAgICBjdXJyX3BhY2sgPSBbdl0KCnBhY2tzLmFwcGVuZChjdXJyX3BhY2sp"
+    },
+    {
+      "text": "6 ",
+      "href": "#S4.F6"
+    },
+    {
+      "text": "4 ",
+      "href": "#S4.E4"
+    },
+    {
+      "text": "1 ",
+      "href": "#LST1"
+    },
+    {
+      "text": "56 ",
+      "href": "#bib.bib60"
+    },
+    {
+      "text": "57 ",
+      "href": "#bib.bib13"
+    },
+    {
+      "text": "29 ",
+      "href": "#bib.bib4"
+    },
+    {
+      "text": "28 ",
+      "href": "#bib.bib28"
+    },
+    {
+      "text": "28 ",
+      "href": "#bib.bib28"
+    },
+    {
+      "text": "25 ",
+      "href": "#bib.bib25"
+    },
+    {
+      "text": "58 ",
+      "href": "#bib.bib49"
+    },
+    {
+      "text": "59 ",
+      "href": "#bib.bib26"
+    },
+    {
+      "text": "II ",
+      "href": "#S4.T2"
+    },
+    {
+      "text": "28 ",
+      "href": "#bib.bib28"
+    },
+    {
+      "text": "58 ",
+      "href": "#bib.bib49"
+    },
+    {
+      "text": "4 ",
+      "href": "#S4.E4"
+    },
+    {
+      "text": "1 ",
+      "href": "#alg1"
+    },
+    {
+      "text": "21 ",
+      "href": "#bib.bib17"
+    },
+    {
+      "text": "21 ",
+      "href": "#bib.bib17"
+    },
+    {
+      "text": "2 ",
+      "href": "#alg2"
+    },
+    {
+      "text": "III ",
+      "href": "#S3"
+    },
+    {
+      "text": "42 ",
+      "href": "#bib.bib40"
+    },
+    {
+      "text": "60 ",
+      "href": "#bib.bib53"
+    },
+    {
+      "text": "61 ",
+      "href": "#bib.bib54"
+    },
+    {
+      "text": "1 ",
+      "href": "#bib.bib55"
+    },
+    {
+      "text": "62 ",
+      "href": "#bib.bib56"
+    },
+    {
+      "text": "1 ",
+      "href": "#bib.bib55"
+    },
+    {
+      "text": "2 ",
+      "href": "#bib.bib57"
+    },
+    {
+      "text": "17 ",
+      "href": "#bib.bib16"
+    },
+    {
+      "text": "17 ",
+      "href": "#bib.bib16"
+    },
+    {
+      "text": "16 ",
+      "href": "#bib.bib11"
+    },
+    {
+      "text": "21 ",
+      "href": "#bib.bib17"
+    },
+    {
+      "text": "23 ",
+      "href": "#bib.bib19"
+    },
+    {
+      "text": "15 ",
+      "href": "#bib.bib18"
+    },
+    {
+      "text": "IV-E ",
+      "href": "#S4.SS5"
+    },
+    {
+      "text": "1 ",
+      "href": "#alg1"
+    },
+    {
+      "text": "7 ",
+      "href": "#S4.F7"
+    },
+    {
+      "text": "8 ",
+      "href": "#S5.F8"
+    },
+    {
+      "text": "1 ",
+      "href": "#alg1"
+    },
+    {
+      "text": "III ",
+      "href": "#S5.T3"
+    },
+    {
+      "text": "15 ",
+      "href": "#bib.bib18"
+    },
+    {
+      "text": "IV ",
+      "href": "#S5.T4"
+    },
+    {
+      "text": "V-B ",
+      "href": "#S5.SS2"
+    },
+    {
+      "text": "9 ",
+      "href": "#S5.F9"
+    },
+    {
+      "text": "10 ",
+      "href": "#S5.F10"
+    },
+    {
+      "text": "10 ",
+      "href": "#S5.F10"
+    },
+    {
+      "text": "22 ",
+      "href": "#bib.bib21"
+    },
+    {
+      "text": "2 ",
+      "href": "#alg2"
+    },
+    {
+      "text": "63 ",
+      "href": "#bib.bib27"
+    },
+    {
+      "text": "23 ",
+      "href": "#bib.bib19"
+    },
+    {
+      "text": "64 ",
+      "href": "#bib.bib61"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/2407.10671"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "§V-A ",
+      "href": "#S5.SS1.p2.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/2405.04434"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "§V-A ",
+      "href": "#S5.SS1.p2.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/2603.25184"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://proceedings.mlr.press/v267/lu25g.html"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://doi.org/10.1109/HPEC58863.2023.10363447"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/2505.09598"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/2104.10350"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "Document ",
+      "href": "https://dx.doi.org/http%3A//arxiv.org/abs/2408.15128"
+    },
+    {
+      "text": "Link ",
+      "href": "https://doi.org/10.48550/arXiv.2408.15128"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://doi.org/10.1109/HPCA61900.2025.00092"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://doi.org/10.1145/2830772.2830826"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p2.1"
+    },
+    {
+      "text": "Document ",
+      "href": "https://dx.doi.org/https%3A//dl.acm.org/doi/10.1145/3623278.3624756"
+    },
+    {
+      "text": "Link ",
+      "href": "https://doi.org/10.1145/3623278.3624756"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p2.1"
+    },
+    {
+      "text": "Document ",
+      "href": "https://dx.doi.org/https%3A//doi.org/10.1145/3725843.3756038"
+    },
+    {
+      "text": "Link ",
+      "href": "https://doi.org/10.1145/3725843.3756038"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p2.1"
+    },
+    {
+      "text": "Document ",
+      "href": "https://dx.doi.org/https%3A//dl.acm.org/doi/10.1145/3710848.3710875"
+    },
+    {
+      "text": "Link ",
+      "href": "https://doi.org/10.1145/3710848.3710875"
+    },
+    {
+      "text": "TABLE I ",
+      "href": "#S1.T1.1.8.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p2.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p3.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p5.1"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.p2.1"
+    },
+    {
+      "text": "§V-A ",
+      "href": "#S5.SS1.p4.1"
+    },
+    {
+      "text": "§V-C1 ",
+      "href": "#S5.SS3.SSS1.p2.1"
+    },
+    {
+      "text": "Document ",
+      "href": "https://dx.doi.org/https%3A//dl.acm.org/doi/10.1145/3627703.3629584"
+    },
+    {
+      "text": "Link ",
+      "href": "https://doi.org/10.1145/3627703.3629584"
+    },
+    {
+      "text": "TABLE I ",
+      "href": "#S1.T1.1.6.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p2.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p3.1"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.p2.1"
+    },
+    {
+      "text": "§V-A ",
+      "href": "#S5.SS1.p4.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://www.usenix.org/conference/nsdi23/presentation/you"
+    },
+    {
+      "text": "TABLE I ",
+      "href": "#S1.T1.1.3.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p3.1"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.p2.1"
+    },
+    {
+      "text": "§V-A ",
+      "href": "#S5.SS1.p3.1"
+    },
+    {
+      "text": "§V-A ",
+      "href": "#S5.SS1.p4.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://www.usenix.org/conference/atc24/presentation/qiu"
+    },
+    {
+      "text": "TABLE I ",
+      "href": "#S1.T1.1.7.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p3.1"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.p2.1"
+    },
+    {
+      "text": "Document ",
+      "href": "https://dx.doi.org/https%3A//ieeexplore.ieee.org/document/10250962/"
+    },
+    {
+      "text": "Link ",
+      "href": "https://doi.org/10.1109/TSUSC.2023.3314916"
+    },
+    {
+      "text": "TABLE I ",
+      "href": "#S1.T1.1.2.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p3.1"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.p2.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://www.usenix.org/conference/atc23/presentation/choi"
+    },
+    {
+      "text": "TABLE I ",
+      "href": "#S1.T1.1.4.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p3.1"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.p3.1"
+    },
+    {
+      "text": "Document ",
+      "href": "https://dx.doi.org/https%3A//doi.org/10.1145/3694715.3695970"
+    },
+    {
+      "text": "Link ",
+      "href": "https://doi.org/10.1145/3694715.3695970"
+    },
+    {
+      "text": "TABLE I ",
+      "href": "#S1.T1.1.5.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p3.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p5.1"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.p1.1"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.p3.1"
+    },
+    {
+      "text": "§IV-F ",
+      "href": "#S4.SS6.p3.1"
+    },
+    {
+      "text": "§V-A ",
+      "href": "#S5.SS1.p4.1"
+    },
+    {
+      "text": "Document ",
+      "href": "https://dx.doi.org/https%3A//ieeexplore.ieee.org/document/10946751/"
+    },
+    {
+      "text": "Link ",
+      "href": "https://doi.org/10.1109/HPCA61900.2025.00103"
+    },
+    {
+      "text": "TABLE I ",
+      "href": "#S1.T1.1.9.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p3.1"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.p3.1"
+    },
+    {
+      "text": "§VI-A ",
+      "href": "#S6.SS1.p2.1"
+    },
+    {
+      "text": "Document ",
+      "href": "https://dx.doi.org/https%3A//dl.acm.org/doi/10.1145/3669940.3707231"
+    },
+    {
+      "text": "Link ",
+      "href": "https://doi.org/10.1145/3669940.3707231"
+    },
+    {
+      "text": "TABLE I ",
+      "href": "#S1.T1.1.11.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p3.1"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.p3.1"
+    },
+    {
+      "text": "§V-A ",
+      "href": "#S5.SS1.p4.1"
+    },
+    {
+      "text": "§VI-B ",
+      "href": "#S6.SS2.p2.1"
+    },
+    {
+      "text": "Document ",
+      "href": "https://dx.doi.org/https%3A//dl.acm.org/doi/10.1145/3649329.3655956"
+    },
+    {
+      "text": "Link ",
+      "href": "https://doi.org/10.1145/3649329.3655956"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p3.1"
+    },
+    {
+      "text": "Document ",
+      "href": "https://dx.doi.org/https%3A//ieeexplore.ieee.org/document/8327055/"
+    },
+    {
+      "text": "Link ",
+      "href": "https://doi.org/10.1109/HPCA.2018.00072"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p7.1"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.p1.1"
+    },
+    {
+      "text": "§IV-B ",
+      "href": "#S4.SS2.p4.1"
+    },
+    {
+      "text": "§IV-E ",
+      "href": "#S4.SS5.p3.1"
+    },
+    {
+      "text": "Document ",
+      "href": "https://dx.doi.org/https%3A//ieeexplore.ieee.org/document/9124659/"
+    },
+    {
+      "text": "Link ",
+      "href": "https://doi.org/10.1109/TPDS.2020.3004623"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p7.1"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.p1.1"
+    },
+    {
+      "text": "§III-B ",
+      "href": "#S3.SS2.p3.1"
+    },
+    {
+      "text": "§IV-B ",
+      "href": "#S4.SS2.p4.1"
+    },
+    {
+      "text": "Document ",
+      "href": "https://dx.doi.org/https%3A//ieeexplore.ieee.org/document/10946802/"
+    },
+    {
+      "text": "Link ",
+      "href": "https://doi.org/10.1109/HPCA61900.2025.00102"
+    },
+    {
+      "text": "TABLE I ",
+      "href": "#S1.T1.1.10.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p7.1"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.p1.1"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.p3.1"
+    },
+    {
+      "text": "§III-B ",
+      "href": "#S3.SS2.p2.1"
+    },
+    {
+      "text": "Document ",
+      "href": "https://dx.doi.org/https%3A//ieeexplore.ieee.org/document/8716300/"
+    },
+    {
+      "text": "Link ",
+      "href": "https://doi.org/10.1109/TPDS.2019.2917181"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.p1.1"
+    },
+    {
+      "text": "§IV-B ",
+      "href": "#S4.SS2.p4.1"
+    },
+    {
+      "text": "§IV-E ",
+      "href": "#S4.SS5.p2.1"
+    },
+    {
+      "text": "§IV-E ",
+      "href": "#S4.SS5.p3.1"
+    },
+    {
+      "text": "§IV-E ",
+      "href": "#S4.SS5.p4.1"
+    },
+    {
+      "text": "Document ",
+      "href": "https://dx.doi.org/https%3A//dl.acm.org/doi/10.1145/3603533"
+    },
+    {
+      "text": "Link ",
+      "href": "https://doi.org/10.1145/3603533"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.p1.1"
+    },
+    {
+      "text": "§IV-E ",
+      "href": "#S4.SS5.p2.1"
+    },
+    {
+      "text": "Document ",
+      "href": "https://dx.doi.org/https%3A//dl.acm.org/doi/10.1145/3431731"
+    },
+    {
+      "text": "Link ",
+      "href": "https://doi.org/10.1145/3431731"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://doi.org/10.1145/3366428.3380767"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.p1.1"
+    },
+    {
+      "text": "Document ",
+      "href": "https://dx.doi.org/https%3A//linkinghub.elsevier.com/retrieve/pii/S0167739X24003649"
+    },
+    {
+      "text": "Link ",
+      "href": "https://doi.org/10.1016/j.future.2024.07.001"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.p1.1"
+    },
+    {
+      "text": "Document ",
+      "href": "https://dx.doi.org/https%3A//ieeexplore.ieee.org/document/10682917/"
+    },
+    {
+      "text": "Link ",
+      "href": "https://doi.org/10.1109/IWQoS61813.2024.10682917"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.p1.1"
+    },
+    {
+      "text": "Document ",
+      "href": "https://dx.doi.org/https%3A//dl.acm.org/doi/10.1145/3605573.3605600"
+    },
+    {
+      "text": "Link ",
+      "href": "https://doi.org/10.1145/3605573.3605600"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.p3.1"
+    },
+    {
+      "text": "Document ",
+      "href": "https://dx.doi.org/https%3A//ieeexplore.ieee.org/document/9661449/"
+    },
+    {
+      "text": "Link ",
+      "href": "https://doi.org/10.1109/TPDS.2021.3137867"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.p3.1"
+    },
+    {
+      "text": "Document ",
+      "href": "https://dx.doi.org/https%3A//dl.acm.org/doi/10.1145/3676641.3716025"
+    },
+    {
+      "text": "Link ",
+      "href": "https://doi.org/10.1145/3676641.3716025"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.p3.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/2504.11750"
+    },
+    {
+      "text": "item (1) ",
+      "href": "#S3.I1.i1.p1.1"
+    },
+    {
+      "text": "Document ",
+      "href": "https://dx.doi.org/https%3A//doi.org/10.1145/3689031.3696067"
+    },
+    {
+      "text": "Link ",
+      "href": "https://doi.org/10.1145/3689031.3696067"
+    },
+    {
+      "text": "item (1) ",
+      "href": "#S3.I1.i1.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://www.usenix.org/conference/atc21/presentation/ren-jie"
+    },
+    {
+      "text": "item (1) ",
+      "href": "#S3.I1.i1.p1.1"
+    },
+    {
+      "text": "Document ",
+      "href": "https://dx.doi.org/https%3A//doi.org/10.1145/3689031.3717461"
+    },
+    {
+      "text": "Link ",
+      "href": "https://doi.org/10.1145/3689031.3717461"
+    },
+    {
+      "text": "item (1) ",
+      "href": "#S3.I1.i1.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/2406.06858"
+    },
+    {
+      "text": "item (2) ",
+      "href": "#S3.I1.i2.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/2409.15241"
+    },
+    {
+      "text": "item (2) ",
+      "href": "#S3.I1.i2.p1.1"
+    },
+    {
+      "text": "§V-A ",
+      "href": "#S5.SS1.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/2502.19811"
+    },
+    {
+      "text": "item (2) ",
+      "href": "#S3.I1.i2.p1.1"
+    },
+    {
+      "text": "Document ",
+      "href": "https://dx.doi.org/https%3A//doi.org/10.1145/3341301.3359646"
+    },
+    {
+      "text": "Link ",
+      "href": "https://doi.org/10.1145/3341301.3359646"
+    },
+    {
+      "text": "item (3) ",
+      "href": "#S3.I1.i3.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://www.usenix.org/conference/atc24/presentation/um"
+    },
+    {
+      "text": "item (3) ",
+      "href": "#S3.I1.i3.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/2505.05713"
+    },
+    {
+      "text": "item (3) ",
+      "href": "#S3.I1.i3.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://doi.org/10.1109/ICCD63220.2024.00023"
+    },
+    {
+      "text": "§III-B ",
+      "href": "#S3.SS2.p4.1"
+    },
+    {
+      "text": "§IV-B ",
+      "href": "#S4.SS2.p1.1"
+    },
+    {
+      "text": "§IV-B ",
+      "href": "#S4.SS2.p1.1"
+    },
+    {
+      "text": "§IV-B ",
+      "href": "#S4.SS2.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://www.usenix.org/conference/atc20/presentation/zhu-hongyu"
+    },
+    {
+      "text": "§IV-B ",
+      "href": "#S4.SS2.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://www.usenix.org/conference/atc21/presentation/yu"
+    },
+    {
+      "text": "§IV-B ",
+      "href": "#S4.SS2.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://doi.org/10.1109/MICRO61859.2024.00021"
+    },
+    {
+      "text": "§IV-B ",
+      "href": "#S4.SS2.p1.1"
+    },
+    {
+      "text": "§IV-B ",
+      "href": "#S4.SS2.p1.1"
+    },
+    {
+      "text": "item (3) ",
+      "href": "#S4.I1.i3.p1.1"
+    },
+    {
+      "text": "Document ",
+      "href": "https://dx.doi.org/https%3A//doi.org/10.1145/3725843.3757107"
+    },
+    {
+      "text": "Link ",
+      "href": "https://doi.org/10.1145/3725843.3757107"
+    },
+    {
+      "text": "§IV-D ",
+      "href": "#S4.SS4.p7.1"
+    },
+    {
+      "text": "Document ",
+      "href": "https://dx.doi.org/https%3A//dl.acm.org/doi/10.1145/3466752.3480063"
+    },
+    {
+      "text": "Link ",
+      "href": "https://doi.org/10.1145/3466752.3480063"
+    },
+    {
+      "text": "§IV-E ",
+      "href": "#S4.SS5.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://doi.org/10.1109/CLUSTER59578.2024.00009"
+    },
+    {
+      "text": "§IV-E ",
+      "href": "#S4.SS5.p3.1"
+    },
+    {
+      "text": "§IV-E ",
+      "href": "#S4.SS5.p5.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://doi.org/10.1145/3786205"
+    },
+    {
+      "text": "Document ",
+      "href": "https://dx.doi.org/10.1145/3786205"
+    },
+    {
+      "text": "§IV-E ",
+      "href": "#S4.SS5.p3.1"
+    },
+    {
+      "text": "Document ",
+      "href": "https://dx.doi.org/https%3A//doi.org/10.1145/3394486.3406703"
+    },
+    {
+      "text": "Link ",
+      "href": "https://doi.org/10.1145/3394486.3406703"
+    },
+    {
+      "text": "§V-A ",
+      "href": "#S5.SS1.p1.1"
+    },
+    {
+      "text": "§V-A ",
+      "href": "#S5.SS1.p1.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/2005.14165"
+    },
+    {
+      "text": "§V-A ",
+      "href": "#S5.SS1.p2.1"
+    },
+    {
+      "text": "Document ",
+      "href": "https://dx.doi.org/https%3A//ieeexplore.ieee.org/document/10423248/"
+    },
+    {
+      "text": "Link ",
+      "href": "https://doi.org/10.1109/TSUSC.2024.3362697"
+    },
+    {
+      "text": "§VI-B ",
+      "href": "#S6.SS2.p2.1"
+    },
+    {
+      "text": "Document ",
+      "href": "https://dx.doi.org/10.1109/CEC60901.2024.10611913"
+    },
+    {
+      "text": "Link ",
+      "href": "https://10.1109/CEC60901.2024.10611913"
+    },
+    {
+      "text": "§VI-B ",
+      "href": "#S6.SS2.p2.1"
+    },
+    {
+      "text": "view the build logs ",
+      "href": "./2607.12324v1/__stdout.txt"
+    },
+    {
+      "text": "L A T E xml ",
+      "href": "https://math.nist.gov/~BMiller/LaTeXML/"
+    },
+    {
+      "text": "the following issues ",
+      "href": "https://github.com/arXiv/html_feedback/issues"
+    },
+    {
+      "text": "list of packages that need conversion ",
+      "href": "https://github.com/brucemiller/LaTeXML/wiki/Porting-LaTeX-packages-for-LaTeXML"
+    },
+    {
+      "text": "developer contributions ",
+      "href": "https://github.com/brucemiller/LaTeXML/issues"
+    },
+    {
+      "text": "major funders ",
+      "href": "https://info.arxiv.org/about/major_funders.html"
+    },
+    {
+      "text": "member institutions ",
+      "href": "https://info.arxiv.org/about/ourmembers.html"
+    },
+    {
+      "text": "About ",
+      "href": "https://info.arxiv.org/about"
+    },
+    {
+      "text": "Help ",
+      "href": "https://info.arxiv.org/help"
+    },
+    {
+      "text": "Contact ",
+      "href": "https://info.arxiv.org/help/contact.html"
+    },
+    {
+      "text": "Subscribe ",
+      "href": "https://info.arxiv.org/help/subscribe.html"
+    },
+    {
+      "text": "Copyright ",
+      "href": "https://info.arxiv.org/help/license/index.html"
+    },
+    {
+      "text": "Privacy ",
+      "href": "https://info.arxiv.org/help/policies/privacy_policy.html"
+    },
+    {
+      "text": "Accessibility ",
+      "href": "https://info.arxiv.org/help/web_accessibility.html"
+    },
+    {
+      "text": "Operational Status (opens in new tab) ",
+      "href": "https://status.arxiv.org/"
+    },
+    {
+      "text": "",
+      "href": "javascript:toggleReadingMode();"
+    }
+  ]
+}

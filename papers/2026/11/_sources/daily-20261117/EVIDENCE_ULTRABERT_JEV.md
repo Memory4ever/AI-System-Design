@@ -1,0 +1,21 @@
+# 2611.17867v1 — standard necessary
+
+UltraBERT-JEV: Encoder models for System One Applications，exact https://arxiv.org/html/2611.17867v1 / RAW_html_17867.gz，Mon16已核。2+1+2=5：固定选项无需文本生成但score与normalization易混→同encoder四recipe/yes-no-vyes controlled与option扰动、precision/内存反侧→先分score定义、训练normalization和实际choice稳定性，不从encoder名或单forward推低费/低内存。
+
+实际§2–6全部必要/表1–5、A/B完整实现与head必要已读，未C额外每dataset表/D例句/图像素/代码或复现。范围一般decision/representation，不采法律自动审签或外部知识测验为领域操作建议。
+
+每option前mask/双向读共同list，单forward所有maskyes/no；loss是listwisegoldclass不是每maskbinaryyes/no，argmax可选仍倾向no的leastnegative选项，不授其独立接受概率/abstention。四recipe score与normalization两轴：yeslogitsoftmax、yes-nosoftmax、sigmoidnorm、sqrtsoftplus；monotonicnorm不改变固定scores赢家，option重排/删错项后变化来自重算全context，不是同score后norm造成选项winner变化。sigmoidnorm借gate形式不等新MoErouter/具balancebias，goldσ均.049靠小值softmax近似，没证益处仅饱和；sqrtsoftplus未复制增益，梯度/负值温度也不同。
+
+13dataset每1000共13k/Reason+Long加Nimble，train重复/冲突/valsource/benchmark13word或6wordsentenceoverlap过滤、>10240(Qwen3.5tokenizer)drop非截断。val6315取dev1300/test5015，devtest按row可共享sourcedoc，bootstrap2000rowwithin dataset按docindependent可能偏窄。oneepoch/batch32/多个roworder+optionshuffle训练平均但CI只testsampling不含retraining；score/normLR搜索预算不同、其它recipe复用1.5e-5，encoder与decoderoptimizer/weightdecay/warmup亦不同，不授架构单因果。
+
+Ultra380M test69.7→71.3yes-no带1.6/External57.8→59.6较大，sigmoid再+.8CI[.2,1.3]主要MuSiQue约.5、其余12avg.3有PIQA-2.4/Nimbledev-vtest反转。sqrt无增；Qwen0.6full67.6>LoRA63而externalfull56.1<LoRA56.9，Qwen4BLoRA77.3仍更强。外部六bench样本固定但非原Jev未release同sample、不从mean胜授全能力；底座/预训不同。
+
+optionorder四随机与wrongoptionremoval（绝不删当前chosen，K>=3）仅dev，score改可减少removalchange5.9→4.8，sigmoidorder13.7仍非不变。TV只predictedclassfreq-vgoldfreq不是逐题accuracy或公平；ProofWriterUnknowngold1/3而softmax不预测、sigmoid2–12%仍未学好，calibECE .023不等开放分布校准。maxgrad是某batch极值，低grad不能唯一因果稳定性。
+
+encoderlogits约200/bf16步长1–2会tie/swap，即便head/scorenormFP32仍BF16weights可改MuSiQue至8pts，真实误差位置未trace。最终FP32weights+bf16autocast，decoderBF16weights；A训练两者均FP32weights+autocast，不把训练/推理混。单A100/dev1.1–1.2kmean tokens/逐request20warmup/syncwall覆盖forward+optionscore不含tokenize，encoder29ms/decoder68但peak2.8>2.2GiB；换encoderBF16降1.9GiB却损accuracy。timedencoder用softmaxcheckpoint/decodermergedLoRA，而matchedquality主比较fullFT，不直接当sigmoidfullquality精确sameartifacttime。
+
+decoder快scorer共享KV一次input+一次alltrienodes/ancestor mask，FP32仅40devK>=10核1e-4、BF161297/1300同choice不授全部数值等价。旧copycache92ms/8.6GiB不能偷作新matchedbaseline。batched75.5vs16.4/6.5rows/s使用encoderpackedFA2-vdecoderlengthsortedpadding/copycache算法不同，作者明确非fastestpaths比较。meanlatency/allocpeak非服务并发SLO/allocatorreserved、batch吞吐与单req不拼。
+
+evidencehead读[token;chosenmask;乘积]并maxpool句，humanmarked+teacher生成/金答案选bestlabel，所有candidate差也强保一个，不保证最小sufficient、未直接人核generated。BCEpositiveweight18.1不可当calibratedprob，traingoldoption/testchosen有shift；主句AP同时测decision+support，未headLDS不授决策因果解释。softmaxheadAP.55 vsContextCite.41但CNLI.28<.52/MuSiQue近同；sigmoidhead.68又换encoder，不能全归head。humanonly.53→generated.55小增非广义无监督，词spanprecision.33/recall.35粗提示。889goldtest/267golddevthresholdpopulation/oneheadrun，68ms-v1860另人口不可从29ms决策时减。
+
+全部预训、LR选点/再训、FP32weights、optionsequence/trie、teacher10samples及多消融score、head/threshold训练和独立chosenanswer支持核验付费；samepass不免head/label准备，不签解释faithfulness。Books拟仅报告：保yes-no主增益、normalization有限收益与FP32memory反证，当前证据决定这一决策接口的候选配方，不支持任意encoder架构优越或成本消失，也没有本项目指定consumer要替换。不给Ch18或Ch51堆四normalizer/任务表、不冒已有覆盖这次实验；后续具名开放label任务/precision容差与全链Serving预算闭合时定点重开，不因小模型/benchmark本身否贡献。

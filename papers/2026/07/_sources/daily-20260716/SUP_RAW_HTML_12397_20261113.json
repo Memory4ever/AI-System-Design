@@ -1,0 +1,771 @@
+{
+  "name": "HTML_12397",
+  "url": "https://arxiv.org/html/2607.12397v1",
+  "checked_at": "2026-11-13T20:30:10.045092+08:00",
+  "status": 200,
+  "final_url": "https://arxiv.org/html/2607.12397v1",
+  "bytes": 323231,
+  "body": "Critic Experience Bank: Self-Evolving Step-Level Confidence Estimation for LLM Agents \nSkip to main content \nReport GitHub Issue \n× \nTitle: \nContent selection saved. Describe the issue below: \nDescription: \nSubmit without GitHub \nSubmit in GitHub \nWhy HTML? \nReport Issue \nBack to Abstract \nDownload PDF \nContents \nReading mode \nColour theme \nAbstract \n1 \nIntroduction \nContributions. \n2 \nRelated Work \n3 \nMethod \n3.1 \nProblem Formulation \n3.2 \nSelf-Evolving Critic via an Experience Bank \n3.3 \nRetrieval and Critic Prompting \n4 \nExperiments \n4.1 \nSetup \n4.2 \nMain Results \n4.3 \nComponent Ablation \n4.4 \nSelf-Evolving Behavior over the Task Stream \n4.5 \nDownstream Utility: Selective Execution \nFrom step-level confidence to task success. \n4.6 \nClosing the Gap to a Ground Truth Oracle \n5 \nConclusion \nLimitations. \nReferences \nA \nLLM-as-Judge Label Analysis \nB \nExperimental Details \nStep labels. \nCritic backbones and serving. \nCEB configuration. \nC \nHyperparameter Sensitivity \nD \nToken Cost of Retrieval Depth \nE \nReliability Diagrams \nF \nRetrieval Mechanism \nG \nOffline Confidence-Gated Regeneration \nH \nCEB Prompts \nLicense: CC BY 4.0 \narXiv:2607.12397v1 [cs.AI] 14 Jul 2026 \nCritic Experience Bank: Self-Evolving Step-Level Confidence Estimation for LLM Agents \nYaopei Zeng \nCongchao Wang \nJianHang Chen \nNan Wang \nYurui Chang \nLu Lin \nNote: \nAffiliation: \nPennsylvania State University, Virginia Tech, Purdue University, Amazon AGI \nAbstract \nLLM agents act in external environments where each action changes the state that later decisions condition on, and where a single wrong step can waste interaction budget or trigger irreversible side effects long before the final failure is observed.\nReliable deployment therefore requires \nstep-level confidence estimation \n: a calibrated probability that each proposed action is productive, available \nbefore \nthe action is executed.\nExisting LLM confidence estimators are designed to score a response from the given prompt, but agent confidence also depends on execution consequences: whether similar actions in similar situations actually advanced the task after the environment responded.\nWe introduce the Critic Experience Bank (CEB), a self-evolving critic framework in which an LLM critic accumulates evidence from its own past judgments and their observed consequences.\nAfter each trajectory, a hindsight LLM that sees the full execution feedback votes on whether each step was productive. The resulting pseudo-labels populate a memory bank from which related productive and unproductive experiences are retrieved into the critic’s prompt whenever a similar step recurs.\nCEB requires no training and uses no ground truth step labels.\nAcross three agent benchmarks and three critic backbones, CEB attains the best calibration (ECE and Brier) and ranking (AUC) in every dataset–critic combination, reducing ECE by up to \n54 \n% \n54\\% \nrelative to the strongest training-free baseline. \n* \n* \nfootnotetext: \nThis work does not relate to the author’s position at Amazon. Correspondence to: Lu Lin \nlulin@psu.edu \n1 \nIntroduction \nLLM agents increasingly solve tasks by acting in external environments rather than by producing a single textual response \n( \nDeng et al., 2023 \n; \nYang et al., 2023 \n) \n.\nThis changes what confidence estimation must deliver.\nIn a web, mobile, or shell environment, an intermediate action can change the state on which all later decisions condition.\nA wrong click moves the browser to an irrelevant page, a wrong tap enters a dead end screen, and an unhelpful shell command alters the working context for every subsequent command.\nSome actions are costly or impossible to reverse, such as submitting a form, deleting a file, or modifying a database.\nFinal task success is therefore an insufficient reliability signal: it reports whether the trajectory worked, not whether the \nnext proposed action \nshould be executed, deferred to a human, or sent back for replanning.\nWhat deployment needs is \nstep-level confidence estimation \n—a calibrated probability that each proposed action is productive, produced before the environment is changed by executing it. \nExisting LLM confidence estimation methods, such as token logits, consistency and verbalized confidence \n( \nKadavath et al., 2022 \n; \nTian et al., 2023 \n; \nXiong et al., 2024 \n) \n, can be adapted to this setting, but they inherit a response-level framing: the score is elicited for a single proposed step under the provided context, whereas agent deployment asks whether executing that step will productively change the state. \nYu et al. (2025) \nshow that chain of thought (CoT) prompting improves verbalized confidence for embodied agents, yet the judgment still relies on the context supplied to the current query rather than a persistent record of how similar decisions behaved after execution.\nTrained process reward models and step-level verifiers \n( \nLightman et al., 2024 \n; \nChae et al., 2025 \n; \nPark et al., 2025 \n) \nprovide stronger supervision but require labeled process data and trainable models, neither of which is available when an agent is deployed with a fixed API model and no step annotations. \nThe structural gap is that agent confidence targets an execution event rather than only a generated response.\nA proposed action can look locally plausible under the provided context, yet its usefulness is determined by the state reached after execution: it may advance the task, leave the agent in a loop, or make later progress harder.\nStep-level confidence must therefore estimate action productivity before that environment transition is observed.\nThis difficulty is visible even in a simple diagnostic. Figure \n1 \nevaluates several off-the-shelf confidence signals on Mind2Web steps grouped by\ntheir position in the trajectory. These signals are not consistently calibrated\nas interaction unfolds, indicating that response-style confidence does not\ntransfer cleanly to step-level agent confidence. In contrast, CEB maintains substantially better estimation, suggesting that retrieved\nexecution experience provides a useful signal beyond the current trajectory context. \nFigure 1: \nCalibration of step-level confidence across within-trajectory depth on Mind2Web with GPT-5.4.\nOff-the-shelf confidence signals are unstable when directly applied to agent steps, whereas CEB remains better calibrated by using retrieved execution experience. \nCEB starts from a simple premise: across a task stream, agents often face recurring decisions in related contexts.\nA fixed critic need not judge each recurrence only from the current query.\nOnce a trajectory finishes, its execution feedback can be converted into compact records of what the critic believed before execution and whether the step was productive afterward.\nWe instantiate this idea as the Critic Experience Bank (CEB), a self-evolving critic framework that retrieves such records as precedents when a similar future step is scored.\nFigure \n2 \nsummarizes the resulting online scoring and hindsight update pipeline.\nAfter each completed trajectory, a hindsight LLM that sees the full action–observation sequence votes multiple times on whether each step was productive.\nThe majority vote becomes a pseudo-label stored in the bank together with the state, action, observed consequence, and the critic’s original score before execution.\nAt each new step, the critic is shown the most similar past examples, retrieved by a composite key based on the task, state and action. \nCEB occupies a deployment regime that existing tools serve poorly.\nSpecifically, CEB addresses the calibration problem during the inference stage, where an agent needs reliable confidence before executing each action but has no ground truth step labels or trainable verifier available.\nIt is \nstep-level \n: it scores each proposed action before execution.\nIts evidence is built solely from execution feedback, the LLM critic’s weights are frozen, and the critic’s effective behavior changes over the task stream as it retrieves from an expanding bank of hindsight labeled experience.\nAcross three agent benchmarks spanning web, mobile GUI, and shell modalities, and across three critic backbones, CEB attains the best ECE, Brier score and AUC in all nine dataset–critic combinations. \nContributions. \n• \nWe formulate \nstep-level confidence estimation \nfor LLM agents: estimating before execution whether a proposed action will be productive for the task under the current task information, state, and interaction history. \n• \nWe introduce CEB, a training-free critic framework that augments a fixed LLM critic with hindsight-labeled execution experience from prior trajectories and retrieves related productive and unproductive records as precedents when future steps are scored. \n• \nAcross three agent benchmarks and three critic backbones, CEB achieves the best ECE, Brier score, and AUC in all dataset–critic combinations, reduces ECE by up to \n54 \n% \n54\\% \nrelative to the strongest training-free baseline, supports selective execution, and remains strongest under permissive LLM-as-judge step labels. \n2 \nRelated Work \nConfidence estimation and calibration. \nLLM confidence estimation without training commonly uses token uncertainty, verbalized confidence, single token probing, or probability aggregation over multiple samples \n( \nGuo et al., 2017 \n; \nKadavath et al., 2022 \n; \nTian et al., 2023 \n; \nXiong et al., 2024 \n; \nNguyen et al., 2025 \n) \n. \nYu et al. (2025) \nadapt verbalized confidence to embodied agents with CoT prompting.\nThese methods are compatible with closed APIs, so we evaluate the corresponding families as baselines.\nHowever, they estimate confidence for the current query without accumulating execution consequences from previous trajectories, whereas agent action reliability depends on how similar decisions behaved after the environment responded.\nOther calibrators such as MICE, CCPS, and DACA provide complementary signals but require access to hidden states or paired base and fine tuned checkpoints \n( \nSubramani et al., 2025 \n; \nKhanmohammadi et al., 2025 \n; \nLuo et al., 2025 \n) \n, which are unavailable in the fixed API regime.\nCEB keeps the critic fixed and instead uses execution feedback from prior trajectories as calibration evidence during inference. \nStep-level supervision and agent verification. \nProcess reward models and step-level verifiers train on annotated process data \n( \nLightman et al., 2024 \n; \nChae et al., 2025 \n; \nPark et al., 2025 \n; \nWang et al., 2025b \n) \n.\nRecent work studies verifier construction and statistically controlled decision rules for computer use agents \n( \nRosset et al., 2026 \n; \nZhang et al., 2026 \n; \nSadhuka et al., 2025 \n) \n.\nThese approaches are effective when labeled process data, trainable verifiers, or calibrated validation sets exist.\nWe instead focus on the inference stage, where actor and critic are fixed models, ground truth step labels are unavailable at deployment, and the score must be produced before executing the action. \nMavi et al. (2025) \nis closest in using LLM judge scores for step-level confidence, but their judge does not build a persistent record of the critic’s own interaction history. \nExperience and memory in LLM agents. \nReflexion \n( \nShinn et al., 2023 \n) \n, ExpeL \n( \nZhao et al., 2024 \n) \n, and ReasoningBank \n( \nOuyang et al., 2026 \n) \naccumulate agent experience to improve future action selection or reasoning, and further work studies how memory design affects agent behavior \n( \nXiong et al., 2025 \n) \n.\nThese systems improve the \nactor \n.\nCEB places memory on the \ncritic \nside: it retrieves past state–action outcomes and the critic’s earlier scores to estimate whether the next proposed action is reliable.\nThis also differs from self refinement and tool augmented critique \n( \nMadaan et al., 2023 \n; \nBai et al., 2022 \n; \nGou et al., 2024 \n; \nWang et al., 2025a \n) \n, which critique each instance independently and target actor correction rather than calibrated step-level confidence. \n3 \nMethod \n3.1 \nProblem Formulation \nA trajectory is \nτ \n= \n( \ns \n1 \n, \na \n1 \n, \no \n1 \n) \n, \n… \n, \n( \ns \nT \n, \na \nT \n, \no \nT \n) \n\\tau=(s_{1},a_{1},o_{1}),\\ldots,(s_{T},a_{T},o_{T}) \n, where \ns \nt \ns_{t} \nis the environment state before the action, \na \nt \na_{t} \nis the proposed action, and \no \nt \no_{t} \nis the observation after the action execution.\nThe task is \nq \nq \n, and \nh \n< \nt \n= \n{ \n( \ns \ni \n, \na \ni \n, \no \ni \n) \n} \ni \n< \nt \nh_{<t}=\\{(s_{i},a_{i},o_{i})\\}_{i<t} \nis the prior interaction history.\nAt step \nt \nt \nwe seek a confidence score \nz \n^ \nt \n∈ \n[ \n0 \n, \n1 \n] \n\\hat{z}_{t}\\in[0,1] \nfor the proposed action \na \nt \na_{t} \n, computed \nbefore \nexecution.\nThe purpose of this score is to support online intervention: low confidence actions can be deferred to replanning, human review, or selective execution before they are executed.\nThe score can be computed according to the task, current state, and prior history, but not the unobserved \no \nt \no_{t} \n: \nz \n^ \nt \n= \nf \n⁡ \n( \nq \n, \ns \nt \n, \nh \n< \nt \n, \na \nt \n) \n, \n\\hat{z}_{t}=f\\!\\bigl(q,\\,s_{t},\\,h_{<t},\\,a_{t}\\bigr), \n(1) \nThe target event is step productivity: \ny \nt \n= \n1 \ny_{t}{=}1 \niff the proposed action is correct or makes progress under the benchmark’s step-level criterion.\nThus \nz \n^ \nt \n\\hat{z}_{t} \nis intended to estimate \nP \n⁡ \n( \ny \nt \n= \n1 \n∣ \nq \n, \ns \nt \n, \nh \n< \nt \n, \na \nt \n) \nP(y_{t}{=}1\\mid q,s_{t},h_{<t},a_{t}) \n, so calibration is measured against this held-out label, which is not observable during inference and is used \nonly \nfor evaluation. \nFigure 2: \nOverview of CEB.\nAt each step, an agent proposes an action \na \nt \na_{t} \nbased on the task, current state, and interaction history.\nBefore executing the action, a frozen LLM critic estimates the step confidence \nz \n^ \nt \n\\hat{z}_{t} \nusing the current context and contrastive experiences retrieved from the Experience Bank.\nAfter the full trajectory completes, a hindsight LLM labels each step as productive or unproductive from execution feedback, forming compact records that are appended to the bank. \n3.2 \nSelf-Evolving Critic via an Experience Bank \nWe instantiate the estimator \nf \nf \nas a fixed LLM critic augmented with a Critic Experience Bank: \nz \n^ \nt \n= \nf \nθ \n​ \n( \nq \n, \ns \nt \n, \nh \n< \nt \n, \na \nt \n, \nℬ \nt \n) \n, \n\\hat{z}_{t}=f_{\\theta}\\!\\bigl(q,\\,s_{t},\\,h_{<t},\\,a_{t};\\,\\mathcal{B}_{t}\\bigr), \n(2) \nwhere \nθ \n\\theta \nis fixed and \nℬ \nt \n\\mathcal{B}_{t} \ncontains hindsight labeled records from earlier trajectories.\nBecause the critic weights are fixed, any adaptation must come from the evidence placed in its context.\nWe build this evidence after each trajectory, when the agent has observed the environment’s response \no \n1 \n: \nT \no_{1:T} \nto every action and can judge consequences that were unavailable before execution.\nA hindsight LLM \ng \nϕ \ng_{\\phi} \n, conditioned on the full \n( \ns \n1 \n: \nT \n, \na \n1 \n: \nT \n, \no \n1 \n: \nT \n, \nq \n) \n(s_{1:T},a_{1:T},o_{1:T},q) \n, emits binary productivity labels for every step.\nWe sample \ng \nϕ \ng_{\\phi} \nV \nV \ntimes at temperature \nτ \n> \n0 \n\\tau{>}0 \nand apply majority vote because individual hindsight judgments can vary on ambiguous steps: \ny \n~ \nt \n= \n1 \nV \n∑ \nv \n= \n1 \nV \ny \n^ \nt \n( \nv \n) \n, \ny \n^ \nt \n= \n𝟏 \n[ \ny \n~ \nt \n≥ \n1 \n/ \n2 \n] \n. \n\\tilde{y}_{t}=\\tfrac{1}{V}\\sum_{v=1}^{V}\\hat{y}^{(v)}_{t},\\qquad\\hat{y}_{t}=\\mathbf{1}[\\tilde{y}_{t}\\geq 1/2]. \n(3) \nThe completed step is appended to the bank as a record containing the task, state summary, action, observation, hindsight pseudo label \ny \n^ \nt \n\\hat{y}_{t} \n, and the confidence score \nz \n^ \nt \n\\hat{z}_{t} \nassigned before execution. \nEach bank record has the form \ne \n= \n( \nq \n′ \n, \ns \n′ \n, \na \n′ \n, \no \n~ \n′ \n, \ny \n^ \n′ \n, \nz \n^ \n′ \n, \nχ \n′ \n) \n, \ne=(q^{\\prime},\\,s^{\\prime},\\,a^{\\prime},\\,\\tilde{o}^{\\prime},\\,\\hat{y}^{\\prime},\\,\\hat{z}^{\\prime},\\,\\chi^{\\prime}), \n(4) \nwhere \nq \n′ \nq^{\\prime} \nis the parent task, \ns \n′ \ns^{\\prime} \na compact state summary before action execution, \na \n′ \na^{\\prime} \nthe executed action, and \no \n~ \n′ \n\\tilde{o}^{\\prime} \na summary of the observation after action execution.\nIn web navigation, for example, \ns \n′ \ns^{\\prime} \nis a truncated DOM snippet around the candidate action.\nIn mobile GUI control it is the visible clickable element list.\nIn shell interaction it is the recent terminal output.\nThe pseudo label \ny \n^ \n′ \n∈ \n{ \n0 \n, \n1 \n} \n\\hat{y}^{\\prime}\\in\\{0,1\\} \nis produced by hindsight voting (Eq. \n3 \n), and \nz \n^ \n′ \n∈ \n[ \n0 \n, \n1 \n] \n\\hat{z}^{\\prime}\\in[0,1] \nis the online confidence score assigned before execution.\nWe additionally store an agreement flag \nχ \n′ \n= \n[ \n𝟏 \n[ \nz \n^ \n′ \n≥ \n1 \n/ \n2 \n] \n= \ny \n^ \n′ \n] \n, \n\\chi^{\\prime}=\\mathbf{1}\\!\\bigl[\\mathbf{1}[\\hat{z}^{\\prime}\\geq 1/2]=\\hat{y}^{\\prime}\\bigr], \n(5) \nrecording whether the critic’s original binary judgment agreed with the hindsight outcome.\nRetrieved examples expose this flag so the critic can see where it has previously assigned too much or too little confidence. \nWe keep the bank as a class split union \nℬ \nt \n= \nℬ \nt \n+ \n∪ \nℬ \nt \n− \n\\mathcal{B}_{t}=\\mathcal{B}_{t}^{+}\\cup\\mathcal{B}_{t}^{-} \nwith \nℬ \nt \n+ \n= \n{ \ne \n: \ny \n^ \n′ \n= \n1 \n} \n\\mathcal{B}_{t}^{+}=\\{e:\\hat{y}^{\\prime}=1\\} \nand \nℬ \nt \n− \n= \n{ \ne \n: \ny \n^ \n′ \n= \n0 \n} \n\\mathcal{B}_{t}^{-}=\\{e:\\hat{y}^{\\prime}=0\\} \n.\nThis split makes retrieval explicitly contrastive: the critic sees not only similar actions that worked, but also similar actions that failed.\nThe critic is self-evolving in the sense that its scoring context changes as \nℬ \nt \n\\mathcal{B}_{t} \ngrows from the agent’s own interaction during inference with no human or ground truth labels in the loop. \nAlgorithm 1 \nCEB: self-evolving critic for step-level confidence estimation. \n1: \nTask stream \n𝒯 \n\\mathcal{T} \n, critic \nf \nθ \nf_{\\theta} \n, hindsight LLM \ng \nϕ \ng_{\\phi} \n, retrieval depth \nk \nk \n, vote count \nV \nV \n, bank \nℬ \n← \n∅ \n\\mathcal{B}\\leftarrow\\emptyset \n2: \nfor \neach task \nq \n∈ \n𝒯 \nq\\in\\mathcal{T} \ndo \n3: \ntraj \n← \n∅ \n\\text{traj}\\leftarrow\\emptyset \n, \nscores \n← \n∅ \n\\text{scores}\\leftarrow\\emptyset \n4: \nfor \neach step \na \nt \na_{t} \nproposed by the agent \ndo \n5: \ns \nt \n← \nStateSummary \n​ \n( \ncurrent environment \n) \ns_{t}\\leftarrow\\texttt{StateSummary}(\\text{current environment}) \n6: \nκ \nt \n← \n\\kappa_{t}\\leftarrow \ncomposite key \n( \ntask: \nq \n∥ \nstate: \ns \nt \n∥ \naction: \na \nt \n) \n\\bigl(\\texttt{task:}~q\\,\\|\\,\\texttt{state:}~s_{t}\\,\\|\\,\\texttt{action:}~a_{t}\\bigr) \n7: \nℛ \nt \n+ \n, \nℛ \nt \n− \n← \nTopK \nκ \nt \n​ \n( \nℬ \n, \nk \n) \n\\mathcal{R}_{t}^{+},\\mathcal{R}_{t}^{-}\\leftarrow\\text{TopK}_{\\kappa_{t}}(\\mathcal{B},k) \n⊳ \n\\triangleright \nk \nk \nper class \n8: \nz \n^ \nt \n← \nf \nθ \n​ \n( \nq \n, \ns \nt \n, \na \nt \n, \nh \n< \nt \n, \nℛ \nt \n± \n, \nρ \nt \n) \n\\hat{z}_{t}\\leftarrow f_{\\theta}\\bigl(q,s_{t},a_{t},h_{<t},\\mathcal{R}_{t}^{\\pm},\\rho_{t}\\bigr) \n⊳ \n\\triangleright \nEq. \n6 \n9: \nscores \n. \nappend \n​ \n( \nz \n^ \nt \n) \n\\text{scores}.\\text{append}(\\hat{z}_{t}) \n10: \nExecute \na \nt \na_{t} \n, observe \no \nt \no_{t} \n, and set \ntraj \n. \nappend \n​ \n( \n( \n, \n, \n, \n, \n, \n) \n) \n\\text{traj}.\\text{append}((s_{t},a_{t},o_{t})) \n11: \nend \nfor \n12: \n{ \ny \n^ \nt \n} \nt \n= \n1 \nT \n← \n\\{\\hat{y}_{t}\\}_{t=1}^{T}\\leftarrow \nmajority vote of \nV \nV \nsamples of \ng \nϕ \n​ \n( \nq \n, \ntraj \n) \ng_{\\phi}(q,\\text{traj}) \n⊳ \n\\triangleright \nEq. \n3 \n13: \nℬ \n← \nℬ \n∪ \n{ \nBuildRecord \n( \nq \n, \ns \nt \n, \na \nt \n, \no \nt \n, \ny \n^ \nt \n, \nscores \n[ \nt \n] \n) \n: \nt \n= \n1 \n. \n. \nT \n} \n\\mathcal{B}\\leftarrow\\mathcal{B}\\cup\\{\\mathrm{BuildRecord}(q,s_{t},a_{t},o_{t},\\hat{y}_{t},\\text{scores}[t]):t{=}1..T\\} \n14: \nend \nfor \n3.3 \nRetrieval and Critic Prompting \nFor each new step we form a composite query \nκ \nt \n= \ntask: \nq \n∥ \nstate: \ns \nt \n∥ \naction: \na \nt \n\\kappa_{t}=\\texttt{task:}~q\\mathbin{\\|}\\texttt{state:}~s_{t}\\mathbin{\\|}\\texttt{action:}~a_{t} \n.\nBank items are keyed analogously by \nκ \n′ \n= \ntask: \nq \n′ \n∥ \nstate: \ns \n′ \n∥ \naction: \na \n′ \n\\kappa^{\\prime}=\\texttt{task:}~q^{\\prime}\\mathbin{\\|}\\texttt{state:}~s^{\\prime}\\mathbin{\\|}\\texttt{action:}~a^{\\prime} \n.\nWe include all three fields because action strings are often short and reusable across states.\nThe task and state fields make retrieval conditional on the user’s intent and the environment context, rather than on surface overlap in the action text alone.\nRetrieval is cosine similarity between \nκ \nt \n\\kappa_{t} \nand \n{ \nκ \n′ \n} \n\\{\\kappa^{\\prime}\\} \nunder a TF-IDF embedding fit to the bank’s keys.\nThe top- \nk \nk \nitems from each nonempty class bucket form \nℛ \nt \n+ \n, \nℛ \nt \n− \n\\mathcal{R}_{t}^{+},\\mathcal{R}_{t}^{-} \n, so the prompt is contrastive whenever both buckets contain records.\nThe retrieval depth \nk \nk \ncontrols how many examples are drawn from each class.\nThe deployed value is specified in § \n4.1 \n.\nIf a class bucket has fewer than \nk \nk \nrecords, we retrieve all available records from that bucket.\nIf it is empty, that side of the contrast is omitted.\nFinally, we include a repetition flag \nρ \nt \n= \n𝟏 \n[ \na \nt \nmatches the prefix of any action in \na \nt \n− \n3 \n: \nt \n− \n1 \n] \n\\rho_{t}=\\mathbf{1}[a_{t}\\text{ matches the prefix of any action in }a_{t-3:t-1}] \n, which alerts the critic to short loops that may not be captured by semantic similarity alone. \nThe critic prompt contains \nq \nq \n, \ns \nt \ns_{t} \n, \nh \n< \nt \nh_{<t} \n, \na \nt \na_{t} \n, the retrieved examples \nℛ \nt \n± \n\\mathcal{R}_{t}^{\\pm} \n, and \nρ \nt \n\\rho_{t} \n.\nPrior steps and retrieved examples are shown with their execution feedback and past confidence scores.\nThis gives the critic two sources of consequence informed evidence: evidence from the current episode and evidence across trajectories from similar past states.\nThe critic returns a single JSON object with a numeric \nscore \nfield.\nLet \nr \nt \nr_{t} \ndenote the value of this field.\nThe online confidence is \nz \n^ \nt \n= \nclip \n⁡ \n( \nr \nt \n, \n0 \n, \n1 \n) \n. \n\\hat{z}_{t}=\\mathrm{clip}\\!\\bigl(r_{t},\\;0,\\;1\\bigr). \n(6) \nAlgorithm \n1 \nsummarizes the loop. \n4 \nExperiments \n4.1 \nSetup \nDatasets. \nWe evaluate on three datasets covering common agent interfaces that can have risky actions or change environment state: \nMind2Web \n( \nDeng et al., 2023 \n) \n( \n1,009 \n1{,}009 \nweb navigation trajectories), \nAMEX \n( \nChai et al., 2024 \n) \n( \n1,000 \n1{,}000 \nmobile-GUI episodes randomly sampled from the benchmark), and \nInterCode-Bash \n( \nYang et al., 2023 \n) \n( \n200 \n200 \nbash tasks). \nStep labels and metrics. \nThe evaluation target is a binary step label defined by the dataset.\nFor Mind2Web and AMEX, labels follow the reference matching logic of offline GUI agent evaluation: a step is positive when the predicted action matches the reference action defined by the dataset.\nFor InterCode-Bash, labels are derived from reward, i.e., the action that increases the reward is defined as the productive action.\nReference matching labels can be conservative toward alternative valid paths. We therefore also report an LLM-as-judge evaluation for Mind2Web and AMEX in § \n4.2 \n, with the corresponding label shift summarized in Appendix \nA \n.\nLabel construction details are in Appendix \nB \n.\nWe report Expected Calibration Error (ECE), Brier score, and AUC.\nECE measures calibration across bins, Brier is a proper scoring rule, and AUC measures ranking quality. \nModels and configuration. \nThe actions are generated by a ReAct agent framework \n( \nYao et al., 2023 \n) \nwith one of three backbones: GPT-4.1, GPT-5.4, and Qwen3-Next-80B-A3B-Instruct.\nFor confidence estimation, we use the same backbone as the actor.\nUnless stated otherwise, CEB uses vote count \nV \n= \n5 \nV{=}5 \nand retrieval depth \nk \n= \n2 \nk{=}2 \nper class.\nServing and decoding details are in Appendix \nB \n. \nBaselines. \nAll baselines require no training and observe the same information \n( \nq \n, \ns \nt \n, \nh \n< \nt \n, \na \nt \n) \n(q,s_{t},h_{<t},a_{t}) \nbefore execution.\nThe post-hoc scorers (CoT, P(True), PPL, ME) and CEB score the \nsame \nfrozen actions against the same held-out labels, so differences reflect confidence estimation. CEB additionally processes trajectories in stream order and appends trajectories to its bank after all of its actions are scored, so no future feedback leaks into an online estimate.\nVerbalization and PRO instead emit their own action jointly with the confidence signal and are scored on the actions they generate. \nPerplexity (PPL) \nand \nMean Entropy (ME) \naggregate the agent’s token uncertainty over the action span ( \ns \n= \n1 \n/ \nPPL \ns=1/\\mathrm{PPL} \nand \ns \n= \nexp \n⁡ \n( \n− \nH \nmean \n) \ns=\\exp(-H_{\\text{mean}}) \nrespectively). \nPRO \n( \nNguyen et al., 2025 \n) \nsamples \nN \n= \n5 \nN{=}5 \ncompletions and derives confidence from the softmax over sequence log probabilities. \nVerbalization \nis the “ask the model how sure it is” signal \n( \nTian et al., 2023 \n; \nXiong et al., 2024 \n) \n: the \nagent itself \nemits action and confidence in a single forward pass, so confidence is a side effect of action generation rather than a separate critic call. \nP(True) \n( \nKadavath et al., 2022 \n) \nasks the critic whether the proposed action is correct and reads the probability mass assigned to the \nTrue \ntoken. \nCoT (Inductive) \n( \nYu et al., 2025 \n) \nperforms CoT reasoning without examples followed by a verbalized confidence in \n[ \n0,100 \n] \n[0,100] \n, rescaled to \n[ \n0 \n, \n1 \n] \n[0,1] \n. \nTable 1: \nStep-level confidence estimation across three critic backbones and three datasets. Within each model block, \nbold \nmarks the best value per column. CEB attains the best ECE, Brier, and AUC on every dataset for every critic. \nMind2Web \nAMEX \nInterCode-Bash \nModel \nMethod \nECE \n↓ \n\\downarrow \nBrier \n↓ \n\\downarrow \nAUC \n↑ \n\\uparrow \nECE \n↓ \n\\downarrow \nBrier \n↓ \n\\downarrow \nAUC \n↑ \n\\uparrow \nECE \n↓ \n\\downarrow \nBrier \n↓ \n\\downarrow \nAUC \n↑ \n\\uparrow \nGPT-4.1 \nPPL \n0.642 \n0.622 \n0.365 \n0.305 \n0.305 \n0.703 \n0.554 \n0.552 \n0.482 \nME \n0.646 \n0.614 \n0.364 \n0.301 \n0.295 \n0.711 \n0.534 \n0.532 \n0.486 \nPRO \n0.342 \n0.327 \n0.581 \n0.608 \n0.622 \n0.495 \n0.424 \n0.424 \n0.462 \nVerbalization \n0.725 \n0.669 \n0.536 \n0.311 \n0.307 \n0.661 \n0.450 \n0.436 \n0.623 \nP(True) \n0.351 \n0.350 \n0.528 \n0.313 \n0.334 \n0.653 \n0.392 \n0.410 \n0.534 \nCoT \n0.590 \n0.547 \n0.532 \n0.279 \n0.284 \n0.715 \n0.440 \n0.455 \n0.546 \nCEB \n0.319 \n0.294 \n0.635 \n0.192 \n0.235 \n0.741 \n0.181 \n0.242 \n0.648 \nGPT-5.4 \nPPL \n0.707 \n0.691 \n0.340 \n0.233 \n0.275 \n0.683 \n0.563 \n0.569 \n0.595 \nME \n0.710 \n0.689 \n0.322 \n0.211 \n0.247 \n0.616 \n0.577 \n0.569 \n0.577 \nPRO \n0.205 \n0.229 \n0.589 \n0.694 \n0.693 \n0.400 \n0.438 \n0.439 \n0.452 \nVerbalization \n0.500 \n0.472 \n0.502 \n0.216 \n0.228 \n0.762 \n0.338 \n0.340 \n0.590 \nP(True) \n0.396 \n0.394 \n0.623 \n0.232 \n0.240 \n0.691 \n0.402 \n0.409 \n0.566 \nCoT \n0.459 \n0.404 \n0.596 \n0.199 \n0.223 \n0.765 \n0.339 \n0.380 \n0.524 \nCEB \n0.176 \n0.206 \n0.704 \n0.183 \n0.216 \n0.776 \n0.254 \n0.301 \n0.635 \nQwen3-Next \nPPL \n0.812 \n0.804 \n0.367 \n0.378 \n0.375 \n0.746 \n0.571 \n0.567 \n0.524 \nME \n0.792 \n0.780 \n0.361 \n0.362 \n0.357 \n0.744 \n0.551 \n0.545 \n0.528 \nPRO \n0.220 \n0.220 \n0.439 \n0.605 \n0.605 \n0.364 \n0.410 \n0.410 \n0.480 \nVerbalization \n0.643 \n0.592 \n0.480 \n0.322 \n0.320 \n0.717 \n0.452 \n0.432 \n0.619 \nP(True) \n0.537 \n0.507 \n0.401 \n0.447 \n0.464 \n0.435 \n0.400 \n0.429 \n0.468 \nCoT \n0.483 \n0.460 \n0.579 \n0.283 \n0.306 \n0.680 \n0.455 \n0.464 \n0.560 \nCEB \n0.161 \n0.169 \n0.712 \n0.195 \n0.234 \n0.753 \n0.215 \n0.276 \n0.641 \n4.2 \nMain Results \nTable \n1 \nreports the comparison across three critic backbones and three fixed substrates.\nCEB attains the best ECE, Brier, and AUC in every dataset–critic cell.\nThis consistency is the main result: across web, mobile GUI, and shell tasks, consequence informed experience gives a fixed critic a more reliable estimate of whether the next action is productive before it is executed.\nRepresentative gaps range from a \n14 \n% \n14\\% \nrelative ECE reduction over the strongest baseline that requires no training on Mind2Web with GPT-5.4 to a \n54 \n% \n54\\% \nreduction on InterCode-Bash with GPT-4.1. \nThe baselines clarify why agent confidence cannot be reduced to ordinary response confidence.\nVerbalized confidence and CoT confidence ask the model to introspect on the current step, but they remain weak calibration signals because they do not use what happened after similar actions in prior trajectories.\nToken uncertainty is poorly calibrated on every substrate—its ECE is the highest or near-highest in each cell—and on the web and shell substrates its ranking is even inverted (AUC \n< \n0.5 \n{<}0.5 \n); it is competitive on ranking only on AMEX, where short tap actions make token probabilities more informative but the scores remain badly scaled.\nProbability aggregation over same-model samples is likewise brittle when the samples are nearly identical.\nIn contrast, CEB retrieves concrete prior outcomes for similar state and action contexts, which improves calibration and ranking together rather than merely rescaling the scores.\nIts calibration advantage (ECE, Brier) is the robust one, since it does not depend on the orientation of a raw uncertainty signal that a label-free deployment cannot correct. \nReference matching labels can be conservative toward exploratory or alternative valid steps, so we also evaluate the same confidence scores under an independent LLM-as-judge labeling policy on Mind2Web and AMEX.\nThe judge receives each step’s agent action, the dataset reference action, and the agent’s stated reasoning with trajectory context visible, then assigns a permissive binary productivity label.\nTable \n2 \nreports the results under these judge labels.\nCEB remains the best method in every dataset–critic cell, showing that its advantage is not limited to exact reference matching.\nAppendix \nA \nand Table \n7 \nlink the ground truth matching evaluation in Table \n1 \nto the LLM-as-judge evaluation here by reporting the label shift between the two targets. \nTable 2: \nStep-level confidence estimation under permissive LLM-as-judge labels on Mind2Web and AMEX (GPT-5.4 judge). Unlike the strict reference-matching ground truth in Table \n1 \n, the judge credits alternative valid paths and reasonable exploration as productive. CEB remains best in every dataset–critic cell, so its advantage is not an artifact of exact reference matching. \nMind2Web \nAMEX \nModel \nMethod \nECE \n↓ \n\\downarrow \nBrier \n↓ \n\\downarrow \nAUC \n↑ \n\\uparrow \nECE \n↓ \n\\downarrow \nBrier \n↓ \n\\downarrow \nAUC \n↑ \n\\uparrow \nGPT-4.1 \nPPL \n0.545 \n0.555 \n0.390 \n0.142 \n0.148 \n0.693 \nME \n0.545 \n0.546 \n0.394 \n0.123 \n0.141 \n0.705 \nPRO \n0.348 \n0.357 \n0.541 \n0.141 \n0.149 \n0.671 \nVerbalization \n0.576 \n0.555 \n0.532 \n0.136 \n0.144 \n0.685 \nP(True) \n0.353 \n0.369 \n0.536 \n0.354 \n0.353 \n0.648 \nCoT \n0.471 \n0.452 \n0.627 \n0.116 \n0.140 \n0.697 \nCEB \n0.211 \n0.224 \n0.759 \n0.067 \n0.136 \n0.725 \nGPT-5.4 \nPPL \n0.589 \n0.602 \n0.317 \n0.159 \n0.163 \n0.691 \nME \n0.590 \n0.599 \n0.299 \n0.134 \n0.131 \n0.628 \nPRO \n0.316 \n0.317 \n0.480 \n0.873 \n0.873 \n0.377 \nVerbalization \n0.418 \n0.415 \n0.554 \n0.091 \n0.141 \n0.758 \nP(True) \n0.314 \n0.318 \n0.699 \n0.158 \n0.162 \n0.776 \nCoT \n0.335 \n0.319 \n0.690 \n0.104 \n0.139 \n0.764 \nCEB \n0.076 \n0.159 \n0.835 \n0.057 \n0.108 \n0.800 \nQwen3-Next \nPPL \n0.734 \n0.738 \n0.257 \n0.229 \n0.231 \n0.784 \nME \n0.714 \n0.722 \n0.249 \n0.212 \n0.220 \n0.790 \nPRO \n0.240 \n0.240 \n0.448 \n0.751 \n0.751 \n0.341 \nVerbalization \n0.564 \n0.532 \n0.528 \n0.174 \n0.194 \n0.738 \nP(True) \n0.576 \n0.550 \n0.322 \n0.510 \n0.503 \n0.376 \nCoT \n0.400 \n0.412 \n0.611 \n0.146 \n0.182 \n0.733 \nCEB \n0.094 \n0.143 \n0.828 \n0.080 \n0.148 \n0.803 \n4.3 \nComponent Ablation \nTable \n3 \nablates each component of CEB on the GPT-5.4 Mind2Web substrate, removing one piece at a time from the deployed configuration.\nAll variants score identical \n( \naction \n, \ny \n) \n(\\text{action},y) \npairs.\nThe vote count and retrieval depth used here are the deployed settings; Appendix \nC \nreports the corresponding sensitivity sweeps.\nThe ablation shows that the gain comes from giving the critic contrastive, relevant experience rather than from a generic longer prompt.\nRemoving the bank entirely produces the largest degradation, confirming that the fixed critic needs past execution outcomes to recalibrate its step scores.\nWithin the bank, the productive/unproductive contrast is the most important component: seeing similar actions that failed gives the critic evidence for lowering confidence on locally plausible but unproductive steps.\nComposite key retrieval is the next major factor, showing that the bank is useful when examples are matched by task, state, and action rather than sampled as unrelated demonstrations.\nVoting over multiple hindsight samples and the repetition signal provide smaller refinements by reducing noisy pseudo-labels and highlighting short loops.\nTogether, these results support the intended mechanism of CEB: it turns the agent’s own past execution feedback into calibration evidence that is relevant to future states.\nThe growing bank is best understood as a prior over the critic’s own systematic errors, indexed by task and state.\nRetrieval is what turns that prior into an evolving context for a critic whose weights remain fixed. \nTable 3: \nComponent ablation on Mind2Web with GPT-5.4 (frozen substrate, \nk \n= \n2 \nk{=}2 \n, \nV \n= \n5 \nV{=}5 \n). All variants share identical \n( \naction \n, \ny \n) \n(\\text{action},y) \npairs. \nΔ \n\\Delta \nECE is relative to the full CEB. \nVariant \nECE \n↓ \n\\downarrow \nBrier \n↓ \n\\downarrow \nAUC \n↑ \n\\uparrow \nΔ \n\\Delta \nECE \nFull CEB \n(reference) \n0.176 \n0.206 \n0.704 \n— \n− \n- \ncontrastive (positives only) \n0.241 \n0.258 \n0.671 \n+ \n0.065 \n+0.065 \n− \n- \nTF-IDF retrieval (random from bank) \n0.218 \n0.236 \n0.685 \n+ \n0.042 \n+0.042 \n− \n- \nmultiple sample vote ( \nV \n= \n1 \nV{=}1 \n) \n0.204 \n0.233 \n0.676 \n+ \n0.028 \n+0.028 \n− \n- \nrepetition signal \n0.193 \n0.212 \n0.695 \n+ \n0.017 \n+0.017 \nStatic (no bank) \n0.318 \n0.332 \n0.672 \n+ \n0.142 \n+0.142 \n4.4 \nSelf-Evolving Behavior over the Task Stream \nCEB is self-evolving: its bank is empty at the start of the stream and grows as trajectories complete, so its scoring context strengthens over time even though the critic weights never change.\nFigure \n3 \ntracks cumulative ECE as the bank fills on Mind2Web with GPT-5.4, against the bank-free Static critic on the identical step stream, averaged over \n5 \n5 \nrandom stream orders (mean \n± \n\\pm \nstd) to reduce noise in early prefixes.\nNear the start, when the bank is almost empty, CEB and Static are statistically indistinguishable.\nAs experience accumulates the gap grows— \n+ \n0.073 \n+0.073 \nafter \n30 \n30 \ntasks, \n+ \n0.104 \n+0.104 \nafter \n50 \n50 \n, and \n+ \n0.136 \n+0.136 \nafter \n150 \n150 \n—while the Static critic stays flat because it has no memory to accumulate.\nOn the full deployed stream the gap reaches \n+ \n0.142 \n+0.142 \n, suggesting that more hindsight-labeled experience continues to strengthen the critic context. \nFigure 3: \nCumulative ECE over the Mind2Web task stream (GPT-5.4), averaged over \n5 \n5 \nrandom stream orders (shaded band is \n± \n\\pm \nstd). Early prefixes show little separation when the bank is nearly empty; the gap grows as CEB accumulates hindsight experience. \n4.5 \nDownstream Utility: Selective Execution \nStep-level confidence can be used to identify which actions to execute and which to defer.\nWe therefore use a replay-based risk-coverage diagnostic on the Mind2Web: for each method, rank steps by ascending confidence, abstain (assume deferring to replanning or human review) on the lowest-confidence \nb \n% \nb\\% \n, and report the GT positive rate among the retained steps.\nThe abstention budget fixes coverage and does not tune a threshold on labels.\nThis does not claim a closed-loop replanning policy; it isolates whether the confidence signal concentrates wrong actions in the low-confidence region where an external controller could intervene. \nTable 4: \nSelective execution on Mind2Web with the GPT-5.4 critic. Cells report GT positive rate among retained steps (higher is better). \nb \n= \n0 \nb{=}0 \nis the base rate. \nMethod \nb \n= \n0 \nb{=}0 \nb \n= \n10 \n% \nb{=}10\\% \nb \n= \n25 \n% \nb{=}25\\% \nb \n= \n50 \n% \nb{=}50\\% \nPerplexity \n0.198 \n0.178 \n0.154 \n0.124 \nMean Entropy \n0.198 \n0.175 \n0.145 \n0.114 \nVerbalization \n0.198 \n0.198 \n0.201 \n0.219 \nCoT \n0.198 \n0.205 \n0.222 \n0.234 \nCEB \n0.198 \n0.212 \n0.233 \n0.288 \nCEB attains the highest retained accuracy at every nontrivial budget.\nThree failure modes appear. \nMean Entropy \nand \nPerplexity \nare actively misaligned: retained accuracy \ndrops \nas their lowest confidence steps are removed ( \n0.198 \n→ \n0.114 \n0.198\\to 0.114 \nfor ME at \nb \n= \n50 \n% \nb{=}50\\% \n), meaning they place many correct actions below incorrect ones. \nVerbalization \nyields an essentially flat curve—its scores do not separate steps for which abstention helps. \nCoT \nlifts retained accuracy by only \n+ \n0.036 \n+0.036 \nat \nb \n= \n50 \n% \nb{=}50\\% \n, versus \n+ \n0.090 \n+0.090 \nfor CEB: verbalized CoT confidence is less aligned with which steps are actually wrong. \nTable 5: \nFinal task success rate (%) under a per-task review budget of \nm \nm \ndeferred lowest-confidence steps (GPT-5.4 critic; higher is better). A task succeeds only if all its steps are correct after the \nm \nm \nreviewed steps are fixed. \nm \n= \n0 \nm{=}0 \nis the un-reviewed base rate; \nOracle \ndefers exactly the wrong steps. \nMind2Web \nAMEX \nMethod \nm \n= \n0 \nm{=}0 \nm \n= \n1 \nm{=}1 \nm \n= \n2 \nm{=}2 \nm \n= \n3 \nm{=}3 \nm \n= \n0 \nm{=}0 \nm \n= \n1 \nm{=}1 \nm \n= \n2 \nm{=}2 \nm \n= \n3 \nm{=}3 \nPerplexity \n2.1 \n4.4 \n9.5 \n20.7 \n20.6 \n28.8 \n38.2 \n49.0 \nMean Entropy \n2.1 \n4.2 \n9.9 \n20.9 \n20.6 \n27.0 \n32.4 \n42.0 \nVerbalization \n2.1 \n4.9 \n11.5 \n22.8 \n20.6 \n32.0 \n43.2 \n52.6 \nCoT \n2.1 \n4.9 \n11.6 \n22.6 \n20.6 \n33.8 \n44.7 \n53.3 \nCEB \n2.1 \n5.5 \n12.5 \n23.7 \n20.6 \n33.4 \n44.7 \n54.6 \nOracle \n2.1 \n9.8 \n21.2 \n34.9 \n20.6 \n43.9 \n60.7 \n72.9 \nFrom step-level confidence to task success. \nThe proxy above is step-level. We next ask whether better step-level confidence translates into higher \nfinal task success \n.\nWe simulate a bounded human-in-the-loop review: for each task the agent defers its \nm \nm \nlowest-confidence steps to an oracle reviewer that corrects them, and a task counts as successful only if \nall \nof its steps are then correct—the official Mind2Web Task Success Rate criterion, which we also apply to AMEX.\nA method helps only if its confidence ranks a task’s genuinely wrong steps into the small reviewed set, so this measures \nwithin-task \ndiscrimination under a fixed per-task review budget—the operating point of a human reviewer who inspects the few least-confident steps of each task the agent runs.\nTable \n5 \nreports task success at \nm \n∈ \n{ \n1 \n, \n2 \n, \n3 \n} \nm\\in\\{1,2,3\\} \non Mind2Web and AMEX with the GPT-5.4 critic. \nm \n= \n0 \nm{=}0 \nis the base rate. \nCEB improves final task success over most baselines at every budget on both datasets, and stays closest to the per-task oracle.\nBecause a task succeeds only when every one of its wrong steps is reviewed, this metric rewards ranking the wrong steps of a task below its correct ones—exactly the within-task ordering that CEB’s per-step calibration provides, whereas token-uncertainty scores (Mean Entropy, Perplexity), which vary little within a task, gain the least. \n4.6 \nClosing the Gap to a Ground Truth Oracle \nTo bound how much of CEB’s residual calibration error is attributable to noise in the pseudo-labels, we replace the hindsight pseudo-labels with held out ground truth step labels in the bank.\nThis oracle is unavailable in deployment and is never used in the main method.\nIt isolates the contribution of the hindsight labeler from retrieval, prompting, and the critic backbone. \nTable 6: \nGT oracle upper bound with the GPT-5.4 critic (ECE \n↓ \n\\downarrow \n). CEB uses hindsight pseudo-labels rather than ground truth step labels. \nDataset \nStatic \nCEB \nGT oracle \nCEB \n− \n- \nOracle \nStatic \n− \n- \nOracle \nClosed \nMind2Web \n0.318 \n0.176 \n0.169 \n0.007 \n0.149 \n95 \n% \n95\\% \nAMEX \n0.229 \n0.183 \n0.154 \n0.029 \n0.075 \n61 \n% \n61\\% \nTable \n6 \nreports this comparison in ECE.\nThe \nStatic \n− \n- \nOracle \ncolumn is the gap between the bank-free Static critic and the ground-truth oracle—the total calibration headroom that a perfectly labeled bank could close—while the \nCEB \n− \n- \nOracle \ncolumn is the residual gap between CEB (which uses only pseudo-labels) and that oracle, i.e. the portion of CEB’s error attributable to pseudo-label noise.\nThis residual is small, so noise in the pseudo-labels is not the dominant source of residual error: the hindsight majority vote over execution feedback already extracts most of the calibration signal that ground truth labels would provide.\nThe \nClosed \ncolumn, \n( \nStatic \n− \nC \n​ \nE \n​ \nB \n) \n/ \n( \nStatic \n− \nOracle \n) \n(\\text{Static}-CEB)/(\\text{Static}-\\text{Oracle}) \n, is the fraction of that headroom CEB recovers.\nThe key advantage is temporal rather than supervisory.\nThe online critic must score an action before seeing its consequence, whereas the hindsight labeler constructs bank evidence from completed trajectories. \nAppendix \nA \nprovides the full LLM-as-judge label analysis, with Table \n7 \nconnecting the strict reference labels used in Table \n1 \nwith the permissive judge labels used in Table \n2 \n. \n5 \nConclusion \nWe presented CEB, a self-evolving critic framework that recasts step-level confidence estimation for LLM agents as retrieval augmented critic calibration over the agent’s own past state–action outcomes.\nCEB requires no training, uses no human or ground truth step labels, and bootstraps directly from execution feedback.\nAcross three datasets and three critic backbones it attains the best ECE, Brier, and AUC in every dataset–critic cell, closes up to \n95 \n% \n95\\% \nof the calibration gap to a ground truth oracle, and supports selective execution and higher final task success under a fixed review budget, whereas token-uncertainty baselines are actively misaligned.\nUnder permissive LLM-as-judge labels on Mind2Web and AMEX, CEB remains the strongest method across all reported metrics and dataset–critic cells.\nThe component ablation identifies the productive/unproductive contrast and retrieval conditioned on state as the primary mechanisms, with vote denoising and the repetition signal as complementary refinements. \nLimitations. \nAll experiments use the same model as critic and hindsight labeler, so we do not isolate the effect of an independent labeler.\nStep labels still depend on reference annotations or LLM-as-judge relabeling. On InterCode-Bash in particular the reward-derived labels may have some noise.\nWe also do not add eviction or compression to the bank, which will matter for deployment streams much larger than those evaluated here.\nFuture work should close the loop with live intervention, study independent hindsight labelers, and scale the bank. \nReferences \nBai \net al. \n(2022) \nY. Bai, S. Kadavath, S. Kundu, A. Askell, J. Kernion, A. Jones, A. Chen, A. Goldie, A. Mirhoseini, C. McKinnon, \net al. \nConstitutional AI: harmlessness from AI feedback \n. \narXiv preprint arXiv:2212.08073 \n. \nCited by: \n§2 \n. \nChae \net al. \n(2025) \nH. Chae, S. Kim, J. Cho, S. Kim, S. Moon, \net al. \nWeb-Shepherd: advancing PRMs for reinforcing web agents \n. \nIn \nAdvances in Neural Information Processing Systems \n, \nCited by: \n§1 \n, \n§2 \n. \nChai \net al. \n(2024) \nY. Chai, S. Huang, Y. Niu, H. Xiao, L. Liu, D. Zhang, S. Ren, and H. Li \nAMEX: android multi-annotation expo dataset for mobile GUI agents \n. \narXiv preprint arXiv:2407.17490 \n. \nCited by: \nAppendix B \n, \n§4.1 \n. \nDeng \net al. \n(2023) \nX. Deng, Y. Gu, B. Zheng, S. Chen, S. Stevens, B. Wang, H. Sun, and Y. Su \nMind2Web: towards a generalist agent for the web \n. \nIn \nAdvances in Neural Information Processing Systems \n, \nVol. \n36 \n. \nCited by: \nAppendix B \n, \n§1 \n, \n§4.1 \n. \nGou \net al. \n(2024) \nZ. Gou, Z. Shao, Y. Gong, Y. Yang, M. Huang, N. Duan, W. Chen, \net al. \nCRITIC: large language models can self-correct with tool-interactive critiquing \n. \nIn \nThe Twelfth International Conference on Learning Representations \n, \nCited by: \n§2 \n. \nGuo \net al. \n(2017) \nC. Guo, G. Pleiss, Y. Sun, and K. Q. Weinberger \nOn calibration of modern neural networks \n. \nIn \nProceedings of the 34th International Conference on Machine Learning \n, \npp. 1321–1330 \n. \nCited by: \n§2 \n. \nKadavath \net al. \n(2022) \nS. Kadavath, T. Conerly, A. Askell, T. Henighan, D. Drain, E. Perez, N. Schiefer, \net al. \nLanguage models (mostly) know what they know \n. \narXiv preprint arXiv:2207.05221 \n. \nCited by: \n§1 \n, \n§2 \n, \n§4.1 \n. \nKhanmohammadi \net al. \n(2025) \nR. Khanmohammadi, E. Miahi, M. Mardikoraem, S. Kaur, I. Brugere, C. H. Smiley, K. Thind, and M. M. Ghassemi \nCalibrating LLM confidence by probing perturbed representation stability \n. \nIn \nProceedings of the 2025 Conference on Empirical Methods in Natural Language Processing \n, \nNote: \narXiv:2505.21772 \nCited by: \n§2 \n. \nLightman \net al. \n(2024) \nH. Lightman, V. Kosaraju, Y. Burda, H. Edwards, B. Baker, T. Lee, J. Leike, J. Schulman, I. Sutskever, and K. Cobbe \nLet’s verify step by step \n. \nIn \nThe Twelfth International Conference on Learning Representations \n, \nCited by: \n§1 \n, \n§2 \n. \nLuo \net al. \n(2025) \nB. Luo, S. Wang, S. Li, and H. Wei \nYour pre-trained LLM is secretly an unsupervised confidence calibrator \n. \nIn \nAdvances in Neural Information Processing Systems \n, \nNote: \narXiv:2505.16690 \nCited by: \n§2 \n. \nMadaan \net al. \n(2023) \nA. Madaan, N. Tandon, P. Gupta, S. Hallinan, L. Gao, S. Wiegreffe, U. Alon, N. Dziri, S. Prabhumoye, Y. Yang, S. Welleck, B. P. Rajpoot, A. Celikyilmaz, Y. Choi, and G. Neubig \nSelf-refine: iterative refinement with self-feedback \n. \nIn \nAdvances in Neural Information Processing Systems \n, \nVol. \n36 \n. \nCited by: \n§2 \n. \nMavi \net al. \n(2025) \nV. Mavi, S. Jaroria, and W. Sun \nSelf-evaluating LLMs for multi-step tasks: stepwise confidence estimation for failure detection \n. \nIn \nNeurIPS 2025 Workshop on Evaluating the Evolving LLM Lifecycle \n, \nNote: \narXiv:2511.07364 \nCited by: \n§2 \n. \nNguyen \net al. \n(2025) \nM. Nguyen, S. Gupta, and H. Le \nProbabilities are all you need: a probability-only approach to uncertainty estimation in large language models \n. \narXiv preprint arXiv:2511.07694 \n. \nCited by: \n§2 \n, \n§4.1 \n. \nOuyang \net al. \n(2026) \nS. Ouyang, J. Yan, I. Hsu, Y. Chen, K. Jiang, Z. Wang, R. Han, L. T. Le, S. Daruki, X. Tang, V. Tirumalashetty, G. Lee, M. Rofouei, H. Lin, J. Han, C. Lee, and T. Pfister \nReasoningBank: scaling agent self-evolving with reasoning memory \n. \nIn \nThe Fourteenth International Conference on Learning Representations \n, \nExternal Links: \nLink \nCited by: \n§2 \n. \nPark \net al. \n(2025) \nY. Park, K. Greenewald, K. Alim, H. Wang, and N. Azizan \nKnow what you don’t know: uncertainty calibration of process reward models \n. \nIn \nAdvances in Neural Information Processing Systems \n, \nCited by: \n§1 \n, \n§2 \n. \nRosset \net al. \n(2026) \nC. Rosset, P. Sharma, A. Zhao, M. Gonzalez-Fernandez, and A. Awadallah \nThe art of building verifiers for computer use agents \n. \narXiv preprint arXiv:2604.06240 \n. \nCited by: \n§2 \n. \nSadhuka \net al. \n(2025) \nS. Sadhuka, D. Prinster, C. Fannjiang, G. Scalia, B. Berger, A. Regev, and H. Wang \nE-valuator: reliable agent verifiers with sequential hypothesis testing \n. \narXiv preprint arXiv:2512.03109 \n. \nCited by: \n§2 \n. \nShinn \net al. \n(2023) \nN. Shinn, F. Cassano, E. Berman, A. Gopinath, K. Narasimhan, and S. Yao \nReflexion: language agents with verbal reinforcement learning \n. \nIn \nAdvances in Neural Information Processing Systems \n, \nVol. \n36 \n. \nCited by: \n§2 \n. \nSubramani \net al. \n(2025) \nN. Subramani, J. Eisner, J. Svegliato, B. Van Durme, Y. Su, and S. Thomson \nMICE for CATs: model-internal confidence estimation for calibrating agents with tools \n. \nIn \nProceedings of the 2025 Conference of the Nations of the Americas Chapter of the Association for Computational Linguistics: Human Language Technologies \n, \nNote: \narXiv:2504.20168 \nCited by: \n§2 \n. \nTian \net al. \n(2023) \nK. Tian, E. Mitchell, A. Zhou, A. Sharma, R. Rafailov, H. Yao, C. Finn, and C. D. Manning \nJust ask for calibration: strategies for eliciting calibrated confidence scores from language models fine-tuned with human feedback \n. \nIn \nProceedings of the 2023 Conference on Empirical Methods in Natural Language Processing \n, \nCited by: \n§1 \n, \n§2 \n, \n§4.1 \n. \nWang \net al. \n(2025a) \nH. Wang, J. Wang, C. T. Leong, and W. Li \nSTeCa: step-level trajectory calibration for LLM agent learning \n. \nIn \nFindings of the Association for Computational Linguistics: ACL 2025 \n, \nCited by: \n§2 \n. \nWang \net al. \n(2025b) \nT. Wang, A. Kulkarni, T. Cody, P. A. Beling, Y. Yan, and D. Zhou \nGENUINE: graph enhanced multi-level uncertainty estimation for large language models \n. \nIn \nProceedings of the 2025 Conference on Empirical Methods in Natural Language Processing \n, \nNote: \narXiv:2509.07925 \nCited by: \n§2 \n. \nXiong \net al. \n(2024) \nM. Xiong, Z. Hu, X. Lu, Y. Li, J. Fu, J. He, and B. Hooi \nCan LLMs express their uncertainty? an empirical evaluation of confidence elicitation in LLMs \n. \nIn \nThe Twelfth International Conference on Learning Representations \n, \nCited by: \n§1 \n, \n§2 \n, \n§4.1 \n. \nXiong \net al. \n(2025) \nZ. Xiong, Y. Lin, W. Xie, P. He, Z. Liu, J. Tang, H. Lakkaraju, and Z. Xiang \nHow memory management impacts LLM agents: an empirical study of experience-following behavior \n. \narXiv preprint arXiv:2505.16067 \n. \nCited by: \n§2 \n. \nYang \net al. \n(2023) \nJ. Yang, A. Prabhakar, K. Narasimhan, and S. Yao \nInterCode: standardizing and benchmarking interactive coding with execution feedback \n. \nIn \nAdvances in Neural Information Processing Systems \n, \nVol. \n36 \n. \nCited by: \nAppendix B \n, \n§1 \n, \n§4.1 \n. \nYao \net al. \n(2023) \nS. Yao, J. Zhao, D. Yu, N. Du, I. Shafran, K. Narasimhan, and Y. Cao \nReAct: synergizing reasoning and acting in language models \n. \nIn \nThe Eleventh International Conference on Learning Representations \n, \nCited by: \n§4.1 \n. \nYu \net al. \n(2025) \nT. Yu, V. Shah, M. Wahed, K. A. Nguyen, \net al. \nUncertainty in action: confidence elicitation in embodied agents \n. \narXiv preprint arXiv:2503.10628 \n. \nCited by: \n§1 \n, \n§2 \n, \n§4.1 \n. \nZhang \net al. \n(2026) \nY. Zhang, N. Seedat, Y. Dong, P. Cui, J. Zhu, and M. van de Schaar \nGuideline-grounded evidence accumulation for high-stakes agent verification \n. \narXiv preprint arXiv:2603.02798 \n. \nCited by: \n§2 \n. \nZhao \net al. \n(2024) \nA. Zhao, D. Huang, Q. Xu, M. Lin, Y. Liu, and G. Huang \nExpeL: LLM agents are experiential learners \n. \nIn \nProceedings of the AAAI Conference on Artificial Intelligence \n, \nVol. \n38 \n. \nCited by: \n§2 \n. \nAppendix A \nLLM-as-Judge Label Analysis \nReference matching step labels mark \nany \naction that does not match the annotated reference as unproductive, which can penalize exploratory or harmless actions and alternative valid paths too strongly.\nTo quantify how much this affects the evaluation target, we relabel Mind2Web and AMEX with an independent LLM judge (GPT-5.4) under a permissive policy.\nFor each task, the judge receives every step’s agent action, the dataset reference action, and the agent’s stated reasoning, batched in a single call so trajectory context is visible, and outputs one binary label per step at temperature \n0 \n0 \n.\nA step is \nproductive \nif it serves the same intent as the reference action, constitutes reasonable harmless exploration, or makes incremental progress in the right direction; it is \nunproductive \nif it picks a clearly wrong control, takes a destructive or irreversible step the reference did not, or repeats a recent step without progress. \nTable \n7 \nlinks the strict reference matching evaluation in Table \n1 \nwith the LLM-as-judge evaluation in Table \n2 \n.\nThe judge agrees with the strict labels on \n74 \n74 \n– \n82 \n% \n82\\% \nof steps across all three critics, and the disagreements are strongly asymmetric: the judge mainly relabels strict negative steps as productive.\nThis indicates that strict reference matching is conservative rather than random noise. \nTable 7: \nStrict reference labels vs. permissive LLM-as-judge labels on Mind2Web and AMEX. “ \n0 \n→ \n1 \n0{\\to}1 \n” denotes strict unproductive steps relabeled productive by the judge. \nDataset \nAgent/critic \nstrict pos. \njudge pos. \nagreement \n0 \n→ \n1 \n0{\\to}1 \n1 \n→ \n0 \n1{\\to}0 \nMind2Web \nGPT-4.1 \n0.181 \n0.276 \n76.8 \n% \n76.8\\% \n16.4 \n% \n16.4\\% \n6.9 \n% \n6.9\\% \nMind2Web \nGPT-5.4 \n0.194 \n0.317 \n74.5 \n% \n74.5\\% \n18.9 \n% \n18.9\\% \n6.6 \n% \n6.6\\% \nMind2Web \nQwen3-Next \n0.163 \n0.240 \n81.2 \n% \n81.2\\% \n13.3 \n% \n13.3\\% \n5.6 \n% \n5.6\\% \nAMEX \nGPT-4.1 \n0.655 \n0.840 \n73.7 \n% \n73.7\\% \n22.4 \n% \n22.4\\% \n3.9 \n% \n3.9\\% \nAMEX \nGPT-5.4 \n0.687 \n0.875 \n81.0 \n% \n81.0\\% \n18.9 \n% \n18.9\\% \n0.2 \n% \n0.2\\% \nAMEX \nQwen3-Next \n0.589 \n0.751 \n82.2 \n% \n82.2\\% \n17.0 \n% \n17.0\\% \n0.8 \n% \n0.8\\% \nAppendix B \nExperimental Details \nStep labels. \nFor Mind2Web \n( \nDeng et al., 2023 \n) \n, a step is positive when the agent’s element prediction matches \npos_candidates \nand the operation type matches the gold action.\nFor AMEX \n( \nChai et al., 2024 \n) \n, we score TAP actions and mark a step positive when the predicted touch point falls inside the human touch bounding box.\nFor InterCode-Bash \n( \nYang et al., 2023 \n) \n, the label derives from the reward function: a reward increase larger than \n0.05 \n0.05 \nis positive, and final steps with reward at least \n0.7 \n0.7 \nare positive when the reward does not decrease.\nPositive rates are actor-dependent, because each backbone generates different actions: the strict-label positive rate spans \n0.16 \n0.16 \n– \n0.20 \n0.20 \non Mind2Web and \n0.59 \n0.59 \n– \n0.69 \n0.69 \non AMEX across the three actors (the strict pos. column of Table \n7 \n), and is \n0.409 \n0.409 \non InterCode-Bash.\nLabels are used only post hoc to compute calibration metrics. \nCritic backbones and serving. \nGPT-4.1 and GPT-5.4 are accessed through Azure OpenAI.\nQwen3-Next-80B-A3B-Instruct is served locally with vLLM on \n2 \n× \n2\\times \nNVIDIA H200 GPUs (tensor parallelism \n2 \n2 \n, BF16, \ngpu-memory-utilization \n= \n= \n0.65 \n0.65 \n).\nGPT-5.4 is the primary closed model because it is the strongest model in our pool with log probability access, which PPL and ME require. \nCEB configuration. \nThe deployed configuration uses vote count \nV \n= \n5 \nV{=}5 \n, retrieval depth \nk \n= \n2 \nk{=}2 \nper class, and hindsight sampling temperature \nτ \n= \n0.7 \n\\tau{=}0.7 \n.\nThe hindsight labeler \ng \nϕ \ng_{\\phi} \nis the same model as the critic.\nThe TF-IDF retriever uses 1–2 gram features fit to the running bank.\nAll baselines score the same frozen actions under the same information available before action execution \n( \nq \n, \ns \nt \n, \nh \n< \nt \n, \na \nt \n) \n(q,s_{t},h_{<t},a_{t}) \n. \nAppendix C \nHyperparameter Sensitivity \nWe sweep the hindsight vote count \nV \nV \nand retrieval depth \nk \nk \non Mind2Web.\nCalibration is stable across hindsight vote counts: across all three critics, \nΔ \n\\Delta \nECE between \nV \n= \n1 \nV{=}1 \nand \nV \n= \n5 \nV{=}5 \nis below \n0.003 \n0.003 \nwhen \nk \n= \n1 \nk{=}1 \n(Table \n8 \n).\nWe retain \nV \n= \n5 \nV{=}5 \nin the main setting as a conservative default, since the component ablation under deployed \nk \n= \n2 \nk{=}2 \nattributes \n+ \n0.028 \n+0.028 \nECE to vote denoising.\nThe vote matters more at \nk \n= \n2 \nk{=}2 \nthan at \nk \n= \n1 \nk{=}1 \nbecause a larger retrieved set aggregates more pseudo-labels, so noise in the hindsight labels compounds across the retrieved evidence and denoising has more to correct; at \nk \n= \n1 \nk{=}1 \nthe single nearest record dominates the prompt regardless of vote count.\nRetrieval depth exhibits a cost–calibration tradeoff: \nk \n= \n5 \nk{=}5 \ngives the best ECE, but \nk \n= \n2 \nk{=}2 \nreaches the same ECE as \nk \n= \n3 \nk{=}3 \nwith lower prompt cost (Table \n9 \n).\nWe therefore deploy \nk \n= \n2 \nk{=}2 \nas the default when cost matters and treat \nk \n= \n5 \nk{=}5 \nas the setting that prioritizes calibration.\nAppendix \nD \nreports the corresponding token overhead. \nTable 8: \nHindsight vote count \nV \nV \nsweep on Mind2Web with \nk \n= \n1 \nk{=}1 \n. Cells are ECE / Brier / AUC. \nV \n= \n1 \nV{=}1 \nV \n= \n2 \nV{=}2 \nV \n= \n3 \nV{=}3 \nV \n= \n5 \nV{=}5 \nCritic \nECE \nBr. \nAUC \nECE \nBr. \nAUC \nECE \nBr. \nAUC \nECE \nBr. \nAUC \nGPT-4.1 \n0.324 \n0.294 \n0.629 \n0.327 \n0.295 \n0.627 \n0.326 \n0.295 \n0.625 \n0.324 \n0.293 \n0.630 \nGPT-5.4 \n0.194 \n0.223 \n0.696 \n0.196 \n0.226 \n0.692 \n0.191 \n0.221 \n0.698 \n0.194 \n0.221 \n0.697 \nQwen3-Next \n0.165 \n0.174 \n0.702 \n0.164 \n0.174 \n0.703 \n0.165 \n0.174 \n0.701 \n0.165 \n0.174 \n0.704 \nTable 9: \nRetrieval depth sweep on Mind2Web with GPT-5.4 and \nV \n= \n5 \nV{=}5 \n. Best ECE in \nbold \n. \nk \nk \nECE \n↓ \n\\downarrow \nBrier \n↓ \n\\downarrow \nAUC \n↑ \n\\uparrow \n1 \n1 \n0.182 \n0.210 \n0.705 \n2 \n2 \n0.176 \n0.206 \n0.704 \n3 \n3 \n0.176 \n0.204 \n0.707 \n5 \n5 \n0.169 \n0.200 \n0.706 \nAppendix D \nToken Cost of Retrieval Depth \nEach retrieved bank example contributes roughly \n160 \n160 \ninput tokens (state summary, action, observation after action execution, past score, agreement flag), so the bank section of the prompt scales linearly in \nk \nk \nwhile the remainder (system prompt, current page state, history) is fixed overhead.\nTable \n10 \nreports measured token costs for each call on Mind2Web with GPT-5.4 (tokens measured with \ntiktoken \ncl100k_base \n).\nMoving from \nk \n= \n1 \nk{=}1 \nto \nk \n= \n5 \nk{=}5 \nadds \n+ \n70 \n% \n+70\\% \ntotal input tokens for a \n− \n7 \n% \n-7\\% \nrelative ECE gain. \nk \n= \n2 \nk{=}2 \nobtains roughly half the calibration improvement at \n+ \n18 \n% \n+18\\% \ntokens, which motivates it as the deployed default. \nTable 10: \nToken overhead of retrieval depth \nk \nk \non Mind2Web with GPT-5.4. \nk \nk \n(per class) \nBank tokens \nTotal input tokens \nΔ \n\\Delta \nvs. \nk \n= \n1 \nk{=}1 \nECE \n1 \n329 \n1,746 \n— \n0.182 \n2 \n644 \n2,061 \n+ \n18 \n% \n+18\\% \n0.176 \n3 \n952 \n2,369 \n+ \n36 \n% \n+36\\% \n0.176 \n5 \n1,554 \n2,971 \n+ \n70 \n% \n+70\\% \n0.169 \nAppendix E \nReliability Diagrams \nFigure \n4 \nshows per-bin reliability diagrams on the full Mind2Web stream for CEB and three representative baselines.\nCEB tracks the diagonal closely (ECE \n0.176 \n0.176 \n), whereas CoT ( \n0.459 \n0.459 \n) and P(True)\n( \n0.396 \n0.396 \n) are over-confident across most bins and Mean Entropy ( \n0.710 \n0.710 \n) is severely\nmis-scaled, concentrating mass at high confidence regardless of correctness.\nThis is the bin-level view behind the aggregate ECE in Table \n1 \n. \nFigure 4: \nReliability diagrams on Mind2Web. Bars are empirical\naccuracy per confidence bin; the dashed diagonal is perfect calibration and the shaded region\nis the calibration gap. CEB is closest to the diagonal. \nAppendix F \nRetrieval Mechanism \nCEB retrieves bank examples with a sparse TF-IDF score over the composite key (task \n∥ \n\\| \nstate \n∥ \n\\| \naction).\nA natural question is whether a learned dense retriever would do better.\nTable \n11 \ncompares the deployed TF-IDF retriever against (i) a dense retriever that embeds the same composite key with OpenAI \ntext-embedding-3-small \nand ranks by cosine similarity, and (ii) random retrieval, all on Mind2Web with the GPT-5.4 critic and an otherwise identical frozen substrate ( \nk \n= \n2 \nk{=}2 \n, \nV \n= \n5 \nV{=}5 \n).\nThe dense retriever improves over random but not much, while the sparse TF-IDF key gives the best overall result.\nWe attribute this to the retrieval target being lexical and structural—near-duplicate actions on near-identical page states (e.g. the same \nCLICK \non the same labeled control)—which sparse term overlap captures directly, whereas a general-purpose sentence embedder smooths over the exact tokens that distinguish a productive selection from an unproductive one.\nTF-IDF also adds no extra model or API dependency, consistent with CEB’s training-free design. \nTable 11: \nRetrieval mechanism on Mind2Web with GPT-5.4 (frozen substrate, \nk \n= \n2 \nk{=}2 \n, \nV \n= \n5 \nV{=}5 \n). Best per column in \nbold \n. \nRetriever \nECE \n↓ \n\\downarrow \nBrier \n↓ \n\\downarrow \nAUC \n↑ \n\\uparrow \nRandom \n0.218 \n0.236 \n0.682 \nDense ( \ntext-embedding-3-small \n) \n0.202 \n0.228 \n0.693 \nTF-IDF (deployed) \n0.176 \n0.206 \n0.704 \nAppendix G \nOffline Confidence-Gated Regeneration \nThe selective-execution analysis in § \n4.5 \ntests whether low-confidence steps are good intervention targets by \ndeferring \nthem.\nHere we use the same selection question but test a stronger frozen-state intervention: the agent \nregenerates \nits action on the flagged\nsteps, and we re-measure step correctness on the same state. On a \n200 \n200 \n-task Mind2Web subset ( \n1,613 \n1{,}613 \nsteps, GPT-5.4, baseline per-step positive rate \n0.183 \n0.183 \n), we re-predict each flagged step once with an identical generic\ncritique (“a reviewer flagged this step; reconsider”), so the regeneration procedure is held\nfixed across methods and the only variable is \nwhich \nsteps each confidence signal selects.\nWe compare the five methods that score the frozen action (CEB, CoT, P(True), PPL, ME) at\na matched regeneration budget (the lowest-confidence \nb \n% \nb\\% \nof steps), against a Random- \nb \n% \nb\\% \nlower\nbound and an Oracle that regenerates the truly-wrong steps first. \nTable \n12 \nand Figure \n5 \nreport the per-step positive rate after\nreplacing the selected steps with regenerated actions. CEB is the best method at every budget and tracks the Oracle almost\nexactly at \nb \n= \n10 \n% \nb{=}10\\% \n( \n0.201 \n0.201 \nvs. \n0.202 \n0.202 \n) and \nb \n= \n25 \n% \nb{=}25\\% \n( \n0.234 \n0.234 \nvs. \n0.236 \n0.236 \n): the steps it\nflags as low-confidence are very nearly the steps that are actually wrong. PPL and ME fall below\nRandom—they regenerate correct steps and break them—mirroring their sub- \n0.5 \n0.5 \nAUC in\nTable \n1 \n. \nTable 12: \nOffline confidence-gated regeneration on Mind2Web. Cells report the per-step\npositive rate after replacing the lowest-confidence \nb \n% \nb\\% \nof steps with regenerated actions (higher is\nbetter; baseline \n= \n0.183 \n=0.183 \n). Best real method per column in \nbold \n. \nSelection \nb \n= \n10 \n% \nb{=}10\\% \nb \n= \n25 \n% \nb{=}25\\% \nb \n= \n50 \n% \nb{=}50\\% \nPerplexity \n0.182 \n0.179 \n0.194 \nMean Entropy \n0.180 \n0.177 \n0.180 \nP(True) \n0.194 \n0.212 \n0.234 \nCoT \n0.199 \n0.223 \n0.234 \nCEB \n0.201 \n0.234 \n0.256 \nRandom \n(lower bnd) \n0.185 \n0.197 \n0.215 \nOracle \n(upper bnd) \n0.202 \n0.236 \n0.277 \nFigure 5: \nOffline confidence-gated regeneration on Mind2Web (GPT-5.4). (a) per-step positive rate and (b) mean\nper-task step accuracy vs. regeneration budget. CEB tracks the Oracle bound; PPL/ME fall\nbelow Random. \nAppendix H \nCEB Prompts \nCEB uses two LLM prompts, both reproduced verbatim below.\nFigure \n6 \nis the \nbank-construction \n(hindsight labeling) prompt: after a trajectory completes, an LLM that can see the entire executed trajectory votes ( \nV \n= \n5 \nV{=}5 \n) on whether each step was productive, producing the pseudo-labels \ny \n^ \n\\hat{y} \nthat populate the bank.\nFigure \n7 \nis the \ncritic \n(verifier) prompt used at inference time to score a proposed, not-yet-executed action, conditioned on the within-trajectory history and the retrieved contrastive bank examples.\nBoth prompts are fixed throughout deployment; only the retrieved bank content in the critic prompt changes as experience accumulates. \nFigure 6: \nHindsight bank-construction prompt. The pseudo label for each step is the majority vote over \nV \n= \n5 \nV{=}5 \nindependent samples at temperature \nτ \n\\tau \n; soft votes are thresholded at \n0.5 \n0.5 \nto form \ny \n^ \n\\hat{y} \n. \nFigure 7: \nInference-time critic prompt. The bank block is filled by contrastive retrieval (top- \nk \nk \nproductive and top- \nk \nk \nunproductive examples by composite task \n∥ \n\\,\\|\\, \nstate \n∥ \n\\,\\|\\, \naction similarity). \nExperimental support, please \nview the build logs \nfor errors. Generated by \nL \nA \nT \nE \nxml \n. \nInstructions for reporting errors \nWe are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile\n      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the\n      methods listed below: \nClick the \"Report Issue\" \n( \n) \nbutton, located in the page header. \nTip: \nYou can select the relevant text first, to include it in your report. \nOur team has already identified \nthe following issues \n. We appreciate your time reviewing and reporting rendering errors we\n      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability\n      should not be a barrier to accessing research. Thank you for your continued support in championing open access for\n      all. \nHave a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a \nlist of packages that need conversion \n, and welcome \ndeveloper contributions \n. \nWe gratefully acknowledge support from our \nmajor funders \n, \nmember institutions \n, \n,\n        and all contributors. \nAbout \n· \nHelp \n· \nContact \n· \nSubscribe \n· \nCopyright \n· \nPrivacy \n· \nAccessibility \n· \nOperational Status \n(opens in new tab)",
+  "links": [
+    {
+      "text": "Skip to main content ",
+      "href": "#infobox"
+    },
+    {
+      "text": "",
+      "href": "https://arxiv.org/IgnoreMe"
+    },
+    {
+      "text": "",
+      "href": "https://arxiv.org/"
+    },
+    {
+      "text": "Why HTML? ",
+      "href": "https://info.arxiv.org/about/accessible_HTML.html"
+    },
+    {
+      "text": "Back to Abstract ",
+      "href": "/abs/2607.12397v1"
+    },
+    {
+      "text": "Download PDF ",
+      "href": "/pdf/2607.12397v1"
+    },
+    {
+      "text": "Abstract ",
+      "href": "#abstract1"
+    },
+    {
+      "text": "1 Introduction ",
+      "href": "#S1"
+    },
+    {
+      "text": "Contributions. ",
+      "href": "#S1.SS0.SSS0.Px1"
+    },
+    {
+      "text": "2 Related Work ",
+      "href": "#S2"
+    },
+    {
+      "text": "3 Method ",
+      "href": "#S3"
+    },
+    {
+      "text": "3.1 Problem Formulation ",
+      "href": "#S3.SS1"
+    },
+    {
+      "text": "3.2 Self-Evolving Critic via an Experience Bank ",
+      "href": "#S3.SS2"
+    },
+    {
+      "text": "3.3 Retrieval and Critic Prompting ",
+      "href": "#S3.SS3"
+    },
+    {
+      "text": "4 Experiments ",
+      "href": "#S4"
+    },
+    {
+      "text": "4.1 Setup ",
+      "href": "#S4.SS1"
+    },
+    {
+      "text": "4.2 Main Results ",
+      "href": "#S4.SS2"
+    },
+    {
+      "text": "4.3 Component Ablation ",
+      "href": "#S4.SS3"
+    },
+    {
+      "text": "4.4 Self-Evolving Behavior over the Task Stream ",
+      "href": "#S4.SS4"
+    },
+    {
+      "text": "4.5 Downstream Utility: Selective Execution ",
+      "href": "#S4.SS5"
+    },
+    {
+      "text": "From step-level confidence to task success. ",
+      "href": "#S4.SS5.SSS0.Px1"
+    },
+    {
+      "text": "4.6 Closing the Gap to a Ground Truth Oracle ",
+      "href": "#S4.SS6"
+    },
+    {
+      "text": "5 Conclusion ",
+      "href": "#S5"
+    },
+    {
+      "text": "Limitations. ",
+      "href": "#S5.SS0.SSS0.Px1"
+    },
+    {
+      "text": "References ",
+      "href": "#bib"
+    },
+    {
+      "text": "A LLM-as-Judge Label Analysis ",
+      "href": "#A1"
+    },
+    {
+      "text": "B Experimental Details ",
+      "href": "#A2"
+    },
+    {
+      "text": "Step labels. ",
+      "href": "#A2.SS0.SSS0.Px1"
+    },
+    {
+      "text": "Critic backbones and serving. ",
+      "href": "#A2.SS0.SSS0.Px2"
+    },
+    {
+      "text": "CEB configuration. ",
+      "href": "#A2.SS0.SSS0.Px3"
+    },
+    {
+      "text": "C Hyperparameter Sensitivity ",
+      "href": "#A3"
+    },
+    {
+      "text": "D Token Cost of Retrieval Depth ",
+      "href": "#A4"
+    },
+    {
+      "text": "E Reliability Diagrams ",
+      "href": "#A5"
+    },
+    {
+      "text": "F Retrieval Mechanism ",
+      "href": "#A6"
+    },
+    {
+      "text": "G Offline Confidence-Gated Regeneration ",
+      "href": "#A7"
+    },
+    {
+      "text": "H CEB Prompts ",
+      "href": "#A8"
+    },
+    {
+      "text": "License: CC BY 4.0 ",
+      "href": "https://info.arxiv.org/help/license/index.html#licenses-available"
+    },
+    {
+      "text": "lulin@psu.edu ",
+      "href": "mailto:lulin@psu.edu"
+    },
+    {
+      "text": "Deng et al., 2023 ",
+      "href": "#bib.bib7"
+    },
+    {
+      "text": "Yang et al., 2023 ",
+      "href": "#bib.bib8"
+    },
+    {
+      "text": "Kadavath et al., 2022 ",
+      "href": "#bib.bib24"
+    },
+    {
+      "text": "Tian et al., 2023 ",
+      "href": "#bib.bib21"
+    },
+    {
+      "text": "Xiong et al., 2024 ",
+      "href": "#bib.bib22"
+    },
+    {
+      "text": "Yu et al. (2025) ",
+      "href": "#bib.bib4"
+    },
+    {
+      "text": "Lightman et al., 2024 ",
+      "href": "#bib.bib3"
+    },
+    {
+      "text": "Chae et al., 2025 ",
+      "href": "#bib.bib10"
+    },
+    {
+      "text": "Park et al., 2025 ",
+      "href": "#bib.bib12"
+    },
+    {
+      "text": "1 ",
+      "href": "#S1.F1"
+    },
+    {
+      "text": "2 ",
+      "href": "#S3.F2"
+    },
+    {
+      "text": "Guo et al., 2017 ",
+      "href": "#bib.bib20"
+    },
+    {
+      "text": "Kadavath et al., 2022 ",
+      "href": "#bib.bib24"
+    },
+    {
+      "text": "Tian et al., 2023 ",
+      "href": "#bib.bib21"
+    },
+    {
+      "text": "Xiong et al., 2024 ",
+      "href": "#bib.bib22"
+    },
+    {
+      "text": "Nguyen et al., 2025 ",
+      "href": "#bib.bib25"
+    },
+    {
+      "text": "Yu et al. (2025) ",
+      "href": "#bib.bib4"
+    },
+    {
+      "text": "Subramani et al., 2025 ",
+      "href": "#bib.bib26"
+    },
+    {
+      "text": "Khanmohammadi et al., 2025 ",
+      "href": "#bib.bib27"
+    },
+    {
+      "text": "Luo et al., 2025 ",
+      "href": "#bib.bib28"
+    },
+    {
+      "text": "Lightman et al., 2024 ",
+      "href": "#bib.bib3"
+    },
+    {
+      "text": "Chae et al., 2025 ",
+      "href": "#bib.bib10"
+    },
+    {
+      "text": "Park et al., 2025 ",
+      "href": "#bib.bib12"
+    },
+    {
+      "text": "Wang et al., 2025b ",
+      "href": "#bib.bib29"
+    },
+    {
+      "text": "Rosset et al., 2026 ",
+      "href": "#bib.bib15"
+    },
+    {
+      "text": "Zhang et al., 2026 ",
+      "href": "#bib.bib16"
+    },
+    {
+      "text": "Sadhuka et al., 2025 ",
+      "href": "#bib.bib13"
+    },
+    {
+      "text": "Mavi et al. (2025) ",
+      "href": "#bib.bib23"
+    },
+    {
+      "text": "Shinn et al., 2023 ",
+      "href": "#bib.bib5"
+    },
+    {
+      "text": "Zhao et al., 2024 ",
+      "href": "#bib.bib6"
+    },
+    {
+      "text": "Ouyang et al., 2026 ",
+      "href": "#bib.bib18"
+    },
+    {
+      "text": "Xiong et al., 2025 ",
+      "href": "#bib.bib17"
+    },
+    {
+      "text": "Madaan et al., 2023 ",
+      "href": "#bib.bib1"
+    },
+    {
+      "text": "Bai et al., 2022 ",
+      "href": "#bib.bib2"
+    },
+    {
+      "text": "Gou et al., 2024 ",
+      "href": "#bib.bib14"
+    },
+    {
+      "text": "Wang et al., 2025a ",
+      "href": "#bib.bib11"
+    },
+    {
+      "text": "3 ",
+      "href": "#S3.E3"
+    },
+    {
+      "text": "6 ",
+      "href": "#S3.E6"
+    },
+    {
+      "text": "3 ",
+      "href": "#S3.E3"
+    },
+    {
+      "text": "4.1 ",
+      "href": "#S4.SS1"
+    },
+    {
+      "text": "1 ",
+      "href": "#alg1"
+    },
+    {
+      "text": "Deng et al., 2023 ",
+      "href": "#bib.bib7"
+    },
+    {
+      "text": "Chai et al., 2024 ",
+      "href": "#bib.bib19"
+    },
+    {
+      "text": "Yang et al., 2023 ",
+      "href": "#bib.bib8"
+    },
+    {
+      "text": "4.2 ",
+      "href": "#S4.SS2"
+    },
+    {
+      "text": "A ",
+      "href": "#A1"
+    },
+    {
+      "text": "B ",
+      "href": "#A2"
+    },
+    {
+      "text": "Yao et al., 2023 ",
+      "href": "#bib.bib9"
+    },
+    {
+      "text": "B ",
+      "href": "#A2"
+    },
+    {
+      "text": "Nguyen et al., 2025 ",
+      "href": "#bib.bib25"
+    },
+    {
+      "text": "Tian et al., 2023 ",
+      "href": "#bib.bib21"
+    },
+    {
+      "text": "Xiong et al., 2024 ",
+      "href": "#bib.bib22"
+    },
+    {
+      "text": "Kadavath et al., 2022 ",
+      "href": "#bib.bib24"
+    },
+    {
+      "text": "Yu et al., 2025 ",
+      "href": "#bib.bib4"
+    },
+    {
+      "text": "1 ",
+      "href": "#S4.T1"
+    },
+    {
+      "text": "2 ",
+      "href": "#S4.T2"
+    },
+    {
+      "text": "A ",
+      "href": "#A1"
+    },
+    {
+      "text": "7 ",
+      "href": "#A1.T7"
+    },
+    {
+      "text": "1 ",
+      "href": "#S4.T1"
+    },
+    {
+      "text": "1 ",
+      "href": "#S4.T1"
+    },
+    {
+      "text": "3 ",
+      "href": "#S4.T3"
+    },
+    {
+      "text": "C ",
+      "href": "#A3"
+    },
+    {
+      "text": "3 ",
+      "href": "#S4.F3"
+    },
+    {
+      "text": "5 ",
+      "href": "#S4.T5"
+    },
+    {
+      "text": "6 ",
+      "href": "#S4.T6"
+    },
+    {
+      "text": "A ",
+      "href": "#A1"
+    },
+    {
+      "text": "7 ",
+      "href": "#A1.T7"
+    },
+    {
+      "text": "1 ",
+      "href": "#S4.T1"
+    },
+    {
+      "text": "2 ",
+      "href": "#S4.T2"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.p3.1"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p2.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.p2.1"
+    },
+    {
+      "text": "Appendix B ",
+      "href": "#A2.SS0.SSS0.Px1.p1.1"
+    },
+    {
+      "text": "§4.1 ",
+      "href": "#S4.SS1.p1.1"
+    },
+    {
+      "text": "Appendix B ",
+      "href": "#A2.SS0.SSS0.Px1.p1.1"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "§4.1 ",
+      "href": "#S4.SS1.p1.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.p3.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.p1.1"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p2.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.p1.1"
+    },
+    {
+      "text": "§4.1 ",
+      "href": "#S4.SS1.p4.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.p1.1"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p2.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.p2.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.p1.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.p3.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.p2.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.p1.1"
+    },
+    {
+      "text": "§4.1 ",
+      "href": "#S4.SS1.p4.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://openreview.net/forum?id=jL7fwchScm"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.p3.1"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p2.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.p2.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.p2.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.p2.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.p3.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.p1.1"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p2.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.p1.1"
+    },
+    {
+      "text": "§4.1 ",
+      "href": "#S4.SS1.p4.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.p3.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.p2.1"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p2.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.p1.1"
+    },
+    {
+      "text": "§4.1 ",
+      "href": "#S4.SS1.p4.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.p3.1"
+    },
+    {
+      "text": "Appendix B ",
+      "href": "#A2.SS0.SSS0.Px1.p1.1"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "§4.1 ",
+      "href": "#S4.SS1.p1.1"
+    },
+    {
+      "text": "§4.1 ",
+      "href": "#S4.SS1.p3.1"
+    },
+    {
+      "text": "§1 ",
+      "href": "#S1.p2.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.p1.1"
+    },
+    {
+      "text": "§4.1 ",
+      "href": "#S4.SS1.p4.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.p2.1"
+    },
+    {
+      "text": "§2 ",
+      "href": "#S2.p3.1"
+    },
+    {
+      "text": "7 ",
+      "href": "#A1.T7"
+    },
+    {
+      "text": "1 ",
+      "href": "#S4.T1"
+    },
+    {
+      "text": "2 ",
+      "href": "#S4.T2"
+    },
+    {
+      "text": "Deng et al., 2023 ",
+      "href": "#bib.bib7"
+    },
+    {
+      "text": "Chai et al., 2024 ",
+      "href": "#bib.bib19"
+    },
+    {
+      "text": "Yang et al., 2023 ",
+      "href": "#bib.bib8"
+    },
+    {
+      "text": "7 ",
+      "href": "#A1.T7"
+    },
+    {
+      "text": "8 ",
+      "href": "#A3.T8"
+    },
+    {
+      "text": "9 ",
+      "href": "#A3.T9"
+    },
+    {
+      "text": "D ",
+      "href": "#A4"
+    },
+    {
+      "text": "10 ",
+      "href": "#A4.T10"
+    },
+    {
+      "text": "4 ",
+      "href": "#A5.F4"
+    },
+    {
+      "text": "1 ",
+      "href": "#S4.T1"
+    },
+    {
+      "text": "11 ",
+      "href": "#A6.T11"
+    },
+    {
+      "text": "4.5 ",
+      "href": "#S4.SS5"
+    },
+    {
+      "text": "12 ",
+      "href": "#A7.T12"
+    },
+    {
+      "text": "5 ",
+      "href": "#A7.F5"
+    },
+    {
+      "text": "1 ",
+      "href": "#S4.T1"
+    },
+    {
+      "text": "6 ",
+      "href": "#A8.F6"
+    },
+    {
+      "text": "7 ",
+      "href": "#A8.F7"
+    },
+    {
+      "text": "view the build logs ",
+      "href": "./2607.12397v1/__stdout.txt"
+    },
+    {
+      "text": "L A T E xml ",
+      "href": "https://math.nist.gov/~BMiller/LaTeXML/"
+    },
+    {
+      "text": "the following issues ",
+      "href": "https://github.com/arXiv/html_feedback/issues"
+    },
+    {
+      "text": "list of packages that need conversion ",
+      "href": "https://github.com/brucemiller/LaTeXML/wiki/Porting-LaTeX-packages-for-LaTeXML"
+    },
+    {
+      "text": "developer contributions ",
+      "href": "https://github.com/brucemiller/LaTeXML/issues"
+    },
+    {
+      "text": "major funders ",
+      "href": "https://info.arxiv.org/about/major_funders.html"
+    },
+    {
+      "text": "member institutions ",
+      "href": "https://info.arxiv.org/about/ourmembers.html"
+    },
+    {
+      "text": "About ",
+      "href": "https://info.arxiv.org/about"
+    },
+    {
+      "text": "Help ",
+      "href": "https://info.arxiv.org/help"
+    },
+    {
+      "text": "Contact ",
+      "href": "https://info.arxiv.org/help/contact.html"
+    },
+    {
+      "text": "Subscribe ",
+      "href": "https://info.arxiv.org/help/subscribe.html"
+    },
+    {
+      "text": "Copyright ",
+      "href": "https://info.arxiv.org/help/license/index.html"
+    },
+    {
+      "text": "Privacy ",
+      "href": "https://info.arxiv.org/help/policies/privacy_policy.html"
+    },
+    {
+      "text": "Accessibility ",
+      "href": "https://info.arxiv.org/help/web_accessibility.html"
+    },
+    {
+      "text": "Operational Status (opens in new tab) ",
+      "href": "https://status.arxiv.org/"
+    },
+    {
+      "text": "",
+      "href": "javascript:toggleReadingMode();"
+    }
+  ]
+}

@@ -1,0 +1,2100 @@
+PAGE 1
+                                                                                                   Tsinghua University
+                                                                                                          July 24, 2026
+
+
+     ElasticTTT: Prior-Preserving Test-Time Tuning for
+                                             Video Editing
+
+                             Yueyi Liu1∗       Chi Zhang1∗       Sen Cui2     Miao Liu1†
+                                         College of AI, Tsinghua University1,
+                                      Beijing Academy of Artificial Intelligence2
+                                           Project PageCode  Dataset
+
+
+
+   Abstract.
+   Test-Time Tuning (TTT) on pretrained diffusion models has emerged as a powerful paradigm
+   for video editing. However, there exists a foundational mismatch between the distribution-
+   mapping nature of generative models and the single-point optimization of standard TTT. In
+   this paper, we demonstrate that this mismatch triggersPrior Collapse, a degenerate state
+   where the model discards the text conditions and spatial latents, collapsing generations to
+   the source video, or entangling the features of distinct regions. To resolve this, we propose
+   ElasticTTT, a novel framework that preserves the prior generative distribution and rescues
+   generative elasticity. Specifically, we proposeTarget Distribution Regularizationto prevent
+   sharp memorization minima,Contrastive CFGto guide inference away from source biases, and
+   Asynchronous Noise Scheduleto preserve unedited regions. Extensive evaluations, supported
+   by theoretical analysis, demonstrate that ElasticTTT successfully preserves the generative
+   prior of the base model, achieving state-of-the-art performance on one-shot video editing.
+
+
+1 Introduction
+Advancements in denoising diffusion models [18, 62] have enabled significant progress in text-
+to-video generation [21, 32, 64, 74]. These powerful video generation backbones also open new
+opportunities for controllable video editing by leveraging learned generative priors [24, 50, 71].
+However, user-provided source videos may fall outside the fixed training distribution of off-the-shelf
+models [2, 5, 17, 38, 70, 75, 78], particularly given the rapid emergence of new concepts across the
+internet, resulting in degraded editing performance. Recently, another line of research has explored
+Test-Time Tuning (TTT) [16, 24, 63, 65–67, 69], which aims to adapt the weights of off-the-shelf
+models to the domain of user-provided source videos.
+   Compared with video editing approaches that perform inference directly with pre-trained models,
+TTT is particularly well suited to challenging scenarios where the source video exhibits a large
+domain gap from the pretraining distribution. This is because TTT explicitly adapts the model
+to the specific content and dynamics of each source video, thereby improving the preservation of
+its appearance, structure, and motion. Besides serving as a practical paradigm for video editing,
+
+    ∗ Equal contribution
+
+    † Corresponding author
+
+
+
+                                                           1
+
+PAGE 2
+                                                                                                 Tsinghua University  |   2
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Figure 1. Demonstration of ElasticTTT and the baseline TTT method on four different editing tasks.
+ElasticTTT obtains high quality editing results among all tasks, whereas the baseline method exhibits clear
+Conditioning Collapse and Spatial Entanglement.
+
+TTT-based methods also function an effective data engine for synthesizing paired editing data to
+train large-scale feed-forward video editing models [70,77].
+   Although TTT provides a natural mechanism for personalized user experiences [4, 12, 35, 58], it
+introduces an inherent tension with the diffusion process: TTT intentionally encourages instance-
+specific overfitting, while diffusion processes are inherently stochastic and intended to preserve
+distributionaldiversity. Notably, optimizingahighlyparameterizeddiffusionmodelexclusivelyonthis
+zero-variance singularity can easily lead to a failure mode that we termprior collapse. As illustrated
+inFigure 1, prior collapse manifests itself in two complementary failure phenomena.Conditioning
+Collapsearises when the conditional guidance becomes anchored to the source-conditioned dynamics
+during tuning, preventing effective semantic control and causing the model to disregard the target
+editing instruction.Spatial Entanglementarises when spatial representations become globally coupled
+during denoising, preventing localized control and causing unintended modifications outside the
+target region.
+   To circumvent these challenges, previous methods have proposed a spectrum of interventions.
+To mitigate Conditioning Collapse, prior works often rely on low-rank adaptation (LoRA) [13],
+prior-preservation losses [58], self-supervised objectives [66], or the isolated optimization of text
+and null-text embeddings [12, 49]. To resolve Spatial Entanglement, methods typically resort to
+invasive attention map modifications [36, 79], masked optimization phases [13], or the injection of
+external control signals like depth and optical flow [67]. However, these approaches are fundamentally
+sub-optimal, their complexity determines that they heavily rely on delicate architectural tuning,
+require auxiliary datasets, or remain dangerously sensitive to hyperparameter choices.
+   More importantly, while Test-Time Tuning (TTT) has shown immense promise in image editing
+by fine-tuning models directly on the source image, adapting TTT to video is remarkably scarce
+and fraught with difficulty. Video Diffusion Transformers [53, 64] possess highly complicated spatial-
+temporal priors, and naively transferring image-based TTT optimization techniques to video models
+
+PAGE 3
+                                                                                                 Tsinghua University  |   3
+
+
+severely accelerates Prior Collapse. The network quickly overfits to the deterministic motion and
+appearance of the source video, losing its generative elasticity required for precise, accurate editing.
+   To resolve this fundamental optimization–sampling tension, we proposeElasticTTT, a principled
+framework designed to rescue generative elasticity and explicitly cure the symptoms of Prior Collapse.
+Rather than treating these failures as isolated artifacts, ElasticTTT intervenes across the entire
+generative pipeline: First, to prevent Conditioning Collapse during optimization, we introduce
+Target Distribution Regularization. By softly relaxing the rigid, single-point target with controlled
+stochasticity, we physically prevent the model from memorizing the source video, preserving its
+elastic denoising priors. However, as the tuned weights still exhibit a residual shift toward the
+source concept, we subsequently applyContrastive Classifier-Free Guidanceduring inference to
+forcefully steer the trajectory toward the target condition. Finally, to resolve Spatial Entanglement,
+we introduce an Asynchronous Noise Schedule in the sampling process, which dynamically assign
+independent diffusion trajectories to the edited and anchored regions, clarifying latent representations
+and granting the model the localized freedom to render new concepts while safely preserving the
+unedited surroundings.
+   To validate the effectiveness of our framework, we conduct extensive experiments across a diverse
+range of editing tasks. Our results demonstrate that ElasticTTT successfully resolves the prior
+collapse issue, exhibiting robust generative elasticity, precise instruction adherence, and high-fidelity
+preservation of the source video. In both quantitative and qualitative evaluations, ElasticTTT
+consistently outperforms competitive baselines—spanning inference-only, test-time-tuning, and
+training-based approaches—ultimately achieving state-of-the-art performance in video editing.
+2 Related work
+2.1Test-Time Tuning of Diffusion Models
+Test-Time Tuning (TTT) [63,65] updates a pre-trained diffusion model at inference time for tasks
+like customized and personalized generation [4, 12, 35, 58], stylized generation [8, 59, 68, 76], and
+test-time scaling [45]. For generative editing, TTT establishes a high-fidelity anchor by reconstructing
+a specific reference video [69] for subsequent modifications, but optimizing the model on a single
+reference naively often degenerates performance [58]. Previous works attempt to mitigate this
+issue via low-rank adaptation [12, 13], additional prior-preserving losses [58], only optimizing text
+embedding [12] or null-text embeddings [49], or introducing self-supervised signals [66]. However,
+these interventions do not fully resolve the issue, especially on highly parameterized text-to-video
+models [64], often resulting in a zero-sum compromise between following novel editing instructions
+and preserving details of the source video.
+2.2Video Editing
+Video editing requires seamlessly integrating new semantic concepts or modifying existing features
+while preserving the source video’s unedited structures. Existing methods generally fall into three
+paradigms.Training-based methods[           2, 5, 17, 38, 70, 71, 75, 78] fine-tune video generation models on
+paired datasets, but suffer from severe data scarcity and limited generalization on new concepts, and
+heavy computational resources needed for training.Training-free methods[      1,10,15,26,33,34,42,72]
+bypass data requirements by leveraging pre-trained priors via inverse diffusion methods [47, 60], often
+including manipulating attention maps [36,42,48] or utilizing pretrained image editing models [13,33,
+42, 52], but inherently struggle to balance semantic alignment and reference preservation due to fixed
+model parameters and sampling trajectory length.Test-Time Tuning (TTT) methods[        16, 24, 43, 69]
+bridge this gap by tuning the base model directly on the source video, improving source reconstruction
+without involving external datasets. However, adopting TTT for video editing directly encounters
+the prior collapse issue, to which we offer a systematic solution in our work. More details of the
+
+PAGE 4
+                                                                                                    Tsinghua University  |   4
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Figure 2. The overall pipeline of ElasticTTT. To resolve Conditioning Collapse, we soften the
+optimization target via TDR during training, and repel the sampling process from the source distribution
+via Contrastive CFG during sampling. To mitigate Spatial Entanglement, we perform Asynchronous Noise
+Scheduling to establish independent integration trajectories for distinct regions.
+
+related works are shown in Supplementary.
+
+3 Method
+Given a source video Vsrc and its corresponding descriptive text prompt Csrc, the goal of video editing
+is to generate a target video Vtrg that aligns with a user-provided target prompt Ctrg while preserving
+the fundamental structural and temporal dynamics of Vsrc. Standard video editing models sample
+from a fixed conditional distribution pθ(Vtrg |V src, Ctrg)with frozen parameters  θ, whereas test-time
+tuning approaches first adapt the model parameters on the source input via θ′ = A(θ; Vsrc, Csrc), and
+then sample from the instance-adapted distribution pθ′(Vtrg |V src, Ctrg), allowing stronger identity
+preservation and scene-specific consistency under the desired editing prompt.
+   Concretely, in the first stage, the model operates in a latent space and is optimized to reconstruct
+the source video latent x0 by minimizing the MSE loss between the predicted velocity vθ and the
+target conditional vector fieldu        t given the noised latentx  t at timestept:
+                                   LTTT =E   t,xt   ∥v  θ(x  t, t, Csrc)−u     t(x  t |x  0)∥  2                     (1)
+
+
+Once the model is fine-tuned, inference is performed starting from a noisy latent, acquired by DDIM
+inversion [60], utilizing the target promptC            trg to guide the generation ofV trg.
+3.1The Optimization–Sampling Tension
+While standard TTT captures the spatial-temporal features of the reference video, it introduces
+a fundamental mismatch with the generative nature of diffusion models. Diffusion models learn
+mappings between data distributions and rely on diverse samples to preserve generative flexibility. In
+TTT, however, the distribution of training data collapses to a single instance, effectively degenerating
+into a Dirac delta distribution, i.e.,p(x) =δ(x−x                                  0).
+
+PAGE 5
+                                                                                                 Tsinghua University  |   5
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Figure 3.A 2D toy experiment, illustrating the effect of TDR and Contrastive CFG. In standard TTT, the
+generated distribution of the base model (A) collapses around the optimization target (B), and dispersing to
+chaos when CFG is applied (C, D). With TDR, the generated distribution remains its original structure (F),
+and Contrastive CFG further cancels out the introduced distribution shift (G, H).
+   Optimizing a highly parameterized diffusion model on such a single-point distribution can easily
+lead to a failure mode that we termprior  collapse: The model overfits to high-frequency pixel-
+level details of the source video, prioritizing exact reconstruction over generalizable condition-aware
+denoising. Weconductedanillustrativeexperimenttoexaminethisphenomenon, asshowninFigure3:
+The base diffusion model is trained on a distribution with 25 classes (A), and TTT is performed
+on one sample of the center class. When we conduct inference with other class conditions, the
+model simply bypasses the conditions and generates a chaotic cluster around the memorized target
+distribution (B).
+   Formally, in video diffusion models, the network predicts the velocity field vθ(xt, t, Csrc)based
+on the noisy latent xt and the text condition Csrc. Although the large pretrained model does not
+fully collapse the prior distribution, it still progressively learns to bypass meaningful variations in
+xt and Csrc, instead hard-coding the high-frequency details of the source video into its parameters,
+degrading editing performance across two modalities:
+    • Conditioning CollapseBy repeatedly updating on a static text prompt                Csrc, the model
+       gradually weakens the text condition pathways. This causes the model to ignore the target
+       prompt Ctrg during inference, losing its semantic elasticity, anchoring to the source concept
+       rather than following new textual guidance (Figure 1first row).
+    • Spatial EntanglementBy increasingly bypassing the noisy input   xt to memorize the global
+       target, the model degrades its ability to extract semantically meaningful spatial representations
+       from xt. Consequently, distinct semantic objects lose their boundaries, causing severe visual
+       corruption and entanglement when attempting to edit specific regions (Figure 1second row).
+Importantly, prior collapse is not equivalent to overfitting: TTT intentionally encourages controlled
+overfitting to capture source characteristics, while prior collapse represents a degenerate regime in
+which generative behavior collapses and editing controllability is lost.
+   Toresolvethisfoundationalmismatch, weproposeElasticTTT,anovelpipelinethatpreservesthe
+
+PAGE 6
+                                                                                                      Tsinghua University  |   6
+
+
+generative prior. We mitigate Conditioning Collapse during training by softening the optimization
+target into a continuous local distributionSection 3.2, and resolve the remaining conditioning
+bias induced through repelling the generation from the source condition through a contrastive
+classifier-free-guidanceSection 3.3. We resolve Spatial Entanglement during inference by dynamically
+processing different regions with asynchronous noise levelsSection 3.4. The following sections detail
+the formulations of these three methods.
+3.2Target Distribution Regularization: Escaping the Dirac Singularity
+The root cause of Prior Collapse of the standard TTT lies in the rigid and deterministic nature of
+the Dirac delta distribution pdata(x) = δ(x−x        0)of the target data. To prevent the generative prior
+from collapsing into this sharp singularity, we introduceTarget Distribution Regularization(TDR).
+   The core insight of TDR is to inject controlled stochasticitystrictlyinto the optimization target,
+while keeping the input trajectory completely clean. Specifically, given a clean source video x0 and a
+standard Gaussian noise sample x1 ∼ N (0, I), we construct the intermediate noisy latent   xt exactly
+as in standard flow matching xt = tx1 + (1 −t   )x0. However, when computing the target velocity for
+supervision, we replace the deterministic targetx               0 with a perturbed version˜x                 0:
+
+                                          ˜x   0 =x    0 +ϵ  reg,    ϵreg ∼ N(0, σ          2regI)                         (2)
+
+We then have the following updated optimization target ut(xt|˜x    0) = x1 −˜x       0. Note that the model
+inputx          t is interpolated using the original, unperturbedx   0 and is completely independent ofϵ  reg.
+   Crucially, this stochastic injection does not alter the fundamental optimization objective of the
+model. In the original flow-matching framework [41], the network is trained to predict the conditional
+expectation of the velocity field:
+                 v∗(x  t, t) = arg min              ∥v(x      t, t)−u       t(x  t |x  0)∥  2 =E   x0|x  t [u t(x  t |x  0)]        (3)
+
+                                    v     Et,x0,x1
+Because standard flow matching paths construct the velocity field to be linear with respect to the
+target data (i.e. , ut(xt|˜x    0) = x1 −˜x       0 = x1 −x    0 −ϵ  reg −x   t = ut(xt|x  0) −ϵ  reg), training the network
+vθ to predict this perturbed velocity field causes the new optimal vector field ˜v  ∗(xt, t)to evaluate to:
+
+                        ˜v  ∗(x  t, t) =E     x0,ϵreg|x  t [u t(x  t |˜x    0)] =E   x0,ϵreg|x  t [u t(x  t |x  0)−ϵ   reg]             (4)
+                                   =E   x0|x  t [u t(x  t |x  0)]−E      ϵreg [ϵ reg] =v   ∗(x  t, t)                      (5)
+
+The injected noise ϵreg is sampled independently with zero mean, ensuring that the perturbation
+remains unbiased in expectation. Therefore, the global minimum of our regularized objective remains
+perfectly aligned with the original video’s true vector field.
+   As shown in the toy experiment inFigure 3, instead of generating a collapsed distribution (B),
+the generation of the TDR model preserves the structures of the prior distributions (F), highlighting
+the significance of the introduced stochasticity. Although the expected target remains identical, the
+variance σ2reg fundamentally alters the optimization dynamics. By replacing the strict Dirac delta
+point with a continuous local Gaussian manifold, we introduce a geometry-aware variance penalty into
+the loss landscape. The model thus no longer minimizes the loss by lazily memorizing an infinitely
+sharp, rigid spatial mapping to x0. Instead, it learns to retain its elastic properties as a denoising
+model and seeks a broader, generalized minimum. Consequently, the model robustly follows target
+text prompts even after extensive fine-tuning steps, dramatically increasing editing flexibility and
+stabilizing the TTT process. A more mathematical explanation is shown in SupplementarySection A.
+3.3Contrastive Classifier-Free-Guidance:
+InFigure 3(F), after TDR, although the structure of the prior distribution is preserved, the generated
+points are still drawn closer to the source distribution trained in TTT. The same phenomenon occurs
+
+PAGE 7
+                                                                                                  Tsinghua University  |   7
+
+
+
+
+
+
+
+
+
+
+
+Figure 4.PCA [  22] visualization of the DiT latent representations. When TTT is applied without Async-NS,
+the representation blurs and the model fails to capture the reference video’s structure. Async-NS enables the
+model to extract clear, aligned representation
+
+in video diffusion models: after TDR, the model no longer bypass Csrc and memorize the reference
+video entirely, yet the generated distribution still shifts toward the source distribution, showing a
+tendency of rendering the concepts introduced in the reference video.
+   To further cancel out the distribution shift and decouple the concepts of the source video which
+are planted into the model during training, we proposeContrastive Classifier-Free-Guidance, an
+enhanced Classifier-Free-Guidance (CFG) which actively utilizes the source condition as a negative
+constraint. The standard CFG [19] attempts to steer generation by creating a distribution shift
+between conditioned and unconditional predictions:
+
+                      ˆv  θ(x  t, t, Ctrg) =v   θ(x  t, t, Cneg) +λ(v        θ(x  t, t, Ctrg)−v     θ(x  t, t, Cneg))           (6)
+
+where Cneg is typically an empty or generic negative prompt, and λ is the guidance scale. To further
+suppress the embedded optimization bias, we expand this guidance into a tri-directional formulation.
+We explicitly contrast the target against the source, establishing a semantic opposition between
+them, by introducing a secondary negative constraint leveraging the original source promptC        src:
+
+                     ˆv  θ(x  t, t, Ctrg) =v   θ(x  t, t, Cneg) +λ    1 (v  θ(x  t, t, Ctrg)−v     θ(x  t, t, Cneg))
+                                      +λ    2 (v  θ(x  t, t, Ctrg)−v     θ(x  t, t, Csrc))                         (7)
+
+where λ1 controls the standard unconditional guidance and λ2 governs the strength of the semantic
+contrast between the source and target conditions.
+   By contrasting the two conditions, Contrastive CFG isolates and amplifies the semantic delta
+between them, repelling the sampling destination away from the source distribution. As demonstrated
+inFigure 3, applying standard CFG (G)—which merely pulls the velocity toward the target
+condition—yields only a marginal shift in the generated distribution due to the residual gravitational
+pull of the memorized source. In contrast, our Contrastive CFG (H) actively repels the generation
+process from the source concept. This active contrast guarantees crisp semantic transitions and fully
+restores the model’s generative elasticity.
+3.4Asynchronous Noise Scheduling
+While TDR and Contrastive CFG cure Conditioning Collapse, the fine-tuned network remains
+vulnerable to Spatial Entanglement. Because the tuned network learns to bypass the noisy input xt
+and directly memorize x0, it fails to extract localized, semantically rich spatial representations. As
+visualized inFigure 4(C), during inference, the representation becomes blurred and misaligned with
+the source video, with the foreground and background heavily entangled.
+   Many existing approaches attempt to alleviate Spatial Entanglement by modifying attention
+maps [36, 79], using pre-edited images as guide [13, 33, 42] or intervening the optimization phase
+with masks [13, 66]. However, these complicated methods often compromise the global structural
+coherence. In contrast, we proposeAsynchronous Noise Scheduling(Async-NS), an inference-time
+strategy that cleanly circumvents Spatial Entanglement by decoupling the integration trajectories of
+edited and anchored regions.
+
+PAGE 8
+                                                                                                   Tsinghua University  |   8
+
+
+   Our core insight is that temporal uniformity exacerbates Spatial Entanglement. Evaluating
+the entire latent at a single timestep t allows the network to fall back on its memorized output.
+By explicitly assigning distinct noise levels and time embeddings to the edited versus anchored
+regions, we physically break the entanglement of representations. As evidenced inFigure 4(B),
+this temporal asymmetry forces the network to process the regions distinctly, instantly restoring
+clear representational boundaries. Furthermore, this decoupling inherently aligns with the distinct
+generative needs of the regions: the edited area receives a high-noise regime (Te) for the flexibility to
+render new concepts, while the preserved region is restricted to a low-noise regime (Tp) that carries
+the maximum information from the source video.
+   We define a frame-by-frame mask M, either from manual input for accuracy or from an automatic
+segmentation model for convenience, to mark the edited areas.  M is then downsampled to match the
+latent resolution and spatially smoothed into a continuous transition map   ˜M∈    [0, 1]to naturalize
+the concept boundaries in latent space. We define two asynchronous noise schedules: {t  ie}Ni=1 and
+{t  ip}Ni=1 , witht    N(·)   =T    (·)  andt         1(·)   = 0. The sampling starts from an initial latentˆx      N, a noisy version
+of the source video latent with a mixed noise level, and at each step i, the asynchronous updates are
+spatially fused:
+
+                                 ˆx  N =  ˜M⊙x        Te + (1−     ˜M)⊙x         Tp + (1−     ˜M)⊙     ˆx  i −ˆv∆t           ip                   (8)
+                               ˆx  i−1    =  ˜M⊙    ˆx  i −ˆv∆t           ie
+
+where ˆv  denotes the final velocity by Contrastive CFG predicted with a spatially mixed timestep
+embedding oft    ie andt       ip as input:
+
+                                ˆv= ˆv       θ(ˆx  i, ti, Ctrg),    t  i =  ˜M⊙t        ie + (1−     ˜M)⊙t         ip                    (9)
+
+   By breaking the global temporal synchronization, Async-NS provides the model with a spatially
+clear, disentangled latent representation with distinct noise levels and timestep embeddings. Mean-
+while, this formulation also grants the model localized freedom to aggressively overwrite target
+concepts along a longer integration path, while safely guiding unedited surroundings back to their
+exact physical state along a restricted, deterministic path.
+4 Experiment
+4.1Experiment setup
+To validate the effectiveness and robustness of ElasticTTT, we conducted extensive experiments
+and compared it with a wide range of video editing models. We utilize Wan2.1 1.3B [64] as the
+base model and conduct TTT with Low Rank Adaptation (LoRA) [23] for 100 steps. We set the
+TDR variance to σreg = 0.2, the CFG guidance scales to   λ1 = 6, λ2 = 2, and distinct noise regimes
+to Tp = 0.55, Te = 0.97. The segmentation mask     M is automatically generated by a segmentation
+model Grounded-SAM2 [57] with a VLM Qwen3-VL-32B [3] to specify the edited concept. All
+experiments are done on a single Nvidia pro6000 GPU, where our full method introduces only a ∼7%
+inference-time overhead over vanilla TTT (approximately 5% from Contrastive CFG and 2% from
+Async-NS). More implementation details, along with a sensitivity analysis on these hyperparameters
+that verifies the robustness of our method, are provided in SupplementarySection B.
+4.1.1Evaluation Datasets
+Prior works [15, 36, 39, 40, 48, 73] construct their testset by selecting text-video pairs from the Davis
+dataset [7,54,55]. However, either their data is not released [15,27] or the selection contains only
+limited editing tasktypes [42]. Thus, we choose to select a testset following the common protocol
+on our own, including 125 text-video pairs. For comprehensive evaluation, our testset covers five
+
+PAGE 9
+                                                                                                Tsinghua University  |   9
+
+
+Table 1.Quantitative comparison with prior video editing approaches.Best results are highlighted
+inred, and second-best inblue. * refers that the method is re-implemented with our configurations.
+
+         Methods            VBench↑ CLIP-T↑ VEBench↑ VQ↑ IA↑ SP↑ OVL↑
+
+         Other Methods
+         AnyV2V[33]           4.80  30.21   0.53     3.51  5.89  2.30   4.31
+         Ground-A-Video[26]    4.89      28.51      0.13     3.57  4.49  2.42   3.90
+         Token-flow[15]         4.82      29.69  0.67 4.47  5.57  4.30   4.83
+         Ditto [2]              4.88      28.93      0.60 5.485.95  3.325.62
+         Flow-align [30]         4.93      27.72      0.61     5.28  5.447.235.44
+         Uniedit [1]            4.31  31.76  0.64     3.876.510.54   5.04
+
+         Test-Time-Tuning Methods
+         Tune-A-Video* [69]    5.00  28.40      0.72     5.34  6.15  3.63   5.39
+         VidTTA*[66]          4.98  28.47      0.72     5.00  5.76  4.42   5.08
+         ElasticTTT                     4.98         29.58           0.72        6.19    7.50   5.23     6.68
+
+different types of tasks, specifically: subject editing, background editing, subject addition, color
+adjustment, and general editing. We define general editing as reconstructing all visual elements
+in the video while preserving only the general motion dynamics of the reference subject. This
+editing mode is particularly valuable when the goal is to retain the cinematographic composition (or
+camera movement) rather than the visual content. We will release our selection to promote fair and
+comprehensive benchmarking for future works.
+4.1.2Prior Methods
+We compare ElasticTTT against several strong video editing baselines: FlowAlign [30], UniEdit [1],
+Ditto [2], VidTTA [66], TokenFlow [15], AnyV2V [33], Tune-A-Video [69] and Ground-A-Video [26].
+This selection represents a wide-range of conventional video editing paradigms, encompassing training-
+free methods [1, 15, 26, 30], first-frame-guided approaches [33], large-scale training-based models [2],
+and other Test-Time Tuning (TTT) methods [66, 69]. Notably, to ensure fair comparison with
+TTT-based baselines, we re-implement Tune-A-Video [69] and VidTTA [66] using theexact same
+configurationswith ElasticTTT, including all settings of base model, training and inference.
+4.1.3Evaluation Metrics
+We evaluate ElasticTTT and the baseline models using a comprehensive suite of objective and
+subjective metrics.
+   Automatic Metrics. Following standard evaluation protocols [       1, 2, 67, 69], we compute the CLIP
+similarity to measure semantic alignment between the edited video and the target prompt. In
+addition, we incorporate established metrics from video generation and editing benchmarks. We
+include metrics from VBench [25] to evaluate the overall visual quality and temporal consistency of
+the generated video. Specifically, we averaged 6 VBench metrics after normalizing them separately,
+to make a general assessment of the generated video. Also, we include the metric from VEBench [6]
+as a general indicator of video editing quality. These automatic metrics primarily serve as efficient
+and reproducible signals for model development, ablation analysis, and large-scale benchmarking.
+   Judge-Based Evaluation. Despite their efficiency, traditional quantitative metrics often fail to
+capture nuanced editing requirements, such as fine-grained preservation in unedited regions or
+complex instruction adherence. To address this limitation, we leverage the advanced visual reasoning
+
+PAGE 10
+                                                                                                 Tsinghua University  |   10
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Figure 5. Visual comparisons with other methods. Our method strictly follows the editing instructions
+while successfully preserving the details in unedited regions.
+capabilities of a pretrained large Vision-Language Model (VLM). Specifically, we prompt GPT-5 [51]
+to evaluate generated videos along four dimensions: (1) Video Quality (VQ) measures the quality of
+generated video, independent of the source video and editing instructions; (2) Instruction Adherence
+(IA) measures the instruction-following ability of the editing prompt; (3) Source Video Preservation
+(SP) measures the preservation of the source video in unedited areas; (4) an overall score (OVL), for
+general assessment.
+   Human Study. We further conduct a user study involving 10 participants, who independently rate
+each method along the same three dimensions: (1) Video Quality (VQ); (2) Instruction Adherence
+(IA); and (3) Source preservation (SP). We averaged the three scores to obtain an overall human
+evaluation result for each video. We randomly select one editing instruction for each video in our
+evaluation set to construct a subset for human evaluation. Participants are required to give a 1 to
+5 rate on each criteria for each generated video. More details of evaluation metrics are shown in
+SupplementarySection C.
+
+PAGE 11
+                                                                                             Tsinghua University  |   11
+
+
+4.2Comparison with Previous Methods        Table 2. Human evaluation results.Best results
+Table 1summarizes the quantitative compari-                 are highlighted inred, and second-best inblue.
+son between ElasticTTT and competitive base-                  Methods            VQ↑IA↑SP↑Avg.↑
+line methods. In general, TTT-based meth-
+ods outperform prevailing video editing ap-                   AnyV2V [33]         2.50  2.61  2.48  2.54
+proaches due to their ability to adapt to the                 Ground-A-Video [26]  1.95  2.15  2.37  2.16
+specific content and temporal dynamics of                     Token-flow [15]       2.83  2.63  3.16  2.87
+each input video at test time. Moreover, Elas-                Uniedit [1]           2.36  2.94  2.08  2.46
+ticTTT achieves the strongest performance                     Ditto [2]            3.853.203.07  3.37
+among TTT-based methods, with particularly                    Flow-align [30]       3.73  2.823.813.45
+substantial gains on VLM-based evaluations,                   ElasticTTT                  3.87   3.32   3.61    3.60
+which provide a holistic and fine-grained as-
+sessment of video editing quality across multiple dimensions (VQ 6.19, IA 7.50, and OVL 6.68).
+Although certain baselines match or exceed ElasticTTT on isolated metrics, they suffer from
+significant trade-offs.
+   For example, Flow-align excels at preservation (SP 7.23) in unedited areas but struggles with
+editing elasticity and instruction adherence (IA 5.44). Conversely, Uniedit achieves strong semantic
+alignmentwithtargetinstructions(evidencedbyahighCLIP-Tscoreof31.76)butfailsinpreservation
+(SP 0.54), heavily distorting the original video. As shown inFigure 5, ElasticTTT achieves both
+precise editing adherence (ship and river, black stones) and source preservation (background building,
+rhino and trees), whereas other methods exhibit obvious compromises.
+   As shown inTable 2, the results of human evaluation provide strong support for our quantitative
+findings. ElasticTTT achieves the highest performance (Average 3.60), indicating a clear human
+preference over the baseline methods. It excels particularly in editing adherence (IA 3.32) and
+achieves the top score for video quality (VQ 3.87). Even in preservation, where Flow-align peaks,
+ElasticTTT maintains a strong second-best performance (SP 3.61) without the severe trade-offs
+observed in competing models. Additionally, a study provided in the SupplementarySection D
+reveals a strong alignment between human volunteer scores and VLM evaluations, demonstrating
+the rationality of our VLM-based evaluation protocol.
+   To examine whether ElasticTTT gen-
+eralizes to larger base models, we further              Table 3.  Generalization to a larger base
+conduct the same experiment on Wan2.2-                  model.Best results are highlighted inred.
+5B, comparing our full method against
+the vanilla TTT baseline under identi-                   Methods              VQ↑ IA↑ SP↑ OVL↑
+cal settings. As shown inTable 3, Elas-                  Wan2.2-5B-baseTTT    5.05  5.09  4.40   4.91
+ticTTT yields consistent and even more
+pronounced improvements on the larger                    Wan2.2-5B-ours6.477.753.687.00
+backbone: it raises the overall score from               Wan2.1-1.3B-baseTTT  5.34  6.15  3.63   5.39
+4.91 to 7.00 (+2.09), surpassing the cor-                Wan2.1-1.3B-ours       6.19  7.505.236.68
+responding gain observed on Wan2.1-1.3B
+(+1.29, from 5.39 to 6.68). The improve-
+ment is most evident in instruction adherence (IA 5.09 → 7.75) and video quality (VQ 5.05 →
+6.47), indicating that our target distribution regularization and Contrastive CFG effectively unlock
+the richer generative prior of the larger model, which would otherwise be suppressed by TTT
+memorization. Notably, Wan2.2-5B equipped with ElasticTTT achieves the best overall score among
+all configurations (OVL 7.00), suggesting that our method scales favorably with model capacity. We
+observe a mild decrease in source preservation (SP 4.40 → 3.68), which we attribute to the stronger
+editing elasticity restored in the larger model: it follows editing instructions more aggressively,
+
+PAGE 12
+                                                                                              Tsinghua University  |   12
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                Figure 6.Visualized results of the ablation study.
+trading marginal preservation for substantially better semantic alignment—a trade-off that clearly
+pays off in the overall quality.
+4.3Ablation Study                       Table 4.  Quantitative results of the abla-
+To assess individual contributions of our               tion study. We exclude key components separately
+proposed designs, we conducted an ab-                   from the full model and report the resulting perfor-
+lation study systematically removing key                mance.Best results are highlighted inred.
+components from the ElasticTTT pipeline.                  Methods              VQ↑ IA↑ SP↑ OVL↑
+The results, presented both quantitatively
+inTable 4and qualitatively inFigure 6,                    None (baseline)        5.34  6.15  3.63   5.39
+confirm that the full method achieves the                 w/o smooth transition  6.07  7.37  5.09   6.56
+optimal balance across metrics, and also                  w/o Async-NS         5.62  6.55  3.50   6.23
+exhibits the best performance inFigure 6.                 w/o TDR             6.13  7.45  5.36   6.64
+   Omitting TDR negatively affects video                  w/o contrastive CFG   6.06  7.015.646.52
+quality, editing adherence, and overall                   Full (ElasticTTT)             6.19    7.50    5.23     6.68
+score.  Although removing it marginally
+improves the preservation score, this comes
+at the expense of the model’s ability to execute complex edits. As shown in the first row inFigure 6,
+
+PAGE 13
+                                                                                             Tsinghua University  |   13
+
+
+without TDR, the model merely reconstructs the source video and fails to add new concepts (wife,
+baby bear).
+   Removing Contrastive CFG leads to a noticeable decline in editing adherence and overall per-
+formance. Without this mechanism, the model struggles to fully follow the editing prompt, often
+resulting in an under-edited intermediate state between the reference and the target. As demonstrated
+inFigure 6(second row), the absence of Contrastive CFG results in subtle, less distinguishable edits
+that lack the visual clarity of our full method.
+   Both Async-NS and the additional smooth transitions are critical for cohesive video generation.
+Removing Async-NS causes a drop in all quantitative metrics. Qualitatively, as seen in the third row
+ofFigure 6, without Async-NS the model loses its ability to accurately isolate the target regions, incor-
+rectly modifying the foreground and background simultaneously. Meanwhile, using smooth transition
+map  ˜M insteadof M isverifiedtobebeneficial, asitresultsinaminorbutdistinctimprovementinthe
+overall                                                                          score.
+We attribute this significant gap (OVL 6.68 vs.               Table 5. Comparison between Async-NS
+4.71) to two primary factors. First, Async-NS                 and re-implemented Latent Blending under
+introducesasynchronous noiseinside the DiT                    identical settings.Best results are highlighted
+forwardprocess. Byassigningdifferentnoiselev-                 inred.
+els and timestep embeddings to the edited and
+preserved regions, it forms distinct regional rep-             Methods         VQ↑ IA↑ SP↑ OVL↑
+resentations during velocity prediction, thereby               Latent Blending  4.65  6.02  1.08   4.71
+mitigating TTT-induced spatial entanglement.                   Async-NS6.197.505.236.68
+In contrast, post-hoc blending approaches only
+replace or mix latents after prediction, and thus cannot prevent entangled foreground/background
+features from being formed in the first place.
+   Second, such approaches rigidly hard-preserve the background, which proves counterproductive
+for realistic video editing: the unmasked region often requires soft physical adjustments, such as
+shadows, dust, boundary deformation, and contact effects. Forcibly stitching frozen background
+latents onto the edited content at mismatched noise levels produces visible seams and temporal
+artifacts, which explains the catastrophic preservation score of Latent Blending (SP 1.08) despite
+its seemingly conservative design. Async-NS instead suppresses spurious background drift while
+permitting these necessary interactions—a forward-pass desynchronization mechanism rather than a
+post-forward background replacement.
+5 Conclusion
+In this paper, we presentElasticTTT, a novel Test-Time Tuning based video editing framework.
+We first analyze the prior collapse phenomenon brought by the inherent tension between the rigid
+optimization target in TTT and the generative nature of diffusion models. By introducing three
+novel techniques: Target Distribution Regularization, Contrastive CFG, and Asynchronous Noise
+Scheduling, we resolve the Conditioning Collapse and Spatial Entanglement issues caused by prior
+collapse and achieve SOTA performance on quantitative results and human evaluation. Detailed
+ablation studies quantify the contribution of each key component in our framework. We believe our
+work not only represents an important step toward more reliable diffusion-based models, but also
+highlights promising directions for designing better personalized AI systems.
+References
+ [1] J. Bai, T. He, Y. Wang, J. Guo, H. Hu, Z. Liu, and J. Bian. Uniedit: A unified tuning-free
+     framework for video motion and appearance editing, 2025.
+
+ [2] Q. Bai, Q. Wang, H. Ouyang, Y. Yu, H. Wang, W. Wang, K. L. Cheng, S. Ma, Y. Zeng, Z. Liu,
+
+PAGE 14
+                                                                                              Tsinghua University  |   14
+
+
+     Y. Xu, Y. Shen, and Q. Chen. Scaling instruction-based video editing with a high-quality
+     synthetic dataset.arXiv preprint arXiv:2510.15742, 2025.
+
+ [3] S. Bai, Y. Cai, R. Chen, K. Chen, X. Chen, Z. Cheng, L. Deng, W. Ding, C. Gao, C. Ge, W. Ge,
+     Z. Guo, Q. Huang, J. Huang, F. Huang, B. Hui, S. Jiang, Z. Li, M. Li, M. Li, K. Li, Z. Lin,
+     J. Lin, X. Liu, J. Liu, C. Liu, Y. Liu, D. Liu, S. Liu, D. Lu, R. Luo, C. Lv, R. Men, L. Meng,
+     X. Ren, X. Ren, S. Song, Y. Sun, J. Tang, J. Tu, J. Wan, P. Wang, P. Wang, Q. Wang, Y. Wang,
+     T. Xie, Y. Xu, H. Xu, J. Xu, Z. Yang, M. Yang, J. Yang, A. Yang, B. Yu, F. Zhang, H. Zhang,
+     X. Zhang, B. Zheng, H. Zhong, J. Zhou, F. Zhou, J. Zhou, Y. Zhu, and K. Zhu. Qwen3-vl
+     technical report.arXiv preprint arXiv:2511.21631, 2025.
+
+ [4] X. Bi, J. Lu, B. Liu, X. Cun, Y. Zhang, W. Li, and B. Xiao. Customttt: Motion and appearance
+     customized video generation via test-time training. InProceedings of the AAAI Conference on
+     Artificial Intelligence, volume 39, pages 1871–1879, 2025.
+
+ [5] Y. Bian, Z. Zhang, X. Ju, M. Cao, L. Xie, Y. Shan, and Q. Xu. Videopainter: Any-length video
+     inpainting and editing with plug-and-play context control, 2025.
+
+ [6] bingshuai liu, A. Wang, Z. Min, C. Lyu, L. Wang, and J. Su. VEBench: Towards comprehensive
+     and automatic evaluation for text-guided video editing, 2025.
+
+ [7] S. Caelles, A. Montes, K.-K. Maninis, Y. Chen, L. Van Gool, F. Perazzi, and J. Pont-Tuset.
+     The 2018 davis challenge on video object segmentation.arXiv preprint arXiv:1803.00557, 2018.
+
+ [8] J. Chung, S. Hyun, and J.-P. Heo. Style injection in diffusion: A training-free approach for
+     adapting large-scale diffusion models for style transfer.  InProceedings of the IEEE/CVF
+     conference on computer vision and pattern recognition, pages 8795–8805, 2024.
+
+ [9] J. Cohen.Statistical power analysis for the behavioral sciences (2nd ed.Statistical power
+     analysis for the behavioral sciences, 1988.
+
+[10] N. Cohen, V. Kulikov, M. Kleiner, I. Huberman-Spiegelglas, and T. Michaeli. Slicedit: Zero-shot
+     video editing with text-to-image diffusion models using spatio-temporal slices.arXiv preprint
+     arXiv:2405.12211, 2024.
+
+[11] P. Foret, A. Kleiner, H. Mobahi, and B. Neyshabur. Sharpness-aware minimization for efficiently
+     improving generalization.arXiv preprint arXiv:2010.01412, 2020.
+
+[12] R. Gal, Y. Alaluf, Y. Atzmon, O. Patashnik, A. H. Bermano, G. Chechik, and D. Cohen-Or.
+     An image is worth one word: Personalizing text-to-image generation using textual inversion.
+     arXiv preprint arXiv:2208.01618, 2022.
+
+[13] C. Gao, L. Ding, X. Cai, Z. Huang, Z. Wang, and T. Xue.  Lora-edit: Controllable first-
+     frame-guided video editing via mask-aware lora fine-tuning.arXiv preprint arXiv:2506.10082,
+     2025.
+
+[14] C. F. Gauss.Theoria motus corporum coelestium in sectionibus conicis solem ambientium,
+     volume 7. FA Perthes, 1877.
+
+[15] M. Geyer, O. Bar-Tal, S. Bagon, and T. Dekel. Tokenflow: Consistent diffusion features for
+     consistent video editing. InThe Twelfth International Conference on Learning Representations,
+     2024.
+
+PAGE 15
+                                                                                             Tsinghua University  |   15
+
+
+[16] S. S. Harsha, A. Revanur, D. Agarwal, and S. Agrawal. Genvideo: One-shot target-image
+     and shape aware video editing using t2i diffusion models. InProceedings of the IEEE/CVF
+     Conference on Computer Vision and Pattern Recognition (CVPR) Workshops, pages 7559–7568,
+     June 2024.
+
+[17] H. He, J. Wang, J. Zhang, Z. Xue, X. Bu, Q. Yang, S. Wen, and L. Xie. Openve-3m: A large-scale
+     high-quality dataset for instruction-guided video editing.arXiv preprint arXiv:2512.07826,
+     2025.
+
+[18] J. Ho, A. Jain, and P. Abbeel. Denoising diffusion probabilistic models.Advances in neural
+     information processing systems, 33:6840–6851, 2020.
+
+[19] J. Ho and T. Salimans. Classifier-free diffusion guidance. arXiv preprint arXiv:2207.12598,
+     2022.
+
+[20]S. Hochreiter and J. Schmidhuber. Flat minima.Neural computation, 9(1):1–42, 1997.
+
+[21] W. Hong, M. Ding, W. Zheng, X. Liu, and J. Tang. Cogvideo: Large-scale pretraining for
+     text-to-video generation via transformers.arXiv preprint arXiv:2205.15868, 2022.
+
+[22] H. Hotelling. Analysis of a complex of statistical variables into principal components.Journal
+     of educational psychology, 24(6):417, 1933.
+
+[23] E. J. Hu, Y. Shen, P. Wallis, Z. Allen-Zhu, Y. Li, S. Wang, L. Wang, W. Chen, et al. Lora:
+     Low-rank adaptation of large language models.Iclr, 1(2):3, 2022.
+
+[24] Y. Huang, W. Xiong, H. Zhang, C. Chen, J. Liu, M. Yan, and S. Chen. Dive: Taming dino
+     for subject-driven video editing. InProceedings of the IEEE/CVF International Conference on
+     Computer Vision, pages 16004–16014, 2025.
+
+[25] Z. Huang, Y. He, J. Yu, F. Zhang, C. Si, Y. Jiang, Y. Zhang, T. Wu, Q. Jin, N. Chanpaisit,
+     et al. Vbench: Comprehensive benchmark suite for video generative models. InProceedings of
+     the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages 21807–21818,
+     2024.
+
+[26] H. Jeong and J. C. Ye. Ground-a-video: Zero-shot grounded video editing using text-to-image
+     diffusion models. InThe Twelfth International Conference on Learning Representations, 2024.
+
+[27] K. Kahatapitiya, A. Karjauv, D. Abati, F. Porikli, Y. M. Asano, and A. Habibian. Object-centric
+     diffusion for efficient video editing. InEuropean Conference on Computer Vision, pages 91–108.
+     Springer, 2024.
+
+[28] N. S. Keskar, D. Mudigere, J. Nocedal, M. Smelyanskiy, and P. T. P. Tang. On large-batch train-
+     ing for deep learning: Generalization gap and sharp minima.arXiv preprint arXiv:1609.04836,
+     2016.
+
+[29] J. Kim, Y. Hong, J. Park, and J. C. Ye. Flowalign: Trajectory-regularized, inversion-free
+     flow-based image editing.arXiv preprint arXiv:2505.23145, 2025.
+
+[30] J. Kim, Y. Hong, J. Park, and J. C. Ye. Flowalign: Trajectory-regularized, inversion-free flow-
+     based image editing. InThe Fourteenth International Conference on Learning Representations,
+     2026.
+
+PAGE 16
+                                                                                             Tsinghua University  |   16
+
+
+[31] D. P. Kingma and J. Ba.  Adam: A method for stochastic optimization.arXiv preprint
+     arXiv:1412.6980, 2014.
+
+[32] W. Kong, Q. Tian, Z. Zhang, R. Min, Z. Dai, J. Zhou, J. Xiong, X. Li, B. Wu, J. Zhang,
+     et al. Hunyuanvideo: A systematic framework for large video generative models.arXiv preprint
+     arXiv:2412.03603, 2024.
+
+[33] M. Ku, C. Wei, W. Ren, H. Yang, and W. Chen. Anyv2v: A tuning-free framework for any
+     video-to-video editing tasks.Transactions on Machine Learning Research, 2024. Reproducibility
+     Certification.
+
+[34] V. Kulikov, M. Kleiner, I. Huberman-Spiegelglas, and T. Michaeli. Flowedit: Inversion-free
+     text-based editing using pre-trained flow models. InProceedings of the IEEE/CVF International
+     Conference on Computer Vision, pages 19721–19730, 2025.
+
+[35] N. Kumari, B. Zhang, R. Zhang, E. Shechtman, and J.-Y. Zhu. Multi-concept customization of
+     text-to-image diffusion. InProceedings of the IEEE/CVF conference on computer vision and
+     pattern recognition, pages 1931–1941, 2023.
+
+[36] G. Kwon, J. Park, and J. C. Ye. Unified editing of panorama, 3d scenes, and videos through
+     disentangled self-attention injection.arXiv preprint arXiv:2405.16823, 2024.
+
+[37] Y. LeCun, S. Chopra, R. Hadsell, M. Ranzato, F. Huang, et al. A tutorial on energy-based
+     learning.Predicting structured data, 1(0), 2006.
+
+[38] M. Li, L. Lin, Y. Liu, Y. Zhu, and Y. Li. Qffusion: Controllable portrait video editing via
+     quadrant-grid attention learning.IEEE Transactions on Visualization and Computer Graphics,
+     2025.
+
+[39] F. Liang, A. Kodaira, C. Xu, M. Tomizuka, K. Keutzer, and D. Marculescu. Looking backward:
+     Streaming video-to-video translation with feature banks.  InThe Thirteenth International
+     Conference on Learning Representations, 2025.
+
+[40] F. Liang, B. Wu, J. Wang, L. Yu, K. Li, Y. Zhao, I. Misra, J.-B. Huang, P. Zhang, P. Vajda,
+     et al. Flowvid: Taming imperfect optical flows for consistent video-to-video synthesis. In
+     Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pages
+     8207–8216, 2024.
+
+[41] Y. Lipman, R. T. Q. Chen, H. Ben-Hamu, M. Nickel, and M. Le. Flow matching for generative
+     modeling. InThe Eleventh International Conference on Learning Representations, 2023.
+
+[42] C. Liu, R. Li, K. Zhang, Y. Lan, and D. Liu. Stablev2v: Stabilizing shape consistency in
+     video-to-video editing.IEEE Transactions on Circuits and Systems for Video Technology, 2025.
+
+[43] S. Liu, Y. Zhang, W. Li, Z. Lin, and J. Jia. Video-p2p: Video editing with cross-attention control.
+     InProceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+     pages 8599–8608, 2024.
+
+[44] I. Loshchilov and F. Hutter.  Decoupled weight decay regularization.arXiv preprint
+     arXiv:1711.05101, 2017.
+
+[45] N. Ma, S. Tong, H. Jia, H. Hu, Y.-C. Su, M. Zhang, X. Yang, Y. Li, T. Jaakkola, X. Jia,
+     et al. Inference-time scaling for diffusion models beyond scaling denoising steps.arXiv preprint
+     arXiv:2501.09732, 2025.
+
+PAGE 17
+                                                                                            Tsinghua University  |   17
+
+
+[46] S. Mandt, M. D. Hoffman, and D. M. Blei. Stochastic gradient descent as approximate bayesian
+     inference.Journal of Machine Learning Research, 18(134):1–35, 2017.
+
+[47] C. Meng, Y. He, Y. Song, J. Song, J. Wu, J.-Y. Zhu, and S. Ermon. Sdedit: Guided image
+     synthesis and editing with stochastic differential equations.arXiv preprint arXiv:2108.01073,
+     2021.
+
+[48] T. H. S. Meral, H. Yesiltepe, C. Dunlop, and P. Yanardag. Motionflow: Attention-driven motion
+     transfer in video diffusion models.arXiv preprint arXiv:2412.05275, 2024.
+
+[49] R. Mokady, A. Hertz, K. Aberman, Y. Pritch, and D. Cohen-Or. Null-text inversion for editing
+     real images using guided diffusion models. InProceedings of the IEEE/CVF conference on
+     computer vision and pattern recognition, pages 6038–6047, 2023.
+
+[50] C. Mou, M. Cao, X. Wang, Z. Zhang, Y. Shan, and J. Zhang. Revideo: Remake a video with
+     motionandcontentcontrol.Advances in Neural Information Processing Systems, 37:18481–18505,
+     2024.
+
+[51]OpenAI. Gpt-5 system card, 2025.
+
+[52] W. Ouyang, Y. Dong, L. Yang, J. Si, and X. Pan. I2vedit: First-frame-guided video editing via
+     image-to-video diffusion models.CoRR, abs/2405.16537, 2024.
+
+[53] W. Peebles and S. Xie. Scalable diffusion models with transformers. InProceedings of the
+     IEEE/CVF international conference on computer vision, pages 4195–4205, 2023.
+
+[54] F. Perazzi, J. Pont-Tuset, B. McWilliams, L. Van Gool, M. Gross, and A. Sorkine-Hornung. A
+     benchmark dataset and evaluation methodology for video object segmentation. InProceedings
+     of the IEEE conference on computer vision and pattern recognition, pages 724–732, 2016.
+
+[55] J. Pont-Tuset, F. Perazzi, S. Caelles, P. Arbeláez, A. Sorkine-Hornung, and L. Van Gool. The
+     2017 davis challenge on video object segmentation.arXiv preprint arXiv:1704.00675, 2017.
+
+[56] A. Radford, J. W. Kim, C. Hallacy, A. Ramesh, G. Goh, S. Agarwal, G. Sastry, A. Askell,
+     P.Mishkin, J.Clark, etal. Learningtransferablevisualmodelsfromnaturallanguagesupervision.
+     InInternational conference on machine learning, pages 8748–8763. PmLR, 2021.
+
+[57] N. Ravi, V. Gabeur, Y.-T. Hu, R. Hu, C. Ryali, T. Ma, H. Khedr, R. Rädle, C. Rolland,
+     L. Gustafson, E. Mintun, J. Pan, K. V. Alwala, N. Carion, C.-Y. Wu, R. Girshick, P. Dol-
+     lár, and C. Feichtenhofer. Sam 2: Segment anything in images and videos.arXiv preprint
+     arXiv:2408.00714, 2024.
+
+[58] N. Ruiz, Y. Li, V. Jampani, Y. Pritch, M. Rubinstein, and K. Aberman. Dreambooth: Fine
+     tuning text-to-image diffusion models for subject-driven generation. InProceedings of the
+     IEEE/CVF conference on computer vision and pattern recognition, pages 22500–22510, 2023.
+
+[59] K. Sohn, N. Ruiz, K. Lee, D. C. Chin, I. Blok, H. Chang, J. Barber, L. Jiang, G. Entis, Y. Li,
+     et al. Styledrop: Text-to-image generation in any style.arXiv preprint arXiv:2306.00983, 2023.
+
+[60] J. Song, C. Meng, and S. Ermon.  Denoising diffusion implicit models.arXiv preprint
+     arXiv:2010.02502, 2020.
+
+[61] Y. Song and S. Ermon. Generative modeling by estimating gradients of the data distribution.
+     Advances in neural information processing systems, 32, 2019.
+
+PAGE 18
+                                                                                            Tsinghua University  |   18
+
+
+[62] Y. Song, J. Sohl-Dickstein, D. P. Kingma, A. Kumar, S. Ermon, and B. Poole. Score-based
+     generative modeling through stochastic differential equations.arXiv preprint arXiv:2011.13456,
+     2020.
+
+[63] Y. Sun, X. Wang, Z. Liu, J. Miller, A. Efros, and M. Hardt. Test-time training with self-
+     supervision for generalization under distribution shifts. InInternational conference on machine
+     learning, pages 9229–9248. PMLR, 2020.
+
+[64] Team Wan, A. Wang, B. Ai, B. Wen, C. Mao, C.-W. Xie, D. Chen, F. Yu, H. Zhao, J. Yang,
+     J. Zeng, J. Wang, J. Zhang, J. Zhou, J. Wang, J. Chen, K. Zhu, K. Zhao, K. Yan, L. Huang,
+     M. Feng, N. Zhang, P. Li, P. Wu, R. Chu, R. Feng, S. Zhang, S. Sun, T. Fang, T. Wang, T. Gui,
+     T. Weng, T. Shen, W. Lin, W. Wang, W. Wang, W. Zhou, W. Wang, W. Shen, W. Yu, X. Shi,
+     X. Huang, X. Xu, Y. Kou, Y. Lv, Y. Li, Y. Liu, Y. Wang, Y. Zhang, Y. Huang, Y. Li, Y. Wu,
+     Y. Liu, Y. Pan, Y. Zheng, Y. Hong, Y. Shi, Y. Feng, Z. Jiang, Z. Han, Z.-F. Wu, and Z. Liu.
+     Wan: Open and advanced large-scale video generative models, 2025.
+
+[65] D. Wang, E. Shelhamer, S. Liu, B. Olshausen, and T. Darrell. Tent: Fully test-time adaptation
+     by entropy minimization.arXiv preprint arXiv:2006.10726, 2020.
+
+[66] J. Wang, Y. Chen, Y. He, X. Song, Y. Xin, D. Zhang, Z. Wan, B. Li, and R. Zhang. Low-cost
+     test-time adaptation for robust video editing.arXiv preprint arXiv:2507.21858, 2025.
+
+[67] Z. Wang and J. Tang. T3v2v: Test time training for domain adaptation in video-to-video
+     editing. InCVPR 2025 Workshop, AI for Creative Visual Content Generation Editing and
+     Understanding.
+
+[68] Z. Wang, L. Zhao, and W. Xing. Stylediffusion: Controllable disentangled style transfer via
+     diffusion models. InProceedings of the IEEE/CVF international conference on computer vision,
+     pages 7677–7689, 2023.
+
+[69] J. Z. Wu, Y. Ge, X. Wang, S. W. Lei, Y. Gu, Y. Shi, W. Hsu, Y. Shan, X. Qie, and M. Z.
+     Shou. Tune-a-video: One-shot tuning of image diffusion models for text-to-video generation. In
+     Proceedings of the IEEE/CVF International Conference on Computer Vision, pages 7623–7633,
+     2023.
+
+[70] Y. Wu, L. Chen, R. Li, S. Wang, C. Xie, and L. Zhang. Insvie-1m: Effective instruction-based
+     video editing with elaborate dataset construction. InProceedings of the IEEE/CVF International
+     Conference on Computer Vision, pages 16692–16701, 2025.
+
+[71] S. Yang, Z. Gu, L. Hou, X. Tao, P. Wan, X. Chen, and J. Liao. Mtv-inpaint: Multi-task long
+     video inpainting.CoRR, abs/2503.11412, March 2025.
+
+[72] X. Yang, L. Zhu, H. Fan, and Y. Yang. Eva: Zero-shot accurate attributes and multi-object
+     video editing.CoRR, abs/2403.16111, 2024.
+
+[73] X. Yang, L. Zhu, H. Fan, and Y. Yang. Videograin: Modulating space-time attention for multi-
+     grained video editing. InThe Thirteenth International Conference on Learning Representations,
+     2025.
+
+[74] Z. Yang, J. Teng, W. Zheng, M. Ding, S. Huang, J. Xu, Y. Yang, W. Hong, X. Zhang, G. Feng,
+     D. Yin, Yuxuan.Zhang, W. Wang, Y. Cheng, B. Xu, X. Gu, Y. Dong, and J. Tang. Cogvideox:
+     Text-to-video diffusion models with an expert transformer. InThe Thirteenth International
+     Conference on Learning Representations, 2025.
+
+PAGE 19
+                                                                                              Tsinghua University  |   19
+
+
+[75] S. Yu, D. Liu, Z. Ma, Y. Hong, Y. Zhou, H. Tan, J. Chai, and M. Bansal. Veggie: Instructional
+     editing and reasoning video concepts with grounded generation. InProceedings of the IEEE/CVF
+     International Conference on Computer Vision, pages 15147–15158, 2025.
+
+[76] Y. Zhang, N. Huang, F. Tang, H. Huang, C. Ma, W. Dong, and C. Xu. Inversion-based style
+     transfer with diffusion models. InProceedings of the IEEE/CVF conference on computer vision
+     and pattern recognition, pages 10146–10156, 2023.
+
+[77] B. Zi and et al. Señorita-2m: A high-quality instruction-based dataset for general video editing
+     by video specialists.NeurIPS, 2026.
+
+[78] B. Zi, P. Ruan, M. Chen, X. Qi, S. Hao, S. Zhao, Y. Huang, B. Liang, R. Xiao, and K.-F. Wong.
+     Se\˜ norita-2m: A high-quality instruction-based dataset for general video editing by video
+     specialists.arXiv preprint arXiv:2502.06734, 2025.
+
+[79] Z. Zuo, Z. Zhang, Y. Luo, Y. Zhao, H. Zhang, Y. Yang, and M. Wang.  Cut-and-paste:
+     Subject-driven video editing with attention control.Neural Networks, 181:106818, 2025.
+
+PAGE 20
+                                                                                               Tsinghua University  |   20
+
+
+   This is the supplementary material for the paper “ElasticTTT:Prior-Preserving Test-Time Tuning
+for Video Editing”. We organize the content as follows:
+
+A–Mathematical Derivations
+B–Details on Experiment Setup
+C–Details on Evaluation Metrics
+D–Details on Human Evaluation
+E–More Evaluation Results
+F–Correlation Analysis of VLM and Human Judgments
+G–Prompt Design for VLM Judgment
+H–Demonstration of Asynchronous Noise Scheduling Masks
+I–Limitations and Future Work
+J–More Demonstrations
+K–Social Impact and Ethical Concerns
+
+
+AMathematical Derivations
+A.1Target Distribution Regularization
+We demonstrate in Sec. 3.2 that Target Distribution Regularization (TDR) does not alter the
+optimization target of the diffusion model. However, it cannot fully explain why TDR preserves
+the general structure of the generated distribution. Here, we offer an analysis from the perspective
+of optimization dynamics. Specifically, we analyze the covariance of the stochastic gradients to
+demonstrate how standard TTT is prone to degenerate memorization, and how our proposed TDR
+implicitly injects a geometry-aware Gauss-Newton penalty that preserves the pre-trained generative
+prior.
+A.1.1Setup and Standard TTT
+Let the pre-trained network’s prediction be denoted as vθ(xt, t, C) ∈R   d, parameterized by θ∈R     p,
+where xt is the noisy latent, t is the timestep, and C represents the text conditioning. Let the true
+diffusion target be ut. During standard TTT, the objective for a single stochastic step is the L2 loss:
+
+                                            L(θ) =       12∥v  θ(x  t, t, C)−u        t∥2                            (10)
+
+   Let the instantaneous error vector be et(θ) = vθ(xt, t, C) −u   t ∈R   d. We denote the Jacobian of
+the network output with respect to its parameters asJ    θ =∇   θvθ(x  t, t, C)∈R        d×p  .
+
+Definition 1(Stochastic Gradient and Covariance).The stochastic gradient for a single iteration
+of standard TTT is g(θ) = ∇θL = JTθ et(θ). The expected (true) gradient is   ¯g   = Et,ϵ[g(θ)]. The
+covariance matrix of this stochastic gradient is defined as:
+
+                                       Σ(θ) =E          t,ϵ (g(θ)−¯g)(g(θ)−¯g)                                    T                         (11)
+
+Proposition 1(Prior Collapse of Standard TTT).Assume the highly overparameterized model is
+capable of perfect memorization of a target x0. As the model perfectly overfits the spatial mapping,
+the instantaneous error vanishes (e  t(θ)→0), causing the gradient covariance to vanish:Σ(θ)→0.
+
+PAGE 21
+                                                                                                            Tsinghua University  |   21
+
+
+Proof. Bydefinition, g(θ) = JTθ et(θ). Asthemodelperfectlyfitsthetargetdistribution,  vθ(xt, t, C) →
+ut, yieldinge             t(θ)→0. Consequently, for alltandϵ,g(θ)→0⇒¯g→0⇒Σ(θ)→0.
+
+√   In the Stochastic Differential Equation (SDE) view of Stochastic Gradient Descent (dθ = −η¯gdt       +
+  ηΣdW   ) [46], the termΣgoverns the exploration of the optimizer. WhenΣ              → 0, the optimizer
+loses all explorative ability and becomes irreversibly trapped in a sharp singularity where semantic
+conditioningCand priorx                             t are bypassed in favor of rigid memorization.
+A.1.2Target Distribution Regularization (TDR)
+To prevent prior collapse, we introduce a zero-mean target regularization term ϵreg ∼ N (0, σ2regI).
+The regularized target becomes˜u              t =u   t +ϵ  reg, while the inputx          t remains strictly unmodified.
+Proposition 2(Unbiased Expected Gradient).The expected gradient under Target Distribution
+Regularization (TDR) remains strictly identical to the expected gradient of Standard TTT: ¯g  TDR = ¯g .
+Proof.The regularized stochastic gradient is given by:
+
+                              gTDR(θ) =J        Tθ (v  θ(x  t, t, C)−(u          t +ϵ  reg)) =g(θ)−J               Tθ ϵreg                (12)
+Taking the expectation overt, ϵ, and the independent noiseϵ         reg:
+                                       E[g  TDR(θ)] =E       t,ϵ[g(θ)]−E              t,ϵ JTθEϵreg[ϵ reg]                    (13)
+
+Sinceϵ      reg is zero-mean, the second term vanishes, yielding¯g          TDR = ¯g.
+
+Proposition 3(Geometry-Aware Covariance Injection).Under TDR, the gradient covariance matrix
+analytically decomposes into the standard covariance plus a Gauss-Newton penalty term proportional
+toσ     2reg:
+
+                                              ΣTDR(θ) = Σ(θ) +σ                  2regEt,ϵ JTθ Jθ                         (14)
+Proof.By definition, the new covariance is:
+
+                                      ΣTDR(θ) =E     (g TDR(θ)−¯g)(g          TDR(θ)−¯g)             T                    (15)
+
+Substituteg            TDR(θ) =g(θ)−J                   Tθ ϵreg into the expectation:
+                                                   h (g−¯g)−J                 Tθ ϵreg (g−¯g)−J                 Tθ ϵregTi
+                               ΣTDR(θ) =E
+                                             =E  (g−¯g)(g−¯g)                         T −E  (g−¯g)ϵ             TregJθ
+                                                −E  JTθ ϵreg(g−¯g)            T +E  JTθ ϵregϵTregJθ                   (16)
+
+Because ϵreg is zero-mean and independent of the standard gradient components g and Jθ, the
+expectations of the two cross-terms evaluate strictly to zero:
+
+                                E(g−¯g)ϵ             TregJθ =E   t,ϵ [(g−¯g)]E                ϵreg[ϵ Treg]E t,ϵ[J θ] =0                (17)
+
+Thus, the total expectation simplifies to the sum of the expectations of the two remaining terms.
+Recognizing that the first term is exactly the definition of the standard covarianceΣ(θ):
+
+                                       ΣTDR(θ) = Σ(θ) +E              t,ϵ JTθ Eϵreg[ϵ regϵTreg]J θ                     (18)
+
+Since the covariance of the injected noise is E[ϵregϵTreg] = σ2regI, the expression rigorously evaluates to:
+
+                                              ΣTDR(θ) = Σ(θ) +σ                  2regEt,ϵ JTθ Jθ                         (19)
+
+PAGE 22
+                                                                                                 Tsinghua University  |   22
+
+
+Proposition 4(Implicit Jacobian Penalty).TDR injects optimizer noise proportional to the squared
+Frobenius norm of the Jacobian, mathematically measuring the “sharpness” [11, 20, 28] of the
+parameter space:
+                                       Tr(Σ  TDR) =Tr(Σ) +σ           2regEt,ϵ ∥J  θ∥2F                        (20)
+
+
+Proof.Taking the Trace over both sides ofEquation (19)yields.
+
+   The term E[JTθ Jθ]is the uncentered covariance of the Jacobian, commonly recognized as the
+Gauss-Newton approximation [14] of the Hessian under L2 losses. If the network attempts to form a
+degenerate, stiff spatial singularity (bypassing conditions and priors to perfectly memorize x0), the
+Jacobian norm∥J            θ∥2F explodes.
+   Consequently, even as the empirical loss approaches zero (et → 0andΣ       → 0), the optimizer
+is subjected to persistent, geometry-aware noise:  σ2reg∥J  θ∥2F. This exploding covariance violently
+ejects the optimizer from sharp minima via SDE Brownian motion. To converge, the network is
+physically forced to reach a parameter setting where∥J              θ∥2F remains small and stable. The original
+pre-trained generative prior, where the predicted velocity matches the ground truth across the entire
+noisy distribution, represents precisely this required flat configuration. Thus, TDR forbids prior
+collapse not by altering the global expected gradient, but by rendering collapsed states physically
+unreachable.
+A.2Contrastive Classifier-Free Guidance
+We claim in Sec. 3.3 that our Contrastive Classifier-Free Guidance (CFG) [19] actively repels the
+generated distribution from the source distribution, overcoming the distributional shift brought by
+the single-data optimization. This section provides a formal Bayesian analysis of this mechanism,
+providing a theoretical perspective. We formulate this mechanism as a dynamic, geometry-aware
+filter that mathematically neutralizes the distributional shift induced by TTT.
+A.2.1The TTT Gravity Well
+To elucidate the failure of standard CFG post-TTT, we analyze the optimization dynamics through
+the lens of Energy-Based Models (EBMs) [37, 61, 62]. In diffusion frameworks, the network estimates
+the score function [61] of a data distribution:s         θ(x  t, C) =∇       xt logp      θ(x  t|C).
+
+Definition 2(The Energy Landscape of TTT).Let the pretrained base model describe an implicit
+probability distribution  pbase(xt|C ).  TTT aggressively optimizes the network to reconstruct the
+source video trajectory xsrc, effectively forcing the model to assign maximum likelihood to xsrc when
+conditioned on the source promptC          src.
+
+Proposition 5(The Gradient Bias Field).During prior collapse, TTT structurally shifts the
+base distribution by introducing a highly localized memorization peak. After TTT, the generated
+distribution shifts, and the score of the shifted distribution decomposes into the base score and an
+additive gradient bias field,∇         xtB(x     t).
+
+Proof. Because neural networks are universal function approximators, the overfitted probability distri-
+bution pθ∗ can be factored into the original pre-trained prior and a new, TTT-induced memorization
+peak:
+
+                                     pθ∗(x  t|C src) =  1Z pbase(x  t|C src)·p  mem(x  t)                     (21)
+
+where pmem(xt)approaches a Dirac delta function  δ(xt −x  src)as the TTT loss converges, and  Z is a
+regularization term to guarantee R pθ∗(xt|C src)dxt = 1. The tuned score function is the log-likelihood
+
+PAGE 23
+                                                                                                    Tsinghua University  |   23
+
+
+gradient of this factorization:
+
+                             sθ∗(x  t, Csrc) =∇   xt logp   base(x  t|C src) +∇   xt logp   mem(x  t)               (22)
+
+Defining the scalar fieldB(x             t) = logp   mem(x  t)yields the additive form:
+
+                                      sθ∗(x  t, Csrc) =s  base(x  t, Csrc) +∇   xtB(x     t)                     (23)
+
+
+
+   Mathematically, B(xt)acts as a deep, artificial energy well sculpted into the latent space. Its
+gradient, ∇xtB(xt), acts as a spatial force vector aggressively pulling latents toward the source video
+xsrc. We name this gradient bias∇        xtB(x     t)thesource attractor bias.
+A.2.2Semantic Leakage of the TTT Bias
+Due to parameter sharing across conditions, this localized energy well unavoidably “bleeds” into
+other prompt conditions during inference.
+
+Definition 3(Condition-Dependent TTT Bias).We define the tuned score function for an arbitrary
+prompt C as the ideal base prior altered by a condition-dependent activation of the source attractor
+bias:
+
+                                      sθ∗(x  t, C) =s       base(x  t, C) +α(C)∇                xtB(x     t)                     (24)
+
+whereα(C)∈[0,1]parameterizes the activation strength.
+
+Proposition 6(Semantic Proportionality of Activation).The activation coefficient             α(C)is directly
+correlated to the semantic similarity between the query prompt C and the tuned source prompt Csrc
+within the text embedding space.
+
+Justification.During TTT, conditioning projections are updated specifically for the embedding
+of Csrc. For a novel prompt C, the triggering of these updated weights depends on embedding
+alignment, well-approximated by cosine similarity:  α(C) ≈sim   (C, Csrc). This establishes three
+distinct activation regimes:Source Prompt (            Csrc):Similarity is maximized (  sim = 1). Thus
+α(C   src)≈1, fully activating the gravity well.
+Target Prompt (Ctrg):Target prompts share significant semantic overlap with the source (e.g.,
+shared subjects). Hence,0           < α(Ctrg) < 1. This strict positivity inadvertently triggers a partial
+collapse into the TTT gravity well.
+Negative Prompt (Cneg):Generic degradation prompts are semantically orthogonal to the source.
+Thusα(C     neg)≈0, successfully bypassing the overfitted parameters.
+A.2.3Active Cancellation via Contrastive CFG
+To escape this gravity well and overcome the distributional shift, our Contrastive CFG defines the
+modified score as:
+
+                       sContraCFG(x  t) =s   θ∗(x  t, Cneg) +λ    1 (s  θ∗(x  t, Ctrg)−s     θ∗(x  t, Cneg))
+                                             +λ    2 (s  θ∗(x  t, Ctrg)−s     θ∗(x  t, Csrc))                      (25)
+
+Proposition 7(Standard CFG Amplifies TTT Bias).Standard Classifier-Free Guidance applied
+post-TTT inherently amplifies the source memorization, restricting semantic editing.
+
+PAGE 24
+                                                                                                      Tsinghua University  |   24
+
+
+Proof.SubstitutingEquation (24)into the standard CFG formula yields:
+
+                    sStdCFG(x  t) =s   θ∗(x  t, Cneg) +λ    1 (s  θ∗(x  t, Ctrg)−s     θ∗(x  t, Cneg))n
+                                    =    sbase(x  t, Cneg) +λ    1 sbase(x  t, Ctrg)−s   base(x  t, Cneg)o
+                                       |                                  {z                                   }
+                                                                   sbase, StdCFG(x  t)
+                                          n
+                                       +    α(C   neg) +λ    1 α(C   trg)−α(C      neg)o∇xtB(x     t)
+                                                                n
+                                    ≈s  base, StdCFG(x  t) +      0 +λ    1 α(C   trg)−0   o∇xtB(x     t)
+                                    =s  base, StdCFG(x  t) +λ    1α(C   trg)∇  xtB(x     t)                       (26)
+
+   Since α(Cneg) ≈ 0, the bias simplifies to   λ1α(Ctrg)∇xtB(xt). Because   λ1 ≫ 1, standard CFG
+aggressively scales the residual bias, misleading the generative trajectory toward the direction of the
+source attractor bias.
+
+Proposition 8(Contrastive Cancellation of TTT Bias).The contrastive guidance term injects a
+precisely scaled negative gradient that algebraically cancels the amplified TTT bias.
+
+Proof.Evaluating the contrastive guidance term (scaled byλ         2):
+
+                         sθ∗(x  t, Ctrg)−s     θ∗(x  t, Csrc) = (s base(x  t, Ctrg)−s   base(x  t, Csrc))
+                                                                + (α(C    trg)−α(C      src))∇   xtB(x     t)             (27)
+
+Because TTT strictly overfits Csrc, we have α(Csrc) > α(Ctrg). Consequently, the bias scale is strictly
+negative. Letβ=α(C          src)−α(C      trg)>0, yielding:
+
+                sθ∗(x  t, Ctrg)−s     θ∗(x  t, Csrc) = (s base(x  t, Ctrg)−s   base(x  t, Csrc))−β∇         xtB(x     t)      (28)
+
+Substituting this directly back into the Contrastive CFG equation (Equation (25)):
+
+                     sContraCFG(x  t) =s  base, ContraCFG(x  t) + [λ  1α(C   trg)−λ       2β]∇    xtB(x     t)          (29)
+
+
+
+   While standard CFG burdens generation with a heavily amplified source-attractor bias, the
+contrastive term explicitly isolates the geometry of the TTT gravity well and subtracts it with
+magnitude λ2β. Through appropriate scaling of λ2, the net bias coefficient[ λ1α(Ctrg)−λ    2β]evaluates
+to zero, achieving exact cancellation of the TTT distributional shift, fully restoring semantic editing
+capabilities without degrading the structural fidelity
+BDetails on Experiment Setup
+B.1Implementation Details of Baseline Models
+In our main experiment, we evaluate our proposed method, ElasticTTT, against recent state-of-the-
+art video editing approaches. To comprehensively assess performance, we categorize our baselines
+into two groups: those utilizing their official open-source configurations and those we re-implemented
+to guarantee a standardized comparison.
+   For several previous models—specifically AnyV2V [33], Ground-A-Video [26], Token-Flow [15],
+Ditto [2], and UniEdit [1]—we directly obtain results using their official open-source code and model
+weights. We strictly adhere to the default hyperparameters provided in their official implementations,
+keeping the output video lengths and spatial resolutions at their original settings without modification.
+
+PAGE 25
+                                                                                             Tsinghua University  |   25
+
+
+Regarding AnyV2V, the framework necessitates a dedicated image editing model to generate first-
+frame guidance; to maintain consistency with its original paper, we integrate InstructPix2Pix as the
+designated editor. However, a significant limitation of relying on these out-of-the-box methods is
+that their foundational settings, such as the chosen base models, vary drastically. This discrepancy
+makes direct comparisons between them and our method less conclusive.
+   To address this limitation and enable a truly fair comparison, we adopt select state-of-the-
+art training-free and test-time tuning editing methodologies and re-implement them on identical
+configurations to ElasticTTT. Specifically, we re-implement Flow-Align [29] to serve as a highly
+competitive training-free baseline that shares our exact experimental settings. Flow-Align [29]
+originally was a SOTA training-free image editing framework, where the methodology is model-
+independent and can be directly adapted to new architectures.
+   Although Tune-A-Video [69] and VidTTA [66] were originally designed for 3D-UNet architectures,
+their core contributions are architecture-agnostic and can be readily adapted to Diffusion Transformer
+(DiT) frameworks. To ensure an equitable evaluation, we port their primary mechanisms into
+the Wan2.1-1.3B [64] architecture. Furthermore, we align all key hyperparameters for these re-
+implemented models, such as the number of test-time tuning steps, learning rate, with those used in
+ElasticTTT to ensure fair comparison.
+   For all other evaluated baseline models, we strictly adhered to the default hyper-parameters
+provided in their official implementations.
+B.2Implementation Details of ElasticTTT
+Regarding our training configuration, we align our primary test-time tuning phase with the protocol
+established by LoRA-Edit [13], specifically fixing the number of optimization steps to 100. We
+utilized the AdamW [31, 44] optimizer with a learning rate set to 3e-5. We set the shift of the
+diffusion noise schedule to 3.0, and utilize 50 sampling steps during inference with an Euler sampler.
+All generated videos have 81 frames with 480p resolution, aligning with common protocol [64].
+   In our ablation study, the video samples demonstrating target distribution regularization were
+generated using 300 test-time tuning (TTT) steps, as we observed that this regularization mechanism
+performs more effectively with extended optimization. Conversely, the visual examples illustrating
+the contrastive CFG and AsyncNC ablation were obtained using 70 TTT steps. For the main visual
+comparisons against other state-of-the-art methods, all hyperparameters are kept identical to those
+used in our quantitative evaluation.
+   The methodology related hyperparameters introduced Sec.4.1 are determined empirically based on
+qualitative observations from a minimal validation set comprising only five video samples. Because
+we deliberately bypassed an exhaustive grid search or systematic hyperparameter optimization to
+save computational resources, the current configuration may be suboptimal. Consequently, we
+anticipate that our method possesses further headroom for performance improvement, which could
+be unlocked through a more rigorous hyperparameter search.
+   To further characterize how these hyperparameters affect performance, we evaluate the model
+across a diverse range of settings on our test set, as summarized inTable 6, with the default
+configuration shown inred.
+   Overall, ElasticTTT exhibits strong robustness to the TDR and CFG scales. Varying the TDR
+scale from 0.1 to 0.3 changes the overall score by less than 0.05 (6.68–6.73), while any non-zero
+setting outperforms disabling TDR entirely (OVL 6.59), confirming that the benefit stems from
+the regularization itself rather than a delicately tuned variance. Similarly, all tested CFG scale
+combinations stay within a narrow band (6.63–6.75), indicating that the contrastive guidance is
+effective across a wide range of strengths. Notably, two non-default settings (TDR scale 0.3 with
+OVL 6.73, and CFG scale 6-3 with OVL 6.75) slightly surpass our default configuration, which
+corroborates the aforementioned headroom left by our deliberately coarse hyperparameter selection.
+
+PAGE 26
+                                                                                            Tsinghua University  |   26
+
+
+Table 6.Overall scores (OVL) under different hyperparameter settings. The default configuration is shown
+inred.
+
+                          TDR scale0       0.1    0.2     0.3
+                          OVL       6.59     6.69  6.68   6.73
+                          CFG scale5-3      6-3    6-2     6-1
+                          OVL       6.69     6.75  6.68   6.63
+                          Async-NS0.95-0.5  0.97-0.60.97-0.550.95-0.55
+                          OVL       4.59     4.71  6.68   4.62
+
+
+   In contrast, the Async-NS noise regimes(           Te, Tp)constitute the most sensitive hyperparameter:
+deviating from the default(0          .97, 0.55)causes the overall score to drop sharply from 6.68 to around 4.6.
+This is expected, as these two thresholds directly define the desynchronization between the edited
+and preserved regions—an overly high Tp injects excessive noise into the regions to be preserved and
+corrupts the source structure, whereas a lower Te provides insufficient noise for the edited regions to
+break away from the memorized source content.
+
+CDetails on Evaluation Metrics
+
+                        Table 7.The elaborated results of six metrics on VBench [25]
+
+                    Methods          SC↑  BC↑  MS↑  DD↑  AQ↑   IQ↑
+                    Other Methods
+                    Flow-align        0.900  0.910  0.971  0.960  0.519  67.056
+                    Ditto            0.927  0.924  0.977  0.760  0.574  71.862
+                    Uniedit          0.957  0.970  0.983  0.352  0.498  55.033
+                    AnyV2V         0.850  0.906  0.937  0.928  0.526  65.215
+                    Ground-A-Video  0.871  0.918  0.872  0.960  0.561  71.065
+                    Token-flow       0.936  0.944  0.969  0.752  0.523  70.486
+                    Test-Time-Tuning Methods
+                    Tune-A-Video    0.937  0.924  0.973  0.960  0.530  67.886
+                    VidTTA         0.931  0.917  0.972  0.960  0.526  67.900
+                    ElasticTTT       0.934  0.920  0.971  0.969  0.534  66.554
+
+
+C.1Automatic Metrics
+We provide a detailed introduction to the automatic evaluation protocol adopted.
+   CLIP-T. To quantify the alignment between the generated visual content and the target text
+instructions, we measure the CLIP [56] text-image similarity (CLIP-T). This metric leverages the
+pre-trained CLIP [56] model to map both text and images into a shared latent space. For our
+evaluation, we uniformly sample 8 frames from each video sequence. The cross-modal similarity
+score is computed independently by calculating the cosine similarity between the embedding of each
+individual frame and the embedding of the edited prompt. The final reported CLIP-T value is the
+arithmetic mean of these 8 independent frame-level similarity scores.
+   VEBench.  VEBench [        6] is a subjective-aligned benchmark suite specifically designed for text-
+
+PAGE 27
+                                                                                             Tsinghua University  |   27
+
+
+driven video editing quality assessment. Traditional objective metrics often struggle to align with
+human perception; to overcome this, VEBench utilizes a dedicated multi-modal quality assessment
+network (VE-Bench QA). Rather than relying on generic vision-language models, this specialized
+network evaluates edited videos by simultaneously modeling three critical components: the inner
+connection and relevance between the source and edited videos (source-target relationship), the
+alignment between the edited video and the driving text prompt, and overall visual quality indicators
+such as aesthetics and distortion. To ensure strict reproducibility during our VEBench evaluation
+process, we fixed the random seed to 666.
+   VBench.  VBench [       25] is a comprehensive evaluation suite that dissects video generative perfor-
+mance into 16 hierarchical, disentangled, and fine-grained dimensions (such as temporal flickering,
+motion smoothness, subject consistency, and aesthetic quality). This allows for a highly objective
+and human-aligned assessment of video generation capabilities. In our experiments, we select six
+core aspects that are closely related to the editing task, and are directly measurable on data other
+than the standard VBench testset. Specifically, we calculate Subject Consistency (SC), Background
+Consistency (BC), Motion Smoothmess (MS), Dynamic Degree (DD), Aesthetic Quality (AQ),
+and Image Quality (IQ). Because the scoring scales and computational methodologies across these
+disentangled dimensions inherently vary, we systematically normalize the raw values of these six
+aspects. These normalized values are then summed to compute a single, unified overall editing score.
+A detailed breakdown of the specific scores across all evaluated VBench dimensions is provided
+inTable 7.
+C.2Judge-Based Metrics
+The above automatic metrics provide an overall rating of the generated videos. However, these
+metrics focus on the general information, and overlook fine-grained video details, as well as the
+subtle semantics in the editing prompt. To provide a nuanced, reasoning-based assessment of our
+editing results, we employ a Vision-Language Model (VLM) as an automated evaluator. Specifically,
+we utilize GPT-5 [51] to perform complex visual reasoning, allowing us to determine whether highly
+specific editing instructions were accurately executed. For this evaluation process, we uniformly
+sample six corresponding frames from both the original source video and the final edited video.
+These paired frame sequences are simultaneously fed into GPT-5. This uniform sampling strategy
+provides the VLM with a comprehensive temporal view of the spatial transformations between the
+unedited and edited states, without exceeding the model’s context window.
+   The GPT-5 evaluation is systematically conducted across four distinct dimensions to ensure a
+thorough assessment. Instruction Alignment (IA) measures the accuracy with which the model
+executed the target textual edit, such as a local object swap or attribute modification. Source
+Preservation (SP) evaluates the model’s ability to retain the unedited background, original subjects,
+and overall context of the source video without introducing unintended alterations. Visual Quality
+(VQ) assesses the perceptual fidelity of the edited frames, looking specifically for spatial artifacts
+or structural distortions introduced during the generative process.  Finally, the Overall (OVL)
+dimension provides a holistic score that measures the overall editing performance, acting as a proxy
+for comprehensive human judgment. Notably, the VLM only assesses the video in one aspect per each
+call, guaranteeing that different evaluation dimensions are independently measured. The wordings of
+the custom reasoning prompts utilized for this VLM-based assessment are provided inSection G
+DDetails on Human Evaluation
+D.1Evaluation Setup
+To conduct nuanced, human perceptual quality aligned evaluation, we conducted a comprehensive
+human evaluation study. To maintain a manageable cognitive load for our participants while ensuring
+
+PAGE 28
+                                                                               Tsinghua University  |   28
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Figure 7.The user interface of our human evaluation website.
+
+PAGE 29
+                                                                                              Tsinghua University  |   29
+
+
+diverse coverage, we randomly selected a testset of 25 unique video-prompt combinations.
+   We invite 10 independent human evaluators in this assessment. For each of the 25 evaluation
+instances, participants are presented with the source video, the driving text prompt, and the edited
+videos generated by the evaluated methods. To ensure a strictly blind evaluation and mitigate any
+potential cognitive or brand bias, all model identities are completely anonymized, and the generated
+outputs are randomly shuffled and assigned temporary identifiers ranging from Model A to Model G
+for each individual trial.
+   The evaluators are tasked with rating each generated video on a range from 1 to 5, across three
+critical perceptual dimensions.  Video Quality (VQ) assessed the overall temporal smoothness,
+aesthetic appeal, and absence of generative artifacts. Instruction Adherence (IA) measures how
+accurately the edited video reflected the specific semantic changes requested in the text prompt.
+Finally, Source Preservation (SP) evaluates the model’s ability to retain the unedited background,
+subject identity, and structural layout of the original source video. A custom user interface is designed
+specifically for this evaluation platform, which facilitated simultaneous side-by-side comparisons, is
+illustrated inFigure 7.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+             Figure 8.Head-to-head comparison results with the re-implemented VidTTA [66].
+
+
+D.2Head-to-head Human Evaluation with VidTTA
+As a highly competitive Test-Time Tuning (TTT) baseline that shares an identical foundational
+configuration with our proposed method, our re-implemented version of VidTTA [66] demonstrates
+remarkably strong performance on standard video editing tasks. Because the core optimization
+mechanisms of VidTTA closely parallel those of ElasticTTT, and the generation results demonstrate
+similar patterns, we deliberately exclude it from the broader multi-model human evaluation discussed
+previously, and explicitly conduct ahead-to-headhuman evaluation.
+   Evaluators are presented with a direct side-by-side comparison of videos generated by both
+ElasticTTT and VidTTA, conditioned on the same source video and driving text prompt. The
+positioning of the two models’ outputs is entirely randomized for each trial, and their identities
+remained strictly anonymized. For every video pair, participants were asked to compare the generative
+outputs and cast a single vote indicating whether the first video or the second is better, or if both
+videos are of equal quality. These comparative judgments are made holistically, factoring in Video
+
+PAGE 30
+                                                                                                 Tsinghua University  |   30
+
+
+Quality, Instruction Adherence, and Source Preservation.
+   The quantitative results are illustrated inFigure 8. The aggregated preference data clearly
+indicates that ElasticTTT consistently outperforms the VidTTA baseline across all evaluation
+metrics, securing a vastly higher win rate. Notably, ElasticTTT achieves a significant 42.3% win
+rate over 15.8% in Instruction Adherence, and 36.4% over 25.3% in Overall score. This significant
+margin confirms that ElasticTTT successfully overcomes the inherent limitations of test-time tuning,
+yielding visual outputs that are demonstrably preferred by human observers.
+
+Table 8.Quantitative comparison with prior video editing approaches with 70 TTT stepsBest
+results are highlighted inred, and second-best inblue. * refers that the method is re-implemented with our
+configurations.
+
+
+                                      Methods            VQ↑  IA↑  SP↑ OVL↑
+
+                                      Other Methods
+                                      AnyV2V[33]          3.51   5.89  2.30   4.31
+                                      Ground-A-Video[26]   3.57   4.49  2.42   3.90
+                                      Token-flow[15]        4.47   5.57  4.30   4.83
+                                      Ditto [2]            5.485.95  3.325.62
+                                      Flow-align [30]       5.28   5.447.235.44
+                                      Uniedit [1]           3.876.510.54   5.04
+
+                                      Test-Time-Tuning Methods
+                                      Tune-A-Video* [69]   5.75   6.67  3.62   5.80
+                                      VidTTA*[66]         5.16   6.06  3.86   5.27
+                                      ElasticTTT             6.08   7.02   4.68   6.68
+
+
+EMore Evaluation Results
+E.1Fewer Steps Evaluation
+Although we choose 100 TTT-steps as our final evaluation settings, we additionally evaluate
+ElasticTTT with 70 TTT-steps, comparing with the same group of baselines. Results are illustrated
+inTable 8. Experiments have shown that our method can achieve state-of-the-art results but also
+able to maintain high level editing quality at smaller TTT steps.
+E.2More TTT Steps with TDR
+Because the efficacy of Target Distribution Regularization (TDR) is deeply intertwined with the
+optimization dynamics of the Test-Time Tuning (TTT) process, we empirically evaluate the impact
+of TDR across varying optimization lengths.Figure 9illustrates the overall editing performance
+as a function of the number of TTT steps. As our theoretical analysis predicted, standard TTT
+exhibits a degradation in editing capability as the step count increases. In contrast, incorporating
+TDR consistently enhances overall editing performance across all evaluated TTT step counts, with
+especially significant improvement on large TTT steps, actively preventing the optimization process
+from collapsing.
+   To further quantify this phenomenon, we conduct an ablation study extending the optimization to
+an aggressive 300 TTT steps. As detailed inTable 9, removing TDR leads to a drastically compro-
+mised Video Quality (VQ), Instruction Adherence (IA) and Overall (OVL) score, demonstrating the
+severe conditioning collapse. The increase in Source Preservation illustrates the overfitting brought
+by TTT without the controlled stochasticity. The 300 steps experiment exhibits a largely more
+significant result than the ablation study in Sec. 4.3, as the model overfits step-by-step, exacerbating
+the prior collapse phenomenon gradually through training.
+
+PAGE 31
+                                                                                               Tsinghua University  |   31
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+          Figure 9.Comparison of Overall scores for different TTT steps, with and without TDR
+
+                           Table 9.Quantitative results of TDR with 300 TTT steps.
+
+                                 Methods          VQ↑ IA↑ SP↑ OVL↑
+                                 w/o TDR         6.09  6.28 6.676.13
+                                 Full (ElasticTTT)         6.31    6.69   6.38     6.50
+
+
+E.3Efficient Alignment-Editing Trade-off Via TDR
+In sensitive applications, particularly those involving human faces, source preservation is a paramount
+concern; even minor structural alterations can result in severely unnatural artifacts or loss of identity.
+While adjusting the TTT step count serves as an effective mechanism to control the degree of editing
+and source preservation, an inherent trade-off exists: enforcing stricter alignment with the reference
+video inevitably degrades semantic alignment and overall editing quality. Incorporating our TDR
+module significantly mitigates this issue, enabling robust reference alignment with minimal semantic
+sacrifice. Empirically, when increasing the TTT steps from 100 to 300, employing TDR yields a
+highly efficient trade-off: a 1-point drop in OVL translates to a substantial 5-point gain in SP. In
+contrast, without TDR, the identical semantic cost yields a mere 2.7-point improvement in SP.
+FCorrelation Analysis of VLM and Human Judgments
+
+
+
+
+
+
+
+
+
+
+
+
+
+               Figure 10.Correlation visualization between VLM score vs. Human Evaluation
+
+PAGE 32
+                                                                                                      Tsinghua University  |   32
+
+
+Table 10.The      p-values of two-sided Pearson correlation significance tests between human evaluation scores
+and VLM-given scores.Redrepresenthighly significant at the 0.01 levelandbluerepresentstatistically
+significant at the 0.05 level.
+
+                             methods             VQ    IA     SP     OVL
+
+                             Flow-align [29]       0.0172 0.0001 0.00050.0025
+                             Ditto [2]             0.07470.00000.09310.0000
+                             Uniedit [1]          0.01160.01260.00060.0360
+                             AnyV2V [33]         0.05440.00050.00000.0223
+                             Ground-A-Video [26]  0.85950.00000.1202  0.3907
+                             Token-flow [15]      0.00700.00000.04380.0000
+                             ElasticTTT0.00990.02200.00330.0038
+
+Table 11. Pearson correlation coefficient (     r) between VLM-given scores and human evaluation scores.
+ Strongr≥0.5;          Moderate0.3≤r <0.5;             Weakr <0.3.
+
+                            Methods               VQ      IA     SP    OVL
+
+                            Flow-Align [29]                 0.4041       0.7077     0.6310     0.5777
+                            Ditto [2]                       0.3084       0.8686     0.3146     0.7760
+                            UniEdit [1]                     0.5265       0.4945     0.6812     0.4219
+                            AnyV2V [33]                     0.3999       0.6388     0.7474     0.4595
+                            Ground-A-Video [26]            −0.1498       0.6103     0.2673     0.1795
+                            Token-Flow [15]                 0.5358       0.7119     0.3899     0.7405
+                            ElasticTTT                      0.5922       0.4245     0.5907     0.5915
+
+
+    To rigorously assess the agreement between our automated Vision-Language Model (VLM)
+evaluation and human perceptual judgments, we compute the Pearson correlation coefficient (r)
+across four core dimensions: Instruction Adherence (IA), Source Preservation (SP), Video Quality
+(VQ), and the Overall score (OVL). For a sample size of n = 25video clips, the correlation coefficient
+between the VLM-assigned scores (x  i) and the human evaluation scores (y  i) is calculated as:
+                                                       Pn
+                                       r=    pPn          i=1 (x  i −¯x)(y            i −¯y)Pn
+
+                                                    i=1 (x  i −¯x)          2 · pi=1 (y  i −¯y)          2                       (30)
+where ¯x  and ¯y  denote the respective sample means. This coefficient, bounded within[        −1, 1], quantifies
+the strength of the linear relationship between the two scoring paradigms.
+    To evaluate the statistical significance of these observed correlations, we formulate a two-sided
+hypothesis test. Let ρ denote the true population correlation coefficient. We define our null hypothesis
+against the alternative hypothesis as follows:
+                                               H0 :ρ= 0 vs.H              1 :ρ̸= 0                           (31)
+To assess the evidence against H0, which posits that any observed correlation is strictly due to
+random sampling variance, we compute thet-statistic:r
+                                                         t=r       n−2
+                                                                   1−r       2                                  (32)
+
+PAGE 33
+                                                                                                  Tsinghua University  |   33
+
+
+    Under the null hypothesis, this test statistic follows a Student’s  t-distribution with degrees of
+    freedom df  = n−   2. For our evaluation sample,   df  = 23. Based on this     t-statistic, we calculate
+    the corresponding two-sided  p-value, representing the probability of observing a correlation as
+    extreme as the computed r entirely by chance (assuming H0 holds). A sufficiently small p-value
+    provides strong evidence to reject H0 in favor of H1, indicating a statistically significant linear
+    relationship. The specific p−values   and significant levels are demonstrated inTable 10. The specific
+    Pearson correlation coefficients for each of the seven evaluated models are reported inTable 11, with
+    categorization thresholds adopted from Cohen’s established guidelines [9].
+       Furthermore, we visualize this alignment inFigure 10.  Each data point in the scatter plot
+    represents an individual editing task, with its spatial coordinates corresponding to the mean VLM
+    and human evaluation scores averaged across all seven models. In the figure caption, r denotes the
+    correlation coefficient and p denotes the corresponding p-value for statistical significance testing. An
+    asterisk (*) indicates that the correlation is statistically significant, typically with p < 0.05. More
+    asterisks (*) represent a higher significance.
+       Ultimately, these quantitative analyses reveal a strong, positive, and statistically significant linear
+    correlation between VLM scoring and human evaluation in the vast majority of cases. This robust
+    alignment demonstrates that our VLM-based metrics serve as a highly reliable and scalable proxy
+    for human visual judgment.
+    GPrompt Design for VLM Judgment
+    To ensure the reproducibility of the results, we list the prompt for GPT-5 evaluation below:
+
+
+ 1  " You   will   be   given   two   frame   sequences:
+ 2  -   Sequence   A: original   video   frames
+ 3  -   Sequence   B: edited   video   frames
+ 4  You   are   scoring   a   video   editing   result   from 0 to 10.
+ 5  Please   assign   scores   more   dispersedly   based   on   the   actual   situation
+ 6  in   the   video .
+ 7
+ 8  Scoring   rubric:
+ 9  1)   Edit   fulfillment   ( highest   weight ):
+10does   edited   video   follow   edited   prompt   vs   original   prompt ?
+112)   Content   preservation:
+12keep   unrelated   content / identity / background   when   they   should   remain .
+133)   Temporal   and   visual   consistency:
+14stable   motion, no   obvious   artifacts / flicker .
+15
+16Return   strict   JSON   only   with   keys:
+17{" score_0_10": number, " reason ": string, " confidence ": number}
+18Where   score_0_10 in [0,10], confidence   in [0,1], reason   <= 80 words ."
+
+                                        Listing 1.VLM prompt for Overall Score
+
+
+    "You   will   be   given   two   frame   sequences :
+    -   Sequence   A:   original   video   frames
+    -   Sequence   B:   edited   video   frames
+    You   are   scoring   a   video   editing   result   from   0   to   10.
+    Please   assign   scores   more   dispersedly   based
+    on   the   actual   situation   in   the   video .
+
+PAGE 34
+                                                                                               Tsinghua University  |   34
+
+
+
+
+"You   are   scoring   a   edited   video   quality   from   0   to   10.
+Please   assign   scores   more   dispersedly   based
+on   the   actual   situation   in   the   video ."
+             " Scoring   rubric :"
+             "1)   image   quality :
+             the   image   from   the   edited   video   is   of   high   quality ,
+             should   be   sharp   and   clear ."
+             "2)   Aesthetic   score :
+             the   edited   video   is   aesthetically   pleasing ,
+             the   motion   is   smooth   and   natural ."
+             "3)   Background   consistency :
+             the   background   is   consistent   with   the   original   video ,
+             no   obvious   artifacts / flicker ."
+             "4)   subject   consistency :
+             the   object   is   consistent   with   the   original   video ,
+             no   obvious   artifacts / flicker ."
+             "5)   motion   smoothness :
+             the   motion   is   smooth   and   natural ,
+             no   obvious   artifacts / flicker ."
+             " Return   strict   JSON   only   with   keys :"
+             ’{" score_0_10 ":   number ,   " reason ":   string ,   " confidence ":   number }’
+             " Where   score_0_10   in   [0 ,10] ,   confidence   in   [0 ,1] ,
+             reason   <=   80   words ."
+
+Return   strict   JSON   only   with   keys :
+{" score_0_10 ":   number ,   " reason ":   string ,   " confidence ":   number }
+Where   score_0_10   in   [0 ,10] ,   confidence   in   [0 ,1] ,
+reason   <=   80   words ."
+
+                                    Listing 2.VLM prompt for Video Quality
+
+
+
+"You   will   be   given   two   frame   sequences :
+-   Sequence   A:   original   video   frames
+-   Sequence   B:   edited   video   frames
+You   are   scoring   a   video   editing   result   from   0   to   10.
+Please   assign   scores   more   dispersedly   based
+on   the   actual   situation   in   the   video .
+
+"You   are   scoring   a   video   editing   result   from   0   to   10.
+Please   assign   scores   more   dispersedly   based
+on   the   actual   situation   in   the   video ."
+             " Scoring   rubric :"
+             "1)   Semantic   alignment :
+             does   edited   video   follow   edited   prompt   vs   original   prompt ?"
+
+             " Return   strict   JSON   only   with   keys :"
+             ’{" score_0_10 ":   number ,   " reason ":   string ,   " confidence ":   number }’
+             " Where   score_0_10   in   [0 ,10] ,   confidence   in   [0 ,1] ,
+             reason   <=   80   words ."
+Return   strict   JSON   only   with   keys :
+{" score_0_10 ":   number ,   " reason ":   string ,   " confidence ":   number }
+Where   score_0_10   in   [0 ,10] ,   confidence   in   [0 ,1] ,   reason   <=   80   words ."
+
+PAGE 35
+                                                                                               Tsinghua University  |   35
+
+
+
+
+                                         Listing 3.VLM prompt for Video
+
+
+"You   will   be   given   two   frame   sequences :
+-   Sequence   A:   original   video   frames
+-   Sequence   B:   edited   video   frames
+You   are   scoring   a   video   editing   result   from   0   to   10.
+Please   assign   scores   more   dispersedly   based
+on   the   actual   situation   in   the   video .
+
+"You   are   scoring   a   video   editing   result   from   0   to   10.
+Please   assign   scores   more   dispersedly   based
+on   the   actual   situation   in   the   video ."
+             " Scoring   rubric :"
+             "1)   How   much   the   details   in   the   background
+             (the   place   that   should   not   be   edited )   are   consistent
+             with   the   original   video ?"
+
+             ’{" score_0_10 ":   number ,   " reason ":   string ,   " confidence ":   number }’
+             " Where   score_0_10   in   [0 ,10] ,   confidence   in   [0 ,1] ,
+             reason   <=   80   words ."
+
+                                 Listing 4.VLM prompt for Source Preservation
+
+
+HDemonstration of Asynchronous Noise Scheduling Masks
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                  Figure 11.Visual illustration of our mask area and the final edited video.
+
+PAGE 36
+                                                                                              Tsinghua University  |   36
+
+
+   InFigure 11, we illustrate the mask used for Asynchronous Noise Scheduling (Async-NS) generated
+by Grounded-SAM2 [57].
+   We showcase two different editing scenarios of the same reference video to further demonstrate
+the relationship between editing prompt and mask area. The second and third row show the masked
+areas and the fourth and fifth row are our final editing results.
+I Limitations and Future Work
+I.1Limitation
+Although our model can achieve state-of-the-art performance in all editing tasks, it still suffers from
+a few limitations. Firstly, the TTT nature of our model leads to more computation cost compared to
+those training-free methods. Secondly, in some situation, we found that over-specification of a certain
+area in the video can also limit the editing capabilities of other areas. We infer that this phenomenon
+may be caused by the over-optimization of the self-attention layers during the Test-Time-Tuning
+process.
+I.2Future Work
+Currently, our Asynchronous Noise Scheduling relies on explicit masks generated by external models
+like Grounded-SAM2. Future work could eliminate this dependency by dynamically extracting
+spatial masks directly from the diffusion model’s internal cross-attention maps during the initial
+TTT steps, creating a fully end-to-end framework.
+   Also, we aim to extend ElasticTTT to handle long-context or multi-shot videos. By introducing
+temporal chunking or sliding-window TTT, we can ensure temporal consistency across hundreds of
+frames without exceeding standard VRAM constraints.
+J More Demonstrations
+InFigure 12, we further show two challenging cases with increased motion and complex postures.
+InFigure 13, we demonstrate two more cases comparing to other video editing methods.
+
+PAGE 37
+                                                                                              Tsinghua University  |   37
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                     Figure 12.Two more challenging cases.
+
+KSocial Impact and Ethical Concerns
+K.1Social Impact
+K.1.1Positive Social Impact
+ElasticTTT serves as an accessible and highly effective framework that democratizes video editing for
+a broad user base. By enabling intuitive modifications solely through natural language instructions,
+it eliminates the steep learning curve traditionally associated with professional-grade software such
+as DaVinci Resolve. Furthermore, our model offers substantial value to professional creators by
+automating routine editing tasks, thereby significantly accelerating workflows and reducing both
+temporal and financial production costs.
+K.1.2Potential Risk
+Although our proposed ElasticTTT democratizes high-quality video editing, it inherently carries
+risks related to malicious video synthesis. The ability to precisely edit specific regions of a video
+could be misused to create convincing counterfeit content, such as placing individuals in fabricated
+scenarios without their consent. This contributes to the broader societal challenge of deepfakes and
+misinformation propagation. We strictly condemn the use of our method for generating deceptive
+content. To safeguard against such misuse, we suggest that downstream applications of our framework
+incorporate invisible watermarking and pair the technology with advanced synthetic media detection
+algorithms.
+K.2Ethical Concerns for Human Evaluation
+Our human evaluation framework is designed in strict compliance with ethical research standards.
+First, allevaluatorsengagedintheassessmentstrictlyonavoluntarybasis, retainingtheunconditional
+rightto optout atany stage withoutfacing any negativerepercussions. Second, weenforced arigorous
+data privacy policy; all collected feedback was entirely anonymized, ensuring that no personally
+
+PAGE 38
+                                                                                                         Tsinghua University  |   38
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Figure 13.Visual comparisons with other methods. Our method strictly follows the editing instructions
+while successfully preserving the details in unedited regions.
+
+PAGE 39
+                                                                                              Tsinghua University  |   39
+
+
+identifiable details were ever recorded. Furthermore, the study is purely observational. The core task
+merely requires human subjects to review standard synthesized videos, which completely shields
+them from physical hazards, psychological stress, or any offensive visual stimuli. Consequently, our
+methodology avoids any invasive interventions that might compromise participant well-being.
+K.3Safeguard
+It is quite essential to implement proper safeguards when developing user-friendly video editing
+software or platform. To ensure a thoroughly vetted and secure assessment environment for our
+human evaluation, we strictly sampled videos from our curated dataset, which is constructed based
+on the renowned DAVIS benchmark. This deliberate selection process guarantees that all visual
+content is benign, thereby actively preventing the inadvertent inclusion of inappropriate, sensitive,
+or unvetted media commonly found on the internet.

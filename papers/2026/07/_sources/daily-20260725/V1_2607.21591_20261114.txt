@@ -1,0 +1,5593 @@
+Inference-Time Scaling of Diffusion Models via Progressive Seed Pruning
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1
+Introduction
+Contributions.
+2
+Related Work
+2.1
+Using Rewards to Steer Diffusion
+2.2
+Scaling Inference Compute with Gradient-Free Rewards
+2.3
+Adaptive Particle Counts in Particle Filtering and Pruning
+3
+Progressive Seed Pruning
+3.1
+Preliminaries
+Diffusion and Flow-Matching Models
+Diffusion models.
+Flow-matching models.
+Setup and Assumptions
+Intermediate Reward Estimates
+3.2
+Progressive Seed Pruning (
+PSP
+)
+Pruning intervals.
+3.3
+Compute Budget and the Effective Multiplier
+4
+Experiments
+4.1
+Backbone Models
+4.2
+Baselines and Main Comparison
+4.3
+Human Evaluation
+4.4
+Scaling with Compute
+4.5
+Computational Overhead
+4.6
+Tuning
+PSP
+Schedule
+4.7
+Comparison to Finetuned Models
+4.8
+PSP
+over Multiple Prompts
+5
+Discussion
+References
+S1
+Analysis of Intermediate Rewards
+S2
+Generalization of tuned schedules and reward saturation.
+S3
+Experiments with HPS Guidance
+S4
+Stochasticity for Stable Diffusion 3.5
+Standard
+stochastic_sampling
+implementation.
+Our controlled stochastic modification.
+Gamma sweep on held-out tuning data.
+S5
+PSP
+Schedule Grid Search
+Compute-efficient search protocol.
+What is searched.
+Budget constraint.
+Search grids used in our scripts.
+Selection criterion.
+S6
+Prompt Rewriting
+How rewriting is used in search.
+Why GenEval scoring is still valid.
+Prompt:
+S7
+Experimental Details
+Baselines and Main Comparison
+Models and prompts.
+Methods compared.
+Evaluation protocol.
+Scaling with Compute
+Goal and setup.
+Scaling strategy.
+Plotted quantities.
+FLOPs accounting.
+Analysis of Intermediate Rewards
+Intermediate–final reward correlation.
+Survival rate of the final-best sample under pruning.
+Regret after pruning.
+Tuned
+PSP
+Schedules
+Chosen schedules (tuned setting).
+Comparison to Finetuned Models
+Models.
+Protocol.
+Guidance and schedule.
+S8
+Predicted Clean Images (
+x
+^
+0
+\hat{x}_{0}
+) Examples
+S9
+Generation Examples
+S10
+Human Evaluations
+Recruitment and participants.
+Study organization.
+Annotation task and interface.
+Quality control.
+Assignment and de-duplication.
+Aggregation and agreement.
+Validation against prior work.
+License: arXiv.org perpetual non-exclusive license
+arXiv:2607.21591v1 [cs.CV] 23 Jul 2026
+Inference-Time Scaling of Diffusion Models via Progressive Seed Pruning
+Rogério Guimarães
+Affiliation:
+California Institute of Technology, Pasadena CA 91125, USA
+https://vision.caltech.edu
+E-mail
+{rogerio,perona}@caltech.edu
+Pietro Perona
+Affiliation:
+California Institute of Technology, Pasadena CA 91125, USA
+https://vision.caltech.edu
+E-mail
+{rogerio,perona}@caltech.edu
+Abstract
+Diffusion and flow-matching models dominate conditional image generation, yet inference-time scaling for these models is far less developed than for autoregressive language models. Because final quality is highly sensitive to the initial noise seed, many approaches spend extra compute on seed search or resampling under a black-box reward, but typically maintaining a constant memory footprint throughout inference. We show that relaxing this constraint enables an underexplored inference-time scaling axis: by front-loading exploration, evaluating many seeds early, and pruning aggressively, we can use a fixed compute budget more effectively.
+Progressive Seed Pruning
+(
+PSP
+) scores intermediate denoised estimates and progressively narrows the candidate set so that only promising trajectories are fully denoised, while keeping the total number of model evaluations fixed. Across diffusion and flow-matching backbones,
+PSP
+consistently improves reward-guided selection and achieves higher GenEval scores (automated) and better human evaluation on prompt-alignment than best-of-
+N
+N
+, importance-sampling, and tree-search baselines at matched compute. Project page:
+vision.caltech.edu/psp
+. Code:
+github.com/rogerioagjr/psp
+Keywords:
+Diffusion models flow matching inference-time scaling reward-guided generation prompt alignment particle filtering
+1
+Introduction
+Figure 1
+:
+Examples of image generation improvement with
+PSP
+.
+SDXL generations using a standard sampler and three gradient-free inference-time scaling strategies under a fixed compute multiplier
+N
+¯
+=
+4
+\bar{N}=4
+:
+BoN
+, FK-Steering (importance-sampling based), and our
+PSP
+. We show examples from GenEval prompts in which
+PSP
+improves on
+BoN
+and FK-Steering, satisfying prompt constraints (full results in
+Tab.
+1
+).
+Diffusion
+[
+38
+,
+16
+,
+40
+]
+and Flow Matching models
+[
+26
+,
+25
+]
+have become the default engines for conditional image and video generation. At the same time, a central lesson from large language models is that
+inference-time scaling
+can be as important as training-time scaling: additional compute at test time, via search, sampling, and verification, can yield large quality gains
+[
+50
+,
+2
+,
+7
+,
+49
+,
+42
+]
+. For diffusion-style generators, the dominant knob has been to increase denoising steps, but this is often an inefficient way to spend extra compute.
+A growing body of work points to a different lever: for modern text-to-image systems, the
+random seed
+(initial noise) can strongly influence generation quality
+[
+33
+,
+47
+]
+. This motivates inference-time strategies that treat generation as
+search
+over seeds guided by a black-box reward model. Early work showed that Best-of-N (
+BoN
+) already scales better than using more timesteps
+[
+28
+]
+, but it fully denoises many candidates that are unlikely to win.
+Recent methods use
+intermediate
+reward signals to allocate compute more efficiently, via importance sampling
+[
+36
+]
+or tree search
+[
+23
+,
+52
+,
+30
+]
+. These approaches are gradient-free and require no backbone finetuning, but typically enforce a
+fixed
+number of parallel samples (constant memory) throughout the trajectory. In contrast, particle filtering has long studied variable particle counts and early pruning
+[
+13
+]
+, but this idea has not been thoroughly stress-tested for modern diffusion-style image generation.
+In this paper we revisit a simple question:
+if we relax the constant-memory constraint, how should we allocate compute over the denoising process?
+Intermediate reward estimates often become informative relatively early. That suggests a straightforward strategy: begin with a large pool of seeds, advance them only until reward signals become meaningful, prune them progressively, and reserve the remaining denoising budget for a shrinking set of promising candidates.
+We study a simple instantiation of this idea,
+Progressive Seed Pruning
+(
+PSP
+).
+PSP
+begins from a large pool of noise seeds, scores intermediate denoised estimates, and prunes on a predetermined schedule so that only promising trajectories receive the remaining denoising budget. This front-loads exploration and improves reward-guided selection over prior inference-time scaling baselines while keeping the total number of model evaluations fixed. Using a fixed schedule also aligns with deployment: predetermined prune points and survivor counts make each interval’s memory footprint and runtime predictable, facilitating allocation on its ideal setting: multi-GPU servers with elastic. Taken together, our results suggest that
+variable particle populations
+are a simple, general, and deployment-friendly design principle for inference-time scaling in modern generative models.
+Contributions.
+1.
+We identify
+constant-memory inference
+as an unnecessary restriction and show that
+time-varying particle counts
+are a strong inference-time scaling principle for diffusion/flow models under black-box rewards when used to front-load compute and consider a larger pool of initial noise seeds.
+2.
+We demonstrate consistent gains of
+PSP
+over
+BoN
+, importance-sampling, and tree-search baselines at matched compute across diffusion and flow-matching backbones on
+both automated metrics and human evaluation
+, and show that
+performance scales with compute
+.
+3.
+We show that determinism enables
+offline schedule search
+: pruning schedules can be simulated from cached intermediate rewards without rerunning the generator, enabling rapid per-task adaptation.
+2
+Related Work
+2.1
+Using Rewards to Steer Diffusion
+A common way to use rewards for conditional generation is
+gradient-based guidance
+[
+6
+,
+1
+]
+, which backpropagates gradients of a differentiable objective to bias the sampling trajectory or the initial noise
+[
+41
+]
+towards higher reward. While effective, this requires differentiable rewards and adds significant inference overhead due to gradient computation and extra evaluations, making it less practical when rewards are black-box or expensive.
+Another option is to directly
+finetune
+the generative backbone to maximize a reward with Reinforcement Learning
+[
+4
+,
+48
+]
+or preference objective
+[
+43
+]
+. This can improve default sampling without requiring inference-time search, but it comes at the cost of additional training of large generative models and the associated engineering overhead. In contrast,
+PSP
+is training-free and gradient-free, making it straightforward to apply off-the-shelf across rewards and across both diffusion and flow-matching backbones.
+2.2
+Scaling Inference Compute with Gradient-Free Rewards
+Recent methods use
+intermediate
+signal from black-box reward functions to scale compute at inference time efficiently by running multiple samples in parallel allocating compute to the most promising ones. FK-Steering
+[
+36
+]
+views diffusion inference through the lens of a
+Feynman–Kac interacting particle system
+[
+8
+,
+5
+]
+and generalizes importance-sampling approaches, like TDS
+[
+44
+]
+and SVDD
+[
+24
+]
+. It maintains a population of particles and periodically reweights and resamples them using potentials derived from intermediate reward estimates.
+Another prominent line of work casts inference-time sample selection as a tree search over the denoising trajectory
+[
+52
+,
+23
+,
+34
+]
+. We choose DSearch
+[
+23
+]
+as their main representative in our
+fixed-budget
+per generation setting. It performs a beam-style search over partial trajectories, shrinking the beam over time while increasing branching (multiple children per candidate) to better estimate value from intermediate states.
+Other related approaches pursue a different objective by allocating
+adaptive per-prompt compute
+, revisiting earlier steps for refinement and extending inference until a stopping rule indicates the generation is satisfactory
+[
+52
+,
+22
+]
+.
+A shared assumption in both FK-Steering and DSearch is a
+constant memory budget
+during inference: the maximum number of simultaneously explored samples per step is kept roughly fixed. Our work departs from this design choice by relaxing the constant-memory constraint and instead using early pruning to spend more compute on considering a larger set of initial seeds.
+2.3
+Adaptive Particle Counts in Particle Filtering and Pruning
+In classical particle filtering and sequential Monte Carlo, it is common to propagate a fixed number of particles at every time step, even though the complexity of the target distribution can vary significantly over time. A long-standing line of work therefore studies
+adaptive
+particle counts to allocate computation where it is most needed. KLD-sampling adapts the number of particles to satisfy a prescribed approximation-quality bound measured via a Kullback–Leibler criterion, using more particles in ambiguous phases and fewer once the posterior concentrates
+[
+13
+]
+. More recent “adaptive
+N
+N
+” particle filters adjust particle counts based on online predictive statistics and provide guarantees showing how error bounds track these updates over time
+[
+10
+]
+. In parallel, the Multi-Armed Bandit literature heavily relies on
+Successive Halving
+[
+19
+,
+17
+]
+, an algorithm that optimally distributes a fixed compute budget by evaluating a massive pool of configurations and iteratively discarding the worst-performing half. This is similar to our default pruning schedule (
+Sec.
+4.6
+), but
+PSP
+is more flexible and allows for searching for optimal schedules for a given task, rewards, and prompts.
+Our work can be seen as a simple application of these adaptive-particle and early-pruning ideas to reward-guided inference for diffusion image generation. Although the particle-filtering literature explores richer adaptive strategies, we show that a fixed, predetermined pruning schedule already captures much of the benefit of adaptive particle counts for conditional image generation.
+The allocation principle itself is classical, yet prior reward-guided diffusion methods largely
+fix parallelism
+. The closest exception is the adaptive sampler of
+[
+20
+]
+, termed
+rollover budget forcing
+, which spends compute unevenly over the course of inference. However, they allocate in the opposite direction to us: instead of considering a larger pool of seeds early, they conserve budget early and resample more heavily later. For tasks like prompt alignment, this misplaces compute where it matters least, since the important features are coarse and thus largely fixed early in the generative process
+[
+31
+]
+, a property already exploited when using diffusion backbones for perception tasks
+[
+27
+,
+15
+]
+. Therefore, their adaptive sampler alone gains little over other sampling and search methods. By contrast, we show that relaxing constant memory to expand the pool of initial seeds early and prune over time is a surprisingly strong baseline for modern diffusion
+and
+flow-matching generators.
+3
+Progressive Seed Pruning
+Figure 2
+:
+Compute allocation profiles for inference-time scaling.
+Top
+: example reward trajectories (ImageReward) over denoising progress for multiple candidates.
+Bottom
+: compute allocated per candidate as a function of progress.
+Left:
+BoN
+runs
+N
+N
+full trajectories and selects the best final reward.
+Middle:
+importance-sampling-style methods (e.g., FK-Steering) maintain a constant particle count and periodically resample based on intermediate rewards (red crosses indicate discarded samples).
+Right:
+PSP
+starts with more candidates and prunes low-reward trajectories early, concentrating the remaining denoising budget on a shrinking survivor set.
+In this illustration,
+PSP
+considers twice as many initial seeds as the other methods under the same total number of denoising steps.
+3.1
+Preliminaries
+Diffusion and Flow-Matching Models
+We consider conditional generative models that transform noise into a sample through a sequence of updates, conditioned on
+c
+c
+(e.g., a text prompt).
+Diffusion models.
+In diffusion
+[
+38
+,
+16
+,
+40
+]
+, a forward noising process defines
+q
+⁡
+(
+x
+t
+∣
+x
+0
+)
+q(x_{t}\mid x_{0})
+for
+t
+∈
+{
+1
+,
+…
+,
+T
+}
+t\in\{1,\ldots,T\}
+, and a learned model parametrizes a reverse process
+p
+θ
+​
+(
+x
+t
+−
+1
+∣
+x
+t
+,
+t
+,
+c
+)
+p_{\theta}(x_{t-1}\mid x_{t},t,c)
+.
+In common
+ϵ
+\epsilon
+-prediction parameterizations, the network predicts
+ϵ
+θ
+​
+(
+x
+t
+,
+t
+,
+c
+)
+\epsilon_{\theta}(x_{t},t,c)
+and a sampler (e.g., DDIM
+[
+39
+]
+) uses it to produce
+x
+t
+−
+1
+x_{t-1}
+.
+Importantly, the same network output yields a denoised estimate of the clean sample,
+x
+^
+0
+(
+x
+t
+,
+t
+,
+c
+)
+≈
+𝔼
+[
+x
+0
+∣
+x
+t
+,
+t
+,
+c
+]
+,
+\hat{x}_{0}(x_{t},t,c)\;\approx\;\mathbb{E}[x_{0}\mid x_{t},t,c],
+(1)
+which is routinely computed inside samplers and can be reused for intermediate scoring.
+Flow-matching models.
+Flow matching models
+[
+26
+,
+25
+]
+learn a time-dependent velocity field
+v
+θ
+​
+(
+x
+,
+t
+,
+c
+)
+v_{\theta}(x,t,c)
+that defines an ODE (or SDE) transporting noise to data.
+Sampling typically integrates the ODE from a high-noise state to a clean sample using a numerical solver (e.g., Euler Discrete
+[
+12
+,
+11
+]
+), yielding discrete states
+{
+x
+t
+}
+\{x_{t}\}
+at a chosen set of noise levels.
+With standard parameterizations used in practice, the same velocity prediction can be used to form a clean estimate via a one-step “extrapolation” to the zero-noise endpoint,
+x
+^
+0
+​
+(
+x
+t
+,
+t
+,
+c
+)
+=
+x
+t
+−
+σ
+t
+​
+v
+θ
+​
+(
+x
+t
+,
+t
+,
+c
+)
+,
+\hat{x}_{0}(x_{t},t,c)\;=\;x_{t}-\sigma_{t}\,v_{\theta}(x_{t},t,c),
+(2)
+where
+σ
+t
+\sigma_{t}
+denotes the current noise scale in the solver schedule.
+As with diffusion, this estimate is already implicit in the solver update and can be extracted at negligible additional model cost.
+Setup and Assumptions
+We assume a conditional generator like diffusion or flow mathing
+p
+θ
+p_{\theta}
+that produces a sample by iterating discrete transitions
+p
+θ
+​
+(
+x
+t
+−
+1
+∣
+x
+t
+,
+t
+,
+c
+)
+p_{\theta}(x_{t-1}\mid x_{t},t,c)
+for
+t
+∈
+{
+T
+,
+…
+,
+1
+}
+t\in\{T,\ldots,1\}
+from a known noise distribution.
+(Continuous-time solvers are handled by discretizing and applying pruning at discrete solver steps.)
+We also assume a black-box reward function
+r
+⁡
+(
+x
+,
+c
+)
+r(x,c)
+defined on
+clean
+samples (e.g., an aesthetic or preference model).
+Our goal is to maximize reward under a fixed inference compute budget.
+Intermediate Reward Estimates
+PSP
+relies on a cheap intermediate proxy for the final sample.
+At each step, we compute a denoised estimate
+x
+^
+0
+​
+(
+x
+t
+,
+t
+,
+c
+)
+\hat{x}_{0}(x_{t},t,c)
+and score it:
+s
+t
+=
+r
+⁡
+(
+x
+^
+0
+​
+(
+x
+t
+,
+t
+,
+c
+)
+,
+c
+)
+.
+s_{t}\;=\;r(\hat{x}_{0}(x_{t},t,c),c).
+(3)
+Crucially, computing
+x
+^
+0
+\hat{x}_{0}
+reuses quantities already produced by the generator (noise prediction or velocity prediction), so
+PSP
+does not require extra generator forward passes beyond those used for denoising. Examples of these denoised estimates
+x
+^
+0
+\hat{x}_{0}
+at different timesteps and across backbones can be found in
+Sec.
+S8
+.
+3.2
+Progressive Seed Pruning (
+PSP
+)
+Algorithm 1
+Progressive Seed Pruning (
+PSP
+)
+Input:
+Generator
+p
+θ
+p_{\theta}
+, reward
+r
+⁡
+(
+⋅
+,
+c
+)
+r(\cdot,c)
+, condition
+c
+c
+, steps
+T
+T
+, schedule
+{
+k
+t
+}
+t
+=
+0
+T
+\{k_{t}\}_{t=0}^{T}
+with
+k
+T
+k_{T}
+initial candidates and
+k
+0
+k_{0}
+final survivors.
+Return:
+Final survivors
+{
+x
+0
+i
+}
+i
+=
+1
+k
+0
+\{x_{0}^{i}\}_{i=1}^{k_{0}}
+Sample
+x
+T
+i
+∼
+𝒩
+⁡
+(
+0
+,
+I
+)
+x_{T}^{i}\sim\mathcal{N}(0,I)
+for
+i
+∈
+[
+k
+T
+]
+i\in[k_{T}]
+S
+←
+{
+x
+T
+i
+}
+i
+=
+1
+k
+T
+S\leftarrow\{x_{T}^{i}\}_{i=1}^{k_{T}}
+for
+t
+∈
+{
+T
+,
+…
+,
+1
+}
+t\in\{T,\dots,1\}
+do
+Predict clean:
+x
+^
+0
+i
+,
+t
+←
+x
+^
+0
+​
+(
+x
+t
+i
+,
+t
+,
+c
+)
+\hat{x}_{0}^{i,t}\leftarrow\hat{x}_{0}(x_{t}^{i},t,c)
+for each
+x
+t
+i
+∈
+S
+x_{t}^{i}\in S
+Score:
+s
+t
+i
+←
+r
+⁡
+(
+x
+^
+0
+i
+,
+t
+,
+c
+)
+s_{t}^{i}\leftarrow r(\hat{x}_{0}^{i,t},c)
+Prune:
+S
+←
+TopK
+​
+(
+S
+,
+k
+t
+−
+1
+)
+S\leftarrow\text{TopK}\big(S,\,k_{t-1}\big)
+by scores
+{
+s
+t
+i
+}
+\{s_{t}^{i}\}
+Denoise:
+sample
+x
+t
+−
+1
+i
+∼
+p
+θ
+​
+(
+x
+t
+−
+1
+∣
+x
+t
+i
+,
+t
+,
+c
+)
+x_{t-1}^{i}\sim p_{\theta}(x_{t-1}\mid x_{t}^{i},t,c)
+for each
+x
+t
+i
+∈
+S
+x_{t}^{i}\in S
+Update:
+S
+←
+{
+x
+t
+−
+1
+i
+}
+S\leftarrow\{x_{t-1}^{i}\}
+end
+for
+Output:
+return
+S
+S
+Algorithm
+1
+describes
+PSP
+.
+The method begins from a large pool of
+k
+T
+k_{T}
+i.i.d. noise seeds and maintains a survivor set
+S
+S
+of partial trajectories.
+At each step,
+PSP
+:
+(i) forms a denoised estimate
+x
+^
+0
+\hat{x}_{0}
+for each survivor;
+(ii) scores survivors using a black-box reward on
+x
+^
+0
+\hat{x}_{0}
+;
+(iii) prunes to the top
+k
+t
+−
+1
+k_{t-1}
+survivors; and
+(iv) advances only survivors to the next step.
+By pruning early,
+PSP
+spends more of its total budget on evaluating
+more
+initial seeds, while still completing full denoising for the most promising trajectories.
+Pruning intervals.
+In practice, we prune only at a small set of predetermined steps and keep the batch size constant between prune points.
+This is motivated by (a) smoothness of intermediate reward rankings across adjacent steps, and (b) systems considerations: fixed prune points with fixed survivor counts yield predictable memory usage and runtime per interval, simplifying scheduling in distributed inference.
+3.3
+Compute Budget and the Effective Multiplier
+We measure inference compute in
+denoising steps
+.
+If an inference procedure propagates
+k
+t
+k_{t}
+concurrent trajectories at step
+t
+t
+, the total number of generator updates is
+C
+=
+∑
+t
+=
+1
+T
+k
+t
+.
+C\;=\;\sum_{t=1}^{T}k_{t}.
+(4)
+A standard single-sample inference run has
+C
+=
+T
+C=T
+.
+We therefore report the effective compute multiplier
+N
+¯
+=
+C
+/
+T
+\bar{N}=C/T
+, which means that an inference procedure has the same compute as sampling
+N
+¯
+\bar{N}
+times from the regular sampler.
+During inference we must both advance trajectories and compute intermediate scores.
+For diffusion and flow-matching models, the generator forward pass already produces the quantities needed to compute
+x
+^
+0
+\hat{x}_{0}
+, so intermediate scoring does not add additional generator evaluations. Furthermore, we achieve our results with guidance from ImageReward
+[
+46
+]
+, a lightweight model already used as guidance by FK-Steering
+[
+36
+]
+that adds minimal overhead to diffusion inference (see
+Tab.
+2
+.
+4
+Experiments
+4.1
+Backbone Models
+We evaluate on Stable Diffusion v1.5
+[
+35
+]
+and Stable Diffusion XL
+[
+32
+]
+as diffusion models, and Stable Diffusion 3.5 (Large)
+[
+11
+]
+as a flow matching model. We use widely available implementations from HuggingFace with
+T
+=
+64
+T=64
+steps for SD v1.5/SDXL and
+T
+=
+32
+T=32
+solver steps for SD 3.5.
+For
+BoN
+and
+PSP
+, we use deterministic solvers: DDIM
+[
+39
+]
+with
+η
+=
+0
+\eta=0
+for diffusion models and Euler Discrete
+[
+11
+,
+12
+]
+for SD 3.5.
+Thus, all randomness arises from the initial noise seed, matching the intended use of
+PSP
+as seed search.
+FK-Steering relies on stochastic trajectories: in a deterministic setting, resampling generates identical children and wastes compute. For SD v1.5 and SDXL, we follow FK-Steering authors and use DDIM with
+η
+=
+1
+\eta=1
+to inject noise
+[
+36
+]
+. For SD 3.5, however, strong stochasticity can noticeably degrade sampling quality under rectified-flow training, and the default stochastic setting in the public implementation yields poor FK-Steering performance. We therefore use a controlled-noise solver (
+Sec.
+S4
+) that injects Gaussian perturbations with a tunable scale, and we set this scale to the largest value that does not hurt baseline (non-resampled) generation quality.
+4.2
+Baselines and Main Comparison
+Table 1
+:
+Main results under matched compute.
+We compare standard sampling (
+N
+¯
+=
+1
+\bar{N}=1
+),
+BoN
+, our main importance sampling (FK-Steering) and tree-search (DSearch) baselines, other relevant methods for inference-time compute scaling in diffusion (Noise Trajectory Search (NTS), Rollout Budget Forcing (RBF), Breadth-First Search (BFS), SVDD), and
+PSP
+. All results are from our experiments using the public implementation of those methods and selecting parameters to match computational budget and same reward guidance: ImageReward. We report the guidance reward (ImageReward),
+HPS
+, GenEval, and human evaluation scores on final images generated from GenEval prompts.
+PPS
+achieves the best results in prompt-alignment as measured by automated scores (GenEval) and human evaluation
+Model
+Sampler
+T
+T
+N
+¯
+\bar{N}
+IR
+↑
+\uparrow
+HPS
+↑
+\uparrow
+GenEval
+↑
+\uparrow
+Human
+↑
+\uparrow
+SD v1.5
+Standard
+64
+1
+-0.159
+0.257
+0.434
+0.431
+SD v1.5
+Best-of-N
+64
+4
+0.655
+0.273
+0.542
+0.594
+SD v1.5
+FK-Steering
+[
+36
+]
+64
+4
+0.640
+0.261
+0.531
+0.569
+SD v1.5
+DSearch
+[
+23
+]
+64
+4
+0.783
+0.275
+0.506
+0.514
+SD v1.5
+NTS
+[
+34
+]
+64
+4
+0.485
+0.272
+0.478
+-
+SD v1.5
+RBF
+[
+20
+]
+64
+4
+0.670
+0.274
+0.520
+-
+SD v1.5
+BFS
+[
+52
+]
+64
+4
+0.820
+0.263
+0.564
+-
+SD v1.5
+SVDD
+[
+24
+]
+64
+4
+0.731
+0.272
+0.489
+-
+SD v1.5
+PSP
+64
+4
+0.827
+0.278
+0.574
+0.624
+SDXL
+Standard
+64
+1
+0.431
+0.275
+0.529
+0.531
+SDXL
+Best-of-N
+64
+4
+1.098
+0.290
+0.629
+0.682
+SDXL
+FK-Steering
+[
+36
+]
+64
+4
+1.189
+0.284
+0.627
+0.676
+SDXL
+DSearch
+[
+23
+]
+64
+4
+1.186
+0.301
+0.589
+0.649
+SDXL
+NTS
+[
+34
+]
+64
+4
+0.967
+0.298
+0.580
+-
+SDXL
+RBF
+[
+20
+]
+64
+4
+1.133
+0.302
+0.618
+-
+SDXL
+BFS
+[
+52
+]
+64
+4
+1.247
+0.285
+0.636
+-
+SDXL
+SVDD
+[
+24
+]
+64
+4
+0.682
+0.287
+0.556
+-
+SDXL
+PSP
+64
+4
+1.224
+0.294
+0.645
+0.713
+SD 3.5
+Standard
+32
+1
+1.045
+0.297
+0.713
+0.787
+SD 3.5
+Best-of-N
+32
+4
+1.336
+0.304
+0.747
+0.831
+SD 3.5
+FK-Steering
+[
+36
+]
+32
+4
+1.294
+0.284
+0.742
+0.837
+SD 3.5
+DSearch
+[
+23
+]
+32
+4
+1.144
+0.297
+0.704
+0.824
+SD 3.5
+NTS
+[
+34
+]
+32
+4
+1.086
+0.295
+0.699
+-
+SD 3.5
+RBF
+[
+20
+]
+32
+4
+1.253
+0.296
+0.738
+-
+SD 3.5
+BFS
+[
+52
+]
+32
+4
+1.343
+0.285
+0.747
+-
+SD 3.5
+SVDD
+[
+24
+]
+32
+4
+1.113
+0.294
+0.719
+-
+SD 3.5
+PSP
+32
+4
+1.380
+0.306
+0.747
+0.841
+Tab.
+1
+compares gradient-free inference-time scaling strategies under matched compute. We evaluate on GenEval prompts
+[
+14
+]
+and report: (i) the guidance reward (ImageReward
+[
+46
+]
+) of the selected output, (ii)
+HPS
+v2
+[
+45
+]
+as an automated metric for human preference (iii) GenEval
+[
+14
+]
+as a reward-agnostic measure of prompt alignment using detector-based checks, and (iv) human evaluation of prompt-alignment. Results are averaged over 3 random seeds.
+BoN
+runs
+N
+¯
+\bar{N}
+independent full trajectories and selects the highest-reward result (
+Fig.
+2
+, left).
+As an importance sampling baseline, we use FK-Steering
+[
+36
+]
+(
+Fig.
+2
+, middle) with the authors’ recommended hyperparameters (
+λ
+=
+10
+\lambda=10
+,
+K
+=
+4
+K=4
+) and resampling schedule (20%, 40%, 60%, 80% and last step of inference progress). As a tree-search baseline, we use DSearch
+[
+23
+]
+with beam and tree width set to 2 to match the compute of other methods. We also ran experiments with other inference-time compute-scaling methods under a matched computational budget (Noise Trajectory Search (NTS)
+[
+34
+]
+, Rollover Budget Forcing (RBF)
+[
+20
+]
+, Breadth-First Search (BFS)
+[
+52
+]
+, and SVDD
+[
+24
+]
+) but, given the cost of human studies, we report only automated metrics for these and reserve human evaluation for the main comparisons. For
+PSP
+, we use a simple fixed schedule (
+Fig.
+2
+, right): start with
+2
+​
+N
+¯
+2\bar{N}
+seeds, prune to
+N
+¯
+\bar{N}
+at 25% progress, and prune again to
+N
+¯
+/
+2
+\bar{N}/2
+at 50% progress.
+Across all backbones,
+PSP
+improves over standard inference and outperforms all other methods at the same compute in prompt alignment, as measured by GenEval score and human evaluation. Furthermore, although BFS
+[
+52
+]
+outperforms
+PSP
+in reward maximization with the SDXL backbone,
+PSP
+still outperforms BFS and all methods in GenEval and human scores. This shows that
+PSP
+is less susceptible to reward hacking
+[
+37
+]
+, since it focuses on seed selection but does not interfere during the inference process with resampling aimed at increasing reward. Supplemental experiments using HPS for reward guidance are available in
+Tab.
+S1
+, but IR generally leads to better generalization to GenEval, making it the best reward guidance to use in practice.
+The SD 3.5 results also highlight a practical weakness of resampling methods: they require stochasticity to generate diverse children, but stochasticity can degrade flow matching generation, with
+BoN
+performing better than FK-Steering.
+In contrast,
+PSP
+remains effective with deterministic solvers because it allocates compute to seed exploration and early elimination, not to stochastic branching.
+4.3
+Human Evaluation
+The human evaluation results in
+Tab.
+1
+were obtained from online annotators from Prolific with prior AI-evaluation experience. They answered the question “Does the image align with the prompt?” on the images generated from GenEval prompts that were also evaluated with the automated metrics, but a single seed was used per prompt/method/backbone triplet. To our knowledge, this is the first human evaluation of these inference time scaling methods for text-to-image tasks. In total, 249 annotators evaluated 8,295 images (553 per method/backbone pair, the number of GenEval prompts). Each image got 3 evaluations (24,885 ratings total) and majority vote was used to determine if an individual image aligned with its prompt. Annotator agreement was 80.3%.
+PSP
+was the best evaluated method on all three backbones.
+We closesely followed the protocol of
+[
+18
+]
+(see
+Sec.
+S10
+for our study+ details), in which the authors use a similar study to assess differences in human and GenEval evaluations. In their study, they use only the standard samplers and the scores they obtained for them on backbones shared across studies closely match (SDXL: 0.531 vs. 0.566; SD 3.5: 0.787 vs. 0.770), reproducing their results and thus validating the protocol.
+4.4
+Scaling with Compute
+Figure 3
+:
+Scaling behavior of
+PSP
+.
+Left:
+final guidance reward versus compute multiplier
+N
+¯
+\bar{N}
+, comparing
+PSP
+to
+BoN
+at matched compute.
+Middle:
+regret
+of
+PSP
+relative to
+BoN
+with double compute that would select the best seed among all
+2
+​
+N
+¯
+2\bar{N}
+candidates after full denoising; regret decreases with
+N
+¯
+\bar{N}
+, indicating pruning becomes increasingly safe at larger budgets.
+Right:
+reward versus approximate FLOPs, showing that inference-time scaling can allow smaller models with larger
+N
+¯
+\bar{N}
+to match or surpass larger backbones under similar compute.
+To test how effectively
+PSP
+uses additional compute, we scale
+N
+¯
+\bar{N}
+up to 16 by doubling the number of initial seeds and survivor counts while keeping the same fractional prune points.
+Fig.
+3
+(left) shows that
+PSP
+continues to improve with increasing
+N
+¯
+\bar{N}
+and consistently outperforms
+BoN
+at matched compute.
+Because
+PSP
+starts from
+2
+​
+N
+¯
+2\bar{N}
+deterministic trajectories, its best possible output is upper-bounded by the best fully-denoised sample among those
+2
+​
+N
+¯
+2\bar{N}
+seeds.
+Pruning introduces
+regret
+relative to this upper bound when the final best seed is mistakenly discarded early.
+Fig.
+3
+(middle) shows that this regret decreases as compute increases, indicating that intermediate rankings become sufficiently reliable for pruning and that
+PSP
+approaches the
+2
+​
+N
+¯
+2\bar{N}
+-seed upper bound using only the compute of
+N
+¯
+\bar{N}
+full trajectories.
+Finally,
+Fig.
+3
+(right) illustrates that inference-time scaling can change the model-compute tradeoff: smaller backbones with larger
+N
+¯
+\bar{N}
+can outperform larger models at comparable total FLOPs, highlighting
+PSP
+as a practical knob for deployment-time quality scaling.
+4.5
+Computational Overhead
+Table 2
+:
+Computational overhead of
+PSP
+over
+BoN
+.
+Model
+Runtime (s)
+Peak VRAM (GiB)
+BoN
+(
+N
+¯
+=
+4
+)
+(\bar{N}=4)
+PSP
+(
+N
+¯
+=
+4
+)
+(\bar{N}=4)
+BoN
+(
+N
+¯
+=
+8
+)
+(\bar{N}=8)
+BoN
+(
+N
+¯
+=
+4
+)
+(\bar{N}=4)
+PSP
+(
+N
+¯
+=
+4
+)
+(\bar{N}=4)
+BoN
+(
+N
+¯
+=
+8
+)
+(\bar{N}=8)
+SD v1.5
+2.65
+2.99
+4.70
+4.29
+5.30
+5.31
+SDXL
+12.48
+13.74
+23.90
+8.28
+13.27
+10.79
+SD 3.5
+35.97
+37.59
+71.71
+29.85
+34.85
+33.86
+PSP
+adds computational overhead over BoN because its intermediate samples must be decoded by the VAE and the intermediate samples must be scored by the reward model. We quantify this overhead on a single H200 in
+Tab.
+2
+, comparing
+PSP
+, equivalent BoN (
+N
+=
+4
+N{=}4
+), and double compute BoN(
+N
+=
+8
+N{=}8
+) under the same setup as
+Tab.
+1
+. Across all backbones,
+PSP
+adds under little runtime over BoN (
+N
+=
+4
+N{=}4
+) and is close to
+2
+×
+2\times
+faster than BoN (
+N
+=
+8
+N{=}8
+). Relative overhead also diminishes with model size, as each diffusion step becomes proportionally more expensive. Regarding Peak VRAM usage, the built-in VAE slicing option, which decodes images sequentially through the VAE instead of in parallel. This was used in
+Tab.
+2
+, adding less than
+0.15
+​
+s
+0.15\,s
+of runtime and bringing
+PSP
+’s peak VRAM close to BoN(
+N
+=
+4
+N{=}4
+) on SD v1.5 and SD 3.5. SDXL is the one case where it remains noticeably higher, because its VAE is proportionally larger. In effect,
+PSP
+(
+N
+¯
+=
+4
+\bar{N}{=}4
+) considers a BoN(
+N
+=
+8
+N{=}8
+)-sized seed pool at near-BoN(
+N
+=
+4
+N{=}4
+) cost.
+4.6
+Tuning
+PSP
+Schedule
+Figure 4
+:
+Tuning the pruning strategy improves
+PSP
+.
+Left.
+We compare our default, off-the-shelf schedule (solid) to the best schedule found by grid search under the same compute budget (hatched). We search on prompts from the IR Benchmark and report results on prompts from GenEval, using IR as guidance signal.
+Right.
+Visualization of all schedules in the grid search colored by their performance on Benchmark IR. Better schedules above and jitter added for better visualization, with best and default schedules highlighted.
+So far we used a simple default schedule motivated by compute matching. For large enough
+T
+T
+, since
+∑
+i
+=
+0
+k
+1
+2
+i
+=
+2
+−
+1
+2
+k
+\sum_{i=0}^{k}\frac{1}{2^{i}}=2-\frac{1}{2^{k}}
+, a geometric halving schedule lets us evaluate an arbitrarily large number of initial seeds with effective cost multiplier
+N
+¯
+=
+2
+\bar{N}=2
+. Scaling the schedule by a factor
+m
+m
+(multiplying the number of particles at every stage by
+m
+m
+) yields
+N
+¯
+=
+2
+​
+m
+\bar{N}=2m
+. Concretely, there is a tradeoff as larger
+k
+k
+requires pruning to start earlier at less informative stages, so our default schedule (
+Fig.
+2
+, right) has two pruning points, which allows considering
+2
+​
+N
+¯
+2\bar{N}
+initial seeds with compute multiplier
+N
+¯
+\bar{N}
+(double the seeds of
+BoN
+), and uses
+m
+=
+2
+m=2
+(thus
+N
+¯
+=
+4
+\bar{N}=4
+), matching compute settings used in
+[
+36
+]
+. This choice makes
+PSP
+immediately usable off-the-shelf and enables a fair baseline comparison in
+Tab.
+1
+without hyperparameter tuning.
+However,
+PSP
+has a rich design space: the number of initial candidates, the timing of prune points, and the survivor counts can all be varied while maintaining the same total budget. We therefore perform a grid search over schedules that preserve
+N
+¯
+=
+4
+\bar{N}=4
+for each model and reward choice, select schedules that maximize reward on a held-out prompt set (Benchmark
+IR
+; details in
+Sec.
+S5
+), and test on prompts from GenEval. The left panel in
+Fig.
+4
+shows that tuned schedules show little to no improvement over our default schedule on guidance rewards, HPS, and GenEval scores for this task. The right panel shows all schedules searched colored by their performance on IR benchmark, highlighting the optimal chosen schedule and the default schedule we used before without tuning. We can see that they are not dramatically different, so our default halving strategy can be considered a good off-the-shelf configuration. Differences mostly lie in that tuned strategies tend to give up one sample close to the end in order to develop 3 samples beyond 50% of the inference process.
+A key practical advantage is that when sampling is deterministic, this tuning can be done cheaply. We precompute trajectories and intermediate rewards for each prompt across a pool of initial seeds. Because the outcome of
+PSP
+is fully determined by the schedule and the precomputed trajectories, we can simulate many schedules without rerunning the generator, enabling rapid per-task tuning in domains where the default schedule might be far from the optimal one.
+Fig.
+S2
+(left) shows positive correlation between tuning (Benchmark IR) and test set (GenEval) performance across schedules, indicating that better schedules tend to generalize across prompt sets. For our default schedule, the distribution of final IR is also very similar across the two datasets (
+Fig.
+S2
+, middle).
+Fig.
+S2
+(right) shows diminishing returns of IR on GenEval: beyond a high-IR regime, further IR gains translate weakly to GenEval, explaining the smaller GenEval improvements for strong backbones such as SD 3.5.
+PSP
+optimizes whatever guidance signal is provided, and can directly benefit from stronger reward models as they become available.
+4.7
+Comparison to Finetuned Models
+Table 3
+:
+PSP
+complements reward-based finetuning.
+PSP
+on a non-finetuned model exceeds standard sampling on a DPO-finetuned model, and applying
+PSP
+to a DPO-finetuned model yields further gains over
+BoN
+.
+Model
+DPO
+Sampler
+T
+T
+N
+N
+IR
+↑
+\uparrow
+GenEval
+↑
+\uparrow
+SD v1.5
+✓
+\checkmark
+Standard
+64
+1
+-0.022
+0.454
+SD v1.5
+✓
+\checkmark
+Best-of-N
+64
+4
+0.751
+0.562
+SD v1.5
+×
+\times
+PSP
+64
+4
+0.827
+0.574
+SD v1.5
+✓
+\checkmark
+PSP
+64
+4
+0.907
+0.593
+SDXL
+✓
+\checkmark
+Standard
+64
+1
+0.894
+0.581
+SDXL
+✓
+\checkmark
+Best-of-N
+64
+4
+1.300
+0.657
+SDXL
+×
+\times
+PSP
+64
+4
+1.224
+0.645
+SDXL
+✓
+\checkmark
+PSP
+64
+4
+1.365
+0.667
+Reward models can also be used to
+finetune
+generators, amortizing reward optimization across many future inference calls.
+We compare against DPO-finetuned backbones
+[
+43
+]
+trained on the Pick-a-Pic dataset
+[
+21
+]
+.
+Tab.
+3
+shows two takeaways.
+First,
+PSP
+applied to a non finetuned backbone with a modest compute multiplier outperforms standard inference on a finetuned backbone.
+Second,
+PSP
+and finetuning are complementary: applying
+PSP
+on a finetuned backbone yields further improvements and outperforms
+BoN
+under similar compute.
+Thus, whenever additional inference-time compute is available,
+PSP
+remains beneficial even in the presence of finetuned models.
+4.8
+PSP
+over Multiple Prompts
+Although our primary focus is seed search,
+PSP
+applies to any discrete pool of candidates available at inference time.
+A practical example is prompt selection: modern systems often rewrite user prompts
+[
+3
+,
+11
+,
+9
+]
+to expand it and add detail, and different rewrites can substantially change the quality of the outcome. Quantitatively, analysis from previous work
+[
+18
+]
+has shown that prompt rewriting can bring large gains in GenEval score.
+We therefore apply
+PSP
+to select among multiple prompt rewrites for a
+fixed
+noise seed.
+Tab.
+4
+shows that
+PSP
+outperforms
+BoN
+at equal compute in this setting.
+In our implementation, we generate prompt rewrites once per prompt with ChatGPT 5.2
+[
+29
+]
+(details in
+Sec.
+S6
+) and treat them as the initial candidate set.
+This highlights another practical advantage of
+PSP
+over resampling-based methods: importance sampling over prompts would require developing a stochastic “prompt mutation” kernel that generates children prompts repeatedly during inference and also incur the additional cost of sampling from a LLM multiple times, whereas
+PSP
+only requires a fixed candidate set once per inference.
+Table 4
+:
+Searching over different prompts with fixed initial seeds.
+PSP
+can optimize over any discrete set of initial conditions, including a set of prompts.
+Model
+Sampler
+T
+T
+N
+N
+IR
+↑
+\uparrow
+GenEval
+↑
+\uparrow
+SD v1.5
+Standard
+64
+1
+-0.230
+0.391
+SD v1.5
+Best-of-N
+64
+4
+0.641
+0.512
+SD v1.5
+PSP
+64
+4
+0.782
+0.533
+SDXL
+Standard
+64
+1
+0.471
+0.501
+SDXL
+Best-of-N
+64
+4
+1.256
+0.598
+SDXL
+PSP
+64
+4
+1.319
+0.604
+5
+Discussion
+We study inference-time scaling for diffusion and flow-matching models under black-box rewards. Our main contribution is showing that if we relax the constraint of constant-memory during inference, as is natural in the distributed systems that host most generative models today, then even a very simple early-pruning strategy can be more compute-efficient than stronger baselines. Across diffusion and a flow-matching backbones,
+PSP
+consistently improves reward-guided selection and achieves higher GenEval scores than
+BoN
+tree-search, and importance-sampling methods at matched compute, and continues to scale as compute increases.
+A practical implication of this design is that
+PSP
+does not require stochasticity. Resampling-based approaches rely on stochastic samplers to generate diverse children from the same intermediate state. Without it, resampling collapses to repeated children and that offers no benefit over
+BoN
+. In contrast,
+PSP
+uses compute to consider more initial seeds and increasing its chances of retaining a good one. Our strong results suggest that in some tasks this is a more important and compute-efficient lever for diffusion inference than repeatedly “improving” the current best candidates via resampling. This determinism is also well aligned with the growing adoption of flow-matching over diffusion, where deterministic samplers are the standard. Moreover, because
+PSP
+is deterministic given the initial seeds, intermediate scores can be precomputed once, enabling efficient offline search over pruning schedules tailored to a specific task, reward, and prompt distribution without rerunning the generative model for each candidate schedule.
+PSP
+has two main limitations. First, it presumes a scalar reward, so multi-objective or hard-to-quantify settings (e.g. ControlNet-style
+[
+51
+]
+constrained generation, where the signal must jointly balance text alignment with strict spatial consistency) are less natural to express as the single ranking
+PSP
+prunes on. In practice this is often surmountable: many strict-spatial tasks admit scalar perceptual losses (e.g. IoU, OKS) that
+PSP
+can rank on directly, and at matched compute it could still outperform other search/resampling methods. The deeper, shared limitation of such selection methods is the lack of
+directional
+guidance in space, which alternatives supply only with tradeoffs: ControlNet adds training, while gradient-based guidance requires a differentiable reward and far larger inference cost for backpropagation. Second,
+PSP
+’s advantage stems from
+when
+its target features are decided. For prompt alignment, the salient features are coarse and fixed early in sampling, so outcomes hinge on the initial seed and front-loading a larger seed pool pays off. For objectives dominated by fine-grained detail generated late in the trajectory, such as aesthetic quality, early seed selection matters less, and the gains shrink accordingly. This is visible in the comparatively lower HPS (which also reflects aesthetics) for SDXL in
+Tab.
+1
+.
+Our novelty is the finding that maintaining
+variable particle counts
+during inference is a strong, underexplored inference-time scaling knob for diffusion and flow-matching generators in settings where the
+constant-memory
+constraint is not binding, as is typical in production deployments, where inference runs on multi-GPU servers and memory is allocated elastically. Empirically, this allocation consistently beats stronger constant-memory baselines at matched generator compute and enables offline schedule tuning under deterministic sampling. Taken together, our results provide a simple but powerful design principle for inference-time scaling in modern generative models.
+Acknowledgments
+This study was supported by the Technology Innovation Institute (TII) through the project “Endowing AI Agents with Hierarchical Compositional & Spatial Reasoning.”
+References
+[1]
+A. Bansal, H. Chu, A. Schwarzschild, R. Sengupta, M. Goldblum, J. Geiping, and T. Goldstein
+(2024)
+Universal guidance for diffusion models
+.
+In
+International Conference on Learning Representations
+,
+Vol.
+2024
+,
+pp. 51304–51323
+.
+Cited by:
+§2.1
+.
+[2]
+M. Besta, N. Blach, A. Kubicek, R. Gerstenberger, M. Podstawski, L. Gianinazzi, J. Gajda, T. Lehmann, H. Niewiadomski, P. Nyczyk,
+et al.
+(2024)
+Graph of thoughts: solving elaborate problems with large language models
+.
+In
+Proceedings of the AAAI conference on artificial intelligence
+,
+Vol.
+38
+,
+pp. 17682–17690
+.
+Cited by:
+§1
+.
+[3]
+J. Betker, G. Goh, L. Jing, T. Brooks, J. Wang, L. Li, L. Ouyang, J. Zhuang, J. Lee, Y. Guo, W. Manassra, P. Dhariwal, C. Chu, Y. Jiao, and A. Ramesh
+(2023)
+Improving image generation with better captions
+.
+Note:
+Accessed: July 22, 2026
+External Links:
+Link
+Cited by:
+§4.8
+.
+[4]
+K. Black, M. Janner, Y. Du, I. Kostrikov, and S. Levine
+(2024)
+Training diffusion models with reinforcement learning
+.
+In
+International Conference on Learning Representations
+,
+Vol.
+2024
+,
+pp. 4965–4987
+.
+Cited by:
+§2.1
+.
+[5]
+R. Carmona, J. Fouque, and D. Vestal
+(2009)
+Interacting particle systems for the computation of rare credit portfolio losses
+.
+Finance and Stochastics
+13
+(
+4
+),
+pp. 613–633
+(
+en
+).
+External Links:
+ISSN 0949-2984, 1432-1122
+,
+Link
+,
+Document
+Cited by:
+§2.2
+.
+[6]
+H. Chung, J. Kim, M. T. McCann, M. L. Klasky, and J. C. Ye
+(2023)
+Diffusion posterior sampling for general noisy inverse problems
+.
+In
+The Eleventh International Conference on Learning Representations,
+ICLR 2023, Kigali, Rwanda, May 1-5, 2023
+,
+External Links:
+Link
+Cited by:
+§2.1
+.
+[7]
+K. Cobbe, V. Kosaraju, M. Bavarian, M. Chen, H. Jun, L. Kaiser, M. Plappert, J. Tworek, J. Hilton, R. Nakano, C. Hesse, and J. Schulman
+(2021)
+Training verifiers to solve math word problems
+.
+CoRR
+abs/2110.14168
+.
+External Links:
+Link
+,
+2110.14168
+Cited by:
+§1
+.
+[8]
+P. Del Moral
+J. Gani, C. C. Heyde, and T. G. Kurtz (Eds.)
+(2004)
+Feynman-Kac Formulae
+.
+Probability and its Applications
+,
+Springer New York
+,
+New York, NY
+.
+External Links:
+ISBN 978-1-4419-1902-1 978-1-4684-9393-1
+,
+Link
+,
+Document
+Cited by:
+§2.2
+.
+[9]
+C. Deng, D. Zhu, K. Li, C. Gou, F. Li, Z. Wang, S. Zhong, W. Yu, X. Nie, Z. Song, S. Guang, and H. Fan
+(2025)
+Emerging properties in unified multimodal pretraining
+.
+CoRR
+abs/2505.14683
+.
+External Links:
+Link
+,
+Document
+,
+2505.14683
+Cited by:
+§4.8
+.
+[10]
+V. Elvira, J. Miguez, and P. M. Djurić
+(2021)
+On the performance of particle filters with adaptive number of particles
+.
+Statistics and Computing
+31
+(
+6
+),
+pp. 81
+.
+Cited by:
+§2.3
+.
+[11]
+P. Esser, S. Kulal, A. Blattmann, R. Entezari, J. Müller, H. Saini, Y. Levi, D. Lorenz, A. Sauer, F. Boesel,
+et al.
+(2024)
+Scaling rectified flow transformers for high-resolution image synthesis
+.
+In
+Forty-first international conference on machine learning
+,
+Cited by:
+§3.1
+,
+§4.1
+,
+§4.1
+,
+§4.8
+.
+[12]
+L. Euler
+(1792)
+Institutiones calculi integralis
+.
+Vol.
+1
+,
+impensis Academiae imperialis scientiarum
+.
+Cited by:
+§3.1
+,
+§4.1
+.
+[13]
+D. Fox
+(2001)
+KLD-sampling: Adaptive particle filters
+.
+Advances in neural information processing systems
+14
+.
+Cited by:
+§1
+,
+§2.3
+.
+[14]
+D. Ghosh, H. Hajishirzi, and L. Schmidt
+(2023)
+Geneval: an object-focused framework for evaluating text-to-image alignment
+.
+Advances in Neural Information Processing Systems
+36
+,
+pp. 52132–52152
+.
+Cited by:
+§4.2
+.
+[15]
+R. Guimarães, F. Xiao, P. Perona, and M. Marks
+(2026)
+Diffusion-based action recognition generalizes to untrained domains
+.
+In
+IEEE/CVF Winter Conference on Applications of Computer Vision, WACV
+2026, Tucson, AZ, USA, March 6-10, 2026
+,
+pp. 5919–5933
+.
+External Links:
+Link
+,
+Document
+Cited by:
+§2.3
+.
+[16]
+J. Ho, A. Jain, and P. Abbeel
+(2020)
+Denoising diffusion probabilistic models
+.
+Advances in neural information processing systems
+33
+,
+pp. 6840–6851
+.
+Cited by:
+§1
+,
+§3.1
+.
+[17]
+K. Jamieson and A. Talwalkar
+(2016)
+Non-stochastic best arm identification and hyperparameter optimization
+.
+In
+Artificial intelligence and statistics
+,
+pp. 240–248
+.
+Cited by:
+§2.3
+.
+[18]
+A. Kamath, K. Chang, R. Krishna, L. Zettlemoyer, Y. Hu, and M. Ghazvininejad
+(2025)
+GenEval 2: addressing benchmark drift in text-to-image evaluation
+.
+CoRR
+abs/2512.16853
+.
+External Links:
+Link
+,
+Document
+,
+2512.16853
+Cited by:
+§S10
+,
+§S10
+,
+§S10
+,
+§S10
+,
+§S10
+,
+§4.3
+,
+§4.8
+.
+[19]
+Z. Karnin, T. Koren, and O. Somekh
+(2013)
+Almost optimal exploration in multi-armed bandits
+.
+In
+Proceedings of the 30th international conference on machine learning
+,
+S. Dasgupta and D. McAllester (Eds.)
+,
+Proceedings of machine learning research
+, Vol.
+28
+,
+Atlanta, Georgia, USA
+,
+pp. 1238–1246
+.
+Note:
+Number: 3
+External Links:
+Link
+Cited by:
+§2.3
+.
+[20]
+J. Kim, T. Yoon, J. Hwang, and M. Sung
+(2026)
+Inference-time scaling for flow models via stochastic generation and rollover budget forcing
+.
+Advances in Neural Information Processing Systems
+38
+,
+pp. 30830–30864
+.
+Cited by:
+§2.3
+,
+§4.2
+,
+Table 1
+,
+Table 1
+,
+Table 1
+.
+[21]
+Y. Kirstain, A. Polyak, U. Singer, S. Matiana, J. Penna, and O. Levy
+(2023)
+Pick-a-pic: an open dataset of user preferences for text-to-image generation
+.
+Advances in neural information processing systems
+36
+,
+pp. 36652–36663
+.
+Cited by:
+§4.7
+.
+[22]
+G. Lee, T. N. N. Bao, J. Yoon, D. Lee, M. Kim, Y. Bengio, and S. Ahn
+(2025)
+Adaptive Inference-Time Scaling via Cyclic Diffusion Search
+.
+arXiv
+.
+Note:
+arXiv:2505.14036 [cs]
+External Links:
+Link
+,
+Document
+Cited by:
+§2.2
+.
+[23]
+X. Li, M. Uehara, X. Su, G. Scalia, T. Biancalani, A. Regev, S. Levine, and S. Ji
+(2025)
+Dynamic search for inference-time alignment in diffusion models
+.
+CoRR
+abs/2503.02039
+.
+External Links:
+Link
+,
+Document
+,
+2503.02039
+Cited by:
+Table S1
+,
+Table S1
+,
+§1
+,
+§2.2
+,
+§4.2
+,
+Table 1
+,
+Table 1
+,
+Table 1
+.
+[24]
+X. Li, Y. Zhao, C. Wang, G. Scalia, G. Eraslan, S. Nair, T. Biancalani, S. Ji, A. Regev, S. Levine, and M. Uehara
+(2025)
+Derivative-free guidance in continuous and discrete diffusion models with soft value-based decoding
+.
+In
+Advances in Neural Information Processing Systems 38: Annual Conference
+on Neural Information Processing Systems 2025, NeurIPS 2025, San Diago,
+CA, USA, December 2-7, 2025 / Mexico City, Mexico, November 30 - December
+5, 2025
+,
+D. Belgrave, C. Zhang, L. N. Montoya, H. Lin, R. Pascanu, P. Koniusz, M. Ghassemi, N. Chen, I. V. M. Ruíz, and A. Loaiza-Bonilla (Eds.)
+,
+External Links:
+Link
+Cited by:
+§2.2
+,
+§4.2
+,
+Table 1
+,
+Table 1
+,
+Table 1
+.
+[25]
+Y. Lipman, R. T. Q. Chen, H. Ben-Hamu, M. Nickel, and M. Le
+(2023)
+Flow matching for generative modeling
+.
+In
+The Eleventh International Conference on Learning Representations,
+ICLR 2023, Kigali, Rwanda, May 1-5, 2023
+,
+External Links:
+Link
+Cited by:
+§1
+,
+§3.1
+.
+[26]
+X. Liu, C. Gong, and Q. Liu
+(2023)
+Flow straight and fast: learning to generate and transfer data with rectified flow
+.
+In
+The Eleventh International Conference on Learning Representations,
+ICLR 2023, Kigali, Rwanda, May 1-5, 2023
+,
+External Links:
+Link
+Cited by:
+§1
+,
+§3.1
+.
+[27]
+G. Luo, L. Dunlap, D. H. Park, A. Holynski, and T. Darrell
+(2023)
+Diffusion hyperfeatures: searching through time and space for semantic correspondence
+.
+In
+Advances in Neural Information Processing Systems 36: Annual Conference
+on Neural Information Processing Systems 2023, NeurIPS 2023, New Orleans,
+LA, USA, December 10 - 16, 2023
+,
+A. Oh, T. Naumann, A. Globerson, K. Saenko, M. Hardt, and S. Levine (Eds.)
+,
+External Links:
+Link
+Cited by:
+§2.3
+.
+[28]
+N. Ma, S. Tong, H. Jia, H. Hu, Y. Su, M. Zhang, X. Yang, Y. Li, T. S. Jaakkola, X. Jia, and S. Xie
+(2025)
+Inference-time scaling for diffusion models beyond scaling denoising steps
+.
+CoRR
+abs/2501.09732
+.
+External Links:
+Link
+,
+Document
+,
+2501.09732
+Cited by:
+§1
+.
+[29]
+OpenAI
+(2026)
+OpenAI GPT-5 system card
+.
+CoRR
+abs/2601.03267
+.
+External Links:
+Link
+,
+Document
+,
+2601.03267
+Cited by:
+§4.8
+.
+[30]
+Y. Oshima, M. Suzuki, Y. Matsuo, and H. Furuta
+(2026)
+Inference-time text-to-video alignment with diffusion latent beam search
+.
+Advances in Neural Information Processing Systems
+38
+,
+pp. 13170–13216
+.
+Cited by:
+§1
+.
+[31]
+Y. Park, M. Kwon, J. Choi, J. Jo, and Y. Uh
+(2023)
+Understanding the latent space of diffusion models through the lens of riemannian geometry
+.
+In
+Advances in Neural Information Processing Systems 36: Annual Conference
+on Neural Information Processing Systems 2023, NeurIPS 2023, New Orleans,
+LA, USA, December 10 - 16, 2023
+,
+A. Oh, T. Naumann, A. Globerson, K. Saenko, M. Hardt, and S. Levine (Eds.)
+,
+External Links:
+Link
+Cited by:
+§2.3
+.
+[32]
+D. Podell, Z. English, K. Lacey, A. Blattmann, T. Dockhorn, J. Müller, J. Penna, and R. Rombach
+(2024)
+SDXL: improving latent diffusion models for high-resolution image synthesis
+.
+In
+The Twelfth International Conference on Learning Representations,
+ICLR 2024, Vienna, Austria, May 7-11, 2024
+,
+External Links:
+Link
+Cited by:
+§4.1
+.
+[33]
+Z. Qi, L. Bai, H. Xiong, and Z. Xie
+(2024)
+Not all noises are created equally:diffusion noise selection and optimization
+.
+CoRR
+abs/2407.14041
+.
+External Links:
+Link
+,
+Document
+,
+2407.14041
+Cited by:
+§1
+.
+[34]
+V. Ramesh and M. Mardani
+(2026)
+Test-time scaling of diffusion models via noise trajectory search
+.
+Advances in Neural Information Processing Systems
+38
+,
+pp. 87284–87317
+.
+Cited by:
+§2.2
+,
+§4.2
+,
+Table 1
+,
+Table 1
+,
+Table 1
+.
+[35]
+R. Rombach, A. Blattmann, D. Lorenz, P. Esser, and B. Ommer
+(2022)
+High-resolution image synthesis with latent diffusion models
+.
+In
+Proceedings of the IEEE/CVF conference on computer vision and pattern recognition
+,
+pp. 10684–10695
+.
+Cited by:
+§4.1
+.
+[36]
+R. Singhal, Z. Horvitz, R. Teehan, M. Ren, Z. Yu, K. Mckeown, and R. Ranganath
+(2025)
+A general framework for inference-time scaling and steering of diffusion models
+.
+In
+Proceedings of the 42nd international conference on machine learning
+,
+A. Singh, M. Fazel, D. Hsu, S. Lacoste-Julien, F. Berkenkamp, T. Maharaj, K. Wagstaff, and J. Zhu (Eds.)
+,
+Proceedings of machine learning research
+, Vol.
+267
+,
+pp. 55810–55827
+.
+External Links:
+Link
+Cited by:
+Table S1
+,
+Table S1
+,
+Table S1
+,
+§1
+,
+§2.2
+,
+§3.3
+,
+§4.1
+,
+§4.2
+,
+§4.6
+,
+Table 1
+,
+Table 1
+,
+Table 1
+.
+[37]
+J. Skalse, N. Howe, D. Krasheninnikov, and D. Krueger
+(2022)
+Defining and characterizing reward gaming
+.
+Advances in Neural Information Processing Systems
+35
+,
+pp. 9460–9471
+.
+Cited by:
+§4.2
+.
+[38]
+J. Sohl-Dickstein, E. Weiss, N. Maheswaranathan, and S. Ganguli
+(2015)
+Deep unsupervised learning using nonequilibrium thermodynamics
+.
+In
+International conference on machine learning
+,
+pp. 2256–2265
+.
+Cited by:
+§1
+,
+§3.1
+.
+[39]
+J. Song, C. Meng, and S. Ermon
+(2021)
+Denoising diffusion implicit models
+.
+In
+9th International Conference on Learning Representations, ICLR 2021,
+Virtual Event, Austria, May 3-7, 2021
+,
+External Links:
+Link
+Cited by:
+§3.1
+,
+§4.1
+.
+[40]
+Y. Song, J. Sohl-Dickstein, D. P. Kingma, A. Kumar, S. Ermon, and B. Poole
+(2021)
+Score-based generative modeling through stochastic differential equations
+.
+In
+9th International Conference on Learning Representations, ICLR 2021,
+Virtual Event, Austria, May 3-7, 2021
+,
+External Links:
+Link
+Cited by:
+§1
+,
+§3.1
+.
+[41]
+Z. Tang, J. Peng, J. Tang, M. Hong, F. Wang, and T. Chang
+(2025)
+Inference-time alignment of diffusion models with direct noise optimization
+.
+In
+Forty-second International Conference on Machine Learning, ICML
+2025, Vancouver, BC, Canada, July 13-19, 2025
+,
+A. Singh, M. Fazel, D. Hsu, S. Lacoste-Julien, F. Berkenkamp, T. Maharaj, K. Wagstaff, and J. Zhu (Eds.)
+,
+Proceedings of Machine Learning Research
+, Vol.
+267
+.
+External Links:
+Link
+Cited by:
+§2.1
+.
+[42]
+K. Valmeekam, M. Marquez, S. Sreedharan, and S. Kambhampati
+(2023)
+On the planning abilities of large language models-a critical investigation
+.
+Advances in neural information processing systems
+36
+,
+pp. 75993–76005
+.
+Cited by:
+§1
+.
+[43]
+B. Wallace, M. Dang, R. Rafailov, L. Zhou, A. Lou, S. Purushwalkam, S. Ermon, C. Xiong, S. Joty, and N. Naik
+(2024)
+Diffusion model alignment using direct preference optimization
+.
+In
+Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition
+,
+pp. 8228–8238
+.
+Cited by:
+§2.1
+,
+§4.7
+.
+[44]
+L. Wu, B. Trippe, C. Naesseth, D. Blei, and J. P. Cunningham
+(2023)
+Practical and asymptotically exact conditional sampling in diffusion models
+.
+Advances in Neural Information Processing Systems
+36
+,
+pp. 31372–31403
+.
+Cited by:
+§2.2
+.
+[45]
+X. Wu, Y. Hao, K. Sun, Y. Chen, F. Zhu, R. Zhao, and H. Li
+(2023)
+Human preference score v2: A solid benchmark for evaluating human preferences of text-to-image synthesis
+.
+CoRR
+abs/2306.09341
+.
+External Links:
+Link
+,
+Document
+,
+2306.09341
+Cited by:
+§4.2
+.
+[46]
+J. Xu, X. Liu, Y. Wu, Y. Tong, Q. Li, M. Ding, J. Tang, and Y. Dong
+(2023)
+Imagereward: learning and evaluating human preferences for text-to-image generation
+.
+Advances in Neural Information Processing Systems
+36
+,
+pp. 15903–15935
+.
+Cited by:
+§3.3
+,
+§4.2
+.
+[47]
+K. Xu, L. Zhang, and J. Shi
+(2025)
+Good seed makes a good crop: discovering secret seeds in text-to-image diffusion models
+.
+In
+2025 IEEE/CVF Winter Conference on Applications of Computer Vision (WACV)
+,
+pp. 3024–3034
+.
+Cited by:
+§1
+.
+[48]
+K. Yang, J. Tao, J. Lyu, C. Ge, J. Chen, W. Shen, X. Zhu, and X. Li
+(2024)
+Using human feedback to fine-tune diffusion models without any reward model
+.
+In
+Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition
+,
+pp. 8941–8951
+.
+Cited by:
+§2.1
+.
+[49]
+S. Yao, H. Chen, J. Yang, and K. Narasimhan
+(2022)
+Webshop: towards scalable real-world web interaction with grounded language agents
+.
+Advances in Neural Information Processing Systems
+35
+,
+pp. 20744–20757
+.
+Cited by:
+§1
+.
+[50]
+S. Yao, D. Yu, J. Zhao, I. Shafran, T. Griffiths, Y. Cao, and K. Narasimhan
+(2023)
+Tree of thoughts: deliberate problem solving with large language models
+.
+Advances in neural information processing systems
+36
+,
+pp. 11809–11822
+.
+Cited by:
+§1
+.
+[51]
+L. Zhang, A. Rao, and M. Agrawala
+(2023)
+Adding conditional control to text-to-image diffusion models
+.
+In
+Proceedings of the IEEE/CVF international conference on computer vision
+,
+pp. 3836–3847
+.
+Cited by:
+§5
+.
+[52]
+X. Zhang, H. Lin, H. Ye, J. Y. Zou, J. Ma, Y. Liang, and Y. Du
+(2025)
+Inference-time scaling of diffusion models through classical search
+.
+CoRR
+abs/2505.23614
+.
+External Links:
+Link
+,
+Document
+,
+2505.23614
+Cited by:
+§1
+,
+§2.2
+,
+§2.2
+,
+§4.2
+,
+§4.2
+,
+Table 1
+,
+Table 1
+,
+Table 1
+.
+Supplemental Material
+S1
+Analysis of Intermediate Rewards
+Figure S1
+:
+How informative are intermediate rewards?
+Left
+: correlation between intermediate rewards
+r
+​
+(
+x
+^
+0
+​
+(
+x
+t
+)
+)
+r(\hat{x}_{0}(x_{t}))
+and final rewards
+r
+⁡
+(
+x
+0
+)
+r(x_{0})
+over inference progress for three backbones; ImageReward provides higher correlation than
+HPS
+across most steps.
+Middle
+: probability that the final best sample (by final reward) survives when pruning from
+K
+K
+candidates to
+K
+/
+2
+K/2
+at a given progress point.
+Right
+: regret (difference between final best sample and surviving best sample) when pruning from
+K
+K
+candidates to
+K
+/
+2
+K/2
+The effectiveness of
+PSP
+hinges on whether intermediate reward rankings preserve the best final seeds.
+Fig.
+S1
+(left) shows that intermediate rewards become informative relatively early: correlations rise rapidly and remain high across backbones.
+Notably, ImageReward exhibits stronger correlation than
+HPS
+at most progress points, which helps explain why IR-guided selection works better for
+PSP
+and translates more reliably to GenEval improvements in
+Tab.
+1
+.
+Correlation, however, is not the full story:
+PSP
+needs intermediate
+rankings
+to preserve top candidates under pruning.
+Fig.
+S1
+(middle) directly measures this by estimating the probability that the final best sample remains in the survivor set after pruning from
+K
+K
+to
+K
+/
+2
+K/2
+based on intermediate scores at a given step.
+For the pruning used in our default schedule, survival probabilities are high across models (80% survival rate for pruning from 8 at 25% inference and 90% for pruning from 4 at 50% inference), supporting the core assumption behind
+PSP
+. Even if the best seed does not survive,
+Fig.
+S1
+(right) shows the average regret of the same pruning operations, the difference between the final reward of the true best seed and best surviving seed. Our default schedule has regret close to 0.01 at both our pruning times, except for the weaker SD v1.5 model.
+S2
+Generalization of tuned schedules and reward saturation.
+Figure S2
+:
+Generalization of tuned schedules and reward saturation.
+Left: reward achieved by each schedule on the tuning set versus on GenEval, showing positive correlation and suggesting limited overfitting.
+Middle: reward distributions for representative schedules remain similar across prompt sets.
+Right: GenEval versus reward (binned by IR), illustrating diminishing returns at high IR where further improvements in the guidance metric translate weakly to GenEval.
+S3
+Experiments with HPS Guidance
+Table S1
+:
+Results under HPS guidance.
+Guidance reward (
+HPS
+) and GenEval when
+HPS
+is used as the guidance signal,
+under matched effective compute.
+Model
+Sampler
+T
+T
+N
+¯
+\bar{N}
+HPS
+↑
+\uparrow
+GenEval
+↑
+\uparrow
+SD v1.5
+Standard
+64
+1
+0.257
+0.434
+SD v1.5
+Best-of-N
+64
+4
+0.282
+0.525
+SD v1.5
+FK-Steering
+[
+36
+]
+64
+4
+0.280
+0.511
+SD v1.5
+DSearch
+[
+23
+]
+64
+4
+0.293
+0.505
+SD v1.5
+PSP
+64
+4
+0.288
+0.541
+SDXL
+Standard
+64
+1
+0.275
+0.529
+SDXL
+Best-of-N
+64
+4
+0.298
+0.617
+SDXL
+FK-Steering
+[
+36
+]
+64
+4
+0.299
+0.590
+SDXL
+DSearch
+[
+23
+]
+64
+4
+0.311
+0.580
+SDXL
+PSP
+64
+4
+0.304
+0.625
+SD 3.5
+Standard
+32
+1
+0.297
+0.713
+SD 3.5
+Best-of-N
+32
+4
+0.312
+0.748
+SD 3.5
+FK-Steering
+[
+36
+]
+32
+4
+0.302
+0.729
+SD 3.5
+PSP
+32
+4
+0.316
+0.753
+S4
+Stochasticity for Stable Diffusion 3.5
+Figure S3
+:
+SD3.5 stochasticity calibration on the held-out IR benchmark.
+We compare deterministic (
+none
+), wrapper sanity check (
+γ
+=
+0
+\gamma=0
+),
+and increasing controlled noise levels (
+γ
+=
+0.001
+,
+0.005
+,
+0.01
+,
+0.05
+,
+0.414
+\gamma=0.001,0.005,0.01,0.05,0.414
+).
+The selected operating point is
+γ
+=
+0.005
+\gamma=0.005
+, the highest tested stochasticity
+that does not reduce final reward.
+We start from the SD3.5 flow-matching Euler solver. Let
+x
+i
+x_{i}
+be the latent at step
+i
+i
+,
+σ
+i
+\sigma_{i}
+the corresponding noise level, and
+v
+θ
+​
+(
+x
+i
+,
+σ
+i
+,
+c
+)
+v_{\theta}(x_{i},\sigma_{i},c)
+the model prediction.
+With deterministic sampling, the update is
+x
+i
++
+1
+=
+x
+i
++
+(
+σ
+i
++
+1
+−
+σ
+i
+)
+​
+v
+θ
+​
+(
+x
+i
+,
+σ
+i
+,
+c
+)
+.
+x_{i+1}=x_{i}+(\sigma_{i+1}-\sigma_{i})\,v_{\theta}(x_{i},\sigma_{i},c).
+(S1)
+Standard
+stochastic_sampling
+implementation.
+In the default SD3.5 scheduler implementation, enabling
+stochastic_sampling
+switches the step rule to
+x
+^
+0
+\displaystyle\hat{x}_{0}
+=
+x
+i
+−
+σ
+i
+​
+v
+θ
+​
+(
+x
+i
+,
+σ
+i
+,
+c
+)
+,
+\displaystyle=x_{i}-\sigma_{i}\,v_{\theta}(x_{i},\sigma_{i},c),
+(S2)
+x
+i
++
+1
+\displaystyle x_{i+1}
+=
+(
+1
+−
+σ
+i
++
+1
+)
+​
+x
+^
+0
++
+σ
+i
++
+1
+​
+ϵ
+i
+,
+ϵ
+i
+∼
+𝒩
+⁡
+(
+0
+,
+I
+)
+.
+\displaystyle=(1-\sigma_{i+1})\,\hat{x}_{0}+\sigma_{i+1}\,\epsilon_{i},\quad\epsilon_{i}\sim\mathcal{N}(0,I).
+(S3)
+This is a binary on/off mode: the noise magnitude is implicitly tied to
+σ
+i
++
+1
+\sigma_{i+1}
+by the solver itself, with no direct user control over strength
+(or schedule) beyond toggling the flag. In our experiments, this lack of control
+consistently produced worse downstream metrics, so we do not use this built-in mode.
+Our controlled stochastic modification.
+Instead, we keep the deterministic SD3.5 Euler step in Eq. (
+S1
+) and
+inject noise
+after
+the base update:
+x
+i
++
+1
+det
+\displaystyle x_{i+1}^{\mathrm{det}}
+=
+x
+i
++
+(
+σ
+i
++
+1
+−
+σ
+i
+)
+​
+v
+θ
+​
+(
+x
+i
+,
+σ
+i
+,
+c
+)
+,
+\displaystyle=x_{i}+(\sigma_{i+1}-\sigma_{i})\,v_{\theta}(x_{i},\sigma_{i},c),
+(S4)
+x
+i
++
+1
+\displaystyle x_{i+1}
+=
+x
+i
++
+1
+det
++
+σ
+noise
+,
+i
+​
+ϵ
+i
+,
+ϵ
+i
+∼
+𝒩
+⁡
+(
+0
+,
+I
+)
+,
+\displaystyle=x_{i+1}^{\mathrm{det}}+\sigma_{\mathrm{noise},i}\,\epsilon_{i},\quad\epsilon_{i}\sim\mathcal{N}(0,I),
+(S5)
+with
+σ
+noise
+,
+i
+=
+σ
+i
+​
+(
+1
++
+γ
+)
+2
+−
+1
+​
+s
+noise
+.
+\sigma_{\mathrm{noise},i}=\sigma_{i}\sqrt{(1+\gamma)^{2}-1}\,s_{\mathrm{noise}}.
+(S6)
+We set
+s
+noise
+=
+1
+s_{\mathrm{noise}}=1
+,
+s
+t
+,
+min
+=
+0
+s_{t,\min}=0
+, and
+s
+t
+,
+max
+=
++
+∞
+s_{t,\max}=+\infty
+, and tune
+γ
+\gamma
+directly. Operationally,
+γ
+\gamma
+is clamped to
+γ
+∈
+[
+0
+,
+2
+−
+1
+]
+.
+\gamma\in[0,\sqrt{2}-1].
+(S7)
+Hence, unlike Eq. (
+S3
+), our method provides explicit and
+continuous control of stochasticity:
+γ
+=
+0
+\gamma=0
+recovers deterministic SD3.5 exactly,
+while increasing
+γ
+\gamma
+increases exploration in a predictable way.
+Gamma sweep on held-out tuning data.
+Figure
+S3
+summarizes our sweep over
+γ
+∈
+{
+none
+,
+0
+,
+0.001
+,
+0.005
+,
+0.01
+,
+0.05
+,
+0.414
+}
+\gamma\in\{\texttt{none},0,0.001,0.005,0.01,0.05,0.414\}
+on the held-out IR benchmark (used only for hyperparameter tuning).
+Here,
+none
+means the fully deterministic SD3.5 code path (no stochasticity),
+while
+γ
+=
+0
+\gamma=0
+is a sanity check for our stochastic wrapper with zero injected noise.
+Both sanity checks should be consistent up to numerical noise. As shown in the sweep,
+γ
+=
+0.005
+\gamma=0.005
+is the largest noise level that does not degrade final image-reward
+performance, so we use it as our stochastic setting.
+S5
+PSP
+Schedule Grid Search
+Table S2
+:
+Effect of tuning on
+PSP
+, separated by algorithm (Scheduled vs Dynamic). Tuned columns use IR-tuned variants for IR/GenEval (IR) and HPS-tuned variants for HPS/GenEval (HPS).
+Model
+IR
+HPS
+GenEval (IR)
+GenEval (HPS)
+PSP
+Tuned
+PSP
+Tuned
+PSP
+Tuned
+PSP
+Tuned
+SD v1.5
+0.827
+0.836
+0.288
+0.288
+0.574
+0.571
+0.541
+0.541
+SDXL
+1.224
+1.205
+0.304
+0.305
+0.645
+0.641
+0.625
+0.646
+SD3.5
+1.380
+1.380
+0.316
+0.316
+0.747
+0.753
+0.753
+0.751
+We tune the
+standard
+Progressive Seed Pruning (
+PSP
+) by searching over pruning
+schedules on a held-out tuning split (IR benchmark). For each model (SD1.5, SDXL, SD3.5),
+we run two separate searches: one guided by ImageReward and one guided by HumanPreference.
+The selected schedule is then used as the
+PSP
+tuned configuration for that model/metric setting in
+Sec.
+4.6
+.
+Compute-efficient search protocol.
+To make this search tractable, we separate generation from schedule evaluation. For each prompt in IR Benchmark, we run 32 seeds and store per-step metrics
+(e.g.,
+prompt_id
+,
+seed
+,
+step
+,
+image_reward
+,
+human_preference
+) in a CSV file. Then, grid search evaluates
+PSP
+candidates by replaying pruning decisions on these cached trajectories, without running
+the diffusion model again. This lets us evaluate a large set of candidate schedules
+under fixed samples/trajectories, while constraining the search to at most four pruning events.
+What is searched.
+A
+PSP
+schedule is parameterized by:
+•
+initial particle count
+k
+init
+k_{\mathrm{init}}
+,
+•
+pruning times
+(
+t
+1
+,
+…
+,
+t
+m
+)
+(t_{1},\dots,t_{m})
+with
+1
+≤
+m
+≤
+4
+1\leq m\leq 4
+,
+•
+survivor counts
+(
+k
+1
+,
+…
+,
+k
+m
+)
+(k_{1},\dots,k_{m})
+, where
+k
+j
+k_{j}
+is the number of particles kept after pruning at
+t
+j
+t_{j}
+.
+The search enforces:
+•
+strictly increasing pruning times
+t
+1
+<
+⋯
+<
+t
+m
+t_{1}<\cdots<t_{m}
+,
+•
+strictly decreasing particle counts
+k
+init
+>
+k
+1
+>
+⋯
+>
+k
+m
+k_{\mathrm{init}}>k_{1}>\cdots>k_{m}
+,
+•
+total compute budget no larger than Best-of-
+N
+N
+baseline budget (
+N
+=
+4
+N=4
+).
+Budget constraint.
+Let total denoising length be
+T
+T
+.
+For schedule
+(
+k
+init
+,
+(
+t
+1
+,
+…
+,
+t
+m
+)
+,
+(
+k
+1
+,
+…
+,
+k
+m
+)
+)
+\big(k_{\mathrm{init}},(t_{1},\dots,t_{m}),(k_{1},\dots,k_{m})\big)
+, the particle-step cost is:
+C
+=
+k
+init
+​
+t
+1
++
+∑
+j
+=
+1
+m
+−
+1
+k
+j
+​
+(
+t
+j
++
+1
+−
+t
+j
+)
++
+k
+m
+​
+(
+T
+−
+t
+m
+)
+.
+C=k_{\mathrm{init}}\,t_{1}+\sum_{j=1}^{m-1}k_{j}(t_{j+1}-t_{j})+k_{m}(T-t_{m}).
+(S8)
+We keep only schedules with
+C
+≤
+4
+​
+T
+.
+C\leq 4T.
+(S9)
+Thus, all
+PSP
+candidates are compared under the same compute envelope as Best-of-4.
+Search grids used in our scripts.
+Across all six benchmark-IR tuning runs
+(SD1.5/SDXL/SD3.5
+×
+\times
+IR/HPS guidance), we use:
+•
+Guidance metric:
+either
+image_reward
+or
+human_preference
+.
+•
+Logical seeds:
+{
+0
+,
+1
+}
+\{0,1\}
+(reported metric is averaged across these two seed windows).
+•
+Max pruning events:
+m
+≤
+4
+m\leq 4
+.
+•
+Candidate survivor counts:
+{
+16
+,
+12
+,
+8
+,
+4
+,
+3
+,
+2
+,
+1
+}
+\{16,12,8,4,3,2,1\}
+(also provides candidates for
+k
+init
+k_{\mathrm{init}}
+).
+•
+Candidate pruning times:
+–
+SD1.5 / SDXL (
+T
+=
+64
+T=64
+):
+{
+4
+,
+8
+,
+12
+,
+16
+,
+20
+,
+24
+,
+28
+,
+32
+,
+36
+,
+40
+,
+44
+,
+48
+,
+52
+,
+56
+,
+60
+}
+\{4,8,12,16,20,24,28,32,36,40,44,48,52,56,60\}
+,
+–
+SD3.5 (
+T
+=
+32
+T=32
+):
+{
+2
+,
+4
+,
+6
+,
+8
+,
+10
+,
+12
+,
+14
+,
+16
+,
+18
+,
+20
+,
+22
+,
+24
+,
+26
+,
+28
+,
+30
+}
+\{2,4,6,8,10,12,14,16,18,20,22,24,26,28,30\}
+.
+Selection criterion.
+For each valid schedule, we simulate
+PSP
+selection per prompt and keep the final sample
+at step
+T
+T
+. Schedules are ranked by mean final metric over prompts and averaged over the two logical seeds.
+The top-ranked schedule is the tuned
+PSP
+schedule for that model/reward setting, tuned on the IR benchmark dataset.
+Precomputing all intermediate rewards (IR and HPS) for SD 3.5 takes 39 H200 hours for the 100 prompts in the IR benchmark and 216 H200 hours (9 days) for the 553 prompts in the Geneval benchmark. THe gridsearch on the cached values takes 40min, without need for any GPU.
+S6
+Prompt Rewriting
+Prompt rewriting is used to increase semantic diversity
+without
+changing the underlying GenEval constraints.
+The rewriting instruction (shown below) was issued to
+ChatGPT 5.2 Extended Thinking
+on
+Feb 28, 2026
+, and it took it
+6min 42s
+of thinking to generate it. The resulting rewritten prompt set is used as a fixed preprocessing artifact.
+How rewriting is used in search.
+For each original GenEval prompt
+p
+p
+, we generate 24 constraint-preserving rewrites
+{
+p
+(
+0
+)
+,
+…
+,
+p
+(
+23
+)
+}
+\{p^{(0)},\dots,p^{(23)}\}
+. During search/evaluation, we keep the
+same initial noise seed
+for all rewrites of the same base prompt. This controls stochastic variation from noise and makes comparisons across rewrites primarily reflect
+prompt wording/composition effects rather than different random initializations.
+Why GenEval scoring is still valid.
+GenEval metrics are object-centric (required objects/counts/attributes/relations).
+Because rewrites are constrained to preserve exactly those semantic constraints, generated images remain
+compatible with the same GenEval checks. In other words, rewriting changes phrasing/style/context,
+but not the measurable task requirements (object presence, counts, colors, and spatial relations).
+Prompt:
+You are generating prompt expansions for GenEval while preserving
+the original scoring constraints.
+
+Goal:
+- For each original GenEval prompt entry, create exactly 24 prompt
+expansions.
+- Expansions should be semantically equivalent and
+constraint-preserving, but diverse enough to encourage different
+images under the same initial noise.
+
+Input file:
+- geneval_metadata.jsonl (one JSON object per line).
+
+Output file:
+- geneval_metadata_multiprompts.json
+- Must be a valid JSON array.
+
+Required output schema (per original prompt entry):
+{
+  "prompt_id": <int>,
+  "tag": <string>,
+  "include": <original include array>,
+  "exclude": <original exclude array, if present>,
+  "original_prompt": <string>,
+  "expansions": [
+    {"prompt_expansion_id": 0, "prompt": <string>},
+    {"prompt_expansion_id": 1, "prompt": <string>},
+    ...
+    {"prompt_expansion_id": 23, "prompt": <string>}
+  ]
+}
+
+Hard requirements:
+1) Keep constraints identical to original entry:
+   - same object classes
+   - same counts
+   - same color requirements
+   - same positional relations (left/right/above/below) when present
+   - never add contradictory constraints
+2) Create exactly 24 expansions for each prompt_id.
+3) Use unique prompt_expansion_id values 0..23.
+4) Make expansions meaningfully different from each other:
+   - vary composition, camera framing, distance, angle, lighting,
+   scene context, background style
+   - do NOT change required semantic constraints
+5) Prompt length:
+   - target 35-45 words
+   - hard cap 50 words per expanded prompt
+6) Output strictly valid JSON only (no markdown, no commentary).
+
+Diversity guidance:
+- Mix close-up, medium, wide shots.
+- Vary environment (studio, outdoor, indoor, urban, natural) where
+compatible.
+- Vary lighting (soft daylight, overcast, warm indoor, dramatic
+side light), without changing semantics.
+- Vary descriptive style while preserving all required
+objects/attributes/relations.
+
+Validation checklist before final output:
+- JSON parses.
+- Number of entries equals number of input prompts.
+- Each entry has 24 expansions.
+- Expansion IDs are exactly 0..23.
+- All prompts are <= 50 words.
+- Constraints preserved for each prompt_id.
+S7
+Experimental Details
+All results for deterministic strategies (regular inference,
+BoN
+and
+PSP
+) are computed from pre-generated reward trajectories for efficiency and reproducibility.
+For each model and prompt, we cache per-step rewards across multiple initial noise seeds. We then use a logical seed to determine the initial noise seeds of a run and evaluate the results that would be achieved by regular inference,
+BoN
+, and
+PSP
+. For
+PSP
+, evaluation is done by replaying pruning/selection decisions on those cached trajectories.
+This avoids rerunning diffusion sampling for every strategy variant and makes broad schedule sweeps tractable, as discussed in
+Sec.
+S5
+.
+Baselines and Main Comparison
+Models and prompts.
+We evaluate Stable Diffusion v1.5, SDXL, and Stable Diffusion 3.5 on GenEval prompts.
+Results are reported for ImageReward (IR) guidance in
+Tab.
+1
+and HumanPreference (HPS) guidance in
+Tab.
+S1
+.
+Methods compared.
+We compare:
+•
+Standard
+: single-sample generation (
+N
+=
+1
+N=1
+).
+•
+Best-of-
+N
+N
+:
+N
+=
+4
+N=4
+, selecting the final sample with the best guidance score.
+•
+FK-Steering
+: sequential Monte Carlo with
+K
+=
+4
+K=4
+particles and
+λ
+=
+10
+\lambda=10
+, using
+potential_type=max
+and non-adaptive resampling.
+For SD v1.5/SDXL (
+T
+=
+64
+T=64
+): resampling every 12 steps over
+t
+∈
+[
+12
+,
+48
+]
+t\in[12,48]
+, with
+η
+=
+1.0
+\eta=1.0
+.
+For SD 3.5 (
+T
+=
+32
+T=32
+): resampling every 6 steps over
+t
+∈
+[
+6
+,
+24
+]
+t\in[6,24]
+, with stochastic step-wrapping
+γ
+=
+0.005
+\gamma=0.005
+.
+•
+BFS
+: BFS is FK-Steering with only the resampling method and tempering schedule altered; the remainder of the sequential Monte Carlo procedure is unchanged. We retain
+K
+=
+4
+K=4
+particles,
+λ
+=
+10
+\lambda=10
+,
+potential_type=max
+, and the same resample windows (
+t
+∈
+[
+12
+,
+48
+]
+t\in[12,48]
+every 12 steps for
+T
+=
+64
+T=64
+;
+t
+∈
+[
+6
+,
+24
+]
+t\in[6,24]
+every 6 steps for
+T
+=
+32
+T=32
+), and modify two settings. First, resampling: FK-Steering uses multinomial resampling, which draws each surviving particle independently in proportion to its weight and therefore injects higher sampling variance (particles can be duplicated or dropped erratically); BFS uses SSP resampling (
+resampling=ssp
+, Srinivasan Sampling Process), a low-variance offspring-allocation scheme in which offspring counts more closely track particle weights, improving population diversity under finite
+K
+K
+. Second, the tempering schedule, which controls how sharply weights are annealed over the trajectory: FK-Steering keeps it constant (
+tempering_schedule=constant
+), applying the same selection pressure at every resample regardless of timestep; BFS uses an increasing schedule instead (
+tempering_schedule=increase
+), so selection is softer early (when
+x
+^
+0
+\hat{x}_{0}
+estimates are less reliable) and sharper later (when they are more informative). SD 3.5 (
+T
+=
+32
+T=32
+) uses stochastic step-wrapping
+γ
+=
+0.005
+\gamma=0.005
+.
+•
+DSearch
+: for SD v1.5/SDXL (
+T
+=
+64
+T=64
+) and SD 3.5 (
+T
+=
+32
+T=32
+), guidance in {IR, HPS}, and search hyperparameters:
+num_images
+=
+1
+\texttt{num\_images}=1
+,
+bs
+=
+1
+\texttt{bs}=1
+,
+duplicate_size
+=
+1
+\texttt{duplicate\_size}=1
+,
+w
+=
+2
+\texttt{w}=2
+,
+oversamplerate
+=
+2
+\texttt{oversamplerate}=2
+,
+search_schudule
+=
+all
+\texttt{search\_schudule}=\texttt{all}
+,
+drop_schudule
+=
+exponential
+\texttt{drop\_schudule}=\texttt{exponential}
+,
+replacerate
+=
+0
+\texttt{replacerate}=0
+,
+variant
+=
+PM
+\texttt{variant}=\texttt{PM}
+,
+and
+η
+=
+1.0
+\eta=1.0
+. SD 3.5 additionally uses stochastic step-wrapping
+γ
+=
+0.005
+\gamma=0.005
+.
+•
+Noise Trajectory Search (NTS)
+: local
+ϵ
+\epsilon
+-greedy noise-trajectory search guided by ImageReward, with
+K
+=
+2
+K=2
+refinement rounds and
+N
+=
+2
+N=2
+candidates per round at each of the
+T
+−
+1
+T-1
+transitions. We use
+ϵ
+=
+0.4
+\epsilon=0.4
+and
+λ
+=
+0.15
+\lambda=0.15
+. For SD v1.5/SDXL:
+T
+=
+64
+T=64
+, guidance scale
+7.5
+7.5
+,
+η
+=
+1.0
+\eta=1.0
+. For SD 3.5:
+T
+=
+32
+T=32
+, guidance scale
+7.0
+7.0
+, stochastic step-wrapping
+γ
+=
+0.005
+\gamma=0.005
+.
+•
+Rollover Budget Forcing (RBF)
+: particle-based sampling with a rolling per-step NFE budget capped at
+max_nfe
+,
+batch_size
+=
+2
+\texttt{batch\_size}=2
+, IR reward.
+SD v1.5/SDXL:
+init_n_particles
+=
+8
+\texttt{init\_n\_particles}=8
+,
+max_nfe
+=
+256
+\texttt{max\_nfe}=256
+,
+T
+=
+64
+T=64
+, guidance scale
+7.5
+7.5
+, stochastic DDIM with
+η
+=
+1.0
+\eta=1.0
+on the native VP schedule.
+SD 3.5:
+init_n_particles
+=
+4
+\texttt{init\_n\_particles}=4
+,
+max_nfe
+=
+128
+\texttt{max\_nfe}=128
+,
+T
+=
+32
+T=32
+, guidance scale
+7.0
+7.0
+, SDE integration (
+diffusion_coefficient
+=
+square
+\texttt{diffusion\_coefficient}=\texttt{square}
+,
+diffusion_norm
+=
+3.0
+\texttt{diffusion\_norm}=3.0
+) on a VP-converted flow-matching schedule.
+•
+SVDD
+: we run SVDD-PM with
+duplicate_size
+=
+4
+\texttt{duplicate\_size}=4
+(4 candidates/particles per prompt) and ImageReward guidance.
+For SD v1.5 (
+T
+=
+64
+T=64
+): guidance scale
+7.5
+7.5
+, resolution
+512
+×
+512
+512\times 512
+,
+η
+=
+1.0
+\eta=1.0
+,
+variant
+=
+PM
+\texttt{variant}=\texttt{PM}
+.
+For SDXL (
+T
+=
+64
+T=64
+): guidance scale
+7.5
+7.5
+, resolution
+1024
+×
+1024
+1024\times 1024
+, with true duplicate-guided SVDD resampling configured as
+num_particles
+=
+4
+\texttt{num\_particles}=4
+,
+λ
+=
+10
+\lambda=10
+,
+potential_type
+=
+diff
+\texttt{potential\_type}=\texttt{diff}
+,
+resampling
+=
+multinomial
+\texttt{resampling}=\texttt{multinomial}
+,
+resample_frequency
+=
+1
+\texttt{resample\_frequency}=1
+, non-adaptive resampling,
+resampling_t_start
+=
+0
+\texttt{resampling\_t\_start}=0
+,
+resampling_t_end
+=
+64
+\texttt{resampling\_t\_end}=64
+, and lastly
+tempering_schedule
+=
+constant
+\texttt{tempering\_schedule}=\texttt{constant}
+.
+For SD 3.5 (
+T
+=
+32
+T=32
+): guidance scale
+7.0
+7.0
+, resolution
+1024
+×
+1024
+1024\times 1024
+, the same SVDD resampling configuration as before (
+resampling_t_end
+=
+32
+\texttt{resampling\_t\_end}=32
+), plus stochastic step-wrapping with
+γ
+=
+0.005
+\gamma=0.005
+.
+•
+PSP
+(ours)
+: default schedules are
+–
+SD v1.5/SDXL:
+k
+init
+=
+8
+,
+t
+=
+(
+16
+,
+32
+)
+,
+k
+=
+(
+4
+,
+2
+)
+,
+T
+=
+64
+k_{\mathrm{init}}=8,\;t=(16,32),\;k=(4,2),\;T=64
+;
+–
+SD 3.5:
+k
+init
+=
+8
+,
+t
+=
+(
+8
+,
+16
+)
+,
+k
+=
+(
+4
+,
+2
+)
+,
+T
+=
+32
+k_{\mathrm{init}}=8,\;t=(8,16),\;k=(4,2),\;T=32
+.
+Evaluation protocol.
+Each method is evaluated on GenEval by selecting one final sample per prompt (the one with highest reward guidance), then aggregating:
+•
+mean final reward guidance (IR or HPS)
+•
+GenEval overall score (task-wise average correctness).
+For all results in
+Tab.
+1
+and
+Tab.
+S1
+, we report average results across 3 different runs. For standard/BoN/
+PSP
+, we precompute 32 initial noise seeds per prompt and use different non-overlapping groups of initial noise seeds to report the average results across different runs.
+Scaling with Compute
+Goal and setup.
+We compare BoN and
+PSP
+under larger compute budgets with effective
+N
+¯
+∈
+{
+2
+,
+4
+,
+8
+,
+16
+}
+\bar{N}\in\{2,4,8,16\}
+(optionally including BoN at
+N
+=
+1
+N=1
+as a reference point).
+Results are shown for SD v1.5, SDXL, and SD 3.5.
+Scaling strategy.
+Starting from a base
+PSP
+schedule, we scale
+k
+init
+k_{\mathrm{init}}
+and survivor counts
+proportionally with
+N
+¯
+\bar{N}
+, enforce proportional pruning constraints, and evaluate each scaled schedule
+by replaying on cached trajectories for
+BoN
+and
+PSP
+.
+Plotted quantities.
+We report:
+•
+score vs effective
+N
+¯
+\bar{N}
+(IR or GenEval),
+•
+regret vs
+N
+¯
+\bar{N}
+, defined as
+Regret
+⁡
+(
+N
+¯
+)
+=
+BoN
+⁡
+(
+2
+​
+N
+¯
+)
+−
+PSP
+​
+(
+N
+¯
+)
+,
+\mathrm{Regret}(\bar{N})=\mathrm{BoN}(2\bar{N})-\mathrm{\textsc{PSP}}(\bar{N}),
+•
+score vs total generation FLOPs.
+FLOPs accounting.
+Per-step FLOPs are measured from one denoiser forward pass using profiler-based FLOPs accounting
+(UNet for SD v1.5/SDXL, diffusion transformer for SD 3.5). Total generation FLOPs are then:
+FLOPs
+total
+=
+N
+¯
+×
+FLOPs
+step
+×
+T
+,
+\mathrm{FLOPs}_{\mathrm{total}}=\bar{N}\times\mathrm{FLOPs}_{\mathrm{step}}\times T,
+with
+T
+=
+64
+T=64
+for SD v1.5/SDXL and
+T
+=
+32
+T=32
+for SD 3.5.
+Analysis of Intermediate Rewards
+We analyze how informative intermediate rewards are about final outcomes, using per-step cached trajectories.
+Intermediate–final reward correlation.
+We use 32 seeds per prompt. At each denoising step
+t
+t
+, we pool all
+(
+prompt
+,
+seed
+)
+(\text{prompt},\text{seed})
+pairs and compute Pearson correlation between intermediate and final rewards for the same seed:
+corr
+⁡
+(
+r
+t
+IR
+​
+(
+p
+,
+s
+)
+,
+r
+T
+IR
+​
+(
+p
+,
+s
+)
+)
+,
+corr
+⁡
+(
+r
+t
+HPS
+​
+(
+p
+,
+s
+)
+,
+r
+T
+HPS
+​
+(
+p
+,
+s
+)
+)
+.
+\mathrm{corr}\!\left(r_{t}^{\mathrm{IR}}(p,s),\,r_{T}^{\mathrm{IR}}(p,s)\right),\qquad\mathrm{corr}\!\left(r_{t}^{\mathrm{HPS}}(p,s),\,r_{T}^{\mathrm{HPS}}(p,s)\right).
+Thus, the curve shows how predictive step-
+t
+t
+reward is of that seed’s final reward at
+T
+T
+, aggregated over all prompts and all 32 seeds.
+Survival rate of the final-best sample under pruning.
+For each
+K
+∈
+{
+2
+,
+4
+,
+8
+,
+16
+}
+K\in\{2,4,8,16\}
+and prompt
+p
+p
+, we form a fixed seed bag of
+K
+K
+seeds
+𝒮
+K
+​
+(
+p
+)
+=
+{
+0
+,
+…
+,
+K
+−
+1
+}
+\mathcal{S}_{K}(p)=\{0,\dots,K-1\}
+. Then, let
+s
+K
+,
+p
+⋆
+=
+arg
+⁡
+max
+s
+∈
+𝒮
+K
+​
+(
+p
+)
+​
+r
+T
+IR
+​
+(
+p
+,
+s
+)
+s_{K,p}^{\star}=\arg\max_{s\in\mathcal{S}_{K}(p)}r_{T}^{\mathrm{IR}}(p,s)
+be the final best seed at step
+T
+T
+from the original K seeds in
+𝒮
+K
+​
+(
+p
+)
+\mathcal{S}_{K}(p)
+. At step
+t
+t
+, we keep the top half of
+𝒮
+K
+​
+(
+p
+)
+\mathcal{S}_{K}(p)
+by intermediate IR and check whether
+s
+p
+⋆
+s_{p}^{\star}
+survives. The reported curve is the frequency of this survival over all prompts per timestep.
+Regret after pruning.
+Using the same fixed bag
+𝒮
+K
+​
+(
+p
+)
+\mathcal{S}_{K}(p)
+, top-half survivors are selected at step
+t
+t
+by intermediate IR, and regret is computed in final IR space:
+Regret
+K
+​
+(
+t
+)
+=
+max
+s
+∈
+𝒮
+K
+​
+(
+p
+)
+⁡
+r
+T
+IR
+​
+(
+p
+,
+s
+)
+−
+max
+s
+∈
+TopHalf
+t
+​
+(
+𝒮
+K
+​
+(
+p
+)
+)
+⁡
+r
+T
+IR
+​
+(
+p
+,
+s
+)
+.
+\mathrm{Regret}_{K}(t)=\max_{s\in\mathcal{S}_{K}(p)}r_{T}^{\mathrm{IR}}(p,s)-\max_{s\in\mathrm{TopHalf}_{t}(\mathcal{S}_{K}(p))}r_{T}^{\mathrm{IR}}(p,s).
+The plotted value is the average of this quantity across prompts.
+Tuned
+PSP
+Schedules
+The tuned
+PSP
+schedules are selected by the grid-search procedure described in
+Sec.
+S5
+.
+We report tuned results using two logical seeds (that define the group of initial noise seeds) so that, with 32 precomputed initial-noise seeds per prompt,
+we can always form two non-overlapping windows even for the largest initial pool (
+k
+init
+=
+16
+k_{\mathrm{init}}=16
+). We use prompts from Benchmark IR for the search and chose the best pruning schedule per model/reward pair.
+Chosen schedules (tuned setting).
+•
+SD v1.5 (IR):
+k
+init
+=
+8
+,
+t
+=
+(
+20
+,
+36
+,
+56
+)
+,
+k
+=
+(
+3
+,
+2
+,
+1
+)
+,
+T
+=
+64
+k_{\mathrm{init}}=8,\;t=(20,36,56),\;k=(3,2,1),\;T=64
+.
+•
+SD v1.5 (HPS):
+k
+init
+=
+16
+,
+t
+=
+(
+4
+,
+8
+,
+20
+,
+28
+)
+,
+k
+=
+(
+12
+,
+4
+,
+3
+,
+2
+)
+,
+T
+=
+64
+k_{\mathrm{init}}=16,\;t=(4,8,20,28),\;k=(12,4,3,2),\;T=64
+.
+•
+SDXL (IR):
+k
+init
+=
+16
+,
+t
+=
+(
+4
+,
+8
+,
+24
+,
+40
+)
+,
+k
+=
+(
+8
+,
+4
+,
+3
+,
+2
+)
+,
+T
+=
+64
+k_{\mathrm{init}}=16,\;t=(4,8,24,40),\;k=(8,4,3,2),\;T=64
+.
+•
+SDXL (HPS):
+k
+init
+=
+12
+,
+t
+=
+(
+8
+,
+12
+,
+24
+)
+,
+k
+=
+(
+8
+,
+4
+,
+2
+)
+,
+T
+=
+64
+k_{\mathrm{init}}=12,\;t=(8,12,24),\;k=(8,4,2),\;T=64
+.
+•
+SD 3.5 (IR):
+k
+init
+=
+8
+,
+t
+=
+(
+8
+,
+12
+,
+22
+,
+30
+)
+,
+k
+=
+(
+4
+,
+3
+,
+2
+,
+1
+)
+,
+T
+=
+32
+k_{\mathrm{init}}=8,\;t=(8,12,22,30),\;k=(4,3,2,1),\;T=32
+.
+•
+SD 3.5 (HPS):
+k
+init
+=
+8
+,
+t
+=
+(
+8
+,
+12
+,
+22
+,
+30
+)
+,
+k
+=
+(
+4
+,
+3
+,
+2
+,
+1
+)
+,
+T
+=
+32
+k_{\mathrm{init}}=8,\;t=(8,12,22,30),\;k=(4,3,2,1),\;T=32
+.
+Comparison to Finetuned Models
+Models.
+We include two DPO-finetuned generators:
+•
+a DPO-finetuned SD v1.5 model,
+•
+a DPO-finetuned SDXL model.
+Protocol.
+For each finetuned model, we run the same offline selection pipeline from precomputed inference trajectories as in the base-model setting,
+comparing standard inference, BoN (
+N
+=
+4
+N=4
+), and
+PSP
+under matched logical-seed windows.
+Guidance and schedule.
+In these finetuned-model comparisons, guidance is IR-based.
+PSP
+is evaluated with
+k
+init
+=
+8
+k_{\mathrm{init}}=8
+, cutoff times
+(
+16
+,
+32
+)
+(16,32)
+, survivors
+(
+4
+,
+2
+)
+(4,2)
+, and
+T
+=
+64
+T=64
+. Results are averaged over 3 logical seeds (to generate 3 non-overlapping sets of initial noise seeds).
+S8
+Predicted Clean Images (
+x
+^
+0
+\hat{x}_{0}
+) Examples
+To make concrete what the off-the-shelf reward function actually scores at intermediate steps, we visualize the predicted clean images
+x
+^
+0
+\hat{x}_{0}
+that our method feeds to the reward model at different timesteps and across backbones. At each step the reward is not computed on the noisy latent
+x
+t
+x_{t}
+(top row) but on the model’s clean-image estimate
+x
+^
+0
+\hat{x}_{0}
+(bottom row), decoded to pixel space. The ImageReward of each estimate is reported below it. Notice how the coarse features of an image, which are crucial for prompt alignment, are defined very early in the denoising process, so even the early
+x
+^
+0
+\hat{x}_{0}
+estimates already expose the layout and object composition that the reward function can act on.
+Figure S4
+:
+Predicted clean images
+x
+^
+0
+\hat{x}_{0}
+for Stable Diffusion v1.5 (64 steps).
+Figure S5
+:
+Predicted clean images
+x
+^
+0
+\hat{x}_{0}
+for Stable Diffusion XL (64 steps).
+Figure S6
+:
+Predicted clean images
+x
+^
+0
+\hat{x}_{0}
+for Stable Diffusion 3.5 (32 steps).
+S9
+Generation Examples
+Examples of neutral prompts from GenEval (prompt ids 0, 100, 200, 300, 400) under different models and sampling algorithms.
+Figure S7
+:
+Generation examples for Stable Diffusion v1.5.
+Figure S8
+:
+Generation examples for Stable Diffusion XL.
+Figure S9
+:
+Generation examples for Stable Diffusion 3.5.
+S10
+Human Evaluations
+This section provides additional details on the human evaluation summarized in
+Sec.
+4.3
+, including recruitment, the annotation interface,
+quality-control mechanisms, the assignment procedure, and score aggregation.
+We adopted the same annotator instructions and evaluation criteria as
+[
+18
+]
+so that our results are directly comparable to theirs
+on the shared standard-sampler conditions. The instructions and evaluation
+questions are therefore intentionally the same; however, the details of the
+online platform and data-collection pipeline (interface, assignment logic, and
+quality-control mechanisms described below) are our own, since these were not
+publicly released for that work.
+Recruitment and participants.
+Annotators were recruited through Prolific and were pre-screened to include only
+workers with prior experience in AI-evaluation tasks. Participation was fully
+anonymous: we stored only the Prolific-provided identifiers required to manage
+submissions, and no personally identifying information was collected.
+Participants were free to return the study at any time, and were instructed to
+do so if they could not complete it in a single sitting. In total, 249
+annotators contributed evaluations. Each annotator was assigned a session of
+roughly 100 images and, based on our piloting, a session took approximately
+25 minutes including the instructions.
+Study organization.
+We ran the evaluation as a set of independent studies organized by backbone
+(SD 1.5, SDXL, and SD 3.5). Studies were fully isolated
+from one another: label availability, coverage requirements, and per-annotator
+de-duplication were all enforced on a per-study basis, so no annotation in one
+study could affect the counts or assignments of another. Every image (i.e.,
+every prompt/method/backbone triplet, using a single seed) was configured to
+receive exactly 3 independent evaluations.
+Annotation task and interface.
+The interface followed a fixed flow: (i) a consent screen, (ii) a multi-page set
+of instructions, and (iii) the labeling task. For each image,
+annotators answered two mandatory binary (Yes/No) questions:
+•
+Q1 (alignment):
+“Does the image align with the prompt?”
+•
+Q2 (quality):
+“Is the image of good quality? (i.e., are the
+objects well-formed?)”
+The prompt was shown above the image, and an example labeling screen is shown in
+Fig.
+S11
+. The results reported in
+Tab.
+1
+use the alignment question (Q1), which mirrors
+the criterion used by the automated GenEval metric. We include the quality
+question (Q2) to decorrelate perceived image quality from alignment: by giving
+annotators a dedicated place to register quality concerns, we discourage them
+from letting image quality influence their alignment judgment. Following
+[
+18
+]
+, the quality responses themselves are not used in any
+reported score and serve only this decorrelating purpose.
+Quality control.
+To discourage rushed, low-effort responses, the Yes/No buttons for each image
+were hidden and only revealed after a short mandatory review delay once the image
+finished loading, and annotators were prompted to review the prompt and image
+carefully during this period. Similarly, advancing through the instruction pages
+was briefly locked on each page to encourage annotators to read them. Sessions
+were subject to a fixed time budget (a non-rolling expiration measured from the
+session start); annotators who exceeded it were timed out, and their in-progress
+work was not counted toward the target. Per-image response times and
+instruction/task timing were logged as telemetry for auditing.
+Assignment and de-duplication.
+Assignments were computed server-side using a pre-materialized, slot-based
+scheme. For each study we precomputed a fixed set of “slots,” where each slot
+is a bundle of images sized to a single session (
+∼
+\sim
+100 images), and the
+slots jointly cover every prompt/method/backbone triplet exactly 3 times. When
+an annotator began, they atomically claimed a single unclaimed slot, guaranteeing
+that (a) no annotator ever labels the same triplet more than once and (b) the
+total number of evaluations per image is capped at the target. If a session
+expired or was returned, its slot was released and recycled to a new annotator,
+and only responses from completed slots were counted, which prevents
+over-counting from partially finished sessions.
+Aggregation and agreement.
+For each image we aggregated the 3 alignment (Q1) judgments by majority vote to
+obtain a binary aligned/not-aligned decision, and method/backbone scores are the
+mean of these per-image decisions. In total, the 8,295 images
+(553 prompts
+×
+\times
+5 methods
+×
+\times
+3 backbones) received 24,885 ratings. As
+a measure of reliability, we report the inter-annotator agreement rate, defined
+as the fraction of images that received at least one vote for which all raters
+gave the same answer; across the study this agreement was 80.3%.
+Validation against prior work.
+As noted in
+Sec.
+4.3
+, restricting to the standard sampler on the
+backbones shared with
+[
+18
+]
+reproduces their reported human
+scores closely (SDXL: 0.531 vs. 0.566; SD 3.5: 0.787 vs. 0.770), which
+validates that our recruitment, interface, and aggregation faithfully follow
+their protocol.
+Figure S10
+:
+Full set of instructions presented to annotators on the online
+platform (in order), covering the task description, the two
+evaluation questions, and worked examples of aligned vs. misaligned and high-
+vs. low-quality generations. These instructions follow those of
+[
+18
+]
+.
+Figure S11
+:
+Example of an image presented for labeling, with the prompt shown
+above the image and the two binary (Yes/No) questions Q1 (alignment) and
+Q2 (quality). The answer buttons appear only after a short mandatory review
+delay.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+      methods listed below:
+Click the "Report Issue"
+(
+)
+button, located in the page header.
+Tip:
+You can select the relevant text first, to include it in your report.
+Our team has already identified
+the following issues
+. We appreciate your time reviewing and reporting rendering errors we
+      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+      should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+      all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a
+list of packages that need conversion
+, and welcome
+developer contributions
+.
+We gratefully acknowledge support from our
+major funders
+,
+member institutions
+,
+,
+        and all contributors.
+About
+·
+Help
+·
+Contact
+·
+Subscribe
+·
+Copyright
+·
+Privacy
+·
+Accessibility
+·
+Operational Status
+(opens in new tab)

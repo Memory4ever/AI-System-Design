@@ -1,0 +1,1582 @@
+Flow-Map GRPO: Reinforcement Learning for Few-Step Flow-Map Generators via Anchored Stochastic Composition
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Background
+2.1 Multi-Step Flow Models and Few-step Flow Maps
+2.2 Reinforcement Learning for Flow Models
+3 Method
+3.1 Challenge for Flow Maps
+3.2 Anchored Stochastic Flow Map Composition
+3.2.1 Local Anchor
+3.2.2 Endpoint Anchor
+3.2.3 Intermediate Anchor
+3.3 Flow-Map GRPO
+3.3.1 Two-Time Flow Maps
+3.3.2 One-Time Flow Maps
+4 Experiment
+4.1 Text-to-Image Generation
+5 Related Work
+Continuous-time generative models.
+Few-step flow-map generation.
+Reinforcement learning for generative models.
+Stochastic and reward-aware flow maps.
+Positioning.
+6 Conclusion
+References
+A Flow-Map-Based Few-Step Method
+A.1 Flow Map Learning
+Progressive distillation methods.
+Derivative-based methods.
+sCM.
+MeanFlow.
+A.2 One-Time and Two-Time Flow-Map Parameterizations
+One-time endpoint maps.
+Two-time flow maps.
+Implications for Flow-Map GRPO.
+B Missing Proofs
+B.1 Proof of
+Theorem
+B.2 Proof of
+Theorem
+C Experiment Details
+C.1 Text-to-Image Post-Training Details
+Base checkpoints.
+Reward-specific post-training.
+Flow-Map GRPO rollout.
+Common training hyperparameters.
+LoRA configuration.
+Advantage normalization and GRPO objective.
+Stochasticization during training.
+Evaluation protocol.
+D Additional Results
+D.1 MeanFlow - OCR
+D.2 MeanFlow - PickScore
+D.3 Consistency Model - OCR
+D.4 Consistency Model - PickScore
+License: arXiv.org perpetual non-exclusive license
+arXiv:2607.00535v1 [cs.LG] 01 Jul 2026
+Flow-Map GRPO: Reinforcement Learning for Few-Step Flow-Map Generators via Anchored Stochastic Composition
+Zhiqi Li Wen Zhang Bo Zhu
+Abstract
+Few-step flow-map generators, such as consistency models and MeanFlow, accelerate sampling by directly learning long-range transport maps between noise and data. However, these models are typically deterministic, which makes them difficult to optimize with reinforcement learning (RL) post-training methods that require stochastic trajectories and well-defined likelihood ratios. Existing SDE-based stochasticization techniques are designed for velocity-based samplers with infinitesimal or finely discretized transitions, and therefore do not directly apply to long-range flow maps. In this work, we propose Flow-Map GRPO, an online RL post-training framework for deterministic few-step flow-map generators. The key component is Anchored Stochastic Flow Map Composition (ASFMC), a path-preserving stochasticization mechanism that introduces randomness through anchor-based conditional resampling while preserving the original marginal probability path of the deterministic flow map. We derive GRPO objectives for both single-time and two-time flow-map parameterizations. Experiments on few-step FLUX-based text-to-image generators, including MeanFlow and sCM, show that Flow-Map GRPO improves pretrained deterministic flow-map models across reward-based, perceptual, and task-level evaluation metrics. Our results demonstrate that deterministic few-step flow-map generators can be effectively aligned with RL post-training without modifying their original model parameterization or retraining them as native stochastic models.
+11footnotetext: Georgia Institute of Technology, Atlanta, GA, USA. Correspondence to: Zhiqi Li <zli3167@gatech.edu>.
+1 Introduction
+Diffusion models and continuous-time flow-based generative models have become a dominant paradigm for high-quality image and video generation Rombach et al. (2022); Ho et al. (2022); Dao et al. (2023). These methods construct a probability path between a simple prior distribution and the data distribution, and learn either a score field or a velocity field that defines a continuous-time generative process. In particular, flow-based approaches such as Flow Matching and Rectified Flow represent generation through a probability-flow ODE, which enables principled sampling by numerically integrating the learned velocity field. Despite their strong theoretical grounding, however, ODE-based sampling typically requires many discretization steps, leading to high computational cost at inference time.
+This has motivated recent advances in few-step flow-map-based generative models, such as Consistency Models Song et al. (2023); Geng et al. (2024) and MeanFlow Geng et al. (2025a); Geng et al. (2025b); Li et al. (2026). Instead of learning only the instantaneous dynamics, these methods directly learn long-range mappings ψt→r\psi_{t\to r} that map samples between two time points. By amortizing numerical integration into learned long-range mappings, flow-map-based models can replace iterative ODE solvers with one-step or few-step generation.
+However, deterministic few-step flow maps pose a difficulty for RL post-training, which aims to align a pretrained generator with task-level rewards while preserving its original flow-map parameterization and learned marginal probability path. Recent reinforcement learning (RL) post-training methods for generative models, such as DDPO Black et al. (2024) and Flow-GRPO Liu et al. (2026), formulate sampling as a Markov decision process and optimize the generative policy using task-level rewards. A key requirement of these methods is a well-defined stochastic transition kernel, which is needed both for trajectory-level exploration and for computing likelihood ratios in policy-gradient optimization. Diffusion models naturally provide such stochastic transitions through their denoising process, while velocity-based flow models can be equipped with stochastic transitions through path-preserving SDE reformulations Lipman et al. (2024). In contrast, flow-map-based models directly parameterize deterministic long-range transports ψt→r\psi_{t\to r}, which do not define stochastic trajectories or transition likelihoods. This creates a structural mismatch between deterministic few-step flow-map generators and likelihood-ratio-based RL post-training methods Boffi et al. (2025).
+Figure 1:
+Comparison of base generation and FlowMap-GRPO post-trained generation.
+A natural attempt is to introduce stochasticity by using a path-preserving SDE reformulation of the underlying ODE dynamics. While this works for velocity-based samplers with infinitesimal or finely discretized transitions, it does not directly extend to long-range flow maps. A long-range SDE transition depends on the entire stochastic path between the source and target times and, in general, cannot be reduced to a Gaussian transition centered at the deterministic flow-map output (see 3.1). Exact SDE-based stochasticization would therefore require stochastic integration, undermining the computational advantage of few-step flow maps. This motivates a stochasticization mechanism that operates directly at the level of flow maps while preserving their probability path.
+To address this limitation, we propose Flow-Map GRPO, an online RL post-training framework for deterministic few-step flow-map generators. Its key component is Anchored Stochastic Flow Map Composition (ASFMC), a path-preserving stochasticization mechanism that introduces randomness at the level of long-range flow maps. Instead of perturbing infinitesimal dynamics, ASFMC uses an auxiliary anchor variable: given a deterministic transition from tt to rr, it first maps the sample to the target time, transports this deterministic endpoint to an anchor time τ\tau, and then resamples back to time rr through a conditional transition of the probability path. In this way, the anchor connects deterministic flow-map composition with stochastic conditional resampling, producing stochastic transitions while preserving the marginal distribution learned by the original model. With ASFMC, each flow-map step becomes a stochastic policy transition, allowing few-step flow-map sampling to be formulated as an MDP and optimized with GRPO-style likelihood ratios. The construction is post-hoc and does not modify the pretrained flow-map parameterization. We instantiate it for both major flow-map forms: one-time endpoint maps, such as sCM, and two-time maps, such as MeanFlow, where ASFMC can use local or endpoint anchors. Our contributions are as follows:
+•
+We identify a fundamental limitation of SDE-based stochasticization for deterministic flow maps, showing that it is not directly applicable to long-range flow-map transitions.
+•
+We propose Anchored Stochastic Flow Map Composition (ASFMC), a principled stochastic flow-map construction that preserves the marginal probability path while enabling trajectory-level exploration.
+•
+We introduce Flow-Map GRPO, a unified RL post-training framework for deterministic few-step flow-map generators, and derive consistent formulations for both single-time and two-time flow-map parameterizations.
+•
+We empirically validate Flow-Map GRPO on few-step FLUX-based text-to-image generators, demonstrating improvements over pretrained MeanFlow and sCM checkpoints across reward-based, perceptual, and task-level evaluation metrics.
+2 Background
+2.1 Multi-Step Flow Models and Few-step Flow Maps
+Let 𝒟={xi∈𝒳}i=1n\mathcal{D}=\{x^{i}\in\mathcal{X}\}_{i=1}^{n} denote samples from an unknown data distribution
+p1=pdatap_{1}=p_{\mathrm{data}} on 𝒳⊂ℝd\mathcal{X}\subset\mathbb{R}^{d}. A continuous-time generative model constructs a stochastic process {Xt}t∈[0,1]\{X_{t}\}_{t\in[0,1]} whose marginal distribution ptp_{t} evolves from a simple base distribution p0p_{0}, typically a standard Gaussian, to the data distribution p1p_{1}, forming a probability path {pt}t=01\{p_{t}\}_{t=0}^{1}. The probability path can be described by a deterministic probability-flow ODE. Given an initial sample x0∼p0x_{0}\sim p_{0}, its trajectory {xt}t∈[0,1]\{x_{t}\}_{t\in[0,1]} evolves according to
+d​xtd​t=ut​(xt),x0∼p0,\frac{dx_{t}}{dt}=u_{t}(x_{t}),\qquad x_{0}\sim p_{0},
+(1)
+where ut:𝒳→ℝdu_{t}:\mathcal{X}\rightarrow\mathbb{R}^{d} is a time-dependent velocity field. The solution of Equation 1 defines a time-dependent flow
+ψt:𝒳→𝒳\psi_{t}:\mathcal{X}\rightarrow\mathcal{X} with ψ0​(x)=x\psi_{0}(x)=x, such that
+xt=ψt​(x0)x_{t}=\psi_{t}(x_{0}). {Xt}t∈[0,1]\{X_{t}\}_{t\in[0,1]} is called a flow model Lipman et al. (2024) if it is generated by Equation 1, namely Xt=ψt​(X0)X_{t}=\psi_{t}(X_{0}), X0∼p0X_{0}\sim p_{0}, and the corresponding marginal distribution can be induced by the pushforward pt=[ψt]♯​p0p_{t}=[\psi_{t}]_{\sharp}p_{0}, satisfying the continuity equation
+∂tpt(x)=−∇⋅(pt(x)ut(x)).\partial_{t}p_{t}(x)=-\nabla\cdot(p_{t}(x)u_{t}(x)).
+(2)
+Flow models cover major continuous-time generative models, including Flow Matching Lipman et al. (2022), Rectified Flow Liu et al. (2023), and diffusion models such as DDIM Song et al. (2020a).
+Flow models learn utθ​(x)u_{t}^{\theta}(x) (or an equivalent parameterization, such as epsilon prediction
+(
+)
+) from 𝒟\mathcal{D} and generate samples by numerically solving Equation 1. To train utθ​(x)u_{t}^{\theta}(x), flow models construct conditional paths Xt=at​X1+bt​X0X_{t}=a_{t}X_{1}+b_{t}X_{0}, where ata_{t} and btb_{t} are scheduler functions satisfying a1=b0=1a_{1}=b_{0}=1 and a0=b1=0a_{0}=b_{1}=0. The corresponding conditional velocity target is ut​(Xt|X1,X0)=a˙t​X1+b˙t​X0u_{t}(X_{t}|X_{1},X_{0})=\dot{a}_{t}X_{1}+\dot{b}_{t}X_{0}. After marginalizing over X0X_{0}, the conditional path and velocity become pt(⋅|X1)p_{t}(\cdot|X_{1}) and ut(⋅|X1)u_{t}(\cdot|X_{1}), whose marginalization again recovers the desired probability path and marginal velocity in Equation 1 pt​(x)=∫pt​(x|x1)​p1​(x1)​d​x1p_{t}(x)=\int p_{t}(x|x_{1})p_{1}(x_{1})dx_{1} and ut​(x)=𝔼⁡[ut​(x|X1)|Xt=x]u_{t}(x)=\mathbb{E}[u_{t}(x|X_{1})|X_{t}=x]. For the affine conditional path above, the conditional velocity can be written as
+ut​(x|x1)=b˙tbt​x+(a˙t−at​b˙tbt)​x1,u_{t}(x|x_{1})=\frac{\dot{b}_{t}}{b_{t}}x+(\dot{a}_{t}-\frac{a_{t}\dot{b}_{t}}{b_{t}})x_{1},
+(3)
+and the model is then trained with the surrogate objective
+ℒc(θ)=𝔼t,x1∼p1,x∼pt(⋅|x1)[∥utθ(x)−ut(x|x1)∥2]\mathcal{L}_{c}(\theta)=\mathbb{E}_{t,x_{1}\sim p_{1},x\sim p_{t}(\cdot|x_{1})}[\|u_{t}^{\theta}(x)-u_{t}(x|x_{1})\|^{2}]
+(4)
+The Flow Matching and DDIM paths can be recovered by choosing
+(at,bt)=(t,1−t)(a_{t},b_{t})=(t,1-t) and (at,bt)=(1−(1−t)2,1−t)(a_{t},b_{t})=(\sqrt{1-(1-t)^{2}},1-t), respectively. For conditional generation, the probability path and velocity field can be directly conditioned on cc with pt​(x|x1,c)p_{t}(x|x_{1},c) and ut​(x|x1,c)u_{t}(x|x_{1},c).
+The velocity field utθu^{\theta}_{t} only describes the instantaneous evolution of the generative process. After discretization, it gives a short-range transition from tt to t+Δ​tt+\Delta t, so generating a sample requires repeatedly solving Equation 1 over many steps. To enable one-step or few-step generation, flow-map-based methods, including Consistency Models Geng et al. (2024) and MeanFlow Geng et al. (2025a), directly learn a flow map ψt→rθ\psi^{\theta}_{t\to r}, defined as ψt→r=ψt∘ψt−1\psi_{t\to r}=\psi_{t}\circ\psi^{-1}_{t}, which enable one-step generation as x1=ψ0→1θ​(x0)x_{1}=\psi^{\theta}_{0\to 1}(x_{0}) and few-step generation, e.g., two step as x0.5=ψ0→0.5θ​(x0)x_{0.5}=\psi^{\theta}_{0\to 0.5}(x_{0}) and x1=ψ0.5→1θ​(x0.5)x_{1}=\psi^{\theta}_{0.5\to 1}(x_{0.5}). Although flow-map-based methods have clear advantages in generation speed, they face a key
+training challenge that direct supervision for ψt→r\psi_{t\to r} is difficult to obtain from the dataset Li et al. (2026). In Appendix A, we summarize common strategies for learning flow maps and discuss representative flow-map-based methods, including Consistency Models and MeanFlow.
+2.2 Reinforcement Learning for Flow Models
+Recent works Liu et al. (2026); Li et al. (2025); Xue et al. (2025); Black et al. (2024) aim to improve flow and diffusion models with task-specific rewards, such as human preference, aesthetic quality, or downstream evaluation metrics. These rewards are often
+non-differentiable; therefore, these methods formulate generation as a reinforcement learning
+problem by treating the sampling trajectory as a multi-step MDP. For a conditional generative model with condition cc, the state is st=(c,t,xt)s_{t}=(c,t,x_{t}), the action is the next sample along the trajectory, at=xt+Δ​ta_{t}=x_{t+\Delta t}, and the policy is the model transition πθ​(at|st)=pθ​(xt+Δ​t​|xt|​c)\pi_{\theta}(a_{t}|s_{t})=p_{\theta}(x_{t+\Delta t}|x_{t}|c), the next-state transition is P⁡(st+Δ​t|st,at)=δ(c,t+Δ​t,at)​(st+Δ​t)P(s_{t+\Delta t}|s_{t},a_{t})=\delta_{(c,t+\Delta t,a_{t})}(s_{t+\Delta t}). The initial state is drawn from ρ0​(s0)=p⁡(c)​p0​(x0)\rho_{0}(s_{0})=p(c)p_{0}(x_{0}), and the reward is assigned to the final generated sample,
+R⁡(st,at)=r⁡(x1|c)R(s_{t},a_{t})=r(x_{1}|c) when t=1t=1. The model can then be optimized with policy-gradient objectives based on the transition likelihood pθ​(xt+Δ​t​|xt|​c)p_{\theta}(x_{t+\Delta t}|x_{t}|c).
+The above formulation requires the policy πθ​(at|st)=pθ​(xt+Δ​t​|xt|​c)\pi_{\theta}(a_{t}|s_{t})=p_{\theta}(x_{t+\Delta t}|x_{t}|c) to be stochastic, so that the RL procedure can explore different trajectories and also the policy likelihood ratio πθ​(at|st)πθref​(at|st)\frac{\pi_{\theta}(a_{t}|s_{t})}{\pi_{\theta_{\text{ref}}}(a_{t}|s_{t})} used for regularization sometimes is well-defined rather than singular. DDPO Black et al. (2024) instantiates this framework for diffusion models. Since diffusion samplers, such as DDPM variants Ho et al. (2020), naturally define stochastic denoising transitions, their transition likelihoods can be directly used for policy optimization. Flow-GRPO extends the same idea to flow models. Starting from the deterministic ODE in Equation 1, standard flow models do not directly provide stochastic actions or
+transition likelihoods for reinforcement learning. To introduce stochasticity, Flow-GRPO rewrites
+the deterministic flow dynamics as the following equivalent SDE Lipman et al. (2024):
+d​Xt=[ut​(Xt)+σt22​∇x​log⁡pt​(Xt)]​d​t+σt​d​Wt,dX_{t}=[u_{t}(X_{t})+\frac{\sigma_{t}^{2}}{2}\nabla_{x}\log p_{t}(X_{t})]dt+\sigma_{t}dW_{t},
+(5)
+where σt\sigma_{t} controls the stochasticity and WtW_{t} denotes a standard Wiener process. The score correction cancels the diffusion effect at the marginal level, so the marginal path {p~t}t=01\{\tilde{p}_{t}\}_{t=0}^{1} induced by Equation 5 matches the probability path {pt}t=01\{p_{t}\}_{t=0}^{1} of the deterministic flow ODE in Equation 1, while retaining stochastic trajectories for GRPO exploration.
+3 Method
+(a) Infinitesimal transition
+(b) Long-range transition
+Figure 2: Comparison of SDE-induced stochasticization for infinitesimal and long-range transitions. For an infinitesimal transition ψt→t+Δ​t\psi_{t\to t+\Delta t}, the SDE corresponding to the deterministic ODE yields a simple Gaussian transition, enabling convenient stochasticization ψ~t→t+Δ​tS​D​E{\tilde{\psi}}^{SDE}_{t\to t+\Delta t} of instantaneous velocity-based samplers. In contrast, for a long-range transition ψt→r\psi_{t\to r}, the accumulated stochastic dynamics generally cannot be reduced to a simple Gaussian form, preventing its direct use as a stochasticization mechanism ψ~t→rS​D​E{\tilde{\psi}}^{SDE}_{t\to r} for flow maps.
+Existing RL post-training methods for generative models mainly target multi-step samplers, such as diffusion models Black et al. (2024) and flow matching models Liu et al. (2026), where the generation process naturally forms a stochastic sequential decision process. In this work, we extend RL-based alignment to flow-map-based few-step generators Geng et al. (2025a); Frans et al. (2025); Geng et al. (2024). A flow map defines a deterministic transport and therefore cannot be directly optimized with policy-gradient methods that require stochastic trajectories, and the key problem is how to introduce stochasticity into flow-map sampling without changing its underlying probability path, which becomes nontrivial due to the non-infinitesimal nature of flow-map dynamics (subsection 3.1). To address this problem, we propose Anchored Stochastic Flow Map Composition (ASFMC) method (subsection 3.2) and discuss how it can be instantiated for different flow-map parameterizations, including both two-parameter and one-parameter forms (subsection 3.3). Importantly, our method does not change the definition of the deterministic flow map, making it directly applicable to post-training existing flow-map models. We mainly instantiate our framework with GRPO Shao et al. (2024), while noting that the same stochasticization principle can be combined with other RL algorithms and optimization techniques (section 4).
+3.1 Challenge for Flow Maps
+For RL post-training, the randomized flow map ψ~t→r\tilde{\psi}_{t\to r} should satisfy two requirements. First, it should induce stochastic trajectories, allowing policy optimization to explore different generation paths. Second, it should preserve the original probability path of the pretrained flow map, so that the introduced stochasticity does not change the learned marginal distributions Liu et al. (2026). We formalize this requirement as follows.
+Proposition 3.1 (Path-preserving stochasticization).
+Let ψt→r\psi_{t\to r} denote a deterministic flow map that induces the probability path {pt=[ψ0→t]♯p0}t=01\{p_{t}=[\psi_{0\to t}]_{\sharp}p_{0}\}_{t=0}^{1}. A valid randomized flow map ψ~t→r\tilde{\psi}_{t\to r} for RL post-training should induce stochastic sample trajectories while preserving the same marginal path, i.e., its induced probability path {p~t=[ψ~0→t]♯p0}t=01\{\tilde{p}_{t}=[\tilde{\psi}_{0\to t}]_{\sharp}p_{0}\}_{t=0}^{1} satisfies p~t=pt\tilde{p}_{t}=p_{t} for all t∈[0,1]t\in[0,1].
+A natural idea is to follow Flow-GRPO and inject stochasticity through an equivalent SDE whose marginal distributions match those of the deterministic ODE. For an infinitesimal step, the SDE induces a simple Gaussian transition xt+Δ​t=xt+[ut​(xt)+σt22​∇x​log⁡pt​(xt)]​Δ​t+σt​Δ​t​ϵtx_{t+\Delta t}=x_{t}+[u_{t}(x_{t})+\frac{\sigma_{t}^{2}}{2}\nabla_{x}\log p_{t}(x_{t})]\Delta t+\sigma_{t}\sqrt{\Delta t}\epsilon_{t} with ϵt∼𝒩⁡(0,I)\epsilon_{t}\sim\mathcal{N}(0,I), which allows stochasticity to be conveniently injected into velocity-based samplers, as adopted by Flow-GRPO. However, flow maps are long-range transport operators between arbitrary time pairs, and their transitions are not infinitesimal. The long-range transition induced by the SDE generally cannot be reduced to a simple additive-noise form, i.e., a deterministic part plus an input-independent Gaussian perturbation, as shown in Figure 2.
+Theorem 3.2 (Long-range SDE transitions require stochastic integration).
+Let XsX_{s} solve the path-preserving SDE Equation 5 and let ψt→r\psi_{t\to r} be the deterministic flow map induced by the ODE Equation 1. For a non-infinitesimal interval t<rt<r, the exact SDE transition is generally not representable as a simple additive Gaussian perturbation of a deterministic function of the flow maps:
+Xr=Gt,r​(Xt,ψ,d​ψ,…)+At,r​ϵ,ϵ∼𝒩⁡(0,I),X_{r}=G_{t,r}(X_{t};\psi,d\psi,...)+A_{t,r}\epsilon,\qquad\epsilon\sim\mathcal{N}(0,I),
+(6)
+where At,rA_{t,r} is independent of the input sample and Gt,r​(Xt,ψ,d​ψ,…)G_{t,r}(X_{t};\psi,d\psi,\ldots) denotes a deterministic functional of the flow-map family ψ\psi and its derivatives. Instead, the exact transition must be expressed by the stochastic integral Xr=Xt+∫trbs​(Xs)​𝑑s+∫trσs​d​WsX_{r}=X_{t}+\int_{t}^{r}b_{s}(X_{s})ds+\int_{t}^{r}\sigma_{s}dW_{s}, where bs​(x)=us​(x)+σs22​∇x​log⁡ps​(x)b_{s}(x)=u_{s}(x)+\frac{\sigma_{s}^{2}}{2}\nabla_{x}\log p_{s}(x), except for special linear-Gaussian dynamics. See subsection B.1 for proof.
+As a result, the SDE-based stochasticization used in Flow-GRPO cannot be directly transferred to flow maps, which calls for a different stochasticization mechanism tailored to long-range flow-map transitions.
+3.2 Anchored Stochastic Flow Map Composition
+(a) ASFMC principle
+(b) Endpoint anchor
+(c) Local anchor
+Figure 3: Illustration of Anchored Stochastic Flow Map Composition (ASFMC). Left: ASFMC decomposes a long-range transition ψt→r\psi_{t\to r} into three flow-map segments, t→rt\to r, r→τr\to\tau, and τ→r\tau\to r, with anchor time τ\tau and anchor state xancx_{\mathrm{anc}}. The reverse segment r→τr\to\tau samples a stochastic intermediate state conditioned on XrX_{r}, thereby injecting randomness into the original transition t→rt\to r while preserving the marginal path. Middle and right: two valid choices of the anchor time, τ=1\tau=1 and τ=r+Δ​r\tau=r+\Delta r with small Δ​r\Delta r, respectively. We discuss another natural but invalid choice of τ\tau in subsubsection 3.2.3.
+To address this challenge, we propose Anchored Stochastic Flow Map Composition (ASFMC), which injects randomness into flow-map sampling through an auxiliary anchor while preserving the original marginal path. The key intuition is that although the forward flow-map transition ψt→r\psi_{t\to r} is deterministic, stochasticity can be introduced through a conditional transition, which is naturally stochastic, such as the noising or posterior transition in diffusion models. Specifically, ASFMC first moves the deterministic endpoint at time rr to an anchor point xancx_{\mathrm{anc}} at the anchor time τ\tau, and then samples back to time rr through the conditional distribution pr|τ(⋅|xanc)p_{r|\tau}(\cdot|x_{\mathrm{anc}}). The anchor (τ,xanc)(\tau,x_{\mathrm{anc}}) is therefore the shared interface between the deterministic compensation segment and the stochastic resampling segment, allowing ASFMC to combine flow-map composition with stochastic resampling while keeping the overall transition from tt to rr unchanged.
+We now formalize the construction; see 3(a) for an illustration. Given an input state xtx_{t} and a target time rr, the original deterministic flow map produces xr=ψt→r​(xt)x_{r}=\psi_{t\to r}(x_{t}). ASFMC then chooses an anchor time τ\tau and defines the anchor state by transporting this deterministic endpoint to τ\tau: xanc=ψr→τ​(xr)=ψr→τ∘ψt→r​(xt)x_{\mathrm{anc}}=\psi_{r\to\tau}(x_{r})=\psi_{r\to\tau}\circ\psi_{t\to r}(x_{t}). The randomized output at time rr is obtained by sampling from the conditional distribution back to the target time x~r∼pr|τ(⋅|xanc)\tilde{x}_{r}\sim p_{r|\tau}(\cdot|x_{\mathrm{anc}}). Namely, ASFMC defines the stochastic flow map
+ψ~t→r(xt)=x~r,x~r∼pr|τ(⋅|ψr→τ∘ψt→r(xt)).\tilde{\psi}_{t\to r}(x_{t})=\tilde{x}_{r},\qquad\tilde{x}_{r}\sim p_{r|\tau}(\cdot|\psi_{r\to\tau}\circ\psi_{t\to r}(x_{t})).
+(7)
+In this construction, the segment r→τr\to\tau forms an anchor state with marginal pτp_{\tau}, and the conditional transition τ→r\tau\to r injects randomness while returning to the target time. Thus, ASFMC preserves the original transition times and replaces the deterministic endpoint with a stochastic sample from the correct marginal. Moreover, this construction preserves the marginal distribution, since marginalizing the conditional transition pr|τp_{r|\tau} over the anchor marginal pτp_{\tau} recovers prp_{r}.
+Theorem 3.3 (Path preservation of ASFMC).
+Let Xt∼ptX_{t}\sim p_{t} and define Xr=ψt→r​(Xt)X_{r}=\psi_{t\to r}(X_{t}), Xanc=ψr→τ​(Xr)X_{\mathrm{anc}}=\psi_{r\to\tau}(X_{r}). If the randomized output X~r\tilde{X}_{r} is sampled from the reverse conditional distribution
+X~r∼pr|τ(⋅|Xanc),\tilde{X}_{r}\sim p_{r|\tau}(\cdot|X_{\mathrm{anc}}),
+(8)
+then X~r∼pr\tilde{X}_{r}\sim p_{r}. Therefore, the stochastic flow map ψ~t→r\tilde{\psi}_{t\to r} induced by ASFMC preserves the marginal distribution of ψt→r\psi_{t\to r}.
+We next discuss the choice of the anchor time τ\tau, which leads to different stochastic flow maps ψ~t→r\tilde{\psi}_{t\to r}. We consider three choices that are useful in different settings: a local anchor τ=r+Δ​r\tau=r+\Delta r with small Δ​r\Delta r, an endpoint anchor τ=1\tau=1, and an intermediate anchor r<τ<1r<\tau<1.
+Figure 4:
+MeanFlow post-training with PickScore reward.
+Qualitative comparison between the base MeanFlow generator and the FlowMap-GRPO post-trained MeanFlow model on the prompt “eating pizza at a romantic date.”
+The model is post-trained using PickScore reward with K=4K=4 stochastic flow-map steps during training, and evaluated under multiple inference step budgets to examine cross-step generalization.
+3.2.1 Local Anchor
+The local anchor chooses an anchor time close to the target time, τ=r+Δ​r\tau=r+\Delta r, where Δ​r>0\Delta r>0 is small. For the short anchor interval [r,r+Δ​r][r,r+\Delta r], the conditional transition pr|r+Δ​rp_{r|r+\Delta r} can be approximated by the closed-form local Gaussian transition induced by the SDE corresponding to the reverse direction of the ODE in Equation 1 from t=1t=1 to t=0t=0, while preserving the marginal path of the reverse-time dynamics: d​Xt=[ut​(Xt)−σt22​∇x​log⁡pt​(Xt)]​d​t+σt​d​WtdX_{t}=[u_{t}(X_{t})-\frac{\sigma_{t}^{2}}{2}\nabla_{x}\log p_{t}(X_{t})]dt+\sigma_{t}dW_{t}.We use the diffusion scale σr=λ​2​br​(a˙r​br−ar​b˙r)ar\sigma_{r}=\lambda\sqrt{\frac{2b_{r}(\dot{a}_{r}b_{r}-a_{r}\dot{b}_{r})}{a_{r}}} following Liu et al. (2026). For a small step Δ​r>0\Delta r>0, the local transition from τ\tau to rr takes the form by discretization
+X~r\displaystyle\tilde{X}_{r}
+=Xτ−Δ​r​[uτ​(Xτ)−στ22​∇x​log⁡pτ​(Xτ)]+στ​Δ​r​ξ+O⁡(Δ​r3/2)\displaystyle=X_{\tau}-\Delta r[u_{\tau}(X_{\tau})-\frac{\sigma_{\tau}^{2}}{2}\nabla_{x}\log p_{\tau}(X_{\tau})]+\sigma_{\tau}\sqrt{\Delta r}\xi+O(\Delta r^{3/2})
+(9)
+=(−Δ​r​στ22​a˙rbr​(a˙r​br−ar​b˙r))​Xτ−Δ​r​(1−στ22​arbr​(a˙r​br−ar​b˙r))​uτ​(Xτ)+στ​Δ​r​ξ+O⁡(Δ​r3/2)\displaystyle=(1\!-\!\frac{\Delta r\sigma_{\tau}^{2}}{2}\frac{\dot{a}_{r}}{b_{r}(\dot{a}_{r}b_{r}-a_{r}\dot{b}_{r})})X_{\tau}\!-\!\Delta r(1-\frac{\sigma_{\tau}^{2}}{2}\frac{a_{r}}{b_{r}(\dot{a}_{r}b_{r}-a_{r}\dot{b}_{r})})u_{\tau}(X_{\tau})\!+\!\sigma_{\tau}\sqrt{\Delta r}\xi\!+\!O(\Delta r^{3/2})
+=(1−λ2​Δ​r​a˙τaτ)​Xτ−Δ​r​(1−λ2)​uτ​(Xτ)+στ​Δ​r​ξ+O⁡(Δ​r3/2)\displaystyle=(1-\frac{\lambda^{2}\Delta r\dot{a}_{\tau}}{a_{\tau}})X_{\tau}-\Delta r(1-\lambda^{2})u_{\tau}(X_{\tau})+\sigma_{\tau}\sqrt{\Delta r}\xi+O(\Delta r^{3/2})
+where ξ∼𝒩⁡(0,I)\xi\sim\mathcal{N}(0,I), and ∇x​log​pr​(Xr)=ar​ur​(Xr)−a˙r​Xrbr​(a˙r​br−ar​b˙r)\nabla_{x}\log p_{r}(X_{r})=\frac{a_{r}u_{r}(X_{r})-\dot{a}_{r}X_{r}}{b_{r}(\dot{a}_{r}b_{r}-a_{r}\dot{b}_{r})} is the score function of the affine probability path. For the short forward deterministic segment r→τr\to\tau, we have Xτ=ψr→r+Δ​r​(Xr)=Xr+Δ​r​ur​(Xr)+O⁡(Δ​r2)X_{\tau}=\psi_{r\to r+\Delta r}(X_{r})=X_{r}+\Delta ru_{r}(X_{r})+O(\Delta r^{2}) by discretizing Equation 1. Substituting the above expressions for the deterministic segment r→τr\to\tau and the stochastic segment τ→r\tau\to r into Equation 7 and using the local approximations uτ​(Xτ)≈ur​(Xr)u_{\tau}(X_{\tau})\approx u_{r}(X_{r}) and στ≈σr\sigma_{\tau}\approx\sigma_{r}, we obtain the local-anchor stochastic flow map
+ψ~t→rloc​(Xt)=Xr−Δ​r​λ2​[a˙τaτ​Xr−ur​(Xr)]+στ​Δ​r​ξ+O⁡(Δ​r3/2),ξ∼𝒩⁡(0,I).\tilde{\psi}_{t\to r}^{\mathrm{loc}}(X_{t})=X_{r}-\Delta r\lambda^{2}[\frac{\dot{a}_{\tau}}{a_{\tau}}X_{r}-u_{r}(X_{r})]+\sigma_{\tau}\sqrt{\Delta r}\xi+O(\Delta r^{3/2}),\qquad\xi\sim\mathcal{N}(0,I).
+(10)
+This gives a simple closed-form stochasticization ψ~t→r\tilde{\psi}_{t\to r} of the deterministic flow-map transition ψt→r\psi_{t\to r}, and the randomness is controlled by στ​Δ​r\sigma_{\tau}\sqrt{\Delta r}. The following theorem proves the O⁡((Δ​r)3/2)O((\Delta r)^{3/2}) error bound for the approximation used in the above local-anchor derivation.
+Theorem 3.4 (Error of the local-anchor approximation).
+Let X~r⋆\tilde{X}_{r}^{\star} denote the exact sample obtained by running the reverse-time SDE transition pr|τ(⋅|Xτ)p_{r|\tau}(\cdot|X_{\tau}) from τ=r+Δ​r\tau=r+\Delta r to rr, where
+Xr=ψt→r​(Xt)X_{r}=\psi_{t\to r}(X_{t}) and Xτ=ψr→r+Δ​r​(Xr)X_{\tau}=\psi_{r\to r+\Delta r}(X_{r}). Let X~rloc\tilde{X}_{r}^{\mathrm{loc}} denote the local-anchor approximation X~rloc=Xr−Δ​r​λ2​[a˙rar​Xr−ur​(Xr)]+σr​Δ​r​ξ\tilde{X}_{r}^{\mathrm{loc}}=X_{r}-\Delta r\lambda^{2}[\frac{\dot{a}_{r}}{a_{r}}X_{r}-u_{r}(X_{r})]+\sigma_{r}\sqrt{\Delta r}\xi, ξ∼𝒩⁡(0,I)\xi\sim\mathcal{N}(0,I), where σr=λ​2​br​(a˙r​br−ar​b˙r)ar\sigma_{r}=\lambda\sqrt{\frac{2b_{r}(\dot{a}_{r}b_{r}-a_{r}\dot{b}_{r})}{a_{r}}}. Assume that us​(x)u_{s}(x), asa_{s}, bsb_{s}, and σs\sigma_{s} are smooth with bounded derivatives in a neighborhood of the trajectory. Then the local-anchor approximation satisfies the strong error bound
+‖X~r⋆−X~rloc‖L2=O⁡((Δ​r)3/2).\|\tilde{X}_{r}^{\star}-\tilde{X}_{r}^{\mathrm{loc}}\|_{L^{2}}=O((\Delta r)^{3/2}).
+(11)
+See subsection B.2 for the proof.
+3.2.2 Endpoint Anchor
+The endpoint anchor chooses τ=1\tau=1. In this case, the anchor state is obtained by transporting the deterministic endpoint to the data endpoint: X1=ψr→1​(Xr)=X_{1}=\psi_{r\to 1}(X_{r})=Xr=ψt→r​(Xt)X_{r}=\psi_{t\to r}(X_{t}). For the affine probability path, we have Xr=ar​X1+br​X0X_{r}=a_{r}X_{1}+b_{r}X_{0}, where X0∼𝒩⁡(0,I)X_{0}\sim\mathcal{N}(0,I) is independent of X1X_{1}. Therefore, the conditional distribution pr|1p_{r|1} has the closed-form Gaussian expression
+pr|1(⋅|X1)=𝒩(arX1,br2I).p_{r|1}(\cdot|X_{1})=\mathcal{N}(a_{r}X_{1},b_{r}^{2}I).
+(12)
+Thus, the endpoint-anchor stochastic flow map is given by
+ψ~t→rend​(Xt)=X~r=ar​X1+br​ξ=ar​ψr→1∘ψt→r​(Xt)+br​ξ,ξ∼𝒩⁡(0,I).\tilde{\psi}_{t\to r}^{\mathrm{end}}(X_{t})=\tilde{X}_{r}=a_{r}X_{1}+b_{r}\xi=a_{r}\psi_{r\to 1}\circ\psi_{t\to r}(X_{t})+b_{r}\xi,\qquad\xi\sim\mathcal{N}(0,I).
+(13)
+This gives a simple stochasticization of ψt→r\psi_{t\to r} through the endpoint anchor. Compared with the local anchor, the endpoint anchor performs resampling from the endpoint conditional distribution pr|1p_{r|1} rather than from a short local interval, and therefore typically injects stronger randomness. However, this choice relies on the accuracy of the long-range map ψr→1\psi_{r\to 1}. This requirement may be restrictive in practice, especially for two-time flow-map models such as MeanFlow, which parameterize general transitions ψt→r\psi_{t\to r} but are not specifically optimized as dedicated endpoint maps ψt→1\psi_{t\to 1}.
+Figure 5:
+sCM post-training with PickScore reward.
+Qualitative comparison between the base sCM generator and the FlowMap-GRPO post-trained sCM model on the prompt “Raw Photo, masterpiece award winning close up of a massive timber wolf standing in the moonlight in the dark in the darkness.”
+The model is post-trained using PickScore reward with K=4K=4 stochastic flow-map steps during training, and evaluated under multiple inference step budgets to examine cross-step generalization.
+3.2.3 Intermediate Anchor
+More generally, we may choose an intermediate anchor time r<τ<1r<\tau<1. A natural but incorrect idea is to mimic the endpoint anchor and use the affine path to construct a closed-form transition. Since Xτ=aτ​X1+bτ​X0X_{\tau}=a_{\tau}X_{1}+b_{\tau}X_{0} and Xr=ar​X1+br​X0X_{r}=a_{r}X_{1}+b_{r}X_{0}, one may sample a fresh noise variable ξ∼𝒩⁡(0,I)\xi\sim\mathcal{N}(0,I), estimate X1X_{1} by X^1=Xτ−bτ​ξaτ\hat{X}_{1}=\frac{X_{\tau}-b_{\tau}\xi}{a_{\tau}}, and then form
+ψ~t→r​(Xt)=X~rnaive=ar​X^1+br​ξ=araτ​Xτ+(br−ar​bτaτ)​ξ,ξ∼𝒩⁡(0,I).\tilde{\psi}_{t\to r}(X_{t})=\tilde{X}_{r}^{\mathrm{naive}}=a_{r}\hat{X}_{1}+b_{r}\xi=\frac{a_{r}}{a_{\tau}}X_{\tau}+(b_{r}-\frac{a_{r}b_{\tau}}{a_{\tau}})\xi,\qquad\xi\sim\mathcal{N}(0,I).
+(14)
+However, this approximation treats the noise variable X0X_{0} as an unconditional Gaussian even after conditioning on XτX_{\tau}. Indeed, the exact conditional distribution should sample X0X_{0} from its posterior given XτX_{\tau}: p0|τ​(x0|xτ)∝p0​(x0)​p1​(xτ−bτ​x0aτ)p_{0|\tau}(x_{0}|x_{\tau})\propto p_{0}(x_{0})p_{1}(\frac{x_{\tau}-b_{\tau}x_{0}}{a_{\tau}}), up to the constant Jacobian factor. Therefore, the exact conditional transition is
+Xr|Xτ=araτXτ+(br−ar​bτaτ)X0,X0∼p0|τ(⋅|Xτ).X_{r}|X_{\tau}=\frac{a_{r}}{a_{\tau}}X_{\tau}+(b_{r}-\frac{a_{r}b_{\tau}}{a_{\tau}})X_{0},\qquad X_{0}\sim p_{0|\tau}(\cdot|X_{\tau}).
+(15)
+Equivalently, pr|τ​(xr|xτ)=∫δ⁡(xr−araτ​xτ−(br−ar​bτaτ)​x0)​p0|τ​(x0|xτ)​d​x0p_{r|\tau}(x_{r}|x_{\tau})=\int\delta(x_{r}-\frac{a_{r}}{a_{\tau}}x_{\tau}-(b_{r}-\frac{a_{r}b_{\tau}}{a_{\tau}})x_{0})p_{0|\tau}(x_{0}|x_{\tau})dx_{0}. The naive Gaussian formula above replaces p0|τ(⋅|Xτ)p_{0|\tau}(\cdot|X_{\tau}) with the unconditional prior p0=𝒩⁡(0,I)p_{0}=\mathcal{N}(0,I), thereby ignoring the posterior constraint imposed by the anchor state. This missing posterior correction can be substantial for intermediate anchors, because XτX_{\tau} contains information about both the data variable X1X_{1} and the noise variable X0X_{0}. In our experiments, this approximation leads to large errors and unstable RL post-training.
+3.3 Flow-Map GRPO
+With ASFMC, a deterministic flow map is converted into a stochastic policy while preserving the original probability path. For a flow-map step from tjt_{j} to rjr_{j}, we define the state as sj=(c,tj,rj,xtj)s_{j}=(c,t_{j},r_{j},x_{t_{j}}) and the action as the next latent state aj=xrja_{j}=x_{r_{j}}. The policy is induced by the stochastic flow map πθ​(aj|sj)=pθ​(xrj|xtj,c)=pθ​(aj=ψ~tj→rjθ​(xtj|c)|sj)\pi_{\theta}(a_{j}|s_{j})=p_{\theta}(x_{r_{j}}|x_{t_{j}},c)=p_{\theta}(a_{j}=\tilde{\psi}_{t_{j}\to r_{j}}^{\theta}(x_{t_{j}}|c)|s_{j}). Given the sampled action aj=xrja_{j}=x_{r_{j}}, the MDP transition is deterministic P⁡(sj+1|sj,aj)=δ(c,rj,rj+1,aj)​(sj+1)P(s_{j+1}|s_{j},a_{j})=\delta_{(c,r_{j},r_{j+1},a_{j})}(s_{j+1}), where the next state uses the sampled latent aja_{j} as its input state. Therefore, ASFMC turns flow-map sampling into a stochastic multi-step MDP as in subsection 2.2, enabling policy-gradient post-training. In this work, we instantiate the RL objective with GRPO, while noting that ASFMC is a stochasticization mechanism and can be combined with other RL algorithms.
+Flow-map models can be broadly divided into two categories. Single-time flow maps learn a fixed endpoint map ψt→1\psi_{t\to 1}, while two-time flow maps directly learn transitions ψt→r\psi_{t\to r} between arbitrary time pairs. We summarize these parameterizations in subsection A.2. We next discuss how to apply Flow-Map GRPO to these two settings.
+3.3.1 Two-Time Flow Maps
+Two-time flow maps can be naturally combined with both the local anchor and the endpoint anchor. We take MeanFlow Geng et al. (2025a) as an example, which parameterizes the transition by an average velocity ut→rθu^{\theta}_{t\to r}:ψt→rθ​(xt|c)=xt+(r−t)​ut→rθ​(xt|c)\psi^{\theta}_{t\to r}(x_{t}|c)=x_{t}+(r-t)u^{\theta}_{t\to r}(x_{t}|c). We split the interval [0,1][0,1] into K+1K+1 segments. The last segment [rend,1][r_{\mathrm{end}},1] is kept deterministic and is not optimized during RL post-training, similar to Flow-GRPO. The remaining stochastic transitions are defined on [0,rend][0,r_{\mathrm{end}}]. Specifically, we first define uniform reference points r^i=iK​rend\hat{r}_{i}=\frac{i}{K}r_{\mathrm{end}} for i=0,…,Ki=0,\ldots,K, and then optionally apply an exponential time shift ri=rend​exp⁡(γ​i/K)−1exp⁡(γ)−1r_{i}=r_{\mathrm{end}}\frac{\exp(\gamma i/K)-1}{\exp(\gamma)-1}, i=0,…,Ki=0,\ldots,K, where γ\gamma controls the concentration of time points.
+For each stochastic segment rj−1→rjr_{j-1}\to r_{j}, we instantiate the policy density using the ASFMC-randomized flow map aj=xrj∼πθ(⋅∣sj)=ψ~rj−1→rjθ(xrj−1|c)a_{j}=x_{r_{j}}\sim\pi_{\theta}(\cdot\mid s_{j})=\tilde{\psi}^{\theta}_{r_{j-1}\to r_{j}}(x_{r_{j-1}}|c), which can be computed by either the local-anchor update in Equation 10 or the endpoint-anchor update in Equation 13
+ajl​o​c\displaystyle a_{j}^{loc}
+=x^rj−Δ​r​λ2​[a˙τaτ​x^rj−ur→rθ​(x^rj)]+στ​Δ​r​ξ\displaystyle=\hat{x}_{r_{j}}-\Delta r\lambda^{2}[\frac{\dot{a}_{\tau}}{a_{\tau}}\hat{x}_{r_{j}}-u^{\theta}_{r\to r}(\hat{x}_{r_{j}})]+\sigma_{\tau}\sqrt{\Delta r}\xi
+(16)
+aje​n​d\displaystyle a_{j}^{end}
+=ar​ψr→1θ​(x^rj)+br​ξ,\displaystyle=a_{r}\psi^{\theta}_{r\to 1}(\hat{x}_{r_{j}})+b_{r}\xi,
+where ξ∼𝒩⁡(0,I)\xi\sim\mathcal{N}(0,I) and x^rj=(rj−rj−1)​urj−1→rjθ​(xrj−1|c)+xrj−1\hat{x}_{r_{j}}=(r_{j}-r_{j-1})u^{\theta}_{r_{j-1}\to r_{j}}(x_{r_{j-1}}|c)+x_{r_{j-1}}. After the KK stochastic policy steps, the final deterministic segment maps xrendx_{r_{\mathrm{end}}} to the data endpoint x1=ψrend→1θ​(xrend|c)x_{1}=\psi^{\theta}_{r_{\mathrm{end}}\to 1}(x_{r_{\mathrm{end}}}|c), and the reward is evaluated only at the final sample, R⁡(x1|c)R(x_{1}|c). Given a prompt cc, we sample a group of GG trajectories {τi}i=1G\{\tau^{i}\}_{i=1}^{G} from the old policy πθold\pi_{\theta_{\mathrm{old}}} and compute the group-normalized advantage A^i=R⁡(x1i|c)−mean⁡(R​(x1j|c)j=1G)std⁡(R​(x1j|c)j=1G)\hat{A}^{i}=\frac{R(x^{i}_{1}|c)-\operatorname{mean}({R(x^{j}_{1}|c)}_{j=1}^{G})}{\operatorname{std}({R(x^{j}_{1}|c)}_{j=1}^{G})}. We optimize the flow-map policy with the GRPO objective
+𝒥FM-GRPO​(θ)\displaystyle\mathcal{J}_{\text{FM-GRPO}}(\theta)
+=𝔼c,τii=1G∼πθold[1G∑i=1G1K∑j=1K(min(ρij(θ)A^i,clip(ρij(θ),1−ϵ,1+ϵ)A^i)\displaystyle=\mathbb{E}_{c,{\tau^{i}}_{i=1}^{G}\sim\pi_{\theta_{\mathrm{old}}}}[\frac{1}{G}\sum_{i=1}^{G}\frac{1}{K}\sum_{j=1}^{K}(\min(\rho^{i}_{j}(\theta)\hat{A}^{i},\operatorname{clip}(\rho^{i}_{j}(\theta),1-\epsilon,1+\epsilon)\hat{A}^{i})
+(17)
+−βDKL(πθ(⋅∣sij)|πref(⋅∣sij)))],\displaystyle-\beta D_{\mathrm{KL}}(\pi_{\theta}(\cdot\mid s^{i}_{j})|\pi_{\mathrm{ref}}(\cdot\mid s^{i}_{j})))],
+where sji=(c,rj−1,rj,xrj−1i)s^{i}_{j}=(c,r_{j-1},r_{j},x^{i}_{r_{j-1}}) and ρji​(θ)=πθ​(xrji∣sji)πθold​(xrji∣sji)\rho^{i}_{j}(\theta)=\frac{\pi_{\theta}(x^{i}_{r_{j}}\mid s^{i}_{j})}{\pi_{\theta_{\mathrm{old}}}(x^{i}_{r_{j}}\mid s^{i}_{j})}. The final deterministic segment rend→1r_{\mathrm{end}}\to 1 is used only to obtain the reward sample and is excluded from the policy-ratio and KL terms.
+3.3.2 One-Time Flow Maps
+One-time flow maps learn a fixed endpoint map ψt→1θ\psi^{\theta}_{t\to 1} rather than arbitrary transitions ψt→rθ\psi^{\theta}_{t\to r}. We take sCM as an example, where the model directly predicts the endpoint state X1=ψt→1θ​(Xt|c)X_{1}=\psi^{\theta}_{t\to 1}(X_{t}|c). Following the sCM time parameterization, we uniformly split the angular interval [0,π/2][0,\pi/2] into K+1K+1 segments, and use the corresponding cosine time points {rj}j=0K+1\{r_{j}\}_{j=0}^{K+1}. The first KK segments are used as stochastic policy steps for RL post-training, while the last segment [rK,rK+1][r_{K},r_{K+1}] is kept deterministic and used only to obtain the final sample. The main difference from two-time flow maps is that one-time flow maps cannot directly use the local anchor, since the local anchor requires a short transition ψr→r+Δ​r\psi_{r\to r+\Delta r} or the instantaneous velocity uru_{r}, which is not provided by a fixed-endpoint model.
+Fortunately, the endpoint anchor is directly compatible with one-time flow maps. For each stochastic segment rj−1→rjr_{j-1}\to r_{j}, we first predict the endpoint state X1=ψrj−1→1θ​(Xrj−1|c)X_{1}=\psi^{\theta}_{r_{j-1}\to 1}(X_{r_{j-1}}|c), and then sample the next latent state from the affine conditional path:
+aje​n​d\displaystyle a_{j}^{end}
+=arj​ψrj−1→1θ​(xrj−1|c)+brj​ξ,\displaystyle=a_{r_{j}}\psi^{\theta}_{r_{j-1}\to 1}(x_{r_{j-1}}|c)+b_{r_{j}}\xi,
+(18)
+ξ\displaystyle\xi
+∼𝒩⁡(0,I).\displaystyle\sim\mathcal{N}(0,I).
+Thus, the policy density is pθ​(xrj​∣xrj−1|​c)=𝒩⁡(arj​ψrj−1→1θ​(xrj−1|c),brj2​I)p_{\theta}(x_{r_{j}}\mid x_{r_{j-1}}|c)=\mathcal{N}(a_{r_{j}}\psi^{\theta}_{r_{j-1}\to 1}(x_{r_{j-1}}|c),b_{r_{j}}^{2}I). Given the sampled action aj=xrja_{j}=x_{r_{j}}, the MDP transition remains deterministic as before: P⁡(sj+1∣sj,aj)=δ(c,rj,rj+1,aj)​(sj+1)P(s_{j+1}\mid s_{j},a_{j})=\delta_{(c,r_{j},r_{j+1},a_{j})}(s_{j+1}). After the KK stochastic endpoint-anchor steps, we use the deterministic endpoint map to obtain the final sample x1=ψrend→1θ​(xrend|c)x_{1}=\psi^{\theta}_{r_{\mathrm{end}}\to 1}(x_{r_{\mathrm{end}}}|c), and evaluate the reward R⁡(x1|c)R(x_{1}|c). The GRPO objective is the same as in the two-time case, with the policy ratio computed using the one-time endpoint-anchor policy density above.
+The detailed algorithm for subsubsection 3.3.1 and subsubsection 3.3.2 is given in Algorithm subsection 4.1. This algorithm enables GRPO post-training of flow-map-based few-step generators and can be combined with existing GRPO variants such as MixGRPO. During inference, the sampling procedure follows the standard one-time and two-time flow-map samplers, and we summarize these two sampling parameterizations in Algorithm subsection A.2.
+4 Experiment
+4.1 Text-to-Image Generation
+Algorithm 1 Flow-Map GRPO with ASFMC
+1:
+prompt dataset 𝒟\mathcal{D}, group size GG, stochastic steps KK, time grid {rj}j=0K\{r_{j}\}_{j=0}^{K} with rK=rendr_{K}=r_{\mathrm{end}}, policy πθ\pi_{\theta}, reference policy πref\pi_{\mathrm{ref}}, reward model RR, clip range ϵ\epsilon, KL weight β\beta, learning rate η\eta
+2:
+repeat
+3:
+Sample prompt c∼𝒟c\sim\mathcal{D} and set θold←θ\theta_{\mathrm{old}}\leftarrow\theta
+4:
+for i=1,…,Gi=1,\ldots,G do
+5:
+Sample initial latent xr0i∼p0x^{i}_{r_{0}}\sim p_{0}
+6:
+for j=1,…,Kj=1,\ldots,K do
+7:
+sji←(c,rj−1,rj,xrj−1i)s^{i}_{j}\leftarrow(c,r_{j-1},r_{j},x^{i}_{r_{j-1}})
+8:
+if type=two​-​time\mathrm{type}=\mathrm{two\text{-}time} then
+9:
+Compute x^rji←ψrj−1→rjθold​(xrj−1i|c)\hat{x}^{i}_{r_{j}}\leftarrow\psi^{\theta_{\mathrm{old}}}_{r_{j-1}\!\to\!r_{j}}(x^{i}_{r_{j-1}}|c)
+10:
+if α=loc\alpha=\mathrm{loc} then
+11:
+Sample ajia^{i}_{j} with local or end-
+12:
+point anchor using eq.16
+13:
+end if
+14:
+else
+15:
+Compute x1i←ψrj−1→1θold​(xrj−1i|c)x^{i}_{1}\leftarrow\psi^{\theta_{\mathrm{old}}}_{r_{j-1}\to 1}(x^{i}_{r_{j-1}}|c)
+16:
+Sample ajia^{i}_{j} using anchor eq.18
+17:
+end if
+18:
+Update sj+1i←(c,rj,rj+1,xrji)s^{i}_{j+1}\leftarrow(c,r_{j},r_{j+1},x^{i}_{r_{j}})
+19:
+end for
+20:
+Compute x1i←ψrend→1θold​(xrendi|c)x^{i}_{1}\leftarrow\psi^{\theta_{\mathrm{old}}}_{r_{\mathrm{end}}\to 1}(x^{i}_{r_{\mathrm{end}}}|c)
+21:
+Compute reward Ri←R⁡(x1i|c)R^{i}\leftarrow R(x^{i}_{1}|c)
+22:
+end for
+23:
+Compute 𝒥⁡(θ)\mathcal{J}(\theta) using eq. 17.
+24:
+θ←θ+η​∇θ𝒥​(θ)\theta\leftarrow\theta+\eta\nabla_{\theta}\mathcal{J}(\theta)
+25:
+until convergence
+We first evaluate Flow-Map GRPO for text-to-image post-training using the official T2I-Distill checkpoints released by Pu et al. (2025), which are distilled from FLUX.1-lite and include both MeanFlow and sCM few-step generators. Starting from these pretrained flow-map models, we freeze the base generator and train only LoRA adapters. For each backbone, we perform reward-specific post-training with PickScore, OCR accuracy, and GenEval as the final-image reward, respectively. Each reward defines a separate training run and produces a separate LoRA adapter; across these runs, we keep the resolution, guidance scale, optimizer, LoRA architecture, rollout group size, and ASFMC stochasticization hyperparameters fixed. Thus, the only changes across the PickScore, OCR, and GenEval runs are the reward function and the corresponding prompt set. Details are shown in subsection C.1.
+During RL post-training, all models use K=4K=4 stochastic ASFMC transitions. The reward is computed only from the final decoded image, while the likelihood-ratio and KL terms are evaluated on the KK stochastic policy transitions. The final deterministic endpoint transition is used only to obtain the reward sample and is excluded from the policy-ratio and KL terms. At evaluation time, we follow the standard deterministic sampling procedure of each flow-map parameterization, as summarized in subsection A.2.
+We report task-level, perceptual, and preference-based metrics, including GenEval, OCR accuracy, PickScore, aesthetic score, DQA, ImageReward, and UniReward, following Liu et al. (2026). Since MeanFlow and sCM use different flow-map parameterizations and native sampling schedules, we present their results in separate tables: MeanFlow results are shown in Table 1, Table 2, and Table 3, while sCM results are shown in Table 4, Table 5, and Table 6. Within each table, results are grouped by the number of inference steps. Flow-Map GRPO LoRA post-training is performed with K=4K=4, while evaluation is reported across multiple sampling steps to assess generalization across inference step counts. For each sampling budget, the pretrained base checkpoint and its Flow-Map GRPO LoRA counterpart are evaluated with the same sampler, inference schedule, guidance scale, resolution, and random seed. This isolates the effect of RL post-training within each flow-map parameterization. Additional qualitative comparisons are provided in Appendix D.
+Table 1: Text-to-image post-training results for the MeanFlow OCR checkpoint from T2I-Distill under uniform sampling steps. OCR Acc. is the primary optimization target and denotes OCR evaluation on the OCR/text-rendering task. DrawBench is used as a general text-to-image prompt benchmark to evaluate whether OCR-oriented post-training preserves broader image-quality, alignment, and reward metrics. ↑\uparrow indicates higher is better.
+K
+Model
+Task Metrics
+DrawBench Metrics
+GenEval↑\uparrow
+OCR Acc.↑\uparrow
+PickScore Task↑\uparrow
+DB-PickScore↑\uparrow
+Aesthetic↑\uparrow
+DeQA↑\uparrow
+ImgRwd↑\uparrow
+UniRwd↑\uparrow
+DB Avg↑\uparrow
+2
+MeanFlow Base
+–
+0.2704
+–
+21.2756
+5.3766
+3.8431
+0.1884
+0.4931
+31.1769
+MeanFlow + Flow-Map GRPO LoRA
+–
+0.7404
+–
+21.2036
+4.9996
+3.0576
+-0.0145
+0.4804
+29.7266
+3
+MeanFlow Base
+–
+0.3081
+–
+21.5679
+5.5148
+4.0511
+0.3482
+0.5338
+32.0158
+MeanFlow + Flow-Map GRPO LoRA
+–
+0.8477
+–
+21.6494
+5.2110
+3.5126
+0.2763
+0.5308
+31.1801
+4
+MeanFlow Base
+–
+0.3698
+–
+21.7724
+5.5561
+4.1318
+0.4710
+0.5551
+32.4864
+MeanFlow + Flow-Map GRPO LoRA
+–
+0.8815
+–
+21.9126
+5.3086
+3.7527
+0.4334
+0.5595
+31.9668
+7
+MeanFlow Base
+–
+0.4667
+–
+22.1137
+5.6304
+4.2106
+0.6016
+0.5873
+33.1437
+MeanFlow + Flow-Map GRPO LoRA
+–
+0.9154
+–
+22.2798
+5.4462
+4.0441
+0.6696
+0.6084
+33.0481
+15
+MeanFlow Base
+–
+0.5339
+–
+22.2734
+5.6611
+4.2425
+0.7030
+0.6078
+33.4879
+MeanFlow + Flow-Map GRPO LoRA
+–
+0.9288
+–
+22.4172
+5.4708
+4.1558
+0.7579
+0.6199
+33.4217
+Table 2: Text-to-image post-training results for MeanFlow checkpoints from T2I-Distill under uniform sampling steps. PickScore Task is the primary optimization target and denotes the standalone PickScore evaluation. DrawBench is used as a general text-to-image prompt benchmark to evaluate whether PickScore-oriented post-training transfers to broader image-quality, alignment, and reward metrics. ↑\uparrow indicates higher is better.
+K
+Model
+Task Metrics
+DrawBench Metrics
+GenEval↑\uparrow
+OCR Acc.↑\uparrow
+PickScore Task↑\uparrow
+DB-PickScore↑\uparrow
+Aesthetic↑\uparrow
+DeQA↑\uparrow
+ImgRwd↑\uparrow
+UniRwd↑\uparrow
+DB Avg↑\uparrow
+2
+MeanFlow Base
+–
+–
+20.5865
+21.2756
+5.3766
+3.8431
+0.1884
+0.4936
+31.1774
+MeanFlow + Flow-Map GRPO LoRA
+–
+–
+22.5396
+22.9231
+5.7641
+3.6197
+1.1055
+0.5977
+34.0101
+3
+MeanFlow Base
+–
+–
+20.8831
+21.5679
+5.5148
+4.0511
+0.3482
+0.5338
+32.0157
+MeanFlow + Flow-Map GRPO LoRA
+–
+–
+23.0108
+23.4095
+5.9767
+3.9998
+1.2127
+0.6455
+35.2442
+4
+MeanFlow Base
+–
+–
+21.0952
+21.7724
+5.5561
+4.1318
+0.4710
+0.5555
+32.4868
+MeanFlow + Flow-Map GRPO LoRA
+–
+–
+23.2047
+23.6309
+6.0623
+4.1365
+1.2436
+0.6655
+35.7386
+7
+MeanFlow Base
+–
+–
+21.3676
+22.1137
+5.6304
+4.2106
+0.6016
+0.5876
+33.1440
+MeanFlow + Flow-Map GRPO LoRA
+–
+–
+23.4061
+23.8306
+6.1903
+4.2691
+1.2837
+0.6826
+36.2563
+15
+MeanFlow Base
+–
+–
+21.4136
+22.2734
+5.6611
+4.2425
+0.7030
+0.6078
+33.4879
+MeanFlow + Flow-Map GRPO LoRA
+–
+–
+23.4496
+23.8891
+6.2606
+4.3341
+1.3039
+0.6892
+36.4769
+Table 3: Text-to-image post-training results for the MeanFlow GenEval checkpoint from T2I-Distill under uniform sampling steps. GenEval is the primary optimization target and denotes the official full GenEval evaluation. DrawBench is used as a general text-to-image prompt benchmark to evaluate whether GenEval-oriented post-training preserves broader image-quality, alignment, and reward metrics. ↑\uparrow indicates higher is better.
+K
+Model
+Task Metrics
+DrawBench Metrics
+GenEval↑\uparrow
+OCR Acc.↑\uparrow
+PickScore Task↑\uparrow
+DB-PickScore↑\uparrow
+Aesthetic↑\uparrow
+DeQA↑\uparrow
+ImgRwd↑\uparrow
+UniRwd↑\uparrow
+DB Avg↑\uparrow
+3
+MeanFlow Base
+0.4919
+–
+–
+21.5679
+5.5148
+4.0511
+0.3482
+0.5338
+32.0158
+MeanFlow + Flow-Map GRPO LoRA
+0.6330
+–
+–
+20.9773
+4.9029
+2.5845
+-0.1520
+0.4502
+28.7628
+4
+MeanFlow Base
+0.5117
+–
+–
+21.7724
+5.5561
+4.1318
+0.4710
+0.5551
+32.4864
+MeanFlow + Flow-Map GRPO LoRA
+0.7315
+–
+–
+21.4273
+5.0450
+3.0630
+0.2152
+0.5068
+30.2574
+7
+MeanFlow Base
+0.5428
+–
+–
+22.1137
+5.6304
+4.2106
+0.6016
+0.5873
+33.1437
+MeanFlow + Flow-Map GRPO LoRA
+0.8113
+–
+–
+21.8074
+5.1332
+3.5618
+0.4990
+0.5551
+31.5566
+15
+MeanFlow Base
+0.5497
+–
+–
+22.2734
+5.6611
+4.2425
+0.7030
+0.6078
+33.4879
+MeanFlow + Flow-Map GRPO LoRA
+0.8409
+–
+–
+21.9382
+5.1779
+3.7964
+0.5704
+0.5803
+32.0632
+Table 4: Text-to-image post-training results for the sCM OCR checkpoint from T2I-Distill under uniform sampling steps. OCR Acc. is the primary optimization target and denotes OCR evaluation on the OCR/text-rendering task. DrawBench is used as a general text-to-image prompt benchmark to evaluate whether OCR-oriented post-training preserves broader image-quality, alignment, and reward metrics. ↑\uparrow indicates higher is better.
+K
+Model
+Task Metrics
+DrawBench Metrics
+GenEval↑\uparrow
+OCR Acc.↑\uparrow
+PickScore Task↑\uparrow
+DB-PickScore↑\uparrow
+Aesthetic↑\uparrow
+DeQA↑\uparrow
+ImgRwd↑\uparrow
+UniRwd↑\uparrow
+DB Avg↑\uparrow
+2
+sCM Base
+–
+0.3347
+–
+21.4096
+5.3940
+3.2930
+0.5690
+2.6314
+33.2970
+sCM + Flow-Map GRPO LoRA
+–
+0.8449
+–
+21.7509
+5.1688
+3.3645
+0.3984
+2.6761
+33.3587
+3
+sCM Base
+–
+0.4243
+–
+21.4594
+5.4468
+3.4805
+0.5783
+2.7145
+33.6795
+sCM + Flow-Map GRPO LoRA
+–
+0.9038
+–
+21.9248
+5.2884
+3.7097
+0.4750
+2.7878
+34.1857
+4
+sCM Base
+–
+0.4783
+–
+21.4914
+5.4745
+3.5734
+0.5785
+2.7046
+33.8224
+sCM + Flow-Map GRPO LoRA
+–
+0.9221
+–
+21.9349
+5.3522
+3.8697
+0.5109
+2.8652
+34.5329
+7
+sCM Base
+–
+0.6086
+–
+21.4984
+5.5112
+3.6908
+0.6071
+2.7467
+34.0542
+sCM + Flow-Map GRPO LoRA
+–
+0.9318
+–
+21.8895
+5.4672
+4.0625
+0.5179
+2.8546
+34.7917
+15
+sCM Base
+–
+0.6694
+–
+21.3812
+5.5457
+3.7325
+0.5216
+2.6981
+33.8791
+sCM + Flow-Map GRPO LoRA
+–
+0.9186
+–
+21.6972
+5.4668
+4.0658
+0.4416
+2.8257
+34.4971
+Table 5: Text-to-image post-training results for sCM checkpoints from T2I-Distill under uniform sampling steps. PickScore Task is the primary optimization target and denotes the standalone PickScore evaluation. DrawBench is used as a general text-to-image prompt benchmark to evaluate whether PickScore-oriented post-training transfers to broader image-quality, alignment, and reward metrics. ↑\uparrow indicates higher is better.
+K
+Model
+Task Metrics
+DrawBench Metrics
+GenEval↑\uparrow
+OCR Acc.↑\uparrow
+PickScore Task↑\uparrow
+DB-PickScore↑\uparrow
+Aesthetic↑\uparrow
+DeQA↑\uparrow
+ImgRwd↑\uparrow
+UniRwd↑\uparrow
+DB Avg↑\uparrow
+2
+sCM Base
+–
+–
+20.2924
+21.4096
+5.3940
+3.2930
+0.5690
+2.6300
+33.2956
+sCM + Flow-Map GRPO LoRA
+–
+–
+23.0733
+23.4608
+5.8943
+3.8811
+1.1759
+3.1291
+37.5412
+3
+sCM Base
+–
+–
+20.2841
+21.4594
+5.4468
+3.4805
+0.5783
+2.7155
+33.6805
+sCM + Flow-Map GRPO LoRA
+–
+–
+23.2256
+23.6317
+5.9099
+4.0854
+1.2126
+3.2613
+38.1009
+4
+sCM Base
+–
+–
+20.3520
+21.4914
+5.4745
+3.5734
+0.5785
+2.7059
+33.8237
+sCM + Flow-Map GRPO LoRA
+–
+–
+23.2781
+23.6559
+5.9057
+4.1699
+1.2092
+3.2988
+38.2395
+7
+sCM Base
+–
+–
+20.2870
+21.4984
+5.5112
+3.6908
+0.6071
+2.7470
+34.0545
+sCM + Flow-Map GRPO LoRA
+–
+–
+23.2254
+23.6130
+5.8814
+4.2523
+1.1777
+3.3508
+38.2752
+15
+sCM Base
+–
+–
+20.0630
+21.3812
+5.5457
+3.7325
+0.5216
+2.6999
+33.8809
+sCM + Flow-Map GRPO LoRA
+–
+–
+22.9545
+23.3792
+5.8529
+4.2720
+1.1069
+3.2947
+37.9057
+Table 6: Text-to-image post-training results for the sCM GenEval checkpoint from T2I-Distill under uniform sampling steps. GenEval is the primary optimization target and denotes the full GenEval evaluation. DrawBench is used as a general text-to-image prompt benchmark to evaluate whether GenEval-oriented post-training preserves broader image-quality, alignment, and reward metrics. ↑\uparrow indicates higher is better.
+K
+Model
+Task Metrics
+DrawBench Metrics
+GenEval↑\uparrow
+OCR Acc.↑\uparrow
+PickScore Task↑\uparrow
+DB-PickScore↑\uparrow
+Aesthetic↑\uparrow
+DeQA↑\uparrow
+ImgRwd↑\uparrow
+UniRwd↑\uparrow
+DB Avg↑\uparrow
+2
+sCM Base
+0.5436
+–
+–
+21.4096
+5.3940
+3.2930
+0.5690
+2.6290
+33.2946
+sCM + Flow-Map GRPO LoRA
+0.8423
+–
+–
+20.9817
+4.9896
+3.0097
+0.0562
+2.6094
+31.6466
+3
+sCM Base
+0.5127
+–
+–
+21.4594
+5.4468
+3.4805
+0.5783
+2.7148
+33.6798
+sCM + Flow-Map GRPO LoRA
+0.8814
+–
+–
+21.2339
+5.0886
+3.3370
+0.2568
+2.7611
+32.6774
+4
+sCM Base
+0.5205
+–
+–
+21.4914
+5.4745
+3.5734
+0.5785
+2.7073
+33.8251
+sCM + Flow-Map GRPO LoRA
+0.8947
+–
+–
+21.2995
+5.1348
+3.5168
+0.3306
+2.8204
+33.1021
+7
+sCM Base
+0.4830
+–
+–
+21.4984
+5.5112
+3.6908
+0.6071
+2.7480
+34.0555
+sCM + Flow-Map GRPO LoRA
+0.9074
+–
+–
+21.4316
+5.1999
+3.7408
+0.4452
+2.9215
+33.7390
+15
+sCM Base
+0.4337
+–
+–
+21.3812
+5.5457
+3.7325
+0.5216
+2.7001
+33.8811
+sCM + Flow-Map GRPO LoRA
+0.9094
+–
+–
+21.3911
+5.1999
+3.8372
+0.4767
+2.8975
+33.8024
+5 Related Work
+Continuous-time generative models.
+Diffusion models and continuous-time flow-based models have become a central
+framework for high-quality generative modeling. Diffusion models define a
+stochastic noising process and learn to reverse it through denoising or score
+estimation (Ho et al., 2020; Song et al., 2020a; Song et al., 2020b). In
+parallel, flow-based formulations such as flow matching and rectified flow learn
+a time-dependent velocity field that transports a simple prior distribution to
+the data distribution through a probability-flow ODE
+(Lipman et al., 2022; Liu et al., 2023). Stochastic interpolants further
+provide a broad framework that connects deterministic flows and stochastic
+diffusions through probability paths (Albergo et al., 2025). These
+continuous-time models provide a principled foundation for generative sampling,
+but typically require many numerical integration steps at inference time.
+Few-step flow-map generation.
+To reduce sampling cost, recent methods learn long-range transport operators,
+or flow maps, that directly map samples between time points. Consistency models
+learn mappings from noisy states to clean data and enable one-step or few-step
+generation through self-consistency constraints
+(Song et al., 2023; Song and Dhariwal, 2023; Geng et al., 2024). Flow Map
+Matching provides a mathematical framework for learning two-time flow maps of an
+underlying probability-flow dynamics and connects flow maps with consistency
+models and progressive distillation (Boffi et al., 2025). Shortcut models
+and MeanFlow further parameterize long-range transitions or average velocities,
+allowing direct jumps over arbitrary time intervals and enabling efficient
+few-step generation (Frans et al., 2025; Geng et al., 2025a; Geng et al., 2025b). These methods achieve fast inference by replacing iterative ODE integration with deterministic long-range mappings. However, because the learned transition
+ψt→r\psi_{t\rightarrow r} is deterministic, these models do not naturally define
+stochastic trajectories or transition likelihoods, which makes direct
+reinforcement learning post-training nontrivial.
+Reinforcement learning for generative models.
+Reinforcement learning has recently been used to align generative models with
+task-level rewards, including human preference, aesthetic quality, and
+downstream evaluation metrics. DDPO formulates diffusion sampling as a
+multi-step Markov decision process and applies policy-gradient optimization to
+stochastic denoising trajectories (Black et al., 2024). Subsequent methods
+extend similar ideas to visual generation and flow-based models
+(Xue et al., 2025; Liu et al., 2026; Li et al., 2025). In particular,
+Flow-GRPO introduces stochasticity into velocity-based flow models by replacing
+the deterministic probability-flow ODE with a path-preserving SDE, thereby
+obtaining stochastic transitions and likelihood ratios for GRPO optimization.
+Relatedly, GLASS Flows (Holderrieth et al., 2026b) improve stochastic
+transition sampling for inference-time alignment of continuous-time flow and
+diffusion models. The main difference from our setting is that these methods target diffusion or velocity-based flow models, where generation is represented through infinitesimal or finely discretized transitions. In contrast, few-step
+flow-map models directly parameterize long-range transports
+ψt→r\psi_{t\rightarrow r}. For such transitions, the corresponding SDE-induced
+transition generally depends on the stochastic path between tt and rr, and
+therefore cannot be treated as a simple local Gaussian perturbation of the
+deterministic flow map. As a result, stochasticization techniques developed for
+velocity-based samplers are not directly applicable to deterministic flow-map
+generators without an additional path-preserving construction.
+Stochastic and reward-aware flow maps.
+Several recent works have explored stochastic variants of flow maps for
+posterior sampling and reward alignment. Meta Flow Maps (MFMs)
+(Potaptchik et al., 2026) extend consistency models and flow maps into the
+stochastic regime by training a model to perform one-step posterior sampling,
+producing multiple samples from p⁡(x1∣xt)p(x_{1}\mid x_{t}) given an intermediate noisy
+state. Diamond Maps (Holderrieth et al., 2026a) propose stochastic flow-map
+models designed for efficient reward alignment, aiming to make adaptability to
+arbitrary rewards an intrinsic property of the generative model. Strong
+Stochastic Flow Maps (McCallum et al., 2026) directly generalize
+deterministic flow maps to the stochastic setting by learning strong solution
+maps of additive-noise SDEs, while stochastic few-step models
+(Passaro et al., 2026) study efficient few-step sampling from
+SDE-defined conditional distributions. Relatedly, Flow Map Reward Guidance
+(Huang et al., 2026) uses flow maps for training-free reward
+guidance from an optimal-control perspective.
+These methods are closely related in that they also recognize the importance of
+stochasticity or reward-aware control for efficient alignment. However, they
+address a different regime from ours. Existing stochastic flow-map methods
+typically train or redesign the generative model to be stochastic by
+construction, for example by learning a native stochastic transition kernel,
+posterior sampler, or stochastic solution map. In contrast, our goal is to start
+from a pretrained deterministic flow map and introduce stochasticity only as a
+post-hoc transformation for RL post-training. Our ASFMC construction does not change the deterministic flow-map parameterization. Instead, it composes the
+deterministic flow map with anchor-based conditional resampling, yielding a
+path-preserving stochastic policy suitable for likelihood-ratio-based GRPO
+optimization.
+Positioning.
+Our work is complementary to native stochastic flow-map learning. Rather than
+training a new stochastic flow-map model class, we provide a stochasticization
+mechanism for existing deterministic few-step generators. This distinction is
+important for practical post-training: ASFMC allows pretrained consistency-style
+or MeanFlow-style models to be converted into stochastic policies without
+modifying their original training objective or model parameterization.
+6 Conclusion
+We presented Flow-Map GRPO, a reinforcement learning post-training
+framework for deterministic few-step flow-map generators. Our starting point is
+the observation that existing SDE-based stochasticization methods, although
+effective for velocity-based diffusion and flow models, are intrinsically local
+and do not directly extend to long-range flow-map transitions. To overcome this
+limitation, we introduced Anchored Stochastic Flow Map Composition
+, which converts a deterministic flow map into a stochastic policy by
+combining deterministic transport with anchor-based conditional resampling. This
+construction preserves the original marginal probability path while providing
+the trajectory-level stochasticity needed for policy-gradient optimization. Building on ASFMC, we formulated few-step flow-map sampling as a stochastic MDP
+and derived a GRPO-style objective that applies to both single-time and two-time
+flow-map parameterizations. Empirically, we validated our method on few-step
+FLUX-based text-to-image generators, showing that RL post-training can improve
+pretrained MeanFlow and sCM checkpoints across reward-based, perceptual, and
+task-level metrics.
+Our work suggests that deterministic few-step generators can benefit from the same reward-driven post-training paradigm that has proven effective for diffusion and velocity-based flow models, provided that stochasticity is introduced in a way that respects the underlying probability path. We hope this opens a path toward broader RL alignment of fast generative models, including more general flow-map architectures and other few-step image, video, and
+multimodal generators.
+References
+Albergo et al. (2025)
+M. Albergo, N. M. Boffi, and E. Vanden-Eijnden
+Stochastic interpolants: a unifying framework for flows and diffusions.
+Journal of Machine Learning Research 26 (209), pp. 1–80.
+Cited by: §5.
+Black et al. (2024)
+K. Black, M. Janner, Y. Du, I. Kostrikov, and S. Levine
+Training diffusion models with reinforcement learning.
+In International Conference on Learning Representations,
+Vol. 2024, pp. 4965–4987.
+Cited by: §1,
+§2.2,
+§2.2,
+§3,
+§5.
+Boffi et al. (2025)
+N. M. Boffi, M. S. Albergo, and E. Vanden-Eijnden
+Flow map matching with stochastic interpolants: a mathematical framework for consistency models.
+Transactions on Machine Learning Research (TMLR).
+Cited by: §A.1,
+§1,
+§5.
+Dao et al. (2023)
+Q. Dao, H. Phung, B. Nguyen, and A. Tran
+Flow matching in latent space.
+arXiv preprint arXiv:2307.08698.
+Cited by: §1.
+Frans et al. (2025)
+K. Frans, D. Hafner, S. Levine, and P. Abbeel
+One step diffusion via shortcut models.
+In International Conference on Learning Representations (ICLR),
+Cited by: §A.1,
+§3,
+§5.
+Geng et al. (2025a)
+Z. Geng, M. Deng, X. Bai, J. Z. Kolter, and K. He
+Mean flows for one-step generative modeling.
+arXiv preprint arXiv:2505.13447.
+Cited by: §A.1,
+§1,
+§2.1,
+§3.3.1,
+§3,
+§5.
+Geng et al. (2025b)
+Z. Geng, Y. Lu, Z. Wu, E. Shechtman, J. Z. Kolter, and K. He
+Improved mean flows: on the challenges of fastforward generative models.
+arXiv preprint arXiv:2512.02012.
+Cited by: §1,
+§5.
+Geng et al. (2024)
+Z. Geng, A. Pokle, W. Luo, J. Lin, and J. Z. Kolter
+Consistency models made easy.
+arXiv preprint arXiv:2406.14548.
+Cited by: §1,
+§2.1,
+§3,
+§5.
+Guo et al. (2025)
+Y. Guo, W. Wang, Z. Yuan, R. Cao, K. Chen, Z. Chen, Y. Huo, Y. Zhang, Y. Wang, S. Liu, et al.
+Splitmeanflow: interval splitting consistency in few-step generative modeling.
+arXiv preprint arXiv:2507.16884.
+Cited by: §A.1.
+Ho et al. (2020)
+J. Ho, A. Jain, and P. Abbeel
+Denoising diffusion probabilistic models.
+Advances in neural information processing systems 33, pp. 6840–6851.
+Cited by: §2.2,
+§5.
+Ho et al. (2022)
+J. Ho, T. Salimans, A. Gritsenko, W. Chan, M. Norouzi, and D. J. Fleet
+Video diffusion models.
+Advances in neural information processing systems 35, pp. 8633–8646.
+Cited by: §1.
+Holderrieth et al. (2026a)
+P. Holderrieth, D. Chen, L. Eyring, I. Shah, G. Anantharaman, Y. He, Z. Akata, T. Jaakkola, N. M. Boffi, and M. Simchowitz
+Diamond maps: efficient reward alignment via stochastic flow maps.
+arXiv preprint arXiv:2602.05993.
+Cited by: §5.
+Holderrieth et al. (2026b)
+P. Holderrieth, U. Singer, T. Jaakkola, R. T. Chen, Y. Lipman, and B. Karrer
+GLASS flows: efficient inference for reward alignment of flow and diffusion models.
+In The Fourteenth International Conference on Learning Representations,
+Cited by: §5.
+Huang et al. (2026)
+J. Y. Huang, J. Lin, S. Shah, K. Nair, and N. M. Boffi
+How to guide your flow: few-step alignment via flow map reward guidance.
+arXiv preprint arXiv:2604.27147.
+Cited by: §5.
+Li et al. (2025)
+J. Li, Y. Cui, T. Huang, Y. Ma, C. Fan, Y. Cheng, M. Yang, Z. Zhong, and L. Bo
+Mixgrpo: unlocking flow-based grpo efficiency with mixed ode-sde.
+arXiv preprint arXiv:2507.21802.
+Cited by: §2.2,
+§5.
+Li et al. (2026)
+Z. Li, Y. Sun, D. Chen, J. He, and B. Zhu
+Trajectory consistency for one-step generation on euler mean flows.
+arXiv preprint arXiv:2602.02571.
+Cited by: §A.1,
+Theorem A.1,
+§1,
+§2.1.
+Lipman et al. (2022)
+Y. Lipman, R. T. Chen, H. Ben-Hamu, M. Nickel, and M. Le
+Flow matching for generative modeling.
+arXiv preprint arXiv:2210.02747.
+Cited by: §2.1,
+§5.
+Lipman et al. (2024)
+Y. Lipman, M. Havasi, P. Holderrieth, N. Shaul, M. Le, B. Karrer, R. T. Chen, D. Lopez-Paz, H. Ben-Hamu, and I. Gat
+Flow matching guide and code.
+arXiv preprint arXiv:2412.06264.
+Cited by: §1,
+§2.1,
+§2.2.
+Liu et al. (2026)
+J. Liu, G. Liu, J. Liang, Y. Li, J. Liu, X. Wang, P. Wan, D. Zhang, and W. Ouyang
+Flow-grpo: training flow matching models via online rl.
+Advances in neural information processing systems 38, pp. 40783–40818.
+Cited by: §C.1,
+§C.1,
+§1,
+§2.2,
+§3.1,
+§3.2.1,
+§3,
+§4.1,
+§5.
+Liu et al. (2023)
+X. Liu, C. Gong, and Q. Liu
+Flow straight and fast: learning to generate and transfer data with rectified flow.
+In International Conference on Learning Representations (ICLR),
+Cited by: §2.1,
+§5.
+McCallum et al. (2026)
+S. McCallum, Z. W. Blasingame, T. Herschell, N. Rindtorff, A. Tong, and J. Foster
+Strong stochastic flow maps.
+arXiv preprint arXiv:2606.01086.
+Cited by: §5.
+Passaro et al. (2026)
+R. Passaro, Z. W. Blasingame, M. M. Bronstein, and A. Tong
+Stochastic few-step models.
+Cited by: §5.
+Potaptchik et al. (2026)
+P. Potaptchik, A. Saravanan, A. Mammadov, A. Prat, M. S. Albergo, and Y. W. Teh
+Meta flow maps enable scalable reward alignment.
+arXiv preprint arXiv:2601.14430.
+Cited by: §5.
+Pu et al. (2025)
+Y. Pu, Y. Han, Z. Tang, J. Tang, F. Wang, B. Zhuang, and G. Huang
+Few-step distillation for text-to-image generation: a practical guide.
+arXiv preprint arXiv:2512.13006.
+Cited by: §C.1,
+§4.1.
+Rombach et al. (2022)
+R. Rombach, A. Blattmann, D. Lorenz, P. Esser, and B. Ommer
+High-resolution image synthesis with latent diffusion models.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 10684–10695.
+Cited by: §1.
+Shao et al. (2024)
+Z. Shao, P. Wang, Q. Zhu, R. Xu, J. Song, X. Bi, H. Zhang, M. Zhang, Y. Li, Y. Wu, et al.
+Deepseekmath: pushing the limits of mathematical reasoning in open language models.
+arXiv preprint arXiv:2402.03300.
+Cited by: §3.
+Song et al. (2020a)
+J. Song, C. Meng, and S. Ermon
+Denoising diffusion implicit models.
+arXiv preprint arXiv:2010.02502.
+Cited by: §2.1,
+§5.
+Song et al. (2023)
+Y. Song, P. Dhariwal, M. Chen, and I. Sutskever
+Consistency models.
+In International Conference on Machine Learning (ICML),
+Cited by: §1,
+§5.
+Song and Dhariwal (2023)
+Y. Song and P. Dhariwal
+Improved techniques for training consistency models.
+In International Conference on Learning Representations (ICLR),
+Cited by: §5.
+Song et al. (2020b)
+Y. Song, J. Sohl-Dickstein, D. P. Kingma, A. Kumar, S. Ermon, and B. Poole
+Score-based generative modeling through stochastic differential equations.
+arXiv preprint arXiv:2011.13456.
+Cited by: §5.
+Xue et al. (2025)
+Z. Xue, J. Wu, Y. Gao, F. Kong, L. Zhu, M. Chen, Z. Liu, W. Liu, Q. Guo, W. Huang, et al.
+Dancegrpo: unleashing grpo on visual generation.
+arXiv preprint arXiv:2505.07818.
+Cited by: §2.2,
+§5.
+Appendix
+Appendix A Flow-Map-Based Few-Step Method
+A.1 Flow Map Learning
+As discussed in subsection 2.1, flow-map learning aims to directly learn the long-range transport map ψt→r\psi_{t\to r} associated with an underlying probability flow. Once such a map is available, one-step generation can be performed by
+x1=ψ0→1θ​(x0)x_{1}=\psi^{\theta}_{0\to 1}(x_{0}), x0∼p0x_{0}\sim p_{0}. This perspective differs from conventional multi-step generative modeling, which learns an instantaneous velocity utu_{t} or score field ∇log⁡pt\nabla\log p_{t} and then numerically integrates the corresponding dynamics. Flow-map learning instead attempts to amortize this integration into a mapping that performs a long-range transition in one or a few network evaluations.
+A central difficulty is that there is usually no easily computable closed-form target flow map ψt→r​(xt)\psi_{t\to r}(x_{t}) for direct supervision. Therefore, one cannot simply train the model with a direct regression objective of the form |ψt→rθ​(xt)−ψt→r​(xt)|22|\psi^{\theta}_{t\to r}(x_{t})-\psi_{t\to r}(x_{t})|_{2}^{2}. In multi-step methods such as Flow Matching, this issue is circumvented by constructing a conditional probability path pt​(xt|x1)p_{t}(x_{t}|x_{1}) and using an associated instantaneous quantity, such as the conditional velocity ut​(xt|x1)u_{t}(x_{t}|x_{1}), to regress the marginal velocity:
+ℒFM(θ)=𝔼t,x1∼p1,xt∼pt|1(⋅|x1)[∥uθ(xt,t)−ut(xt|x1)∥22].\mathcal{L}_{\mathrm{FM}}(\theta)=\mathbb{E}_{t,\,x_{1}\sim p_{1},\,x_{t}\sim p_{t|1}(\cdot|x_{1})}[\|u^{\theta}(x_{t},t)-u_{t}(x_{t}|x_{1})\|_{2}^{2}].
+(19)
+The same strategy, however, does not directly extend to flow maps. Unlike instantaneous velocity fields, long-range flow maps do not admit a self-consistent conditional counterpart.
+Theorem A.1 ((Non-existence of conditional flow maps; Theorem 4.1 of Li et al. (2026))).
+There exists no conditional flow map ψt→r​(x|x1)\psi_{t\to r}(x|x_{1}) that simultaneously (1) is consistent with the conditional velocity ut​(x|x1)u_{t}(x|x_{1}) under the flow-map evolution equation in Equation 1; and (2) satisfies the marginal consistency relation ψt→r​(x)=𝔼x1∼pt​(x1|x)​[ψt→r​(x|x1)]\psi_{t\to r}(x)=\mathbb{E}_{x_{1}\sim p_{t}(x_{1}|x)}[\psi_{t\to r}(x|x_{1})]. Consequently, a self-consistent conditional cumulative field does not exist.
+Because such a conditional flow map does not exist, flow-map learning is typically formulated through surrogate objectives based on trajectory consistency. In particular, the semigroup property of the exact flow map implies
+ψt→r​(xt)=ψs→r​(ψt→s​(xt)),t,s,r∈[0,1],\psi_{t\to r}(x_{t})=\psi_{s\to r}(\psi_{t\to s}(x_{t})),\qquad t,s,r\in[0,1],
+(20)
+which motivates the trajectory-consistency loss ℒTC​(θ)=𝔼t,s,r,xt∼pt​[‖ψt→rθ​(xt)−ψs→rθ​(ψt→sθ​(xt))‖22]\mathcal{L}^{\mathrm{TC}}(\theta)=\mathbb{E}_{t,s,r,\,x_{t}\sim p_{t}}[\|\psi^{\theta}_{t\to r}(x_{t})-\psi^{\theta}_{s\to r}(\psi^{\theta}_{t\to s}(x_{t}))\|_{2}^{2}]. However, this loss alone does not provide dataset-level supervision: all terms are generated by the model itself. Therefore, ℒTC\mathcal{L}^{\mathrm{TC}} can enforce internal consistency of the learned maps, but it cannot by itself guarantee that ψ0→1θ\psi^{\theta}_{0\to 1} pushes p0p_{0} to the desired target distribution p1p_{1}.
+Existing flow-map-based generative models can therefore be broadly organized into two categories according to how they obtain supervision for long-range maps: progressive distillation methods and derivative-based methods Li et al. (2026). The former progressively transfers supervision from short-range transitions to longer-range maps, while the latter derives differential identities that connect long-range maps to instantaneous velocity or score fields. We first summarize these two families and then discuss two representative derivative-based models used in our experiments: sCM and MeanFlow.
+Progressive distillation methods.
+Progressive distillation methods learn short-range transitions first and then extend them to longer intervals through consistency relations or teacher-student distillation. Representative examples include ShortCut Frans et al. (2025), the PSD variant of Flow Map Matching Boffi et al. (2025), and SplitMeanFlow Guo et al. (2025). These methods usually start from a short-step map that is close to an instantaneous velocity model and can therefore be supervised using data-dependent conditional velocities. For example, ShortCut first learns a short-step velocity through
+ℒshort(θ)=𝔼x1∼p1,,x∼pt|1(⋅|x1)[|ut→t+dθ(x)−ut(x|x1)|22],ut(x|x1)=x1−x1−t.\mathcal{L}_{\mathrm{short}}(\theta)=\mathbb{E}_{x_{1}\sim p_{1},,x\sim p_{t|1}(\cdot|x_{1})}[|u^{\theta}_{t\to t+d}(x)-u_{t}(x|x_{1})|_{2}^{2}],\qquad u_{t}(x|x_{1})=\frac{x_{1}-x}{1-t}.
+(21)
+It then recursively extends the model to longer intervals by enforcing a consistency relation such as
+ℒprog(θ)=𝔼xt∼pt[∥ut→t+2​dθ(xt)−12(ut→t+dθ(xt)+ut+d→t+2​dθ(xt+d))|22],\mathcal{L}_{\mathrm{prog}}(\theta)=\mathbb{E}_{x_{t}\sim p_{t}}[\|u^{\theta}_{t\to t+2d}(x_{t})-\frac{1}{2}(u^{\theta}_{t\to t+d}(x_{t})+u^{\theta}_{t+d\to t+2d}(x_{t+d}))|_{2}^{2}],
+(22)
+where xt+d=xt+d​ut→t+dθ​(xt)x_{t+d}=x_{t}+du^{\theta}_{t\to t+d}(x_{t}). In this way, long-range maps are learned recursively from shorter model predictions rather than being directly supervised by data. This makes the training objective relatively simple and avoids high-order derivatives, but errors in short-step maps may be propagated or amplified when constructing longer jumps.
+Derivative-based methods.
+Derivative-based methods supervise long-range flow maps by relating them to instantaneous velocity or score fields through differential identities implied by trajectory consistency. For an exact flow map, one has Lagrangia transport equation
+dd​r​ψt→r​(x)=ur​(ψt→r​(x)),\frac{d}{dr}\psi_{t\to r}(x)=u_{r}(\psi_{t\to r}(x)),
+(23)
+and, equivalently, the Eulerian transport equation
+∂tψt→r​(x)+ut​(x)⋅∇xψt→r​(x)=0.\partial_{t}\psi_{t\to r}(x)+u_{t}(x)\cdot\nabla_{x}\psi_{t\to r}(x)=0.
+(24)
+These identities make it possible to train flow-map models using data-dependent conditional velocities or teacher velocity fields. Compared with progressive distillation, derivative-based methods provide a more direct learning signal for non-infinitesimal transitions. However, they often require derivatives of the learned map with respect to time or input, such as Jacobian-vector products (JVPs), which can increase memory usage, computational cost, and optimization instability. Two representative derivative-based flow-map methods are sCM and MeanFlow.
+sCM.
+Consistency Models can be viewed as endpoint flow-map models. Instead of learning a general two-time transition ψt→r\psi_{t\to r}, they learn the endpoint map ψt→1θ​(xt)\psi^{\theta}_{t\to 1}(x_{t}), which maps a point at time tt directly to the data endpoint. The defining consistency condition states that points on the same probability-flow trajectory should be mapped to the same endpoint. That is, for xs=ψt→s​(xt)x_{s}=\psi_{t\to s}(x_{t}), ψt→1θ​(xt)=ψs→1θ​(xs)\psi^{\theta}_{t\to 1}(x_{t})=\psi^{\theta}_{s\to 1}(x_{s}). Continuous-time consistency models (sCM), train this endpoint map by applying the Eulerian transport identity (Equation 24) above to the special case r=1r=1. In practice, this gives a derivative-based objective of the form
+ℒsCM(θ)=𝔼t,xt[λ(t)∥∂tψt→1θ(xt)+ut(xt)∇ψt→1θ(xt)∥22],\mathcal{L}_{\mathrm{sCM}}(\theta)=\mathbb{E}_{t,x_{t}}[\lambda(t)\|\partial_{t}\psi^{\theta}_{t\to 1}(x_{t})+u_{t}(x_{t})\nabla\psi^{\theta}_{t\to 1}(x_{t})\|_{2}^{2}],
+(25)
+where utu_{t} denotes the velocity target: ut=utϕu_{t}=u_{t}^{\phi} in the distillation setting, and ut=ut​(xt|x1)u_{t}=u_{t}(x_{t}|x_{1}) when training from scratch. The term ut​(xt)⋅∇xψt→1θ​(xt)u_{t}(x_{t})\cdot\nabla_{x}\psi^{\theta}_{t\to 1}(x_{t}) is computed through a Jacobian-vector product. Thus, sCM belongs to the derivative-based family: it learns an endpoint flow map using the differential transport constraint inherited from trajectory consistency.
+MeanFlow.
+MeanFlow Geng et al. (2025a) is another representative derivative-based flow-map method. Unlike sCM, which learns an endpoint map ψt→1\psi_{t\to 1}, MeanFlow directly parameterizes two-time flow maps through an average velocity over a finite interval: ut→r​(xt)=ψt→r​(xt)−xtr−tu_{t\to r}(x_{t})=\frac{\psi_{t\to r}(x_{t})-x_{t}}{r-t}. Thus, a single evaluation of u0→1θu^{\theta}_{0\to 1} gives a one-step generator x1=x0+u0→1θ​(x0)x_{1}=x_{0}+u^{\theta}_{0\to 1}(x_{0}), x0∼p0x_{0}\sim p_{0}. Substituting
+ψt→r​(x)=x+(r−t)​ut→r​(x)\psi_{t\to r}(x)=x+(r-t)u_{t\to r}(x) into Equation 23 yields
+ut→r​(x)=ut​(x)+(r−t)​(∂tut→r​(x)+ut​(x)⋅∇xut→r​(x)).u_{t\to r}(x)=u_{t}(x)+(r-t)(\partial_{t}u_{t\to r}(x)+u_{t}(x)\cdot\nabla_{x}u_{t\to r}(x)).
+(26)
+Under the rectified-flow path, when training from scratch, the instantaneous velocity target utu_{t} is given by the data-dependent conditional velocity ut​(xt|x1)=x1−xt1−tu_{t}(x_{t}|x_{1})=\frac{x_{1}-x_{t}}{1-t}, whereas in the distillation setting, this target is replaced by the teacher velocity field utϕ​(xt)u_{t}^{\phi}(x_{t}). Therefore, MeanFlow trains ut→rθu^{\theta}_{t\to r} by substituting the corresponding instantaneous velocity target utu_{t} into the above identity, yielding the regression objective
+ℒMF​(θ)=𝔼t,r,xt​[‖ut→rθ​(xt)−sg⁡[ut​(xt)+(r−t)​(∂tut→rθ​(xt)+ut​(xt)⋅∇xut→rθ​(xt))]‖22].\mathcal{L}_{\mathrm{MF}}(\theta)=\mathbb{E}_{t,r,x_{t}}[\|u^{\theta}_{t\to r}(x_{t})-\mathrm{sg}[u_{t}(x_{t})+(r-t)(\partial_{t}u^{\theta}_{t\to r}(x_{t})+u_{t}(x_{t})\cdot\nabla_{x}u^{\theta}_{t\to r}(x_{t}))]\|_{2}^{2}].
+(27)
+where s​gsg denotes the stop-gradient operator.
+A.2 One-Time and Two-Time Flow-Map Parameterizations
+The above discussion also highlights an important distinction between one-time and two-time flow-map parameterizations. Although both are flow-map-based few-step generators, they differ in what map is learned during training and how intermediate sampling steps are constructed at inference time.
+Algorithm 2 Sampling with Flow Maps
+1:
+condition cc, sampling steps NN, time grid {rj}j=0N\{r_{j}\}_{j=0}^{N} with r0=0r_{0}=0 and rN=1r_{N}=1, initial latent distribution p0p_{0}, flow-map model ψθ\psi^{\theta}, path coefficients (at,bt)(a_{t},b_{t})
+2:
+Sample initial latent xr0∼p0x_{r_{0}}\sim p_{0}
+3:
+for j=1,…,Nj=1,\ldots,N do
+4:
+if type=two​-​time\mathrm{type}=\mathrm{two\text{-}time} then
+5:
+Compute xrj←ψrj−1→rjθ​(xrj−1|c)x_{r_{j}}\leftarrow\psi^{\theta}_{r_{j-1}\to r_{j}}(x_{r_{j-1}}|c)
+6:
+else
+7:
+Predict the endpoint x^1←ψrj−1→1θ​(xrj−1|c)\hat{x}_{1}\leftarrow\psi^{\theta}_{r_{j-1}\to 1}(x_{r_{j-1}}|c)
+8:
+if rj<1r_{j}<1 then
+9:
+Sample ξj\xi_{j} according to the sampler
+10:
+Calculate xrj←arj​x^1+brj​ξjx_{r_{j}}\leftarrow a_{r_{j}}\hat{x}_{1}+b_{r_{j}}\xi_{j}
+11:
+else
+12:
+Set final output xrj←x^1x_{r_{j}}\leftarrow\hat{x}_{1}
+13:
+end if
+14:
+end if
+15:
+end for
+16:
+return final sample xrNx_{r_{N}}
+One-time endpoint maps.
+One-time flow-map models, such as sCM, learn only the endpoint map ψt→1θ​(xt)\psi^{\theta}_{t\to 1}(x_{t}), which maps a state at time tt directly to the data endpoint. During training, the model is therefore supervised through endpoint consistency or through the derivative-based transport constraint obtained by setting r=1r=1 in Equation 24. In other words, the model is not trained to represent arbitrary transitions ψt→r\psi_{t\to r} for r<1r<1. At sampling time, this means that an intermediate transition from tt to rr cannot be obtained by directly querying a learned map ψt→rθ\psi^{\theta}_{t\to r}. Instead, the model first predicts the endpoint x^1=ψt→1θ​(xt)\hat{x}_{1}=\psi^{\theta}_{t\to 1}(x_{t}), and then constructs an intermediate state using the prescribed probability path. For an affine path, this has the form xr=ar​x^1+br​ξx_{r}=a_{r}\hat{x}_{1}+b_{r}\xi, ξ∼𝒩⁡(0,I)\xi\sim\mathcal{N}(0,I), or its deterministic counterpart under a fixed sampling rule. Thus, one-time models perform few-step generation by repeatedly predicting the endpoint and projecting back to intermediate noise levels according to the path schedule. This makes endpoint-map models simple and efficient, but less flexible for arbitrary finite-time transitions.
+Two-time flow maps.
+Two-time flow-map models, such as MeanFlow, directly parameterize transitions between arbitrary time pairs, ψt→rθ​(xt)\psi^{\theta}_{t\to r}(x_{t}), 0≤t,r≤10\leq t,r\leq 1. For example, MeanFlow represents this transition through the average velocity ψt→rθ​(xt)=xt+(r−t)​ut→rθ​(xt)\psi^{\theta}_{t\to r}(x_{t})=x_{t}+(r-t)u^{\theta}_{t\to r}(x_{t}). During training, the model is supervised over sampled time pairs (t,r)(t,r) using the derivative identity derived from the flow-map transport equation. At sampling time, a finite-time transition is obtained directly by evaluating the learned two-time map: xr=ψt→rθ​(xt)x_{r}=\psi^{\theta}_{t\to r}(x_{t}). Therefore, two-time models naturally support arbitrary sampling grids and can take long-range jumps between any selected time points.
+Implications for Flow-Map GRPO.
+This distinction determines how ASFMC is instantiated during RL post-training. For two-time flow maps, the model already provides access to ψt→rθ\psi^{\theta}_{t\to r} for arbitrary time pairs, so both local anchors and endpoint anchors can be used to stochasticize a finite-time transition. In contrast, for one-time endpoint maps, the model only provides ψt→1θ\psi^{\theta}_{t\to 1} and does not directly provide short local transitions such as ψr→r+Δ​rθ\psi^{\theta}_{r\to r+\Delta r}. Therefore, the local-anchor construction is not directly available for one-time models, and we use the endpoint anchor to define the stochastic policy transition.
+Appendix B Missing Proofs
+B.1 Proof of Theorem 3.2
+Theorem 3.2
+(Long-range SDE transitions require stochastic integration) Let XsX_{s} solve the path-preserving SDE Equation 5 and let ψt→r\psi_{t\to r} be the deterministic flow map induced by the ODE Equation 1. For a non-infinitesimal interval t<rt<r, the exact SDE transition is generally not representable as a simple additive Gaussian perturbation of a deterministic function of the flow maps:
+Xr=Gt,r​(Xt,ψ,d​ψ,…)+At,r​ϵ,ϵ∼𝒩⁡(0,I),X_{r}=G_{t,r}(X_{t};\psi,d\psi,...)+A_{t,r}\epsilon,\qquad\epsilon\sim\mathcal{N}(0,I),
+(28)
+where At,rA_{t,r} is independent of the input sample and Gt,r​(Xt,ψ,d​ψ,…)G_{t,r}(X_{t};\psi,d\psi,\ldots) denotes a deterministic functional of the flow-map family ψ\psi and its derivatives. Instead, the exact transition must be expressed by the stochastic integral Xr=Xt+∫trbs​(Xs)​𝑑s+∫trσs​d​WsX_{r}=X_{t}+\int_{t}^{r}b_{s}(X_{s})ds+\int_{t}^{r}\sigma_{s}dW_{s}, where bs​(x)=us​(x)+σs22​∇x​log⁡ps​(x)b_{s}(x)=u_{s}(x)+\frac{\sigma_{s}^{2}}{2}\nabla_{x}\log p_{s}(x), except for special linear-Gaussian dynamics.
+Proof.
+It suffices to show that the exact SDE transition is generally non-Gaussian on an arbitrarily small but finite interval. Indeed, if a representation of the form Xr=Gt,r​(Xt,ψ,d​ψ,…)+At,r​ϵX_{r}=G_{t,r}(X_{t};\psi,d\psi,\ldots)+A_{t,r}\epsilon, ϵ∼𝒩⁡(0,I)\epsilon\sim\mathcal{N}(0,I), were valid for general finite-time transitions, then, conditioned on Xt=xX_{t}=x, the law of XrX_{r} would be Gaussian. In particular, its third centered moment would have to vanish. We show that this is not true for a generic nonlinear SDE, even for the special case r=t+hr=t+h with h>0h>0.
+We prove the obstruction in one dimension; the multidimensional case follows either by considering one-dimensional systems or by applying the same argument to scalar projections. Consider the scalar SDE
+d​Xs=bs​(Xs)​d​s+σs​d​Ws,dX_{s}=b_{s}(X_{s})\,ds+\sigma_{s}\,dW_{s},
+(29)
+where bsb_{s} is smooth and σs>0\sigma_{s}>0 is state-independent. Fix Xt=xX_{t}=x and set r=t+hr=t+h. The exact solution satisfies
+Xt+h=x+∫tt+hbs​(Xs)​𝑑s+∫tt+hσs​d​Ws.X_{t+h}=x+\int_{t}^{t+h}b_{s}(X_{s})\,ds+\int_{t}^{t+h}\sigma_{s}\,dW_{s}.
+(30)
+Thus, the transition depends on the full stochastic trajectory {Xs}s∈[t,t+h]\{X_{s}\}_{s\in[t,t+h]}.
+Let
+μh=𝔼⁡[Xt+h∣Xt=x],κ3​(h)=𝔼⁡[(Xt+h−μh)3∣Xt=x]\mu_{h}=\mathbb{E}[X_{t+h}\mid X_{t}=x],\qquad\kappa_{3}(h)=\mathbb{E}\left[(X_{t+h}-\mu_{h})^{3}\mid X_{t}=x\right]
+(31)
+be the conditional mean and third centered moment. A short-time expansion of the diffusion transition gives
+κ3​(h)=σt4​∂x​xbt​(x)​h3+o⁡(h3).\kappa_{3}(h)=\sigma_{t}^{4}\,\partial_{xx}b_{t}(x)\,h^{3}+o(h^{3}).
+(32)
+For completeness, we outline the calculation. Freezing the coefficients at time tt and using the local infinitesimal generator
+ℒt​f​(x)=bt​(x)​∂xf⁡(x)+σt22​∂x​xf⁡(x),\mathcal{L}_{t}f(x)=b_{t}(x)\partial_{x}f(x)+\frac{\sigma_{t}^{2}}{2}\partial_{xx}f(x),
+(33)
+the diffusion semigroup satisfies
+𝔼⁡[f⁡(Xt+h)∣Xt=x]=f⁡(x)+h​ℒt​f​(x)+h22​ℒt2​f​(x)+h36​ℒt3​f​(x)+o⁡(h3).\mathbb{E}[f(X_{t+h})\mid X_{t}=x]=f(x)+h\mathcal{L}_{t}f(x)+\frac{h^{2}}{2}\mathcal{L}_{t}^{2}f(x)+\frac{h^{3}}{6}\mathcal{L}_{t}^{3}f(x)+o(h^{3}).
+(34)
+Applying this expansion to f⁡(x)=xf(x)=x, f⁡(x)=x2f(x)=x^{2}, and f⁡(x)=x3f(x)=x^{3}, and substituting the resulting raw moments into
+κ3​(h)\displaystyle\kappa_{3}(h)
+=𝔼⁡[Xt+h3∣Xt=x]−3​𝔼​[Xt+h∣Xt=x]​𝔼​[Xt+h2∣Xt=x]\displaystyle=\mathbb{E}[X_{t+h}^{3}\mid X_{t}=x]-3\mathbb{E}[X_{t+h}\mid X_{t}=x]\,\mathbb{E}[X_{t+h}^{2}\mid X_{t}=x]
+(35)
++2​𝔼​[Xt+h∣Xt=x]3,\displaystyle+2\mathbb{E}[X_{t+h}\mid X_{t}=x]^{3},
+all terms up to order h2h^{2} cancel, and the leading term is exactly
+κ3​(h)=σt4​∂x​xbt​(x)​h3+o⁡(h3).\kappa_{3}(h)=\sigma_{t}^{4}\,\partial_{xx}b_{t}(x)\,h^{3}+o(h^{3}).
+(36)
+The same leading term is obtained for smooth time-inhomogeneous coefficients by the corresponding Itô–Taylor expansion; the displayed generator calculation captures the local spatial-curvature obstruction. Therefore, whenever ∂x​xbt​(x)≠0\partial_{xx}b_{t}(x)\neq 0, the third centered moment is nonzero for all sufficiently small but finite h>0h>0. Hence the conditional transition law of Xt+hX_{t+h} given Xt=xX_{t}=x is not Gaussian. This contradicts any representation of the form
+Xt+h=Gt,t+h​(x,ψ,d​ψ,…)+At,t+h​ϵ,ϵ∼𝒩⁡(0,I),X_{t+h}=G_{t,t+h}(x;\psi,d\psi,\ldots)+A_{t,t+h}\epsilon,\qquad\epsilon\sim\mathcal{N}(0,I),
+(37)
+whose conditional distribution is Gaussian and therefore has zero third centered moment.
+Since the interval t→t+ht\to t+h is a finite, nonzero transition and is a special case of t→rt\to r, this already rules out such a simple additive-Gaussian representation for general finite-time SDE-induced flow-map transitions. Thus, for nonlinear drift fields, the exact SDE transition must be described through stochastic integration over the full random path. Only in the special linear-Gaussian case, where the drift is affine in the state and the diffusion is state-independent, does the finite-time SDE transition remain Gaussian.
+∎
+B.2 Proof of Theorem 3.4
+Theorem 3.4
+(error of the local-anchor approximation) Let X~r⋆\tilde{X}_{r}^{\star} denote the exact sample obtained by running the reverse-time SDE transition pr|τ(⋅|Xτ)p_{r|\tau}(\cdot|X_{\tau}) from τ=r+Δ​r\tau=r+\Delta r to rr, where
+Xr=ψt→r​(Xt)X_{r}=\psi_{t\to r}(X_{t}) and Xτ=ψr→r+Δ​r​(Xr)X_{\tau}=\psi_{r\to r+\Delta r}(X_{r}). Let X~rloc\tilde{X}_{r}^{\mathrm{loc}} denote the local-anchor approximation X~rloc=Xr−Δ​r​λ2​[a˙rar​Xr−ur​(Xr)]+σr​Δ​r​ξ\tilde{X}_{r}^{\mathrm{loc}}=X_{r}-\Delta r\lambda^{2}[\frac{\dot{a}_{r}}{a_{r}}X_{r}-u_{r}(X_{r})]+\sigma_{r}\sqrt{\Delta r}\xi, ξ∼𝒩⁡(0,I)\xi\sim\mathcal{N}(0,I), where σr=λ​2​br​(a˙r​br−ar​b˙r)ar\sigma_{r}=\lambda\sqrt{\frac{2b_{r}(\dot{a}_{r}b_{r}-a_{r}\dot{b}_{r})}{a_{r}}}. Assume that us​(x)u_{s}(x), asa_{s}, bsb_{s}, and σs\sigma_{s} are smooth with bounded derivatives in a neighborhood of the trajectory. Then the local-anchor approximation satisfies the strong error bound
+‖X~r⋆−X~rloc‖L2=O⁡((Δ​r)3/2).\|\tilde{X}_{r}^{\star}-\tilde{X}_{r}^{\mathrm{loc}}\|_{L^{2}}=O((\Delta r)^{3/2}).
+(38)
+Proof.
+Define the reverse-time drift
+Bs​(x)=us​(x)−σs22​∇x​log⁡ps​(x).B_{s}(x)=u_{s}(x)-\frac{\sigma_{s}^{2}}{2}\nabla_{x}\log p_{s}(x).
+(39)
+The exact reverse-time SDE transition from τ=r+Δ​r\tau=r+\Delta r to rr can be written as
+X~r⋆=Xτ−∫rτBs​(Xs)​𝑑s+∫rτσs​d​Ws.\tilde{X}_{r}^{\star}=X_{\tau}-\int_{r}^{\tau}B_{s}(X_{s})ds+\int_{r}^{\tau}\sigma_{s}dW_{s}.
+(40)
+By the Euler–Maruyama local expansion, using the same Gaussian increment ξ∼𝒩⁡(0,I)\xi\sim\mathcal{N}(0,I), we have
+X~r⋆=Xτ−Δ​r​Bτ​(Xτ)+στ​Δ​r​ξ+Rsde,‖Rsde‖L2=O⁡((Δ​r)3/2).\tilde{X}_{r}^{\star}=X_{\tau}-\Delta rB_{\tau}(X_{\tau})+\sigma_{\tau}\sqrt{\Delta r}\xi+R_{\mathrm{sde}},\qquad\|R_{\mathrm{sde}}\|_{L^{2}}=O((\Delta r)^{3/2}).
+(41)
+For the affine probability path, the score satisfies
+∇x​log​ps​(x)=as​us​(x)−a˙s​xbs​(a˙s​bs−as​b˙s).\nabla_{x}\log p_{s}(x)=\frac{a_{s}u_{s}(x)-\dot{a}_{s}x}{b_{s}(\dot{a}_{s}b_{s}-a_{s}\dot{b}_{s})}.
+(42)
+Using σs2=λ2​2​bs​(a˙s​bs−as​b˙s)as\sigma_{s}^{2}=\lambda^{2}\frac{2b_{s}(\dot{a}_{s}b_{s}-a_{s}\dot{b}_{s})}{a_{s}}, the reverse-time drift becomes
+Bs​(x)=us​(x)−λ2​[us​(x)−a˙sas​x]=(1−λ2)​us​(x)+λ2​a˙sas​x.B_{s}(x)=u_{s}(x)-\lambda^{2}[u_{s}(x)-\frac{\dot{a}_{s}}{a_{s}}x]=(1-\lambda^{2})u_{s}(x)+\lambda^{2}\frac{\dot{a}_{s}}{a_{s}}x.
+(43)
+Since τ=r+Δ​r\tau=r+\Delta r and the coefficients are smooth,
+Bτ​(Xτ)=Br​(Xr)+O⁡(Δ​r),στ=σr+O⁡(Δ​r).B_{\tau}(X_{\tau})=B_{r}(X_{r})+O(\Delta r),\qquad\sigma_{\tau}=\sigma_{r}+O(\Delta r).
+(44)
+Therefore,
+X~r⋆=Xτ−Δ​r​Br​(Xr)+σr​Δ​r​ξ+O⁡((Δ​r)3/2)\tilde{X}_{r}^{\star}=X_{\tau}-\Delta rB_{r}(X_{r})+\sigma_{r}\sqrt{\Delta r}\xi+O((\Delta r)^{3/2})
+(45)
+in L2L^{2}. For the short deterministic segment r→τr\to\tau, discretizing the ODE gives
+Xτ=ψr→r+Δ​r​(Xr)=Xr+Δ​r​ur​(Xr)+O⁡((Δ​r)2).X_{\tau}=\psi_{r\to r+\Delta r}(X_{r})=X_{r}+\Delta ru_{r}(X_{r})+O((\Delta r)^{2}).
+(46)
+Substituting this expression and the formula for BrB_{r} gives
+X~r⋆\displaystyle\tilde{X}_{r}^{\star}
+=Xr+Δ​r​ur​(Xr)−Δ​r​[(1−λ2)​ur​(Xr)+λ2​a˙rar​Xr]+σr​Δ​r​ξ+O⁡((Δ​r)3/2)\displaystyle=X_{r}+\Delta ru_{r}(X_{r})-\Delta r[(1-\lambda^{2})u_{r}(X_{r})+\lambda^{2}\frac{\dot{a}_{r}}{a_{r}}X_{r}]+\sigma_{r}\sqrt{\Delta r}\xi+O((\Delta r)^{3/2})
+(47)
+=Xr−Δ​r​λ2​[a˙rar​Xr−ur​(Xr)]+σr​Δ​r​ξ+O⁡((Δ​r)3/2).\displaystyle=X_{r}-\Delta r\lambda^{2}[\frac{\dot{a}_{r}}{a_{r}}X_{r}-u_{r}(X_{r})]+\sigma_{r}\sqrt{\Delta r}\xi+O((\Delta r)^{3/2}).
+The leading terms are exactly X~rloc\tilde{X}_{r}^{\mathrm{loc}}. Hence
+‖X~r⋆−X~rloc‖L2=O⁡((Δ​r)3/2),\|\tilde{X}_{r}^{\star}-\tilde{X}_{r}^{\mathrm{loc}}\|_{L^{2}}=O((\Delta r)^{3/2}),
+(48)
+which proves the claim.
+∎
+Appendix C Experiment Details
+C.1 Text-to-Image Post-Training Details
+Base checkpoints.
+We use the FLUX.1-lite few-step generators released by T2I-Distill Pu et al. (2025). The released checkpoints include both MeanFlow and sCM variants. MeanFlow is treated as a two-time flow-map model, which directly parameterizes transitions ψt→rθ\psi^{\theta}_{t\to r}, while sCM is treated as a one-time endpoint flow-map model, which predicts ψt→1θ\psi^{\theta}_{t\to 1}. For each method, the “Base” model denotes the corresponding released T2I-Distill checkpoint without any RL post-training. The post-trained model denotes the same frozen base generator plus a reward-specific LoRA adapter trained with Flow-Map GRPO.
+Reward-specific post-training.
+We train separate LoRA adapters for three reward families:
+R∈{PickScore,OCR,GenEval}.R\in\{\mathrm{PickScore},\ \mathrm{OCR},\ \mathrm{GenEval}\}.
+(49)
+For each reward, the model is post-trained on the corresponding prompt set and the reward is evaluated on the final generated image Liu et al. (2026). All reward-specific runs share the same training protocol unless otherwise stated. In particular, the pretrained generator is frozen and only the LoRA adapter is updated. This setup allows us to evaluate whether Flow-Map GRPO can improve few-step flow-map generators without full-parameter finetuning.
+Flow-Map GRPO rollout.
+During RL post-training, we use K=4K=4 stochastic flow-map transitions for all models and all rewards. In implementation, the sampler uses a five-node rollout schedule, where four transitions are valid stochastic policy steps and the final endpoint transition is deterministic. The stochastic transitions are used to compute policy likelihood ratios, while the final deterministic transition is used only to obtain the decoded image for reward evaluation. For a prompt cc, we sample a group of GG trajectories, compute the final-image rewards, normalize the rewards into group-level advantages, and optimize the LoRA policy with the clipped GRPO objective in Equation 17.
+Common training hyperparameters.
+Unless otherwise specified, the following hyperparameters are shared across PickScore, OCR, and GenEval post-training runs, and across the MeanFlow and sCM backbones.
+Table 7: Common Flow-Map GRPO post-training hyperparameters for text-to-image experiments.
+Hyperparameter
+Value
+Base model
+T2I-Distill FLUX.1-lite MeanFlow / sCM checkpoints
+Trainable parameters
+LoRA only
+Frozen parameters
+Pretrained flow-map generator
+Resolution
+512×512512\times 512
+Guidance scale
+3.53.5
+Max text sequence length
+256256
+Stochastic policy steps
+K=4K=4
+Images per prompt / group size
+G=24G=24
+Training batch size
+33 per GPU
+Number of GPUs
+88 A100 GPUs
+Mixed precision
+bf16
+Gradient accumulation steps
+2424
+Optimizer
+AdamW
+Learning rate
+3×10−43\times 10^{-4}
+Adam betas
+(0.9,0.999)(0.9,0.999)
+Weight decay
+10−410^{-4}
+Max gradient norm
+1.01.0
+GRPO clip range
+10−410^{-4}
+Advantage clipping
+55
+KL coefficient β\beta
+0.00.0
+EMA
+enabled
+EMA decay
+0.90.9
+EMA update interval
+88 optimizer steps
+Seed
+4242
+LoRA configuration.
+All post-training runs use the same LoRA architecture. The LoRA rank is set to 6464, the LoRA scaling factor is set to 128128, and the LoRA dropout is set to 0.00.0. We apply LoRA to the attention projections and feed-forward projections of the FLUX transformer: attn.to_q, attn.to_k, attn.to_v, attn.to_out.0, attn.add_q_proj, attn.add_k_proj, attn.add_v_proj,\texttt{attn.add\_v\_proj}, attn.to_add_out, ff.net.0.proj, ff.net.2,
+ff_context.net.0.proj, ff_context.net.2 following Liu et al. (2026)
+Advantage normalization and GRPO objective.
+For each prompt group, rewards are gathered across devices and normalized before the policy update. We use per-prompt reward statistics together with a global batch standard deviation. Concretely, for a trajectory ii associated with prompt cc, the advantage is computed as
+A^i=R⁡(x1i|c)−μcσglobal+ϵstd,\hat{A}^{i}=\frac{R(x^{i}_{1}|c)-\mu_{c}}{\sigma_{\mathrm{global}}+\epsilon_{\mathrm{std}}},
+(50)
+where μc\mu_{c} is the running per-prompt reward mean, σglobal\sigma_{\mathrm{global}} is the reward standard deviation computed over the gathered rollout batch, and ϵstd=10−4\epsilon_{\mathrm{std}}=10^{-4} is a numerical stabilizer. The policy update recomputes the log probability of each stochastic ASFMC transition and applies the clipped GRPO objective.
+Stochasticization during training.
+For MeanFlow, which directly parameterizes two-time flow maps, we instantiate ASFMC on each stochastic segment. The rollout uses a post-flow stochastic kernel with stochasticity enabled during training. The flow-map delta is set to 0.030.03, the terminal base sigma is set to 0.050.05, and the post-SDE and endpoint noise levels are set to 0.70.7 during training. The final endpoint segment is deterministic. For sCM, which predicts endpoint maps, we use the endpoint-anchor version of ASFMC described in subsubsection 3.2.2. In both cases, only the stochastic ASFMC transitions contribute to the GRPO likelihood-ratio objective.
+Evaluation protocol.
+All reported evaluations are deterministic. We disable the training-time stochasticity by setting the evaluation post-SDE and endpoint noise levels to zero. The base checkpoint and the corresponding LoRA checkpoint are evaluated with identical resolution, guidance scale, random seed, and inference schedule within each model family. We report task-level, perceptual, and preference-based metrics, including GenEval, OCR accuracy, PickScore, aesthetic score, DQA, ImageReward, and UniReward.
+Appendix D Additional Results
+D.1 MeanFlow - OCR
+Figure 6: MeanFlow-OCR comparison: A realistic photograph of a street sign with “one way” prominently displayed, set against a backdrop of a busy urban street with cars and pedestrians.
+Figure 7: MeanFlow-OCR comparison: A weathered treasure map laid out on an old wooden table, with “X Marks the Spot” clearly visible in the center, surrounded by intricate illustrations of mountains, forests, and a distant coastline, all under the warm glow of a vintage lamp.
+Figure 8: MeanFlow-OCR comparison: In a cozy cat cafe, a menu board displays “Purr Therapy 5 minute” among other offerings. A fluffy gray cat sits nearby, looking relaxed and ready to offer its soothing presence to patrons. The scene is warm and inviting, with soft lighting and comfortable seating.
+Figure 9: MeanFlow-OCR comparison: A bustling train station with a vintage aesthetic, the platform speaker hanging from a metal pole, clearly announcing “Now Boarding Track 9” amidst the crowd of travelers, luggage carts, and the distant steam of an approaching locomotive.
+Figure 10: MeanFlow-OCR comparison: A neon-lit nightclub VIP section with a modern, sleek design. The sign prominently displays “List Only” in bold, glowing letters, set against a backdrop of pulsing lights and a crowd enjoying the vibrant nightlife scene.
+Figure 11: MeanFlow-OCR comparison: A dimly lit, cozy restaurant with a fortune cookie slip prominently displayed, reading “Salmon will betray you”, next to a half-empty plate of sushi. The scene captures the moment of revelation, with a subtle, mysterious atmosphere.
+D.2 MeanFlow - PickScore
+Figure 12: MeanFlow-PickScore comparison: selfie photo of jesus and pope.
+Figure 13: MeanFlow-PickScore comparison: MGb car smashing through hole in the wall, sparks dust rubble bricks, studio lighting.
+Figure 14: MeanFlow-PickScore comparison: Young man with an orange beard, cartoon style.
+Figure 15: MeanFlow-PickScore comparison: gentleman frog in a top hat.
+Figure 16: MeanFlow-PickScore comparison: mickey mouse in black and white film noir gangster style new york.
+Figure 17: MeanFlow-PickScore comparison: A portrait of a renaissance prince painted by Raphael.
+D.3 Consistency Model - OCR
+Figure 18: sCM-OCR comparison: A realistic photograph of a street sign with “one way” prominently displayed, set against a backdrop of a busy urban street with cars and pedestrians.
+Figure 19: sCM-OCR comparison: A close-up shot of a movie theater popcorn bucket, prominently displaying the text “Extra Buttery” in bold, with the bucket filled to the brim with golden, buttery popcorn, set against a dark, cinematic background.
+Figure 20: sCM-OCR comparison: A close-up of a futuristic robot chest plate, marked with the inscription “Model T800 Service Unit”, set against a sleek, metallic background, showcasing detailed mechanical components and subtle wear, emphasizing its advanced yet utilitarian design.
+Figure 21: sCM-OCR comparison: A stylish, modern tea packaging design for “Organic Chamomile Blend”, featuring a serene yellow and white color scheme with delicate illustrations of chamomile flowers and leaves, set against a clean, minimalist background.
+Figure 22: sCM-OCR comparison: A close-up of a calculator screen displaying “Error 404”, set against a blurred background of math books and a desk, with a faint glow around the screen to highlight the error message.
+Figure 23: sCM-OCR comparison: A vibrant hot air balloon ascends into a clear blue sky, trailing a banner that reads “Adventure Awaits” in bold, flowing letters. The balloon’s colorful pattern contrasts beautifully against the serene landscape below, inviting viewers to join in the journey.
+D.4 Consistency Model - PickScore
+Figure 24: sCM-PickScore comparison: an epic angel dressed in blue with white wings.
+Figure 25: sCM-PickScore comparison: A photo of a beautiful young woman, cute.
+Figure 26: sCM-PickScore comparison: an overgrown abandoned red barn, covered in vines, sunlight filtering through, a stag deer standing in the entrance, 4k.
+Figure 27: sCM-PickScore comparison: an anthropomorphic piebald wolf, medieval, adventurer, dnd, town, rpg, rustic, fantasy, hd digital art.
+Figure 28: sCM-PickScore comparison: a happy nepalese girl in a village.
+Figure 29: sCM-PickScore comparison: fighting dwarf, old, priest, light, screaming, having shield.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

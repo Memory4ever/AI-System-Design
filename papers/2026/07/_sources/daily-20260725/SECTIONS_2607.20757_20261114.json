@@ -1,0 +1,552 @@
+[
+  {
+    "tag": "h5",
+    "id": "modal-title",
+    "text": "Report GitHub Issue"
+  },
+  {
+    "tag": "p",
+    "id": "selectedTextModalDescription",
+    "text": "Content selection saved. Describe the issue below:"
+  },
+  {
+    "tag": "h1",
+    "id": null,
+    "text": "GaugeQuant: Online Learning of Quantization-Optimal Bases from LLM Symmetries"
+  },
+  {
+    "tag": "p",
+    "id": "abstract1.1",
+    "text": "Transformers are known to have internal continuous symmetries that leave outputs invariant, while modifying quantization. GaugeQuant leverages this in-training by introducing a LogSumExp term to the loss that breaks the symmetries, thus selecting a basis that minimizes activation outliers. A stop-gradient operator ensures that only rotation matrices are updated, yielding the language modeling objective completely unaltered. Our requires no specific calibration data, no quantization simulation, and adds negligible training overhead. With the LLaMA-2 7B model under W4A4 quantization with group size 128, perplexity drops from 8.22 to 6.73, competing with post-training methods that require frozen models and calibration datasets. Under W4A16, perplexity drops from 11.16 to 5.45. Code is available at https://github.com/MPedraBento/gauge-quant ."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "1 Introduction"
+  },
+  {
+    "tag": "p",
+    "id": "S1.p1.1",
+    "text": "The capabilities of Large Language Models (LLMs) are only attained nowadays with massive computational and memory resources. In fact, the transformer Vaswani et al. (2017) architectures at the core of state of the art LLMs contain billions of parameters, requiring multiple GPUs for both training and inference Zhao et al. (2026) ."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p2.1",
+    "text": "To reduce the memory footprint of LLMs, several quantization techniques have been put forward where different variables (e.g. weights and activations) of the model are compressed into lower-precision formats. Post-training quantization (PTQ) methods are the most commonly seen in the literature, where model variables are quantized after the LLM is fully trained. The scale factors needed to pack the data into fewer bits are computed using small calibration datasets, making this kind of quantization procedures computationally inexpensive. However, PTQ also leads to degradation in the LLM performance, caused by the presence of outliers in the quantized variables distribution. Especially usual among activations Dettmers et al. (2022) ; Xiao et al. (2023) , outliers stretch the quantization range, leaving fewer bits available for representing the most frequent values."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p3.1",
+    "text": "In this paper, we propose GaugeQuant: an in-training quantization mechanism that mitigates PTQ’s drawbacks by learning a preferred basis across different boundaries of the LLM architecture during training. 1 1 1 We use “gauge” in the sense of a redundant internal parametrization that leaves observables invariant, analogous to gauge freedom in field theory, though here the symmetry is global (position-independent) at each boundary rather than local in the differential-geometric sense. The main source of inspiration for our approach is SpinQuant Liu et al. (2024) , where outliers are suppressed by learning the best orthogonal rotations of the network variables for that effect. Those rotations can be performed because of LLMs’ symmetries, which make their outputs invariant under such transformations. While retaining this idea, we introduce a different loss function that removes outliers during training and the need for static calibration datasets. Besides the usual cross-entropy loss, which minimizes the difference between the model’s predicted probability distribution and the true probability distribution of the next token, we include a second term that penalizes outliers among the rotated boundary activations. More specifically, the latter takes the form of a LogSumExp function: a smooth, dense approximation of the infinite norm Nesterov (2005) that routes gradient to every dimension, and not just the single maximum outlier."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p4.1",
+    "text": "This paper is structured as follows: In the following section, we introduce in more detail ideas from previous works that helped us shape our approach to in-training quantization. In Section 3 , we do an overview of the LLM symmetries. The most important aspects of the LLM training procedure using GaugeQuant are presented in Section 4 . Our results, obtained after applying GaugeQuant to Qwen-2.5 0.5B Qwen et al. (2025) and LLaMA-2 7B Touvron et al. (2023) are shown in Section 5 , using the WikiText-2 Merity et al. (2016) dataset as benchmark. A discussion of our results and broader implications of them is made in Section 6 . In Section 7 , we describe the limitations of our approach. Finally, in Section 8 , we draw some concluding remarks about our work."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "2 Background and related Work"
+  },
+  {
+    "tag": "p",
+    "id": "S2.p1.1",
+    "text": "LLM PTQ. In the context of LLMs, quantization is mostly motivated by the prohibitive cost of deploying those models for inference. Earlier approaches like ZeroQuant Yao et al. (2022) , LLM.int8() Dettmers et al. (2022) and nuQmm Park et al. (2022) tackled very large models at reasonable runtimes by rounding just the weights to the nearest quantization level. GPTQ Frantar et al. (2022) , which is commonly used as a PTQ baseline in more recent works, brought a considerable improvement over those methods, allowing the usage of a single GPU for performing inference with Generative Pre-trained Transformer (GPT) models with 175 billion parameters."
+  },
+  {
+    "tag": "p",
+    "id": "S2.p2.1",
+    "text": "Unlike GPTQ where only the model weights are quantized, more recent PTQ schemes provide mechanisms to quantize activations as well. SmoothQuant Xiao et al. (2023) and AWQ Lin et al. (2024) are some of the earliest examples of those schemes, in which the quantization difficulty is migrated between activations and weights."
+  },
+  {
+    "tag": "p",
+    "id": "S2.p3.1",
+    "text": "Exploiting LLM symmetries: Neural network symmetries are a research topic of their own that may give valuable insights about parameter redundancies within models (see for example Hashimoto et al. (2024) ). Those redundancies have been exploited by several authors to reduce the complexity of LLMs. For example, SliceGPT Ashkboos et al. (2024a) introduces a post-training sparsification scheme, which takes advantage of the LLM computational invariance – the designation given by the authors to the output’s invariance under any orthogonal transformation of the weight matrices. In the context of quantization, symmetries are usually exploited for reducing outliers. Taking inspiration from the computational invariance described in SliceGPT, Quarot Ashkboos et al. (2024b) applies randomized Hadamard rotations at internal boundaries of the model, in order to eliminate activation outliers. RoLoRA Huang et al. (2024) couples this idea with Low-Rank Adaptation (LoRA) Hu et al. (2021) to enhance the fine-tuning efficiency of the model. SpinQuant Liu et al. (2024) takes a step forward in outlier suppression by letting the model learn the rotations that optimize the performance of the (quantized) LLM. To this end, SpinQuant employs the Cayley Stochastic Gradient Descent (SGD), which is especially proficient at optimizing orthonormal matrices Li et al. (2020) . Building upon Quarot and SpinQuant, ReSpinQuant Kim et al. (2026) assigns a unique rotation matrix for each layer. The advent of reasoning LLMs also motivated the proposal of ParoQuant Liang et al. (2026) : a PTQ scheme tailored to these models, which combines channel-wise scaling with rotations."
+  },
+  {
+    "tag": "p",
+    "id": "S2.p4.1",
+    "text": "While all the works mentioned thus far apply quantization post-training, some authors have put forward quantization-aware training (QAT) techniques that still apply the idea of rotating model parameters to remove outliers. One example is RoSTE Wei et al. (2025) , which combines these rotations with quantization-aware supervised fine-tuning. Another example is HALO Ashkboos et al. (2025) , where Hadamard rotations are placed in both the forward and backward passes. Finally, it is also worth mentioning Park et al. (2025) , which proposes an outlier-safe in-training framework that, like GaugeQuant, targets quantization robustness during training, though via architectural modifications (optimizer and normalization changes) rather than learned rotations."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "3 Symmetries of LLMs"
+  },
+  {
+    "tag": "p",
+    "id": "S3.p1.1",
+    "text": "Multi-head attention (MHA) can be described for a single head h . Given input X ∈ ℝ N × d model , the network computes"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E1",
+    "text": "| | Q ( h ) = X ​ W Q ( h ) , K ( h ) = X ​ W K ( h ) , V ( h ) = X ​ W V ( h ) , | | (1)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.p1.2",
+    "text": "where W Q ( h ) , W K ( h ) , W V ( h ) ∈ ℝ d model × d k and d k is the head dimension. With Rotary Positional Embeddings (RoPE) Su et al. (2024) , the pre-softmax scores are"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E2",
+    "text": "| | S m , n ( h ) = ( X m ​ W Q ( h ) ​ Θ m ) ​ ( X n ​ W K ( h ) ​ Θ n ) ⊤ d k , | | (2)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.p1.3",
+    "text": "where Θ m is the RoPE matrix (block-diagonal 2D rotations) at position m . The head output is"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E3",
+    "text": "| | Y ( h ) = softmax ​ ( S ( h ) ) ​ V ( h ) ​ W O ( h ) , | | (3)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.p1.4",
+    "text": "with W O ( h ) ∈ ℝ d k × d model . The SwiGLU MLP block Shazeer (2020) computes"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E4",
+    "text": "| | MLP ​ ( X ) = [ σ ⁡ ( X ​ W gate ) ⊙ ( X ​ W up ) ] ⏟ H ​ W down , | | (4)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.p1.5",
+    "text": "where σ is SiLU and ⊙ the Hadamard product."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "3.1 Invariances of the transformer"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS1.p1.1",
+    "text": "These linear maps possess continuous symmetries, transformations that leave the network output exactly unchanged."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "V–O boundary."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS1.SSS0.Px1.p1.1",
+    "text": "Let R V ∈ S ​ O ​ ( d k ) . Attention computes a weighted sum of value vectors, so the rotation passes through linearly"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E5",
+    "text": "| | softmax ​ ( S ( h ) ) ​ ( V ( h ) ​ R V ) ​ ( R V ⊤ ​ W O ( h ) ) = Y ( h ) . | | (5)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS1.SSS0.Px1.p1.2",
+    "text": "This reveals a continuous S ​ O ​ ( d k ) symmetry per KV head. For Grouped Query Attention (GQA), where n heads / n kv query heads share each KV head, all heads in a group share the same rotation, yielding S ​ O ​ ( d k ) n kv total degrees of freedom."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Q–K boundary."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS1.SSS0.Px2.p1.1",
+    "text": "A rotation R Q must commute with RoPE: R Q ​ Θ m = Θ m ​ R Q . Since Θ m is composed of 2D rotations, R Q is restricted to a block-diagonal matrix of independent planar rotations, reducing the symmetry from S ​ O ​ ( d k ) to the torus U ​ ( 1 ) d k / 2 , too few parameters to meaningfully suppress outliers. We do not exploit this smaller symmetry."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "MLP boundary."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS1.SSS0.Px3.p1.1",
+    "text": "The linear map H ​ W down admits the same invariance"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E6",
+    "text": "| | H ​ W down = ( H ​ R ) ​ ( R ⊤ ​ W down ) , R ∈ S ​ O ​ ( d ff ) . | | (6)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS1.SSS0.Px3.p1.2",
+    "text": "However, unlike the attention case, R cannot be fully absorbed into weights. Absorbing R upstream would require σ ⁡ ( X ​ W gate ​ R ) ⊙ ( X ​ W up ​ R ) = [ σ ⁡ ( X ​ W gate ) ⊙ ( X ​ W up ) ] ​ R , which fails because: (i) SiLU is element-wise but R mixes dimensions, so σ ⁡ ( v ​ R ) ≠ σ ⁡ ( v ) ​ R ; and (ii) the Hadamard product satisfies ( a ​ R ) ⊙ ( b ​ R ) ≠ ( a ⊙ b ) ​ R for non-trivial rotations. Therefore R ⊤ can be permanently fused into W down , but the multiplication H ⋅ R must remain as a runtime operation, analogously to Liu et al. (2024) ; Ashkboos et al. (2024b) ."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "3.2 Basis choice for quantization"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS2.p1.1",
+    "text": "These symmetries mean the parameter space contains degrees of freedom with no effect on exact outputs, they represent a choice of coordinate basis. Let Θ denote standard parameters and Θ R the transformed parameters. At full precision"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E7",
+    "text": "| | y ^ ​ ( x , Θ R ) = y ^ ​ ( x , Θ ) . | | (7)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS2.p1.2",
+    "text": "However, uniform quantization Q ⁡ ( ⋅ ) is element-wise and non-linear, so it does not commute with rotations"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E8",
+    "text": "| | y ^ ​ ( x , Q ⁡ ( Θ R ) ) ≠ y ^ ​ ( x , Q ⁡ ( Θ ) ) . | | (8)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS2.p1.3",
+    "text": "The quantization grid step Δ ∝ ‖ v ‖ ∞ is dictated by the worst outlier (see Appendix A ). The optimal basis is therefore the one that distributes activation mass uniformly across dimensions. The central question is how to find this basis efficiently during training."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "4 In-training gauge optimization"
+  },
+  {
+    "tag": "p",
+    "id": "S4.p1.1",
+    "text": "Post-training methods such as SpinQuant Liu et al. (2024) optimize R by minimizing the quantization error on a frozen model with a static calibration set"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E9",
+    "text": "| | ℒ PTQ ​ ( R ) = ‖ X ​ W − Q ⁡ ( X ​ W ​ R ) ​ R ⊤ ‖ F 2 . | | (9)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.p1.2",
+    "text": "This requires the non-differentiable Q ⁡ ( ⋅ ) operator and a frozen model, thus fundamentally incompatible with in-training optimization."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "A differentiable proxy for quantization"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SSx1.p1.1",
+    "text": "We replace the explicit quantization simulation with a smooth proxy. Since Δ ∝ ‖ v ‖ ∞ , suppressing the L ∞ norm of the rotated activations directly reduces quantization error. We use the LogSumExp as a dense, differentiable approximation"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E10",
+    "text": "| | ℒ rot ​ ( R ) = 1 β ​ log ⁡ ( ∑ i exp ⁡ ( β ​ | z i | ) ) , z = sg ​ ( H ) ⋅ R , | | (10)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SSx1.p1.2",
+    "text": "where H denotes the boundary activations ( H = X ​ W V ( h ) for attention, H = σ ⁡ ( X ​ W gate ) ⊙ ( X ​ W up ) for MLP) and sg ​ ( ⋅ ) is the stop-gradient operator and β > 0 controls the approximation. The gradient"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E11",
+    "text": "| | ∂ ℒ rot ∂ | z i | = exp ⁡ ( β ​ | z i | ) ∑ j exp ⁡ ( β ​ | z j | ) , | | (11)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SSx1.p1.3",
+    "text": "smoothly addresses outliers while yielding non-zero values for smaller numbers. 2 2 2 We note that the gradient is exactly the softmax function with inverse temperature β . Eq. ( 10 ) is not rotationally invariant, and thus, adding it to the loss explicitly breaks the symmetry, selecting a unique, quantization-optimal basis."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SSx1.p2.1",
+    "text": "The stop-gradient operator ensures a clean separation between the language modeling and gauge objectives"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E12",
+    "text": "| | ℒ total = ℒ CE ​ ( X , Θ ) + λ ​ ℒ rot ​ ( sg ​ ( H ) ⋅ R ) , | | (12)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SSx1.p2.2",
+    "text": "which guarantees"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E13",
+    "text": "| | ∇ W ℒ total = ∇ W ℒ CE , ∇ R ℒ total = λ ​ ∇ R ℒ rot . | | (13)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SSx1.p2.3",
+    "text": "The weights adapt to the evolving rotation through the CE loss alone, while the rotation parameters are updated exclusively by LogSumExp. The two objectives are orthogonal by construction."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "A symmetry of the training"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SSx2.p1.1",
+    "text": "Up to this point, we have discussed the symmetries as special orthogonal matrices and purposely ignored the role of weight decay. So, why must the gauge be a special orthogonal matrix rather than an arbitrary invertible matrix? The answer lies in weight decay. Standard training regularizes with ‖ W ‖ F 2 , which is invariant under orthogonal transformations, but not under general linear maps. Therefore, O ⁡ ( d ) is a unique continuous symmetry group that is simultaneously an invariance of the forward pass, norm-preserving for activations and an invariant of weight decay (see Appendix B )."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SSx2.p2.1",
+    "text": "While full orthogonal matrices could be used, naive gradient descent on R leaves the orthogonal manifold after a single step. Instead, we learn a skew-symmetric matrix A = − A ⊤ and map it to S ​ O ​ ( d ) via the Cayley transform"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E14",
+    "text": "| | R = ( I − A ) ​ ( I + A ) − 1 . | | (14)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SSx2.p2.2",
+    "text": "Thus, without loss of generality we choose S ​ O ​ ( d ) ⊂ O ⁡ ( d ) , which admits a smooth Cayley parametrization."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Block-diagonal structure for the MLP."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SSx2.SSS0.Px1.p1.1",
+    "text": "A full S ​ O ​ ( d ff ) rotation requires O ⁡ ( d ff 3 ) matrix inversion, prohibitive for d ff = 11,008 . We parametrize the MLP gauge as a block-diagonal rotation"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E15",
+    "text": "| | R MLP = ⨁ k = 1 d ff / b R k , R k ∈ S ​ O ​ ( b ) , | | (15)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SSx2.SSS0.Px1.p1.2",
+    "text": "with block size b = 64 . Each block is independently mapped via its own Cayley transform with cost O ⁡ ( b 3 ) , giving total cost O ⁡ ( d ff ⋅ b 2 ) , linear in the hidden dimension. The block structure is itself orthogonal, preserving the gauge invariance. All matrix inversions and weight fusions are computed in float32 to prevent orthogonality drift from reduced-precision arithmetic."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "5 Empirical studies"
+  },
+  {
+    "tag": "p",
+    "id": "S5.p1.1",
+    "text": "We evaluate GaugeQuant on two models: Qwen-2.5 0.5B Qwen et al. (2025) and LLaMA-2 7B Touvron et al. (2023) . Training streams text from C4 Raffel et al. (2019) for 8192 steps with batch size 1, sequence length 512, and λ = 0.1 . This corresponds to a short continued-training run ( ∼ 4 M tokens); integration into full-scale pretraining is left for future work. The rotation loss learning rate is 2 × 10 − 4 , while base weights use 2 × 10 − 5 (full fine-tuning for Qwen, LoRA r = 16 for LLaMA-2). Evaluation measures perplexity on WikiText-2 Merity et al. (2016) (2048 tokens)."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Quantization setup."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS0.SSS0.Px1.p1.1",
+    "text": "We simulate symmetric min-max quantization on all seven linear layers ( q/k/v/o_proj , gate/up/down_proj ). Weights are quantized per output channel, activations per token. We report three regimes: W4A16 (4-bit weights, full-precision activations), W4A4 g128 (4-bit activations with group size 128) and W4A4 per-token (4-bit activations with a single scale per token, the strictest setting)."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Baselines."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS0.SSS0.Px2.p1.1",
+    "text": "For each regime we report three conditions: (1) Baseline : the pretrained HuggingFace model quantized directly; (2) Control : fine-tuned with the same training budget but without the gauge loss; (3) GaugeQuant : fine-tuned jointly with gauge optimization."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "5.1 Results"
+  },
+  {
+    "tag": "table",
+    "id": "S5.T1.2",
+    "text": "| Model | Method | BF16 | W4A16 | W4A4 g128 | W4A4 per-tok | Qwen-2.5 0.5B | Baseline | 9.24 | 25.62 | 187.8 | 16,462 | Control (FT) | 9.56 | 27.69 | 199.3 | 12,637 | GaugeQuant | 9.56 | 16.76 | 61.2 | 1,430 | LLaMA-2 7B | Baseline | 4.07 | 11.16 | 8.22 | 2,397 | Control (FT) | 4.08 | 13.22 | 9.25 | 5,099 | GaugeQuant | 4.08 | 5.45 | 6.73 | 1,923"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "W4A16."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS1.SSS0.Px1.p1.1",
+    "text": "On LLaMA-2 7B, GaugeQuant achieves 5.45 PPL under 4-bit weight quantization, a 51% reduction in quantization-induced degradation compared to the baseline (11.16), approaching the ∼ 6.2 reported by SpinQuant under comparable evaluation conditions. On Qwen-2.5 0.5B, the reduction is 35% (25.62 → 16.76). Although ℒ rot targets activation outliers directly, the fused rotation also transforms the weight matrices ( W V new = R ⊤ ​ W V , W down new = W down ​ R ), redistributing weight values and reducing weight quantization error as a secondary effect."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "W4A4 g128."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS1.SSS0.Px2.p1.1",
+    "text": "Under group-128 activation quantization (the regime used by SpinQuant), GaugeQuant reduces perplexity from 8.22 to 6.73 on LLaMA-2 7B (18% reduction) and from 187.8 to 61.2 on Qwen-2.5 0.5B (67% reduction). Fine-tuning alone (Control) provides no benefit and can worsen quantization performance, confirming that the improvement is attributable to the gauge rotation."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "W4A4 per-token."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS1.SSS0.Px3.p1.1",
+    "text": "Per-token activation quantization (one scale across the full hidden dimension) remains a regime where all methods fail: both models collapse to unusable perplexity regardless of rotation. The relative improvements confirm that the gauge suppresses activation outliers, but viable W4A4 inference requires group quantization as shown above."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "6 Discussion and Broader Implications"
+  },
+  {
+    "tag": "p",
+    "id": "S6.p1.1",
+    "text": "We show that the continuous symmetries of transformer architectures can be used online during training, rather than only post-hoc on frozen models. The method is complementary to post-training approaches, as one could integrate GaugeQuant into any training run (including pretraining at scale) to obtain a quantization-friendly model, then optionally refine with SpinQuant for further gains. Specifically, the gauge framework generalizes beyond quantization. Any hardware constraint that breaks rotational symmetry (structured sparsity patterns, mixed-precision formats, low-rank decompositions) could in principle be targeted by a similar non-invariant proxy loss."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "7 Limitations"
+  },
+  {
+    "tag": "p",
+    "id": "S7.p1.1",
+    "text": "Analogously to SpinQuant, our method relies on an online MLP rotation that adds a small cost to inference. This arises because the SwiGLU non-linearity prevents absorbing R upstream, requiring a block-diagonal rotation ( b = 64 ) at runtime. This block structure is itself a design choice that limits outlier redistribution across block boundaries. This structure by itself is choice that can limit the possibility of further enhancing results."
+  },
+  {
+    "tag": "p",
+    "id": "S7.p2.1",
+    "text": "Another limitation is that The LogSumExp proxy suppresses all large activations indiscriminately, which may reduce the model’s capability to encode distinctions between similar outputs. An additional proxy targeting weight outliers could mitigate this effect."
+  },
+  {
+    "tag": "p",
+    "id": "S7.p3.1",
+    "text": "Finally, experiments are limited to two models (0.5B and 7B), with larger models possibly exhibiting different outlier dynamics."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "8 Conclusion"
+  },
+  {
+    "tag": "p",
+    "id": "S8.p1.1",
+    "text": "We introduced GaugeQuant, a method that exploits the continuous symmetries of transformer architectures to learn quantization-optimal bases during training. By adding a differentiable LogSumExp loss term that explicitly breaks the gauge symmetry, the method selects a basis that suppress activation outliers without interfering with the language modeling objective. On LLaMA-2 7B, GaugeQuant reduces W4A4 g128 degradation by 18% ,and W4A16 quantization degradation by 51%, with no calibration data and negligible training overhead. Future work includes combining GaugeQuant with post-training rotation methods, exploring joint activation-weight incoherence proxies that more closely approximate the true quantization error, and scaling to larger models."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "References"
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Appendix A Quantization error and the L ∞ norm"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p1.1",
+    "text": "We briefly justify why minimizing ‖ v ‖ ∞ reduces quantization error. Consider symmetric uniform quantization of a vector v ∈ ℝ d to b bits. The quantized representation is"
+  },
+  {
+    "tag": "table",
+    "id": "A1.E16",
+    "text": "| | v ^ i = Δ ⋅ clamp ​ ( ⌊ v i Δ ⌉ , − 2 b − 1 , 2 b − 1 − 1 ) , Δ = ‖ v ‖ ∞ 2 b − 1 − 1 . | | (16)"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p1.2",
+    "text": "The per-element quantization error is bounded by | v i − v ^ i | ≤ Δ / 2 . The total squared error satisfies"
+  },
+  {
+    "tag": "table",
+    "id": "A1.E17",
+    "text": "| | ‖ v − v ^ ‖ 2 2 ≤ d ⋅ Δ 2 4 = d 4 ​ ( 2 b − 1 − 1 ) 2 ​ ‖ v ‖ ∞ 2 . | | (17)"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p1.3",
+    "text": "Therefore, for fixed d and b , the worst-case quantization error is directly proportional to ‖ v ‖ ∞ 2 . An orthogonal rotation R preserves ‖ v ‖ 2 but can reduce ‖ v ​ R ‖ ∞ (redistributing mass from outlier dimensions). The optimal rotation satisfies ‖ v ​ R ∗ ‖ ∞ = ‖ v ‖ 2 / d (the isotropic limit), achievable when all coordinates have equal magnitude."
+  },
+  {
+    "tag": "p",
+    "id": "A1.p2.1",
+    "text": "Note that this bound is tight only when v has no clipped entries. In practice, for highly non-uniform v , the actual quantization error depends on the full distribution of v i , not just ‖ v ‖ ∞ . Furthermore, this analysis addresses activation quantization; weight quantization error depends on ‖ W ​ R ‖ ∞ along the channel dimension, which our current proxy does not directly penalize (see Section 7 )."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Appendix B Weight decay breaks G ​ L ​ ( d ) into O ⁡ ( d ) as the maximal symmetry"
+  },
+  {
+    "tag": "p",
+    "id": "A2.p1.1",
+    "text": "We prove that O ⁡ ( d ) is the largest continuous matrix group whose action on weights is a symmetry of the standard weight decay regularizer."
+  },
+  {
+    "tag": "p",
+    "id": "Thmproposition1.p1.1",
+    "text": "Let G ⊆ G ​ L ​ ( d ) be a connected Lie subgroup such that ‖ W ​ M ‖ F = ‖ W ‖ F for all W ∈ ℝ m × d and all M ∈ G . Then G ⊆ O ⁡ ( d ) ."
+  },
+  {
+    "tag": "p",
+    "id": "A2.p2.1",
+    "text": "The Frobenius norm satisfies ‖ W ​ M ‖ F 2 = tr ⁡ ( M ⊤ ​ W ⊤ ​ W ​ M ) . For this to equal ‖ W ‖ F 2 = tr ⁡ ( W ⊤ ​ W ) for all W , we require"
+  },
+  {
+    "tag": "table",
+    "id": "A2.E18",
+    "text": "| | tr ⁡ ( M ⊤ ​ S ​ M ) = tr ⁡ ( S ) ∀ S ⪰ 0 , | | (18)"
+  },
+  {
+    "tag": "p",
+    "id": "A2.p2.2",
+    "text": "where S = W ⊤ ​ W ranges over all positive semidefinite matrices as W varies. By the cyclic property of the trace, this is equivalent to tr ⁡ ( S ⋅ M ​ M ⊤ ) = tr ⁡ ( S ) , or"
+  },
+  {
+    "tag": "table",
+    "id": "A2.E19",
+    "text": "| | tr ⁡ ( S ⁡ ( M ​ M ⊤ − I ) ) = 0 ∀ S ⪰ 0 . | | (19)"
+  },
+  {
+    "tag": "p",
+    "id": "A2.p2.3",
+    "text": "Suppose M ​ M ⊤ − I ≠ 0 . Then M ​ M ⊤ − I is a nonzero symmetric matrix and therefore has at least one nonzero eigenvalue λ ≠ 0 with corresponding eigenvector v . Choosing S = v ​ v ⊤ ⪰ 0 , we obtain tr ⁡ ( v ​ v ⊤ ​ ( M ​ M ⊤ − I ) ) = v ⊤ ​ ( M ​ M ⊤ − I ) ​ v = λ ≠ 0 , which is a contradiction. Therefore M ​ M ⊤ = I , hence M ∈ O ⁡ ( d ) . ∎"
+  },
+  {
+    "tag": "p",
+    "id": "A2.p3.1",
+    "text": "Since the Cayley transform parametrizes S ​ O ​ ( d ) , our restriction to this subgroup is without loss of generality. The LogSumExp penalty depends on | z i | , which is invariant under sign flips, so every minimum within O ⁡ ( d ) is attainable within S ​ O ​ ( d ) ."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Instructions for reporting errors"
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the methods listed below:"
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "Tip: You can select the relevant text first, to include it in your report."
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "Our team has already identified the following issues . We appreciate your time reviewing and reporting rendering errors we may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability should not be a barrier to accessing research. Thank you for your continued support in championing open access for all."
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion , and welcome developer contributions ."
+  }
+]

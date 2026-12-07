@@ -2,11 +2,20 @@
 
 **规范：** V3
 **窗口：** 2026-09-06T09:00:00+08:00 ～ 2026-09-07T09:00:00+08:00
+**窗口说明：** 按用户授权保留原滚动窗、既有候选日期、评分、链接及有效证据，只补查遗漏。
+**补充窗口：** 2026-09-06 ～ 2026-09-06
+**冻结候选日期：** [补查前原报告（已剔除撤回项）](../_sources/daily-20260907/baseline-before-supplement-20261121.md)
 **状态：** 完成
 **Books：** 纳入本次
-**检查时间：** 2026-09-07T15:25:00+08:00
+**检查时间：** 2026-11-21T21:48:21+08:00
 
 ## 1. 结论
+
+增补窗没有 12 个指定 arXiv 类别的官方公告批次，原滚动窗的 09-07 早批不并入。两件 OpenAI 发布已在原窗，机构卡片重列也不重算。Qwen Code 的三个 npm 工件只增一材料家族：前一预览标签首发在 09-05，余下两件中的真实新增合并审阅。返回值与运行句柄分开，使运行可被后续定位；同一注册表的有界补发修复暂时没有通知消费者的情形，两者均不等于跨重启恢复或副作用重放。新增材料已完成定点证据审阅及独立终审，现有 Ch81/Ch84/Ch72 已承载相关判断，无新增书稿。
+
+当前候选共 43 个家族：原窗 42 项（40 篇 arXiv、2 项机构说明）加补窗 1 项。原窗因[一篇论文正式撤回](../_sources/daily-20260907/WITHDRAWAL_20261121.md)剔除该项及其 Ch24 采用；原窗仍有 41 项证据可作限定采用，RISE 保持争议，六项原有书稿增量继续有效。
+
+**原滚动窗结论（2026-09-07T15:25:00+08:00 的历史记录，不含补窗与撤回更正）：**
 
 四个每日arXiv主类共537个去重身份：New254、仅Cross110、仅Replacement173。原始命中不是项目贡献数；题摘筛选及独立边界复核后保留41篇arXiv，加2项机构说明，共43个家族。普通修订、跨类出现与网站重列不重置日期，不因此启动版本对比。
 
@@ -16,29 +25,29 @@
 
 ## 2. 来源覆盖
 
-原始入口与日期见机构记录、arXiv筛选依据及中国厂商共享核查。本轮不扫描每周源。
+原滚动窗入口与日期见既有记录；补窗的原始字段、查询、停止位置和处置见[增量来源与作者证据](../_sources/daily-20260907/SUPPLEMENT_20261121.md)及[初始发现](../_sources/daily-20260907/DISCOVERY_20261121.md)。不扫描每周源。
 
 | 来源 | 检查范围与依据 | 结果 | 缺口 |
 | --- | --- | --- | --- |
-| SRC-OPENAI |官方研究正文及RSS精确字段确认Sep06两项；活动测量不是研发因果加速；记录 | 已检查 | 无；限所列入口和停止点 |
-| SRC-ANTHROPIC |研究目录最新Sep04，已越过窗口起点；记录 | 已检查 | 无；限所列入口和停止点 |
-| SRC-GOOGLE-AI |DeepMind研究列表、Research Blog及已定位出版身份；Sep04已观察到的两项无日期文章不移入本窗；记录 | 已检查 | 无；限所列入口和停止点 |
-| SRC-META-AI |Sep06 Text-Audiobox卡片有Sep04 arXiv首次公告身份，去重；记录 | 已检查 | 无；限所列入口和停止点 |
-| SRC-QWEN |官方双语API各37项重新取得，extra.date最大Sep03 10:00+08，未命中本窗；记录 | 已检查 | 无；限所列入口和停止点 |
-| SRC-DEEPSEEK |官方updates最新Aug21，随后Aug13、Jul31，未把常驻模型入口算新事件；记录 | 已检查 | 无；限所列入口和停止点 |
-| SRC-MOONSHOT |43个官方仓库release端点已重新取回：38空、5非空均越过本窗；具体停止日期见机构记录；记录 | 已检查 | 无；限所列入口和停止点 |
-| SRC-ARXIV |cs.AI/cs.CL/cs.LG/cs.DC官方Sep07 New/Cross/Replacement；非主类只核具体候选的原primary公告，不全扫新类别；记录 | 已检查 | 无；限所列入口和停止点 |
-| SRC-TENCENT-HUNYUAN |研究页下方“全部”九行截图最新Aug28；自动正文和浏览器失败，完整目录仍有缺口，不能据空响应判零；记录 | 受阻 | 完整目录及本窗条目未恢复 |
-| SRC-ZAI |官方research日期序列Aug26→Aug14→Jun16→2025；未命中本窗；记录 | 已检查 | 无；限所列入口和停止点 |
-| SRC-BYTEDANCE-SEED |官方Research/Blog/Publications已跨到Aug05/Jul06以下；记录 | 已检查 | 无；限所列入口和停止点 |
-| SRC-BAIDU-ERNIE |官方博客May09→Apr30→Feb09，窗外；记录 | 已检查 | 无；限所列入口和停止点 |
-| SRC-XIAOMI-MIMO |Paper/Blog及官方frontmatter恢复为六月或更早；独立代码release按实际事件日，不重计；记录 | 已检查 | 无；限所列入口和停止点 |
-| SRC-MINIMAX |官方中英研究列表最新Aug13；技术目录Agent Team为May13，已恢复并排除窗外；记录 | 已检查 | 无；限所列入口和停止点 |
+| SRC-OPENAI | 官方正文及 RSS 精确字段确认 Sep06 两项，均是原候选；活动测量不是研发因果加速 | 已检查 | 无；限所列入口和停止点 |
+| SRC-ANTHROPIC | 原目录最新 Sep04；本次 Research 日期字段按 Sep09 → Sep04 穿过补窗，无当日项 | 已检查 | 无；限所列入口和停止点 |
+| SRC-GOOGLE-AI | DeepMind/Google Research 两个 RSS 各 100 项，无补窗当日条目；Sep04 已观察到的两项无日期文章不移入补窗 | 已检查 | 无；限所列入口和停止点，不以 RSS 界定无日期文章 |
+| SRC-META-AI | Publication 第 2 页跨 Sep07、Sep06 至 Jun04；Sep06 Text-Audiobox 卡片对应 Sep04 arXiv 首次公告，去重 | 已检查 | 无；限所列入口和停止点 |
+| SRC-QWEN | 双语研究 API 日期 Sep18 → Sep03，无补窗模型事件；npm 三件，按 GitHub 精确标签去掉跨午夜重复，余两件的运行变化合一候选 | 已检查 | 无；不外推完整发布史 |
+| SRC-DEEPSEEK | 官网更新日志 Sep10 → Aug21、Aug13，未把常驻模型入口算新事件 | 已检查 | 无；限所列入口和停止点 |
+| SRC-MOONSHOT | 原窗 43 仓库 release（38 空、5 个非空均越过原窗）保留；本次官方博客、Kimi CLI release 日期和 Kimi Code npm 未见当日新增 | 受阻 | 目标日组织 API 返回 403；可读入口不能证明完整补窗发行目录 |
+| SRC-ARXIV | 原窗 cs.AI/cs.CL/cs.LG/cs.DC 的 Sep07 早批不变；本次 12 类官方 Sep06 catchup 均为周日且无 New/Cross-lists/Replacements；Sep04 分类页阳性对照 | 已检查 | 无；限指定分类目录，不否定别处首次公开 |
+| SRC-TENCENT-HUNYUAN | 原研究页“全部”九行截图最新 Aug28，不能据空响应判零；本次遵平台停止要求，不复访或走替代渠道 | 受阻 | 完整目录及补窗条目未恢复 |
+| SRC-ZAI | Research 日期序列 Aug26 → Aug14 → Jun16；发布说明前后界 Oct10/Aug26，不命中补窗 | 已检查 | 无；限所列入口和停止点 |
+| SRC-BYTEDANCE-SEED | Research/Blog 可见 Aug05 → Jul31；Publications Sep19 → Sep01 → Aug31，无补窗项 | 已检查 | 无；限所列入口和停止点 |
+| SRC-BAIDU-ERNIE | 原博客 May09 → Apr30 → Feb09；本次公开研究首页可见 May09 卡，无补窗事项 | 已检查 | 限已显示的日期卡，不宣称完整历史档案 |
+| SRC-XIAOMI-MIMO | Paper/Blog 日期卡已跨 Jun29；独立 Code release v0.1.14 归 Sep03，不重计 | 已检查 | 限已取得的研究日期卡和具名 release |
+| SRC-MINIMAX | 官方中英研究列表越过 Oct19 → Aug13，Code 技术目录 Sep22 → Sep19 后结束，原 Agent Team 技术文章 May13 | 已检查 | 无；限所列入口和停止点 |
 
 
 ## 3. 候选与判断
 
-arXiv时间由本日primary-new列表与官方公告时制组合推定：20:00 EDT对应北京时间08:00，不是submitted时间或RSS午夜批次标签。OpenAI沿官方RSS原始时刻。三项评分为Design Delta、System Reach、Durability；安全命题及实际新增Books的机制按采用范围深入审阅，不以分数6为由只读摘要。
+前 42 行为仍有效的冻结原窗候选；末行是补窗家族。原窗 arXiv 时间由原 primary-new 列表与官方公告时制组合推定：20:00 EDT对应北京时间08:00，不是 submitted 时间或 RSS 午夜批次标签。OpenAI 沿官方 RSS 原始时刻。三项评分为 Design Delta、System Reach、Durability；安全命题及实际发布边界按受影响范围深入。
 
 | 材料 | 公开时间 | 项目贡献与评分 | 审阅结果 | Books决定 |
 | --- | --- | --- | --- | --- |
@@ -66,7 +75,6 @@ arXiv时间由本日primary-new列表与官方公告时制组合推定：20:00 E
 | [Atlas: Optimizing Deployment of Compound AI Workflows on Heterogeneous Clusters](https://arxiv.org/html/2609.04513v1) | 2026-09-07T08:00:00+08:00 | 复合图传播条件质量而非独立相乘；3 + 2 + 2 = 7 | 深入完成 | 整合 — `INFER-SCHEDULING` [Ch56](../../../../books/part-05-inference-system/56-inference-scheduling.md) |
 | [Towards Understanding Pause Token Fine-Tuning Dynamics: A Mode Retention Perspective](https://arxiv.org/html/2609.04489v1) | 2026-09-07T08:00:00+08:00 | mask pause target不删其条件作用；2 + 2 + 2 = 6 | 标准完成 | 已有覆盖 — `TRAIN-SFT` [Ch29](../../../../books/part-04-training-system/29-sft.md) |
 | [CIERA: Cross-Iteration Exponent Reuse for Lossless Allgather in Sharded MoE Training](https://arxiv.org/html/2609.04609v1) | 2026-09-07T08:00:00+08:00 | 跨步通信编码引入双方缓存状态；2 + 2 + 3 = 7 | 深入完成 | 整合 — `TRAIN-ZERO` [Ch39](../../../../books/part-04-training-system/39-zero.md) |
-| [Distilled Continuous Diffusion Language Models Can Write Code in Few Steps---or One](https://arxiv.org/html/2609.04531v1) | 2026-09-07T08:00:00+08:00 | 少步生成需训练少步映射；2 + 2 + 3 = 7 | 深入完成 | 整合 — `MULTIMODAL-GENERATIVE-PARADIGMS` [Ch24](../../../../books/part-03-multimodal-world-models/24-multimodal-generative-paradigms.md) |
 | [Same Trajectory, Contradictory Rewards (ROBORMBENCH): Paraphrase Fragility in Vision Language Reward Models](https://arxiv.org/html/2609.05401v1) | 2026-09-07T08:00:00+08:00 | 目标改写稳定性与准确性分验；2 + 2 + 2 = 6 | 标准完成 | 已有覆盖 — `PLATFORM-EVALUATION-SYSTEM` [Ch66](../../../../books/part-06-ai-infrastructure/66-evaluation-system.md) |
 | [From Answers to Interpretations: Rethinking Ambiguity-Induced Aleatoric Uncertainty Estimation in LLMs](https://arxiv.org/html/2609.04543v1) | 2026-09-07T08:00:00+08:00 | 解释歧义不等于答案多样性；2 + 2 + 2 = 6 | 标准完成 | 已有覆盖 — `AGENT-REFLECTION` [Ch80](../../../../books/part-07-agent/80-reflection.md) |
 | [SiLR: Structure-Preserving Admission and Process Reward for LLM Tool Agents](https://arxiv.org/html/2609.04629v1) | 2026-09-07T08:00:00+08:00 | 恢复准入与最终完成分权；2 + 2 + 3 = 7 | 深入完成 | 整合 — `AGENT-TOOL-CALLING` [Ch78](../../../../books/part-07-agent/78-tool-calling.md) |
@@ -85,6 +93,7 @@ arXiv时间由本日primary-new列表与官方公告时制组合推定：20:00 E
 | [KVMem: Virtualizing Million-Token Agent Workspaces on a Consumer GPU](https://arxiv.org/html/2609.04852v1) | 2026-09-07T08:00:00+08:00 | 持久KV工作区不等于当次attention容量；2 + 2 + 3 = 7 | 深入完成 | 已有覆盖 — `INFER-KV-CACHE` [Ch45](../../../../books/part-05-inference-system/45-why-kv-cache-speeds-up.md) |
 | [Privacy Failure in Split-LLM Training, The Returned Gradient Nullifies the Decoys](https://arxiv.org/html/2609.04382v1) | 2026-09-07T08:00:00+08:00 | 训练隐私联合观察forward与gradient；2 + 2 + 3 = 7 | 深入完成 | 已有覆盖 — `PLATFORM-SECURITY` [Ch72](../../../../books/part-06-ai-infrastructure/72-security.md) |
 | [Tuning Collective Patterns to Alleviate Congestion in Shared AI Clusters](https://arxiv.org/html/2609.04417v1) | 2026-09-07T08:00:00+08:00 | collective语义与拥塞适配分层；2 + 2 + 3 = 7 | 深入完成 | 已有覆盖 — `TRAIN-DISTRIBUTED-TRAINING` [Ch36](../../../../books/part-04-training-system/36-distributed-training.md) |
+| [Qwen Code v0.23.1-preview.1（同日预发布运行边界）](https://github.com/QwenLM/qwen-code/releases/tag/v0.23.1-preview.1) | 2026-09-06 | 运行句柄、可恢复子调用与通知交付分别验证；2 + 2 + 2 = 6 | 深入完成 | 已有覆盖 — `AGENT-WORKFLOW` [Ch81](../../../../books/part-07-agent/81-workflow.md#durable-execution-与-replay)、`AGENT-PLATFORM` [Ch84](../../../../books/part-07-agent/84-agent-platform.md)、`PLATFORM-SECURITY` [Ch72](../../../../books/part-06-ai-infrastructure/72-security.md#历史行为不是下一步-action-的授权) |
 
 ## 4. 证据与知识整合
 
@@ -186,10 +195,6 @@ exact-v1 §2.1/3.3/4–6中pause仍参与forward和下游梯度，匹配pause预
 
 exact-v1 §2–4以HashCache、ExpCache及changed bitmap重建参数，经验低碰撞不等于绝无碰撞。已补Ch39身份失效/full fallback设计边界；作者bitwise/loss实验不含故障恢复，16卡实测不混128卡模拟。 当前落点：`TRAIN-ZERO` [Ch39](../../../../books/part-04-training-system/39-zero.md)。新增段已实际写入，前后交接及写后独立检查通过。
 
-### [Distilled Continuous Diffusion Language Models Can Write Code in Few Steps---or One](https://arxiv.org/html/2609.04531v1)
-
-exact-v1 §2.4/3.1/3.3/5/B.5中不同步数分别训练student，单步另用teacher配对。已补Ch24离线训练换在线工作分支，同时失去后续修正机会；steps、NFE、CFG、最终decode分账，不采精确分布保持。 当前落点：`MULTIMODAL-GENERATIVE-PARADIGMS` [Ch24](../../../../books/part-03-multimodal-world-models/24-multimodal-generative-paradigms.md)。新增段已实际写入，前后交接及写后独立检查通过。
-
 ### [Same Trajectory, Contradictory Rewards (ROBORMBENCH): Paraphrase Fragility in Vision Language Reward Models](https://arxiv.org/html/2609.05401v1)
 
 exact-v1 §3/4固定trajectory后分reward crossing、reference flip、均值误差；改写机会数影响SCR，人工210样本不证全等价。Ch66等价prompt及双干预臂已覆盖；离线选择不证明在线训练因果或物理安全。 当前落点：`PLATFORM-EVALUATION-SYSTEM` [Ch66](../../../../books/part-06-ai-infrastructure/66-evaluation-system.md)。限定采用范围与实际章节对读通过，不强制新增文字。
@@ -262,18 +267,34 @@ exact-v1 §2/5/8中decoy不入loss导致返回gradient可辨分区，但不等�
 
 exact-v1 §4/5.3/7/8只允许有限rank/chunk等价变换，bitvector不证任意浮点reduction逐bit等价。4/8节点实测与ns3分开且探索有成本；Ch36语义/physical map/ordering已有覆盖，不升级为全网最优。 当前落点：`TRAIN-DISTRIBUTED-TRAINING` [Ch36](../../../../books/part-04-training-system/36-distributed-training.md)。限定采用范围与实际章节对读通过，不强制新增文字。
 
+### [Qwen Code v0.23.1-preview.1（同日预发布运行边界）](https://github.com/QwenLM/qwen-code/releases/tag/v0.23.1-preview.1)
+
+`82c762f` 预览于 Sep06 21:18:54+08 公开。相对同日上午 nightly，真正的新变化包括工作流的返回值与继续操作的句柄分离，以及后台 Shell 在同一注册表暂时解绑时保留可补发的终态。[#11089](https://github.com/QwenLM/qwen-code/pull/11089) 的脚本落盘是尽力而为，journal 匹配的是子调用，不证明修改前后整个脚本等价；[该版本终态回归](https://github.com/QwenLM/qwen-code/blob/82c762f183dfaa7ea4d3f6bb21a5d3969e5d50b6/packages/core/src/services/backgroundShellRegistry.test.ts#L737) 只覆盖同实例、有界留存，关停取消不补发，不跨重启。上午 nightly 已把队列投递从当前页签移到常驻 provider，晚版继承不重算。
+
+正式发布行为和授权变化按原 PR 与固定版本测试定点深入，不采生产稳定性、持久交付或 exactly-once 保证。Ch81 已区分结果回放和重做副作用，Ch84 已区分权威运行状态、通知和 terminal evidence；宿主确认只提供当前历史锚下的证据，Ch72 已明确证据不替当前授权签字。无需改书。具体日期、对照和未验证范围见[作者证据](../_sources/daily-20260907/SUPPLEMENT_20261121.md#qwen-code发布身份与增量)。
+
 ## 5. 缺口与下一步
 
-以下均为本窗终态保留项，不用于正面证据、Books或无遗漏断言；材料到达时只按表中身份和范围定点重开。
+以下均为本窗终态保留项，不用于正面证据、Books 或无遗漏断言；定点重开条件见对应身份和范围。
 
 | 材料 | 缺少什么、为什么必要 | 可接受替代材料与续跑位置 |
 | --- | --- | --- |
 | [浑元Research全部列表](https://hunyuan.tencent.com/research) | 终态保留：截图九行最新Aug28，只支持可见行在窗外；正文、HTTP及再次浏览器打开失败，不能认证本窗完整目录无新项，也不据此作无遗漏断言 | 可展开完整日期列表的HTML、完整截图或本窗条目URL；只补本窗筛选。Sep01–07共享一个来源请求，不重复索要七份论文 |
 | [RISE exact-v1](https://arxiv.org/html/2609.05295v1) §3.2 | 终态保留：JSD约束不直接保证所引用结果需要的reverse-KL界，缺有效附加条件或修正推导；该保证不作正面证据且不进入Books | 作者勘误或含support/分布假设的有效证明；只重审该保证，已有窄更新机制及其他家族不重跑 |
+| [MoonshotAI 官方发行目录](https://github.com/MoonshotAI) | 补窗可读博客及 Kimi 精确入口未见当日项，但组织发行 API 未取得，无法以部分入口替代全组织历史；不作正面证据或无遗漏断言 | 官方可核日期的发布档案或具名仓库/标签；仅重开 Sep06 窗内身份，不重扫 43 仓库或重开原窗 |
 
-没有普通待审、待写或待独立项。未运行训练、kernel或机器人复现，不把未承诺的复现扩大为新阻塞；不扫描每周源、不扩修其他日期。
+原窗及补窗均无普通待审、待写或待独立项。未运行训练、kernel 或机器人复现，不把未承诺的复现扩大为新阻塞；不扫描每周源、不扩修其他日期。
 
 ## 6. 复核
+
+复核者：独立复核（非作者）
+结论：通过
+
+补窗独立核对三个精确 release 时钟，确认 preview.0 的 GitHub 发布早于北京午夜、后续 npm 不归新窗；按真正受影响的两件同日标签核查常驻投递、运行句柄与同一注册表终态补发的固定测试。真实调用、通知与授权三界不被扩成持久恢复。复查 arXiv 周末日期水位、两项 OpenAI、Meta 后发卡片及 Moonshot 历史缺口；核 Ch81、Ch84、Ch72 实有论证，不新增 Books。补查验收当时原窗口、原 43 行及有效证据逐字保留；V3、链接与差额检查通过。
+
+后续定点撤回更正已通过独立写后复核：核对官方撤回页、日级公告分组、当前候选 42+1 及 Ch24 实际段落；除该项外，原窗口、候选日期、评分、链接和值得保留的证据不变。既有 W37 同步移除这一项，未重新生成周报。
+
+**原滚动窗独立复核（历史记录，不作为增补或撤回更正的验收）：**
 
 复核者：`/root/screen_sep01`核root作者31项；`/root`核`/root/screen_sep03_04`作者12项。
 结论：通过

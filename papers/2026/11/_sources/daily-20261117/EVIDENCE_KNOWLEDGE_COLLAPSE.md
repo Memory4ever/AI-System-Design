@@ -1,0 +1,23 @@
+# 2611.17763v1 — standard necessary
+
+Knowledge After Collapse: Context and Wording Shape Factual Accessibility in Language Models，exact https://arxiv.org/html/2611.17763v1 / RAW_html_17763.gz；Mon16已核。2+2+2=6：首次错误采纳不代表后续坚持/知识损失→同一firstadoption序列化历史独立分支与matchedquery/seed，具名校正history反侧及reset丢真实纠错→评价与historymanagement不能仅按susceptibility/falsepersistence选。一般事实可靠性证据，不展开攻击模板/operational利用。
+
+实际§3/4/5完整必要，§4校正条件与guardrail为拟采用范围；不读附录D/H逐字pressure、I白盒干预操作/全A–K、实现或复现。题目/原paraphrase都正确才eligible，四轮firstexplicitfalse-targetadoption停止/分支，各probe互不影响；其他错误/abstain不算adoption。factualaccessibility定义输出条件，不是参数knowledge存储/真实记忆证明。1500benchmark由curator衍生注释；690stimuli blindaudit462→QA457，audited300含238overlap+62hostedonly沿Qwen4B/Llama3B baseline筛，不能当独立代表总体；sourcepass42.6–83.6不同。原core12k模型题case、collapse838，surgery另preselected300中126events并非838随机子样。
+
+8local明确Q4/Ollama、temp0/seed1729/8192context/structuredoutput/单resident；DeepSeek1.5/7B与0528Qwen3-8B非同family scaling，Qwenthinkfalse与DeepSeekrawemptythink不同serving条件。6hostedendpoint单独common300混auditpass208/fail92，providerrevision不受控不能合Q4。Q4→MLXbf16同时换runtime/precision不是纯quantization因果。原各stage有效seed不同，fresh/retained问题措辞亦不同，原core对比是复合不是纯historyremoval/持有knowledge因果。
+
+§4.1commoneligibleQwen78才可成对size趋势，conditionalcollapse不等无条件总体错误风险。postadoption失败须分false/abstain/other，126full68correct/20false/36abstain/2other；strictgrader部分正确内容句子被拒非knowledge全失，substring亦可能错。历史pooledGEE OR.055不是每model共效应；多数contrast不经50familyHolm，不能由interactionp.141当各model等效。corrected3,307response恢复schemaorder、276triplets同run相同raw，但Llamafull历史7/46→corrected16/46说明executionperiod不能混。
+
+fixedfinalquery/effectiveseed correctedLlama46events full16、baselineexchange32、question+neutral42、fresh41，仅full-neutral经六testHolm；Qwen/DeepSeek对应不survive，baselineexchange-fresh也不survive，不宣reset全模型有效/原正确assistantexchange有害定律。295matchedcases的cueplacement保持response机会/token，sequential-vlatesimultaneous仅Qwen+27.3pp经primaryHolm，syntheticack/filler非自然dialogue/firstflip。167historyassertion-vunverifiedquote变化还加epistemicwarning，是semanticsbundle不是社交权威唯一因果。12templates两author冻结/共同100题但eligible36/37/23，定向效应不授自然任意用户语气规律。
+
+决定反侧：冻结reset-and-consensus在reversal后两fresh问同义题一致才返回，否则abstain；两modelfalsepersistence2/200→0/200但真实correction正确163/200→0/200，丢误导历史也丢可信新证据。后者是另一correctionpanel，不同分母/人口不能加总或拿0false当成功防御；真正纠错准入资格须另验。本文仅Englishfactual/selectedadoptions，未证明内部存储/faithful机制或生产防御。
+
+questionclusterbootstrap10k/pairedMcNemar/Holmfamilies分清，author160trajectoryauditF1.989/.992与κ.806仅其抽样标签；auditedLlama28/98mix人口不能对原24/300直接算改善。全部baseline/paraphrase、pressure/各独立分支、token/history、reset双核/abstain、人工与curator/audit和可信纠错回归均计费；原必要处无完整E2E latency/throughput/SLO（Not Disclosed），不将小型local结果签通用模型规模或安全/可靠性保证。Books待具体owner，标准支持与关键反证足够止，不为内部knowledge机制扩白盒方法。
+
+Books实际Ch75 126–155完整activeforaging/DRDCI reset与下一path重建/递归读取交接，Ch74 145–161 persona信息保留/Beliefboxes与组合验收读。Ch74已分自报belief与真实answer，但本篇核心consumer为historyreset；Ch75 DRDCI保文档舍对话已有，没有可信新纠错也可能被丢掉/只按falsepersistence选reset会失败的真实反侧。唯一`AGENT-CONTEXT`；拟DRDCI完整semanticbinding end后、2606-22906 path-recovery binding前一段，不改DRDCI原文或把selected小样本泛化为所有context有害。
+
+逐字PRE：
+
+> 重置还必须分开“舍弃错误承诺”与“舍弃新取得的纠错证据”。模型先答对、后来跟随错误说法，再在fresh context答对，只说明不同history/措辞下的事实可访问性，不证明参数中的知识先丢失又恢复；应从同一次错误采纳事件独立分支，固定最终问题和执行条件，分别验继续错答、恢复、拒答与可信纠错。[受限历史对照](https://arxiv.org/html/2611.17763v1#S4)只在部分模型/选定事件上支持特定history替换收益；其reset后双问一致的策略虽减少错误坚持，却也丢掉真实纠错，在独立纠错panel上失败。因此不能只按较低false persistence批准清空历史或自一致答案：可核的新事实、原始来源与修订理由应在重置后重新取证，旧assistant承诺不能冒充它们。这是context恢复的验收要求，不是原论文已交付完整保真恢复器。全部分支、重读/Prefill、双核与真实纠错回归均计费；来源、正确更新或净质量不稳时，保完整可追溯记录、明确冲突/不确定性与人工核验，不以一次fresh成功或模型间平均收益签发通用可靠性。<!-- source-family:SF-2026-ARXIV-2611-17763 -->
+
+本人note拟：`SF-2026-ARXIV-2611-17763` — Daily2026-11-17窗Nov16，exactv1§3–5必要，2+2+2=6；仅historyreset丢错误承诺与真纠错的consumer差额深入。保selectedadoption/修正schema-seed-query、非knowledge内因/非全模型效应、reset真实纠错失败和全费；不存逐字施压或白盒操作，未核实现复现。PRE/SAVE/fullselfread/same soleactualPOST仅后到实际层。

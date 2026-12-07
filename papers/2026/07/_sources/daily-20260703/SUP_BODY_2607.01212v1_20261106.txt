@@ -1,0 +1,738 @@
+FurnitureVLA: Learning Long-Horizon Bimanual Furniture Assembly with Vision-Language-Action Model
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+I Introduction
+II Related Work
+III Tasks and System Setup
+III-A Bimanual Furniture Assembly Tasks
+III-B Simulation Data Generation and Success Criteria
+III-C Real-World Data Collection via VR Teleoperation
+IV FurnitureVLA: Progress-Enhanced VLA
+IV-A Progress-Enhanced Subtask Finetuning
+IV-B Inference and Subtask Transition
+V Simulation Experiments
+V-A Implementation Details
+V-B Long-Horizon Assembly Performance
+V-C Design Factors for Assembly Precision
+V-D Ablation Studies
+VI Real-World Experiments
+VI-A Implementation Details
+VI-B Full Assembly Performance
+VI-C Per-Part Assembly Performance
+VII Conclusion and Discussion
+References
+A Overview
+B Additional Details of Simulation
+B.1 Furniture Models
+B.2 Simulation Implementation Details
+C Additional Details of Real System
+D Additional Experiments and Details
+License: CC BY 4.0
+arXiv:2607.01212v1 [cs.RO] 01 Jul 2026
+FurnitureVLA: Learning Long-Horizon Bimanual Furniture Assembly with Vision-Language-Action Model
+Chenyang Ma
+Affiliation: Mitsubishi Electric Research Laboratories, Cambridge, MA, USA
+Affiliation: University of Oxford, Oxford, UK
+Yue Yang
+Affiliation: Mitsubishi Electric Research Laboratories, Cambridge, MA, USA
+Affiliation: University of North Carolina at Chapel Hill, Chapel Hill, NC, USA
+Radu Corcodel
+Affiliation: Mitsubishi Electric Research Laboratories, Cambridge, MA, USA
+Siddarth Jain
+Affiliation: Mitsubishi Electric Research Laboratories, Cambridge, MA, USA
+Andrew Wu
+Affiliation: Mitsubishi Electric Research Laboratories, Cambridge, MA, USA
+Chiori Hori
+Diego Romeres
+††thanks: †Corresponding author.
+Affiliation: Mitsubishi Electric Research Laboratories, Cambridge, MA, USA
+Abstract
+Current work on robot furniture assembly mostly focuses on toy-scale settings or single-arm manipulation. We introduce FurnitureVLA, the first systematic study of real-scale bimanual furniture assembly using Vision-Language-Action models (VLAs). We formalize the task, develop a scalable simulation pipeline for expert data generation and evaluation, and build a VR teleoperation system for single-operator bimanual control to collect high-quality real-world demonstrations. To address extreme long-horizon assembly with up to 7 subtasks and 1550 control steps, we propose a progress-enhanced VLA, finetuned on semantically grounded subtasks, that jointly predicts actions and a continuous progress signal, enabling automatic subtask transitions and reducing compounding errors during inference. We further study perception and control design factors that critically affect precision in real-scale assembly. FurnitureVLA improves average simulation success from 48% to 80% compared to baselines across three furniture types, with an additional 21% gain from our design factor study. We validate on a real Kinova Gen3 platform with only 16% drop on the hardest task.
+I Introduction
+Furniture assembly is a long-standing challenge in robotics due to its long-horizon and high-precision nature. Assembling a piece of furniture requires manipulating multiple interdependent parts in strict order, where early mistakes can propagate and cause cascading failures [1, 2, 3, 4]. Successful assembly also demands tight geometric alignment between mating parts [5, 6, 7, 8]. These challenges are further amplified in real-scale settings: large, heavy components require sustained bimanual coordination, where two arms must jointly manipulate parts while respecting reachability limits and avoiding kinematic singularities throughout the assembly process [9, 10].
+The goal of this work is to learn a generalist robot policy for real-scale bimanual furniture assembly using Vision-Language-Action models (VLAs), as shown in Fig. . Prior work focuses on toy-scale or scaled-down furniture with single-arm manipulation [1, 2, 3, 4, 5, 6, 7, 8]. In this paper, we formalize real-scale bimanual furniture assembly tasks and build a system with two complementary components. First, we develop a scalable bimanual simulation pipeline that generates expert demonstrations via motion planning across diverse furniture types and task horizons. This controlled environment enables verification of task feasibility under reachability and kinematic constraints, and serves as a testbed for large-scale evaluation. Second, to support real-world deployment, we develop a VR teleoperation system with design principles tailored for real-scale bimanual assembly, enabling coordinated dual-arm control by a single teleoperator on a Kinova Gen3 platform for high-quality demonstration collection.
+With this system in place, directly finetuning a monolithic VLA policy on full-length bimanual demonstrations remains suboptimal, as current VLA models are most effective on short-horizon tasks with relaxed geometric precision requirements [11, 12]. Long-horizon trajectories induce distribution drift, where small deviations can drive the policy into out-of-distribution states and lead to compounding errors [13, 14]. To address this, we decompose each assembly into semantically grounded subtasks and finetune the VLA on shorter, language-conditioned segments. This narrows the within-subtask state distribution and provides cues for task stages. Importantly, we define subtask boundaries at stable, contact-free post-retreat arm states rather than at the contact-rich states immediately after part assembly. Since post-retreat states are free of contact and force constraints, small execution errors are less likely to amplify into large deviations, yielding a more consistent initial state distribution for each subsequent subtask and reducing cross-subtask distribution shift. However, this requires determining when to transition between subtasks during execution. We address this by introducing a progress-enhanced VLA that jointly predicts actions and an explicit subtask progress signal to trigger transitions during inference.
+Finally, to improve precision in real-scale assembly, we conduct a focused study of key perception and control design factors, including action horizon, temporal ensembling [15], image resolution, and camera viewpoints, and analyze how these choices affect assembly success. In summary, we introduce FurnitureVLA, with the following contributions:
+∙\bullet
+We present the first systematic study of VLAs for real-scale bimanual furniture assembly and develop a system comprising a scalable simulation pipeline for expert demonstration generation via motion planning and large-scale evaluation, together with a VR teleoperation system with design tailored for real-scale bimanual assembly to enable high-quality real-world data collection.
+∙\bullet
+We propose a progress-enhanced VLA that jointly predicts actions and a subtask progress signal, enabling stable long-horizon execution via automatic subtask transitions, along with a focused study of design factors for improving precision.
+∙\bullet
+We demonstrate improved long-horizon stability and assembly precision in simulation, improving average success from 48% to 80% compared to baselines across three furniture types with an additional 21% gain from our design factor study, and validate on a real Kinova Gen3 platform with only 16% drop on the hardest task.
+II Related Work
+Robot Furniture Assembly. Robot furniture assembly couples long-horizon planning with tight geometric constraints. Early work relies on engineered perception and task-and-motion planning [16], while later work scales this by translating assembly manuals into structured plans with learned contact corrections and vision-language alignment [17, 18, 4]. Building on simulation benchmarks [19, 1], learning-based methods study large-scale imitation learning [3], residual policies for precision [6], sim-to-real transfer with limited real data [20, 5, 8], and human-robot collaboration [21]. However, existing work largely targets single-arm, task-specific policies in toy-scale settings, leaving open how to train a generalist policy for real-scale bimanual assembly.
+VLAs for Long-Horizon Manipulation. Long-horizon execution remains brittle due to error accumulation and covariate shift [13, 22, 14, 23]. A common strategy is to decompose long demonstrations into shorter phases. Some works learn modular skills (e.g., manipulation, movement) with external switching [24, 25, 26], while others structure VLAs into reusable modules that replan and recover under a failure detector [27, 28]. A complementary line equips VLAs with reasoning to output the next subtask during execution [29, 30, 31], but at higher computational cost. Our progress-enhanced VLA enables automatic subtask transitions during inference without an external stage estimator.
+VLAs for Precise Manipulation. Generalist robot policies (e.g., VLAs [11, 12, 32, 30]) often remain precision-limited: cross-embodiment standardization can coarsen action representations [33], while discretized action tokenization can fail on dexterous, high-frequency data [34], as observed in large-scale real-robot evaluations [35]. ACT [15] uses action chunking and temporal ensembling to reduce compounding error and smooth control, while Openpi Comet [36] shows that perception and control-loop design choices materially affect manipulation accuracy. We study these factors in real-scale bimanual assembly and provide concrete insights for geometric alignment and assembly success.
+III Tasks and System Setup
+Our goal is to study real-scale bimanual furniture assembly. To this end, we first formalize the task setting and introduce key assumptions (Sec. III-A). We then describe our system, which comprises a scalable simulation pipeline for data generation and evaluation (Sec. III-B), and a VR teleoperation system for high-quality real-world data collection (Sec. III-C).
+Fig. 2: Bimanual furniture assembly tasks. These tasks require executing diverse manipulation skills over extremely long horizons. A simple item (LACK side table) requires 12 skill executions (650 steps), while a complex assembly (IVAR chair) requires 25 (1550 steps).
+III-A Bimanual Furniture Assembly Tasks
+Hardware Setup. Assembly is performed on a tabletop using two Kinova Gen3 7-DoF robot arms, with a Robotiq Hand-E gripper on the left arm and a Robotiq 2F-85 gripper on the right. The tabletop schematic is shown in Fig. 3. In addition to the front and wrist-mounted cameras commonly used in prior VLA work [30], we add a rear camera to provide complementary views, as large furniture parts and frequent bimanual interactions often occlude frontal observations.
+Assumptions. We make two key assumptions. First, we use magnets to attach furniture parts once they are aligned, bypassing the screwing process, which is an orthogonal and more challenging problem [37, 38] and difficult to simulate in physics-based simulators. Prior assembly benchmarks similarly avoid screwing [19, 1]. Second, each furniture part is randomly initialized within 3 cm in position and 5∘5^{\circ} in orientation from its nominal pose, consistent with common settings in VLAs [11, 32, 30].
+Task Properties.
+We study real-scale bimanual furniture assembly using three IKEA items of increasing difficulty: LACK side table, KALLAX shelf, and IVAR chair. We define subtask decompositions with corresponding language instructions that are concise, descriptive, and semantically grounded, as illustrated in Fig. 2. Our tasks exhibit the following properties that make them particularly challenging:
+1) Long-horizon execution. Each assembly requires completing a strict sequence of subtasks, with horizons ranging from 4 (LACK, KALLAX) to 7 (IVAR), and 650–1550 control steps (65–155 seconds), exceeding prior benchmarks [39, 40, 41].
+2) High-precision insertion. Each subtask requires precise alignment between mating parts under tight translation and rotation thresholds, stricter than prior toy-scale assembly benchmarks [19, 1] (see Sec. III-B).
+3) Diverse manipulation skills. Each subtask is specified by a structured language instruction (e.g., “grasp, align, and insert a part”) and requires composing multiple manipulation skills, such as grasping, alignment, insertion, lifting, and rotation. As a result, a simple assembly (e.g., LACK with 4 subtasks) involves roughly 12 skill executions, while more complex assemblies, such as IVAR, can involve 25 skills due to longer horizons and additional bimanual operations such as coordinated lifting and rotation of assembled structures. These skills must be performed under varying conditions, including occlusion, contact-rich insertion, and collision-aware maneuvering around partially assembled structures.
+4) Bimanual coordination. Several subtasks require both arms to act in concert over large, heavy parts. For example, attaching the KALLAX top panel requires simultaneously lifting, rotating, and aligning a full-width panel with both arms; assembling IVAR requires lifting and rotating the entire partially-assembled chair frame upright before attaching the seat panel. These bimanual subtasks involve up to four sequential action primitives and must maintain reachability and avoid singularities throughout.
+Fig. 3: System setup. The teleoperator wears a Meta Quest 3 headset at the neck to track hand poses. A green screen reduces visual noise; a white cover occludes the teleoperator. Bottom-right: tabletop schematic with symmetric dual Kinova placement.
+III-B Simulation Data Generation and Success Criteria
+Data Generation via Motion Planning. We use motion planning to generate expert demonstrations in simulation. For single-arm actions, we plan end-effector pose trajectories directly. For bimanual actions, we disable physics simulation and instead plan trajectories for the manipulated object, constraining both arms to follow as rigidly attached end-effectors. All generated trajectories are validated by replaying them in simulation and verifying successful assembly. Initial part placements are carefully designed to ensure feasibility: all parts remain within robot reachability, avoid inter-object collisions during manipulation, and prevent configurations that lead to kinematic singularities.
+Assembly Success Criteria. Following FurnitureBench [1], we designate one part in each furniture as the base part and evaluate assembly by measuring the relative pose error of every other part with respect to this base. Let 𝐓b,𝐓k∈S​E​(3)\mathbf{T}_{b},\mathbf{T}_{k}\in SE(3) denote the poses of the base part and the kk-th part, respectively. We compute the relative transformation:
+𝐓rel=𝐓b−1​𝐓k\mathbf{T}_{\text{rel}}=\mathbf{T}_{b}^{-1}\mathbf{T}_{k}
+(1)
+and compare it against the ground-truth assembled pose 𝐓rel∗\mathbf{T}_{\text{rel}}^{*}. A part is considered successfully assembled if:
+|trel,i−trel,i∗|\displaystyle\lvert t_{\text{rel},i}-t_{\text{rel},i}^{*}\rvert
+≤ϵ,\displaystyle\leq\epsilon,
+i∈{x,y,z},\displaystyle i\in\{x,y,z\},
+(2)
+cos⁡(𝐫rel,j,𝐫rel,j∗)\displaystyle\cos\bigl(\mathbf{r}_{\text{rel},j},\mathbf{r}_{\text{rel},j}^{*}\bigr)
+≥δ,\displaystyle\geq\delta,
+j∈{u,v,w},\displaystyle j\in\{u,v,w\},
+where trel,it_{\text{rel},i} denotes the ii-th component of the translation vector and 𝐫rel,j\mathbf{r}_{\text{rel},j} denotes the jj-th column of the rotation matrix of 𝐓rel\mathbf{T}_{\text{rel}}.
+We set ϵ=1​cm\epsilon=1\,\text{cm} for small parts and ϵ=2​cm\epsilon=2\,\text{cm} for large parts, and δ=0.998\delta=0.998 (≈4.0∘{\approx}4.0^{\circ} per rotation axis), aligning with FurnitureBench [1] but more demanding given the larger scale of real-world furniture. A full assembly is considered successful only when all parts satisfy both criteria.
+III-C Real-World Data Collection via VR Teleoperation
+To support real-world deployment, we develop a VR teleoperation system for high-quality demonstration collection, enabling coordinated dual-arm control by a single teleoperator on a Kinova Gen3 platform. The detailed setup is shown in Fig. 3. Given the complexity of long-horizon, high-precision bimanual assembly, we adopt the following design principles to make teleoperation precise, efficient, and easy to operate:
+1) Decoupled translation and rotation control. All three translational axes are controlled simultaneously for smooth end-effector motion, while rotation is handled independently to improve stability and precision. This is critical for precise insertion subtasks, such as aligning rails in IVAR, where small rotational errors can lead to failure.
+2) Pre-defined grasp primitives. We define a set of grasp poses with discrete 90∘90^{\circ} orientation variants, triggered via button inputs. Upon activation, the end-effector orientation snaps to a preset while maintaining its current position, removing manual wrist rotation and enforcing consistent, task-specific configurations. These presets enable stable grasps of slender rails, flat seat panels, and large side frames, reducing operator burden and improving demonstration consistency.
+3) Synchronized bimanual control.
+We introduce a synchronized mode in which both arms execute mirrored commands simultaneously, enabling efficient repositioning, alignment, and rotation of large and heavy furniture components. This is critical for subtasks such as jointly lifting and rotating the IVAR chair frame, where coordinated motion is required to maintain stability and achieve accurate placement.
+Fig. 4: FurnitureVLA: progress-enhanced VLA. Each assembly is decomposed into subtasks with continuous progress labels derived from action primitives. The VLA is finetuned to jointly predict actions and a progress signal, which triggers automatic subtask transitions during inference.
+IV FurnitureVLA: Progress-Enhanced VLA
+We propose a progress-enhanced VLA finetuned on semantically grounded subtasks to mitigate distribution drift in long-horizon tasks, jointly predicting actions and a progress signal to trigger subtask transitions (Fig. 4). We first describe continuous progress assignment using action primitives with post-retreat subtask boundaries (Sec. IV-A), then how it enables subtask transitions during inference (Sec. IV-B).
+Preliminaries.
+A VLA policy πθ\pi_{\theta} maps an observation oto_{t} (RGB images and proprioception) and a language instruction gg to robot actions. We represent actions in a continuous absolute end-effector space. For bimanual control, actions for the left and right arms are defined as atL,atR∈ℝ7a_{t}^{L},a_{t}^{R}\in\mathbb{R}^{7}, where each action is defined as [xt,yt,zt,ut,vt,wt,γt]⊤[x_{t},y_{t},z_{t},u_{t},v_{t},w_{t},\gamma_{t}]^{\top}, representing the target end-effector pose and gripper state. The full action is formed by concatenation, at∈ℝ14a_{t}\in\mathbb{R}^{14}. The policy uses flow matching [30] to decode a chunk of HH future actions in a single forward pass: πθ(at:t+H−1∣ot,g)\pi_{\theta}(a_{t:t+H-1}\mid o_{t},g).
+IV-A Progress-Enhanced Subtask Finetuning
+Progress Assignment via Action Primitives.
+We decompose the task gg into subtasks G=(g1,…,gK)G=(g_{1},\ldots,g_{K}) and augment the 1414-dimensional bimanual action ata_{t} with a scalar progress signal ptp_{t}, giving a~t=[at⊤,pt]⊤∈ℝ15\tilde{a}_{t}=[a_{t}^{\top},p_{t}]^{\top}\in\mathbb{R}^{15}. Each subtask consists of NkN_{k} action primitives (Fig. 2), such as pick up, place, and retreat. These primitives discretize progress into NkN_{k} uniformly spaced milestones, with each primitive defining a fixed stage of completion (Fig. 4). Let sis_{i} denote the start timestep of the ii-th primitive, and si+1s_{i+1} the start timestep of the next primitive (or the end of the subtask for the final primitive). Each segment i∈{0,…,Nk−1}i\in\{0,\ldots,N_{k}-1\} occupies a uniform interval [iNk,i+1Nk]\bigl[\tfrac{i}{N_{k}},\tfrac{i+1}{N_{k}}\bigr], and progress is computed as:
+pt=iNk+1Nk⋅t−sisi+1−si,si≤t<si+1.p_{t}=\frac{i}{N_{k}}+\frac{1}{N_{k}}\cdot\frac{t-s_{i}}{s_{i+1}-s_{i}},\quad s_{i}\leq t<s_{i+1}.
+(3)
+This yields a monotonic signal from 00 to 11 over each subtask. Each segment corresponds to a fixed control objective, while the motion evolves smoothly within the segment, making linear interpolation a natural time-parameterization of progress. We finetune the policy via flow matching on augmented action chunks, πθ(a~t:t+H−1∣ot,gk)\pi_{\theta}(\tilde{a}_{t:t+H-1}\mid o_{t},g_{k}), to jointly predict actions and progress.
+Post-Retreat Subtask Boundaries. We define subtask boundaries after retreat rather than immediately after assembly. Transitioning at assembly completion is fragile: small deviations can cause incomplete insertion or unstable contact, leading to failure. Contact-rich post-assembly states are also highly sensitive to execution errors, so small deviations produce large state variations across rollouts, widening the initial-state distribution of the next subtask. By contrast, post-retreat states are free of contact and force constraints. Small errors are less likely to amplify, yielding a narrower, more consistent initial-state distribution and reducing cross-subtask distribution shift.
+IV-B Inference and Subtask Transition
+At inference time, the policy predicts a~t:t+H−1\tilde{a}_{t:t+H-1} conditioned on the current subtask gkg_{k}. The predicted progress p^t\hat{p}_{t} triggers subtask transitions when exceeding a threshold. To suppress spurious predictions, we apply a lightweight filter. With a high signal p^t≥τp\hat{p}_{t}\geq\tau_{p}, a transition is triggered if:
+ht\displaystyle h_{t}
+=(p^t≥τp),\displaystyle=(\hat{p}_{t}\geq\tau_{p}),
+(4)
+TRANSIT\displaystyle\text{TRANSIT}
+={1,ht∧ht−1,1,ht∧¬ht−1∧¬ht−2∧∃Δ≥3:ht−Δ,0,otherwise.\displaystyle=\begin{cases}1,&h_{t}\wedge h_{t-1},\\
+1,&h_{t}\wedge\neg h_{t-1}\wedge\neg h_{t-2}\wedge\exists\,\Delta\geq 3:\ h_{t-\Delta},\\
+0,&\text{otherwise.}\end{cases}
+This filters isolated spikes while remaining responsive to persistent signals. Upon confirmation, the system advances to gk+1g_{k+1}, resets progress, and clears action buffers.
+Fig. 5: Subtask success rates (monotonically decreasing).
+TABLE I: Assembly performance (success rates ↑\uparrow).
+Method
+LACK
+KALLAX
+IVAR
+Average
+π0.5\pi_{0.5} (zero-shot)
+0.00
+0.00
+0.00
+0.00
+π0.5\pi_{0.5} (monolithic finetuned)
+0.91
+0.11
+0.41
+0.48
+FurnitureVLA
+0.98
+0.85
+0.56
+0.80
+V Simulation Experiments
+We examine: 1) how the progress-enhanced VLA improves long-horizon execution; 2) how key perception and control design factors affect assembly precision and success and 3) ablations of our design choices.
+V-A Implementation Details
+Simulation. We use Isaac Gym [42],
+extending the FurnitureBench [1] codebase, with furniture 3D models from 3D Warehouse [43], textures from ambientCG [44], and assets post-processed in
+Blender 5.0 [45].
+Training and Inference. We use π0.5\pi_{0.5} [30] as the VLA backbone, finetuned for 40,000 steps on 8 NVIDIA L40S GPUs with global batch size 64. Inference runs on a single L40S GPU with τp=0.95\tau_{p}=0.95.
+V-B Long-Horizon Assembly Performance
+Setup. We generate 500 demonstrations per furniture for finetuning and evaluate on 100 rollouts each, training a single VLA model across all furniture types. Unless otherwise specified, we use a default configuration for all design factors (see Sec. V-C for details).
+Baselines. We compare against two baselines: π0.5\pi_{0.5} (zero-shot), and π0.5\pi_{0.5} (monolithic finetuned), which uses the unmodified π0.5\pi_{0.5} backbone finetuned on full demonstrations with a single global instruction (e.g., “assemble the IVAR chair” as in Fig. 2) without subtask decomposition or progress modeling.
+Evaluation Metrics. We report the success rate of full assembly (i.e., completing all subtasks). If any preceding subtask fails, the rollout terminates, resulting in a monotonically decreasing success rate across subtasks.
+Analysis of Task Performance. From Table I, π0.5\pi_{0.5} (zero-shot) achieves zero success across all furniture, as our tasks are highly challenging and out-of-distribution from its pretraining data. FurnitureVLA consistently outperforms π0.5\pi_{0.5} (monolithic finetuned), with the largest gain on KALLAX. We attribute this to its large, heavy parts, which make the policy particularly sensitive to singularities induced by long-horizon drift and compounding errors. Among the three furniture, LACK is the easiest (0.98 success rate), while IVAR is the most challenging (0.56). We think this is reasonable, as more complex assembly tasks can lead to a large drop in success, as observed in prior work [1]. Per-subtask success rates in Fig. 5 further reveal where failures concentrate: for IVAR, the fifth subtask is the hardest, requiring both arms to grasp, lift, and attach the chair frame to the partially assembled frame.
+V-C Design Factors for Assembly Precision
+TABLE II: Impact of perception and control design factors on assembly precision (success rates ↑\uparrow).
+Furniture
+Temporal Ensembling
+Action Horizon
+Viewpoint
+Resolution
+n/a
+-0.25
+-0.1
+0.0
+0.1
+0.25
+5
+10
+25
+full
+depth
+w/o rear
+224
+300
+448
+LACK
+0.76
+0.90
+0.98
+0.91
+0.91
+0.92
+0.92
+0.98
+0.75
+0.98
+0.69
+0.45
+0.59
+0.97
+0.98
+KALLAX
+0.83
+0.81
+0.85
+0.44
+0.84
+0.80
+0.43
+0.67
+0.85
+0.85
+0.45
+0.57
+0.77
+0.68
+0.85
+IVAR
+0.36
+0.53
+0.56
+0.52
+0.55
+0.54
+0.44
+0.56
+0.41
+0.56
+0.48
+0.34
+0.43
+0.50
+0.56
+Average
+0.65
+0.75
+0.80
+0.62
+0.77
+0.75
+0.60
+0.74
+0.67
+0.80
+0.50
+0.47
+0.60
+0.72
+0.80
+Setup. We vary the following perception and control design factors. 1) Action horizon: π0.5\pi_{0.5} predicts chunks of H=50H{=}50 actions; we execute only the first 5, 10, or 25 actions before replanning, where fewer steps enable more frequent replanning and better error recovery at the cost of higher overhead and reduced trajectory smoothness. 2) Temporal ensembling: We maintain a rolling buffer of BB overlapping action chunks and compute the executed actions as a weighted average of all action predictions (excluding the progress dimension) for the current timestep [15], where at[t−i]∈ℝ14a_{t}^{[t-i]}\in\mathbb{R}^{14} is the prediction for timestep tt made ii steps ago:
+a^t=∑i=0B−1wi​at[t−i]∑i=0B−1wi,wi=eλ​i.\hat{a}_{t}=\frac{\sum_{i=0}^{B-1}w_{i}\,a_{t}^{[t-i]}}{\sum_{i=0}^{B-1}w_{i}},\quad w_{i}=e^{\lambda i}.
+(5)
+The progress signal p^t\hat{p}_{t} always uses the most recent prediction, independent of the ensembling buffer. More negative λ\lambda emphasizes recent predictions, while λ=0\lambda{=}0 gives uniform averaging. 3) Observation viewpoint: We evaluate removing the rear camera or replacing it with front-view depth. 4) Observation resolution: We vary input resolution across 224×224224{\times}224, 300×300300{\times}300, and 448×448448{\times}448.
+Impact of Design Factors. From Table II, temporal ensembling consistently improves assembly success, with λ=−0.1\lambda{=}-0.1 performing best across all furniture. We attribute this to the need for stable control in real-scale bimanual assembly: large, heavy parts and coordinated bimanual motion benefit from smoothing. At λ=−0.1\lambda{=}-0.1, roughly 70%70\% of the weight is assigned to the most recent prediction, with the remaining distributed across prior predictions, providing a good balance between responsiveness and stability. Action horizons of 10 and 25 perform best depending on the furniture; notably, KALLAX favors a longer horizon (25), likely because its largest and heaviest parts amplify instabilities and require stronger smoothing. For perception, the rear camera outperforms front-view depth and removing the rear view, indicating its effectiveness in mitigating occlusions. Finally, higher image resolution consistently improves performance, highlighting the importance of visual precision in assembly.
+TABLE III: Ablation studies on demonstration quantity and progress signal design (success rates ↑\uparrow).
+Method
+LACK
+KALLAX
+IVAR
+Average
+Discrete Progress
+0.00
+0.00
+0.00
+0.00
+FurnitureVLA (25%\% demos)
+0.53
+0.63
+0.33
+0.50
+FurnitureVLA (50%\% demos)
+0.82
+0.78
+0.44
+0.68
+FurnitureVLA (100%\% demos)
+0.98
+0.85
+0.56
+0.80
+V-D Ablation Studies
+We study the effects of demonstration scale and an alternative discrete progress supervision scheme. In this variant, each subtask k∈{1,…,K}k\in\{1,\ldots,K\} is assigned a fixed scalar value (2​k−1)/(2​K)(2k-1)/(2K), so all observations within a subtask share the same constant progress. At inference, the subtask is determined by discretizing progress into KK bins.
+From Table III, performance improves consistently with more data, with the largest gain from 25%25\% to 50%50\%. The smaller improvement from 50%50\% to 100%100\% suggests our demonstration budget achieves a good balance between data collection cost and performance. Discrete progress fails completely (zero success across all furniture). We observe that after subtask completion, the model fails to advance the progress signal and becomes stuck. We attribute this to the visual similarity between states where a part is nearly assembled and assembled, making discrete transitions difficult to detect. This supports our continuous progress design, which provides a smooth and unambiguous supervision signal throughout each subtask.
+Fig. 6: Qualitative real-robot rollouts. (Left) successful long-horizon assembly of the IVAR chair. (Right) emergent self-correction behaviors: regrasping for improved contact and fine-grained magnet alignment.
+Fig. 7: Real-world precision requirements. (Left) assembly tolerance with magnets. (Right) gripper clearance and multi-magnet alignment challenges.
+VI Real-World Experiments
+We validate our approach on a real bimanual Kinova Gen3 platform. We test on the most challenging IVAR chair.
+VI-A Implementation Details
+We use Quest2ROS [46] to map VR controller poses and inputs to robot end-effector commands. Colored markers (e.g., black and blue tape) are placed on parts to assist the teleoperator with visual alignment during demonstration collection. For the collected teleoperated demonstrations, we filter no-op actions following DROID [47], but do not trim the initial and trailing frames of each non-idle segment, as they contain critical signals indicating subtask completion. Training, inference, and parameters follow simulation.
+VI-B Full Assembly Performance
+Setup and Evaluation. We collect 100 demonstrations for the IVAR chair and evaluate on 15 rollouts. Magnets are installed in screwing holes. As shown in Fig. 7 (left), assembly requires high precision even with magnets: a 1 cm deviation can snap successfully, but 1.5 cm or a 10∘10^{\circ} tilt causes parts to fall apart. Additional precision demands (Fig. 7 right) include limited gripper clearance (5 cm Robotiq Hand-E gripper opening vs. up to 3.7 cm part thickness) and multi-point alignment when engaging up to 8 magnets. Following Sec. V-B, we report full-assembly success rate with monotonically decreasing per-subtask success.
+Results. Table IV (row 1) shows that real-world performance is slightly lower than in simulation (Fig. 5), as expected due to increased difficulty and noise in real settings. Subtasks 3–5 are the main bottlenecks: subtasks 3 and 4 suffer from reduced visual detail as the left arm operates farther from the camera, while subtask 5 requires the highest spatial precision due to multi-point alignment.
+Emergent Behavior and Qualitative Results. We present qualitative examples of successful real-robot assembly in Fig. 6 (left). We also observe emergent corrective behaviors, as shown in Fig. 6 (right). In several rollouts, the robot self-corrects when parts are initially misaligned. For example, when grasping the seat panel with insufficient contact, the robot reopens the gripper, adjusts its pose, and regrasp for a more stable hold. During the attachment of the left chair frame, the robot performs small corrective motions to align the magnets before insertion. We attribute these behaviors to the teleoperated demonstrations, where similar corrections were exhibited and successfully learned by the policy.
+TABLE IV: Real-world IVAR chair assembly performance (success rates ↑\uparrow). S1–S7 denote sequential subtasks. Full-assembly success is monotonically decreasing across subtasks, while per-part success evaluates each subtask independently.
+Metric
+S1
+S2
+S3
+S4
+S5
+S6
+S7
+Full Assembly SR
+0.80
+0.73
+0.60
+0.53
+0.47
+0.47
+0.40
+Per-Part SR
+0.80
+0.80
+0.73
+0.80
+0.67
+0.87
+0.80
+VI-C Per-Part Assembly Performance
+Setup and Evaluation. We evaluate each subtask independently. We initialize robot and scene at the corresponding intermediate assembly state and run 15 rollouts per subtask.
+Results. From Table IV (row 2), per-part success rates are consistently higher than full assembly rates, confirming that failures accumulate across subtasks rather than stemming from any single catastrophic failure mode. Subtask 5 remains the most challenging because of its high precision demands.
+VII Conclusion and Discussion
+We introduce FurnitureVLA, the first systematic study of real-scale bimanual furniture assembly with VLAs. We build a scalable simulation pipeline and VR teleoperation system for large-scale testbed and data collection, propose a progress-enhanced VLA for improved long-horizon execution, and conduct a focused study of VLA design factors for assembly precision. We see this work as a step toward deploying VLAs in challenging, real-world manipulation tasks.
+Limitations. Our fixed-base setup limits assembly to furniture within the robot’s kinematic workspace; mobile bimanual platforms could handle larger items. We also bypass screwing with magnets, extending to tool use remains an open challenge requiring significantly higher precision.
+References
+[1]
+M. Heo, Y. Lee, D. Lee, and J. J. Lim (2023)
+FurnitureBench: reproducible real-world benchmark for long-horizon complex manipulation.
+In Robotics: Science and Systems,
+Cited by: §I,
+§I,
+§II,
+§III-A,
+§III-A,
+§III-B,
+§III-B,
+§V-A,
+§V-B.
+[2]
+H. Lin, R. Corcodel, and D. Zhao (2024)
+Generalize by touching: tactile ensemble skill transfer for robotic furniture assembly.
+In International Conference on Robotics and Automation,
+Cited by: §I,
+§I.
+[3]
+L. Ankile, A. Simeonov, I. Shenfeld, and P. Agrawal (2024)
+JUICER: data-efficient imitation learning for robotic assembly.
+In International Conference on Intelligent Robots and Systems,
+Cited by: §I,
+§I,
+§II.
+[4]
+Y. Tian, J. Jacob, Y. Huang, J. Zhao, E. Gu, P. Ma, A. Zhang, F. Javid, B. Romero, S. Chitta, et al. (2025)
+Fabrica: dual-arm assembly of general multi-part objects via integrated planning and learning.
+In Conference on Robot Learning,
+Cited by: §I,
+§I,
+§II.
+[5]
+X. Zhang, C. Wang, L. Sun, Z. Wu, X. Zhu, and M. Tomizuka (2023)
+Efficient sim-to-real transfer of contact-rich manipulation skills with online admittance residual learning.
+In Conference on Robot Learning,
+Cited by: §I,
+§I,
+§II.
+[6]
+L. Ankile, A. Simeonov, I. Shenfeld, M. Torne, and P. Agrawal (2025)
+From imitation to refinement - residual rl for precise assembly.
+In International Conference on Robotics and Automation,
+Cited by: §I,
+§I,
+§II.
+[7]
+M. Noseworthy, B. Tang, B. Wen, A. Handa, C. C. Kessens, N. Roy, D. Fox, F. Ramos, Y. Narang, and I. Akinola (2025)
+FORGE: force-guided exploration for robust contact-rich manipulation under uncertainty.
+Robotics and Automation Letters.
+Cited by: §I,
+§I.
+[8]
+B. Huang, J. Xu, I. Akinola, W. Yang, B. Sundaralingam, R. O’Flaherty, D. Fox, X. Wang, A. Mousavian, Y. Chao, and Y. Li (2025)
+VT-refine: learning bimanual assembly with visuo-tactile feedback via simulation fine-tuning.
+In Conference on Robot Learning,
+Cited by: §I,
+§I,
+§II.
+[9]
+Z. Fu, T. Z. Zhao, and C. Finn (2024)
+Mobile ALOHA: learning bimanual mobile manipulation using low-cost whole-body teleoperation.
+In Conference on Robot Learning,
+Cited by: §I.
+[10]
+T. Li, J. Truong, J. Yang, A. Clegg, A. Rai, S. Ha, and X. Puig (2025)
+RobotMover: learning to move large objects from human demonstrations.
+arXiv preprint arXiv:2502.05271.
+Cited by: §I.
+[11]
+M. J. Kim, K. Pertsch, S. Karamcheti, T. Xiao, A. Balakrishna, S. Nair, R. Rafailov, E. P. Foster, P. R. Sanketi, Q. Vuong, T. Kollar, B. Burchfiel, R. Tedrake, D. Sadigh, S. Levine, P. Liang, and C. Finn (2024)
+OpenVLA: an open-source vision-language-action model.
+In Conference on Robot Learning,
+Cited by: §I,
+§II,
+§III-A.
+[12]
+Generalist AI Team (2025)
+GEN-0: embodied foundation models that scale with physical interaction.
+Note: https://generalistai.com/blog/nov-04-2025-GEN-0
+Cited by: §I,
+§II.
+[13]
+S. Ross, G. J. Gordon, and D. Bagnell (2011)
+A reduction of imitation learning and structured prediction to no-regret online learning.
+In International Conference on Artificial
+Intelligence and Statistics,
+Cited by: §I,
+§II.
+[14]
+Y. Yang, L. Zhao, M. Ding, G. Bertasius, and D. Szafir (2025)
+BOSS: benchmark for observation space shift in long-horizon task.
+Robotics and Automation Letters.
+Cited by: §I,
+§II.
+[15]
+T. Z. Zhao, V. Kumar, S. Levine, and C. Finn (2023)
+Learning fine-grained bimanual manipulation with low-cost hardware.
+In Robotics: Science and Systems,
+Cited by: §I,
+§II,
+§V-C.
+[16]
+X. Zhou and Q. Pham (2018)
+Can robots assemble an IKEA chair?.
+Science Robotics.
+Cited by: §II.
+[17]
+C. Tie, S. Sun, J. Zhu, Y. Liu, J. Guo, Y. Hu, H. Chen, J. Chen, R. Wu, and L. Shao (2025)
+Manual2Skill: learning to read manuals and acquire robotic skills for furniture assembly using vision-language models.
+In Robotics: Science and Systems,
+Cited by: §II.
+[18]
+C. Ma, K. Lu, T. Cheng, N. Trigoni, and A. Markham (2024)
+SpatialPIN: enhancing spatial reasoning capabilities of vision-language models through prompting and interacting 3d priors.
+In Neural Information Processing Systems,
+Cited by: §II.
+[19]
+Y. Lee, E. S. Hu, and J. J. Lim (2021)
+IKEA furniture assembly environment for long-horizon complex manipulation tasks.
+In International Conference on Robotics and Automation,
+Cited by: §II,
+§III-A,
+§III-A.
+[20]
+B. Tang, M. A. Lin, I. Akinola, A. Handa, G. S. Sukhatme, F. Ramos, D. Fox, and Y. Narang (2023)
+IndustReal: transferring contact-rich assembly tasks from simulation to reality.
+In Robotics: Science and Systems,
+Cited by: §II.
+[21]
+G. Giacomuzzo, M. Terreran, S. Jain, and D. Romeres (2024)
+DECAF: a discrete-event based collaborative human-robot framework for furniture assembly.
+In International Conference on Intelligent Robots and Systems,
+Cited by: §II.
+[22]
+J. Sun, A. Curtis, Y. You, Y. Xu, M. Koehle, Q. Chen, S. Huang, L. Guibas, S. Chitta, M. Schwager, et al. (2025)
+ARCH: hierarchical hybrid learning for long-horizon contact-rich robotic assembly.
+In Conference on Robot Learning,
+Cited by: §II.
+[23]
+C. Ma, K. Lu, R. Desai, X. Puig, A. Markham, and N. Trigoni (2025)
+COOPERA: continual open-ended human-robot assistance.
+In Advances in Neural Information Processing Systems,
+Cited by: §II.
+[24]
+Y. Fan, P. Ding, S. Bai, X. Tong, Y. Zhu, H. Lu, F. Dai, W. Zhao, Y. Liu, S. Huang, Z. Fan, B. Chen, and D. Wang (2025)
+Long-vla: unleashing long-horizon capability of vision language action model for robot manipulation.
+In Conference on Robot Learning,
+Cited by: §II.
+[25]
+R. Yang, Z. An, L. Zhou, and Y. Feng (2025)
+SeqVLA: sequential task execution for long-horizon manipulation with completion-aware vision-language-action model.
+arXiv preprint arXiv:2509.14138.
+Cited by: §II.
+[26]
+Y. Yang, S. Cheng, Y. Fang, H. Bharadhwaj, M. Ding, G. Bertasius, and D. Szafir (2026)
+LiLo-vla: compositional long-horizon manipulation via linked object-centric policies.
+arXiv preprint arXiv:2602.21531.
+Cited by: §II.
+[27]
+K. Lu, C. Ma, C. Hori, and D. Romeres (2025)
+KitchenVLA: iterative vision-language corrections for robotic execution of human tasks.
+In International Conference on Robotics and Automation Workshop Safe-VLM,
+Cited by: §II.
+[28]
+C. Ma, G. Yang, K. Lu, S. Xu, B. Byrne, N. Trigoni, and A. Markham (2026)
+CycleVLA: proactive self-correcting vision-language-action models via subtask backtracking and minimum bayes risk decoding.
+arXiv preprint arXiv:2601.02295.
+Cited by: §II.
+[29]
+M. Zawalski, W. Chen, K. Pertsch, O. Mees, C. Finn, and S. Levine (2024)
+Robotic control via embodied chain-of-thought reasoning.
+In Conference on Robot Learning,
+Cited by: §II.
+[30]
+Physical Intelligence (2025)
+π\pi0.5{}_{\mbox{0.5}}: a vision-language-action model with open-world generalization.
+arXiv preprint arXiv:2504.16054.
+Cited by: §II,
+§II,
+§III-A,
+§III-A,
+§IV,
+§V-A.
+[31]
+L. X. Shi, B. Ichter, M. R. Equi, L. Ke, K. Pertsch, Q. Vuong, J. Tanner, A. Walling, H. Wang, N. Fusai, A. Li-Bell, D. Driess, L. Groom, S. Levine, and C. Finn (2025)
+Hi robot: open-ended instruction following with hierarchical vision-language-action models.
+In International Conference on Machine Learning,
+Cited by: §II.
+[32]
+GR00T Team (2025)
+GR00T N1: an open foundation model for generalist humanoid robots.
+arXiv preprint arXiv:2503.14734.
+Cited by: §II,
+§III-A.
+[33]
+Open X-Embodiment Collaboration (2024)
+Open x-embodiment: robotic learning datasets and RT-X models : open x-embodiment collaboration.
+In International Conference on Robotics and Automation,
+Cited by: §II.
+[34]
+Physical Intelligence (2025)
+Fast: efficient action tokenization for vision-language-action models.
+arXiv preprint arXiv:2501.09747.
+Cited by: §II.
+[35]
+P. Atreya, K. Pertsch, T. Lee, M. J. Kim, A. Jain, A. Kuramshin, C. Eppner, C. Neary, E. Hu, F. Ramos, et al. (2025)
+RoboArena: distributed real-world evaluation of generalist robot policies.
+In Conference on Robot Learning,
+Cited by: §II.
+[36]
+J. Bai, Y. Chao, Q. Chen, J. Gu, M. J. Kim, Z. Li, X. Li, T. Lin, M. Liu, N. Ma, et al. (2025)
+Openpi comet: competition solution for 2025 behavior challenge.
+arXiv preprint arXiv:2512.10071.
+Cited by: §II.
+[37]
+S. Han, M. Choi, Y. Shin, G. Jang, D. Lee, J. Cho, J. Park, and J. Bae (2022)
+Screwdriving gripper that mimics human two-handed assembly tasks.
+Robotics.
+Cited by: §III-A.
+[38]
+L. Tang and Y. Jia (2023)
+Robotic fastening with a manual screwdriver.
+In International Conference on Robotics and Automation,
+Cited by: §III-A.
+[39]
+O. Mees, L. Hermann, E. Rosete-Beas, and W. Burgard (2022)
+CALVIN: A benchmark for language-conditioned policy learning for long-horizon robot manipulation tasks.
+Robotics and Automation Letters.
+Cited by: §III-A.
+[40]
+B. Liu, Y. Zhu, C. Gao, Y. Feng, Q. Liu, Y. Zhu, and P. Stone (2023)
+LIBERO: benchmarking knowledge transfer for lifelong robot learning.
+In Advances in Neural Information Processing Systems,
+Cited by: §III-A.
+[41]
+S. Nasiriany, A. Maddukuri, L. Zhang, A. Parikh, A. Lo, A. Joshi, A. Mandlekar, and Y. Zhu (2024)
+RoboCasa: large-scale simulation of everyday tasks for generalist robots.
+In Robotics: Science and Systems,
+Cited by: §III-A.
+[42]
+V. Makoviychuk, L. Wawrzyniak, Y. Guo, M. Lu, K. Storey, M. Macklin, D. Hoeller, N. Rudin, A. Allshire, A. Handa, and G. State (2021)
+Isaac gym: high performance GPU based physics simulation for robot learning.
+In NeurIPS Datasets and Benchmarks,
+Cited by: §V-A.
+[43]
+3D Warehouse (2026)
+3D warehouse.
+Note: https://3dwarehouse.sketchup.com/
+Cited by: §V-A.
+[44]
+ambientCG (2026)
+AmbientCG.
+Note: https://ambientcg.com/
+Cited by: §V-A.
+[45]
+Blender Foundation (2025)
+Blender.
+Note: https://www.blender.org
+Cited by: §V-A.
+[46]
+M. C. Welle, N. Ingelhag, M. Lippi, M. Wozniak, A. Gasparri, and D. Kragic (2024)
+Quest2ROS: an app to facilitate teleoperating robots.
+In Workshop on VAM-HRI,
+Cited by: §VI-A.
+[47]
+DROID Team (2024)
+DROID: A large-scale in-the-wild robot manipulation dataset.
+In Robotics: Science and Systems,
+Cited by: §VI-A.
+Appendix for FurnitureVLA
+A Overview
+This appendix includes: 1) additional details on constructing the simulation environment, 2) details of the real-world system, and 3) more experimental details on training and results breakdown.
+Fig. 8: Furniture part taxonomy and geometric properties. Illustration of part naming, dimensions, and base part definition used in assembly. For the IVAR chair stage 1 definition, see Sec. B.2.
+B Additional Details of Simulation
+B.1 Furniture Models
+The IKEA furniture used can be purchased online. 3D models and textures are also publicly available and can be used for reproducibility. IKEA serial IDs and links are below:
+∙\bullet
+LACK side table: [30449908] [3D model] [textures]
+∙\bullet
+KALLAX shelf:[90301555] [3D model] [textures]
+∙\bullet
+IVAR chair: [90263902] [3D model] [textures]
+We illustrate the naming of each furniture part, their dimensions, and the definition of the base part in Fig. 8. Part names are manually defined based on their spatial location relative to the base part in the assembled configuration, rather than their positions on the tabletop. In simulation, all parts are assigned a density of pine wood (450​kg/m3450\,\text{kg/m}^{3}), consistent with real IKEA components.
+B.2 Simulation Implementation Details
+Simulation of Magnets.
+We implement the simulator in Isaac Gym on top of FurnitureBench. Because Isaac Gym does not support runtime weld constraints, we simulate magnetic attachment by pose-resetting: at every env.step(), once the relative pose between a moving part and its target falls within ϵ\epsilon translational and δ\delta rotational tolerance, the moving part is kinematically teleported to maintain its rigid relative pose to the base part
+on every subsequent tick, with linear and angular velocities synchronized.
+IVAR Chair Two-Stage Simulation. Isaac Gym does not support runtime weld constraints, so once the left side frame, rails, and right side frame are held together by the pose-reset magnets, the simulator cannot treat the resulting sub-structure as a single rigid body, preventing the final rotation required to make the partially assembled chair frame upright and attach the seat panel. We therefore split the IVAR chair episode into two stages. Stage 1 uses the right side frame as the base part and assembles the rails and left side frame against it. Stage 2 inherits the recorded terminal poses of the seat panel and partially assembled chair frame from Stage 1, then respawns the partially assembled chair frame as a single rigid mesh. In stage 2, the world frame is treated as the base reference. This allows us to evaluate whether lifting, rotating, and lowering the chair (subtask 6 in Fig. 2) is successful based on the relative pose error with respect to the world frame. Conceptually the task remains a single continuous assembly; the staging is purely an engineering workaround for the absence of weld constraints.
+Control and Execution.
+The dual-arm Kinova Gen3 is controlled via an operational-space PD controller in the end-effector frame at 10​Hz10\,\text{Hz}.
+Fig. 9: Simulation and real-world observation examples. (Left) simulation rear-view RGB and depth observations. (Right) real-world observations, including a rear-view image captured by an Intel RealSense D435 and two wrist-mounted images from the Kinova arms. All images are raw and unprocessed.
+Observations.
+Each environment provides RGB-D observations from four cameras: wrist-mounted cameras rigidly attached to the left and right end-effectors, along with a front and a rear camera. All observations are captured at a native resolution of 1280×7201280\times 720. Depth is measured using clipping planes at 0.001​m0.001\,\text{m} and 3.5​m3.5\,\text{m}; values are clipped to [0.001,3.5]​m[0.001,3.5]\,\text{m} and linearly normalized to the [0,255][0,255] range. Fig. 9 shows examples of rear-view RGB and depth observations in simulation.
+Data Generation Thresholds and Budgets. Scripted demonstrations are generated via per-part motion planning. The relative pose threshold for successful assembly is set to ϵ=5​mm\epsilon=5\,\text{mm} for translation and δ=0.999\delta=0.999 (≈3.0∘{\approx}3.0^{\circ} per rotation axis) for rotation. Each episode is capped at a furniture-specific step budget: 900 steps for IVAR chair stage 1, 650 for IVAR chair stage 2, 650 for the LACK side table, and 850 for the KALLAX shelf. Episodes are terminated and discarded if not all parts are assembled within this budget.
+VLA Policy Evaluation. As detailed in Sec. III-B, for VLA policy evaluation we use relaxed thresholds than data generation: ϵ=1​cm\epsilon=1\,\text{cm} for small parts and ϵ=2​cm\epsilon=2\,\text{cm} for large parts, with δ=0.998\delta=0.998 (≈4.0∘{\approx}4.0^{\circ} per rotation axis). The part classification is as follows:
+∙\bullet
+Small parts: LACK (front right leg, rear right leg, front left leg, rear left leg); KALLAX (right side panel, center divider, left side panel); IVAR (rear seat rail, front seat rail, lower back rail, upper back rail)
+∙\bullet
+Large parts: KALLAX (top panel); IVAR (left side frame, partially assembled chair frame, seat panel)
+For evaluation, we extend the data generation budgets by 100 steps to 1000 (IVAR chair stage 1), 750 (IVAR chair stage 2), 750 (LACK side table), and 950 (KALLAX shelf).
+C Additional Details of Real System
+Fig. 10: IVAR chair assembly initialization.
+Control and Execution.
+We operate both arms in end-effector space. At each 10 Hz control step, the system computes a target end-effector pose delta for each arm, converts it into a Cartesian twist, and executes it via the Kinova Cartesian velocity controller, which performs low-level joint-velocity tracking on-board. Data collection and VLA inference share this same end-effector-delta →\rightarrow velocity-controller interface, differing only in the source of the end-effector pose deltas.
+We teleoperate the dual Kinova Gen3 arms using a Meta Quest 3 headset with Quest2ROS, which streams 6-DoF controller poses at approximately 72 Hz. For each arm, the teleoperation node differentiates consecutive VR poses to obtain end-effector pose deltas, transforms them from the VR frame to the arm base frame, and forwards the resulting twists directly to the velocity controller.
+At deployment, the VLA policy outputs sequences of absolute end-effector pose targets. For each arm, we compute the delta to the current pose, convert it into a Cartesian twist via a simple proportional (P) gain, and execute it through the same Kinova velocity controller.
+Teleoperation Control Mapping. Since the teleoperator stands opposite the dual-arm system, control is defined in the teleoperator’s frame rather than the robot’s egocentric frame. Motions are mirrored such that directional commands remain intuitive (e.g., moving left/right or forward/backward results in the robot moving in the same perceived direction from the teleoperator’s viewpoint). Controller button mappings are as follows (identical on both hands unless noted):
+∙\bullet
+Index trigger — engage translation-only control (orientation frozen); releasing freezes the arm (clutching).
+∙\bullet
+Middle trigger — engage rotation-only control (position frozen).
+∙\bullet
+Both triggers held — full 6-DoF velocity control.
+∙\bullet
+Lower face button (A on right, X on left) — toggle the corresponding gripper open/closed.
+∙\bullet
+B button (right) — emergency stop on both arms; Y button (left) — trigger a dual-arm coordinated bring-to-pose preset (Fig. 11).
+∙\bullet
+Left thumbstick up — home both arms to the simulator-matched reset pose (interruptible only by B/Y).
+∙\bullet
+Left/right/down thumbstick — snap the end-effector to a predefined orientation preset while holding its current position (Fig. 11).
+∙\bullet
+Both index triggers held simultaneously — translation sync mode: the left arm mirrors the right arm’s translation.
+∙\bullet
+Both middle triggers held simultaneously — rotation sync mode: the left arm mirrors the right arm’s rotation (combining both yields fully mirrored 6-DoF motion).
+Observations.
+Fig. 9 shows rear and wrist camera images captured by the system.
+Fig. 11: Predefined orientation presets. Left to right: grasp poses for rail grasping, rail attachment, seat panel grasping, and dual-arm coordinated grasping of the left side frame.
+Furniture Setup and Initialization.
+We use small neodymium (NdFeB) magnets. The magnets are cylindrical, with a diameter of approximately 6 mm and thickness of 2 mm, and provide sufficient holding force to stabilize parts upon contact. Magnets are attached inside screwing holes using epoxy glue. Fig. 10 shows an example initialization of the IVAR chair assembly.
+Demonstration Processing.
+Raw demonstrations are recorded at 10 Hz. After applying a DROID-style no-op filter, the average duration per demonstration is reduced from 3 min to 2.5 min for the IVAR chair.
+TABLE V: Finetuning hyperparameters of FurnitureVLA.
+Hyperparameter
+Value
+pretrained checkpoint
+pi05_base
+# GPUs
+8 ×\times NVIDIA L40S (48GB VRAM)
+learning rate (LR)
+2.5×10−52.5\times 10^{-5} (cosine decay to 2.5×10−62.5\times 10^{-6} over 30K steps, with 1K-step linear warmup)
+optimizer
+AdamW (β1=0.9\beta_{1}{=}0.9, β2=0.95\beta_{2}{=}0.95, ϵ=10−8\epsilon{=}10^{-8}, weight decay 10−1010^{-10}, grad-norm clip 1.01.0)
+effective batch size
+64 (8 per GPU, no gradient accumulation)
+# train steps
+40K
+# denoising steps (inference)
+10 (flow-matching)
+input images
+4 RGB views: 1 front, 2 wrist-mounted, 1 rear
+input image size
+448 ×\times 448
+use observation history
+no (single-step inputs)
+action chunk size (HH)
+50 steps
+action dimensions
+15 (14 robot + 1 progress)
+use proprio (robot state)
+yes (discretized and inlined into the language prompt)
+use LoRA
+no (full finetune)
+# trainable parameters
+∼\sim2.6B total (2.3B PaliGemma-2B backbone + 311M Gemma-300M action expert + <<1M action/state projection heads)
+image augmentations
+resize-with-pad
+D Additional Experiments and Details
+Training Hyperparameters. Table V lists the hyperparameters used to finetune FurnitureVLA on the π0.5\pi_{0.5} backbone. We perform full finetuning.
+Resolution Upscaling.
+To retain fine-grained visual cues for contact-rich bimanual assembly, we increase the input resolution of the PaliGemma–SigLIP vision backbone from its pretrained 224×224224{\times}224 to 448×448448{\times}448. The target resolution aligns with the SigLIP So400m/14 patch size, yielding a 32×3232{\times}32 token grid (448/14=32448/14=32) without truncation. Input images are resized with aspect-ratio-preserving interpolation and zero-padded to 448×448448{\times}448. The pretrained positional embeddings (24×2424{\times}24) are resized to match the new 32×3232{\times}32 token grid via bicubic interpolation. All other pretrained parameters are kept unchanged, and the backbone is finetuned end-to-end with the action expert.
+Simulation Results Breakdown. We visualize subtask success rates from Table II and Table III in Fig. 12.
+Fig. 12: Subtask success rates under different design choices. Results correspond to Table II and Table III.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

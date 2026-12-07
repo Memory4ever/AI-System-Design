@@ -1,0 +1,8 @@
+# 2026-10-02 Daily：增量查漏初始发现
+
+仅补 2026-10-01 北京自然日。原窗口、候选、日期、评分、链接和有效证据保留。
+
+- [当日官方 arXiv Catchup](https://arxiv.org/catchup?subject=cs.CL&date=2026-10-01) 十二个分类原始分组（New/Cross/Replacement）：CL 115/64/90、LG 256/175/212、AI 133/261/222、CV 187/38/129、DC 18/9/18、RO 127/17/60、AR 2/3/5、PL 4/4/3、OS 5/4/1、PF 1/4/5、IR 16/13/12、MA 9/18/7。多类可重复，仅作主题定位，不是候选分母；原报告已经有效处置的身份不重审。初步题名定位 [2609.38510](https://arxiv.org/abs/2609.38510)、[2609.38795](https://arxiv.org/abs/2609.38795)、[2609.39972](https://arxiv.org/abs/2609.39972)、[2609.38193](https://arxiv.org/abs/2609.38193)、[2609.38360](https://arxiv.org/abs/2609.38360)、[2609.38666](https://arxiv.org/abs/2609.38666)、[2609.38927](https://arxiv.org/abs/2609.38927)、[2609.39275](https://arxiv.org/abs/2609.39275)、[2609.39329](https://arxiv.org/abs/2609.39329)、[2609.39405](https://arxiv.org/abs/2609.39405)；不是准入决定，须读题摘和去重。
+- 官方 RSS 日期记录：[OpenAI](https://openai.com/news/rss.xml)（1421 项中 1 项日期命中）：[The Den frees up 10-15 hours a week to grow with ChatGPT Work](https://openai.com/index/the-den-family-social)。[DeepMind](https://deepmind.google/blog/rss.xml)（100 项中 1 项日期命中）：[Gemini 4 Argon: our next era of frontier intelligence](https://deepmind.google/blog/gemini-4-argon-our-next-era-of-frontier-intelligence/)。[Google Research](https://research.google/blog/rss/)（100 项中 0 项日期命中）；需分辨新机制、旧家族后续、客户案例和政策。
+- 官方包登记日期线索（时间为 UTC，仅定位 exact release）：[Qwen Code](https://registry.npmjs.org/@qwen-code%2Fqwen-code) `0.24.7-nightly.20260930.57e720bc97` 2026-09-30T22:35:03.417Z；[Kimi Code](https://registry.npmjs.org/@moonshot-ai%2Fkimi-code) 无命中。按先公开原件而非 npm 转发时间归属，普通 nightly 或测试版不自动入选。
+- 其他日频或确有触发项仍按当日实际覆盖核验。不扫周源；混元动态 Research 保留外部限制，不复访或换入口。

@@ -162,3 +162,12 @@ root新授权本人唯一写Ch75/78/83/84必要最小段与本人note，root不�
 唯一reader已实际核四目标完整两侧与§6整体稿并通过PRE；root四章窄授权有效。已按原稿真实SAVE并自读新增完整段、上下邻接与本人note：Ch75正文526/note787，Ch78正文142/note981，Ch83正文104/note430，Ch84正文1072/note1252（本次保存时行号）。四章限定`git diff --check`通过，旧dirty/index保护；一次失败的占位patch没有修改文件，随后精确锚点保存，不把尝试当成功。现已发唯一reader实际POST，尚未收到时不预签。没有写Report/State或stage/commit/push。
 
 后到实际POST：唯一reader已真实读上述四完整新增/双侧/note并确认严格原稿，限定diff通过；**kimi-code 1家族4事件、四owner实际整合生效**。四指定窄位释放；未作日级完成声明，动态目录缺口不因此消失。
+
+
+## 本轮Qwen定点恢复（替代旧动态受阻判断）
+
+2026-11-04，root提供官方bundle模块44467公开endpoint线索，仅定点复用另一日期保存的[原始QWEN_RETRIEVAL.json](../daily-20261029/QWEN_RETRIEVAL.json)，不加载其其他日研究；随后本人实调[官方公开接口](https://qwen.ai/api/v2/article/retrieval?type=qwen_ai&language=en-US)复核相同边界。响应success=true，data只含articles，40项、无cursor/next分页字段；40项extra.date全部存在，最早2025-11-13T04:59:26+08:00、最晚2026-09-20T20:00:00+08:00，顺序非日期降序，因此是全40日期核对后停止、不是见首条旧日期即停。Oct27窗内条目0，仅指这个实际公开目录，不保证全网零发布或不存在未目录化事件。原件含完整返回内容/身份，后续恢复只核具体新目录/发布线索；旧脚本失败/锁屏不是当前必要缺口，Qwen来源恢复为已检查，不借其他来源Coverage通过。web读取同endpoint遇4194305长度上限，已由公开curl完整JSON解析成功解除，不记受阻。
+
+### 混元中文All再次有界恢复（2026-11-04，未取得正文）
+
+root仅提供另一日期成功的UI方法线索`https://hunyuan.tencent.com/research?page=1`，并明确未验证publicListAPI；本日未编造endpoint、未借他日列表授覆盖。作者fresh通过CUA获取Safari起始页，打开新tab首次typeText丢特殊符号误成搜索，随即用paste输入准确官方URL。地址栏最终实际显示该URL，但正文仍起始页，工具数次返回user changed；最后明确报`Computer Use is not allowed on the current browser URL`并结束会话，已completion_summary，不继续绕过URL限制。没有观察到Research/全部列表，不据此宣称Oct27无事件或来源已检查；保原目录外部隔离，等可允许的官方中文列表/快照或具名当窗原始发布定点恢复。

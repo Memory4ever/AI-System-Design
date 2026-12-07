@@ -1,0 +1,1326 @@
+When RAG Meets Query Planning: Logical Query Trees for Resolving Exploratory Reasoning Problems
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract.
+1 Introduction
+2 Related Work
+2.1 Retrieval-Augmented Generation
+2.2 RAG for Multi-Hop QA
+2.3 Information-Seeking Agents
+3 Preliminaries
+3.1 Query Planning
+3.2 Logical Query Tree
+3.3 Selinger’s Dynamic Programming
+3.4 BGE Model
+4 Methodology
+4.1 Overview
+4.2 Atomic Query Generation
+4.3 Logical Query Tree Construction
+Relation Preprocessing
+Cycle Prevention
+Context-Aware Merging
+Cost Model
+4.4 Execution Strategy over Logical Query Trees
+4.5 Prompt Interaction and Orchestration
+4.6 Complexity Analysis
+Time Complexity of LQT Construction
+Proof.
+Discussion.
+Time Complexity of LQT Execution
+4.7 WikiWeb-ERP
+5 Experiments
+5.1 Evaluation Metrics
+5.2 Baselines
+5.3 Implementation Details
+5.4 Main Results
+5.5 Ablation Study
+5.6 Robustness Across Different Base Models and Retrievers
+Base Models
+Retrievers
+5.7 Efficiency Analysis
+Relation Preprocessing’s Impact on LQT Construction’s Efficiency
+Parallel Execution’s Impact on LQT Execution’s Efficiency
+System Cost Comparisons
+5.8 Results on Multi-Hop QA
+6 Further Analysis and Discussions
+6.1 Sensitivity Analysis of Scaling Factor α\alpha
+6.2 Performance and Cost Comparisons Across Query Complexity
+Performance Comparisons Across Query Complexity
+System Cost Comparisons Across Query Complexity
+6.3 Evaluation of LQT Quality
+6.4 Fine-grained Analysis on LQT Construction
+Atomic Query Generation
+Atomic Query Coverage
+Linear Degradation Rate
+Relationship Classification
+6.5 Stage-level Robustness Analysis
+6.6 Error Analysis
+7 Conclusion
+References
+A Prompts
+B Algorithm
+C Case Study
+License: CC BY 4.0
+arXiv:2607.00508v1 [cs.IR] 01 Jul 2026
+When RAG Meets Query Planning: Logical Query Trees for Resolving Exploratory Reasoning Problems
+DOI: XXXXXXX.XXXXXXXConference: Make sure to enter the correct
+conference title from your rights confirmation email; June 03–05,
+2018; Woodstock, NYISBN: 978-1-4503-XXXX-X/2018/06
+Ganlin Xu
+Affiliation: School of Computer Science, Fudan University, Shanghai, China
+email: glxu24@m.fudan.edu.cn
+,
+Linghao Zhang
+Affiliation: School of Computer Science, Fudan University, Shanghai, China
+email: 22307130274@m.fudan.edu.cn
+,
+Zhitao Yin
+Affiliation: School of Computer Science, Fudan University, Shanghai, China
+email: ztyin22@m.fudan.edu.cn
+,
+Hongda Xi
+Affiliation: School of Computer Science, Fudan University, Shanghai, China
+email: hdxi22@m.fudan.edu.cn
+,
+Chen Yang
+Affiliation: School of Computer Science, Fudan University, Shanghai, China
+email: yang_c25@m.fudan.edu.cn
+,
+Jiaqing Liang
+Affiliation: School of Computer Science, Fudan University, Shanghai, China
+email: liangjiaqing@fudan.edu.cn
+,
+Weijia Lu
+Affiliation: United Automotive Electronic Systems, Shanghai, China
+email: alfredwjlu@gmail.com
+,
+Sihang Jiang
+Affiliation: College of Computer Science and Artificial Intelligence, Fudan University, Shanghai, China
+email: jiangsihang@fudan.edu.cn
+,
+Yanghua Xiao
+Affiliation: College of Computer Science and Artificial Intelligence, Fudan University, Shanghai, China
+email: shawyh@fudan.edu.cn
+and
+Deqing Yang
+Note: Corresponding author.
+Affiliation: College of Computer Science and Artificial Intelligence, Fudan University, Shanghai, China
+email: yangdeqing@fudan.edu.cn
+Received 5 June 2009
+Abstract.
+Retrieval-Augmented Generation (RAG) effectively grounds large language models (LLMs) in external knowledge but struggles with exploratory reasoning problems (ERPs) that are the complex queries involving high uncertainty and ambiguity. Resolving ERPs requires complex reasoning with unclear paths, tending to result in retrieval noise and error accumulation. Furthermore, the absence of an end-to-end planning mechanism makes it difficult to generate effective trajectories for ERPs. Motivated by database query planning, we introduce PlanRAG, an RAG framework that models ERPs of natural language as logical query trees (LQTs). However, translating ERPs into LQTs is non-trivial due to representation and optimization gaps between structured SQL and unstructured natural language, making it highly challenging to construct high-quality LQTs. To address these problems, we first decompose ERPs into atomic queries and then organize them into LQTs using dynamic programming guided by a cost model involving multiple complementary dimensions. Finally, we execute iterative aggregation, rewriting, retrieval, and generation over LQTs, processing nodes concurrently and propagating intermediate results upward, with further parallelization across multiple threads for efficiency. Our experimental results show that PlanRAG outperforms state-of-the-art iteration-based and graph-based RAG systems on our newly constructed dataset, WikiWeb-ERP, thereby providing a new formulation for optimizing natural language queries. Our source code and dataset are available at https://anonymous.4open.science/r/PlanRAG-main-B2C8/.
+Keywords: retrieval-augmented generation, query planning, logical query tree, large language model
+1. Introduction
+Retrieval-Augmented Generation (RAG) integrates large language models (LLMs) with external document repositories, grounding responses from retrieved documents rather than parametric memory alone, thereby effectively mitigating LLMs’ hallucinations (Lewis et al., 2020; Gao et al., 2024). Owing to its ability to combine retrieval and generation, RAG has demonstrated strong performance on knowledge-intensive tasks that require factual grounding and evidence-based reasoning. However, existing RAG systems largely overlook the complex queries referred to as exploratory reasoning problems (ERPs)11
+1
+The exploratory reasoning problems in this paper correspond to what is referred to as “level 3 tasks” in (Mialon et al., 2023; Li et al., 2025b) in this paper, as shown in Figure 1(a). ERPs are characterized by high uncertainty and difficulty in reduction, where entities are coupled in fuzzy and emergent ways (Mialon et al., 2023; Li et al., 2025b).
+Figure 1. (a) A comparison between an ERP, where entities are coupled in fuzzy and emergent ways, and a conventional multi-hop query with explicit and decomposable reasoning chains.
+(b) Motivated by database query planning, our PlanRAG framework models ERPs as logic query trees (LQTs).
+The inherent complexity of ERPs poses fundamental challenges for current RAG systems. As shown in Figure 1(a), unlike conventional multi-hop queries with well-specified and decomposable chains, ERPs lack an explicit intermediate structure, making it unclear what information should be retrieved, in what order, and how to aggregate it coherently. More importantly, ERPs represent a broader class of scenarios that require long-horizon reasoning and global planning under uncertainty, in which sub-tasks are coupled by complex, implicit dependencies. Such characteristics make it inherently difficult to design effective planning strategies or decomposition schemes using existing methods, highlighting the fundamental importance of addressing ERPs. Consequently, existing RAG systems often struggle with the following three interrelated issues when resolving ERPs. (ii) Retrieval noise proliferates: Due to ERPs’ uncertainty and ambiguity, the retrieval process often returns large volumes of irrelevant documents, overwhelming LLMs with spurious evidence (Li et al., 2025b). (i​iii) Error accumulation: Iteration-based RAG methods process sub-queries sequentially, where early retrieval or generation errors propagate through later steps, leading to compounding hallucinations and unstable reasoning (Gao et al., 2024). (i​i​iiii) Lack of end-to-end planning: More importantly, existing planning approaches rely on manually annotated trajectories or decomposition rules, lacking an end-to-end mechanism for query optimization (Li et al., 2025b; Wu et al., 2025a). We observe that a deterministic global planning mechanism can not only coordinate the execution order and dependencies across sub-queries, but also effectively reduce retrieval noise and error accumulation (Li et al., 2025b). Notably, the limitation, i.e., the lack of an end-to-end planning to coordinate retrieval and generation, structurally resembles the core challenge addressed by query planning in database systems, where the order and dependencies of operations must be optimized before execution. This analogy motivates us to explore whether a planning mechanism can benefit natural language queries by introducing structured paths and reducing ambiguity in retrieval.
+As shown in Figure 1(b), motivated by database query planning where SQL queries are compiled into logical query trees (LQTs) and optimized through cost-based strategies (Selinger et al., 1979), we propose to construct LQTs from natural language queries of ERPs, enabling efficient and interpretable planning. However, translating this idea into natural language is non-trivial due to two fundamental gaps between structured SQL and unstructured natural language. (ii) Representation gap: SQL queries are grounded in explicit relational schemas that predefine how relational atoms can be joined via well-specified keys and relations, providing a clear blueprint for LQT representation. In contrast, natural language queries are unstructured, where semantic units and latent dependencies among them remain implicit and ambiguous. There is no predefined schema to dictate how these units should be organized into LQTs, making the automatic derivation of structurally robust and semantically sound LQTs a core challenge. (i​iii) Optimization gap: Database optimizers evaluate candidate LQTs in SQL using cost models that estimate physical execution cost (I/O, CPU, and memory) based on well-defined schemas and statistics. In contrast, optimizing LQTs in natural language cannot rely on such physical metrics. Therefore, the cost must reflect novel perspectives, such as semantics and structure, necessitating a multi-dimensional cost model tailored for conceptual query planning.
+To bridge these gaps, we introduce an end-to-end RAG framework PlanRAG, that models ERPs as LQTs for ERPs, thereby mitigating retrieval noise and error accumulation. The overall pipeline of PlanRAG consists of three main stages, which align with classical database query planning: query parsing, logical optimization, and physical execution22
+2
+Our current framework focuses primarily on the logical optimization, while physical optimizations such as caching
+mechanisms are left for future work.. First, in the query parsing, to address the representation gap, we decompose ERPs into atomic queries, each corresponding to a minimal semantic unit, i.e., a single relational triple, enabling precise representation of intermediate dependencies. These atomic queries exhibit semantic relationships, including Parent–child, Sibling, and Unrelated. Second, in the logical optimization, we hierarchically organize these atomic queries into an optimal LQT via semantic relationships using Selinger’s dynamic programming (DP). Before DP, we introduce relation preprocessing to reduce the number of LLM calls required to evaluate the potential node merging. During DP, we propose cycle prevention to preserve the DAG structure of LQTs, and context-aware merging to ensure that each local merging aligns with the tree structure. To address the optimization gap and guide the construction of high-quality LQTs, we design a cost model from five complementary dimensions, i.e., tree size (node number), structural density (edge number), tree depth, tree balance and semantic similarities, ensuring that LQTs are structurally robust and semantically sound. Finally, in the physical execution, we execute aggregation, rewriting, retrieval, and generation in an iterative manner over LQTs, where nodes are processed concurrently and intermediate results are recursively propagated upward until the root node yields the final answer. To mitigate latency and enable efficient inference, we further parallelize execution by scheduling independent nodes concurrently using multi-threaded execution.
+To evaluate PlanRAG’s performance on ERPs, we have constructed and released an RAG dataset, namely WikiWeb-ERP, which contains some queries collected from existing datasets and those constructed following the approach of WebSailor (Li et al., 2025b), along with their corresponding documents retrieved from both Wikipedia and live webpages. Our experiments demonstrate our framework’s superiority over some state-of-the-art baselines on WikiWeb-ERP, and its potential for handling ERPs.
+The main contributions of this paper include:
+1. Following the paradigm of database query planning, we propose an RAG framework PlanRAG for resolving ERPs, which improves the planning capability for complex retrieval tasks and provides a new paradigm for optimizing natural language queries.
+2. To bridge the gaps between structured SQL and unstructured natural language queries, we propose an effective method to construct LQTs for ERPs via dynamic programming guided by a multi-dimensional cost model, which enables efficient and interpretable planning within the RAG paradigm and presents a new application scenario for database query optimization techniques.
+3. To systematically evaluate our PlanRAG’s performance specifically on ERPs, we further release a new dataset, WikiWeb-ERP, as a complex RAG benchmark. Our experimental results demonstrate that PlanRAG achieves state-of-the-art performance on WikiWeb-ERP over existing iteration-based and graph-based RAG systems, highlighting the critical advantage of our planning mechanism.
+2. Related Work
+2.1. Retrieval-Augmented Generation
+Retrieval-Augmented Generation (RAG) integrates the generative capability of large language models (LLMs) with external knowledge retrieval, enabling dynamic access to external knowledge sources during reasoning (Lewis et al., 2020; Izacard and Grave, 2021a; Ram et al., 2023). This integration substantially enhances model performance on tasks requiring external knowledge retrieval and reasoning, such as question answering (Li et al., 2025a), fact verification (Yue et al., 2024), and knowledge-grounded dialogue (Cheng et al., 2025a). The core idea of RAG is to employ a retriever to identify documents or evidence passages relevant to a given query from large-scale corpora, and to condition the generator on the retrieved evidence to produce grounded responses. Consequently, RAG effectively alleviates the limitations of LLMs’ parameterized knowledge and extends their applicability to tasks requiring real-time information access, broad knowledge coverage, and cross-document reasoning (Izacard and Grave, 2021b).
+2.2. RAG for Multi-Hop QA
+Multi-hop question answering (QA) requires the model to perform a sequence of interdependent reasoning steps, thereby constructing a reasoning chain that leads to the final answer (Ramesh et al., 2023; Sagirova and Burtsev, 2023). Multi-hop QA constitutes a compelling testbed for evaluating RAG systems because it imposes stringent requirements on both the knowledge retriever and the answer generator (Zhuang et al., 2024; Lee et al., 2025). Graph-based methods explicitly model multi-hop dependencies by constructing document/reasoning graphs and retrieving evidence along graph paths, thereby enhancing coherence and interpretability (Liu et al., 2025; Cao et al., 2025). Iterative-based RAG methods enable models to repeatedly access external knowledge during the reasoning process, progressively constructing coherent reasoning chains and thereby effectively addressing challenges in multi-hop inference (Shao et al., 2023; Shi et al., 2024). Unlike iterative-based methods that execute sub-queries sequentially in a simple chain, ERPs examined in this paper involve problems with high uncertainty and difficulty in reduction (Wei et al., 2025). ERPs cannot be adequately addressed through straightforward sequential reasoning; instead, they necessitate well-designed query planning that optimizes the execution order of sub-queries and the dependencies in the query structure.
+2.3. Information-Seeking Agents
+Information-seeking agents (Li et al., 2025c; Wu et al., 2025b; Qiao et al., 2025; Geng et al., 2025; Li et al., 2025d; Wu et al., 2025c) aim to develop autonomous web systems capable of issuing search queries, navigating webpages, and extracting relevant evidence through sequential decision-making. Recent studies have demonstrated that these agents perform well on ERPs (Li et al., 2025b; Wu et al., 2025a; Tao et al., 2025), which involve complex, long-horizon information-seeking tasks. Such agents typically rely on large collections of high-quality interaction trajectories for supervision, leveraging reinforcement learning or imitation learning to enhance performance. Fundamentally, information-seeking agents perform online optimization over action-sequence search spaces, where planning and execution are tightly interleaved and decisions are refined incrementally based on intermediate observations. This online paradigm, while flexible, often incurs high training costs and substantial variance during inference. In contrast, PlanRAG adopts offline planning, where planning is optimized before execution. Rather than searching over action sequences, PlanRAG explores a tree-structured search space, i.e., LQTs, directly from the natural language query. This shift enables global structural optimization without relying on trajectory supervision or online policy learning. As a result, our method is training-free and does not require manually annotated trajectories, offering greater practicality and scalability across domains.
+Figure 2. The pipeline of our proposed PlanRAG.
+3. Preliminaries
+3.1. Query Planning
+In database systems, SQL queries are first parsed into an abstract syntax tree and then transformed into logical query trees (LQTs), which capture queries’ semantics in relational algebra (Zhu et al., 2024). Based on the logical representation, query optimizers systematically explore alternative query plans through equivalence-preserving transformations, such as operator reordering and decomposition. Candidate plans are evaluated using cost models that estimate execution efficiency, and the optimized logical plan is subsequently translated into a physical query plan for execution. This planning process enables databases to perform global reasoning about query execution before accessing actual data.
+Table 1. Atomic queries derived from the ERP in Figure 2.
+Qi
+Atomic Queries
+Q1
+What were the early Christian hymns?
+Q2
+Which late antique authors composed Christian hymns?
+Q3
+Which authors passed away around the middle of the 5th century?
+Q4
+Which authors’ years of death coincide with the final year of a scientific chronology?
+Q5
+Which scientific chronologies reconstruct environmental conditions from several centuries before the modern era?
+Q6
+What is the name of the scientific chronology?
+3.2. Logical Query Tree
+As shown on the left in Figure 1(b), a logical query tree (LQT) is typically defined as a hierarchical logical plan derived from structured queries (e.g., SQL) in database systems, where nodes correspond to relational algebra operators (such as selection, projection, and join) and edges represent data flow between operators (Balkesen et al., 2018). These trees are grounded in well-defined schemas and equivalence rules, ensuring deterministic semantics and enabling cost-based optimization for efficient query execution.
+In this paper, we redefine LQTs as hierarchical representations that capture the compositional semantics of natural language queries. Formally, an LQT is modeled as a directed acyclic graph (DAG) 𝒯=(V,E)\mathcal{T}=(V,E), where VV is the node set and EE is the edge set. Each node v∈Vv\in V represents the atomic queries, as shown in Table 1, which are derived from the original ERP. Each edge e=(vi,vj)∈Ee=(v_{i},v_{j})\in E encodes semantic dependencies between atomic queries, with leaf nodes corresponding to directly executable atomic queries. The LQT execution follows a bottom-up process: nodes are processed concurrently and intermediate results are recursively propagated upward until the root node yields the final answer. Unlike LQTs in databases, which operate over relations and algebraic operators with rigid semantics, LQTs in this paper are semantic composition trees constructed from natural language queries. This adaptation allows our LQTs to capture the compositional structure inherent in ERPs, providing a flexible yet interpretable system for RAG.
+3.3. Selinger’s Dynamic Programming
+Selinger’s dynamic programming (DP) is a classical method in database query planning for generating optimized LQTs from a set of atomic queries (Chaudhuri, 1998; Selinger et al., 1979). The input of the algorithm is a set of atomic queries, each representing an indivisible basic operation derived from the original query, and the output is an optimized LQT 𝒯=(V,E)\mathcal{T}=(V,E), where the nodes VV correspond to atomic or intermediate sub-queries and the edges EE encode semantic dependencies between sub-queries. The algorithm follows a bottom-up strategy: it first computes the execution cost for each atomic query and then recursively combines smaller subplans into larger ones for progressively larger subsets of atomic queries, selecting the combination with the minimum cost at each step. Let the set of atomic queries be 𝒬={q1,q2,…,qn}\mathcal{Q}=\{q_{1},q_{2},\ldots,q_{n}\}. For any non-empty subset S⊆ℛS\subseteq\mathcal{R}, let C⁡(S)C(S) denote the minimum estimated cost for executing all joins among the queries in SS. To compute cost C⁡(S)C(S), the algorithm considers splitting SS into two non-empty subsets, where A⊂SA\subset S represents one subset and the other subset is S∖AS\setminus A. The recursive cost formula is defined as:
+(1)
+C⁡(S)=minA⊂S⁡{C⁡(A)+C⁡(S∖A)+J⁡(A,S∖A)|A≠∅},C(S)=\min_{A\subset S}\left\{C(A)+C(S\setminus A)+J(A,S\setminus A)\;\middle|\;A\neq\emptyset\right\},
+where J⁡(A,S∖A)J(A,S\setminus A) estimates the incremental cost of joining the subplan over AA with the subplan over S∖AS\setminus A, including I/O, CPU, and memory usage. The algorithm enumerates subsets in increasing order of size and prunes suboptimal intermediate plans to ensure that each intermediate subplan is locally optimal. Ultimately, all locally optimal subplans are combined to form a globally optimal LQT 𝒯\mathcal{T}. Compared with greedy or heuristic tree generation, DP supports systematic pruning, stable cost-based evaluation, and natural integration of semantic signals without relying on gradient-based learning. These properties make Selinger’s DP particularly suitable for LQT construction under semantic uncertainty in natural language.
+3.4. BGE Model
+BGE (Xiao et al., 2024) is a pretrained dense embedding model designed for semantic similarity estimation and retrieval tasks. It maps input text into a dense vector space, where semantically similar texts are close to each other. Formally, given two text sequences xx and yy, BGE encodes them into dense representations via an encoder E⁡(⋅)E(\cdot), and their
+similarity is computed as:
+(2)
+sim​(x,y)=⟨E⁡(x),E⁡(y)⟩,\text{sim}(x,y)=\langle E(x),E(y)\rangle,
+where ⟨⋅,⋅⟩\langle\cdot,\cdot\rangle denotes the inner product. In this paper, we use BGE to encode both the original query and the textualized logical query tree. The resulting
+similarity score measures the semantic alignment between the constructed logical query tree and the original query, and serves as a key signal in our cost model (Section 4.3).
+4. Methodology
+4.1. Overview
+The pipeline of our proposed PlanRAG is shown in Figure 2, which enables global planning for ERPs. We begin with decomposing each ERP into atomic queries, namely, minimal semantic units (atomic query generation). Analogous to LQT construction in database query planning, we then organize these atomic queries into optimal LQTs via dynamic programming guided by a multi-dimensional cost model (LQT construction). To ensure efficiency, we perform a bottom-up and parallel execution strategy over LQTs, involving iterative aggregation, rewriting, retrieval, and generation until the root node yields the final results (LQT execution).
+Notably, corresponding to the database query processing pipeline, the three stages of our PlanRAG are query parsing (atomic query generation), logical optimization (LQT construction), and physical execution (LQT execution). Our approach focuses primarily on the logical optimization, while physical optimization (e.g., caching mechanisms) is reserved for future research.
+4.2. Atomic Query Generation
+To enable precise representation of intermediate dependencies, we employ well-designed prompting techniques to leverage LLMs for decomposing complex queries into multiple atomic queries, where the detailed prompts are introduced in Appendix A. Specifically, we provide an explicit definition of atomic queries together with illustrative demonstrations in the prompt, guiding the LLM to formulate each atomic query in the form of (subject, predicate, object). In this paper, each atomic query is indivisible and corresponds to a single relational triple. For example, the atomic query (“What were the early Christian hymns?”) derived from the ERP in Figure 2 corresponds to a triple (the early Christian hymns, were, ?). This strict one-to-one mapping ensures both the semantic atomicity of decomposition results and the natural mapping between atomic queries and triples, thereby preserving the logical structure of original queries and enabling precise retrieval of supporting documents. These atomic queries can be organized into LQTs based on three types of semantic relationships: (ii) Parent–child: One atomic query serves as the parent, while the other serves as the child, with the child semantically depending on or refining the parent. (i​iii) Sibling: Two queries are semantically independent and serve as sibling nodes at the same level of LQTs. (i​i​iiii) Unrelated: Two queries have no meaningful semantic connection and do not share any parent–child or sibling relationship in LQTs.
+4.3. Logical Query Tree Construction
+Analogous to LQT construction in database query planning, we extend Selinger’s dynamic programming (DP) paradigm (Selinger et al., 1979) to organize these atomic queries into LQTs. Before DP, we incorporate relation preprocessing to reduce the number of LLM calls. During DP, we propose cycle prevention to ensure that LQTs viewed as directed acyclic graphs (DAGs) stay cycle-free, and context-aware merging to preserve global semantic coherence, ensuring that each local merging aligns with the tree structure. Throughout this process, we evaluate all candidate trees using a multi-dimensional cost model to optimize LQTs. The pseudocode for LQT construction procedure is listed in Appendix B.
+Relation Preprocessing
+To reduce the number of LLM calls required to evaluate potential node merging during DP, we introduce relation preprocessing before DP. In our framework, unrelated relationships between atomic queries are determined during a relation preprocessing stage rather than during the DP process. Given an ERP, we utilize LLMs to semantically evaluate all pairs of atomic queries (qi,qj)(q_{i},q_{j}) and categorize them into three types of relationships (‘Unrelated’, ‘Sibling’ and ‘Parent-child’). Specifically, the notion of unrelated query pairs, together with representative examples, is incorporated into the LLM prompt to guide the model in identifying unrelated atomic query pairs. The identified relationships are cached during the stage. As shown in Figure 2, we mark unrelated relationships between atomic queries. By observing a large number of samples, we find that LLMs can accurately identify unrelated query pairs (Section 6.4). Therefore, all query pairs labeled as “Unrelated” are immediately pruned without LLM invocation during DP. The detailed prompts for determining relationships between atomic queries are introduced in Appendix A.
+Cycle Prevention
+To preserve the DAG structure of LQTs, the algorithm prevents cycles by first checking whether merging the two nodes would introduce a cycle during DP. If so, the merging is disallowed.
+Context-Aware Merging
+To ensure that each local node merging aligns with the tree structure, we introduce context-aware merging to determine whether the “parent–child” relationship exists between two nodes. The key idea is to incorporate the partially constructed LQT into the LLM prompt, enabling the evaluation of the semantic compatibility of candidate nodes. Consequently, the technique improves the quality of resulting LQTs by grounding each node merging in the evolving context.
+Cost Model
+Unlike traditional database cost models that estimate physical execution cost (I/O, CPU, and memory) based on well-defined schemas and statistics, our proposed cost model is designed to evaluate the quality of LQTs from both structural and semantic perspectives. It evaluates LQTs in terms of structural soundness and derivational quality, while incorporating semantic consistency and alignment with the original query as optimization objectives. Specifically, the cost of a candidate tree is evaluated from the following five aspects33
+3
+While the cost function is manually designed, each dimension (e.g., tree size, structural density) is chosen based on an intuitive understanding of LQT and error propagation, serving as an interpretable structural inductive bias to guide LQT construction toward robust structures.:
+∙\bullet Tree size (ts): It is the number of nodes in LQTs. A larger tree size encourages the inclusion of as many atomic queries as possible, thereby preventing the loss of essential semantic units and ensuring that the reasoning chain remains complete.
+∙\bullet Structural density (sd): It is the number of edges in LQTs. A sufficiently dense structure reflects rich semantic dependencies among atomic queries, which helps retain their interconnectedness.
+∙\bullet Tree depth (td): It is the maximum distance from the root to any leaf node. Controlling depth prevents trees from degenerating into a long linear chain, which introduces sequential bottlenecks and amplifies propagation.
+∙\bullet Tree balance (tb): The tree’s balance is measured by subtree height differences. A balanced tree structure helps further improve parallel efficiency while preventing the tree from degenerating into an overly deep linear chain.
+∙\bullet Semantic similarity (ss): We transform LQTs into natural language and measure the similarity to the original query using BGE (Xiao et al., 2024). This dimension guides the optimizer by enforcing alignment with the original query intent, anchoring the constructed tree to the original query and ensuring that the planning remains semantically accurate. The full prompts are introduced in Appendix A.
+Formally, let the candidate tree be 𝒯=(V,E)\mathcal{T}=(V,E), where VV and EE denote the set of nodes (atomic queries) and directed edges, respectively. The total cost is defined as:
+(3)
+Cost​(𝒯)=−(|V|+|E|−Depth​(𝒯)−Balance​(𝒯)+α​Sim​(𝒯)),\text{Cost}(\mathcal{T})=-\Bigl(|V|+|E|-\text{Depth}(\mathcal{T})-\text{Balance}(\mathcal{T})+\alpha\,\text{Sim}(\mathcal{T})\Bigr),
+where |V||V| denotes 𝒯\mathcal{T}’s size, |E||E| represents 𝒯\mathcal{T}’s structural density, Depth​(𝒯)\text{Depth}(\mathcal{T}) measures 𝒯\mathcal{T}’s depth, Balance​(𝒯)\text{Balance}(\mathcal{T}) quantifies 𝒯\mathcal{T}’s balance, and Sim​(𝒯)\text{Sim}(\mathcal{T}) captures the semantic similarity. Tree size |V||V| and structural density |E||E| are treated as positive contributors, encouraging coverage of more semantic units. In contrast, tree depth Depth​(𝒯)\text{Depth}(\mathcal{T}) and tree balance Balance​(𝒯)\text{Balance}(\mathcal{T}) are included as negative terms to discourage overly deep or unbalanced structures. The semantic similarity term Sim​(𝒯)\text{Sim}(\mathcal{T}) is scaled by a factor of α\alpha (α>1\alpha>1) to amplify its role in aligning the constructed tree with the original query intent, thereby avoiding semantic deviation. The cost model is a multi-objective trade-off, not a simple preference for larger plans. Tree size and structural density serve as positive terms, while tree balance and depth act as negative terms. This design encourages high coverage of atomic queries while preventing the plan from degenerating into linear structures. In addition to this, redundancy is discouraged by the semantic similarity term (weighted by α\alpha), which measures each node’s alignment with the original query intent. Repetitive or irrelevant substructures reduce this score and are penalized. Furthermore, the DP search evaluates alternative structures covering the same atomic queries, selecting the plan with the lowest cost. Redundant decompositions often increase depth or reduce semantic alignment, making them unlikely choices. To simplify the formulation and maintain balanced contributions across dimensions during initial optimization, we assign equal linear coefficients to each dimension except for Sim​(𝒯)\text{Sim}(\mathcal{T}). The DP algorithm enumerates all possible construction orders and selects the optimal LQT with the minimal cost:
+(4)
+𝒯∗=arg⁡min𝒯​Cost​(𝒯).\mathcal{T}^{*}=\arg\min_{\mathcal{T}}\text{Cost}(\mathcal{T}).
+Overall, unlike database query optimization—which relies on well-defined statistics and physical cost metrics—the “optimal LQT” in our approach is optimal only under a heuristic and LLM-driven function. Therefore, our method is better viewed as a structured search strategy rather than traditional cost-based optimization. Due to the heuristic nature of the cost estimates, the DP optimality guarantee from database query optimization does not directly apply to our LQT setting. Nevertheless, PlanRAG remains a structured and database-inspired planning method that effectively guides semantic compositions, without claiming equivalent theoretical guarantees.
+4.4. Execution Strategy over Logical Query Trees
+After obtaining the optimized LQT, we iteratively perform bottom-up aggregation, rewriting, retrieval, and generation over LQTs. In LQTs, each node vv represents an atomic query. The processing differs between leaf and non-leaf nodes.
+Leaf nodes retrieve directly from the corpus and generate answers:
+(5)
+Ans⁡(v)=Generate⁡(Retrieve⁡(v)).\mathrm{Ans}(v)=\mathrm{Generate}\bigl(\mathrm{Retrieve}(v)\bigr).
+Non-leaf nodes first aggregate the queries and answers of their child nodes as context to guide rewriting the original queries. Then, we use the rewritten queries to retrieve passages and generate answers:
+(6)
+Ctx⁡(v)=Aggregate⁡({(v,u,Ans⁡(u))∣u∈Children⁡(v)}),v′=Rewrite⁡(v,Ctx⁡(v)),Ans⁡(v′)=Generate⁡(Retrieve⁡(v′)),\begin{gathered}\mathrm{Ctx}(v)=\mathrm{Aggregate}\!\left(\{(v,u,\mathrm{Ans}(u))\mid u\in\mathrm{Children}(v)\}\right),\\
+v^{\prime}=\mathrm{Rewrite}\!\left(v,\mathrm{Ctx}(v)\right),\\
+\mathrm{Ans}(v^{\prime})=\mathrm{Generate}\!\left(\mathrm{Retrieve}(v^{\prime})\right),\end{gathered}
+where Aggregate⁡(⋅)\mathrm{Aggregate}(\cdot), Rewrite⁡(⋅)\mathrm{Rewrite}(\cdot), Retrieve⁡(⋅)\mathrm{Retrieve}(\cdot), and Generate⁡(⋅)\mathrm{Generate}(\cdot) are aggregation, rewriting, retrieval, and generation operations, respectively. The prompts for rewriting queries are introduced in Appendix A. To enhance computational efficiency and fully leverage parallelism, we follow the DAG’s topological order and execute in parallel all nodes using multi-threading. This layer-by-layer execution continues until the root node is processed.
+4.5. Prompt Interaction and Orchestration
+Our framework involves multiple LLM prompts across different stages, which interact in a structured pipeline. Specifically, the output of each stage serves as the input to subsequent steps, forming a coherent information flow.
+(1) In the atomic query generation, the LLM decomposes the ERP into atomic queries using prompt1 in Figure 2.
+(2) In the relation preprocessing stage, prompt2 in Figure 2 is applied to determine semantic relationships between atomic queries, and the identified unrelated pairs are cached for subsequent pruning during LQT construction.
+(3) During LQT construction, the LLM is further invoked for context-aware merging, where the partially constructed tree is incorporated into the prompt (prompt3 in Figure 2) to guide local decisions.
+(4) In the cost modeling stage, we prompt (prompt4 in Figure 2) the LLM to transform candidate LQTs into natural language queries, which are then compared with the original query to estimate semantic alignment.
+(5) In the execution stage, we use LLMs (prompt5 in Figure 5) to aggregate the queries and answers of child nodes as context, and use this context to rewrite the atomic query for subsequent retrieval and answer generation.
+This staged design ensures that intermediate representations (atomic queries, relations, and partial LQTs) are explicitly passed between prompts, enabling coordinated steps across the pipeline.
+4.6. Complexity Analysis
+Time Complexity of LQT Construction
+Our method focuses on constructing LQTs using Selinger’s dynamic programming algorithm. Although the algorithm has exponential theoretical time complexity, with a classical upper bound of 𝒪⁡(n2​2n)\mathcal{O}(n^{2}2^{n}), a single query is rarely decomposed into more than 15 atomic queries in practical ERP scenarios by our statistics. The cases with more than 15 atomic queries are extremely rare, whereas most queries involve fewer atomic queries, making the search space acceptable. Our approach remains feasible even in more complex scenarios involving over 20 atomic queries, while preserving plan quality and execution efficiency. The dominant cost in ERPs does not come from planning but from LLM invocations. Redundant planning steps may introduce redundant retrieval and unnecessary LLM calls during planning. In contrast, the search times of DP are negligible compared with downstream costs. Therefore, identifying a better execution structure during planning provides practical benefits: it reduces unnecessary LLM calls, improves retrieval efficiency, and controls overall system cost. During DP, any pair labeled as ‘Unrelated’ is immediately pruned without invoking the LLM. Let p0p_{0} denote the accuracy of detecting ‘Unrelated’ pairs, then the expected number of LLM calls during DP can be approximated as:
+(7)
+𝔼⁡[NDP]≃(1−p0)​(n2).\mathbb{E}\!\left[N_{\mathrm{DP}}\right]\;\simeq\;(1-p_{0})\,\binom{n}{2}.
+Proof.
+We clarify that our claim refers to the complexity of LLM invocations rather than the DP enumeration itself. In classical Selinger-style dynamic programming (DP), the search space consists of all subsets of QQ, leading to O⁡(2n)O(2^{n}) candidate states. However, this exponential subset enumeration does not directly correspond to the number of LLM invocations in our framework.
+Assumption 1 (Pairwise factorization of transitions).
+We assume that the feasibility of extending a partial solution S⊆𝒬S\subseteq\mathcal{Q} with an element qi∉Sq_{i}\notin S can be determined by pairwise semantic compatibility:
+S∪{qi}⊧⋀qj∈SR⁡(qi,qj),S\cup\{q_{i}\}\models\bigwedge_{q_{j}\in S}R(q_{i},q_{j}),
+where R⁡(qi,qj)R(q_{i},q_{j}) denotes a semantic relation evaluated by an LLM during preprocessing. This pairwise factorization is standard in relation-based decomposition settings and allows higher-order subset dependencies to be reduced to pairwise interactions.
+Under this formulation, each unordered pair (qi,qj)(q_{i},q_{j}) is evaluated at most once during relation preprocessing and cached for subsequent DP usage. Let:
+Xi​j=𝕀⁡[R⁡(qi,qj)].X_{ij}=\mathbb{I}\!\left[R(q_{i},q_{j})\right].
+We assume that a pair is not evaluated if it is classified as “Unrelated”, and define p0p_{0} as the probability of pruning such pairs. Then:
+ℙ⁡(Xi​j=1)=1−p0.\mathbb{P}(X_{ij}=1)=1-p_{0}.
+Since there are (n2)\binom{n}{2} possible pairs, and LLM invocations correspond exactly to evaluated pairs, we have:
+NLLM=∑i<jXi​j.N_{\mathrm{LLM}}=\sum_{i<j}X_{ij}.
+Taking expectation and applying linearity:
+𝔼⁡[NLLM]=∑i<j𝔼⁡[Xi​j]=(1−p0)​(n2)=O⁡(n2).\mathbb{E}[N_{\mathrm{LLM}}]=\sum_{i<j}\mathbb{E}[X_{ij}]=(1-p_{0})\binom{n}{2}=O(n^{2}).
+Therefore, the expected number of LLM invocations is quadratic in the number of atomic queries.
+Discussion.
+Compared with the original DP formulation that explores an exponential number of subset combinations O⁡(2n)O(2^{n}), relation preprocessing effectively transforms subset-level reasoning into a sparse pairwise relation graph. This reduces LLM usage from exponential-scale DP exploration to quadratic pairwise evaluation in expectation, i.e., O⁡(n2)O(n^{2}).
+Without relation preprocessing, DP must repeatedly invoke the LLM to assess every candidate pair during search, causing the number of LLM calls to grow exponentially with nn and resulting in more several-fold LLM calls. In typical scenarios, the DP enumeration accounts for only a small fraction of the total runtime (around 5%5\%), while retrieval and LLM calls dominate (about 90%90\%). Thus, despite the exponential theoretical complexity of DP, relation preprocessing and a relatively small number of atomic queries keep the actual runtime affordable, demonstrating the practical efficiency of our methods in real-world applications.
+Time Complexity of LQT Execution
+The LQT execution follows a bottom-up dependency order, where each node can be processed only after all of its child nodes are processed. Independent nodes can be executed in parallel to reduce runtime, and the total execution cost is
+(8)
+Ttotal=𝒪⁡(d⁡(TLLM+Tretrieval)),T_{\mathrm{total}}=\mathcal{O}\!\bigl(d(T_{\mathrm{LLM}}+T_{\mathrm{retrieval}})\bigr),
+where dd is the LQT’s depth, TLLMT_{\text{LLM}} and TretrievalT_{\text{retrieval}} denote the average latency of each LLM call and retrieval, respectively. In the best case, where the LQT is well-balanced, the depth is d=log⁡nd=\log n. The total parallel execution cost is
+(9)
+Tbest=𝒪⁡(log⁡n⁡(TLLM+Tretrieval)).T_{\mathrm{best}}=\mathcal{O}\!\bigl(\log n(\,T_{\mathrm{LLM}}+T_{\mathrm{retrieval}}\,)\bigr).
+In the worst case, the LQT degenerates into a linear chain of depth
+nn, where all nodes are sequentially dependent, i.e., d=nd=n. In this scenario, the execution cost becomes
+(10)
+Tworst=𝒪⁡(n⁡(TLLM+Tretrieval)).T_{\mathrm{worst}}=\mathcal{O}\!\bigl(n(T_{\mathrm{LLM}}+T_{\mathrm{retrieval}})\bigr).
+Table 2. Proportions of ERPs across various datasets. BC, BC-Plus and BC-LC are the abbreviations for BrowseComp (Wei et al., 2025), BrowseComp-Plus (Chen et al., 2025), and BrowseComp Long Context (Wei et al., 2025), respectively.
+Dataset
+BC
+BC-Plus
+BC-LC
+GAIA
+Proportions (%)
+23.8
+23.6
+29.2
+16.1
+4.7. WikiWeb-ERP
+To the best of our knowledge, there is currently no dedicated benchmark specifically designed for ERPs. As shown in Table 2, existing datasets contain a relatively low proportion of ERPs. To comprehensively evaluate our PlanRAG’s performance specifically on ERPs, we have constructed and released a high-quality dataset WikiWeb-ERP tailored for RAG systems. The construction procedure of WikiWeb-ERP is as follows.
+First, we collect ERPs from two complementary aspects to ensure diversity and representativeness. Specifically, (ii) Dataset Sampling: We selected QA pairs from several existing datasets (BrowseComp (Wei et al., 2025), BrowseComp-Plus (Chen et al., 2025), BrowseComp Long Context (Wei et al., 2025), and GAIA (Mialon et al., 2023)) to guarantee data reliability and cross-dataset comparability. (i​iii) Generative Expansion: We adopt the query-generation approach proposed by WebSailor (Li et al., 2025b) to further expand these QA pairs, which models real-world Internet information flows in practical and open-domain scenarios.
+Similarly, we construct the document collection from two sources. First, we combine dense and sparse retrieval techniques to retrieve candidate documents from the Wikipedia dump related to each query as the first document source. Second, we use the web collection method in WebSalior (Li et al., 2025b) to crawl real webpages from the Internet for each query, forming the second document source. These webpages capture the distribution of real-world knowledge and inherent noise in open-domain information. Together, the two types of documents constitute the document collection of WikiWeb-ERP, ensuring authenticity and diversity of retrieval sources.
+Overall, WikiWeb-ERP comprises 3,536 queries and 53,682 documents. Of these queries, 2,405 originate from existing datasets, while 1,131 are generated via WebSailor (Li et al., 2025b). In terms of documents, 24,050 are retrieved from the Wikipedia dump, and 29,632 are crawled from real webpages. The average lengths are 93.48 words per query and 121.09 words per document, respectively.
+5. Experiments
+5.1. Evaluation Metrics
+Following prior work on RAG and multi-hop QA (Cheng et al., 2025b), we evaluate model performance using four complementary metrics: Accuracy (Acc), Exact Match (EM), Token-level F1 (F1) and Semantic Accuracy (Acc†\dagger). These metrics jointly assess factual correctness, lexical overlap, and semantic consistency, which are particularly important for ERPs. (ii) Acc measures whether the generated answer adequately captures the key content of ground-truth answers. (i​iii) EM measures the degree of exact match between generated and ground-truth answers. (i​i​iiii) F1 evaluates the token-level similarity between generated and ground-truth answers. (i​viv) We also compute Acc†\dagger using gpt-3.5-turbo-instruct for a more thorough evaluation, where the LLM evaluates the correctness of generated answers, taking ground-truth answers as reference.
+5.2. Baselines
+To ensure a comprehensive evaluation, we compare our PlanRAG with DirectLLM and NaiveRAG (Lewis et al., 2020), along with two major families of advanced RAG systems. Iteration-based methods include RetGen (Shao et al., 2023), GenGround (Shi et al., 2024), DualRAG (Cheng et al., 2025b) and KiRAG (Fang et al., 2025), which perform retrieval and generation iteratively along a sequential reasoning chain. In contrast, graph-based methods include ChainRAG (Zhu et al., 2025), HopRAG (Liu et al., 2025), and LEGO-GraphRAG (Cao et al., 2025), which construct document/reasoning graphs to capture multi-hop dependencies and retrieve evidence along graph paths.
+∙\bullet DirectLLM generates answers without retrieving external knowledge.
+∙\bullet NaiveRAG retrieves documents once and generates answers based on the retrieved documents.
+∙\bullet RetGen enhances LLMs with an iterative retrieval-generation synergy strategy to answer a multi-hop question.
+∙\bullet GenGround iteratively generates and grounds answers with retrieved evidence to improve multi-hop question answering.
+∙\bullet DualRAG jointly ranks queries and documents using multi-view relevance scoring.
+∙\bullet KiRAG enhances iterative retrieval-augmented generation by using knowledge triples to build reasoning chains.
+∙\bullet ChainRAG iteratively rewrites sub-questions and retrieves sentences via a sentence graph to address missing entities for multi-hop QA.
+∙\bullet HopRAG constructs a passage graph using pseudo-queries and performs multi-hop reasoning through a ‘retrieve-reason-prune’ mechanism.
+∙\bulletLEGO-GraphRAG modularizes GraphRAG retrieval into subgraph-extraction and path-retrieval modules to enable flexible construction and systematic evaluation of instances.
+5.3. Implementation Details
+We conduct all experiments on three NVIDIA A800 80GB GPUs. In this paper, we use BM25 as the retriever and employ LLaMA-3-8B as the base model for all methods. Given that documents in the WikiWeb-ERP dataset are inherently concise, with lengths consistently below the standard chunk size of 10,000 tokens, we treat each entire document as a single passage without further segmentation. In addition, we dynamically set the thread count as the smaller value between the available cores and the number of independent nodes in the current layer, typically ranging from 4 to 7, which helps avoid thread-switching overhead while maximizing concurrency. Throughout our pipeline, we use GPT-4o-mini for atomic query generation, relation preprocessing, context-aware merging, and query rewriting. We set the scaling factor a​l​p​h​aalpha in Equation 3 to 10 through grid search to avoid deviating semantically.
+For ChainRAG, DualRAG, KiRAG and LEGO-GraphRAG, we reproduce the results on our dataset WikiWeb-ERP using the standard implementations released by the original authors. For ChainRAG, we adopt the context integration setting that utilizes contexts retrieved by sub-questions to generate answers (Zhu et al., 2025). For RetGen, GenGround and HopRAG, we replicate the experiments on our dataset following the parameter settings reported in their papers. For LEGO-GraphRAG, we build graphs from the corpus via Microsoft GraphRAG (Edge et al., 2025) before retrieval.
+5.4. Main Results
+As shown in Table 3, our approach (PlanRAG w/ Ret) achieves state-of-the-art performance on our WikiWeb-ERP dataset44
+4
+Given that existing RAG datasets contain a relatively low proportion of ERPs, we conduct experiments on our dataset WikiWeb-ERP. This choice is deliberate, as conventional benchmarks are not well suited for evaluating methods tailored for ERPs., with the best results highlighted in bold and the second-best results underlined for clarity, where w/ Ret and w/o Ret indicate external retrieval is enabled and absent in PlanRAG framework55
+5
+In the subsequent introduction, “PlanRAG” refers to “PlanRAG w/ Ret”., respectively. The results show that compared with DirectLLM and NaiveRAG, PlanRAG w/ Ret achieves a significant gain, demonstrating the effectiveness of our framework on ERPs. PlanRAG w/ Ret also outperforms several advanced iteration-based RAG methods, including RetGen, GenGround, DualRAG, and KiRAG, which generally follow a chain-like process of decomposition, retrieval and generation. However, such iterative mechanisms often lack global planning between retrieval and generation, resulting in irrelevant document retrieval and error accumulation. In contrast, our framework performs global planning before generation, optimizing LQTs through dynamic programming and ensuring better alignment between retrieval and generation. Moreover, our framework surpasses graph-based RAG methods (ChainRAG, LEGO-GraphRAG and HopRAG), which leverage graph structures to retrieve logically connected information for multi-hop QA. While these methods improve retrieval recall by exploring graph neighborhoods, they often introduce computational overhead for graph construction and traversal, and may still propagate errors through spurious connections. The global planning mechanism in PlanRAG directly optimizes the retrieval path through dynamic programming, thus leading to more robust performance. Finally, the fact that PlanRAG w/ Ret and PlanRAG w/o Ret both outperform NaiveRAG and RetGen, confirming that the performance improvement is attributed to our planning mechanism rather than retrieval alone.
+Table 3. Performance of the compared retrieval methods on our WikiWeb-ERP.
+Methods
+Acc
+F1
+EM
+Acc†\dagger
+DirectLLM
+12.31
+16.55
+10.48
+16.88
+NaiveRAG
+17.54
+20.33
+14.65
+22.19
+Iteration-based methods
+RetGen
+19.34
+23.45
+15.78
+24.76
+GenGround
+21.97
+23.21
+18.44
+27.54
+KiRAG
+24.72
+27.83
+19.65
+27.92
+DualRAG
+24.85
+26.65
+20.47
+28.35
+Graph-based methods
+HopRAG
+22.43
+24.97
+20.43
+27.14
+ChainRAG
+24.34
+25.56
+20.23
+26.14
+LEGO-GraphRAG
+25.48
+28.92
+21.27
+28.30
+PlanRAG w/o Ret
+21.28
+25.95
+19.82
+26.74
+PlanRAG w/ Ret
+26.43
+30.15
+23.36
+30.68
+Table 4. Ablation analysis of LQT construction, where rp, cp and ca denote relation preprocessing, cycle prevention and context-aware merging, respectively. In addition, ts, sd, td, tb and ss denote tree size, structural density, tree depth, tree balance and semantic similarities, respectively.
+Methods
+Acc
+F1
+EM
+Acc†\dagger
+PlanRAG
+25.43
+27.15
+20.36
+29.68
+w/o rp
+25.32
+27.02
+20.47
+29.49
+w/o cp
+22.32
+23.45
+17.77
+25.19
+w/o ca
+23.64
+24.60
+18.88
+23.87
+w/o ts
+23.85
+25.66
+18.94
+27.91
+w/o sd
+24.12
+25.89
+19.27
+28.35
+w/o td
+23.97
+25.73
+19.05
+28.12
+w/o tb
+24.28
+26.04
+19.41
+28.57
+w/o ss
+21.64
+23.31
+16.89
+25.43
+5.5. Ablation Study
+We perform ablation studies on LQT construction to verify the effectiveness of our proposed method. As shown in Table 4, we remove relation preprocessing, cycle prevention and context-aware merging to evaluate their impacts on the overall performance of PlanRAG. Notably, removing relation preprocessing (w/o pc) does not cause a significant performance degradation, because relation preprocessing primarily reduces system cost (such as runtime, token cost and the number of LLM calls) rather than directly improving generation quality. Removing cycle prevention (w/o cp) causes significant performance degradation, demonstrating that the mechanism is critical for maintaining LQT structure and preventing logical errors induced by cycles. Similarly, disabling context-aware merging (w/o ca) leads to a performance drop, highlighting the importance of the partially constructed tree to maintain semantic coherence throughout the planning process.
+To evaluate the effectiveness of the cost model in guiding LQT construction, we also evaluate the performance of PlanRAG’s ablated variants without each dimension in the cost model. Across all variants, the results in Table 4 consistently show that removing any single dimension leads to a degradation in overall performance, indicating that each contributes to the optimization objective. These findings highlight the significance of incorporating all five dimensions to achieve structural robustness and semantic soundness in LQT construction. Notably, the exclusion of the semantic similarity (w/o ss) results in the most significant decline. While structural regularization terms (e.g., tree depth or balance) in the cost model regulate execution efficiency, semantic similarity serves as a global alignment signal that prevents LQTs from drifting away from the original intent, suggesting that effective planning for ERPs requires semantic anchoring.
+Table 5. Performance comparisons across different base models.
+Base Models
+Methods
+Acc
+F1
+EM
+Acc†\dagger
+Llama-3-70B
+NaiveRAG
+21.87
+24.26
+18.43
+26.72
+PlanRAG w/o Ret
+25.34
+28.32
+24.08
+29.81
+PlanRAG w/ Ret
+31.64
+33.28
+26.17
+35.55
+Llama-2-7B
+NaiveRAG
+15.32
+18.67
+12.91
+20.14
+PlanRAG w/o Ret
+20.56
+22.54
+17.15
+25.51
+PlanRAG w/ Ret
+24.25
+26.48
+20.03
+28.39
+Llama-2-13B
+NaiveRAG
+16.95
+19.84
+14.27
+21.83
+PlanRAG w/o Ret
+22.34
+25.56
+18.97
+26.32
+PlanRAG w Ret
+26.61
+27.83
+21.82
+29.67
+Llama-2-70B
+NaiveRAG
+20.38
+23.45
+17.68
+25.52
+PlanRAG w/o Ret
+24.85
+28.10
+21.05
+29.15
+PlanRAG w/ Ret
+30.43
+31.97
+25.35
+35.94
+Qwen-2.5-7B
+NaiveRAG
+16.73
+19.38
+14.05
+21.42
+PlanRAG w/o Ret
+21.18
+24.35
+18.02
+26.10
+PlanRAG w/ Ret
+25.96
+27.74
+21.28
+29.85
+Qwen-2.5-14B
+NaiveRAG
+18.46
+21.27
+15.79
+23.33
+PlanRAG w/o Ret
+24.85
+25.78
+20.64
+27.10
+PlanRAG w/ Ret
+28.28
+30.13
+24.45
+32.62
+Qwen-2.5-72B
+NaiveRAG
+22.15
+24.83
+19.02
+27.34
+PlanRAG w/o Ret
+27.70
+30.25
+23.35
+31.19
+PlanRAG w/ Ret
+32.72
+34.19
+26.96
+37.23
+5.6. Robustness Across Different Base Models and Retrievers
+Base Models
+To verify the generalization ability of our framework across different LLMs, we also conduct experiments using various LLMs as base models, including Llama-3-70B, Llama-2 (7B/13B/70B), and Qwen-2.5 (7B/14B/72B). For each base model, we compare the performance of NaiveRAG, PlanRAG w/o Ret and PlanRAG w/ Ret. As shown in Table 5, PlanRAG w/ Ret consistently yields performance improvements across all model scales and base models, demonstrating that the effectiveness of our framework is model-agnostic. Notably, the improvements are more significant for the models at smaller parameter scales (e.g., 7B and 13B), suggesting that our planning strategy compensates for their limited parametric knowledge and capacity. This observation highlights the potential of our method to enhance RAG systems even under constrained computational budgets.
+Table 6. Performance comparisons across different retrievers.
+Retrievers
+Methods
+Acc
+F1
+EM
+Acc†\dagger
+BGE-small
+NaiveRAG
+16.32
+18.95
+13.42
+20.87
+PlanRAG w/o Ret
+21.40
+23.05
+17.60
+26.85
+PlanRAG w/ Ret
+25.15
+26.28
+20.74
+29.43
+Contriever
+NaiveRAG
+21.83
+24.36
+18.75
+27.91
+PlanRAG w/o Ret
+24.85
+26.85
+20.35
+29.77
+PlanRAG w/ Ret
+27.62
+29.34
+22.18
+31.85
+ColBERT
+NaiveRAG
+22.17
+24.86
+19.32
+27.45
+PlanRAG w/o Ret
+27.48
+29.47
+23.14
+31.80
+PlanRAG w/ Ret
+31.25
+33.07
+26.63
+35.14
+Retrievers
+In addition to varying base models, we further evaluate our framework across diverse retrievers, including BGE-small (Xiao et al., 2024), Contriever (Izacard et al., 2021), and ColBERT (Khattab and Zaharia, 2020). The experimental results in Table 6 consistently indicate that our framework surpasses NaiveRAG and PlanRAG w/o Ret across all retrievers, demonstrating that our framework’s performance is robust and retriever-agnostic.
+Table 7. Efficiency gains from relation preprocessing and parallel execution in PlanRAG, respectively, where rp denotes relation preprocessing.
+Settings
+Time (s)
+Token Cost
+LLM Calls
+Relation Preprocessing
+w/o rp
+82.8
+3,454.4
+63.6
+w/ rp
+8.4
+1,265.2
+10.4
+Parallel Execution
+w/o parallel
+18.7
+2734.2
+23.6
+w/ parallel
+7.3
+2698.6
+24.2
+5.7. Efficiency Analysis
+Relation Preprocessing’s Impact on LQT Construction’s Efficiency
+To verify the effect of relation preprocessing on LQT construction, we compare time, token cost and the number of LLM calls with and without the component. Table 7 reports the results on 100 sampled queries from WikiWeb-ERP. Obviously, enabling relation preprocessing reduces the average LQT construction time from 82.8s to 8.4s, decreases the number of LLM calls from 63.6 to 10.4, and lowers token cost from 3,454.4 to 1,265.2. Together with the results in Table 4, this optimization significantly reduces computational cost without sacrificing generation quality.
+Parallel Execution’s Impact on LQT Execution’s Efficiency
+To verify the effect of parallel execution on LQT execution, we compare single-threaded sequential execution (w/o parallel) with multi-threaded parallel execution (w/ parallel) for LQT execution on 100 randomly sampled queries from WikiWeb-ERP. Table 7 shows that parallel execution reduces the average execution time from 18.7s to 7.3s, achieving a 2.56×\times speedup. This improvement arises from the structural properties of LQTs, allowing nodes to be executed in parallel. Notably, the parallel execution primarily reduces execution time, while it does not reduce the number of LLM calls or token cost. Overall, these findings demonstrate that parallel execution is effective in enhancing efficiency, enabling PlanRAG to achieve high accuracy while meeting real-time performance demands in practical deployments.
+System Cost Comparisons
+To better evaluate the efficiency of PlanRAG, we compare its system cost with various baselines, reporting the average token cost, runtime, and peak GPU memory usage over 100 samples, respectively. Figure 3 shows clear divergences in system cost across different RAG systems. These iteration-based baselines rely on multiple rounds of retrieval and generation, where accumulated errors often trigger additional LLM calls, increasing token consumption. Their inherently sequential workflows prevent parallel execution, further increasing overall runtime. Graph-based baselines introduce substantial overhead in graph construction and traversal. As the graph grows larger, redundant nodes and irrelevant edges accumulate quickly, thereby inflating resource usage. Compared with these baselines, PlanRAG employs the global planning mechanism to reduce redundant retrieval and unnecessary inference. It makes the execution more focused and amenable to parallelization. Although planning introduces an initial cost, the overall workflow becomes more streamlined, resulting in a superior cost–efficiency trade-off in terms of system cost and performance.
+Figure 3. Comparisons of token cost, runtime, and GPU memory across various RAG methods (better viewed in color).
+Figure 4. (a) Performance of PlanRAG across different scaling factor α\alpha. (b) Performance of various RAG methods across different query complexities.
+5.8. Results on Multi-Hop QA
+Table 8. Performance comparison (Acc) of the compared retrieval methods on four Multi-hop QA datasets. Hot, MuSi, 2Wiki, Strategy denote HotpotQA, MuSiQue, 2WikiMultihopQA, and StrategyQA, respectively.
+Methods
+Hot
+MuSi
+2Wiki
+Strategy
+DirectLLM
+32.47
+8.73
+30.18
+62.41
+NaiveRAG
+38.92
+10.54
+36.83
+66.68
+Iteration-based methods
+RetGen
+42.13
+11.79
+39.46
+68.94
+GenGround
+44.21
+12.18
+41.29
+70.31
+KiRAG
+46.17
+15.33
+43.47
+72.08
+DualRAG
+48.52
+14.87
+45.23
+73.38
+Graph-based methods
+HopRAG
+46.79
+14.63
+45.88
+73.02
+LEGO-GraphRAG
+47.58
+15.21
+47.09
+74.17
+ChainRAG
+48.43
+15.83
+49.07
+75.04
+PlanRAG
+47.91
+15.12
+45.82
+76.27
+To further validate the generality of PlanRAG beyond ERPs, we evaluate our method on four widely used multi-hop QA benchmarks, including HotpotQA (Yang et al., 2018), MuSiQue (Trivedi et al., 2022), 2WikiMultiHopQA (Ho et al., 2020), and StrategyQA (Geva et al., 2021). As shown in Table 8, PlanRAG achieves competitive performance across most datasets and obtains the best result on StrategyQA, demonstrating its generalization ability beyond ERPs. In particular, PlanRAG performs comparably to graph-based baselines on HotpotQA and MuSiQue, but shows a gap on 2WikiMultiHopQA, whose reasoning chains are more explicit and therefore better suited to graph-based retrieval methods. In contrast, PlanRAG is mainly designed for ERPs with ambiguous dependencies, where explicit reasoning chains are not present, and our method can perform explicit query planning to effectively improve performance.
+6. Further Analysis and Discussions
+6.1. Sensitivity Analysis of Scaling Factor α\alpha
+To further validate the effectiveness of the scaling factor α\alpha in the cost model, we conduct a sensitivity analysis. Specifically, we vary α\alpha within the range [1,20][1,20] and evaluate the final accuracy. Figure 4(a) shows that performance first improves and then stabilizes as α\alpha increases, reaching the highest accuracy at α=10\alpha=10; further increasing α\alpha yields limited gains or slight degradation. From a scaling perspective, the structural terms (tree depth or balance) grow with the number of nodes, whereas the semantic similarity term is normalized within [0,1][0,1], leading to a scale mismatch. The introduction of α\alpha serves to align their contributions. These results indicate that α\alpha is not an arbitrary tuning parameter, but plays a critical role in balancing structural regularization and semantic alignment, with its optimal value corresponding to a well-calibrated trade-off between the two.
+6.2. Performance and Cost Comparisons Across Query Complexity
+Performance Comparisons Across Query Complexity
+To further examine the robustness of PlanRAG varying query complexity66
+6
+We define query complexity as the number of atomic queries decomposed from ERPs., we categorize queries into the buckets of size {5,6,7,8,9,>9}\{5,6,7,8,9,>9\} based on the number of atomic queries, and report the average accuracy within each bucket. This setup reflects the intuition that a larger number of atomic queries generally implies deeper dependency chains. The results in Figure 4(b) show that PlanRAG consistently outperforms the baselines across all buckets. Notably, while all methods exhibit performance degradation as the number of atomic queries increases, PlanRAG demonstrates a significantly slower decline. PlanRAG explicitly encodes dependencies and performs global structural optimization, which localizes errors and prunes suboptimal plans early. Moreover, its structural regularization terms (e.g., tree depth and balance) in the cost model prevent planning from degenerating into long chains, leading to more stable performance under high complexity. Overall, these results emphasize the effectiveness of PlanRAG in scaling to high-complexity queries beyond conventional RAG pipelines.
+Figure 5. System cost of PlanRAG when varying query complexity.
+System Cost Comparisons Across Query Complexity
+To assess the system cost of PlanRAG when increasing query complexity, we analyze system cost as a function of the number of atomic queries nn. We bucket the ERPs in WikiWeb-ERP according to n∈{5,6,7,8,9,>9}n\in\{5,6,7,8,9,>9\} and measure four metrics: (a) token cost, (b) runtime, (c) peak GPU memory, and (d) the number of LLM calls. As shown in Figure 5, the values of all four metrics increase as the number of atomic queries nn grows. Specifically, token cost and the number of LLM calls grow approximately linearly with nn, reflecting the expansion of intermediate steps as LQTs increase in size. Runtime also increases with nn, while peak GPU memory rises from around 9.0 GB at n=5n=5 to nearly 12 GB at n>9n>9, due to the accumulation of KV cache and intermediate results during execution. Overall these results demonstrate that PlanRAG exhibits a predictable increase in system cost as query complexity grows, confirming its scalability for complex queries.
+Table 9. Human and LLM (GPT-4o) evaluation scores for the LQTs generated by our method and by LLM, respectively.
+Methods
+Human
+LLM (GPT-4o)
+LLM Generation
+3.22
+3.17
+Our Method w/o ss
+3.26
+3.37
+Our Method
+3.52
+3.54
+6.3. Evaluation of LQT Quality
+To examine the effectiveness of our LQT construction method, we conduct a comparative evaluation between LQTs generated by our method and those directly produced by LLMs. The evaluation prompts for LLMs are listed in Appendix A, which measures whether LQTs exhibit structural robustness and semantic soundness. Each LQT’s quality is evaluated using a 4-point (1∼41\sim 4 score) ordinal scale as below, by human annotators and the LLM judge, respectively.
+4 – Excellent: The LQT exhibits a well-formed and stable structure with clearly defined dependencies among atomic queries, while maintaining strong semantic alignment with the original query intent throughout the tree.
+3 – Good: The LQT is largely structurally coherent and semantically consistent, with minor structural imperfections or slight semantic ambiguities that do not undermine the overall process.
+2 – Fair: The LQT shows noticeable structural weaknesses (e.g., missing or improper dependencies) or semantic inconsistencies that partially affect the correctness of the workflow.
+1 – Poor: The LQT lacks structural robustness and semantic soundness, exhibiting disorganized dependencies and significant semantic drift.
+The final score SS is computed as the average score over all 30 generated LQTs: S=130​∑i=130si.S=\frac{1}{30}\sum_{i=1}^{30}s_{i}. where sis_{i} denotes the score assigned to the LQT. Table 9 reports the scores of human assessment and LLM judge, respectively. The results show that the LQTs constructed by our method have better quality than the LQTs directly generated by the LLM. Furthermore, we construct an ablated variant by removing the semantic similarity from the cost model and evaluate the resulting LQTs. The quality drops noticeably, indicating that semantic similarity plays a critical role in maintaining the semantic alignment of LQTs. Specifically, a powerful LLM could directly generate a plan in a single step. However, this approach often lacks stable structural constraints, and different invocations may produce inconsistent or dependency-violating plans. In contrast, we first decompose complex queries into atomic queries and then construct an LQT with explicit structural constraints, ensuring clear dependencies and executable reasoning.
+The linear graph sometimes generated by LLMs is not necessarily optimal for ERPs. In many cases, some atomic queries are semantically independent and can be executed in parallel. For example, in Figure 1, identifying candidate authors (and their death years) and retrieving candidate chronologies are largely independent tasks and can be performed separately before being aligned through the constraint that the chronology’s final year matches the author’s death year. Therefore, LQT organizes these queries into a tree rather than a strict linear chain, reducing sequential dependency and error propagation. Notably, the linear structure generated by Claude resembles the sequential reasoning strategy used in baselines such as ReTGen and GenGround, while PlanRAG significantly outperforms them in Table 3, highlighting the benefit of tree-structured planning.
+6.4. Fine-grained Analysis on LQT Construction
+To evaluate LQT construction more comprehensively, we further analyze 100 randomly sampled queries from four critical aspects: atomic query generation, atomic query coverage, linear degradation rate, and relationship classification accuracy. The evaluation results are listed in Table 10.
+Atomic Query Generation
+To evaluate the accuracy of atomic query generation, we conduct a manual assessment on 100 randomly sampled queries. The evaluation results indicate that the atomic queries generated by LLMs achieve 98.5% accuracy. The reported 98.5% accuracy is obtained through manual annotation of the generated atomic queries and their corresponding triples, where multiple annotators independently evaluate the correctness of each triple based on predefined criteria. Specifically, inter-annotator agreement is assessed using Fleiss’s kappa, achieving kk = 0.82, which indicates strong agreement among annotators. It demonstrates that our decomposition method can extract the minimal semantic units from the original ERPs, thereby providing a reliable foundation for the subsequent LQT construction.
+Atomic Query Coverage
+To verify that LQTs have high atomic query coverage, we systematically count the number of atomic queries in all generated LQTs. The results show that PlanRAG achieves full coverage of all atomic queries in 94.2% of cases. It demonstrates that our planning mechanism can integrate the vast majority of atomic queries, thereby supporting execution grounded in a complete chain of atomic queries.
+Linear Degradation Rate
+Given the ERPs characterized by inherent high uncertainty and difficulty in reduction, our planning mechanism explicitly organizes dependencies through LQT’s structure. In the ideal case where semantic relationships between atomic queries are clear and easily distinguishable, PlanRAG constructs well-structured LQTs. However, in the worst case, where atomic queries are largely semantically independent, LQTs may degrade into an approximately linear chain structure. To quantify the frequency of such occurrences, we conduct structural analysis on the generated LQTs. The results show that only 3.2% of queries exhibit a near-linear structure, while the vast majority of queries (over 96%) maintain explicit tree-like dependency relationships.
+Relationship Classification
+As highlighted in Section 4, we leverage LLMs to identify unrelated relationships in relation preprocessing. To assess the reliability of the classification, we manually verify the predicted semantic relationships and measure their classification accuracy. The results show that LLMs achieve 96.4% classification accuracy for unrelated relationships, while the accuracies for parent-child and sibling relationships are 83.1% and 87.9%, respectively. High accuracy for unrelated relationships demonstrates that relation preprocessing can improve the efficiency of LQT construction.
+Table 10. Fine-grained analysis of LQT construction.
+Analysis Aspects
+Results
+Atomic Query Generation
+98.5%
+Atomic Query Coverage
+94.2%
+Linear Degradation Rate
+3.2%
+Relationship Classification
+Unrelated
+96.4%
+Parent–Child
+83.1%
+Sibling
+87.9%
+6.5. Stage-level Robustness Analysis
+Table 11. Stage-level robustness analysis measured by Accuracy under controlled perturbations at different stages of the PlanRAG pipeline.
+Noise Level
+Atomic Query
+Relation
+Execution
+0%
+27.65
+27.65
+27.65
+10%
+24.84
+25.22
+24.50
+20%
+22.81
+23.07
+21.77
+30%
+19.37
+20.65
+18.69
+To analyze stage-level robustness, we conduct controlled perturbation experiments to examine how errors propagate through the PlanRAG pipeline in Table 11. We randomly sample 100 queries from the dataset and inject noise at three stages, with noise levels of 10%, 20%, and 30%. (1) Atomic query generation: we randomly remove atomic queries to simulate incomplete or noisy decomposition. (2) Relation classification: we randomly select edges and replace their relations with randomly chosen labels (parent–child, sibling, or unrelated), thereby perturbing the tree structure. (3) LQT execution: we replace retrieved contents with irrelevant text to simulate retrieval and reasoning errors. For each stage, we vary the noise level while keeping the other stages unchanged and evaluate the impact on final answer accuracy. Results show that performance degrades gradually as noise increases, indicating that errors do propagate across stages. However, the degradation is smooth rather than catastrophic, indicating that PlanRAG is robust to upstream errors, mainly due to its structured planning.
+6.6. Error Analysis
+To evaluate the credibility of PlanRAG on ERPs, we categorize the errors in queries into four types: (ii) Planning errors (36%) primarily stem from insufficient recognition of dependencies among atomic queries, resulting in LQTs that can not accurately capture grounding logical orders, thereby compromising overall performance. These errors are typically caused by ambiguous relations or low-confidence merging decisions, highlighting the necessity of more accurate relationship classification. (i​iii) Retrieval errors (32%) arise when retrievers only acquire partially relevant but ultimately irrelevant information, or fail to retrieve critical evidence passages, reducing the support for subsequent steps. These errors are often caused by entity mismatches or inadequate query reformulation, suggesting that retrieval robustness can be improved through hybrid retrieval and optimized query rewriting. (i​i​iiii) Reasoning consistency errors (19%) occur when individual answers of atomic queries are correct, but their integration into a global reasoning outcome leads to deviations from factual conclusions, reflecting the limitations in global consistency. (i​viv) Generation and synthesis errors (13%) are observed during the final answer aggregation stage, manifesting as ambiguous entity references or disrupted output formats, typically caused by the instability in structured representations over long reasoning chains.
+Overall, our PlanRAG’s main bottlenecks lie in planning and retrieval, and further performance improvements require the reinforcement of adaptive planning mechanisms and robust retrieval strategies.
+7. Conclusion
+In this paper, we propose PlanRAG, an end-to-end RAG framework designed for ERPs motivated by database query planning. PlanRAG first decomposes ERPs into atomic queries. These atomic queries are then organized into optimized LQTs that model semantic dependencies via dynamic programming, mitigating retrieval noise and error accumulation. Based on optimized LQTs, PlanRAG iteratively executes aggregation, rewriting, retrieval, and generation in a bottom-up and parallel manner, recursively propagating intermediate results to efficiently yield the final answer. Extensive experiments on the newly released WikiWeb-ERP dataset demonstrate consistent improvements over iteration-based and graph-based RAG baselines, while further analyses confirm the efficiency, effectiveness and interpretability of our proposed planning mechanism.
+We acknowledge that our method has several limitations. First, PlanRAG struggles to generalize to simple problem scenarios, as its planning mechanism may be unnecessary for straightforward queries. Second, for queries with low logical complexity or clear stepwise paths, the method may degenerate into a standard multi-hop QA decomposition paradigm. Additionally, our cost model is a simplified abstraction and does not explicitly normalize costs based on factors such as document length or task complexity. Its goal is not to precisely estimate the true execution cost of each semantic query, but rather to provide a lightweight heuristic to guide plan selection. While different subplans may share the same modeled cost yet differ in actual execution overhead, variations in retrieval and reasoning cost are partially reflected through semantic similarity and structural terms, which help prioritize more coherent and efficient plans. Moreover, we plan to incorporate fine-tuning strategies to reduce reliance on LLMs in components such as atomic query generation, relation preprocessing, and query rewriting, by replacing GPT-4o-mini with lightweight open-source models (e.g., LLaMA and Qwen families). Lastly, we will explore how to map LQTs into a physical query plan, incorporating system-level optimizations such as caching mechanisms to provide a more complete systems-level optimization formulation.
+References
+Balkesen et al. (2018)
+C. Balkesen, N. Kunal, G. Giannikis, P. Fender, S. Sundara, F. Schmidt, J. Wen, S. Agrawal, A. Raghavan, V. Varadarajan, A. Viswanathan, B. Chandrasekaran, S. Idicula, N. Agarwal, and E. Sedlar
+RAPID: in-memory analytical query processing engine with extreme performance per watt.
+In Proceedings of the 2018 International Conference on Management of Data,
+SIGMOD ’18, New York, NY, USA, pp. 1407–1419.
+External Links: ISBN 9781450347037,
+Link,
+Document
+Cited by: §3.2.
+Cao et al. (2025)
+Y. Cao, Z. Gao, Z. Li, X. Xie, S. K. Zhou, and J. Xu
+LEGO-graphrag: modularizing graph-based retrieval-augmented generation for design space exploration.
+Proceedings of the VLDB Endowment 18 (10), pp. 3269–3283.
+External Links: ISSN 2150-8097,
+Link,
+Document
+Cited by: §2.2,
+§5.2.
+Chaudhuri (1998)
+S. Chaudhuri
+An overview of query optimization in relational systems.
+In Proceedings of the Seventeenth ACM SIGACT-SIGMOD-SIGART Symposium on Principles of Database Systems,
+PODS ’98, New York, NY, USA, pp. 34–43.
+External Links: ISBN 0897919963,
+Link,
+Document
+Cited by: §3.3.
+Chen et al. (2025)
+Z. Chen, X. Ma, S. Zhuang, P. Nie, K. Zou, A. Liu, J. Green, K. Patel, R. Meng, M. Su, S. Sharifymoghaddam, Y. Li, H. Hong, X. Shi, X. Liu, N. Thakur, C. Zhang, L. Gao, W. Chen, and J. Lin
+BrowseComp-plus: a more fair and transparent evaluation benchmark of deep-research agent.
+External Links: 2508.06600,
+Link
+Cited by: §4.7,
+Table 2.
+Cheng et al. (2025a)
+M. Cheng, Y. Luo, J. Ouyang, Q. Liu, H. Liu, L. Li, S. Yu, B. Zhang, J. Cao, J. Ma, D. Wang, and E. Chen
+A survey on knowledge-oriented retrieval-augmented generation.
+External Links: 2503.10677,
+Link
+Cited by: §2.1.
+Cheng et al. (2025b)
+R. Cheng, J. Liu, Y. Zheng, F. Ni, J. Du, H. Mao, F. Zhang, B. Wang, and J. Hao
+DualRAG: a dual-process approach to integrate reasoning and retrieval for multi-hop question answering.
+In Proceedings of the 63rd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers), W. Che, J. Nabende, E. Shutova, and M. T. Pilehvar (Eds.),
+Vienna, Austria, pp. 31877–31899.
+External Links: Link,
+Document,
+ISBN 979-8-89176-251-0
+Cited by: §5.1,
+§5.2.
+Edge et al. (2025)
+D. Edge, H. Trinh, N. Cheng, J. Bradley, A. Chao, A. Mody, S. Truitt, D. Metropolitansky, R. O. Ness, and J. Larson
+From local to global: a graph rag approach to query-focused summarization.
+External Links: 2404.16130,
+Link
+Cited by: §5.3.
+Fang et al. (2025)
+J. Fang, Z. Meng, and C. MacDonald
+KiRAG: knowledge-driven iterative retriever for enhancing retrieval-augmented generation.
+In Proceedings of the 63rd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers), W. Che, J. Nabende, E. Shutova, and M. T. Pilehvar (Eds.),
+Vienna, Austria, pp. 18969–18985.
+External Links: Link,
+Document,
+ISBN 979-8-89176-251-0
+Cited by: §5.2.
+Gao et al. (2024)
+Y. Gao, Y. Xiong, X. Gao, K. Jia, J. Pan, Y. Bi, Y. Dai, J. Sun, M. Wang, and H. Wang
+Retrieval-augmented generation for large language models: a survey.
+External Links: 2312.10997,
+Link
+Cited by: §1,
+§1.
+Geng et al. (2025)
+X. Geng, P. Xia, Z. Zhang, X. Wang, Q. Wang, R. Ding, C. Wang, J. Wu, Y. Zhao, K. Li, Y. Jiang, P. Xie, F. Huang, and J. Zhou
+WebWatcher: breaking new frontier of vision-language deep research agent.
+External Links: 2508.05748,
+Link
+Cited by: §2.3.
+Geva et al. (2021)
+M. Geva, D. Khashabi, E. Segal, T. Khot, D. Roth, and J. Berant
+Did aristotle use a laptop? a question answering benchmark with implicit reasoning strategies.
+Transactions of the Association for Computational Linguistics 9, pp. 346–361.
+Cited by: §5.8.
+Ho et al. (2020)
+X. Ho, A. Duong Nguyen, S. Sugawara, and A. Aizawa
+Constructing a multi-hop QA dataset for comprehensive evaluation of reasoning steps.
+In Proceedings of the 28th International Conference on Computational Linguistics, D. Scott, N. Bel, and C. Zong (Eds.),
+Barcelona, Spain (Online), pp. 6609–6625.
+External Links: Link,
+Document
+Cited by: §5.8.
+Izacard et al. (2021)
+G. Izacard, M. Caron, L. Hosseini, S. Riedel, P. Bojanowski, A. Joulin, and E. Grave
+Unsupervised dense information retrieval with contrastive learning.
+arXiv preprint arXiv:2112.09118.
+Cited by: §5.6.
+Izacard and Grave (2021a)
+G. Izacard and E. Grave
+Distilling knowledge from reader to retriever for question answering.
+In International Conference on Learning Representations,
+External Links: Link
+Cited by: §2.1.
+Izacard and Grave (2021b)
+G. Izacard and E. Grave
+Leveraging passage retrieval with generative models for open domain question answering.
+In Proceedings of the 16th Conference of the European Chapter of the Association for Computational Linguistics: Main Volume, P. Merlo, J. Tiedemann, and R. Tsarfaty (Eds.),
+Online, pp. 874–880.
+External Links: Link,
+Document
+Cited by: §2.1.
+Khattab and Zaharia (2020)
+O. Khattab and M. Zaharia
+ColBERT: efficient and effective passage search via contextualized late interaction over bert.
+In Proceedings of the 43rd International ACM SIGIR Conference on Research and Development in Information Retrieval,
+SIGIR ’20, New York, NY, USA, pp. 39–48.
+External Links: ISBN 9781450380164,
+Link,
+Document
+Cited by: §5.6.
+Lee et al. (2025)
+J. Lee, L. Kangmin, and T. Kim
+MAGIC: a multi-hop and graph-based benchmark for inter-context conflicts in retrieval-augmented generation.
+In Findings of the Association for Computational Linguistics: EMNLP 2025, C. Christodoulopoulos, T. Chakraborty, C. Rose, and V. Peng (Eds.),
+Suzhou, China, pp. 8783–8803.
+External Links: Link,
+Document,
+ISBN 979-8-89176-335-7
+Cited by: §2.2.
+Lewis et al. (2020)
+P. Lewis, E. Perez, A. Piktus, F. Petroni, V. Karpukhin, N. Goyal, H. Küttler, M. Lewis, W. Yih, T. Rocktäschel, S. Riedel, and D. Kiela
+Retrieval-augmented generation for knowledge-intensive nlp tasks.
+In Advances in Neural Information Processing Systems, H. Larochelle, M. Ranzato, R. Hadsell, M.F. Balcan, and H. Lin (Eds.),
+Vol. 33, pp. 9459–9474.
+External Links: Link
+Cited by: §1,
+§2.1,
+§5.2.
+Li et al. (2025a)
+B. Li, Y. Fan, T. Ma, M. Gao, C. Shi, and Z. Gao
+RASPberry: retrieval-augmented Monte Carlo tree self-play with reasoning consistency for multi-hop question answering.
+In Findings of the Association for Computational Linguistics: ACL 2025, W. Che, J. Nabende, E. Shutova, and M. T. Pilehvar (Eds.),
+Vienna, Austria, pp. 11258–11276.
+External Links: Link,
+Document,
+ISBN 979-8-89176-256-5
+Cited by: §2.1.
+Li et al. (2025b)
+K. Li, Z. Zhang, H. Yin, L. Zhang, L. Ou, J. Wu, W. Yin, B. Li, Z. Tao, X. Wang, W. Shen, J. Zhang, D. Zhang, X. Wu, Y. Jiang, M. Yan, P. Xie, F. Huang, and J. Zhou
+WebSailor: navigating super-human reasoning for web agent.
+External Links: 2507.02592,
+Link
+Cited by: §1,
+§1,
+§1,
+§2.3,
+§4.7,
+§4.7,
+footnote 1.
+Li et al. (2025c)
+X. Li, J. Jin, G. Dong, H. Qian, Y. Zhu, Y. Wu, J. Wen, and Z. Dou
+WebThinker: empowering large reasoning models with deep research capability.
+External Links: 2504.21776,
+Link
+Cited by: §2.3.
+Li et al. (2025d)
+Z. Li, X. Guan, B. Zhang, S. Huang, H. Zhou, S. Lai, M. Yan, Y. Jiang, P. Xie, F. Huang, J. Zhang, and J. Zhou
+WebWeaver: structuring web-scale evidence with dynamic outlines for open-ended deep research.
+External Links: 2509.13312,
+Link
+Cited by: §2.3.
+Liu et al. (2025)
+H. Liu, Z. Wang, X. Chen, Z. Li, F. Xiong, Q. Yu, and W. Zhang
+HopRAG: multi-hop reasoning for logic-aware retrieval-augmented generation.
+In Findings of the Association for Computational Linguistics: ACL 2025, W. Che, J. Nabende, E. Shutova, and M. T. Pilehvar (Eds.),
+Vienna, Austria, pp. 1897–1913.
+External Links: Link,
+Document,
+ISBN 979-8-89176-256-5
+Cited by: §2.2,
+§5.2.
+Mialon et al. (2023)
+G. Mialon, C. Fourrier, C. Swift, T. Wolf, Y. LeCun, and T. Scialom
+GAIA: a benchmark for general ai assistants.
+External Links: 2311.12983,
+Link
+Cited by: §1,
+§4.7,
+footnote 1.
+Qiao et al. (2025)
+Z. Qiao, G. Chen, X. Chen, D. Yu, W. Yin, X. Wang, Z. Zhang, B. Li, H. Yin, K. Li, R. Min, M. Liao, Y. Jiang, P. Xie, F. Huang, and J. Zhou
+WebResearcher: unleashing unbounded reasoning capability in long-horizon agents.
+External Links: 2509.13309,
+Link
+Cited by: §2.3.
+Ram et al. (2023)
+O. Ram, Y. Levine, I. Dalmedigos, D. Muhlgay, A. Shashua, K. Leyton-Brown, and Y. Shoham
+In-context retrieval-augmented language models.
+Transactions of the Association for Computational Linguistics 11, pp. 1316–1331.
+External Links: Link,
+Document
+Cited by: §2.1.
+Ramesh et al. (2023)
+G. Ramesh, M. N. Sreedhar, and J. Hu
+Single sequence prediction over reasoning graphs for multi-hop QA.
+In Proceedings of the 61st Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers), A. Rogers, J. Boyd-Graber, and N. Okazaki (Eds.),
+Toronto, Canada, pp. 11466–11481.
+External Links: Link,
+Document
+Cited by: §2.2.
+Sagirova and Burtsev (2023)
+A. Sagirova and M. Burtsev
+Uncertainty guided global memory improves multi-hop question answering.
+In Proceedings of the 2023 Conference on Empirical Methods in Natural Language Processing, H. Bouamor, J. Pino, and K. Bali (Eds.),
+Singapore, pp. 4317–4328.
+External Links: Link,
+Document
+Cited by: §2.2.
+Selinger et al. (1979)
+P. G. Selinger, M. M. Astrahan, D. D. Chamberlin, R. A. Lorie, and T. G. Price
+Access path selection in a relational database management system.
+In Proceedings of the 1979 ACM SIGMOD International Conference on Management of Data,
+SIGMOD ’79, New York, NY, USA, pp. 23–34.
+External Links: ISBN 089791001X,
+Link,
+Document
+Cited by: §1,
+§3.3,
+§4.3.
+Shao et al. (2023)
+Z. Shao, Y. Gong, Y. Shen, M. Huang, N. Duan, and W. Chen
+Enhancing retrieval-augmented large language models with iterative retrieval-generation synergy.
+In Findings of the Association for Computational Linguistics: EMNLP 2023, H. Bouamor, J. Pino, and K. Bali (Eds.),
+Singapore, pp. 9248–9274.
+External Links: Link,
+Document
+Cited by: §2.2,
+§5.2.
+Shi et al. (2024)
+Z. Shi, S. Zhang, W. Sun, S. Gao, P. Ren, Z. Chen, and Z. Ren
+Generate-then-ground in retrieval-augmented generation for multi-hop question answering.
+In Proceedings of the 62nd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers), L. Ku, A. Martins, and V. Srikumar (Eds.),
+Bangkok, Thailand, pp. 7339–7353.
+External Links: Link,
+Document
+Cited by: §2.2,
+§5.2.
+Tao et al. (2025)
+Z. Tao, H. Shen, B. Li, W. Yin, J. Wu, K. Li, Z. Zhang, H. Yin, R. Ye, L. Zhang, X. Wang, P. Xie, J. Zhou, and Y. Jiang
+WebLeaper: empowering efficiency and efficacy in webagent via enabling info-rich seeking.
+External Links: 2510.24697,
+Link
+Cited by: §2.3.
+Trivedi et al. (2022)
+H. Trivedi, N. Balasubramanian, T. Khot, and A. Sabharwal
+MuSiQue: multihop questions via single-hop question composition.
+Transactions of the Association for Computational Linguistics 10, pp. 539–554.
+Cited by: §5.8.
+Wei et al. (2025)
+J. Wei, Z. Sun, S. Papay, S. McKinney, J. Han, I. Fulford, H. W. Chung, A. T. Passos, W. Fedus, and A. Glaese
+BrowseComp: a simple yet challenging benchmark for browsing agents.
+External Links: 2504.12516,
+Link
+Cited by: §2.2,
+§4.7,
+Table 2.
+Wu et al. (2025a)
+J. Wu, B. Li, R. Fang, W. Yin, L. Zhang, Z. Tao, D. Zhang, Z. Xi, G. Fu, Y. Jiang, P. Xie, F. Huang, and J. Zhou
+WebDancer: towards autonomous information seeking agency.
+External Links: 2505.22648,
+Link
+Cited by: §1,
+§2.3.
+Wu et al. (2025b)
+J. Wu, W. Yin, Y. Jiang, Z. Wang, Z. Xi, R. Fang, L. Zhang, Y. He, D. Zhou, P. Xie, and F. Huang
+WebWalker: benchmarking LLMs in web traversal.
+In Proceedings of the 63rd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers), W. Che, J. Nabende, E. Shutova, and M. T. Pilehvar (Eds.),
+Vienna, Austria, pp. 10290–10305.
+External Links: Link,
+Document,
+ISBN 979-8-89176-251-0
+Cited by: §2.3.
+Wu et al. (2025c)
+X. Wu, K. Li, Y. Zhao, L. Zhang, L. Ou, H. Yin, Z. Zhang, X. Yu, D. Zhang, Y. Jiang, P. Xie, F. Huang, M. Cheng, S. Wang, H. Cheng, and J. Zhou
+ReSum: unlocking long-horizon search intelligence via context summarization.
+External Links: 2509.13313,
+Link
+Cited by: §2.3.
+Xiao et al. (2024)
+S. Xiao, Z. Liu, P. Zhang, N. Muennighoff, D. Lian, and J. Nie
+C-pack: packed resources for general chinese embeddings.
+In Proceedings of the 47th International ACM SIGIR Conference on Research and Development in Information Retrieval,
+SIGIR ’24, New York, NY, USA, pp. 641–649.
+External Links: ISBN 9798400704314,
+Link,
+Document
+Cited by: §3.4,
+§4.3,
+§5.6.
+Yang et al. (2018)
+Z. Yang, P. Qi, S. Zhang, Y. Bengio, W. Cohen, R. Salakhutdinov, and C. D. Manning
+HotpotQA: a dataset for diverse, explainable multi-hop question answering.
+In Proceedings of the 2018 Conference on Empirical Methods in Natural Language Processing, E. Riloff, D. Chiang, J. Hockenmaier, and J. Tsujii (Eds.),
+Brussels, Belgium, pp. 2369–2380.
+External Links: Link,
+Document
+Cited by: §5.8.
+Yue et al. (2024)
+Z. Yue, H. Zeng, L. Shang, Y. Liu, Y. Zhang, and D. Wang
+Retrieval augmented fact verification by synthesizing contrastive arguments.
+In Proceedings of the 62nd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers), L. Ku, A. Martins, and V. Srikumar (Eds.),
+Bangkok, Thailand, pp. 10331–10343.
+External Links: Link,
+Document
+Cited by: §2.1.
+Zhu et al. (2024)
+R. Zhu, L. Weng, B. Ding, and J. Zhou
+Learned query optimizer: what is new and what is next.
+In Companion of the 2024 International Conference on Management of Data,
+SIGMOD ’24, New York, NY, USA, pp. 561–569.
+External Links: ISBN 9798400704222,
+Link,
+Document
+Cited by: §3.1.
+Zhu et al. (2025)
+R. Zhu, X. Liu, Z. Sun, Y. Wang, and W. Hu
+Mitigating lost-in-retrieval problems in retrieval augmented multi-hop question answering.
+In Proceedings of the 63rd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers), W. Che, J. Nabende, E. Shutova, and M. T. Pilehvar (Eds.),
+Vienna, Austria, pp. 22362–22375.
+External Links: Link,
+Document,
+ISBN 979-8-89176-251-0
+Cited by: §5.2,
+§5.3.
+Zhuang et al. (2024)
+Z. Zhuang, Z. Zhang, S. Cheng, F. Yang, J. Liu, S. Huang, Q. Lin, S. Rajmohan, D. Zhang, and Q. Zhang
+EfficientRAG: efficient retriever for multi-hop question answering.
+In Proceedings of the 2024 Conference on Empirical Methods in Natural Language Processing, Y. Al-Onaizan, M. Bansal, and Y. Chen (Eds.),
+Miami, Florida, USA, pp. 3392–3411.
+External Links: Link,
+Document
+Cited by: §2.2.
+Appendix A Prompts
+Prompts for Atomic Query Generation
+Please decompose the following problem into independent, retrievable atomic queries Q1Q_{1}…QnQ_{n}
+Each atomic query must meet ALL requirements below:
+1. Contain only one triple (subject, relation, object).
+2. No pronouns or ambiguous references — replace with full entities from the problem.
+3. Be directly retrievable from a KB or text corpus.
+4. Describe clearly what to retrieve, in natural language.
+5. Preserve ALL information in the original problem — do not omit any entity or relation.
+6. Output must be in strict JSON format as shown in the examples.
+—–
+[[[Examples]]]
+—–
+Problem: [[Problem]]
+Atomic Queries:
+Prompts for Determining Relationships between Atomic Queries
+For the given problem: [[query]]
+After decomposition, the atomic queries are: [[atomic queries]]
+Please determine semantic relationships type between two atomic queries:
+1 (Parent-Child Relationship): One query is the child node of the other (similar to a logical plan tree parent-child relationship).
+In this case, you must also output direct = 3 or 4:
+3 means Atom1 is the child of Atom2.
+4 means Atom2 is the child of Atom1.
+2 (Sibling Relationship): The two queries are sibling nodes, describing the same subject or parallel conditions.
+0 (Unrelated Relationship): The two queries describe completely different content and have no semantic connection.
+The output format must be strictly JSON, for example:
+{"relation_type": 1, "direct": 3} or {"relation_type": 2} or {"relation_type": 0}
+—–
+[[[Examples]]]
+—–
+The currently constructed logical query tree is: [[built_tree]]
+Determine the relationship between the following two atomic queries:
+Atom Query 1: [[atom1]]
+Atom Query 2: [[atom2]]
+Prompts for Converting Logical Query Trees into Natural Language Queries
+Convert the following logical query tree into a single coherent natural language query.
+Requirements:
+1. Integrate all nodes into one fluent question, preserving all entities and constraints.
+2. Use clear, unambiguous language, no pronouns or omissions.
+3. Output only the final natural language query — no explanation, no extra formatting.
+—–
+[[[Examples]]]
+—–
+Logical query tree: [[LogicalQueryTree]]
+Natural language query:
+Prompts for Rewriting Queries
+For the given original question: [[Query]]
+The current decomposed atomic query is: [[automic_query]]
+You are also given the previous questions and their answers that led to this atomic query: [[previous_his]]
+Task: Rewrite the current atomic query by integrating relevant information from the previous questions and answers, so that the rewritten query becomes self-contained, specific, and contextually grounded.
+—–
+[[[Examples]]]
+—–
+Output format: {"answer": "<rewritten\_query>"}
+where <rewritten_query> is the fully self-contained, contextually enriched query.
+Prompts for Generating LQTs by LLMs
+You are given a natural language query that involves complex, multi-step reasoning.
+Task:
+Directly construct a Logical Query Tree (LQT) for the given query.
+Definition of LQT:
+- An LQT is a directed acyclic graph (DAG).
+- Each node represents an atomic query corresponding to a single relational triple
+(subject, relation, object).
+- Each edge represents a semantic dependency, where a child node provides necessary information for its parent.
+—–
+Examples:
+Query: There was an early Christian poetic hymn composed by a late antique writer who passed away around the mid-5th century. The year of this writer’s death coincides with
+the last year of a scientific chronology that reconstructs environmental conditions from several centuries before the modern era. What is the name of this chronology?
+LQT:
+{
+’’nodes‘‘: [
+{’’id‘‘: ’’Q1‘‘, ’’query‘‘: ’’What were the
+early Christian hymns?‘‘},
+{’’id‘‘: ’’Q2‘‘, ’’query‘‘: ’’Which late
+antique authors composed Christian hymns?‘‘},
+{"id": ’’Q3‘‘, ’’query‘‘: ’’Which authors
+passed away around the middle of the 5th century?‘‘},
+{"id": ’’Q4‘‘, ’’query‘‘: ’’Which authors’
+years of death coincide with the final year
+of a scientific chronology?‘‘},
+{"id": ’’Q5‘‘, ’’query‘‘: ’’Which
+scientific chronologies reconstruct environmental
+conditions from several centuries
+before the modern era?‘‘},
+{"id": ’’Q6‘‘, ’’query‘‘: ’’What is the
+name of the scientific chronology?‘‘}
+],
+’’edges‘‘: [
+{’’from‘‘: ’’Q1‘‘, ’’to‘‘: ’’Q2‘‘},
+{’’from‘‘: ’’Q2‘‘, ’’to‘‘: ’’Q4‘‘},
+{’’from‘‘: ’’Q3‘‘, ’’to‘‘: ’’Q4‘‘},
+{’’from‘‘: ’’Q4‘‘, ’’to‘‘: ’’Q6‘‘},
+{’’from‘‘: ’’Q5‘‘, ’’to‘‘: ’’Q6‘‘}
+]
+}
+—–
+Query: [[Query]]
+LQT: [[LQT]]
+Appendix B Algorithm
+Algorithm 1 Logical Query Tree Construction
+1:
+Atomic queries 𝒬={q1,q2,…,qn}\mathcal{Q}=\{q_{1},q_{2},\ldots,q_{n}\}
+2:
+Optimized LQT T⋆T^{\star}
+3:
+Relation Preprocessing
+4:
+for all (qi,qj)(q_{i},q_{j}) with i<ji<j do
+5:
+ℛi,j←SemanticRelation​(qi,qj)\mathcal{R}_{i,j}\leftarrow\textsc{SemanticRelation}(q_{i},q_{j})
+6:
+end for
+7:
+Initialization
+8:
+for all qi∈𝒬q_{i}\in\mathcal{Q} do
+9:
+DP​[{qi}]←Tree​(qi)\textsc{DP}[\{q_{i}\}]\leftarrow\textsc{Tree}(q_{i})
+10:
+Cost​[{qi}]←0\textsc{Cost}[\{q_{i}\}]\leftarrow 0
+11:
+end for
+12:
+Dynamic Programming
+13:
+for k=2k=2 to |𝒬||\mathcal{Q}| do
+14:
+for all subsets S⊆𝒬S\subseteq\mathcal{Q} with |S|=k|S|=k do
+15:
+Cost​[S]←∞\textsc{Cost}[S]\leftarrow\infty
+16:
+for all partitions S=A∪BS=A\cup B, A∩B=∅A\cap B=\emptyset do
+17:
+if ViolatesRelation(A,B,ℛ)(A,B,\mathcal{R}) then
+18:
+continue
+19:
+end if
+20:
+if CreatesCycle(DP​[A],DP​[B])(\textsc{DP}[A],\textsc{DP}[B]) then
+21:
+continue
+22:
+end if
+23:
+𝒯←Merge​(DP​[A],DP​[B])\mathcal{T}\leftarrow\textsc{Merge}(\textsc{DP}[A],\textsc{DP}[B])
+24:
+C←Cost​[A]+Cost​[B]+TreeCost​(𝒯)C\leftarrow\textsc{Cost}[A]+\textsc{Cost}[B]+\textsc{TreeCost}(\mathcal{T})
+25:
+if C<Cost​[S]C<\textsc{Cost}[S] then
+26:
+Cost​[S]←C\textsc{Cost}[S]\leftarrow C
+27:
+DP​[S]←𝒯\textsc{DP}[S]\leftarrow\mathcal{T}
+28:
+end if
+29:
+end for
+30:
+end for
+31:
+end for
+32:
+return 𝒯⋆←DP​[𝒬]\mathcal{T}^{\star}\leftarrow\textsc{DP}[\mathcal{Q}]
+Appendix C Case Study
+To further demonstrate the advantages of our planning mechanism, we compare the detailed results of PlanRAG and ChainRAG on a toy example of ERP. As shown in Figure 677
+7
+Please note that PlanRAG and ChainRAG generate different sets of atomic queries in the example., PlanRAG explicitly identifies dependencies among atomic queries and executes them in topological order, thereby preventing error propagation and ultimately producing the correct answer. In contrast, ChainRAG executes sub-queries sequentially without explicit dependency planning, introducing early errors to propagate and affecting the final result88
+8
+Due to space limitations, the full execution flow of ChainRAG is not depicted in Figure 6.. This comparison result clearly demonstrates that PlanRAG suppresses error propagation through explicit logical planning, enhancing the accuracy and interpretability of RAG systems.
+Figure 6. LQT execution comparison of PlanRAG and ChainRAG on an representative ERP introduced in Section 1.
+and denote the generation and aggregation operation, respectively. For clarity, the retrieval operations are omitted.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

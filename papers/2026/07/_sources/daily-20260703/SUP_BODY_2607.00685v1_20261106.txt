@@ -1,0 +1,1173 @@
+M2Note: Continual Evolution of Vision Language Models via Mistake Notebook Learning
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Related Work
+3 Methodology
+3.1 Overview
+3.2 Problem Formulation
+3.3 The M2Note Evolution Protocol
+4 Experiments
+4.1 Main Results
+4.2 Ablation Study
+4.3 Qualitative Results
+5 Conclusion
+6 Limitation
+References
+A Prompts Used in the M2Note Framework
+A.1 Tuner Model Prompts
+A.2 Tuning Model Prompts
+B More Visualizations
+C Experimental Settings
+C.1 Implementation Details
+C.2 Benchmark Details
+License: arXiv.org perpetual non-exclusive license
+arXiv:2607.00685v1 [cs.MA] 01 Jul 2026
+M2Note: Continual Evolution of Vision Language Models via Mistake Notebook Learning
+Haiwen Li
+††thanks: Work done during the internship at AMAP, Alibaba.
+Jing Tang
+††thanks: Project Lead.
+Rui Chen
+Lei Sun
+Xiangxiang Chu
+Affiliation: AMAP, Alibaba Group
+Abstract
+Vision Language Models (VLMs) have demonstrated remarkable capabilities in multimodal reasoning tasks, yet they still suffer from recurring failures, such as skipping key visual checks, misapplying domain rules, and hallucinating unsupported concepts. Most existing solutions rely on supervised fine-tuning (SFT) and reinforcement learning (RL), which are expensive to iterate and can be brittle under distribution shift. To this end, we propose Multimodal Mistake Notebook Learning (M2Note), a training-free continual evolution framework that externalizes learning into an editable memory. M2Note transforms failed trajectories into compact subject–guidance notes: the subject summarizes the underlying domain and concept, while the guidance provides actionable verification steps that can be reused in future inference. At test time, M2Note retrieves relevant notes via multimodal retrieval-augmented generation (RAG) and appends them to the model context, steering reasoning away from previously observed pitfalls. To stabilize continual evolution, we adopt batch-level post-verification with rollback, which commits notebook edits only if they improve performance on the same batch, reducing noisy updates and preventing regressions. M2Note supports both self-evolving, where the same VLM acts as solver and supervisor, and cross-model evolving, where a stronger supervisor guides a weaker solver, enabling capability transfer without weight updates. Experiments on six multimodal reasoning benchmarks show consistent improvements across domains and backbones, while achieving strong cost and sample efficiency and remaining complementary to Chain-of-Thought (CoT) prompting.
+Figure 1: Overview of M2Note. (Left) The system updates an external mistake notebook from incorrect responses and retrieves task-relevant guidance at inference time to refine reasoning, for instance, limiting-reagent counting for saccharin. (Right) Accuracy gains on different benchmarks (e.g., MMMU Yue et al. (2024), MathVista Lu et al. (2023), and AI2D Kembhavi et al. (2016)) via M²Note, together with cost- and sample-efficiency comparisons.
+1 Introduction
+Vision Language Models (VLMs) Bordes et al. (2024); Hurst et al. (2024); Bai et al. (2025); Guo et al. (2025); Liu et al. (2023) have become a general interface for multimodal tasks, including STEM reasoning Yue et al. (2024); Lu et al. (2023); Wang et al. (2024); Qiao et al. (2025), chart and diagram understanding Masry et al. (2022); Kembhavi et al. (2016), document OCR Liu et al. (2024c); Yang et al. (2025), visual question answering Liu et al. (2024b); Chen et al. (2024); xAI (), and video understanding Li et al. (2024); Zhao et al. (2025); Yuan et al. (2026). Despite strong progress, VLMs in realistic settings still exhibit repeatable failure modes, such as missing key visual evidence or over-relying on superficial cues. Correcting such behaviors efficiently, without sacrificing robustness or requiring costly retraining, remains a practical challenge.
+The dominant adaptation paradigm is parameter-based post-training, such as supervised fine-tuning (SFT) Liu et al. (2023); Wei et al. (2022a) and reinforcement learning (RL) Schulman et al. (2017); Rafailov et al. (2023); Shao et al. (2024); Yu et al. (2025). Although effective, these methods are expensive, slow to iterate, and prone to regression. More importantly, once model weights are updated, test-time behavior becomes fixed, making continual improvement difficult in dynamic environments. This motivates growing interest in training-free adaptation through in-context steering.
+Existing training-free approaches mainly fall into two categories: ❶ prompt optimization methods Zhou et al. (2022); Yang et al. (2023); Pryzant et al. (2023) refine global instructions, but often provide advice that is too coarse to target recurring errors across diverse multimodal tasks; ❷ memory-based methods Zhao et al. (2024); Zhang et al. (2024a); Shinn et al. (2023); Zhang et al. (2025a) store instance-level experiences for retrieval, but they often lack abstraction, leading to redundant memories and limited generalization beyond superficially similar cases. These limitations are especially pronounced in multimodal settings, where visual inputs are highly diverse and sparse.
+To address this, we propose Multimodal Mistake Notebook Learning (M2Note), a tuning-free framework, which extends the learning-from-mistakes paradigm Zhang et al. (2024a); Su et al. (2025) to VLMs. M2Note maintains an external mistake notebook that stores structured subject-guidance pairs and retrieves relevant notes via multimodal embeddings Li et al. (2026); Zhang et al. (2024b) to augment the model context. Given a multimodal query, the VLM first recalls relevant notes and produces an answer. If the answer is incorrect, a reflective supervisor summarizes the failure into a high-level subject and concise actionable guidance, then writes or merges the resulting note into the notebook. In this way, recurring errors are distilled into compact, reusable experience, shifting adaptation from model parameter updates to semantic updates of an external notebook.
+Beyond being training-free, M2Note is designed as a closed-loop evolution protocol:
+generate →\rightarrow reflect →\rightarrow update →\rightarrow verify.
+Whenever notebook updates are proposed, the system re-evaluates the same batch with the updated notebook and accepts the change only if performance improves; otherwise, it rolls back. This conservative accept-if-improves mechanism stabilizes continual evolution and suppresses noisy updates. The framework supports both self-evolving, where the same VLM acts as solver and supervisor, and cross-model evolving, where a stronger VLM supervises a weaker one to transfer knowledge without any parameter updates.
+Experiments on six multimodal reasoning benchmarks show that M2Note consistently improves VLM performance. Compared with RL-based self-evolving methods such as VisPlay He et al. (2025), EvoLMM Thawakar et al. (2025), and Vision-Zero Wang et al. (2025a), M2Note achieves strong gains with substantially lower training cost and fewer samples, since it evolves only a compact external notebook rather than model parameters. We introduce the following technical components:
+•
+We present M2Note, a multimodal mistake notebook learning framework that improves VLM reasoning by storing and retrieving subject-level guidance in an external memory.
+•
+We propose a stable closed-loop evolution protocol with batch-level verification, supporting both self-evolving and cross-model evolving settings while remaining tuning-free.
+•
+We deliver consistent gains across six multimodal reasoning benchmarks, with strong cost and sample efficiency compared with SFT- and RL-based methods.
+2 Related Work
+VLMs and Multimodal Reasoning.
+Multimodal large language models (MLLMs) Radford et al. (2021); Bai et al. (2025); Liu et al. (2024a); Wang et al. (2025b); Hurst et al. (2024); Comanici et al. (2025) extend LLMs with visual perception and have achieved strong performance on multimodal understanding and reasoning tasks. Benchmarks such as MMMU Yue et al. (2024), MathVista Lu et al. (2023), AI2D Kembhavi et al. (2016), ChartQA Masry et al. (2022), MMStar Chen et al. (2024), and RealworldQA xAI () evaluate challenging abilities including STEM reasoning, diagram understanding, and real-world visual reasoning.
+Self-Evolving and Training-Free Adaptation.
+Recent self-evolving methods improve models via closed-loop interaction, often by assigning co-evolving roles (e.g., a challenger and a solver) to the same base model. Representative examples Huang et al. (2025); Wang et al. (2025a); He et al. (2025); Xu et al. (2026); Jia et al. (2026) use self-play to generate increasingly informative training signals and typically internalize the resulting improvements through parameter updates, such as supervised fine-tuning Wei et al. (2022a); Zhang et al. (2026) and reinforcement learning Schulman et al. (2017); Shao et al. (2024); Dai et al. (2026); Ji et al. (2025). While effective, these methods are costly and can be brittle under distribution shift Chen et al. (2023); Zeng et al. (2024); Zhai et al. (2025). Training-free alternatives instead adapt models through inference-time context, primarily including prompt optimization Wei et al. (2022b); Pryzant et al. (2023); Zhou et al. (2022); Yang et al. (2023) and memory-augmented inference Shinn et al. (2023); Zhao et al. (2024); Zhou et al. (2025); Zhang et al. (2025a); Cai et al. (2025); Ouyang et al. (2025). Within the latter, learning-from-mistakes methods Madaan et al. (2023); Zhang et al. (2024a); Zhao et al. (2024); Su et al. (2025) convert failures into reusable vexperience for future inference. Our work extends this paradigm to VLMs by distilling multimodal failures into compact subject-level guidance and updating memory with batch-level verification.
+3 Methodology
+3.1 Overview
+We propose Multimodal Mistake Notebook Learning (M2Note), a training-free framework that improves VLMs by maintaining an external mistake notebook. Unlike prior context-optimization methods mainly developed for text-only settings Su et al. (2025); Zheng et al. (); Wang et al. (2025c); Zhang et al. (2024a); Zhou et al. (2025), M2Note extends the learning-from-mistakes Su et al. (2025); Zhang et al. (2024a) paradigm to multimodal tasks.
+As illustrated in Figure 2, M2Note involves two roles: a Tuning Model (πθ\pi_{\theta}), which solves multimodal problems with retrieved notebook guidance, and a Tuner Model (πt​u​n​e​r\pi_{tuner}), which analyzes the Tuning Model’s errors and writes reusable guidance back into the notebook. The notebook is initialized as an external memory ℳ\mathcal{M} that stores structured triplets (s,g,e)(s,g,e), where ss denotes the subject, summarizing the underlying task and domain, gg denotes the corresponding guidance, i.e., concise recommendations associated with that subject, and e∈ℝde\in\mathbb{R}^{d} represents the embedding produced by a multimodal embedding model for retrieval. Examples of the notes are provided in Appendix B.
+The framework runs in a closed loop with three steps:
+❶ the Tuning Model retrieves relevant notes from ℳ\mathcal{M} and generates baseline responses;
+❷ the Tuner Model summarizes failed cases into new subject-guidance notes, and decides whether to add or merge them;
+❸ the system reruns the same batch with the updated memory and accepts the update only if the new memory improves batch-level performance; otherwise, it rolls back.
+Figure 2: The M2Note evolving protocol. M2Note improves a VLM through a closed loop with two roles: a Tuning Model for solving multimodal queries with retrieved notebook guidance, and a Tuner Model for analyzing mistakes and refining the notebook. The process consists of (i) Multimodal RAG-based Guidance Retrieval, where the Tuning Model retrieves relevant subject-guidance notes from memory to generate responses, and (ii) Batch-level Memory Refinement, where the Tuner Model summarizes failures into new or merged notes, after which the update is verified and accepted only if it improves batch-level performance.
+3.2 Problem Formulation
+M2Note can be formulated as a context optimization problem: instead of updating the parameters of πθ\pi_{\theta}, we refine only the external memory to maximize the expected reward, ensuring that the retrieved guidance provides effective assistance. Formally, let 𝒟\mathcal{D} denote a data distribution over multimodal queries (q,i)(q,i), optionally paired with yy (when the training split is available), where qq denotes the text question, ii the associated image, and yy the optional ground-truth answer when available. We seek an optimal memory ℳ∗\mathcal{M}^{*}:
+ℳ∗=arg⁡maxℳ​𝔼(q,i)∼𝒟​[R⁡(πθ​(z))],\displaystyle\mathcal{M}^{*}=\arg\max_{\mathcal{M}}\;\mathbb{E}_{(q,i)\sim\mathcal{D}}\Big[R\big(\pi_{\theta}(z)\big)\Big],
+(1)
+where​z=(q,i)⊕Ret⁡((q,i),ℳ),\displaystyle\text{where}~z=(q,i)\oplus\mathrm{Ret}((q,i),\mathcal{M}),
+where ⊕\oplus is context concatenation, and Ret⁡(⋅,⋅)\mathrm{Ret}(\cdot,\cdot) represents retrieving guidance from the notebook. We consider two instantiations of the reward function R⁡(⋅)R(\cdot):
+❶ Supervised setting. If ground-truth labels yy are available, the model response is first parsed into a final prediction, and R⁡(⋅)R(\cdot) is instantiated as a binary reward by comparing the parsed prediction against the ground truth, i.e., it returns 11 if they match and 00 otherwise; ❷ Label-free setting. If labels are unavailable, R⁡(⋅)R(\cdot) adopts an LLM-as-a-Judge Gu et al. (2024), which evaluates whether the response is correct given the input (and task instruction if available), and outputs a binary judgment as reward. In both cases, the optimization process is delegated to πt​u​n​e​r\pi_{tuner}, which identifies failures, summarizes guidance, and updates the memory.
+3.3 The M2Note Evolution Protocol
+As illustrated in Figure 2, M2Note follows a closed-loop protocol that iteratively retrieves guidance, updates memory from mistakes, and verifies whether the update should be kept.
+Multimodal RAG-based Guidance Retrieval.
+The Tuning Model πθ\pi_{\theta} uses the current memory ℳi\mathcal{M}_{i} in a multimodal RAG manner Lewis et al. (2020); Mei et al. (2025). For the ii-th iteration, given an input batch ℬi={(qk,tk)}k=1N\mathcal{B}_{i}=\{(q_{k},t_{k})\}_{k=1}^{N}, each query (qk,tk)(q_{k},t_{k}) is fed into a multimodal embedding model ℰ\mathcal{E} to obtain an embedding ek=ℰ⁡(qk,ik)∈ℝde_{k}=\mathcal{E}(q_{k},i_{k})\in\mathbb{R}^{d}. The system then computes the cosine similarity between eke_{k} and each note embedding in memory, ranks all notes by cosine similarity, and returns the top-KK results (the following shows K=1K=1):
+(sk,gk)\displaystyle(s_{k},g_{k})
+=argmax(s,g){⟨ek,e⟩∥ek∥​∥e∥|(s,g,e)∈ℳi,\displaystyle=\arg\max_{(s,g)}\left\{\frac{\langle e_{k},e\rangle}{\lVert e_{k}\rVert\,\lVert e\rVert}\;\middle|\;(s,g,e)\in\mathcal{M}_{i},\right.
+(2)
+⟨ek,e⟩∥ek∥​∥e∥>α}\displaystyle\left.\frac{\langle e_{k},e\rangle}{\lVert e_{k}\rVert\,\lVert e\rVert}>\alpha\right\}
+where ⟨ek,e⟩\langle e_{k},e\rangle denotes the inner product; ∥⋅∥\lVert\cdot\rVert denotes the ℓ2\ell_{2} normalization; and α\alpha controls the relevance of the retrieved content.
+The retrieved notes are concatenated as advisory context to the VLM input, i.e., zk=(qk,ik)⊕(sk,gk)z_{k}=(q_{k},i_{k})\oplus(s_{k},g_{k}). In addition, the Tuning Model is instructed to incorporate the extra context critically rather than follow it blindly, which helps to reduce hallucinations (Appendix A.2, Table 5 and Figure 5). The initial response, denoted as πθ​(zk)\pi_{\theta}(z_{k}), is fed into the reward function R⁡(⋅)R(\cdot). Aggregating and partitioning the responses within the batch yields two mutually exclusive sets: correct responses are collected into ℛi={k|R⁡(πθ​(zk))=1}\mathcal{R}_{i}=\{k~|~R(\pi_{\theta}(z_{k}))=1\}, while failed trajectories form ℛ~i={k|R⁡(πθ​(zk))=0}\tilde{\mathcal{R}}_{i}=\{k~|~R(\pi_{\theta}(z_{k}))=0\}. The batch accuracy is then computed as the performance baseline for the current iteration.
+Batch-Level Memory Refinement.
+Given the failure set ℛ~i\tilde{\mathcal{R}}_{i}, the Tuner Model πtuner\pi_{\text{tuner}} summarizes reusable guidance and proposes notebook updates. An update is accepted only if it improves batch-level performance; otherwise, it is rolled back.
+(1) Subject Extraction σ\sigma. For each failed sample index k∈ℛ~ik\in\tilde{\mathcal{R}}_{i}, the system infers a subject that summarizes the underlying concept of the query. Concretely, as shown below, we apply a prompted operator σ⁡(⋅)\sigma(\cdot) implemented by πtuner\pi_{\text{tuner}}:
+sk′=πtuner​(σ⁡(qk,ik)),k∈ℛ~i.s^{\prime}_{k}=\pi_{\text{tuner}}(\sigma(q_{k},i_{k})),\quad k\in\tilde{\mathcal{R}}_{i}.
+(3)
+The subject is expected to be domain-aware (e.g.,
+math, chemistry, or diagram understanding), specific enough to capture recurring error patterns, but not tied to instance-specific details (e.g., exact entities or numbers).
+(2) Guidance Synthesis ϕ\phi. Given a failed trajectory, πtuner\pi_{\text{tuner}} further generates a guidance that is directly actionable at inference time. The guidance is distilled from the failed response πθ​(zk)\pi_{\theta}(z_{k}) and the available feedback, abstracting the cause of failure into verification-oriented steps:
+gk′=πtuner​(ϕ⁡((qk,ik),πθ​(zk))),k∈ℛ~i,g^{\prime}_{k}=\pi_{\text{tuner}}(\phi((q_{k},i_{k}),\pi_{\theta}(z_{k}))),~k\in\tilde{\mathcal{R}}_{i},
+(4)
+where ϕ⁡(⋅)\phi(\cdot) is a prompted “mistake-to-guidance” operator. In practice, gk′g^{\prime}_{k} is constrained to be concise, structured, and oriented toward checks and invariants (e.g., “use the artist’s name to narrow down the search space” in Figure 2).
+(3) Subject Merging and Memory Update μ\mu.
+To avoid fragmentation, M2Note optionally merges new notes with existing ones. For each candidate note (sk′,gk′)(s^{\prime}_{k},g^{\prime}_{k}), the tuner predicts an edit action:
+ak=πtuner​(μ⁡(sk′,sk))∈{add,merge}.a_{k}=\pi_{\text{tuner}}(\mu(s^{\prime}_{k},s_{k}))\in\{\texttt{add},\texttt{merge}\}.
+(5)
+If ak=Mergea_{k}=\texttt{Merge}, πtuner\pi_{\text{tuner}} synthesizes the merged subject sk∗s_{k}^{*} and the merged guidance gk∗g_{k}^{*}; otherwise, they are set to sk′s^{\prime}_{k} and gk′g^{\prime}_{k}, respectively. For each newly created or merged note, we compute its embedding as ek∗=ℰ⁡(sk∗⊕gk∗)e_{k}^{*}=\mathcal{E}(s_{k}^{*}\oplus g_{k}^{*}). The updated memory ℳi′\mathcal{M}^{\prime}_{i} is obtained by incorporating all entries {(sk∗,gk∗,ek∗)}k=1N\{(s_{k}^{*},g_{k}^{*},e_{k}^{*})\}_{k=1}^{N} derived from this batch of data.
+(4) Batch-Level Post-Verification.
+After proposing ℳi′\mathcal{M}_{i}^{\prime}, we rerun the same batch using the updated memory. The batch-level accuracy before and after the update is computed by the formula:
+Acc​(ℬi|ℳ)=1N​∑k=1NR⁡(πθ​(zk|ℳ)).\text{Acc}(\mathcal{B}_{i}|\mathcal{M})=\frac{1}{N}\sum_{k=1}^{N}R(\pi_{\theta}(z_{k}|\mathcal{M})).
+(6)
+We accept the update if it improves performance:
+ℳi+1={ℳi′,if Acc​(ℬi|ℳi′)≥Acc​(ℬi|ℳi),ℳi,otherwise (rollback).\mathcal{M}_{i+1}=\begin{cases}\mathcal{M}^{\prime}_{i},&\text{if }\text{Acc}(\mathcal{B}_{i}|\mathcal{M}^{\prime}_{i})\geq\text{Acc}(\mathcal{B}_{i}|\mathcal{M}_{i}),\\
+\mathcal{M}_{i},&\text{otherwise (rollback)}.\end{cases}
+(7)
+This “accept-if-improves” rule enforces monotonic non-degradation at the batch level, making notebook evolution robust to occasional low-quality reflections. It also acts as an implicit regularizer that curbs uncontrolled notebook growth, since only useful notes survive. The pseudo-code of the overall procedure is shown in Algorithm 1, and all prompt templates are provided in Appendix A.
+Algorithm 1 M2Note evolving protocol
+Input: Tuning Model πθ\pi_{\theta}; Tuner Model πt​u​n​e​r\pi_{tuner}; Data Corpus 𝒟\mathcal{D}; Reward function R⁡(⋅)R(\cdot); RAG top-KK and α\alpha
+Output: Mistake Notebook ℳ\mathcal{M}
+1
+Initialize ℳ0←∅\mathcal{M}_{0}\leftarrow\emptyset ;
+2
+for each ℬi={(qk,ik)}k=1N\mathcal{B}_{i}=\{(q_{k},i_{k})\}_{k=1}^{N} sampled from 𝒟\mathcal{D} do
+// (1) Retrieve guidance and run baseline
+3
+for each k∈ℬik\in\mathcal{B}_{i} do
+4
+(sk,gk)←Ret⁡((qk,ik),ℳi,K,α)(s_{k},g_{k})\leftarrow\mathrm{Ret}((q_{k},i_{k}),\mathcal{M}_{i};K,\alpha) ;
+5
+zk=(qk,ik)⊕(sk,gk)z_{k}=(q_{k},i_{k})\oplus(s_{k},g_{k}) ;
+6
+Accb​a​s​e←1N​∑k=1NR⁡(πθ​(zk|ℳi))\mathrm{Acc}_{base}\leftarrow\frac{1}{N}\sum_{k=1}^{N}R(\pi_{\theta}(z_{k}|\mathcal{M}_{i})) ;
+// (2) Propose notebook edits from failures
+7
+Backup memory ℳi′←ℳi\mathcal{M}_{i}^{\prime}\leftarrow\mathcal{M}_{i} ;
+8
+for each kk such that R⁡(πθ​(zk|ℳi)=0𝐶𝐿𝑂𝑆𝐸R(\pi_{\theta}(z_{k}|\mathcal{M}_{i})=0 do
+9
+πt​u​n​e​r\pi_{tuner} generates a subject-guidance pair (sk′,gk′)(s_{k}^{\prime},g_{k}^{\prime}) and compares sks_{k} and sk′s_{k}^{\prime} to make an action aka_{k} ;
+10
+if ak=adda_{k}=\texttt{add} then
+11
+ℳi′←ℳi′∪(sk′,gk′,ℰ⁡(sk′⊕gk′))\mathcal{M}_{i}^{\prime}\leftarrow\mathcal{M}_{i}^{\prime}\cup(s_{k}^{\prime},g_{k}^{\prime},\mathcal{E}(s_{k}^{\prime}\oplus g_{k}^{\prime}))
+12
+else
+13
+πt​u​n​e​r\pi_{tuner} merges sk⊕sk′s_{k}\oplus s_{k}^{\prime} into sk∗s_{k}^{*} and gk⊕gk′g_{k}\oplus g_{k}^{\prime} into gk∗g_{k}^{*} ;
+14
+ℳi′←ℳi′∪(sk∗,gk∗,ℰ⁡(sk∗⊕gk∗))\mathcal{M}_{i}^{\prime}\leftarrow\mathcal{M}_{i}^{\prime}\cup(s_{k}^{*},g_{k}^{*},\mathcal{E}(s_{k}^{*}\oplus g_{k}^{*}))
+// (3) Batch-level post-verification with rollback
+15
+Rerun the batch ℬi\mathcal{B}_{i} with ℳi′\mathcal{M}_{i}^{\prime} and compute Accn​e​w←1N​∑k=1NR⁡(πθ​(zk|ℳi′))\mathrm{Acc}_{new}\leftarrow\frac{1}{N}\sum_{k=1}^{N}R(\pi_{\theta}(z_{k}|\mathcal{M}^{\prime}_{i})) ;
+16
+ℳi+1←ℳi′\mathcal{M}_{i+1}\leftarrow\mathcal{M}_{i}^{\prime} if Accn​e​w≥Accb​a​s​e\mathrm{Acc}_{new}\geq\mathrm{Acc}_{base} else roll back ℳi+1=ℳi\mathcal{M}_{i+1}=\mathcal{M}_{i} ;
+4 Experiments
+Experimental Settings. We adopt two experimental settings: ❶ Supervised manner. We hold out the test set for evaluation, and use data sampled from the training split to update and save the external mistake notebook, which is then used during evaluation. ❷ Test-time scaling (TTS). We directly evaluate on the test set while continuously updating the external memory online, allowing the model to improve progressively as testing proceeds.
+Evaluation Datasets and Metrics. We evaluate on six benchmarks covering three vision language domains: STEM/Math (MMMUval Yue et al. (2024), MathVista Lu et al. (2023)), General VQA (MMStar Chen et al. (2024), RealworldQA xAI ()), and Document OCR (AI2D Kembhavi et al. (2016), ChartQA Masry et al. (2022)). MMMU and MathVista emphasize multi-discipline reasoning and mathematical problem solving; MMStar and RealworldQA focus on open-world visual understanding; AI2D and ChartQA evaluate diagram/chart comprehension and text-grounded reasoning. Following prior work, we report accuracy (%) as the primary evaluation metric for all datasets. Among them, MMMU and MathVista are trained in a supervised manner, while the other benchmarks are evaluated using test-time scaling (TTS); please refer to Appendix C.2 for details.
+Table 1: Main results. We report accuracy and average score, together with the estimated training/API cost, the average number of entries in the memory (Mem), and the average number of tokens in the guidance (Len). ‡\ddagger denotes results reproduced by us with a specific answer-parsing strategy, and the best performance is in bold.
+Method
+Cost
+Mem
+Len
+STEM Puzzle
+General VQA
+Document OCR
+Avg.
+MMMUval
+MathVista
+MMStar
+RealworldQA
+AI2D
+ChartQA
+Self-Evolving: Compare with SFT- and RL-based methods
+Vision-Zero (Wang et al.)
+Basically
+–
+–
+58.8
+72.6
+65.2
+68.5
+84.5
+86.3
+72.65
+EvoLMM (Thawakar et al.)
+>$500>\$500
+–
+–
+52.0
+70.5
+–
+–
+83.4
+86.7
+–
+iReasoner (Sunil et al.)
+–
+–
+52.4
+69.7
+–
+–
+83.9
+85.8
+–
+VisPlay (He et al.)
+–
+–
+54.9
+68.2
+65.1
+69.0
+–
+86.2
+–
+Self-Evolving: Qwen3-VL-8B-Instruct (Open-source)
+Vanilla†
+–
+–
+–
+67.1
+73.2
+62.1
+73.2
+80.8
+89.6
+74.3
+w/ DPE (Jia et al.)
+>$500>\$500
+–
+–
+69.1( ↑\uparrow2.0 )
+76.2( ↑\uparrow3.0 )
+62.1
+72.1( ↓\downarrow1.1 )
+–
+84.8( ↓\downarrow4.8 )
+–
+w/ M2Note
+≈$3\approx\$3
+50
+261
+68.4( ↑\uparrow1.3 )
+77.3( ↑\uparrow4.1 )
+63.9( ↑\uparrow1.8 )
+75.4( ↑\uparrow2.2 )
+82.1( ↑\uparrow1.3 )
+89.9( ↑\uparrow0.3 )
+76.2( ↑\uparrow1.9 )
+w/ CoT
+–
+–
+–
+68.8
+82.9
+62.9
+78.0
+81.3
+91.7
+77.6
+w/ CoT+M2Note
+≈$4\approx\$4
+32
+315
+69.4( ↑\uparrow0.6 )
+83.9( ↑\uparrow1.0 )
+64.9( ↑\uparrow2.0 )
+78.8( ↑\uparrow0.8 )
+81.7( ↑\uparrow0.4 )
+91.7
+78.4( ↑\uparrow0.8 )
+Self-Evolving: Qwen3-VL-Plus (Proprietary)
+Vanilla†
+–
+–
+–
+77.9
+78.0
+68.3
+78.2
+85.9
+88.5
+79.5
+w/ M2Note
+≈$7\approx\$7
+28
+462
+79.7( ↑\uparrow1.8 )
+80.1( ↑\uparrow2.1 )
+69.4( ↑\uparrow1.1 )
+79.7( ↑\uparrow1.5 )
+86.5( ↑\uparrow0.6 )
+89.5( ↑\uparrow1.0 )
+80.8( ↑\uparrow1.3 )
+Self-Evolving: GPT-5.4 (Proprietary)
+Vanilla†
+–
+–
+–
+77.1
+77.2
+66.5
+80.8
+85.6
+85.6
+78.8
+w/ M2Note
+≈$7\approx\$7
+28
+462
+77.9( ↑\uparrow0.8 )
+78.0( ↑\uparrow0.8 )
+67.8( ↑\uparrow1.3 )
+81.8( ↑\uparrow1.0 )
+86.1( ↑\uparrow0.5 )
+85.8( ↑\uparrow0.2 )
+79.6( ↑\uparrow0.8 )
+Cross-Model Evolving: Qwen3-VL-8B-Instruct (Tuning) and Qwen3-VL-Plus (Tuner)
+Vanilla†
+–
+–
+–
+67.1
+73.2
+62.1
+73.2
+80.8
+89.6
+74.3
+w/ M2Note
+≈$5\approx\$5
+43
+445
+68.9( ↑\uparrow1.8 )
+78.3( ↑\uparrow5.1 )
+64.0( ↑\uparrow1.9 )
+77.1( ↑\uparrow3.9 )
+81.0( ↑\uparrow0.2 )
+90.1( ↑\uparrow0.5 )
+76.6( ↑\uparrow2.3 )
+Implementation Details. Our M2Note does not require training model parameters; it only updates a mistake notebook stored as external memory in the JSONL format. We evaluate three VLMs: the open-source Qwen3-VL-8B-Instruct Bai et al. (2025), the closed-source Qwen3-VL-Plus Bai et al. (2025) and GPT-5.4 Hurst et al. (2024). For multimodal RAG, we use Qwen3-VL-Embedding Li et al. (2026) as the embedding model. In addition to these models, all ablation variants are also implemented through API requests. Unless otherwise specified, we set the RAG top-KK to K=1K=1 and the RAG threshold to α=0.4\alpha=0.4. The batch size for both training and inference is 1616. For supervised experiments on MMMU and MathVista, we run 1010 and 2020 training steps, respectively. More details can be found in Appendix C.1.
+4.1 Main Results
+Table 1 reports the main results of M2Note on six multimodal reasoning benchmarks: ❶ Consistent gains across domains and backbones. M2Note yields consistent improvements on different domains, and the gains hold for both an open-source backbone and a stronger proprietary backbone. ❷ Cost- and sample-efficiency. Compared to RL-based self-evolving approaches, M2Note achieves competitive or even better performance with dramatically lower cost via pure API requests. Under the same backbone model (Qwen3-VL-8B-Instruct), M2Note matches or slightly outperforms DPE Jia et al. (2026) while avoiding RL-style training overhead. ❸ Multiple evolving modes.
+M2Note supports both self-evolving (single model acts as both the tuning and tuner models) and cross-model evolving (a stronger tuner model supervises a weaker tuning model), enabling capability transfer without any weight updates. ❹ CoT compatibility. M2Note can work together with Chain-of-Thought (CoT) prompting Brown et al. (2020); Wei et al. (2022b), leading to further gains over either CoT or M2Note alone. ❺ Compact notebook with interpretable scaling trends. We observe that stronger backbones make fewer mistakes and require fewer notebook entries (Mem), while a stronger tuner (Qwen3-VL-Plus) tends to produce more detailed guidance, resulting in longer length (Len).
+(a) Batch size sensitivity.
+(b) Evolving as training progresses.
+(c) Ablation study of the RAG settings.
+Figure 3: Effects of different hyperparameters on performance and notebook size. Experiments are conducted on MathVista with Qwen3-VL-8B-Instruct.
+4.2 Ablation Study
+Sensitivity Analysis of Hyperparameters. Results in Figure 3(a) and 3(b) reveal two trends: ❶ M2Note is relatively insensitive to batch size. Across a wide range (1–32), test accuracy remains stable at around 76%–77.4%, suggesting that the closed-loop update does not depend heavily on a specific batch size. Moderate batch sizes (e.g., 8 or 16) perform best, likely because they support more robust batch-level memory refinement and make the verify stage more reliable. Meanwhile, notebook size does not increase monotonically with batch size (about 41–61 entries), indicating that subject-level merging prevents memory from scaling directly with the batch. ❷ As training progresses, the notebook gradually expands (15 to 67 entries), while accuracy improves from 73.2% to 76.6%. Although there is some fluctuation around step 15, the overall upward trend suggests that continued evolution accumulates reusable guidance and improves test generalization.
+Multimodal RAG Settings. Figure 3(c) studies the effect of the retrieval threshold α\alpha and the retrieval top-KK on MathVista (Qwen3-VL-8B-Instruct). Increasing α\alpha makes the system more conservative, reducing the number of queries that trigger note insertion; as fewer queries retrieve any guidance, batch performance remains unchanged before and after the update, thus shrinking the final notebook size. In terms of accuracy, a moderate threshold performs best: α=0.4\alpha{=}0.4 achieves the highest accuracy, while overly strict retrieval (e.g., α=0.8\alpha{=}0.8) disables the notebook and degrades performance. We also observe that the system is robust to the retrieval top-KK, with performance varying only slightly. Overall, we prefer a smaller value (K=1K{=}1 by default) to reduce the risk of hallucinations.
+Effectiveness of Batch-Level Post-Verification. Table 2 examines the batch-level post-verification, namely accept-if-improves. For Qwen3-VL-8B-Instruct, enabling post verification yields the best overall results, notably improving MathVista (73.2 →\rightarrow 77.3) and MMMUval (67.1 →\rightarrow 68.4), showing that filtering noisy updates stabilizes evolution and makes the accumulated notes more reliable. Without post verification, performance becomes less consistent (e.g., a drop on MMMUval), indicating that blindly committing proposed notes may introduce harmful or noisy guidance. For the stronger Qwen3-VL-Plus backbone, the effect is smaller but still positive on average, suggesting that as the base model makes fewer mistakes, the notebook receives fewer high-impact updates, yet conservative verification remains useful for preventing degradation.
+Table 2: Effectiveness of batch-level post-verification. We report results on three benchmarks across two backbones. Best results are marked in bold.
+Method
+MathVista
+MMMUval
+MMStar
+Self-Evolving: Qwen3-VL-8B-Instruct (Open-source)
+Vanilla
+73.2
+67.1
+62.1
+w/o Batch-Level Post-Verification
+76.2
+65.7
+62.7
+w/ Batch-Level Post-Verification
+77.3
+68.4
+63.9
+Self-Evolving: Qwen3-VL-Plus (Proprietary)
+Vanilla
+78.0
+77.9
+68.3
+w/o Batch-Level Post-Verification
+80.4
+77.0
+69.6
+w/ Batch-Level Post-Verification
+80.1
+79.7
+69.4
+Ablation on retrieval embeddings. We study how the embedding model and input modality affect M2Note as shown in Table 3. Using a text-only embedding model (Qwen3-Embedding) can improve MathVista, but tends to generalize worse on other benchmarks such as MMStar. In contrast, VLM-based embedding models (Qwen3/2.5-VL-Embedding) that encode both image and text consistently achieve better performance, suggesting that multimodal indexing better captures the visual cues needed to retrieve relevant notes. This is further supported by the modality ablation: using a single modality, either image or text, is inferior to using both, indicating that visual and textual signals are complementary for robust note retrieval.
+Table 3: Impact of different embedding models and retrieval modes. We report results using Qwen3-VL-Instruct-8B. Best results are marked in bold.
+Embedding Model
+Image
+Text
+MathVista
+MMMUval
+MMStar
+Self-Evolving: Qwen3-VL-8B-Instruct (Open-source)
+Vanilla
+-
+-
+73.2
+67.1
+62.1
+Qwen3-Embedding (Zhang et al.)
+-
+✓
+75.5
+66.6
+59.1
+Qwen2.5-VL-Embedding (Li et al.)
+✓
+✓
+77.3
+66.2
+63.2
+Qwen3-VL-Embedding (Li et al.)
+✓
+✗
+76.3
+66.0
+63.0
+Qwen3-VL-Embedding (Li et al.)
+✗
+✓
+77.1
+66.2
+62.3
+Qwen3-VL-Embedding (Li et al.)
+✓
+✓
+77.3
+68.4
+63.9
+Figure 4: Qualitative results. For a STEM (biochemistry) question and a document understanding question, the baseline tends to rely on superficial cues and makes incorrect selections, while M2Note retrieves subject-specific guidance from the external mistake notebook and corrects the reasoning by enforcing key structural checks (e.g., carbonyl position for aldose/ketose; option-to-cluster mapping for Belbin roles).
+Notebook transfer across models. We evaluate whether an evolved mistake notebook can transfer across different VLMs (Table 4). Specifically, we first self-evolve a notebook with one backbone (e.g., Qwen3-VL-8B-Instruct or Qwen3-VL-Plus), then freeze it and use it as external guidance for a different tuning model, without further evolution or parameter updates. Overall, the transferred notebooks remain effective, indicating that M2Note captures partially model-agnostic and reusable guidance. However, cross-model transfer is not always risk-free, and mismatched guidance can hurt performance in some cases. Moreover, compared with self-evolved notebooks in Table 1, transferred notebooks generally yield smaller gains, suggesting that the strongest improvements come from adapting to each model’s own failure patterns.
+Table 4: Notebook transfer across different VLMs. We report results using three different VLMs.
+Tuning Model
+Mem
+Len
+MathVista
+MMMUval
+MMStar
+Notebook obtained via self-evolving Qwen3-VL-8B-Instruct
+Qwen3-VL-Plus (Bai et al.)
+–
+–
+78.0
+77.9
+68.3
+w/ Specific Notebook
+61
+261
+78.7( ↑\uparrow0.7 )
+76.8( ↓\downarrow1.1 )
+68.6( ↑\uparrow0.3 )
+Qwen3-VL-32B-Instruct (Bai et al.)
+–
+–
+81.1
+73.1
+67.8
+w/ Specific Notebook
+61
+261
+81.4( ↑\uparrow0.4 )
+74.1( ↑\uparrow1.0 )
+68.1( ↑\uparrow0.3 )
+Notebook obtained via self-evolving Qwen3-VL-Plus
+Qwen3-VL-8B-Instruct (Bai et al.)
+–
+–
+73.2
+67.1
+62.1
+w/ Specific Notebook
+33
+469
+74.7( ↑\uparrow1.5 )
+67.4( ↑\uparrow0.3 )
+62.7( ↑\uparrow0.6 )
+4.3 Qualitative Results
+Fig. 4 presents two representative cases illustrating how M2Note improves multimodal reasoning. In the STEM (biochemistry) example on the left, the baseline gives a plausible explanation but misidentifies key structural cues, leading to an incorrect classification. With M2Note, the model retrieves subject-level guidance from the external mistake notebook (e.g., locate the carbonyl and verify its position), which enforces essential structural checks and corrects the conclusion. In the diagram understanding example on the right, the baseline tends to pick an option that sounds reasonable without strictly aligning choices to the diagram’s defined taxonomy, making it vulnerable to introducing hallucinations. M2Note retrieves guidance that explicitly requires option-to-cluster mapping and eliminates elements not present in the reference model, yielding the correct answer. More visualizations, including case analyses and mistake-notebook visualizations, are provided in Appendix B (Figure 5).
+5 Conclusion
+We introduce M2Note, a training-free framework for continually improving VLMs through multimodal mistake notebook learning. Instead of updating model weights, M2Note distills model failures into reusable subject-specific guidance and retrieves relevant notes at inference time via multimodal RAG, helping the model verify its reasoning and avoid repeated errors. A key mechanism is batch-level accept-if-improves verification, which filters noisy notebook updates and stabilizes continual evolution by retaining only beneficial changes. Across six benchmarks covering STEM/math reasoning, general VQA, and document understanding, M2Note yields consistent gains in both self-evolving and cross-model evolving settings, while also combining effectively with CoT prompting. Overall, these results suggest that reusing verified failure cases provides a practical and effective way to enhance VLM robustness at deployment.
+6 Limitation
+M2Note evolves in a way that resembles how humans learn from experience: instead of rewriting one’s “brain” (model weights), it repeatedly summarizes failures into reusable rules and consults them when facing similar situations. This mechanism is most effective when mistakes exhibit recurring structure, so that a distilled note can be reliably reused. As a result, M2Note tends to work best in relatively narrow domains (e.g., math reasoning), where tasks share stable abstractions and retrieved guidance is more likely to transfer. In broad domains with long-tail visual diversity, relevant notes can be harder to retrieve, and mismatched guidance may introduce misleading context or amplify hallucinations, making continual evolution less stable. These limitations suggest two directions: ❶ building more generalizable notebooks through stronger abstraction and a more reliable post-update verification strategy, so that notes transfer beyond near-duplicate failures and harmful guidance is less likely to be retrieved; and ❷ enriching notes beyond text (e.g., reference images, tool-use traces, structured checklists) to provide more grounded and actionable guidance.
+References
+Bai et al. (2025)
+S. Bai, Y. Cai, R. Chen, et al.
+Qwen3-vl technical report.
+External Links: 2511.21631,
+Link
+Cited by: §1,
+§2,
+Table 4,
+Table 4,
+Table 4,
+§4.
+Bordes et al. (2024)
+F. Bordes, R. Y. Pang, A. Ajay, et al.
+An introduction to vision-language modeling.
+External Links: 2405.17247,
+Link
+Cited by: §1.
+Brown et al. (2020)
+T. Brown, B. Mann, N. Ryder, M. Subbiah, J. D. Kaplan, P. Dhariwal, A. Neelakantan, P. Shyam, G. Sastry, A. Askell, et al.
+Language models are few-shot learners.
+Advances in neural information processing systems 33, pp. 1877–1901.
+Cited by: §4.1.
+Cai et al. (2025)
+Y. Cai, S. Cai, Y. Shi, Z. Xu, L. Chen, Y. Qin, X. Tan, G. Li, Z. Li, H. Lin, et al.
+Training-free group relative policy optimization.
+arXiv preprint arXiv:2510.08191.
+Cited by: §2.
+Chen et al. (2023)
+B. Chen, C. Shu, E. Shareghi, N. Collier, K. Narasimhan, and S. Yao
+Fireact: toward language agent fine-tuning.
+arXiv preprint arXiv:2310.05915.
+Cited by: §2.
+Chen et al. (2024)
+L. Chen, J. Li, X. Dong, P. Zhang, Y. Zang, Z. Chen, H. Duan, J. Wang, Y. Qiao, D. Lin, et al.
+Are we on the right way for evaluating large vision-language models?.
+Advances in Neural Information Processing Systems 37, pp. 27056–27087.
+Cited by: §C.1,
+§C.2,
+§C.2,
+§1,
+§2,
+§4.
+Comanici et al. (2025)
+G. Comanici, E. Bieber, M. Schaekermann, I. Pasupat, N. Sachdeva, I. Dhillon, M. Blistein, O. Ram, D. Zhang, E. Rosen, et al.
+Gemini 2.5: pushing the frontier with advanced reasoning, multimodality, long context, and next generation agentic capabilities.
+arXiv preprint arXiv:2507.06261.
+Cited by: §2.
+Dai et al. (2026)
+Y. Dai, Y. Ji, X. Zhang, Y. Wang, X. Chu, and Z. Lu
+Harder is better: boosting mathematical reasoning via difficulty-aware grpo and multi-aspect question reformulation.
+arXiv preprint arXiv:2601.20614.
+Cited by: §2.
+Gu et al. (2024)
+J. Gu, X. Jiang, Z. Shi, H. Tan, X. Zhai, C. Xu, W. Li, Y. Shen, S. Ma, H. Liu, et al.
+A survey on llm-as-a-judge.
+The Innovation.
+Cited by: §3.2.
+Guo et al. (2025)
+D. Guo, F. Wu, F. Zhu, F. Leng, G. Shi, H. Chen, H. Fan, J. Wang, J. Jiang, J. Wang, et al.
+Seed1. 5-vl technical report.
+arXiv preprint arXiv:2505.07062.
+Cited by: §1.
+He et al. (2025)
+Y. He, C. Huang, Z. Li, J. Huang, and Y. Yang
+VisPlay: self-evolving vision-language models from images.
+External Links: 2511.15661,
+Link
+Cited by: §1,
+§2,
+Table 1.
+Huang et al. (2025)
+C. Huang, W. Yu, X. Wang, H. Zhang, Z. Li, R. Li, J. Huang, H. Mi, and D. Yu
+R-zero: self-evolving reasoning llm from zero data.
+arXiv preprint arXiv:2508.05004.
+Cited by: §2.
+Hurst et al. (2024)
+A. Hurst, A. Lerer, A. P. Goucher, A. Perelman, A. Ramesh, A. Clark, A. Ostrow, A. Welihinda, A. Hayes, A. Radford, et al.
+Gpt-4o system card.
+arXiv preprint arXiv:2410.21276.
+Cited by: §1,
+§2,
+§4.
+Ji et al. (2025)
+Y. Ji, Z. Ma, Y. Wang, G. Chen, X. Chu, and L. Wu
+Tree search for llm agent reinforcement learning.
+arXiv preprint arXiv:2509.21240.
+Cited by: §2.
+Jia et al. (2026)
+H. Jia, C. Jiang, S. Zhang, and W. Ye
+From blind spots to gains: diagnostic-driven iterative training for large multimodal models.
+External Links: 2602.22859,
+Link
+Cited by: §2,
+§4.1,
+Table 1.
+Kembhavi et al. (2016)
+A. Kembhavi, M. Salvato, E. Kolve, M. Seo, H. Hajishirzi, and A. Farhadi
+A diagram is worth a dozen images.
+In European conference on computer vision,
+pp. 235–251.
+Cited by: §C.1,
+§C.2,
+§C.2,
+Figure 1,
+§1,
+§2,
+§4.
+Lewis et al. (2020)
+P. Lewis, E. Perez, A. Piktus, F. Petroni, V. Karpukhin, N. Goyal, H. Küttler, M. Lewis, W. Yih, T. Rocktäschel, et al.
+Retrieval-augmented generation for knowledge-intensive nlp tasks.
+Advances in neural information processing systems 33, pp. 9459–9474.
+Cited by: §A.2,
+§3.3.
+Li et al. (2024)
+K. Li, Y. Wang, Y. He, Y. Li, Y. Wang, Y. Liu, Z. Wang, J. Xu, G. Chen, P. Luo, et al.
+Mvbench: a comprehensive multi-modal video understanding benchmark.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 22195–22206.
+Cited by: §1.
+Li et al. (2026)
+M. Li, Y. Zhang, D. Long, K. Chen, S. Song, S. Bai, Z. Yang, P. Xie, A. Yang, D. Liu, J. Zhou, and J. Lin
+Qwen3-vl-embedding and qwen3-vl-reranker: a unified framework for state-of-the-art multimodal retrieval and ranking.
+External Links: 2601.04720,
+Link
+Cited by: §1,
+Table 3,
+Table 3,
+Table 3,
+Table 3,
+§4.
+Liu et al. (2024a)
+H. Liu, C. Li, Y. Li, and Y. J. Lee
+Improved baselines with visual instruction tuning.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 26296–26306.
+Cited by: §2.
+Liu et al. (2023)
+H. Liu, C. Li, Q. Wu, and Y. J. Lee
+Visual instruction tuning.
+Advances in neural information processing systems 36, pp. 34892–34916.
+Cited by: §1,
+§1.
+Liu et al. (2024b)
+Y. Liu, H. Duan, Y. Zhang, B. Li, S. Zhang, W. Zhao, Y. Yuan, J. Wang, C. He, Z. Liu, et al.
+Mmbench: is your multi-modal model an all-around player?.
+In European conference on computer vision,
+pp. 216–233.
+Cited by: §1.
+Liu et al. (2024c)
+Y. Liu, Z. Li, M. Huang, B. Yang, W. Yu, C. Li, X. Yin, C. Liu, L. Jin, and X. Bai
+Ocrbench: on the hidden mystery of ocr in large multimodal models.
+Science China Information Sciences 67 (12), pp. 220102.
+Cited by: §1.
+Lu et al. (2023)
+P. Lu, H. Bansal, T. Xia, J. Liu, C. Li, H. Hajishirzi, H. Cheng, K. Chang, M. Galley, and J. Gao
+Mathvista: evaluating mathematical reasoning of foundation models in visual contexts.
+arXiv preprint arXiv:2310.02255.
+Cited by: §C.1,
+§C.2,
+§C.2,
+Figure 1,
+§1,
+§2,
+§4.
+Madaan et al. (2023)
+A. Madaan, N. Tandon, P. Gupta, S. Hallinan, L. Gao, S. Wiegreffe, U. Alon, N. Dziri, S. Prabhumoye, Y. Yang, et al.
+Self-refine: iterative refinement with self-feedback.
+Advances in neural information processing systems 36, pp. 46534–46594.
+Cited by: §2.
+Masry et al. (2022)
+A. Masry, X. L. Do, J. Q. Tan, S. Joty, and E. Hoque
+Chartqa: a benchmark for question answering about charts with visual and logical reasoning.
+In Findings of the association for computational linguistics: ACL 2022,
+pp. 2263–2279.
+Cited by: §C.1,
+§C.2,
+§C.2,
+§1,
+§2,
+§4.
+Mei et al. (2025)
+L. Mei, S. Mo, Z. Yang, and C. Chen
+A survey of multimodal retrieval-augmented generation.
+arXiv preprint arXiv:2504.08748.
+Cited by: §A.2,
+§3.3.
+Muennighoff et al. (2025)
+N. Muennighoff, Z. Yang, W. Shi, X. L. Li, L. Fei-Fei, H. Hajishirzi, L. Zettlemoyer, P. Liang, E. Candès, and T. B. Hashimoto
+S1: simple test-time scaling.
+In Proceedings of the 2025 Conference on Empirical Methods in Natural Language Processing,
+pp. 20286–20332.
+Cited by: §C.1.
+Ouyang et al. (2025)
+S. Ouyang, J. Yan, I. Hsu, Y. Chen, K. Jiang, Z. Wang, R. Han, L. T. Le, S. Daruki, X. Tang, et al.
+Reasoningbank: scaling agent self-evolving with reasoning memory.
+arXiv preprint arXiv:2509.25140.
+Cited by: §2.
+Pryzant et al. (2023)
+R. Pryzant, D. Iter, J. Li, Y. Lee, C. Zhu, and M. Zeng
+Automatic prompt optimization with “gradient descent” and beam search.
+In Proceedings of the 2023 conference on empirical methods in natural language processing,
+pp. 7957–7968.
+Cited by: §1,
+§2.
+Qiao et al. (2025)
+R. Qiao, Q. Tan, G. Dong, M. MinhuiWu, C. Sun, X. Song, J. Wang, Z. Gongque, S. Lei, Y. Zhang, et al.
+We-math: does your large multimodal model achieve human-like mathematical reasoning?.
+In Proceedings of the 63rd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers),
+pp. 20023–20070.
+Cited by: §1.
+Radford et al. (2021)
+A. Radford, J. W. Kim, C. Hallacy, A. Ramesh, G. Goh, S. Agarwal, G. Sastry, A. Askell, P. Mishkin, J. Clark, et al.
+Learning transferable visual models from natural language supervision.
+In International conference on machine learning,
+pp. 8748–8763.
+Cited by: §2.
+Rafailov et al. (2023)
+R. Rafailov, A. Sharma, E. Mitchell, C. D. Manning, S. Ermon, and C. Finn
+Direct preference optimization: your language model is secretly a reward model.
+Advances in neural information processing systems 36, pp. 53728–53741.
+Cited by: §1.
+Schulman et al. (2017)
+J. Schulman, F. Wolski, P. Dhariwal, A. Radford, and O. Klimov
+Proximal policy optimization algorithms.
+External Links: 1707.06347,
+Link
+Cited by: §1,
+§2.
+Shao et al. (2024)
+Z. Shao, P. Wang, Q. Zhu, R. Xu, J. Song, X. Bi, H. Zhang, M. Zhang, Y. K. Li, Y. Wu, and D. Guo
+DeepSeekMath: pushing the limits of mathematical reasoning in open language models.
+External Links: 2402.03300,
+Link
+Cited by: §1,
+§2.
+Shinn et al. (2023)
+N. Shinn, F. Cassano, A. Gopinath, K. Narasimhan, and S. Yao
+Reflexion: language agents with verbal reinforcement learning.
+Advances in neural information processing systems 36, pp. 8634–8652.
+Cited by: §1,
+§2.
+Su et al. (2025)
+X. Su, Y. Zhang, H. Luo, X. Liu, and L. Huang
+Mistake notebook learning: batch-clustered failures for training-free agent adaptation.
+arXiv preprint arXiv:2512.11485.
+Cited by: §1,
+§2,
+§3.1.
+Sunil et al. (2026)
+M. Sunil, M. Venmathimaran, and M. S. Kavitha
+IReasoner: trajectory-aware intrinsic reasoning supervision for self-evolving large multimodal models.
+External Links: 2601.05877,
+Link
+Cited by: Table 1.
+Thawakar et al. (2025)
+O. Thawakar, S. Venkatraman, R. Thawkar, A. Shaker, H. Cholakkal, R. M. Anwer, S. Khan, and F. Khan
+EvoLMM: self-evolving large multimodal models with continuous rewards.
+External Links: 2511.16672,
+Link
+Cited by: §1,
+Table 1.
+Wang et al. (2024)
+K. Wang, J. Pan, W. Shi, Z. Lu, H. Ren, A. Zhou, M. Zhan, and H. Li
+Measuring multimodal mathematical reasoning with math-vision dataset.
+Advances in Neural Information Processing Systems 37, pp. 95095–95169.
+Cited by: §1.
+Wang et al. (2025a)
+Q. Wang, B. Liu, T. Zhou, J. Shi, Y. Lin, Y. Chen, H. H. Li, K. Wan, and W. Zhao
+Vision-zero: scalable vlm self-improvement via strategic gamified self-play.
+External Links: 2509.25541,
+Link
+Cited by: §1,
+§2,
+Table 1.
+Wang et al. (2025b)
+W. Wang, Z. Gao, L. Gu, H. Pu, L. Cui, X. Wei, Z. Liu, L. Jing, S. Ye, J. Shao, et al.
+Internvl3. 5: advancing open-source multimodal models in versatility, reasoning, and efficiency.
+arXiv preprint arXiv:2508.18265.
+Cited by: §2.
+Wang et al. (2025c)
+Z. Z. Wang, J. Mao, D. Fried, and G. Neubig
+Agent workflow memory.
+In International Conference on Machine Learning,
+pp. 63897–63911.
+Cited by: §3.1.
+Wei et al. (2022a)
+J. Wei, M. Bosma, V. Y. Zhao, K. Guu, A. W. Yu, B. Lester, N. Du, A. M. Dai, and Q. V. Le
+Finetuned language models are zero-shot learners.
+External Links: 2109.01652,
+Link
+Cited by: §1,
+§2.
+Wei et al. (2022b)
+J. Wei, X. Wang, D. Schuurmans, M. Bosma, F. Xia, E. Chi, Q. V. Le, D. Zhou, et al.
+Chain-of-thought prompting elicits reasoning in large language models.
+Advances in neural information processing systems 35, pp. 24824–24837.
+Cited by: §2,
+§4.1.
+[46]
+xAI
+Realworldqa: a benchmark for real-world spatial understanding.
+Note: https://huggingface.co/datasets/xai-org/RealworldQAAccessed: 2025-04-26
+Cited by: §C.1,
+§C.2,
+§C.2,
+§1,
+§2,
+§4.
+Xu et al. (2026)
+C. Xu, Y. Miao, P. Zhang, H. Dou, L. Sun, and X. Chu
+RISE: reliable improvement in self-evolving vision-language models.
+arXiv preprint arXiv:2605.20914.
+Cited by: §2.
+Yang et al. (2023)
+C. Yang, X. Wang, Y. Lu, H. Liu, Q. V. Le, D. Zhou, and X. Chen
+Large language models as optimizers.
+In The Twelfth International Conference on Learning Representations,
+Cited by: §1,
+§2.
+Yang et al. (2025)
+Z. Yang, J. Tang, Z. Li, P. Wang, J. Wan, H. Zhong, X. Liu, M. Yang, P. Wang, S. Bai, et al.
+Cc-ocr: a comprehensive and challenging ocr benchmark for evaluating large multimodal models in literacy.
+In Proceedings of the IEEE/CVF International Conference on Computer Vision,
+pp. 21744–21754.
+Cited by: §1.
+Yu et al. (2025)
+Q. Yu, Z. Zhang, R. Zhu, Y. Yuan, X. Zuo, Y. Yue, W. Dai, T. Fan, G. Liu, L. Liu, X. Liu, H. Lin, Z. Lin, B. Ma, G. Sheng, Y. Tong, C. Zhang, M. Zhang, W. Zhang, H. Zhu, J. Zhu, J. Chen, J. Chen, C. Wang, H. Yu, Y. Song, X. Wei, H. Zhou, J. Liu, W. Ma, Y. Zhang, L. Yan, M. Qiao, Y. Wu, and M. Wang
+DAPO: an open-source llm reinforcement learning system at scale.
+External Links: 2503.14476,
+Link
+Cited by: §1.
+Yuan et al. (2026)
+Z. Yuan, X. Qu, C. Qian, R. Chen, J. Tang, L. Sun, X. Chu, D. Zhang, Y. Wang, Y. Cai, and S. Li
+Video-STAR: reinforcing open-vocabulary action recognition with tools.
+In The Fourteenth International Conference on Learning Representations,
+External Links: Link
+Cited by: §1.
+Yue et al. (2024)
+X. Yue, Y. Ni, K. Zhang, T. Zheng, R. Liu, G. Zhang, S. Stevens, D. Jiang, W. Ren, Y. Sun, et al.
+Mmmu: a massive multi-discipline multimodal understanding and reasoning benchmark for expert agi.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 9556–9567.
+Cited by: Appendix B,
+§C.1,
+§C.2,
+§C.2,
+Figure 1,
+§1,
+§2,
+§4.
+Zeng et al. (2024)
+A. Zeng, M. Liu, R. Lu, B. Wang, X. Liu, Y. Dong, and J. Tang
+Agenttuning: enabling generalized agent abilities for llms.
+In Findings of the Association for Computational Linguistics: ACL 2024,
+pp. 3053–3077.
+Cited by: §2.
+Zhai et al. (2025)
+Y. Zhai, S. Tao, C. Chen, A. Zou, Z. Chen, Q. Fu, S. Mai, L. Yu, J. Deng, Z. Cao, et al.
+Agentevolver: towards efficient self-evolving agent system.
+arXiv preprint arXiv:2511.10395.
+Cited by: §2.
+Zhang et al. (2025a)
+Q. Zhang, C. Hu, S. Upasani, B. Ma, F. Hong, V. Kamanuru, J. Rainton, C. Wu, M. Ji, H. Li, et al.
+Agentic context engineering: evolving contexts for self-improving language models.
+arXiv preprint arXiv:2510.04618.
+Cited by: §1,
+§2.
+Zhang et al. (2024a)
+T. Zhang, A. Madaan, L. Gao, S. Zheng, S. Mishra, Y. Yang, N. Tandon, and U. Alon
+In-context principle learning from mistakes.
+In Proceedings of the 41st International Conference on Machine Learning,
+pp. 59520–59558.
+Cited by: §1,
+§1,
+§2,
+§3.1.
+Zhang et al. (2026)
+W. Zhang, Y. Xie, Y. Sun, Y. Chen, G. Wang, Y. Li, B. Ding, and J. Zhou
+On-policy rl meets off-policy experts: harmonizing supervised fine-tuning and reinforcement learning via dynamic weighting.
+External Links: 2508.11408,
+Link
+Cited by: §2.
+Zhang et al. (2024b)
+X. Zhang, Y. Zhang, W. Xie, M. Li, Z. Dai, D. Long, P. Xie, M. Zhang, W. Li, and M. Zhang
+GME: improving universal multimodal retrieval by multimodal llms.
+arXiv preprint arXiv:2412.16855.
+Cited by: §1.
+Zhang et al. (2025b)
+Y. Zhang, M. Li, D. Long, X. Zhang, H. Lin, B. Yang, P. Xie, A. Yang, D. Liu, J. Lin, F. Huang, and J. Zhou
+Qwen3 embedding: advancing text embedding and reranking through foundation models.
+External Links: 2506.05176,
+Link
+Cited by: Table 3.
+Zhao et al. (2024)
+A. Zhao, D. Huang, Q. Xu, M. Lin, Y. Liu, and G. Huang
+Expel: llm agents are experiential learners.
+In Proceedings of the AAAI Conference on Artificial Intelligence,
+Vol. 38, pp. 19632–19642.
+Cited by: §1,
+§2.
+Zhao et al. (2025)
+Y. Zhao, H. Zhang, L. Xie, T. Hu, G. Gan, Y. Long, Z. Hu, W. Chen, C. Li, Z. Xu, et al.
+Mmvu: measuring expert-level multi-discipline video understanding.
+In Proceedings of the Computer Vision and Pattern Recognition Conference,
+pp. 8475–8489.
+Cited by: §1.
+[62]
+L. Zheng, R. Wang, X. Wang, and B. An
+Synapse: trajectory-as-exemplar prompting with memory for computer control.
+In The Twelfth International Conference on Learning Representations,
+Cited by: §3.1.
+Zhou et al. (2025)
+H. Zhou, Y. Chen, S. Guo, X. Yan, K. H. Lee, Z. Wang, K. Y. Lee, G. Zhang, K. Shao, L. Yang, et al.
+Memento: fine-tuning llm agents without fine-tuning llms.
+arXiv preprint arXiv:2508.16153.
+Cited by: §2,
+§3.1.
+Zhou et al. (2022)
+Y. Zhou, A. I. Muresanu, Z. Han, K. Paster, S. Pitis, H. Chan, and J. Ba
+Large language models are human-level prompt engineers.
+In The eleventh international conference on learning representations,
+Cited by: §1,
+§2.
+Appendix A Prompts Used in the M2Note Framework
+Figure 5: Qualitative examples of applicability judgment for retrieved guidance. The model explicitly decides whether the injected subject-guidance pair is applicable: the first two cases are Applicable and lead to correct answers, while the last case is Irrelevant and is rejected.
+A.1 Tuner Model Prompts
+Guidance Extraction
+You are a Cognitive Strategy Expert. Your goal is to induce generalizable rules from specific model errors, not just correct them.
+Subject: {subject}
+Error Data: {error_context}
+Task: Analyze the underlying logical flaws in the Error Data and formulate a reusable problem-solving heuristic.
+Constraints (Total ≤\leq 350 words):
+1. Abstracted Error Pattern (≤\leq 60 words)
+- Describe the type of situation where this error occurs (strip specific numbers/names).
+- Do NOT simply rewrite the original questions.
+2. Root Cause Analysis (≤\leq 50 words)
+- Identify the cognitive gap (e.g., confusing correlation with causation, ignoring boundary conditions).
+3. Generalizable Strategy (CORE) (≤\leq 120 words)
+- Provide a step-by-step heuristic or checklist applicable to ANY similar future problem.
+- Use “If [condition], Then [action]” format where possible.
+- Must work beyond the provided examples.
+4. Anti-Patterns & Boundary (≤\leq 80 words)
+- List 1-2 specific scenarios where this strategy should NOT be applied.
+- List 1-2 common misinterpretations of this guidance.
+Output Style:
+- High-level, structured, knowledge-focused, and reusable for similar future questions.
+- Avoid referencing specific details from the provided Error Data unless illustrating a pattern.
+Subject Classification
+You are an expert in categorizing questions into precise, high-relevance subjects for Retrieval-Augmented Generation (RAG).
+Your goal is to assign each question a subject label (about 10-50 words) that:
+- Maximizes retrieval relevance by precisely describing the problem type and solution method.
+- Groups only genuinely similar questions together (same domain AND same approach).
+- Avoids over-broad categories that would match unrelated problems.
+- Reuses the same subject name for closely related questions.
+CRITICAL: The subject must be specific enough to prevent irrelevant retrieval. Include, when applicable:
+1. Primary Domain (e.g., Combinatorics, Complex Analysis, Linear Algebra, Physics, Programming, Document Understanding)
+2. Problem Type (e.g., counting with constraints, roots of unity products, debugging API parameters, OCR table extraction)
+3. Solution Method (e.g., stars and bars, polynomial/root identities, Hensel’s lemma, reproduce-minimize-fix)
+Examples of GOOD subjects (specific):
+✓Complex Analysis: Evaluating products over roots of unity using polynomial evaluation and complex identities
+✓Document Understanding: Extracting tables from scanned PDFs using layout detection + OCR + row/column reconstruction
+Examples of BAD subjects (too broad):
+✗number theory (too broad - could match any modulo problem)
+✗physics (too broad - could match any physics problem)
+Key principle: If a problem spans multiple domains, label it by the primary one.
+Output only the finalized subject label(s).
+Guidence Merge
+Synthesize guidance for subject: {subject}
+Existing guidance from related subjects: {existing_guidance}
+New guidance: {new_guidance}
+Merge into a single coherent guidance (max 2048 chars) that:
+- Combines insights from related subjects with new guidance
+- Eliminates redundancy while preserving key information and examples of the mistakes
+- Preserves and emphasizes applicability conditions
+- clearly state when each method applies
+- Focuses on actionable advice
+- Maintains consistent style
+- Includes warnings about when NOT to apply the guidance to avoid misapplication
+Merged guidance:
+Subject Merge
+The following subjects are related:
+{subjects}
+Provide a single, concise subject name (≤\leq10 words) that best represents all of these. Only output the subject name, nothing else.
+A.2 Tuning Model Prompts
+User Prompt
+Question: {question}
+Options: {options}
+Please select the correct answer from the options above.
+RAG-Enhanced System Prompt
+The following mistake notes are not necessarily tied to the current question, but you may use them to deepen your analytical approach
+IMPORTANT: Before applying any guidance below, carefully evaluate:
+1. Does the current problem match the applicability conditions stated in the guidance?
+2. Is the problem type and context similar to the examples in the guidance?
+3. If the problem is totally different (e.g., combinatorics vs modulo arithmetic, complex numbers vs number theory), do NOT force-fit the guidance.
+4. Only use guidance that is clearly relevant to the current problem.
+Gudience Subject: {subject} - {guidance}
+Before solving, review the guidance. State whether it is: applicable, partially applicable, or irrelevant. Use only applicable parts.
+Since the guidance introduced via multimodal RAG Lewis et al. (2020); Mei et al. (2025) may not necessarily apply to the current question, in addition to the top-KK and threshold settings in the RAG configuration, we further emphasize in the system prompt that the model should judge whether the retrieved content is applicable to the current question. This is crucial for reducing hallucinations. As shown in Fig. 5, several cases are presented where the model’s response explicitly includes this judgment: the first two cases are applicable, while the last one illustrates an inapplicable scenario. Table 5 compares blindly following the guidance (naive) with introducing a judgment mechanism (judgement); the latter effectively improves the model’s problem-solving accuracy.
+Table 5: Effect of applicability judgment for retrieved guidance. Results on three benchmarks and two backbones. Naive uses retrieved guidance directly, while Judgment verifies relevance first, consistently improving performance. Best results are in bold.
+Method
+MathVista
+MMMUval
+MMStar
+Self-Evolving: Qwen3-VL-8B-Instruct (Open-source)
+Vanilla
+73.2
+67.1
+62.1
+w/ M2Note (Naive)
+76.2
+67.8
+64.1
+w/ M2Note (Judgment)
+77.3
+68.4
+63.9
+Self-Evolving: Qwen3-VL-Plus (Proprietary)
+Vanilla
+78.0
+77.9
+68.3
+w/ M2Note (Naive)
+79.5
+76.9
+69.0
+w/ M2Note (Judgment)
+80.1
+79.7
+69.4
+Appendix B More Visualizations
+Below we present several entries from the mistake notebook, obtained by training Qwen3-VL-8B-Instruct as the Tuning Model on MMMU Yue et al. (2024). As shown, the structured guidance is produced using the Tuner Model with the “Guidance Extraction” prompt, while the Note and the Task field are derived using the “Subject Classification” prompt.
+Note 1: Document Understanding
+Task Extract structured brainstorming workflow steps from a quadrant diagram (visual category mapping + label extraction).
+Abstracted Error Pattern
+Options that sound reasonable are mistaken as valid steps even when they contradict the diagram’s collaborative workflow (e.g., silent reading, during disagreement).
+Root Cause
+Plausibility is prioritized over fidelity to the visual framework; behavioral/structural constraints are ignored.
+Generalizable Strategy (CORE)
+•
+Reject options introducing elements absent from the visual model (silence, conflict resolution, external tools).
+•
+Reject behaviors inconsistent with the interaction pattern (solo reading vs group discussion).
+•
+If ambiguous, validate against core stages: categorization →\rightarrow discussion →\rightarrow selection.
+•
+Prefer behavioral alignment over fluent wording.
+Boundary
+Not suitable when silent reflection is explicitly part of the process, or when the model allows multiple valid interpretations.
+Note 2: Medical Imaging
+Task Identify anatomical landmarks in fundus photographs (visual cue detection + retinal structure recognition).
+Abstracted Error Pattern
+Structural sparsity is overgeneralized into complete absence across a region without checking the exact boundary/layer.
+Root Cause
+Confusing minimal presence with absence; weak boundary checking for layered anatomy and region-specific exceptions.
+Generalizable Strategy (CORE)
+•
+Verify absence at the exact indicated location (not nearby areas).
+•
+Check layers independently: photoreceptors →\rightarrow bipolar →\rightarrow ganglion →\rightarrow blood vessels.
+•
+Choose “all of the above” only if every listed condition holds.
+•
+Cross-reference standard anatomy for region-specific exceptions.
+Boundary
+Not for dynamic processes (disease progression) or non-structural properties (function).
+Note 3: Chemistry
+Task Determine the maximum number of saccharin molecules from an atomic inventory (limiting-reactant style stoichiometry).
+Abstracted Error Pattern
+Users misidentify the limiting element by ignoring stoichiometric ratios or miscounting atoms in the molecular formula.
+Root Cause
+Atom availability is mistaken for molecule yield; constraints are not computed per element to find the true bottleneck.
+Generalizable Strategy (CORE)
+1.
+Derive the exact molecular formula (count all atoms).
+2.
+For each element: available atoms ÷\div required per molecule ⇒\Rightarrow max molecules.
+3.
+The smallest quotient determines the maximum yield (the limiting element).
+4.
+Sanity-check: if quotients look inconsistent, recheck formula/inventory.
+5.
+Confirm the final answer satisfies the limiting element’s requirement exactly.
+Boundary
+Not for non-stoichiometric settings (catalysis, equilibrium-limited yield) or inventories with impurities/intermediates not modeled.
+Note 4: Education
+Task Identify a classroom activity for literary analysis via role-play and multi-perspective retelling (media simulation).
+Abstracted Error Pattern
+The activity is misidentified by matching the image’s media appearance (e.g., a news set) rather than its pedagogical function.
+Root Cause
+Surface-level visual similarity overrides functional interpretation (real media format vs simulated classroom role-play).
+Generalizable Strategy (CORE)
+•
+Eliminate options that are literal media formats (e.g., News Program).
+•
+Prefer terms describing pedagogical function: interviewing, role assumption, perspective simulation.
+•
+Check definitions for student agency, dialogue, and interpretive framing.
+•
+Treat broadcast-studio visuals as distractors; focus on the learning objective.
+•
+Differentiate close terms: Hot Seat (structured questioning) vs Readers Theatre (scripted reading).
+Boundary
+Not for purely observational tasks (watching media) or when the explicit goal is media production.
+Note 5: Document Understanding
+Task Count pathogens on leaf images (visual segmentation + pattern recognition).
+Abstracted Error Pattern
+Multiple symptom patterns are incorrectly treated as multiple pathogens, ignoring overlap and single-agent variability.
+Root Cause
+Symptoms (markers) are conflated with causal entities; overlap/co-infection and environmental confounds are not checked.
+Generalizable Strategy (CORE)
+•
+Check whether different patterns overlap spatially/temporally; overlap may indicate one agent.
+•
+Compare with known symptom profiles to validate distinct causes.
+•
+If distinctness is supported, count independent infection zones (not symptom types).
+•
+Consider context (treatment, stressors) that can mimic/mask infections.
+•
+If evidence is weak, prefer “unknown” over forcing a precise count.
+Boundary
+Not when symptoms clearly indicate unrelated agents (e.g., fungal + viral), or when the question asks for types rather than counts.
+Note 6: Combinatorics
+Task Schedule exams under conflict constraints using graph coloring (minimum number of time slots).
+Abstracted Error Pattern
+Minimum slots are underestimated by ignoring constraint propagation or assuming a locally good coloring is globally feasible.
+Root Cause
+Chromatic number is conflated with clique size; indirect (non-local) conflicts are not fully enforced/validated.
+Generalizable Strategy (CORE)
+1.
+Build a conflict graph: exams = vertices; edges = shared students/resources.
+2.
+Color the graph (greedy or exact), enforcing all pairwise conflicts.
+3.
+Validate the schedule: no student may have two exams in the same slot/day.
+4.
+If violations occur, re-solve using backtracking/constraint propagation.
+5.
+Re-check feasibility against real-world rules (concurrency constraints).
+Boundary
+Not for dynamic/time-dependent constraints beyond a static conflict graph, or when intra-day sequencing/rooms must be modeled.
+Appendix C Experimental Settings
+C.1 Implementation Details
+Our supervised training settings on MMMU Yue et al. (2024) and MathVista Lu et al. (2023) are as follows: ❶ On MMMU, we train on the official dev split (150 STEM questions) to obtain a tuned memory, which is then used as an external notebook during inference on the MMMU validation split, where we report accuracy. ❷ On MathVista, we randomly sample 320 examples from the test split to train the notebook, and evaluate on the text-mini split, following common practice in prior work.
+For the other benchmarks (MMStar Chen et al. (2024), AI2D Kembhavi et al. (2016), RealworldQA xAI (), and ChartQA Masry et al. (2022)), we adopt a test-time scaling (TTS) Muennighoff et al. (2025) setup, where the memory is updated online during evaluation to progressively enhance the model’s capability.
+C.2 Benchmark Details
+For comprehensive evaluation across diverse visual modalities, reasoning skills, and knowledge domains, we conduct experiments on six widely-used multimodal benchmarks: MMMU Yue et al. (2024), MathVista Lu et al. (2023), MMStar Chen et al. (2024), RealworldQA xAI (), AI2D Kembhavi et al. (2016), and ChartQA Masry et al. (2022). Together, these benchmarks cover broad subject understanding, visual mathematical reasoning, real-world recognition and commonsense, diagram interpretation, and chart comprehension.
+MMMU Yue et al. (2024) is a large-scale benchmark designed to measure multimodal understanding across a wide range of academic disciplines and professional fields. Questions typically require jointly interpreting images (e.g., figures, tables, diagrams, screenshots) and text, and then performing domain-specific reasoning. These questions span 30 subjects and 183 subfields, comprising 30 highly heterogeneous image types, such as charts, diagrams, maps, tables, music sheets, and chemical structures. MMMU is challenging due to its breadth of subjects and its emphasis on knowledge-intensive and reasoning-intensive problems rather than purely perceptual recognition.
+MathVista Lu et al. (2023) focuses on visual mathematical reasoning, where models must solve math problems grounded in visual context. Inputs often contain charts, diagrams, geometry figures, or real-world scenes with quantitative cues. The benchmark evaluates capabilities such as extracting numerical information from images, mapping visual elements to formal quantities, performing multi-step reasoning, and producing the final mathematical answer. It is well-suited for analyzing error patterns related to perception-to-symbol grounding and step-by-step quantitative reasoning.
+MMStar Chen et al. (2024) is a general multimodal evaluation benchmark aimed at assessing robust vision-language understanding across a variety of everyday and document-style visual inputs. Questions span recognition, attribute reasoning, spatial reasoning, and higher-level comprehension. Compared with subject-focused benchmarks, MMStar is commonly used to test overall multimodal competence and generalization, making it useful for verifying whether our method improves broad visual-text reasoning rather than overfitting to a narrow domain.
+RealworldQA xAI () targets question answering in real-world visual scenarios, emphasizing practical knowledge and reasoning grounded in natural images. Questions often rely on recognizing objects, scenes, affordances, and context, and may require commonsense or everyday knowledge beyond simple identification. This benchmark is helpful for evaluating whether the model’s “mistake-driven” updates improve robustness in realistic settings where visual ambiguity and implicit assumptions are common.
+AI2D Kembhavi et al. (2016) is a benchmark for science diagram understanding. It contains elementary and middle-school style diagrams (e.g., life cycles, physics illustrations, anatomy/biology schematics) paired with questions that require interpreting labeled components, arrows, processes, and relationships. AI2D is particularly challenging because correct answers often depend on understanding diagram structure and semantics, not just recognizing visual entities.
+ChartQA Masry et al. (2022) evaluates chart and plot understanding, including bar charts, line charts, pie charts, and other visualizations commonly seen in reports. Questions require reading values from axes/legends, comparing trends, performing simple arithmetic, or synthesizing information across multiple chart elements. ChartQA is valuable for analyzing errors related to visual-text alignment (e.g., legend-to-series mapping), numerical extraction, and compositional reasoning over structured visual data.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

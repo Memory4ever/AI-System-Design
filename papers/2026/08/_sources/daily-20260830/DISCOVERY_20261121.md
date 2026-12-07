@@ -1,0 +1,9 @@
+# 2026-08-30 Daily 补查：周末来源初始发现
+
+对象是 2026-08-29 北京时间自然日；已有 08-29 09:00 至 08-30 09:00 的零候选滚动窗和有效证据不能重写或泛化。本记录是本次真实入口与线索，尚未做候选验收。
+
+- 官方 [08-29 Catchup](https://arxiv.org/catchup?subject=cs.CL&date=2026-08-29)按 `subject=cs.CL/LG/AI/DC/CV/RO/AR/PL/OS/PF/IR/MA` 共 12 项实际查询均 HTTP 200，标题均标明 `Sat, 29 Aug 2026`，无 New/Cross/Replacement 小节。主要处理到该日首屏即可；对照 [同一入口 cs.CL 08-28](https://arxiv.org/catchup?subject=cs.CL&date=2026-08-28) 是 118 / 36 / 82。周末结果只支持这些 arXiv 日页，不意味着没有新制品、独立原件或其他领域；不从目录大小推断首公开。
+- [DataCite DOI 元数据](https://api.datacite.org/dois) 的同型查询 `client-id=arxiv.content`, `page[size]=1`, `registered:[上一日T16:00:00Z TO 当日T15:59:59.999Z]`，08-28 / 29 / 30 / 31 分别返回 `total=1352/0/0/1131`；首响应只用于独立周末交叉验证，不以注册日期替代首次公开或把相邻工作日总数算为本日题摘分母。
+- [OpenAI RSS](https://openai.com/news/rss.xml) 1,421、[DeepMind RSS](https://deepmind.google/blog/rss.xml) 100、[Google Research RSS](https://research.google/blog/rss/) 100 条的 `pubDate` 均实际换算为北京时间，无 08-29 项；RSS 不代替三家历史研究目录。两个 Google 响应用原响应标头/文件头判断是否需解压，解析后的日期才计入，未把压缩响应或 HTTP 错误当零。
+- [Qwen Code 作者 npm](https://registry.npmjs.org/@qwen-code%2Fqwen-code) 有 [0.22.3](https://github.com/QwenLM/qwen-code/releases/tag/v0.22.3) `2026-08-28T17:30:35.909Z`（北京时间 08-29 01:30）及 [同日 nightly](https://github.com/QwenLM/qwen-code/releases/tag/v0.22.3-nightly.20260829.e5cb60ad48) `2026-08-29T01:03:41.065Z`（北京 09:03）。发布标签页面的局部日期不能覆盖 BJT 转换。只核实际设计增量：稳定版 [#10098](https://github.com/QwenLM/qwen-code/pull/10098) 分离工具注册可见性和自动批准、[#10236](https://github.com/QwenLM/qwen-code/pull/10236) 按 generation 约束 stale team 回收；nightly [#10160](https://github.com/QwenLM/qwen-code/pull/10160) 的人工询问与实际授权路径需核是否有明确契约差分。相邻 `0.22.2` 与 08-28 nightly 同机制不重计，同日稳定/夜版也不拆成两个家族。其它 UI、无实质 schema 影响的整理不扩审。安全部分只限定防护条件，不展开触发、绕过或攻击。
+- [Kimi Code 作者 npm](https://registry.npmjs.org/@moonshot-ai%2Fkimi-code) 无 08-29 BJT 发版；明确的 0.39.1 修正属于 08-28，不能再计。本日其余日频机构历史停点仍需核，腾讯混元动态 Research 既有平台停止不复访、不绕行；不读周频。

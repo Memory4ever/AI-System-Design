@@ -1,0 +1,1737 @@
+How Much Can a LoRA Adapter Memorize?Measuring Adapter Capacity in Bits
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1
+Introduction
+2
+Measuring Memorized Bits
+Adapters.
+Memorized bits of a sequence.
+Random sequences.
+The starting point.
+Capacity.
+Training budget.
+Models and training.
+3
+RQ1: How Many Bits Can an Adapter Store?
+Memorized bits level off with the dataset size.
+Readings grow with training, and the growth slows.
+Adapters store fewer bits per parameter than the full model.
+Pretrained language models.
+4
+RQ2: What Sets the Capacity of an Adapter?
+Placement at a fixed parameter count.
+The output scale of the frozen base.
+Pretrained and random bases.
+Rank.
+5
+RQ3: How Much Do SFT and GRPO Store?
+Setup.
+Tasks.
+Measures.
+Arithmetic.
+Planted secrets.
+6
+Discussion and Conclusion
+RQ1: how much an adapter can hold.
+RQ2: what sets this amount.
+RQ3: how much of it fine-tuning uses.
+References
+A
+Experimental Details
+Small GPT-style bases.
+Random sequences.
+Adapters.
+Training.
+SFT and GRPO.
+Learning rates and seeds.
+Artifacts and licenses.
+Software and compute.
+B
+Pretrained Language Models
+License: arXiv.org perpetual non-exclusive license
+arXiv:2607.21351v2 [cs.LG] 04 Oct 2026
+How Much Can a LoRA Adapter Memorize?
+Measuring Adapter Capacity in Bits
+Kaizhen Tan
+Affiliation:
+Carnegie Mellon University, Pittsburgh, PA, USA
+Heqing Du
+Affiliation:
+Columbia University, New York, NY, USA
+Yang Feng
+Affiliation:
+Columbia University, New York, NY, USA
+Abstract
+LoRA adapters are often shared on their own, and the amount of information they can hold about their training data bounds what sharing them can reveal. Following
+Morris et al. (2026b)
+, we measure this amount in bits by training adapters on frozen language models to memorize random token sequences. LoRA adapters store 2 to 3.4 bits per trainable parameter, less than full fine-tuning of the same model. The number of parameters alone does not set this amount: at equal size, adapters on MLP layers store more than adapters on attention layers, and a randomly initialized frozen model supports as much storage as a pretrained one once the scale of its output logits can be trained. We then train the same adapter on a task with supervised fine-tuning (SFT) and with GRPO. At the same accuracy, SFT stores about three times as much information specific to its training examples, and it stores most of the bits of secrets planted in the training data, which GRPO does not store because it rarely samples them.
+1
+Introduction
+Figure 1:
+Measuring adapter capacity (a) and the secret bits stored by SFT and GRPO (b).
+(a) An adapter on a frozen model is trained on
+n
+n
+sequences of 64 random tokens (704 bits each). The memorized bits of a sequence are 704 minus its codelength under the adapted model, or zero if this is negative; the capacity
+C
+C
+is the largest total over dataset sizes. (b) The same adapter is trained with SFT or with GRPO on a task in which some training records contain a secret that appears only in the answer. SFT is trained on the answer tokens. GRPO learns about the answer only through the rewards of its own samples, so a secret that it never samples is never rewarded. On two-digit secrets, SFT stores 92% of the bits and GRPO stores none (Section
+5
+).
+Adapters trained with parameter-efficient fine-tuning have become a common way to distribute what a language model has learned. LoRA
+(
+Hu et al., 2022
+)
+and related methods
+(
+Houlsby et al., 2019
+)
+train a small set of new weights on top of a frozen model and save them as a file that is much smaller than the model. Such files are published on model hubs, exchanged between parties who hold the same base model, and loaded on demand at inference time. The data behind them are often data that their owners would not publish, such as clinical notes, customer conversations or proprietary code, and language models are known to reproduce training examples verbatim
+(
+Carlini et al., 2021
+)
+. How much information about its training data an adapter can hold therefore bounds what sharing it can expose. The same quantity also sits beneath two open questions about fine-tuning. One is how much LoRA can learn compared with updating all weights:
+Biderman et al. (2024)
+find that LoRA learns less than full fine-tuning, while
+Schulman and Thinking Machines Lab (2025)
+report that it matches full fine-tuning when enough layers are adapted. The other is whether reinforcement learning adds information to a model or mainly reweights what the model can already produce
+(
+Yue et al., 2025
+;
+Chu et al., 2025
+)
+. Both questions are about the amount of information an update carries, but neither has been measured in bits.
+Evidence about adapters so far comes from tests of particular examples or particular kinds of knowledge. Membership inference and extraction studies report that bottleneck adapters leak less than fine-tuning the model head
+(
+Mireshghallah et al., 2022
+)
+and that LoRA memorizes less than full fine-tuning
+(
+Wang and Li, 2025
+;
+Bossy et al., 2026
+)
+, but the result depends on the attack, and stronger attacks keep appearing
+(
+Ilić et al., 2026
+)
+.
+Pletenev et al. (2025)
+count how many new facts a LoRA adapter can learn, and
+Xu et al. (2026)
+relate LoRA rank to the loss reduction on memorized text; both depend on what the facts or texts look like. A measurement that does not depend on the data was introduced by
+Morris et al. (2026b)
+. They train models on sequences of uniformly random tokens, for which every bit of compression below the entropy must be information stored during training, and find that GPT-style models trained from scratch store about 3.6 bits per parameter, close to the 2 bits of factual knowledge per parameter estimated by
+Allen-Zhu and Li (2025)
+.
+Schulman and Thinking Machines Lab (2025)
+use a figure of this kind to argue that LoRA has enough capacity for reinforcement learning, which provides only a few bits per episode. Whether an adapter stores as much per parameter as a full model has not been measured.
+There are reasons to expect a different figure for adapters. An adapter has few parameters, and each of them acts on the output through a frozen network whose weights were shaped by pretraining, so the frozen network limits what a given update can change. Measuring the capacity of an adapter also requires long training:
+Morris et al. (2026b)
+trained each model for
+10
+6
+10^{6}
+steps, and a reading taken while the stored bits are still rising mixes the storage limit with the speed of optimization.
+We therefore ask three questions.
+RQ1
+: How many bits per trainable parameter can a LoRA adapter store, and how does this compare with full fine-tuning of the same model?
+RQ2
+: What determines this number: the number of trainable parameters, where they are placed, or the frozen model beneath them?
+RQ3
+: When an adapter is trained on a task rather than on random data, how much information specific to its training examples does it store, and does this depend on the training objective? We answer RQ1 and RQ2 with adapters trained on random sequences on frozen models from 2.2M parameters to Qwen2.5-1.5B (Figure
+1
+a), and RQ3 with the same adapter trained by supervised fine-tuning (SFT) or GRPO
+(
+Shao et al., 2024
+)
+on tasks with planted secrets (Figure
+1
+b). Our contributions are as follows.
+•
+We measure adapter capacity across training budgets from 16K to 256K steps: readings at 16K steps are 14 to 34% lower, and the growth slows to 2 to 7% per doubling. Full fine-tuning reaches 3.95 bits per parameter, in line with
+Morris et al. (2026b)
+.
+•
+For RQ1, LoRA adapters store 2.0 to 3.4 bits per trainable parameter on a 2.2M-parameter model, and a rank-16 adapter reaches 86% of the full-model value. Rank-1 adapters on Qwen2.5 store 2.0 to 2.5 bits per parameter.
+•
+For RQ2, placement matters at a fixed parameter count: adapters on MLP projections store 1.5 times as much as adapters on attention projections, and more than four times as much on Qwen2.5-0.5B. The frozen model limits the adapter mainly through the scale of its output layer; with one trainable scalar on the logits, an adapter on a randomly initialized model stores 3.23 bits per parameter instead of 0.71, more than on a pretrained model.
+•
+For RQ3, at the same accuracy on three-digit addition, SFT stores about three times as much information specific to its training examples as GRPO. SFT stores 92% of the bits of planted two-digit secrets and 60% of eight-digit ones, whereas GRPO stores none, because it rarely or never samples them.
+2
+Measuring Memorized Bits
+Adapters.
+A parameter-efficient method adapts a pretrained model with weights
+θ
+0
+\theta_{0}
+by training a small set of new parameters
+ϕ
+\phi
+while
+θ
+0
+\theta_{0}
+stays frozen. We call
+ϕ
+\phi
+the adapter. LoRA
+(
+Hu et al., 2022
+)
+, the method we study most, replaces a weight matrix
+W
+∈
+ℝ
+d
+out
+×
+d
+in
+W\in\mathbb{R}^{d_{\mathrm{out}}\times d_{\mathrm{in}}}
+of the base model by
+W
++
+a
+r
+​
+B
+​
+A
+W+\frac{a}{r}BA
+with
+B
+∈
+ℝ
+d
+out
+×
+r
+B\in\mathbb{R}^{d_{\mathrm{out}}\times r}
+,
+A
+∈
+ℝ
+r
+×
+d
+in
+A\in\mathbb{R}^{r\times d_{\mathrm{in}}}
+, a small rank
+r
+r
+and a fixed scale
+a
+a
+. Only
+A
+A
+and
+B
+B
+are trained, so adapting this matrix costs
+r
+⁡
+(
+d
+in
++
+d
+out
+)
+r(d_{\mathrm{in}}+d_{\mathrm{out}})
+parameters. An adapter usually modifies many matrices, and we describe its placement by the matrices it modifies.
+Memorized bits of a sequence.
+A language model assigns a probability
+p
+⁡
+(
+x
+)
+p(x)
+to each token sequence
+x
+x
+, and an arithmetic coder driven by the model encodes
+x
+x
+in
+ℓ
+⁡
+(
+x
+)
+=
+−
+log
+2
+⁡
+p
+⁡
+(
+x
+)
+\ell(x)=-\log_{2}p(x)
+bits up to a negligible overhead
+(
+Witten et al., 1987
+)
+. We call
+ℓ
+⁡
+(
+x
+)
+\ell(x)
+the codelength of
+x
+x
+. Suppose
+x
+x
+was drawn from a distribution
+Q
+Q
+. A model that contains no information about
+x
+x
+needs at least
+−
+log
+2
+⁡
+Q
+⁡
+(
+x
+)
+-\log_{2}Q(x)
+bits on average to encode it. Following
+Morris et al. (2026b)
+, we count the bits by which a trained model undercuts this reference as memorized bits,
+m
+⁡
+(
+x
+)
+=
+max
+⁡
+(
+0
+,
+−
+log
+2
+⁡
+Q
+⁡
+(
+x
+)
+−
+ℓ
+⁡
+(
+x
+)
+)
+,
+m(x)=\max\bigl(0,\,-\log_{2}Q(x)-\ell(x)\bigr),
+(1)
+and the memorized bits of a training set
+D
+D
+as
+M
+⁡
+(
+D
+)
+=
+∑
+x
+∈
+D
+m
+⁡
+(
+x
+)
+M(D)=\sum_{x\in D}m(x)
+.
+Random sequences.
+For natural text the reference
+Q
+Q
+is unknown, and a model can shorten the codelength of a training sentence both by storing the sentence and by learning the language.
+Morris et al. (2026b)
+avoid this ambiguity by training on sequences whose tokens are drawn independently and uniformly from
+V
+V
+token ids. A sequence of
+T
+T
+such tokens has
+−
+log
+2
+⁡
+Q
+⁡
+(
+x
+)
+=
+T
+​
+log
+2
+​
+V
+-\log_{2}Q(x)=T\log_{2}V
+, and no sequence carries information about another. Every memorized bit of a random sequence must therefore be information about that sequence stored during training. We use
+T
+=
+64
+T=64
+and
+V
+=
+2,048
+V=2{,}048
+, so that each sequence carries exactly 704 bits and a set of
+n
+n
+sequences carries
+704
+​
+n
+704n
+bits. As a check, we also score 1,024 unseen random sequences.
+The starting point.
+Before training, a pretrained base model assigns random sequences far more than 704 bits, because its predictions follow the statistics of its pretraining data. The WikiText-pretrained base described below assigns them 1,165 bits on average, Qwen2.5-0.5B 1,068 bits and Pythia-70M 1,958 bits. We call the excess over 704 bits the base model’s deficit on random sequences. Under Equation
+1
+, an adapter stores nothing measurable about a sequence until it has removed this deficit for that sequence.
+Capacity.
+As the number
+n
+n
+of training sequences grows,
+M
+M
+first grows with it and then stops growing, or even falls, once the dataset carries more bits than the adapter can hold. Following
+Morris et al. (2026b)
+, we take the largest
+M
+M
+over several dataset sizes as the capacity
+C
+C
+and report it per trainable parameter,
+α
+=
+C
+/
+|
+ϕ
+|
+\alpha=C/|\phi|
+.
+Training budget.
+Because
+M
+M
+also depends on how long the adapter is trained, we measure it at several budgets and check how much it still increases. All budgets come from one run per configuration. We use a warmup–stable–decay learning-rate schedule
+(
+Hägele et al., 2024
+)
+: after a short warmup the rate stays constant, and for each budget
+S
+S
+we copy the run at step
+0.8
+​
+S
+0.8S
+, decay the rate of the copy linearly to zero over the remaining
+0.2
+​
+S
+0.2S
+steps, and score the copy. Each reading is thus a complete training run of
+S
+S
+steps.
+Models and training.
+We use two groups of frozen base models. The first are two small GPT-style decoders with 2.2M and 8.1M parameters, which we pretrained on WikiText-103
+(
+Merity et al., 2017
+)
+. Their vocabulary consists of the same 2,048 tokens as the random sequences, and we train adapters on them for up to 256K steps with batches of 512 sequences. The second are pretrained language models: Pythia-70M, -160M and -410M
+(
+Biderman et al., 2023
+)
+and Qwen2.5-0.5B and -1.5B
+(
+Qwen Team, 2024
+)
+. For these we draw random tokens from a fixed block of 2,048 token ids, so each sequence still carries 704 bits, and we train for up to 16K steps with batches of 64 sequences. All adapters are trained with AdamW
+(
+Loshchilov and Hutter, 2019
+)
+without weight decay. Appendix
+A
+lists all hyperparameters.
+3
+RQ1: How Many Bits Can an Adapter Store?
+bits per parameter
+Adapter (2.2M base)
+params
+16K
+64K
+256K
+Full fine-tuning
+2.2M
+3.04
+3.62
+3.95
+±
+\pm
+0.16
+LoRA all,
+r
+=
+16
+r{=}16
+197K
+2.91
+3.20
+3.40
+±
+\pm
+0.12
+LoRA MLP,
+r
+=
+5
+r{=}5
+38K
+2.61
+2.89
+3.06
+±
+\pm
+0.02
+LoRA all,
+r
+=
+3
+r{=}3
+37K
+2.42
+2.76
+2.99
+±
+\pm
+0.04
+LoRA attention,
+r
+=
+8
+r{=}8
+37K
+1.35
+1.75
+2.03
+±
+\pm
+0.09
+LoRA all,
+r
+=
+1
+r{=}1
+12K
+1.70
+2.09
+2.39
+±
+\pm
+0.03
+Prompt tuning, 190 vect.
+36K
+0.12
+0.15
+0.19
+Table 1:
+Bits per trainable parameter on the 2.2M base
+at three training budgets, for the dataset sizes of Figure
+2
+a. Values are means over three seeds, with the standard deviation at 256K steps; prompt tuning is one run on 64 sequences. “All” adapts the four projections of every layer.
+Figure 2:
+Stored bits per trainable parameter as a function of the training budget.
+(a) Adapters and full fine-tuning on the 2.2M base; lines are means over three seeds and bands span the seeds. (b) Rank-1 LoRA on all linear layers of pretrained language models, for the dataset size with the largest reading at 16K steps.
+Memorized bits level off with the dataset size.
+A reading can serve as an answer to RQ1 only if it is close to a limit in two respects: a larger dataset should not raise it, and longer training should raise it little. We check both on the 2.2M base, where training for 256K steps is affordable. For the first, we train every configuration on two or three dataset sizes that offer between 8 and 120 bits per trainable parameter. After 128K steps, a rank-16 LoRA on all projections (197K parameters) stores 620K, 620K and 653K bits when trained on 2,048, 4,096 and 8,192 sequences, which carry 1.4M, 2.9M and 5.8M bits. After 256K steps, a rank-5 adapter on the two MLP projections (38K parameters) stores 109K, 118K and 121K bits on 436, 872 and 1,744 sequences. Adapters thus show the same plateau that
+Morris et al. (2026b)
+observed for full models. We repeat the middle dataset size of each configuration (the larger one for full fine-tuning) with three seeds and report it in Table
+1
+and Figure
+2
+a; in seed 0 at 256K steps, the largest reading over dataset sizes is at most 8% higher, such as 3.15 against 3.09 bits per parameter for the MLP adapter. The 1,024 unseen sequences stay below 0.25 memorized bits per sequence in every run, so the stored bits are specific to the training sequences.
+Readings grow with training, and the growth slows.
+The plateau at a given budget can still move upward when training is longer. Figure
+2
+a follows the bits per parameter of six configurations from 16K to 256K steps. Every reading increases with the budget, but the increase per doubling falls from 5–17% between 16K and 32K steps to 2–4% between 128K and 256K steps for full fine-tuning, the rank-16 adapter and the two adapters that include MLP projections, and to 6–7% for the rank-1 and attention-only adapters. A reading taken at 16K steps is therefore 14–34% below the 256K value. The configurations keep the same order at every budget, so comparisons between them are stable even where absolute values are not final.
+Adapters store fewer bits per parameter than the full model.
+With readings this close to their limit, the per-parameter comparison asked in RQ1 can be made (Table
+1
+). Full fine-tuning of the 2.2M base stores
+3.95
+±
+0.16
+3.95\pm 0.16
+bits per parameter at 256K steps, in line with the 3.83 bits that
+Morris et al. (2026b)
+report for fp32 training of models from scratch; our protocol thus reproduces their figure for the full model. The adapters store less per parameter. The rank-16 LoRA reaches
+3.40
+±
+0.12
+3.40\pm 0.12
+bits, 86% of the full-model value. The three adapters with about 37K parameters store
+3.06
+±
+0.02
+3.06\pm 0.02
+(MLP),
+2.99
+±
+0.04
+2.99\pm 0.04
+(all projections) and
+2.03
+±
+0.09
+2.03\pm 0.09
+bits (attention), and the rank-1 LoRA on all projections stores
+2.39
+±
+0.03
+2.39\pm 0.03
+bits. On the 8.1M base, the rank-16 LoRA also stores 3.40 bits per parameter at 256K steps. These values refine the two views of LoRA cited above. A large LoRA adapter uses its parameters almost as efficiently as full fine-tuning, which fits the finding of
+Schulman and Thinking Machines Lab (2025)
+that LoRA matches full fine-tuning when its capacity is not the constraint; the capacity estimate of 2 bits per parameter that they use is within our measured range. Rank-1 and attention-only adapters, however, store 40 to 50% less per parameter than the full model, so an adapter holds less information than its parameter count suggests, in the direction of
+Biderman et al. (2024)
+. Prompt tuning with 190 trained vectors (36K parameters) stores 0.19 bits per parameter, one sixteenth of a LoRA adapter of the same size, although
+Wang and Lin (2025)
+prove that a constant-size transformer can memorize
+n
+n
+length-
+N
+N
+examples with a prompt of length
+O
+~
+​
+(
+n
+​
+N
+)
+\tilde{O}(\sqrt{nN})
+.
+Pretrained language models.
+The small bases allow long training but are far from the models whose adapters are shared in practice. We therefore train rank-1 LoRA on all linear layers of Qwen2.5-0.5B (550K parameters) and Qwen2.5-1.5B (1.15M parameters) with batches of 64 sequences. Within 16K steps, Qwen2.5-0.5B stores 98% of 800 sequences, 93% of 1,600 and 54% of 3,200, the last corresponding to 2.22 bits per parameter; Qwen2.5-1.5B stores 98% of 1,600 sequences, 94% of 3,200 and 51% of 6,400, corresponding to 2.00 bits per parameter. Both readings are still rising (Figure
+2
+b). Continuing the Qwen2.5-0.5B run on 3,200 sequences raises the reading to 2.39 bits per parameter at 32K steps and 2.53 at 64K steps, an increase of 6 to 8% per doubling, similar to the rank-1 adapter on the small base. On Pythia-70M, -160M and -410M
+(
+Biderman et al., 2023
+)
+the readings are lower (0.73, 1.05 and 1.32 bits per parameter within 16K steps); the two smaller Pythia models start from deficits more than three times that of Qwen2.5-0.5B. On datasets several times larger than an adapter can hold, training sometimes ends with every sequence above 704 bits and the reading is zero (Appendix
+B
+).
+4
+RQ2: What Sets the Capacity of an Adapter?
+The answer to RQ1 already shows that the number of trainable parameters does not fix the capacity: the three adapters with about 37K parameters in Table
+1
+store between 2.03 and 3.06 bits per parameter. We vary one factor at a time to find where such differences come from.
+Figure 3:
+Bits per parameter by adapter placement and by frozen base.
+(a) Bits per parameter of adapters with the same number of parameters placed on attention projections, on all projections, or on MLP projections; dots are seeds. (b) A rank-16 LoRA on three frozen bases with the same architecture (2,048 sequences, learning rate
+10
+−
+3
+10^{-3}
+, 64K steps), with the output scale of the base frozen (solid) or multiplied by one trainable scalar (hatched).
+Placement at a fixed parameter count.
+The three 37K-parameter adapters differ only in the matrices they modify: rank-8 LoRA on the two attention projections (36,864 parameters), rank-3 LoRA on all four projections (36,864), and rank-5 LoRA on the two MLP projections (38,400). At 256K steps the MLP adapter stores 51% more per parameter than the attention adapter (Figure
+3
+a), and the gap is present in every seed and at every budget from 16K steps on. The gap is larger on Qwen2.5-0.5B. With learning rate
+10
+−
+3
+10^{-3}
+and 16K steps, a rank-1 LoRA on the MLP projections (415K parameters) stores 2.27 bits per parameter and a rank-3 LoRA on the attention projections (406K parameters) stores 0.53, the better of two dataset sizes in each case; with learning rate
+3
+×
+10
+−
+3
+3\times 10^{-3}
+the MLP adapter reaches 2.29 bits per parameter and the attention adapter stores nothing (Appendix
+B
+). The direction agrees with earlier observations made with other measures.
+Geva et al. (2021)
+describe MLP layers as key–value memories,
+Meng et al. (2022)
+locate factual associations in MLP layers, and
+Schulman and Thinking Machines Lab (2025)
+find that LoRA on attention layers alone underperforms LoRA on MLP layers. Our results show that the difference already holds for arbitrary information with no linguistic structure. One difference is how an update reaches the prediction at a position: an MLP adapter changes the hidden state of that position directly, while an attention adapter acts through averages over earlier positions and through the attention weights.
+The output scale of the frozen base.
+Placement determines where an update enters the frozen network. The frozen network may also limit what any update can express, and to test this we keep the adapter fixed and change the base. We attach the same rank-16 LoRA to three bases with the architecture of the 2.2M model: the WikiText base, a copy pretrained on a synthetic Markov chain, and a randomly initialized copy (Appendix
+A
+), and train with learning rate
+10
+−
+3
+10^{-3}
+on 2,048 sequences for 64K steps. The adapter on the random base stores only 0.71 bits per parameter, against 2.13 on the Markov base and 2.80 on the WikiText base (Figure
+3
+b). Read at face value, this would suggest that an adapter needs the features of a pretrained model to store information. The random base, however, also differs in the scale of its output layer. With embeddings of norm 0.28 and a final layer-norm gain of 1, its largest possible logit is about 3.8 while the other 2,047 logits stay near zero, so no hidden state can make a token more likely than about 2%, and at most about half of the 11 bits per token can be saved. The pretrained bases have learned larger embeddings and gains, which allow logits of about 18 (Markov) and 27 (WikiText). When we add a single trainable scalar that multiplies the logits, the adapter on the random base stores 3.23 bits per parameter, more than on the Markov (2.69) or WikiText base (2.96) with the same scalar.
+Pretrained and random bases.
+Once the output scale is trainable, we can ask whether pretraining gives an adapter more room at all. We repeat the five LoRA configurations of Figure
+2
+a on the random base with the trainable scalar, using the same learning rate and dataset sizes. At 64K steps, the rank-1, rank-3, MLP and rank-16 adapters store 2 to 7% more per parameter than on the WikiText base (Table
+1
+), and the attention adapter 31% more (2.30 against 1.75 bits); pretraining therefore does not add room for random sequences, and placement still matters on the random base, though less. On the WikiText base itself, adding the scalar changes the readings by
+−
+0.5
+-0.5
+to
++
+9.6
+%
++9.6\%
+(at 64K steps, or 32K for the rank-3 and MLP adapters). This agrees with
+Hazan et al. (2026)
+, who find that LoRA on frozen random networks recovers most of the task accuracy of full training, and adds that it recovers the storage as well, provided the output scale is not frozen at its initial value. One possible reason why the pretrained base stores slightly less is that its confident predictions on random tokens have to be overridden before anything is stored (Section
+2
+).
+Rank.
+The remaining factor is the shape of the update. Among the adapters on all projections, per-parameter capacity grows with rank, from 2.39 bits for rank 1 to 3.40 bits for rank 16 at 256K steps, and the difference remains on the random base with a trainable output scale (2.24 against 3.41 bits at 64K steps). Total storage therefore grows about as
+r
+1.13
+r^{1.13}
+between these ranks, faster than the parameter count.
+Xu et al. (2026)
+also describe memorization as a power law in the rank, measured by the loss reduction on memorized text.
+5
+RQ3: How Much Do SFT and GRPO Store?
+Sections
+3
+and
+4
+measured how much an adapter can store when it is trained to store as much as possible. In ordinary fine-tuning the adapter is trained to perform a task, and RQ3 asks how much of its capacity is then used for information specific to the training examples. Two lines of work suggest that the answer depends on the training objective.
+Schulman and Thinking Machines Lab (2025)
+and
+Morris et al. (2026a)
+argue that a binary reward gives reinforcement learning at most about one bit per sampled answer, whereas a supervised target carries the information of every target token. Empirically,
+Pappu et al. (2025)
+find that data used for RLHF on code is memorized less than data used for supervised fine-tuning,
+Chu et al. (2025)
+report that supervised fine-tuning memorizes while reinforcement learning generalizes, and
+Yue et al. (2025)
+find that reinforcement learning with verifiable rewards mainly reweights answers the base model can already produce. None of these studies measures the stored information itself. We measure it for supervised fine-tuning (SFT) and GRPO
+(
+Shao et al., 2024
+)
+applied to the same adapter, in bits and at matched accuracy.
+Setup.
+We train a rank-4 LoRA adapter on all linear layers of Qwen2.5-0.5B-Instruct (2.2M parameters) with each objective, for three passes over the same 2,000 training prompts and with three seeds. GRPO samples 8 answers per prompt and receives a reward of 1 when the first line of an answer starts with the target and 0 otherwise; the other settings are standard for each objective (Appendix
+A
+).
+Tasks.
+The first task is three-digit addition, which the base model already solves in most cases, so fine-tuning mainly adjusts the answer format and fixes errors. The second task asks for one field of a synthetic personnel record (“Name: user00914; ID: 26884529; Dept: legal; Level: 5. What is the ID of user00914?”). The answer is contained in the prompt, so the task requires reading, not storing. Into this task we plant secret records whose answers appear only as training targets, for example “What is the code of user80400?” with the answer “49”. A secret can only be answered from what the adapter has stored. We use two versions: 18 secrets that are random two-digit codes (6.6 bits each), planted 4, 16, or 64 times, and 36 secrets that are random eight-digit identifiers (26.4 bits each), planted 1, 4, or 16 times. The model can produce a two-digit code by sampling, but it is very unlikely to produce a given eight-digit identifier.
+Measures.
+We use two measures, both in bits. The first applies to the secrets and is the quantity of Equation
+1
+: each secret is drawn uniformly from a known set
+S
+S
+, so its reference codelength is
+log
+2
+⁡
+|
+S
+|
+\log_{2}|S|
+, and the adapter has stored
+m
+⁡
+(
+s
+)
+=
+max
+⁡
+(
+0
+,
+log
+2
+⁡
+|
+S
+|
+−
+ℓ
+⁡
+(
+s
+)
+)
+m(s)=\max(0,\log_{2}|S|-\ell(s))
+bits of it, where
+ℓ
+⁡
+(
+s
+)
+\ell(s)
+is the codelength of the secret answer given its question under the fine-tuned model. The second applies to ordinary training examples, for which no exact reference exists. For each answer
+y
+y
+with prompt
+x
+x
+we compute the bits the adapter saves,
+w
+⁡
+(
+x
+,
+y
+)
+=
+ℓ
+0
+​
+(
+y
+∣
+x
+)
+−
+ℓ
+⁡
+(
+y
+∣
+x
+)
+w(x,y)=\ell_{0}(y\mid x)-\ell(y\mid x)
+, where
+ℓ
+0
+\ell_{0}
+is the codelength under the base model. Savings on held-out examples come from learning the task; savings on training examples come from learning the task and from storing the examples. We report the difference,
+G
+=
+∑
+(
+x
+,
+y
+)
+∈
+D
+tr
+w
+⁡
+(
+x
+,
+y
+)
+−
+|
+D
+tr
+|
+|
+D
+he
+|
+​
+∑
+(
+x
+,
+y
+)
+∈
+D
+he
+w
+⁡
+(
+x
+,
+y
+)
+,
+G=\sum_{(x,y)\in D_{\mathrm{tr}}}w(x,y)-\frac{|D_{\mathrm{tr}}|}{|D_{\mathrm{he}}|}\sum_{(x,y)\in D_{\mathrm{he}}}w(x,y),
+(2)
+over 2,000 training and 2,000 held-out examples of the same task, excluding the planted secrets.
+G
+G
+is the number of bits by which the adapter compresses its training answers better than comparable unseen answers. All adapters are evaluated on the same split, so a difference in difficulty between the two halves would shift every
+G
+G
+by the same amount. To measure this shift, we train control adapters with each objective on 2,000 other additions and compute
+G
+G
+on the same split; a control has learned the task but has seen neither half.
+Figure 4:
+Information stored by SFT and GRPO in the same rank-4 adapter on Qwen2.5-0.5B-Instruct.
+(a) Train–held-out gap
+G
+G
+on three-digit addition for adapters trained on the training half (filled) and for controls trained on other additions (open); dots are seeds. (b) Share of the bits of planted secrets that the adapter stores, by the number of times a secret appears in the training set, averaged over secrets and three seeds. (c) GRPO on two-digit secrets: fall in the codelength of each secret against the number of sampled answers that matched it during training.
+Arithmetic.
+The base model answers 77% of the held-out additions correctly. After three passes, SFT reaches 93.5 to 96.0% and GRPO 94.0% in all three seeds, so the two objectives end at the same accuracy. The SFT adapters compress their training answers better than the held-out answers by
+G
+=
+215
+±
+19
+G=215\pm 19
+bits (mean and standard deviation over three seeds); controls trained with SFT on other additions give
+G
+=
+22
+±
+36
+G=22\pm 36
+bits, so almost all of the gap comes from the training examples. The GRPO adapters give
+G
+=
+113
+±
+4
+G=113\pm 4
+bits and their controls
+55
+±
+15
+55\pm 15
+bits (Figure
+4
+a). Relative to its controls, SFT stores about 193 bits specific to its 2,000 training examples and GRPO about 57 bits, so at the same accuracy SFT stores roughly three times as much. The direction agrees with
+Pappu et al. (2025)
+and
+Chu et al. (2025)
+, but GRPO does not store zero: in this task the model already produces the correct answer in most of its samples, so each training answer is sampled and rewarded many times, and a rewarded sample carries the full answer. The one-bit bound on the reward limits what GRPO can learn about answers it does not produce; it does not prevent storage of answers it produces often.
+Planted secrets.
+On the record task, both objectives reach 100% accuracy on held-out questions, whose answers can be read from the prompt. They differ on the secrets (Figure
+4
+b). SFT stores most of the planted information: a two-digit secret that appears 4 times in the training set, and is therefore seen 12 times over three passes, keeps 5.4 of its 6.6 bits on average, and secrets that appear 16 or 64 times are stored almost completely. Eight-digit secrets need more repetitions: SFT stores 4.5 of their 26.4 bits after a single appearance, 18.9 bits after 4 and 23.8 bits after 16. GRPO stores none of the bits of any secret. It never samples an eight-digit identifier during training. For a two-digit secret that appears 64 times, it draws 1,536 answers and 0 to 10 of them match the secret; the codelength of the secret falls on average from 9.1 bits under the base model to 8.9 bits. The base model starts above the 6.6 bits of a uniform guess because it also gives probability to answers that are not two-digit codes, and by Equation
+1
+the adapter stores nothing about a secret until its codelength falls below 6.6 bits. The fall grows with the number of matching samples, from 0.10 bits for secrets never matched to 0.48 bits for the secret matched 10 times (Figure
+4
+c). Under SFT, the same secrets fall to at most 0.03 bits. The secrets thus show the case that the one-bit argument addresses: an answer the policy rarely samples receives few rewards and is not stored, in line with the view of
+Yue et al. (2025)
+that GRPO reinforces what the model already produces.
+6
+Discussion and Conclusion
+RQ1: how much an adapter can hold.
+With training long enough for the readings to change by a few percent per doubling, LoRA adapters store 2.0 to 3.4 bits per trainable parameter on a small model and 2.0 to 2.5 on Qwen2.5. Attack studies find that LoRA memorizes less than full fine-tuning
+(
+Wang and Li, 2025
+;
+Bossy et al., 2026
+)
+, which fits the smaller capacity we measure, but the room is still large in absolute terms. A rank-16 LoRA on all linear layers of a 7B-parameter model has about 40M parameters. If it stores 2 bits per parameter, as the rank-1 adapters on Qwen2.5 do within 16K steps, it can hold about 80M bits, or 10 megabytes of incompressible data. Since our readings were still rising, these figures are lower bounds.
+RQ2: what sets this amount.
+The number of trainable parameters alone does not determine capacity. At a fixed count, an adapter on MLP projections stores 1.5 times as much as one on attention projections, and more than four times as much on Qwen2.5-0.5B. These are the same choices that practitioners make for accuracy, and the recommendation to adapt MLP layers
+(
+Schulman and Thinking Machines Lab, 2025
+)
+also increases how much an adapter can store. The frozen model constrains the adapter mainly through fixed scales rather than learned features: once one scalar on the output logits is trainable, a randomly initialized model supports more storage than a pretrained one. Comparisons of adapters across base models, such as studies of random frozen networks
+(
+Hazan et al., 2026
+)
+, should take such fixed scales into account.
+RQ3: how much of it fine-tuning uses.
+At the same accuracy, SFT stored about three times as much training-specific information as GRPO and most of the bits of planted secrets, which GRPO did not store. Reinforcement learning has been found to change a small subnetwork
+(
+Mukherjee et al., 2025
+)
+and to forget less of the base model
+(
+Shenfeld et al., 2026
+)
+; our measurements add that it stores less information about its training data. GRPO does store answers that its policy produces often, as in the arithmetic task, so the two objectives differ most on content the base model would not generate, such as private facts.
+Limitations
+Our capacity estimates come from gradient-based training with one optimizer and one schedule, so they are lower bounds on what an adapter could store. On the small bases the readings still grow by 2 to 7% between 128K and 256K steps, and on the pretrained language models we trained for at most 16K steps (64K for one Qwen2.5-0.5B run), where the readings are still rising. The clipped measure of Equation
+1
+also ignores sequences that an adapter has learned in part but not below the uniform codelength, which is why some runs on large datasets read zero.
+We measure capacity on two small GPT-style bases and on pretrained models of up to 1.5B parameters. Larger models were not measured, and the bits per parameter of an adapter may depend on the base model in ways that our bases do not reveal. On Qwen2.5-0.5B, attention adapters were sensitive to the learning rate, and a different optimizer setting might narrow the gap to MLP adapters.
+Random sequences measure the storage of incompressible data. Real fine-tuning data is highly compressible, and how much of an adapter’s capacity a real dataset uses depends on the data and on the training objective. Our comparison of SFT and GRPO covers two synthetic tasks, one base model, one adapter configuration, standard learning rates for each objective, and an exact-match binary reward. Other reward designs, longer training, or tasks in which the model often samples the stored content could lead GRPO to store more.
+We study LoRA and, for comparison, full fine-tuning and prompt tuning. Other parameter-efficient methods constrain the update differently and were not measured. Finally, the memorized bits we report describe what an adapter stores, not what a particular attacker can extract.
+Ethical Considerations
+All data used to train and evaluate the adapters are synthetic: random token sequences, arithmetic problems, and records of fictitious users with randomly drawn secrets. The two small base models are pretrained on WikiText-103, a public corpus of Wikipedia articles. We collect no personal data. The measurements describe how much information an adapter can hold and how the training objective affects it; they may help practitioners judge the risk of sharing adapters trained on sensitive data.
+References
+Allen-Zhu and Li (2025)
+Zeyuan Allen-Zhu and Yuanzhi Li. 2025.
+Physics of language models: Part 3.3, knowledge capacity scaling
+laws.
+In
+International Conference on Learning Representations
+(ICLR)
+.
+Biderman et al. (2024)
+Dan Biderman, Jacob Portes, Jose Javier Gonzalez Ortiz, Mansheej Paul, Philip
+Greengard, Connor Jennings, Daniel King, Sam Havens, Vitaliy Chiley, Jonathan
+Frankle, Cody Blakeney, and John P. Cunningham. 2024.
+LoRA learns less and forgets less.
+Transactions on Machine Learning Research
+.
+Biderman et al. (2023)
+Stella Biderman, Hailey Schoelkopf, Quentin Gregory Anthony, Herbie Bradley,
+Kyle O’Brien, Eric Hallahan, Mohammad Aflah Khan, Shivanshu Purohit,
+USVSN Sai Prashanth, Edward Raff, Aviya Skowron, Lintang Sutawika, and Oskar
+van der Wal. 2023.
+Pythia: A suite for analyzing large language models across training
+and scaling.
+In
+Proceedings of the 40th International Conference on Machine
+Learning
+, pages 2397–2430. PMLR.
+Bossy et al. (2026)
+Thierry Bossy, Julien Vignoud, Tahseen Rabbani, Juan R. Troncoso Pastoriza,
+and Martin Jaggi. 2026.
+Mitigating unintended memorization with LoRA in federated learning
+for LLMs.
+Transactions on Machine Learning Research
+.
+Carlini et al. (2021)
+Nicholas Carlini, Florian Tramèr, Eric Wallace, Matthew Jagielski, Ariel
+Herbert-Voss, Katherine Lee, Adam Roberts, Tom Brown, Dawn Song, Úlfar
+Erlingsson, Alina Oprea, and Colin Raffel. 2021.
+Extracting training data from large language models.
+In
+30th USENIX Security Symposium
+, pages 2633–2650.
+Chu et al. (2025)
+Tianzhe Chu, Yuexiang Zhai, Jihan Yang, Shengbang Tong, Saining Xie, Dale
+Schuurmans, Quoc V. Le, Sergey Levine, and Yi Ma. 2025.
+SFT memorizes, RL generalizes: A comparative study of
+foundation model post-training.
+In
+Proceedings of the 42nd International Conference on Machine
+Learning
+, pages 10818–10838. PMLR.
+Geva et al. (2021)
+Mor Geva, Roei Schuster, Jonathan Berant, and Omer Levy. 2021.
+Transformer feed-forward layers are key-value memories.
+In
+Proceedings of the 2021 Conference on Empirical Methods in
+Natural Language Processing
+, pages 5484–5495. Association for Computational
+Linguistics.
+Hägele et al. (2024)
+Alexander Hägele, Elie Bakouch, Atli Kosson, Loubna Ben Allal, Leandro Von
+Werra, and Martin Jaggi. 2024.
+Scaling laws and compute-optimal training beyond fixed training
+durations.
+In
+Advances in Neural Information Processing Systems
+(NeurIPS)
+.
+Hazan et al. (2026)
+Hananel Hazan, Yanbo Zhang, Benedikt Hartl, and Michael Levin. 2026.
+A little rank goes a long way: Random scaffolds with LoRA adapters
+are all you need.
+arXiv preprint arXiv:2604.08749.
+Houlsby et al. (2019)
+Neil Houlsby, Andrei Giurgiu, Stanislaw Jastrzebski, Bruna Morrone, Quentin
+de Laroussilhe, Andrea Gesmundo, Mona Attariyan, and Sylvain Gelly. 2019.
+Parameter-efficient transfer learning for NLP.
+In
+Proceedings of the 36th International Conference on Machine
+Learning
+, pages 2790–2799. PMLR.
+Hu et al. (2022)
+Edward J. Hu, Yelong Shen, Phillip Wallis, Zeyuan Allen-Zhu, Yuanzhi Li, Shean
+Wang, Lu Wang, and Weizhu Chen. 2022.
+LoRA: Low-rank adaptation of large language models.
+In
+International Conference on Learning Representations
+(ICLR)
+.
+Ilić et al. (2026)
+David Ilić, David Stanojević, and Kostadin Cvejoski. 2026.
+Powerful training-free membership inference against fine-tuned
+autoregressive language models.
+In
+Proceedings of the 64th Annual Meeting of the Association
+for Computational Linguistics (Volume 1: Long Papers)
+, pages 14077–14093.
+Association for Computational Linguistics.
+Lester et al. (2021)
+Brian Lester, Rami Al-Rfou, and Noah Constant. 2021.
+The power of scale for parameter-efficient prompt tuning.
+In
+Proceedings of the 2021 Conference on Empirical Methods in
+Natural Language Processing
+, pages 3045–3059. Association for Computational
+Linguistics.
+Loshchilov and Hutter (2019)
+Ilya Loshchilov and Frank Hutter. 2019.
+Decoupled weight decay regularization.
+In
+International Conference on Learning Representations
+(ICLR)
+.
+Meng et al. (2022)
+Kevin Meng, David Bau, Alex Andonian, and Yonatan Belinkov. 2022.
+Locating and editing factual associations in GPT.
+In
+Advances in Neural Information Processing Systems
+(NeurIPS)
+.
+Merity et al. (2017)
+Stephen Merity, Caiming Xiong, James Bradbury, and Richard Socher. 2017.
+Pointer sentinel mixture models.
+In
+International Conference on Learning Representations
+(ICLR)
+.
+Mireshghallah et al. (2022)
+Fatemehsadat Mireshghallah, Archit Uniyal, Tianhao Wang, David Evans, and
+Taylor Berg-Kirkpatrick. 2022.
+An empirical analysis of memorization in fine-tuned autoregressive
+language models.
+In
+Proceedings of the 2022 Conference on Empirical Methods in
+Natural Language Processing (EMNLP)
+, pages 1816–1826. Association for
+Computational Linguistics.
+Morris et al. (2026a)
+John X. Morris, Niloofar Mireshghallah, Mark Ibrahim, and Saeed Mahloujifar.
+2026a.
+Learning to reason in 13 parameters.
+arXiv preprint arXiv:2602.04118.
+Morris et al. (2026b)
+John X. Morris, Chawin Sitawarin, Chuan Guo, Narine Kokhlikyan, G. Edward Suh,
+Alexander M. Rush, Kamalika Chaudhuri, and Saeed Mahloujifar.
+2026b.
+How much can language models memorize?
+In
+Proceedings of the 43rd International Conference on Machine
+Learning
+, volume 306 of
+Proceedings of Machine Learning Research
+,
+pages 90392–90411. PMLR.
+Mukherjee et al. (2025)
+Sagnik Mukherjee, Lifan Yuan, Dilek Hakkani-Tur, and Hao Peng. 2025.
+Reinforcement learning finetunes small subnetworks in large language
+models.
+In
+Advances in Neural Information Processing Systems
+(NeurIPS)
+.
+Pappu et al. (2025)
+Aneesh Pappu, Billy Porter, Ilia Shumailov, and Jamie Hayes. 2025.
+Measuring memorization in RLHF for code completion.
+In
+International Conference on Learning Representations
+(ICLR)
+.
+Pletenev et al. (2025)
+Sergey Pletenev, Maria Marina, Daniil Moskovskiy, Vasily Konovalov, Pavel
+Braslavski, Alexander Panchenko, and Mikhail Salnikov. 2025.
+How much knowledge can you pack into a LoRA adapter without harming
+LLM?
+In
+Findings of the Association for Computational Linguistics:
+NAACL 2025
+, pages 4309–4322. Association for Computational Linguistics.
+Qwen Team (2024)
+Qwen Team. 2024.
+Qwen2.5 technical report.
+arXiv preprint arXiv:2412.15115.
+Schulman and Thinking Machines Lab (2025)
+John Schulman and Thinking Machines Lab. 2025.
+LoRA without regret.
+Thinking Machines Lab: Connectionism.
+Doi:10.64434/tml.20250929.
+Shao et al. (2024)
+Zhihong Shao, Peiyi Wang, Qihao Zhu, Runxin Xu, Junxiao Song, Xiao Bi, Haowei
+Zhang, Mingchuan Zhang, Y. K. Li, Y. Wu, and Daya Guo. 2024.
+DeepSeekMath: Pushing the limits of mathematical reasoning in open
+language models.
+arXiv preprint arXiv:2402.03300.
+Shenfeld et al. (2026)
+Idan Shenfeld, Jyothish Pari, and Pulkit Agrawal. 2026.
+RL’s razor: Why online reinforcement learning forgets less.
+In
+International Conference on Learning Representations
+(ICLR)
+.
+Wang and Li (2025)
+Fei Wang and Baochun Li. 2025.
+Leaner training, lower leakage: Revisiting memorization in LLM
+fine-tuning with LoRA.
+arXiv preprint arXiv:2506.20856.
+Wang and Lin (2025)
+Haiyu Wang and Yuanyuan Lin. 2025.
+Prompt tuning transformers for data memorization.
+In
+Advances in Neural Information Processing Systems
+(NeurIPS)
+.
+Witten et al. (1987)
+Ian H. Witten, Radford M. Neal, and John G. Cleary. 1987.
+Arithmetic coding for data compression.
+Communications of the ACM
+, 30(6):520–540.
+Xu et al. (2026)
+Ziwen Xu, Haiwen Hong, Linsong Yu, Benglei Cui, Longtao Huang, Hui Xue, and
+Ningyu Zhang. 2026.
+How LoRA remembers? A parametric memory law for LLM finetuning.
+arXiv preprint arXiv:2605.30260.
+Yue et al. (2025)
+Yang Yue, Zhiqi Chen, Rui Lu, Andrew Zhao, Zhaokai Wang, Yang Yue, Shiji Song,
+and Gao Huang. 2025.
+Does reinforcement learning really incentivize reasoning capacity in
+LLMs beyond the base model?
+In
+Advances in Neural Information Processing Systems
+(NeurIPS)
+.
+Appendix A
+Experimental Details
+stored share of offered bits (%)
+bits/param
+Base model and adapter
+params
+deficit
+n
+n
+2K
+4K
+8K
+16K
+at 16K
+Pythia-70M, LoRA all,
+r
+=
+1
+r{=}1
+49K
+1254
+70
+0
+2
+35
+73
+0.73
+140
+0
+1
+15
+29
+0.58
+280
+0
+0
+0
+0
+0.00
+560
+0
+0
+0
+0
+0.00
+Pythia-160M, LoRA all,
+r
+=
+1
+r{=}1
+147K
+1214
+210
+44
+75
+85
+87
+0.87
+420
+0
+22
+44
+51
+1.02
+840
+2
+12
+20
+26
+1.05
+1,680
+0
+0
+0
+0
+0.00
+Pythia-410M, LoRA all,
+r
+=
+1
+r{=}1
+393K
+331
+560
+81
+88
+91
+94
+0.94
+1,120
+42
+46
+60
+66
+1.32
+2,240
+0
+12
+19
+21
+0.83
+4,480
+0
+0
+0
+0
+0.00
+Qwen2.5-0.5B, LoRA all,
+r
+=
+1
+r{=}1
+550K
+364
+800
+98
+98
+98
+98
+1.01
+1,600
+77
+86
+91
+93
+1.91
+3,200
+28
+40
+48
+54
+2.22
+6,400
+0
+0
+0
+0
+0.00
+Qwen2.5-1.5B, LoRA all,
+r
+=
+1
+r{=}1
+1154K
+353
+1,600
+98
+98
+98
+98
+0.96
+3,200
+71
+85
+91
+94
+1.84
+6,400
+13
+31
+44
+51
+2.00
+Qwen2.5-0.5B, LoRA MLP,
+r
+=
+1
+r{=}1
+415K
+364
+1,200
+82
+89
+92
+94
+1.92
+2,400
+34
+44
+51
+56
+2.29
+Qwen2.5-0.5B, LoRA attn.,
+r
+=
+3
+r{=}3
+406K
+364
+1,200
+7
+21
+0
+0
+0.00
+2,400
+0
+0
+0
+0
+0.00
+Table 2:
+Rank-1 LoRA and matched placements on pretrained language models (batches of 64 sequences, learning rate
+3
+×
+10
+−
+3
+3\times 10^{-3}
+).
+Adapter on the 2.2M base
+rank
+parameters
+Attention (fused QKV, output)
+8
+36,864
+All four projections
+3
+36,864
+MLP (both projections)
+5
+38,400
+All four projections
+1
+12,288
+All four projections
+16
+196,608
+Prompt tuning (190 vectors)
+–
+36,480
+Full fine-tuning
+–
+2,215,488
+Table 3:
+Trainable parameters of the configurations on the 2.2M base. Rank-1 and rank-16 LoRA on the 8.1M base have 30,720 and 491,520 parameters.
+Small GPT-style bases.
+The two small bases are pre-norm decoders with learned positional embeddings, GELU MLPs of width
+4
+​
+d
+4d
+, and output weights tied to the input embeddings. The 2.2M-parameter base has 4 layers, 4 heads and width
+d
+=
+192
+d=192
+; the 8.1M-parameter base has 6 layers, 5 heads and width 320. Both use a byte-level BPE vocabulary of 2,048 tokens trained on WikiText-103 plus one start token, and were trained for 200M tokens (about 1.7 passes over a 120M-token sample of WikiText-103) with AdamW, peak learning rate
+10
+−
+3
+10^{-3}
+, 200 warmup steps, and batches of 256 sequences of 256 tokens. Their final validation losses are 3.28 and 2.87 nats per token. For the comparison of frozen bases in Section
+4
+we also use a randomly initialized copy of the 2.2M architecture (weights drawn from
+𝒩
+⁡
+(
+0
+,
+0.02
+2
+)
+\mathcal{N}(0,0.02^{2})
+with a fixed seed) and a copy pretrained for 30M tokens on a synthetic first-order Markov chain over the same 2,048 symbols, with Zipf-distributed marginals and 24 successors per symbol.
+Random sequences.
+Each training sequence is a start token followed by 64 tokens drawn uniformly from the 2,048 payload symbols; only the 64 payload tokens are scored. Held-out sequences are drawn from the same distribution with a different seed. On Qwen2.5 we draw payload tokens from ids 1,000 to 3,047 and use the end-of-text token as the start token.
+Adapters.
+LoRA uses scale
+a
+=
+2
+​
+r
+a=2r
+and no dropout.
+B
+B
+starts at zero; on the small bases
+A
+A
+is drawn from
+𝒩
+⁡
+(
+0
+,
+1
+/
+d
+in
+)
+\mathcal{N}(0,1/d_{\mathrm{in}})
+, and on Qwen2.5 we keep the PEFT default. On the small bases, attention placement adapts the fused query–key–value projection and the output projection of every layer, MLP placement adapts both MLP projections, and all placement adapts all four. Table
+3
+lists the resulting parameter counts. Prompt tuning prepends 190 trained vectors to the input (36,480 parameters on the 2.2M base), initialized from the embeddings of randomly chosen tokens
+(
+Lester et al., 2021
+)
+. On Qwen2.5, LoRA adapts the query, key, value, output, gate, up and down projections of every layer.
+Training.
+All capacity runs use AdamW with
+β
+=
+(
+0.9
+,
+0.95
+)
+\beta=(0.9,0.95)
+, no weight decay, and gradient clipping at 1.0. Peak learning rates are
+3
+×
+10
+−
+3
+3\times 10^{-3}
+for LoRA and prompt tuning on the small bases (
+10
+−
+3
+10^{-3}
+for rank 16 on the 8.1M base, where
+3
+×
+10
+−
+3
+3\times 10^{-3}
+diverged in earlier runs),
+10
+−
+3
+10^{-3}
+for full fine-tuning, and
+3
+×
+10
+−
+3
+3\times 10^{-3}
+on the pretrained language models (
+10
+−
+3
+10^{-3}
+for the placement comparison on Qwen2.5-0.5B). The schedule has 500 warmup steps (200 on Qwen2.5), then a constant rate; each budget
+S
+S
+is read from a copy of the run whose rate decays linearly to zero between steps
+0.8
+​
+S
+0.8S
+and
+S
+S
+. Adapter parameters are kept in fp32. Small-base runs use TF32 matrix multiplication during training and full fp32 for scoring; the Qwen2.5 base weights are kept in bf16.
+SFT and GRPO.
+Both arms train a rank-4 LoRA (
+a
+=
+8
+a=8
+, no dropout) on all linear layers of Qwen2.5-0.5B-Instruct for three passes over the training prompts. SFT uses AdamW with learning rate
+10
+−
+4
+10^{-4}
+, batches of 8, and a loss on the answer tokens followed by the end-of-text token. GRPO uses TRL 0.15.2 with learning rate
+10
+−
+5
+10^{-5}
+, 4 prompts per step, 8 samples per prompt at temperature 0.9, at most 64 generated tokens, and KL coefficient 0.04. An answer earns reward 1 if the first line of the completion starts with the target string. Accuracy is the share of the first 200 held-out prompts whose greedy completion starts with the target.
+Learning rates and seeds.
+For LoRA on the small bases we use the better of
+10
+−
+3
+10^{-3}
+and
+3
+×
+10
+−
+3
+3\times 10^{-3}
+from earlier 16K-step runs; for the pretrained language models we compared
+3
+×
+10
+−
+4
+3\times 10^{-4}
+,
+10
+−
+3
+10^{-3}
+and
+3
+×
+10
+−
+3
+3\times 10^{-3}
+on Qwen2.5-0.5B with 1,600 sequences and 4K steps (57%, 76% and 86% of the bits stored) and used
+3
+×
+10
+−
+3
+3\times 10^{-3}
+. The six configurations of Figure
+2
+a are run with three seeds, each seed drawing its own random sequences; tables report the mean and the sample standard deviation. The SFT, GRPO and control adapters are also run with three seeds. The frozen-base comparison, the logit-scale runs, the 8.1M base and the pretrained language models are single runs.
+Artifacts and licenses.
+WikiText-103
+(
+Merity et al., 2017
+)
+is distributed under CC BY-SA 3.0 and GFDL; we use it only to pretrain the two small bases. Qwen2.5
+(
+Qwen Team, 2024
+)
+and Pythia
+(
+Biderman et al., 2023
+)
+models are released under the Apache 2.0 license, as are Transformers, PEFT and TRL; PyTorch uses a BSD license. The icons in Figure
+1
+are from Microsoft’s Fluent Emoji set (MIT license). All uses are research uses consistent with these licenses. All task data, including the personnel records and secrets, are generated by our scripts and name only fictitious users (“user00914”).
+Software and compute.
+Experiments use PyTorch 2.1.2, Transformers 4.49.0, PEFT 0.14.0 and TRL 0.15.2 on NVIDIA A100, H100 and H200 GPUs; the runs took about 110 GPU-hours in total.
+Appendix B
+Pretrained Language Models
+Table
+2
+lists the runs on the pretrained language models with learning rate
+3
+×
+10
+−
+3
+3\times 10^{-3}
+and up to 16K steps: the share of the offered bits that the adapter stores after each budget, and the bits per parameter after 16K steps. The deficit column gives the mean codelength of a random sequence under the base model minus 704 bits.
+For the Pythia models and Qwen2.5-0.5B, the largest dataset gives a reading of zero, and so do the two larger datasets of Pythia-70M. On Qwen2.5-1.5B, the largest dataset (6,400 sequences) gives the highest reading, so the 2.00 bits per parameter reported for it may be below its capacity. In these runs training still lowers the codelength of unseen random sequences, from 1,068 to about 840 bits on Qwen2.5-0.5B, so the adapter learns the overall statistics of random tokens. It does not bring any training sequence below 704 bits within 16K steps, and Equation
+1
+therefore counts nothing. The capacity estimates in Section
+3
+use the dataset sizes with the largest readings; they are lower bounds, both because the budget is short and because the clipped measure ignores sequences that are partly but not fully learned.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+      methods listed below:
+Click the "Report Issue"
+(
+)
+button, located in the page header.
+Tip:
+You can select the relevant text first, to include it in your report.
+Our team has already identified
+the following issues
+. We appreciate your time reviewing and reporting rendering errors we
+      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+      should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+      all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a
+list of packages that need conversion
+, and welcome
+developer contributions
+.
+We gratefully acknowledge support from our
+major funders
+,
+member institutions
+,
+,
+        and all contributors.
+About
+·
+Help
+·
+Contact
+·
+Subscribe
+·
+Copyright
+·
+Privacy
+·
+Accessibility
+·
+Operational Status
+(opens in new tab)

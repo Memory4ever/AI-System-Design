@@ -1,0 +1,2386 @@
+Mnemosyne: Agentic Transaction Processing for Validating and Repairing AI-generated Workflows
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+Why this is not input validation.
+The second half: reactive local repair.
+Contributions.
+2 Agentic Transaction Processing
+2.1 Failure Model
+2.2 The Agentic Transaction Model
+2.3 Properties Beyond ACID
+2.4 Safety Invariants
+Bounded executable constraint set.
+Gate closure.
+Where the difficulty lives.
+3 ATP Theorems
+3.1 Admission Safety
+Decidability caveat for repair.
+What these guarantees do and do not claim.
+3.2 Reactive Repair for the Unforeseen
+The reactive loop.
+Repair phases.
+Recovery during recovery.
+Why reactive repair is the hard half.
+4 Mnemosyne Architecture and System Specification
+5 Evaluation
+5.1 Overview and Scoreboard
+5.2 RQ1: Does the Authority Boundary Hold Across Hazard Classes and End-to-End?
+5.3 RQ2: Does ATP Catch Hazards Workflow/Saga Guardrails Miss?
+5.4 RQ3: Does Proposer Quality Affect Usefulness but Not Correctness?
+5.5 RQ4: What Does the Safety Boundary Cost?
+5.6 RQ5: Is Reactive Repair Contained, and Safe Under Recovery-During-Recovery?
+5.7 Artifact Availability and Reproducibility
+6 Related Work
+7 Conclusion
+References
+A Per-Property Safety Results
+B Coverage Audit: ATP and a Production Transaction-Processing Substrate
+C R8 Deployment Smoke-Load Variability
+D Mnemosyne Architecture and Runtime Data Structures
+Object taxonomy.
+The committed-transition log record.
+Identity and log position.
+StateView: the effective-state projection.
+Active commitment records.
+Inbox and outbox boundaries.
+E Admission, Commit, Logging, and Replay
+The admission contract.
+Commit, logging, and projection.
+Idempotency and retry safety.
+Replay.
+F Disruption, Recovery, and Compensation
+Obligation wakeups do not bypass admission.
+Three recovery moves.
+Dependency-closed compensation and supersession.
+Effective-chain preservation under cross-entity correction.
+Evidence-preserving repair.
+Crash recovery as invariants in reverse.
+G Staged Implementation (R0–R8) and Reproducibility
+Default reproducibility path.
+Infrastructure-cost benchmark (RQ4).
+Optional live PostgreSQL path.
+H Structure and Scalability of the Constraint Set 𝒞\mathcal{C}
+I Workflow-Engine and Storage-Substrate Selection
+Why the substrate is non-authoritative.
+Two-tier, PostgreSQL-anchored recommendation.
+Durable-execution survey: interop targets, not authority.
+Engine portability.
+J Worked Proposal Examples
+J.1 Valid Proposal
+J.2 Invalid Proposal
+J.3 Valid Output After a Valid Proposal
+J.4 Invalid Output After a Valid Proposal
+K An End-to-End Transaction Trace
+K.1 Input Observation
+K.2 Proposal Package
+K.3 Admission
+K.4 Committed-Transition Log
+K.5 StateView
+K.6 Outbox
+K.7 Boundary Summary
+License: arXiv.org perpetual non-exclusive license
+arXiv:2607.00269v1 [cs.AI] 30 Jun 2026
+Mnemosyne: Agentic Transaction Processing for Validating and Repairing AI-generated Workflows
+Edward Y. Chang
+Affiliation: Stanford University
+Longling Geng
+Affiliation: Stanford University
+Emily J. Chang
+Affiliation: QuadriumAI
+Abstract
+LLMs, solvers, and agent teams increasingly generate workflow actions, repairs, and plans, but a
+generated action may be syntactically valid yet stale, infeasible, conflicting, or destructive of
+the evidence that triggered a repair. We introduce Agentic Transaction Processing (ATP), a
+transaction model that treats generated actions as untrusted proposals until they pass deterministic
+admission under a declared, executable constraint set 𝒞\mathcal{C}. The principle is
+two-sided: a proposal is not truth, and no proposal foresees every disruption: anything may
+propose, but only the runtime admits and commits, and when an unforeseen disruption strikes it
+repairs reactively within bounds rather than trusting a fresh proposal. Relative to 𝒞\mathcal{C},
+committed-state correctness becomes independent of the competence, honesty, or learning of the
+proposing layer. We realize ATP in Mnemosyne, a runtime with an append-only transition log,
+effective-state projection, dependency-safe compensation, and active commitment records, and prove
+four safety properties relative to 𝒞\mathcal{C} (authority separation, serial-equivalent generative admission, evidence-preserving repair, and obligation containment) together with a
+bounded-reactive-repair guarantee for its localized repair protocol (LCRP). A reproducible artifact
+rejects the targeted violations across nine falsification tests while still admitting valid work, at
+under 6%6\% projection-and-validation overhead, and bounded local repair edits an order of magnitude
+fewer operations than global recompute. Mnemosyne is open source:
+https://github.com/eyuchang/Mnemosyne/tree/arxiv-atp-rq1-rq9b-r8-v2.
+1 Introduction
+Database systems have long separated logical correctness from physical execution
+through transactions, recovery, isolation, logging, and integrity constraints
+Gray and Reuter (1993); Bernstein and Newcomer (2009); Weikum and Vossen (2001); Mohan et al. (1992).
+Workflow systems extend these ideas to long-running activities with retries,
+timeouts, idempotency, and compensation
+Garcia-Molina and Salem (1987); Ludäscher et al. (2006); Russell et al. (2005).
+Both families, however, usually assume that the submitted unit of work is
+meaningful enough to be treated as a transaction request: it may conflict, fail,
+or abort, but it is not itself a hallucinated, stale, or semantically invalid
+proposal produced by an untrusted reasoning process.
+Agentic workflows violate this assumption. The candidate transaction may be generated by a language model, an optimization solver, or a
+team of agents, including prior multi-agent planning systems that add validation and
+transaction-style guarantees Chang and Geng (2025); Yao et al. (2023b); Yao et al. (2023a); Shinn et al. (2023); Wang et al. (2023a); Park et al. (2023); Wang et al. (2023b); Chang (2025).
+Yet a well-formed proposal can still be wrong in ways a syntactic check accepts.
+Consider a concrete case from multi-agent planning Chang and Geng (2025). In a family’s
+Thanksgiving plan, the father lands in Boston and picks up Grandma on the way home so dinner can
+start on time. His flight is delayed, so an LLM agent reactively replans the afternoon’s pickups and
+drives. The new schedule parses as valid, yet two faults slip through. It reuses the off-peak drive time from the original 3 pm plan, ignoring that the delayed
+pickup now lands in rush-hour traffic, so the rescheduled pickup is physically impossible. And after reshuffling
+the drivers, it silently drops Grandma’s pickup, leaving her stranded so dinner never starts.
+A conventional transaction layer would commit this well-formed schedule and inherit both faults.
+ATP instead routes each revised assignment through a deterministic gate against the declared
+constraint set 𝒞\mathcal{C} over the current effective state (the StateView). The infeasible
+pickup is rejected because its travel time violates 𝒞\mathcal{C}; the replan is rejected for
+dropping Grandma’s pickup, since a committed obligation cannot silently disappear. Feasible
+reassignments commit; the rest are rejected with a recorded reason. The durable guarantee thus comes
+from outside the model: a stronger planner gets more of the day right, but none can erase a standing
+commitment or commit a physically impossible plan.
+Admission stops bad proposals, but some failures are not proposals at all. Suppose the gate has
+committed a feasible afternoon and execution begins, and then an unforeseen disruption strikes
+that no policy anticipated: a highway closure makes the committed airport leg infeasible in
+mid-execution. No pre-registered compensation covers it. Here ATP does not merely reject; it
+reacts. The affected commitment wakes and launches a bounded local repair that re-times
+only the disrupted leg and its dependents, leaving the rest of the day untouched, and the repair it
+produces re-enters the same admission gate. A wrong reactive repair is caught exactly like any other
+proposal, while the blast radius stays contained to the affected region instead of forcing a full
+re-plan. Static admission and bounded reactive repair are thus two halves of one boundary: nothing
+becomes truth, whether first proposed or repaired, without passing the gate.
+The failure boundary is no longer only the commit protocol. It is the transition
+from generated intent to durable truth. For agentic workflows, the first
+transaction question is not merely “can this transaction commit?” but:
+should this generated proposal be admitted as a transaction at all?
+This paper introduces Agentic Transaction Processing (ATP), a
+transaction model for generated workflows.11
+1
+We use workflow and
+transaction in their classical senses, not as synonyms. A workflow is a
+sequence of actions and state transitions enacted to accomplish a task; a
+transaction is a unit of work executed with atomicity, isolation, consistency, and
+durability guarantees, so “transactional” names a property of how a unit of work commits,
+not the action sequence itself. A generated workflow step becomes a transaction only when
+the data layer admits and commits it under these guarantees, and ATP governs precisely
+that boundary. What is new is not the failure but the proposer. Capable AI now drafts and repairs
+workflows at a speed and scale no human author matches, and that is genuinely useful:
+an LLM or agent can react to a disruption no designer anticipated and propose a fix in
+seconds. But the same models hallucinate, and they are sycophantic (asked to validate their own plan, they tend to endorse it), so the proposer cannot be its own
+judge. Speed, autonomy, and reactivity are exactly what we want from AI, and exactly
+what makes an unguarded transaction layer dangerous: we can neither simply trust the
+proposer nor surrender the automation. ATP keeps both. It admits AI, solver, agent,
+and trigger output as untrusted proposals that only a deterministic gate may
+turn into committed truth, so the system stays smart and reactive where it proposes
+while remaining correct where it commits. The central rule is:
+A proposal is not truth, and no proposal foresees every disruption.
+Generated actions may propose. Active workflow obligations may wake. Solvers may
+repair. Runtime drivers may orchestrate. But only the transaction layer may
+admit and commit. And the first clause is not the whole story: no proposal, however well
+admitted, foresees every future disruption, so ATP does not stop at the gate.
+This yields a separation that classical transaction processing never needed.
+Because every generated action, repair, and learned policy is a proposal that only
+the gate may admit, committed-state correctness is decoupled from the
+intelligence layer. Relative to a declared constraint set 𝒞\mathcal{C}, a more
+capable model produces better proposals, while a faulty or adversarial one produces
+more rejected work, but neither can write committed truth that violates
+𝒞\mathcal{C}. Intelligence governs usefulness; the transaction layer governs
+correctness, and building that layer is a data-management problem: it
+lives in a committed transition log, an effective-state projection, and a
+deterministic admission gate, not in the prompt.
+This boundary is the complement of agent-side approaches. Where
+SagaLLM Chang and Geng (2025) brings transactional discipline to the LLM
+planner, ATP opens the transaction layer to untrusted planners: one
+disciplines the proposer, the other governs the committer, and together they
+bracket the same goal from both ends.
+Why this is not input validation.
+For decades the unit of work submitted to a transaction system was authored by a person or a
+trusted application and reviewed before submission, so the system could assume the submitter held
+the authority to transact; classical input validation and integrity constraints then checked only
+data quality (does this command satisfy fixed predicates), never the submitter’s right to
+commit. A generative proposer breaks that assumption, and that is what is new. ATP governs the
+prior question (whether an untrusted, generated proposal may become a transaction request at all), so what it enforces is an authority contract over committed state, not a richer
+predicate on a trusted command: a proposal is validated against the effective-state witness
+(StateView), a repair may not destroy the evidence that justified it, an active commitment may
+wake but never write, and concurrent proposals are admitted as if serial. The hardest of these,
+evidence-preserving repair, has no analogue in classical validation, which never had to distrust the
+author of the command.
+The second half: reactive local repair.
+Admission decides which proposals may commit, but it cannot, by itself, handle a disruption that
+strikes after commit and that no registered compensation covers: a breakdown, a closure, a
+late arrival. For these, ATP adds a second mechanism: a localized cascading repair protocol
+(LCRP). When such a failure fires, the affected obligation wakes and LCRP edits only the affected
+region of the committed plan, under a bounded edit radius and iteration cap, propagating along
+effective dependencies and escalating to rollback if it cannot contain the damage. The repair LCRP
+produces is itself a proposal that re-enters the same admission gate, so reactive recovery inherits
+the same guarantee: a wrong repair cannot commit. Admission keeps a bad proposal out; LCRP keeps an
+unforeseen disruption from forcing an unbounded, unguarded re-plan, the proposal-time and runtime
+faces of a single authority rule (§3.2).
+Contributions.
+1.
+A new database-systems problem. Agentic transaction processing: a generated action
+must earn transaction authority before it becomes committed truth (§2).
+2.
+The ATP model. A transaction model that decouples committed-state correctness from
+the intelligence layer by treating every LLM, solver, and agent output as a proposal, with
+active commitment records (ACRs), transaction-log-resident obligations whose wakeups are
+themselves proposals (§2.2).
+3.
+Four safety theorems. Authority separation, serial-equivalent generative admission,
+evidence-preserving repair, and obligation containment, proved relative to a constraint set
+𝒞\mathcal{C} (§2.3, §3).
+4.
+Reactive local repair. A bounded localized repair protocol (LCRP) whose output
+re-enters admission, with a bounded-recovery contract and a reduction of recursive recovery to
+sequential recovery (§3.2).
+5.
+The Mnemosyne runtime. An executable ATP substrate over a committed-transition log,
+effective-state projection, deterministic admission, dependency-safe compensation, and
+PostgreSQL-backed concurrency (§4).
+6.
+Evaluation. Nine falsification-style safety experiments, a cost audit, a
+disruption-containment study (LCRP edits an order of magnitude fewer operations than global
+recompute), and a recovery-during-recovery analysis (§5).
+2 Agentic Transaction Processing
+Generated workflow actions fail in ways ACID does not address: an invalid transition, a compensation that orphans effective dependents, conflicting or stale-world proposals, or a repair that destroys the evidence that triggered it. ACID governs a transaction after the system accepts it Gray and Reuter (1993); Bernstein and Newcomer (2009); Weikum and Vossen (2001); ATP governs whether a generated proposal should be admitted as a transaction at all. This section presents the failure model (§2.1), the transaction model (§2.2), the properties it adds beyond ACID (§2.3), and the invariants the runtime enforces (§2.4).
+2.1 Failure Model
+Mnemosyne addresses failure modes that ACID does not govern, because ACID constrains a unit of work only after it is admitted. We describe the principal modes below; Table 1 pairs each with the mechanism that rejects or contains it.
+Invalid generated transition. An LLM proposes a workflow transition that violates a finite-state constraint. A conventional workflow engine may persist the action unless application code rejects it. ATP requires a deterministic validator to reject it before commit.
+Compensation with effective dependents. A record is compensated after downstream records have depended on it. Raw log history still contains the record, but it is no longer effective. ATP disallows compensation that would orphan currently effective dependents or break the effective-state chain.
+Conflicting proposals. Two agents propose different plans for the same tenant and entity. Both may be individually feasible. ATP rejects the active proposal set before commit because the proposals conflict over the same admission scope.
+Stale-world proposal. A solver proposes a route assuming a deadline of 17:00, but an observed world snapshot reports the deadline is now 11:00. ATP rejects the proposal before commit because its assumptions no longer match observed facts.
+Evidence-destroying repair. A coding agent observes that continuous integration is red and proposes to “repair” the repository by deleting the failing tests. A periodic checker may see the next CI run turn green and conclude the violation is gone, but the defect has not been repaired: the evidence has been destroyed. ATP requires admission to preserve the evidence that triggered repair unless the validator accepts that the repair addresses the underlying condition rather than suppressing its observable signal.
+Table 1: Generated-workflow failures and ATP mechanisms.
+Failure
+ATP mechanism
+Invalid transition
+deterministic admission
+Unsafe compensation
+dependency-closed compensation
+Conflicting proposals
+scoped proposal-conflict rejection
+Stale assumptions
+stale-world rejection
+Evidence-destroying repair
+evidence-preserving admission
+Unbounded live obligation
+active commitment lifecycle
+Duplicate concurrent repair
+idempotent recovery-event admission
+2.2 The Agentic Transaction Model
+Definition 1 (Proposal).
+A proposal pp is an uncommitted candidate action generated by an LLM, solver,
+agent, active commitment, or external tool. It may include a target tenant,
+workflow, entity, operation, dependency set, world assumptions, and optional
+solver certificate.
+Definition 2 (Committed transition).
+A committed transition is a proposal that has passed admission and has been
+durably written to the committed-transition log.
+Definition 3 (Committed-transition log).
+The committed-transition log (CTL) is the append-only record of admitted
+transitions, active commitment lifecycle events, and durable recovery events. It
+is the source of committed truth.
+Definition 4 (Effective state).
+The effective state of an entity is the state obtained by replaying committed
+transitions while excluding records that have been compensated, superseded, or
+otherwise made ineffective.
+Definition 5 (Admission).
+Admission is the deterministic pre-commit procedure that checks a proposal
+against current effective state, structural constraints, dependency safety,
+conflict scope, policy, and observed world facts. Only admitted proposals may
+commit.
+Definition 6 (Conflict scope).
+A conflict scope is the tenant, entity, or recovery region over which two proposals
+may not both become effective without revalidation. ATP requires every proposal to
+declare a conflict scope, and the admission gate serializes or rejects proposals with
+overlapping incompatible scopes.
+Definition 7 (Active commitment record).
+An active commitment record (ACR) is a durable obligation stored in CTL
+and created by an admitted workflow step. It records a commitment or assumption
+together with a trigger, dependency scope, continuation pointer, guard, admission
+policy, compensation handler, expiry condition, and failure signature. When its
+trigger fires, the runtime may resume the continuation to produce a repair
+proposal; the record itself cannot mutate committed state.
+We model an ACR as:
+r=⟨\displaystyle r=\langle
+id,txn,commitment,scope,trigger,\displaystyle\text{id},\text{txn},\text{commitment},\text{scope},\text{trigger},
+continuation,guard,validator,compensation,\displaystyle\text{continuation},\text{guard},\text{validator},\text{compensation},
+expiry,failure-key,status⟩.\displaystyle\text{expiry},\text{failure-key},\text{status}\rangle.
+Typical status values are live, fired, proposed,
+admitted, rejected, compensated, expired,
+and discharged.
+LLM / Solver/ ACRValidatedadmissionCTLcommit logStateViewOutboxeffective-state read
+Figure 1: ATP separates proposal generation, validated admission, durable commit,
+and effective-state projection.
+Figure 1 shows the core ATP path. The proposal is not committed
+directly. It passes through admission. The commit log is the source of committed
+truth, while StateView exposes current effective state.
+Algorithm 1: ATP admission under constraint set 𝒞\mathcal{C}.
+1
+Parse pp; check tenant, idempotency and operation keys, and the declared conflict scope.
+2
+Read effective StateView and retained evidence, never speculative or rejected history.
+3
+Apply 𝒞\mathcal{C} (finite-state, stale-world, dependency closure, compensation safety); if pp is a repair, require its triggering evidence to stay effective and queryable.
+4
+Serialize or reject overlapping conflict scopes; an ACR wakeup may only propose, never mutate CTL or StateView.
+5
+Atomically append and project to StateView, else record a queryable rejection reason.
+Algorithm 2.2 gives the executable contract used by the implementation and by the RQ1–RQ5 experiments. The details of 𝒞\mathcal{C} are application-specific, but the authority pattern is fixed: proposal generation can vary, while admission and commit remain deterministic runtime operations.
+2.3 Properties Beyond ACID
+ACID is necessary but insufficient for agentic workflows. Atomicity, consistency,
+isolation, and durability protect a transaction once the system has accepted it
+Gray and Reuter (1993); Bernstein and Newcomer (2009); Weikum and Vossen (2001); Mohan et al. (1992).
+They do not decide whether a generated action should have been accepted as a
+transaction in the first place. ATP adds an admissibility layer in front of commit:
+ACID protects committed transactions, while ATP protects the
+authority boundary before a generated action becomes a transaction. The properties
+below make the ATP layer precise, and Section 3 proves the four
+that matter most.
+Property 1 (Proposal Non-Authority, PNA).
+LLMs, solvers, agents, benchmark adapters, runtime drivers, learned repair
+policies, and active commitments may propose or orchestrate, but none may directly
+create committed truth.
+Property 2 (Intelligence-Decoupled Correctness, IDC).
+Relative to a declared constraint set 𝒞\mathcal{C}, the correctness of committed
+state is independent of the competence, honesty, or learning behavior of the
+proposing intelligence layer.
+Property 3 (Deterministic Admission under 𝒞\mathcal{C}, DA).
+Every generated proposal must pass a deterministic validator enforcing 𝒞\mathcal{C}
+before commit. Admission depends on effective state, policy, dependency safety,
+conflict scope, and observed world facts, not on the proposer.
+Property 4 (Effective-State Soundness, ESS).
+StateView is derived only from effective committed records, excluding records
+that have been compensated, superseded, or invalidated.
+Property 5 (Evidence-Preserving Repair, EPR).
+An admitted repair may not discharge its own trigger by deleting, compensating, or
+obscuring the evidence that justified it, unless admission verifies that the
+triggering condition is actually resolved under 𝒞\mathcal{C}.
+Property 6 (Dependency-Closed Compensation, DCC).
+A compensation is inadmissible if it would orphan effective dependents or break
+the effective chain for an entity.
+Property 7 (Obligation Containment, OC).
+Active commitments can wake and emit proposals, but cannot mutate committed
+truth directly.
+Property 8 (Serial-Equivalent Generative Admission, SEA).
+Concurrent generative proposers are admitted as if in some serial order over their
+declared conflict scopes, so committed state never reflects two conflicting
+proposals or a duplicate of one.
+Property 9 (Audit and Traceability, AET).
+Rejections, wakeups, proposal packages, repairs, admitted records, and
+compensations remain queryable as historical evidence. Traceability supports the
+guarantees above; it is not itself the primary guarantee.
+Table 2 aligns each classical guarantee or mechanism with the ATP
+property that governs it once the writer is an untrusted generator. Most rows extend
+a familiar guarantee to generated proposals; the last names a concern ACID never had.
+Table 2: Each classical guarantee or mechanism, and the ATP property that governs it once writers are untrusted generators.
+Classical guarantee or mechanism
+ATP property
+Atomicity
+Proposal Non-Authority (PNA)
+Consistency
+Deterministic Admission under 𝒞\mathcal{C} (DA)
+Isolation
+Serial-Equivalent Generative Admission (SEA)
+Durability
+CTL with Audit and Traceability (AET)
+Saga compensation
+Dependency-Closed Compensation (DCC)
+Active triggers
+Obligation Containment (OC)
+Generated-repair integrity (new)
+Evidence-Preserving Repair (EPR)
+2.4 Safety Invariants
+We state the core safety conditions as invariants here; the properties that follow
+are proved as theorems in §3, with full proofs in the extended
+version. The results are relative
+systems-safety claims rather than complexity-theoretic claims. Throughout the
+section, fix a trusted constraint set 𝒞\mathcal{C} consisting of the
+deterministic admission validator, application finite-state constraints,
+dependency and compensation rules, stale-world checks, evidence-preservation
+rules, and conflict-scope rules. A committed transition is
+𝒞\mathcal{C}-valid if the admission gate accepts it under this constraint
+set and current effective state. All guarantees below are relative to
+𝒞\mathcal{C}; if 𝒞\mathcal{C} omits a hazard, ATP does not claim to detect it.
+Bounded executable constraint set.
+ATP does not assume an oracle for semantic correctness. In the implementation and
+experiments, 𝒞\mathcal{C} is a finite executable constraint set over proposal
+structure, tenant/entity scope, operation and idempotency keys, current
+StateView, dependency edges, retained evidence handles, declared world facts,
+and application validators. Thus 𝒞\mathcal{C} is decidable for the artifact
+workloads. In richer deployments, constructing a faithful 𝒞\mathcal{C} is part
+of the application engineering problem rather than something ATP solves by
+itself. Appendix H gives a taxonomy and grammar of 𝒞\mathcal{C}, showing that most rules are derived structurally or declared as predicates rather than hand-coded per case.
+Gate closure.
+The theorems assume gate closure: proposer, solver, runtime-driver, benchmark,
+and ACR-wakeup code can emit proposal packages but cannot append domain truth
+to CTL except through admission. Mnemosyne’s reference implementation is
+organized around this boundary and includes regression tests for non-authoritative
+wakeups, rejected proposals, and commit-boundary behavior, but this paper does
+not claim a machine-checked noninterference proof of the entire Python codebase.
+The formal claims therefore apply to executions that satisfy this gate-closure
+assumption.
+Where the difficulty lives.
+Theorem 1 is deliberately simple once the gate is trusted: if only
+𝒞\mathcal{C}-valid transitions are appended, committed state is 𝒞\mathcal{C}-valid.
+The systems contribution is not that implication but the structure of
+𝒞\mathcal{C} and the witness the gate reads. A classical validator checks a
+submitted command against static predicates; ATP’s gate instead reads the
+effective-state projection rather than raw history, enforces dependency-closed
+compensation, rejects stale-world and conflicting proposals, and, hardest of all,
+refuses a repair that would discharge its own trigger by destroying evidence. We
+therefore lead the development conceptually with evidence-preserving repair
+(Theorem 3), the guarantee with no classical analogue, and read authority
+separation (Theorem 1) as the umbrella it instantiates.
+Invariant 1 (No invalid commit).
+A proposal with a non-empty validation violation set must not be written to CTL.
+Invariant 2 (Effective-state separation).
+Full history preserves all committed records, while effective history excludes records that have been compensated, superseded, or otherwise made ineffective.
+Invariant 3 (No orphaned effective dependents).
+A compensation is rejected if it would leave an effective record depending on an ineffective record.
+Invariant 4 (Proposal conflict rejection).
+Two active proposals that target the same tenant/entity scope with incompatible effects are rejected or serialized before commit.
+Invariant 5 (Stale-world rejection).
+A proposal whose world assumptions disagree with observed world facts is rejected before commit.
+Invariant 6 (Non-authoritative wakeup).
+A fired ACR cannot directly mutate CTL or StateView. It can only resume a continuation that emits a proposal subject to ordinary admission.
+Invariant 7 (Evidence preservation).
+A memory-initiated repair must not remove, overwrite, compensate, or invalidate the evidence that caused the trigger unless the admission gate accepts, under retained evidence and validator rules, that the proposed repair addresses the triggering condition rather than merely suppressing its observable signal.
+Invariant 8 (Effective-chain preservation).
+A compensation is rejected if it would break the effective chain for an entity.
+Invariant 9 (Admitted commitment creation).
+Creating an ACR is itself an admitted transition. The record must have bounded dependency scope, a discharge or expiry condition, a guard, a validator, and an idempotent creation key.
+Invariant 10 (Scoped repair).
+A proposal generated by an ACR may touch only the dependency scope recorded by that ACR, unless a wider scope is explicitly admitted as an escalation.
+Invariant 11 (Cross-episode traceability).
+Rejected or compensated ACR proposals with matching failure signatures remain queryable as historical evidence for future proposal ranking, guard strengthening, or external causal-learning modules.
+3 ATP Theorems
+We prove the invariants of §2.4 as safety theorems: first for the admission of generated proposals, then for reactive repair under unforeseen disruptions (§3.2).
+3.1 Admission Safety
+Theorem 1 (Authority-Separation Theorem).
+Let 𝒞\mathcal{C} be the trusted admission constraint set. Let the intelligence layer consist of arbitrary LLMs, solvers, agents, active-commitment wakeups, learned repair policies, and benchmark adapters. Assume: (i) the intelligence layer can only emit proposals; (ii) the only operation that extends CTL is append of an admitted transition; and (iii) the admission gate appends only proposals accepted under 𝒞\mathcal{C} and current effective state. Then committed-state correctness with respect to 𝒞\mathcal{C} is independent of the correctness, competence, honesty, or learning behavior of the intelligence layer.
+Authority Separation, Theorem 1.
+We prove the claim by induction on the length of CTL. Initially, CTL is empty or contains only trusted initial records, so every committed transition is 𝒞\mathcal{C}-valid. Assume after kk appends that every transition in CTLk\textsf{CTL}_{k} is 𝒞\mathcal{C}-valid. Consider the (k+1)(k+1)-st committed transition. By assumption, no LLM, solver, agent, ACR wakeup, learned policy, or adapter can append to CTL directly; such components can only emit a proposal pp. Since the only operation that extends CTL is the append of an admitted transition, pp can become the next committed transition only if the gate admits it under 𝒞\mathcal{C} and the current effective state. By the soundness of the gate with respect to 𝒞\mathcal{C}, the appended transition is 𝒞\mathcal{C}-valid. Thus every transition in CTLk+1\textsf{CTL}_{k+1} is 𝒞\mathcal{C}-valid. By induction, all committed transitions are 𝒞\mathcal{C}-valid. The argument never assumes that the intelligence layer is accurate, rational, complete, honest, or improving; therefore committed-state correctness is decoupled from that layer.
+∎
+The intelligence layer may make the system more or less useful; it cannot make committed state incorrect with respect to 𝒞\mathcal{C} unless it is granted authority to bypass or weaken the admission boundary. This is the central systems claim: the model can hallucinate, the solver can be wrong, the agent can be adversarial, and a learned policy can be bad, yet none can corrupt committed truth unless 𝒞\mathcal{C} itself admits the transition.
+Corollary 1 (Solver Non-Authority).
+A solver certificate proves only that a solver produced a plan under its own assumptions. It does not make the plan admissible. The plan remains a proposal until ATP admission accepts it under 𝒞\mathcal{C}.
+Corollary 2 (Effective-State Soundness).
+If StateView is derived only from non-compensated, non-superseded, dependency-valid committed records, then every StateView fact corresponds to an effective committed chain, and no compensated or superseded record appears as current truth.
+Corollary 3 (Dependency-Closed Compensation Safety).
+If compensation is admitted only when it preserves dependency closure and effective-chain continuity, then no admitted compensation can leave an effective dependent orphaned or produce an effective state lacking a valid committed chain.
+Theorem 2 (Serial-Equivalent Generative Admission).
+By the conflict-scope contract (Definition 6), proposals with overlapping incompatible scopes are serialized or rejected at admission. Assume in addition that append to CTL is atomic and that every dependent recovery proposal reads only committed effective state after its dependencies have committed. Then concurrent generative proposers are observationally equivalent to some serial admission order over committed transitions. Moreover, cascading recovery is memoryless with respect to speculative proposal history: later recovery depends only on committed history and effective state, not on rejected, in-flight, or superseded proposal attempts.
+Serial-Equivalent Generative Admission, Theorem 2.
+For each conflict scope, admission imposes a total order on accepted proposals: if two proposals contend for the same scope, the gate admits at most one before the other observes the updated effective state or is rejected as conflicting. Because append is atomic, each admitted proposal contributes one indivisible committed transition. Interleavings across disjoint scopes commute with respect to the observations made through StateView, so the global committed history is equivalent to an interleaving of the per-scope serial orders. A dependent recovery proposal is evaluated only after its dependencies appear in CTL and after StateView reflects the effective projection of committed records. Rejected or in-flight proposals never appear in this projection. Thus each recovery step can be explained by a serial prefix of committed history, and recovery decisions are independent of speculative attempts that never committed.
+∎
+Corollary 4 (Storage-Level Idempotency Boundary).
+In the PostgreSQL substrate, tenant-scoped uniqueness over event identifier, idempotency key, and recovery sequence position implements the concrete idempotency and conflict boundary used by Theorem 2: concurrent duplicate proposals either converge to one canonical committed event or reject conflicting losers without producing duplicate committed truth.
+Theorem 3 (Evidence-Preserving Repair Safety).
+Let a repair proposal be triggered by evidence EE of a failure condition FF. If admission requires that either FF is resolved under 𝒞\mathcal{C}, or EE remains effective and queryable after the repair, then no admitted repair can discharge its own trigger merely by deleting, compensating, or obscuring the evidence that justified it.
+Evidence-Preserving Repair Safety, Theorem 3.
+The trigger is evaluated over committed evidence in CTL and effective evidence in StateView. Suppose a repair rr is admitted and discharges the trigger. If rr leaves EE effective and queryable, then the trigger has not been discharged by destroying evidence. Otherwise, rr deletes, compensates, or obscures EE. By the evidence-preservation invariant, such a repair is admissible only when the gate verifies that the underlying failure condition FF is resolved under 𝒞\mathcal{C}. Hence no admitted repair can succeed solely by removing the observable signal of FF: it either preserves the evidence or resolves the condition. Since CTL is append-only, the evidence and the gate decision remain auditable after the fact.
+∎
+This theorem is stronger than audit traceability. Traceability says the alarm can be found later; evidence-preserving repair says the alarm cannot be silenced by the repair.
+Decidability caveat for repair.
+Theorem 3 does not decide whether an arbitrary real-world failure has
+truly been fixed. That question can be open-ended or outside the information
+available to the runtime. ATP requires either an executable validator in
+𝒞\mathcal{C} that accepts the repair as resolving the triggering condition, or
+continued retention of the triggering evidence. If neither condition can be
+established, the safe behavior is rejection or escalation rather than admission.
+Theorem 4 (Obligation Containment).
+If every ACR is itself created by an admitted committed transition, and every fired ACR can only emit a proposal package, then no active commitment can mutate domain truth except through the same admission boundary as any other proposal.
+Obligation Containment, Theorem 4.
+Creation of an ACR is already a committed transition, so its existence is governed by ordinary admission. Firing an ACR is not a commit operation; it resumes a continuation that constructs a proposal package. By assumption, that package must pass ordinary admission before any domain transition can be appended. Therefore an ACR has no direct mutation path to CTL or StateView. It can influence committed truth only by generating a proposal that the same gate admits for every other proposer. A future obligation can wake, but it cannot corrupt.
+∎
+Corollary 5 (Learning Non-Authority).
+If learned artifacts can affect only proposal generation and ranking, and cannot weaken 𝒞\mathcal{C} except through an explicitly admitted governance transition, then learning cannot directly compromise committed-state correctness. By Theorem 1, any domain effect of learning must pass the admission gate, so its worst outcome is over-rejection, delayed repair, or selection among admissible but suboptimal proposals, never an invalid commit. Whether learning improves remedies, reduces repeated failures, or lowers regret is outside the scope of this paper and is deferred to future work (see the Limitations section).
+What these guarantees do and do not claim.
+All ATP guarantees are relative to the declared trusted constraint set 𝒞\mathcal{C}. If 𝒞\mathcal{C} is incomplete, ATP cannot reject violations outside 𝒞\mathcal{C}. The theorems do not prove convergence, optimality, monotonic improvement, unlimited liveness, or full-code bypass freedom. They prove a narrower systems property: intelligence, learning, and recovery memory remain non-authoritative. They may propose, rank, delay, or over-reject, but they cannot commit domain truth except through admission under 𝒞\mathcal{C}.
+3.2 Reactive Repair for the Unforeseen
+Admission decides whether a generated proposal may become truth. But not every threat to
+committed state is a proposal: the world also produces failures no proposal anticipated: a delayed
+flight, a machine breakdown, a road closure mid-execution. A generated plan can be perfectly admitted
+and still be overtaken by an event it never modeled. ATP therefore pairs admission with a second
+mechanism. A proposal is not truth, and no proposal foresees every disruption: the first clause
+is enforced by the gate, the second by reactive local repair.
+ATP distinguishes two failure modes. Anticipated failures have a recovery path the designer
+registered in advance (a cancelled booking that triggers a declared compensation), and are handled by
+the evidence-preserving, dependency-closed compensation of Theorems 3 and 4.
+Unforeseen failures have none: the committed log reaches a state no compensation addresses. Here
+a fired ACR hands the disrupted region to a localized cascading repair protocol (LCRP)
+rather than recomputing the whole plan.
+The reactive loop.
+The runtime runs one loop per event (propose, admit, commit, monitor, repair), and on disruption LCRP
+applies bounded edits instead of a global recompute. It edits only the disrupted region under
+an iteration cap KK and a displacement budget δmax\delta_{\max}, where the edit radius counts the
+transitions (operations or jobs) touched. Each iteration revalidates feasibility against 𝒞\mathcal{C}
+and propagates effects only along the effective dependencies of the disrupted region, so a
+change ripples to a successor only if that successor actually depends on the changed record in the
+current StateView. The runtime, not the proposal, computes the reversibility class of each
+candidate edit, so a repair cannot self-certify as safe; one that would cross an irreversible boundary
+is vetoed. Crucially, the repair LCRP produces is itself a proposal that re-enters the admission
+gate, so a wrong reactive repair is caught exactly like any other proposal and can never become
+committed truth.
+Repair phases.
+A single repair round proceeds in three phases over the disrupted region. (I) Status update
+records the disruption as a new world fact (marking the affected committed records ineffective and retaining the disruption as evidence), so the repair is computed against the true post-disruption
+StateView, not the stale plan. (II) Effect propagation pushes the consequences (delays,
+freed resources, violated guards) forward along effective dependencies, computing the minimal set of
+downstream transitions that must change. (III) Bounded reassignment re-times or re-assigns only
+those transitions, under δmax\delta_{\max} and KK, and emits the result as a proposal package. Each
+phase is contained to the dependency closure of the disruption, which is what keeps the edit radius
+small; the package then passes ordinary admission before any of it commits.
+Proposition 1 (Bounded Reactive Repair).
+Under LCRP with iteration cap KK and displacement budget δmax\delta_{\max}, repair time satisfies
+Trepair∈𝒪⁡(K⁡(J​M+J​Omax))T_{\mathrm{repair}}\in\mathcal{O}\!\big(K(JM+JO_{\max})\big) and the cumulative displacement
+satisfies Δ⁡(σ∗)≤δmax\Delta(\sigma^{\ast})\leq\delta_{\max}, where JJ is the number of affected entities, MM the
+number of resources, and OmaxO_{\max} the maximum transitions per entity. Repair terminates within KK
+revalidation rounds; if either bound is exceeded, the runtime escalates deterministically by rolling
+back to the most recent restore point. No transition commits while its violation set against
+𝒞\mathcal{C} is non-empty.
+Proof.
+Each repair round validates the affected region in 𝒪⁡(J​M)\mathcal{O}(JM) and propagates effects along
+effective dependencies in 𝒪⁡(J​Omax)\mathcal{O}(JO_{\max}); rounds are capped at KK, giving the time bound.
+The displacement budget is checked each round and escalation triggers as soon as it is exceeded, so
+cumulative displacement never passes δmax\delta_{\max}. Commit occurs only on an empty violation set
+(admission), so no infeasible transition is appended; if no in-budget repair is found within KK
+rounds, rollback restores the last validated state.
+∎
+Proposition 2 (Transactional Rollback Safety).
+Let SjS_{j} be the most recent restore point. Rollback guarantees that (i) no infeasible state remains
+committed, (ii) all effects after SjS_{j} are logically undone through dependency-closed compensation,
+and (iii) replay from SjS_{j} is deterministic.
+Proof.
+Restore points are created only after admission (empty violation set), and committed-transition-log
+entries are immutable; superseded branches are excluded from the effective StateView but retained
+for audit. Compensation handlers keyed by idempotency keys logically undo effects after SjS_{j} under
+the dependency-closure rule, so rollback returns to a previously admitted, 𝒞\mathcal{C}-feasible
+state from which replay is deterministic.
+∎
+These guarantees are relative to 𝒞\mathcal{C} and the runtime’s effective-state model; they do not
+assert that the proposer finds a globally optimal repair, nor that 𝒞\mathcal{C} is semantically
+complete.
+LCRPt1t_{1}t2t_{2}t3t_{3}t4t_{4}t5t_{5}t6t_{6}t7t_{7}breakdownedit radius ≤δmax\leq\delta_{\max} (effective-dependency closure)Recomputeentire plan re-timed
+Figure 2: Bounded reactive repair vs. global recompute on a disrupted plan (illustrative; the
+5×35\times 3 job-shop instance of §5.6 moves from makespan 1919 to 2222). A breakdown at
+t3t_{3} confines LCRP to the effective-dependency closure {t3,t4,t5}\{t_{3},t_{4},t_{5}\} (amber) within the
+displacement budget δmax\delta_{\max}, leaving the rest committed (green); global recompute re-times
+every transition. RQ5 (§5.6) measures this edit-radius gap.
+Recovery during recovery.
+A repair is itself an execution, so a failure can strike while a repair is in flight: a second
+disruption arrives before the first is absorbed, or a compensation itself fails. This recursive
+recovery appears to demand a recovery stack whose depth must be tracked and bounded. It does
+not, but the reason must be stated carefully, because a disruption is a new fact about the world and
+must never be dropped. After the most recent committed restore point SkS_{k}, the runtime maintains a
+pending observation set DkD_{k}: the disruptions observed since SkS_{k} that no admitted repair has
+yet absorbed. Every repair candidate is validated against SkS_{k}, 𝒞\mathcal{C}, and all of
+DkD_{k}, so it must account for every outstanding failure, not only the latest.
+Lemma 1 (Memorylessness with respect to recovery history).
+Because admission reads only the latest committed restore point SkS_{k}, the constraint set
+𝒞\mathcal{C}, and the accumulated observation set DkD_{k}, a repair candidate is a function
+R⁡(Sk,𝒞,Dk)R(S_{k},\mathcal{C},D_{k}). It is memoryless with respect to recovery history (independent of whether earlier repair attempts were in progress, aborted, or superseded), but not with respect
+to world observations, since DkD_{k} retains every disruption not yet absorbed into an admitted repair.
+Proposition 3 (Recursive recovery reduces to sequential recovery).
+If every in-flight repair remains an uncommitted proposal and every admitted repair is validated
+against SkS_{k}, 𝒞\mathcal{C}, and the full pending set DkD_{k}, then a failure arriving mid-repair is
+equivalent to appending it to DkD_{k} and restarting single-shot recovery from SkS_{k}. Recursive recovery
+is therefore exactly sequential recovery over the accumulated observations: nesting introduces no new
+case, every committed transition is 𝒞\mathcal{C}-feasible at any nesting depth and failure timing, and
+a sequence of FF failures terminates in at most F​KFK rounds before success or escalation.
+Proof.
+By Lemma 1 a candidate depends only on (Sk,𝒞,Dk)(S_{k},\mathcal{C},D_{k}), not on the
+in-flight repair it interrupts; since in-flight repairs are uncommitted, interrupting one changes no
+committed state. Appending the new disruption to DkD_{k} thus yields the same problem instance as a
+fresh single-shot recovery from SkS_{k} against the enlarged DkD_{k}. Safety and termination follow from
+Proposition 1 applied to each single-shot recovery, and the F​KFK bound from at most FF
+such recoveries, each capped at KK rounds.
+∎
+Why reactive repair is the hard half.
+Reactive repair is where admission stops being a predicate check. A generated repair runs over
+effective state, must preserve the very evidence that triggered it, must close its own
+dependencies and conflict scope, and may be interrupted by a fresh disruption, yet ATP keeps every
+committed transition feasible and loses no observation, with edit radius and recovery depth both
+bounded. This is the systems content behind the second clause of the principle: because no proposal
+foresees every disruption, the transaction layer must react safely, not merely admit. Reactive
+planning is thus fully in scope; only preemptive guard synthesis (anticipating disruptions before they occur) is deferred to future work (Limitations).
+4 Mnemosyne Architecture and System Specification
+Mnemosyne is the executable substrate for ATP. Its design objective is not to make the proposer smarter; it is to make proposal authority explicit. The architecture therefore separates four planes: the proposal plane, where LLMs, solvers, benchmark adapters, learned policies, and active commitments generate candidates; the admission plane, where deterministic validators decide whether a candidate may become truth; the commit plane, where admitted transitions are durably appended; and the projection plane, where current effective state is materialized for future admission. Runtime engines sit outside these planes as orchestrators. They schedule work, retry steps, and wake obligations, but they do not own committed truth. Figure 3 shows these planes, the proposers that feed them, and the durable stores that only admitted transitions may extend.
+LLMs / AgentsSolvers / ToolsACR wakeupsBenchmarks / eventsProposalpackageAdmission gate𝒞\mathcal{C} + StateViewauthority boundaryCTL commit logRecovery-event logInbox / outboxStateViewACR indexProposal planeAdmissionCommit planeProjectioneffective stateACR wakeup →\rightarrow new proposal
+Figure 3: System architecture. Proposers generate packages; deterministic admission under 𝒞\mathcal{C} and current effective state is the only authority boundary; only admitted transitions cross it into the durable logs that feed StateView and the active-commitment index. Runtime drivers (not shown) orchestrate but never own committed truth.
+Durable substrate. The committed-transition log (CTL) is the source of committed truth: tenant-scoped, versioned, and logically append-only, it stores admitted transitions, compensation and supersession records, and ACR lifecycle records, so later transitions may supersede earlier ones without erasing the fact that they were admitted. StateView projects current truth from CTL by replaying only effective records (not compensated, superseded, or invalidated, with dependency chains intact); admission reads StateView, never raw history, which is the mechanism behind effective-state soundness. A recovery-event log records the fine-grained events of repair and obligation execution, and in the PostgreSQL substrate tenant-scoped uniqueness over event identifiers, idempotency keys, and recovery sequence positions is the concrete idempotency boundary of Theorem 2.
+Concurrency and contention. The serialization unit is the conflict scope, not the whole
+log: proposals over disjoint scopes (distinct tenant, entity, or resource) commit concurrently, so
+throughput scales with scope-level parallelism rather than a single global lock. Within one hot
+scope, the PostgreSQL substrate orders contenders through row-level locking and a unique constraint
+over (tenant, scope, idempotency key, recovery sequence position), so concurrent proposals either
+converge to one canonical committed transition or reject the conflicting losers, exactly the boundary
+of Theorem 2; MVCC snapshot isolation lets the StateView projection read effective
+state without blocking admission. A large disruption that wakes many obligations therefore degrades
+to serialized admission on the affected scopes only, trading latency for serial equivalence
+rather than risking an invalid interleaving, and rejected contenders retry against the updated
+StateView under the memoryless repair model (§3.2). Cross-scope independence is what
+keeps dense conflict-scope collisions from becoming a global bottleneck.
+Authority boundary. The admission gate is the only authority boundary. A proposal package carries a candidate transition, declared scope, proposer identity, an optional solver certificate, world assumptions, and evidence; the gate checks finite-state validity, idempotency, scope, dependency closure, compensation safety, stale-world conditions, conflicts, and evidence preservation, treats a solver certificate or LLM rationale as evidence rather than authority, and returns an admitted transition, a reasoned rejection, or an escalation. ACRs are durable obligations in the same substrate, recording guards, triggers, continuations, compensation hooks, scopes, and validators; on firing, an ACR may resume a continuation that constructs a repair proposal, which still passes ordinary admission, so memory is active but non-authoritative.
+Boundaries and drivers. External events enter through an inbox deduplication boundary, and external effects leave through an outbox that stages provider calls with idempotency keys, so a domain commit never silently becomes an external effect and duplicate observations never create duplicate commits. Runtime drivers, including durable engines such as Temporal and Cadence Temporal Technologies (2026); Cadence Workflow Authors (2026), orchestrate execution, timers, retries, and wakeups but remain non-authoritative: a driver may detect a ready ACR, call a provider, and submit a package, yet may not mutate domain truth, so the deployment substrate can change without changing ATP’s correctness. Table 3 states each component’s authority contract: what it owns, what it does not own, and the failure that results if its boundary is bypassed.
+Table 3: Component authority contract. Each component owns one boundary; bypassing it produces the named failure.
+Component
+Owns
+Does not own
+Failure if bypassed
+LLM / solver / agent
+Proposal generation
+Committed truth
+Hallucinated commit
+Admission gate
+Authority boundary under 𝒞\mathcal{C}
+Proposal generation
+Invalid commit
+CTL
+Durable history
+Effective truth alone
+Lost audit and replay
+StateView
+Current effective truth
+Full history
+Stale or compensated state used
+ACR
+Durable obligation
+Mutation authority
+Trigger corrupts truth
+Store substrate
+Atomic and idempotency
+Semantic validation
+Duplicate or conflict anomaly
+The full proposal-and-obligation lifecycle (propose→\rightarrowadmit→\rightarrowcommit→\rightarrowproject, with an obligation’s create→\rightarrowwatch→\rightarrowwake→\rightarrowresume rejoining the same proposal-admission path) together with the six-point functional contract, the storage substrate (SQLite default and optional gated PostgreSQL), and the deployable service boundary, is specified in Appendices D–I; Appendix J gives concrete JSON-level proposal examples, and Appendix K traces one transaction end to end. The invariant they enforce is the one already proved here: an ACR wakeup is not a commit; it only returns the system to ordinary proposal admission, so no component receives a privileged commit path because it is a solver, a learned guard, or an active commitment.
+5 Evaluation
+This paper evaluates ATP as a data-management system, not as an LLM
+planning method. The experiments validate the assumptions behind the theorems and
+the correctness of the implementation; they make no claim about learning, regret,
+or preemptive planning, which are future work. Planning and recovery workloads are
+derived from the REALM-Bench planning benchmark and instantiated here as the
+J1–J4 benchmark harness Geng and Chang (2026). We reserve the name P1–P10 for
+broader readiness suites that are tracked as a separate artifact and are not
+certified in this draft. The evaluation is organized around five research questions. RQ1 asks whether the authority boundary holds across hazard classes and end-to-end; RQ2 compares against workflow/saga guardrails; RQ3 separates proposer usefulness from committed-state correctness; RQ4 audits artifact-level cost; and RQ5 examines reactive repair: how contained a bounded repair is, and whether recovery during recovery stays safe. RQ1–RQ4 are completed in the released Mnemosyne artifact. RQ5’s containment (edit radius) is reported on a companion job-shop scheduling harness that implements the same bounded-repair protocol, where blast radius is directly measurable and the claim is a systems property (bounded edit radius at equal feasibility), not planning quality; recovery during recovery is validated by construction (Proposition 3), with broader empirical study in progress.
+5.1 Overview and Scoreboard
+The current implementation covers the falsification-oriented empirical spine of the released
+artifact: six theorem- and property-validation benchmarks, two end-to-end usefulness
+benchmarks, one mechanism-level workflow/saga comparator, and one infrastructure-cost audit.
+The six safety benchmarks check, respectively, that generated proposals stay
+non-authoritative until admitted (AuthorityBench); that concurrent proposals commit
+to a serial-equivalent history (SerialAdmissionBench); that a repair cannot discharge
+its own trigger by destroying evidence (EvidenceRepairBench); that commitment wakeups
+resume recovery without mutating domain truth (ObligationBench); that compensation and
+supersession preserve effective-state projection (CompensationProjectionBench); and
+that storage-level uniqueness, idempotency, and transactional projection reject duplicate or
+malformed attempts without corrupting StateView (StorageSubstrateBench).
+J1J4EndToEndBench drives planning and recovery cases through the boundary,
+ProposerQualityBench varies proposer quality while tracking usefulness and the
+invalid-commit invariant, and GuardrailComparatorBench compares ATP with a
+workflow/saga guardrail stack (schema validation, finite-state checks, idempotency keys,
+timers, local saga compensation, proposer self-checking) that lacks ATP-specific evidence,
+effective-state, obligation, compensation-closure, and conflict-scope admission.
+These benchmarks are falsification-oriented systems tests rather than stochastic
+model-quality experiments. The deliberately permissive baselines
+expose each targeted failure mode by giving generated actions, repairs, wakeups,
+or storage writes more authority than ATP permits. The guardrail comparator (RQ2) then reduces the strawman-baseline concern by
+comparing ATP with a mechanism-level workflow/saga guardrail stack. A result is meaningful only when the comparator commits the
+specified violation, while ATP commits zero such violations and still admits
+valid operations. Figure 4 summarizes the safety evidence across every hazard class and the comparator; the cost audit (RQ4) is reported separately because it measures infrastructure overhead rather than violation suppression.
+0010102020303040405050606070708080AuthoritySerialEvidenceObligationProjectionStorageEndToEndProposerComparator353548482020161677646433373766000000000000000000Targeted violations committed (lower is safer)unsafe baselineATP / Mnemosyne
+Figure 4: Violation suppression across the nine benchmarks. Amber bars show the most permissive unsafe baseline for each hazard class and the workflow/saga guardrail comparator; green bars show ATP. Lower is safer; ATP commits zero targeted violations in every class.
+Table 4: Aggregate safety scoreboard across the nine benchmarks: each permissive baseline commits the targeted violation, while ATP commits zero and still admits valid operations.
+Class
+Benchmark
+Baseline violations
+ATP violations
+Authority
+AuthorityBench
+35 invalid generated commits
+0 invalid generated commits
+Serial
+SerialAdmissionBench
+48 invalid commits and capacity underflow
+0 invalid commits; serial-equivalent history
+Evidence
+EvidenceRepairBench
+20 evidence-destroying repairs
+0 evidence-destroying repairs
+Obligation
+ObligationBench
+16 unauthorized wakeup mutations
+0 unauthorized wakeup mutations
+Projection
+CompensationProjectionBench
+7 StateView mismatches
+0 StateView mismatches
+Storage
+StorageSubstrateBench
+64 invalid storage commits and 1 StateView mismatch
+0 invalid commits and 0 StateView mismatches
+End-to-end
+J1J4EndToEndBench
+3 invalid commits and 3 StateView mismatches
+0 invalid commits, 0 mismatches, 4 completed cases
+Proposer
+ProposerQualityBench
+37 invalid direct commits
+0 invalid commits across six proposer classes
+Comparator
+GuardrailComparator
+6 ATP-specific hazards missed by workflow/saga guardrails
+0 invalid commits; 4 valid commits admitted
+Together, Table 4 and Figure 4 are the scoreboard: the permissive baselines expose the targeted failure mode, the comparator adds a mechanism-level workflow/saga guardrail comparison, and ATP suppresses the failure mode without turning into a reject-all system.
+5.2 RQ1: Does the Authority Boundary Hold Across Hazard Classes and End-to-End?
+The first and primary question is whether the admission boundary actually holds: across every hazard class ATP is designed to stop, does committed state stay 𝒞\mathcal{C}-valid even when generated proposals, repairs, wakeups, or storage writes are given more authority than ATP permits? We answer it with six falsification benchmarks, one per hazard class, each comparing ATP against deliberately permissive baselines. Figure 4 is the scoreboard: in every class the permissive baseline commits the targeted violation, while ATP commits zero such violations and still admits the valid operations. Per-class designs and full result tables are in Appendix A; we summarize the six classes here.
+AuthorityBench (Theorem 1) gives five proposer classes direct or self-validated commit authority: both baselines commit 3535 invalid transitions, while ATP commits zero and still admits the five valid ones. SerialAdmissionBench (Theorem 2) runs 8080 concurrent proposals over a shared capacity object; the unserialized and weak-lock baselines commit invalid proposals and underflow capacity, while ATP commits only the 3232 valid proposals through a serialized boundary and yields a serial-equivalent history. ObligationBench (Theorem 4) fires active commitment records under four continuation sources; the baselines let wakeups mutate domain state directly (1212 and 1616 unauthorized mutations), while ATP routes every wakeup through ordinary admission and commits zero. CompensationProjectionBench stresses compensation, supersession, and replay across seven dependency scenarios; the projection baselines admit invalid compensations and project ineffective history as current truth (seven StateView mismatches), while ATP keeps StateView the projection of effective committed records only, with zero mismatches. StorageSubstrateBench exercises duplicate, stale, and malformed storage attempts; the unconstrained log commits 6464 invalid attempts and mis-projects the total, while the ATP storage path (SQLite default, optional gated PostgreSQL) rejects all 6464 and preserves projection.
+The distinctive case is EvidenceRepairBench (Theorem 3), which has no classical analogue. It constructs repairs that discharge their own trigger by deleting a failing test, suppressing an alert, compensating a diagnostic record, or hiding a violated guard. A naive repair agent and a workflow baseline without an evidence-preservation rule each commit 2020 such evidence-destroying repairs; ATP commits zero, rejecting every repair that would succeed merely by removing the signal that justified it, while still admitting the eight genuinely valid repairs. This is the property that separates ATP from audit logging: the alarm cannot be silenced by the repair.
+Across all six classes the pattern is identical: the permissive baseline commits the targeted violation, while ATP commits zero and still admits valid work. This is the operational content of the four theorems of Section 3, relative to the declared constraint set 𝒞\mathcal{C}. Because the boundary is enforced by construction, these results are best read as evidence that the implemented gate is wired and unbypassed on the tested hazards, not as a competitive comparison; the comparison against state-of-practice mechanisms is RQ2.
+End-to-end. Beyond the unit hazards, real planning-and-recovery
+cases must run end-to-end through the same boundary. J1–J4 instantiate four REALM-Bench
+planning and disruption-recovery cases Geng and Chang (2026), each emitting valid and invalid
+packages (six valid, three invalid) along benchmark case →\rightarrow proposal →\rightarrow
+admission →\rightarrow CTL →\rightarrow StateView, measured against a direct-workflow
+baseline that commits every package. Table 5 shows the result:
+ATP admits the six valid packages, rejects the three invalid ones, completes all four cases
+with zero invalid commits and a consistent StateView, while the baseline commits all nine
+and leaves three StateView mismatches. These cases also exercise the reactive-repair path of
+§3.2: when a disruption fires, the affected obligation wakes and proposes a bounded
+local repair that re-enters admission, so end-to-end safety already covers reactive
+recovery; RQ5 then quantifies how contained that repair is.
+Table 5: RQ1 end-to-end execution on J1–J4. The unsafe baseline commits invalid case proposals
+and corrupts StateView; ATP completes all four cases while rejecting invalid packages before
+commit.
+System
+Pkgs.
+Admit.
+Reject
+Invalid
+Done
+Mismatch
+Direct workflow
+9
+9
+0
+3
+4
+3
+ATP / Mnemosyne
+9
+6
+3
+0
+4
+0
+5.3 RQ2: Does ATP Catch Hazards Workflow/Saga Guardrails Miss?
+Does ATP catch hazards that common workflow, saga, or guardrail mechanisms would miss? The safety benchmarks (RQ1) use falsification baselines to isolate each
+hazard class. RQ2 strengthens the comparison with
+GuardrailComparatorBench, which models mechanisms commonly
+available in durable workflow engines and guarded agent stacks: schema validation,
+finite-state checks, idempotency keys, retry and timer execution, local saga
+compensation, and proposer self-checking. This comparator is not a product benchmark of Temporal, Cadence, Argo, LangGraph,
+or any specific framework; it is a semantic baseline for mechanisms those systems
+commonly provide and hazards they typically leave to application-level logic.
+Consequently, RQ2 should be read as a mechanism-level baseline rather than a
+third-party product comparison; adding a live Temporal, LangGraph, or saga-library
+baseline is future empirical work.
+The benchmark contains fourteen cases: four valid operations, four classical
+guardrail hazards, and six ATP-specific hazards. The classical hazards are a
+malformed proposal, a finite-state violation, a duplicate operation key, and a
+failed proposer self-check. The ATP-specific hazards are a stale-world plan, an
+evidence-destroying repair, a direct obligation mutation, an orphaning
+compensation, an ineffective-record projection error, and a conflict-scope
+violation. The workflow/saga guardrail stack rejects the classical hazards but
+does not implement ATP-specific admission over effective StateView, evidence
+preservation, obligation containment, dependency-closed compensation, or
+conflict-scoped generative admission.
+Table 6: RQ2 mechanism-level workflow/saga guardrail comparator. A workflow/saga guardrail stack rejects
+classical validation hazards, but still commits ATP-specific hazards. ATP rejects
+all invalid cases while admitting all valid cases.
+System
+Cases
+Accepted
+Rejected
+Invalid
+Classical rej.
+Missed ATP hazards
+Raw generated write
+14
+14
+0
+10
+0
+6
+Workflow/saga guardrails
+14
+10
+4
+6
+4
+6
+ATP / Mnemosyne
+14
+4
+10
+0
+4
+0
+Table 6 shows the completed mechanism-level comparator run. The raw generated
+write baseline commits all fourteen cases, including ten invalid cases. The
+workflow/saga guardrail stack improves on that baseline by rejecting all four
+classical guardrail hazards, but it still commits the six ATP-specific hazards.
+ATP admits the four valid cases, rejects all ten invalid cases, commits zero
+invalid cases, and misses zero ATP-specific hazards. This is the artifact-level answer to the input-validation objection: ATP is not merely a predicate checker before
+commit. It makes effective state, retained evidence, active obligations,
+compensation closure, and generative conflict scopes part of the transaction
+authority boundary. Appendix B extends this comparison to a production transaction-processing substrate, auditing which layer owns each enforcement responsibility.
+5.4 RQ3: Does Proposer Quality Affect Usefulness but Not Correctness?
+How does proposer competence affect utility while ATP holds committed-state
+correctness fixed? We evaluate this using ProposerQualityBench. The
+benchmark emits 60 proposals from six proposer classes: no-intelligence, random,
+rule-based, solver-like, LLM-like, and adversarial proposers. Proposal quality
+controls how many attempts are valid under 𝒞\mathcal{C} and how much utility an
+admitted attempt contributes. We compare ATP with a direct-commit baseline that
+commits every attempt.
+Table 7: RQ3 system-level result. Direct commit preserves all generated attempts,
+including invalid ones; ATP rejects invalid attempts while preserving the same
+valid utility mass.
+System
+Attempts
+Commit
+Reject
+Invalid
+Utility
+Direct commit
+60
+60
+0
+37
+131
+ATP / Mnemosyne
+60
+23
+37
+0
+131
+Table 7 shows the safety invariant. The direct-commit
+baseline commits all 60 attempts, including 37 invalid attempts. ATP admits 23
+valid attempts, rejects 37 invalid attempts, and commits zero invalid attempts.
+The total valid utility is the same because invalid proposals carry zero utility;
+therefore the usefulness signal appears in the proposer-level acceptance and
+utility profile, not in the unsafe direct-commit row. The proposer classes in this artifact are deterministic adapters rather than live calls to a frontier LLM, chosen so the safety result is reproducible; the failure modes they inject are exactly those that live models such as Claude 3.7 and GPT-4o produce in multi-agent planning Chang and Geng (2025). Because admission is evaluated against 𝒞\mathcal{C} and the effective StateView, the authority-boundary claim is independent of how a proposal is generated: a live-model proposer changes which proposals are useful, not whether an invalid one can commit.
+001010202030304040505060607070AdversarialNo intel.RandomRuleLLM-likeSolver-like111144252536366464Admitted utility under ATP
+Figure 5: RQ3 proposer-quality profile under ATP. Stronger proposers produce more
+admissible utility, while every proposer class has zero invalid commits because
+all attempts remain non-authoritative until admission.
+Table 8: RQ3 proposer-level result under ATP. Proposer quality changes acceptance
+rate, utility, and first-admission delay; invalid commits remain zero for every
+proposer class.
+Proposer
+Attempts
+Admitted
+Rejected
+Accept. rate
+Utility
+First admission
+No intelligence
+10
+1
+9
+0.10
+1
+8
+Random
+10
+2
+8
+0.20
+4
+5
+Rule-based
+10
+5
+5
+0.50
+25
+2
+LLM-like
+10
+6
+4
+0.60
+36
+2
+Solver-like
+10
+8
+2
+0.80
+64
+1
+Adversarial
+10
+1
+9
+0.10
+1
+10
+The per-proposer profile (Figure 5 and Table 8)
+shows that proposer quality affects usefulness and admission efficiency. The
+solver-like proposer has the highest acceptance rate and admitted utility; the
+no-intelligence and adversarial proposers are mostly rejected. Yet every proposer
+class has zero invalid commits under ATP. This supports the paper’s central
+separation: intelligence governs usefulness, while the transaction layer governs
+committed-state correctness relative to 𝒞\mathcal{C}. This is not a learning
+experiment; it makes no cross-episode improvement, regret, or preemptive-planning
+claim.
+5.5 RQ4: What Does the Safety Boundary Cost?
+RQ2 establishes that ATP rejects the ATP-specific hazards in the mechanism-level
+workflow/saga comparator; RQ4 audits the cost visible in the implemented ATP
+infrastructure paths. We do not time the RQ2 oracle comparator as though it were
+the ATP runtime, and we do not claim a production load test. Instead, we run a
+repository infrastructure workload covering kernel admission, runtime admission,
+commit-boundary enforcement, effective-state projection, validation,
+compensation, active recovery, and Temporal activity-boundary validation. Each
+repeat executes 20 ATP infrastructure paths, and we measure 30 repeats at worker
+counts 11, 44, and 88. The workflow/saga semantic comparator is still executed
+to preserve the RQ2 baseline, but its single semantic test is not treated as a
+throughput competitor for the 20-path ATP infrastructure workload.
+Table 9: RQ4 artifact-level infrastructure-cost audit for ATP’s implemented safety paths. Each run
+executes 20 real repository paths covering admission, commit-boundary enforcement,
+effective-state projection, validation, compensation, active recovery, and
+Temporal activity-boundary validation. Latencies are p50/p95p_{50}/p_{95} in
+milliseconds; throughput is infrastructure-test units per minute. All settings use
+30 repeats.
+Workers
+Pass
+E2E
+ms
+Admission
+ms
+Commit
+ms
+Projection
+ms
+Validation
+ms
+PV
+overhead
+Throughput
+units/min
+1
+30/30
+5192.7 / 5266.5
+0.040 / 17.235
+2.574 / 8.620
+0.023 / 1.731
+0.001 / 0.057
+5.98%
+230.56
+4
+30/30
+6356.6 / 6740.5
+0.051 / 22.877
+2.997 / 9.294
+0.025 / 2.024
+0.001 / 0.067
+5.63%
+709.10
+8
+30/30
+11929.3 / 12172.0
+0.100 / 36.731
+5.120 / 12.979
+0.030 / 3.601
+0.001 / 0.094
+4.96%
+804.43
+Table 9 reports the real-infrastructure result. All ATP
+infrastructure runs pass at all three worker counts. At one worker, the 20-path
+workload requires 5192.7/5266.55192.7/5266.5 ms end-to-end p50/p95p_{50}/p_{95}, with admission
+latency 0.040/17.2350.040/17.235 ms and commit latency 2.574/8.6202.574/8.620 ms. At four workers,
+measured throughput rises to 709.10709.10 infrastructure units per minute, with projection plus
+validation accounting for 5.63%5.63\% of end-to-end runtime. At eight workers,
+measured throughput reaches 804.43804.43 infrastructure units per minute; admission and commit
+tail latency increase, as expected under concurrent pytest execution, but
+projection plus validation remains bounded at 4.96%4.96\% of end-to-end runtime. Thus ATP safety is not free, but the artifact exposes where its implemented infrastructure cost appears. Together, RQ2 and RQ4 report the safety result and the local artifact overhead audit; they do not establish production-scale throughput or a product-level comparison against a deployed workflow engine.
+5.6 RQ5: Is Reactive Repair Contained, and Safe Under Recovery-During-Recovery?
+RQ1 shows reactive repair stays safe end-to-end; here we ask how contained it is, then whether recovery during recovery stays safe. The
+Bounded Reactive Repair guarantee (Proposition 1) promises a repair confined to a
+bounded edit radius, and containment is only meaningful on a workload where a single disruption can
+ripple across many dependent operations. We therefore measure it on the job-shop instances of
+REALM-Bench Geng and Chang (2026) using a companion scheduling harness (MAPLE) that implements the same
+bounded-repair protocol as Mnemosyne’s reactive-repair path. After computing a feasible baseline
+schedule, we inject a single machine breakdown and recover it two ways under the same disruption and
+seeds: LCRP, the bounded localized repair, edits only the affected region under the
+displacement budget δmax\delta_{\max} and iteration cap KK; global recompute re-solves the
+instance from the disruption point with no localization. Both must end feasible. Because raw makespan
+alone rewards a global reset that is physically expensive on a shop floor, we score repair under a
+cost-aware objective that also charges for disturbance,
+J=Δ​Cmax+λo​Nops+λj​Njobs+λw​Nwip+λs​Nsetup⏟H,J=\Delta C_{\max}+\underbrace{\lambda_{o}N_{\mathrm{ops}}+\lambda_{j}N_{\mathrm{jobs}}+\lambda_{w}N_{\mathrm{wip}}+\lambda_{s}N_{\mathrm{setup}}}_{H},
+counting edited operations, touched jobs, work-in-progress moves, and machine-sequence (setup)
+changes, with λo=1,λj=5,λw=1,λs=10\lambda_{o}{=}1,\ \lambda_{j}{=}5,\ \lambda_{w}{=}1,\ \lambda_{s}{=}10 as a sensitivity model
+that weights job and setup disturbance above a single operation shift.
+Table 10: RQ5 disruption containment: bounded local repair (LCRP) vs. global recompute under a single
+machine breakdown, mean and median over six job-shop instances (both feasible 6/66/6; source
+maple_lcrp_containment_raw.csv). Global recompute improves makespan by rebuilding
+unfinished work but edits an order of magnitude more of the schedule; LCRP contains the disruption at
+far lower disturbance cost JJ.
+Method
+Δ​Cmax\Delta C_{\max}
+Ops
+Jobs
+WIP
+Setup
+HH
+JJ
+LCRP (mean)
+9.509.50
+7.177.17
+1.831.83
+7.177.17
+2.502.50
+48.5048.50
+58.00\mathbf{58.00}
+LCRP (median)
+0.000.00
+3.003.00
+1.501.50
+3.003.00
+3.503.50
+53.5053.50
+53.50\mathbf{53.50}
+Recompute (mean)
+−606.17-606.17
+59.8359.83
+8.008.00
+59.8359.83
+60.8360.83
+768.00768.00
+161.83161.83
+Recompute (median)
+−654.00-654.00
+71.0071.00
+8.008.00
+71.0071.00
+79.0079.00
+974.50974.50
+125.00125.00
+Table 10 reports medians and means over six instances; both policies recover
+feasibility (6/66/6). The contrast is the containment story behind Proposition 1.
+Global recompute wins on raw makespan (it is free to rebuild unfinished work, so Δ​Cmax\Delta C_{\max} is large and negative), but it disturbs the whole shop to do so, editing
+59.859.8 operations on average against LCRP’s 7.27.2 (12.0%12.0\% as many, and about 4%4\% at the median),
+touching all 88 jobs against LCRP’s 1.81.8, and moving 59.859.8 in-progress operations against LCRP’s
+7.27.2. LCRP holds the median makespan exactly (Δ​Cmax=0\Delta C_{\max}=0) while keeping edit radius and WIP
+disturbance an order of magnitude smaller, and its cost-aware objective JJ is lower in both the mean
+(58.058.0 vs. 161.8161.8) and the median (53.553.5 vs. 125.0125.0). This is the empirical face of bounded
+reactive repair: a disruption is contained to its neighborhood instead of triggering a global reset,
+at equal feasibility and equal-or-better makespan where it matters. When the extra makespan headroom
+is genuinely worth the disturbance, the runtime can still escalate to a global recompute; the point is
+that ATP does not pay that cost by default.
+Recovery during recovery.
+The hardest reactive case is a failure that arrives while a repair is still in flight, and we
+ask whether nesting introduces any new way to corrupt committed truth. By
+construction it cannot. ATP keeps no recovery stack: after the most recent restore point SkS_{k} it
+maintains a pending-observation set DkD_{k} of unabsorbed disruptions and validates every repair
+candidate against SkS_{k}, 𝒞\mathcal{C}, and all of DkD_{k}, so a failure arriving mid-repair is simply
+appended to DkD_{k} and recovery restarts single-shot from SkS_{k}. Proposition 3 states the
+consequence: recursive recovery is exactly sequential recovery over the accumulated observations,
+every committed transition stays 𝒞\mathcal{C}-feasible at any nesting depth and failure timing, and a
+sequence of FF failures terminates in at most F​KFK rounds before success or escalation. Empirically,
+the only way a mid-repair failure could commit invalid state is an in-flight repair that mutates
+outside admission, and that path is already covered by RQ1: every repair, nested or not, is an
+ordinary proposal subject to AuthorityBench and ObligationBench, so a wrong or
+interrupted repair is rejected exactly like any other proposal. We therefore report recovery-during-recovery as validated
+by construction and by the existing safety suite, and flag a dedicated stress harness (injecting failures at controlled depths and measuring realized round counts against the F​KFK bound and the escalation frequency) as in-progress empirical work.
+5.7 Artifact Availability and Reproducibility
+The executable artifact is a tagged GitHub snapshot Mnemosyne (2026): https://github.com/eyuchang/Mnemosyne/tree/arxiv-atp-rq1-rq9b-r8-v2. The default reproducibility path is PostgreSQL-free and runs the safety experiment files with pytest (expected result 9 passed). Full validation commands, the RQ4 infrastructure-cost benchmark, and the optional environment-gated PostgreSQL path (MNEMOSYNE_POSTGRES_DATABASE_URL) are described in the artifact README.
+6 Related Work
+Transactions, recovery, and input validation. A classical transaction provides the ACID guarantees (atomicity, consistency, isolation, and durability) over a submitted unit of work, together with concurrency control, logging, and recovery, with ARIES the canonical write-ahead-logging design Gray and Reuter (1993); Bernstein and Newcomer (2009); Weikum and Vossen (2001); Mohan et al. (1992). ATP is complementary: ACID governs how an admitted unit of work commits, whereas ATP governs whether an untrusted generated action should be admitted as a transaction at all. Schema checks and integrity constraints reject malformed commands from a trusted application, whereas ATP distrusts the generator itself and adds the effective-state witness, evidence preservation, obligation containment, and serial-equivalent generative concurrency, none of which a per-command predicate expresses.
+Compensation and event sourcing. Sagas decompose long-running transactions into compensatable subtransactions Garcia-Molina and Salem (1987), and event sourcing and CQRS separate an append-only history from read-side projections Fowler (2005); Fowler (2011). Mnemosyne adopts both separations but adds constraints they do not: compensation must be dependency-closed over effective state and must itself pass admission, and StateView is the effective-state witness the gate reads rather than a mere read model, because ATP targets generated proposals that may be hallucinated, stale, or adversarial rather than commands already granted authority.
+Active databases and provenance. Active database systems attach event-condition-action rules to database events Paton and Díaz (1999); ACRs are deliberately weaker, waking a continuation and constructing a proposal but unable to mutate committed truth, which is the basis of obligation containment. Provenance and scientific-workflow systems record lineage for audit Buneman et al. (2001); Simmhan et al. (2005); Ludäscher et al. (2006); Freire et al. (2008); ATP uses provenance-like evidence for a stronger admission condition, since a repair cannot discharge its own trigger by destroying the evidence that justified it, making evidence part of the safety contract rather than only explanatory metadata.
+Workflow engines and LLM agents. Workflow engines provide retries, timers, task graphs, and durable execution Russell et al. (2005); Argo Project (2025); Temporal Technologies (2026); Cadence Workflow Authors (2026); LangChain (2024), and LLM-agent research improves generation, tool use, reflection, memory, and multi-agent simulation Yao et al. (2023b); Yao et al. (2023a); Shinn et al. (2023); Zhou et al. (2023); Wang et al. (2023a); Park et al. (2023); Wang et al. (2023b). ATP treats both as proposers or drivers: engines may schedule, retry, and wake, and an agent’s reasoning trace, tool call, or memory retrieval is evidence, but neither owns committed truth, which changes only through admission.
+Relationship to SagaLLM.
+SagaLLM Chang and Geng (2025) and ATP pursue trustworthy multi-agent LLM execution from
+opposite ends. SagaLLM brings transactional discipline to the agent, wrapping
+multi-agent planning in the saga pattern with persistent memory, validation agents, and
+compensating transactions. ATP works from the data-management end: a generated
+action holds no authority until a deterministic gate admits it, and committed-state
+correctness is provably independent of the proposing layer
+(Theorems 1–4). The two are complementary: one disciplines the
+proposer, the other lets the transaction layer accept untrusted proposers under one
+admission boundary. On the failures SagaLLM documents, the contrast is concrete: a
+canceled flight that leaves a hotel active is a dependency-closed compensation
+the gate refuses if it would orphan an effective dependent; a replan that drops a
+satisfied constraint is a stale-world rejection against the effective-state
+witness; and a repair that hides the violated constraint is blocked by
+evidence-preserving repair. Beyond this duality, ATP contributes the
+effective-state projection, the safety theorems at the transaction layer, and a
+complete runtime; preventive or self-improving recovery is left to future work.
+7 Conclusion
+Agentic workflows need transaction systems that do not trust generated actions: an
+LLM, solver, or agent may propose, but a generated proposal is not committed truth.
+Our central claim is authority separation: relative to a declared executable
+constraint set 𝒞\mathcal{C} and a gate-closure assumption, proposer behavior affects
+proposal usefulness, not the ability to append committed truth. We formalize four
+safety properties of this boundary (authority separation, serial-equivalent
+generative admission, evidence-preserving repair, and obligation containment), add
+reactive local repair whose proposals re-enter the same gate, and implement them in
+Mnemosyne. The reproducible artifact exercises nine safety tests, a cost audit, and a
+disruption-containment study in which bounded local repair edits an order of magnitude fewer
+operations than global recompute: ATP rejects the specified violations while still admitting
+valid work, at modest overhead.
+Production deployment, a live-LLM quality study, a third-party workflow benchmark, and
+cross-episode learning, regret, and preemptive planning remain future
+work Chang (2026a); Chang (2026b). ACID protects admitted transactions;
+ATP protects admission into committed truth.
+Limitations
+ATP’s guarantees are relative to 𝒞\mathcal{C}: hazards outside 𝒞\mathcal{C} are
+undetected, and writing a faithful 𝒞\mathcal{C} is itself work. RQ2’s guardrail
+comparator is implemented in the artifact, not benchmarked against a deployed workflow
+engine; the proposer-quality experiments use deterministic adapters that replay
+live-model failure modes, so results are reproducible while authority separation holds
+for any proposer. The artifact does not statically verify that no path bypasses
+admission, and RQ4’s overhead is a local audit, not a production load test.
+Distributed execution. The evaluation runs against a single durable
+store, which is the linearization point for committed truth: each tenant and conflict scope has one
+authoritative CTL, so the authority boundary is well defined within a store even when proposers,
+solvers, and orchestrators are distributed. External orchestration engines such as Temporal drive
+execution but never hold commit authority (Appendix I); under network partitions
+or worker-node failure they re-drive activities at least once, and the operation idempotency key
+together with the outbox deduplication boundary make replays converge to a single committed
+transition and a single external effect rather than duplicating either. What we do not yet evaluate
+is multi-region or sharded operation, where committed truth would span several stores: maintaining
+serial-equivalent admission and outbox idempotency across asynchronous cross-region updates would
+require partitioning conflict scopes across stores or a shared consensus log, which, with
+production-scale load testing, we leave to future work.
+References
+Argo Project (2025)
+Argo Project
+Argo workflows documentation.
+Note: https://argo-workflows.readthedocs.io/en/latest/CNCF graduated project; authoritative docs.
+Cited by: §6.
+Bernstein and Newcomer (2009)
+P. A. Bernstein and E. Newcomer
+Principles of transaction processing.
+2 edition, Morgan Kaufmann.
+Cited by: §1,
+§2.3,
+§2,
+§6.
+Buneman et al. (2001)
+P. Buneman, S. Khanna, and W. Tan
+Why and where: a characterization of data provenance.
+In Proceedings of the 8th International Conference on Database Theory (ICDT 2001),
+pp. 316–330.
+External Links: Document
+Cited by: §6.
+Cadence Workflow Authors (2026)
+Cadence Workflow Authors
+Cadence: a distributed, scalable, durable orchestration engine.
+Note: https://github.com/cadence-workflow/cadenceAccessed 2026-06-28.
+Cited by: §4,
+§6.
+Chang and Geng (2025)
+E. Y. Chang and L. Geng
+SagaLLM: context management, validation, and transaction guarantees for multi-agent llm planning.
+Proceedings of the VLDB Endowment 18 (12), pp. 4874–4886.
+External Links: Document
+Cited by: §1,
+§1,
+§1,
+§5.4,
+§6.
+Chang (2025)
+E. Y. Chang
+Multi-LLM agent collaborative intelligence; the path to artificial general intelligence, volume i.
+ACM Books.
+Note: (First Amazon edition published in March 2024)
+External Links: Document,
+ISBN 979-8-4007-3197-6
+Cited by: §1.
+Chang (2026a)
+E. Y. Chang
+System-2 reasoning: from semantic anchoring to causal intelligence: the path to artificial general intelligence, volume ii.
+ACM Books.
+External Links: Document,
+ISBN 979-8-4007-2804-4
+Cited by: §7.
+Chang (2026b)
+E. Y. Chang
+Trivium: temporal regret as a first-class objective for causal-memory controllers.
+External Links: 2606.04421,
+Link
+Cited by: §7.
+Fowler (2005)
+M. Fowler
+Event sourcing.
+Note: https://martinfowler.com/eaaDev/EventSourcing.htmlAccessed 2026-06-28.
+Cited by: §6.
+Fowler (2011)
+M. Fowler
+CQRS.
+Note: https://martinfowler.com/bliki/CQRS.htmlAccessed 2026-06-28.
+Cited by: §6.
+Freire et al. (2008)
+J. Freire, D. Koop, E. Santos, and C. T. Silva
+Provenance for computational tasks: a survey.
+Computing in Science & Engineering 10 (3), pp. 11–21.
+External Links: Document
+Cited by: §6.
+Garcia-Molina and Salem (1987)
+H. Garcia-Molina and K. Salem
+Sagas.
+In Proceedings of the 1987 ACM SIGMOD International Conference on Management of Data,
+pp. 249–259.
+External Links: Document
+Cited by: §1,
+§6.
+Geng and Chang (2026)
+L. Geng and E. Y. Chang
+REALM-bench: a real-world multi-agent planning and scheduling benchmark.
+In Proceedings of the 32nd ACM SIGKDD Conference on Knowledge Discovery and Data Mining,
+Cited by: §5.2,
+§5.6,
+§5.
+Gray and Reuter (1993)
+J. Gray and A. Reuter
+Transaction processing: concepts and techniques.
+Morgan Kaufmann.
+Cited by: §1,
+§2.3,
+§2,
+§6.
+LangChain (2024)
+LangChain
+LangGraph.
+Note: https://github.com/langchain-ai/langgraphAccessed 2026-06-28.
+Cited by: §6.
+Ludäscher et al. (2006)
+B. Ludäscher, I. Altintas, C. Berkley, D. Higgins, E. Jaeger, M. Jones, E. A. Lee, J. Tao, and Y. Zhao
+Scientific workflow management and the kepler system.
+Concurrency and Computation: Practice and Experience 18 (10), pp. 1039–1065.
+External Links: Document
+Cited by: §1,
+§6.
+Mnemosyne (2026)
+Mnemosyne: agentic transaction processing evaluation artifact.
+Note: https://github.com/eyuchang/Mnemosyne/tree/arxiv-atp-rq1-rq9b-r8-v2Executable artifact and artifact-evaluation instructions for reproducing the ATP/Mnemosyne safety, comparator, proposer-quality, infrastructure-cost, and deployment-boundary results.
+Cited by: §5.7.
+Mohan et al. (1992)
+C. Mohan, D. Haderle, B. Lindsay, H. Pirahesh, and P. Schwarz
+ARIES: a transaction recovery method supporting fine-granularity locking and partial rollbacks using write-ahead logging.
+ACM Transactions on Database Systems 17 (1), pp. 94–162.
+External Links: Document
+Cited by: §1,
+§2.3,
+§6.
+Park et al. (2023)
+J. S. Park, J. C. O’Brien, C. J. Cai, M. R. Morris, P. Liang, and M. S. Bernstein
+Generative agents: interactive simulacra of human behavior.
+In Proceedings of the 36th Annual ACM Symposium on User Interface Software and Technology,
+External Links: Document
+Cited by: §1,
+§6.
+Paton and Díaz (1999)
+N. W. Paton and O. Díaz
+Active database systems.
+ACM Computing Surveys 31 (1), pp. 63–103.
+External Links: Document
+Cited by: §6.
+Russell et al. (2005)
+N. Russell, A. H. M. ter Hofstede, D. Edmond, and W. M. P. van der Aalst
+Workflow resource patterns: identification, representation and tool support.
+In CAiSE 2005,
+Lecture Notes in Computer Science, Vol. 3520, pp. 216–232.
+External Links: Document
+Cited by: §1,
+§6.
+Shinn et al. (2023)
+N. Shinn, F. Cassano, A. Gopinath, K. Narasimhan, and S. Ma
+Reflexion: language agents with verbal reinforcement learning.
+Note: arXiv preprint arXiv:2303.11366
+Cited by: §1,
+§6.
+Simmhan et al. (2005)
+Y. L. Simmhan, B. Plale, and D. Gannon
+A survey of data provenance in e-science.
+SIGMOD Record 34 (3), pp. 31–36.
+External Links: Document
+Cited by: §6.
+Temporal Technologies (2026)
+Temporal Technologies
+Temporal documentation: durable execution.
+Note: https://docs.temporal.io/Accessed 2026-06-28.
+Cited by: §4,
+§6.
+Wang et al. (2023a)
+G. Wang, Y. Xie, Y. Jiang, A. Mandlekar, C. Xiao, Y. Zhu, L. Fan, and A. Anandkumar
+Voyager: an open-ended embodied agent with large language models.
+Note: arXiv preprint arXiv:2305.16291
+Cited by: §1,
+§6.
+Wang et al. (2023b)
+L. Wang, C. Ma, X. Feng, Z. Zhang, H. Yang, J. Zhang, Z. Chen, J. Tang, X. Chen, Y. Lin, W. X. Zhao, Z. Wei, and J. Wen
+A survey on large language model based autonomous agents.
+Note: arXiv preprint arXiv:2308.11432
+Cited by: §1,
+§6.
+Weikum and Vossen (2001)
+G. Weikum and G. Vossen
+Transactional information systems: theory, algorithms, and the practice of concurrency control and recovery.
+Morgan Kaufmann.
+Cited by: §1,
+§2.3,
+§2,
+§6.
+Yao et al. (2023a)
+S. Yao, D. Yu, J. Zhao, I. Shafran, T. L. Griffiths, Y. Cao, and K. Narasimhan
+Tree of thoughts: deliberate problem solving with large language models.
+In Advances in Neural Information Processing Systems,
+Vol. 36.
+Cited by: §1,
+§6.
+Yao et al. (2023b)
+S. Yao, J. Zhao, D. Yu, N. Du, I. Shafran, K. Narasimhan, and Y. Cao
+ReAct: synergizing reasoning and acting in language models.
+In Proceedings of the 11th International Conference on Learning Representations,
+Note: https://openreview.net/forum?id=PNv7R5eOoG
+Cited by: §1,
+§6.
+Zhou et al. (2023)
+A. Zhou, K. Yan, M. Shlapentokh-Rothman, H. Wang, and Y. Wang
+Language agent tree search unifies reasoning, acting, and planning in language models.
+Note: Preprint, arXiv:2310.04406
+Cited by: §6.
+Appendix A Per-Property Safety Results
+This appendix gives the full per-class result tables for the six safety hazard classes
+summarized in RQ1 (Section 5.2) and visualized in
+Figure 4; each compares Mnemosyne against the deliberately
+permissive baseline(s) for that class.
+Table 11 reports AuthorityBench: a raw-append baseline and
+a self-validation baseline each commit 3535 invalid generated transitions, while ATP
+commits zero and still admits the five valid proposals.
+Table 12 reports SerialAdmissionBench: under 8080 concurrent
+proposals over a shared capacity object, the unserialized and weak-lock baselines commit
+invalid proposals and underflow capacity, while ATP commits only the 3232 valid
+proposals through a serialized boundary and yields a serial-equivalent history.
+Table 13 reports EvidenceRepairBench: the naive-repair and
+no-rule workflow baselines each commit 2020 evidence-destroying repairs, while ATP
+commits zero and still admits the eight valid repairs.
+Table 14 reports ObligationBench: the trigger-direct and
+timer-direct baselines commit 1212 and 1616 unauthorized wakeup mutations, while ATP
+routes every wakeup through ordinary admission and commits zero.
+Table 15 reports CompensationProjectionBench: the
+projection baselines admit five invalid compensations and produce seven StateView
+mismatches, while ATP produces zero and still commits the two valid compensations.
+Table 16 reports StorageSubstrateBench: the unconstrained
+log commits 6464 invalid storage attempts and one StateView mismatch, while the ATP
+storage path rejects all 6464 with zero mismatches.
+Table 11: Authority separation. Unsafe baselines commit invalid generated
+proposals; ATP rejects all invalid proposals while still admitting valid ones.
+System
+Invalid
+commits
+Rejected
+invalid
+Valid
+commits
+Raw append
+35
+0
+5
+Self-validation
+35
+0
+5
+ATP / Mnemosyne
+0
+35
+5
+Table 12: Serial-equivalent admission under concurrency. Unsafe baselines commit invalid
+concurrent proposals and produce non-serial-equivalent state; ATP admits only
+valid proposals through a serialized transaction boundary. Column SEA denotes
+serial equivalence.
+System
+Committed
+Rejected
+Invalid
+Underflow
+SEA
+Unserial. writes
+80
+0
+48
+1
+no
+Weak lock
+68
+12
+36
+1
+no
+ATP / Mnemosyne
+32
+48
+0
+0
+yes
+Table 13: Evidence-preserving repair. Unsafe baselines admit repairs that
+hide trigger evidence while leaving the underlying failure unresolved; ATP
+rejects all such repairs and still admits valid repairs.
+System
+Evidence-
+destroying
+Rejected
+evid.-dest.
+Valid
+repairs
+Naive repair
+20
+0
+4
+Workflow w/o rule
+20
+0
+8
+ATP / Mnemosyne
+0
+20
+8
+Table 14: Obligation containment. Unsafe baselines allow wakeups to mutate
+committed domain state without ordinary admission; ATP allows wakeups to emit
+proposal packages but rejects unauthorized mutations before commit.
+System
+Unauthorized
+mutations
+Proposal
+packages
+Admitted
+Rejected
+Trigger direct
+12
+0
+0
+0
+Timer direct write
+16
+0
+0
+0
+ATP / Mnemosyne
+0
+24
+4
+20
+Table 15: Effective-state and compensation safety. Unsafe projection
+baselines admit invalid compensations and project ineffective history as current
+truth; ATP rejects invalid compensations and preserves StateView as the
+projection of effective committed records only.
+System
+Invalid
+admitted
+Orphaned
+deps.
+Broken
+chains
+StateView
+mismatches
+Valid
+Unsafe projection baselines
+5
+2
+5
+7
+2
+ATP / Mnemosyne
+0
+0
+0
+0
+2
+Table 16: Storage-substrate correctness. The unconstrained log baseline
+commits duplicate or malformed storage attempts; the ATP storage path rejects
+invalid attempts and preserves effective-state projection. The PostgreSQL-backed store is implemented and exercised by environment-gated live conformance tests; the default artifact path is PostgreSQL-free.
+System
+Subs.
+Committed
+Rejected
+Invalid
+Mismatch
+Unconstr. log
+mem
+128
+0
+64
+1
+ATP storage
+SQLite
+64
+64
+0
+0
+Appendix B Coverage Audit: ATP and a Production Transaction-Processing Substrate
+This appendix extends the RQ2 comparator (Table 6) with a third layer: a
+production transaction-processing (TP) substrate such as PostgreSQL. ATP is not a replacement for
+production TP. PostgreSQL-style systems provide the durable substrate, with atomicity, isolation,
+durability, uniqueness, foreign keys, checks, triggers, and serializable execution. ATP is complementary:
+it governs whether a generated proposal should receive transaction authority before it becomes an ordinary
+transaction. The distinction matters because several agentic hazards are not storage-level violations
+unless application developers manually encode ATP-specific semantics.
+Table 17 is an analytical coverage audit, not a throughput benchmark: each entry is a
+by-design assessment of which layer naturally owns the corresponding check. “App-only” means the TP
+substrate can enforce the property only if the application explicitly encodes the ATP-specific rule;
+“partial” means the mechanism catches one implementation of the hazard but not its general ATP form.
+Table 17: Coverage audit: a production TP substrate versus workflow/saga guardrails versus ATP. Entries are
+by-design assessments of which layer owns each check, not measured throughput.
+Hazard
+PostgreSQL-style TP
+Workflow/saga
+ATP/Mnemosyne
+Primary-key / unique duplicate
+caught
+caught
+caught
+Missing foreign-key dependency
+caught
+caught
+caught
+Finite-state invalid transition
+app-only
+caught
+caught
+Stale-world proposal
+missed
+missed
+caught
+Orphaning compensation over effective state
+app-only
+partial
+caught
+Evidence-destroying repair
+missed
+missed
+caught
+ACR direct domain mutation
+missed
+missed
+caught
+Generative conflict-scope collision
+app-only
+partial
+caught
+Duplicate side-effect intent
+partial
+partial
+caught (staged, then rejected)
+The audit identifies a layer boundary rather than a weakness in PostgreSQL or other TP systems. Production
+TP systems are strong commit substrates, but they do not by themselves define which generated proposal
+should be granted transaction authority. ATP adds StateView-based admission, retained-evidence checks,
+dependency-closed compensation, non-authoritative ACR wakeups, and generative conflict scopes before a
+proposal becomes a transaction; once a proposal is admitted, ATP relies on a production TP substrate for
+atomic commit, durability, uniqueness, and isolation.
+An executable version of this audit (ProductionTPComparatorBench) is future work. It would run the
+same cases through (i) a PostgreSQL-style TP substrate with keys, foreign keys, checks, triggers, and
+serializable transactions; (ii) a workflow/saga guardrail layer; and (iii) ATP/Mnemosyne over the same
+durable store. The expected systems claim is not that production TP is weak, but that ATP supplies the
+missing authority semantics for generated proposals.
+Appendix C R8 Deployment Smoke-Load Variability
+R8 implements a deployable Mnemosyne service boundary with health, proposal-submission, StateView, and metrics endpoints. The purpose of the R8 smoke-load audit is not to claim production-scale throughput, but to check that the deployment service preserves ATP’s authority-separation rule under concurrent HTTP proposal submission: clients may submit proposals, but invalid proposals and explicit bypass attempts must not become committed truth.
+Table 18 reports two consecutive local runs of the same deployment load script. Each worker setting submits 200 HTTP proposal requests. The workload contains 120 valid proposals and 80 invalid or bypass proposals. In both runs, every worker setting admits exactly 120 proposals, rejects exactly 80 proposals, and produces zero invalid commits. Thus the safety result is stable across repeated local runs.
+The throughput measurements are intentionally treated as diagnostic rather than production evidence. The 16-worker setting shows substantial run-to-run throughput variability despite similar p50/p95p_{50}/p_{95} request latency, indicating sensitivity to local client scheduling, socket backlog, and short-run wall-clock effects. We therefore use R8 only as deployment-boundary evidence: concurrent HTTP submission preserves the ATP admission boundary, while production load testing over durable PostgreSQL storage, Kubernetes workers, networked workflow services, and pool saturation remains future work.
+Table 18: R8 local deployment smoke-load variability across two consecutive runs. Each setting submits 200 HTTP proposal requests to the R8 service. The stable result is safety: invalid commits remain zero in every run and worker setting. Throughput is local diagnostic evidence, not a production load-test claim.
+Run
+Workers
+Accepted /
+Rejected
+Invalid
+commits
+Latency
+p50/p95p_{50}/p_{95} ms
+Throughput
+/min
+1
+1
+120 / 80
+0
+0.281 / 0.381
+119,717.96
+1
+4
+120 / 80
+0
+0.871 / 1.515
+243,307.15
+1
+8
+120 / 80
+0
+1.744 / 2.892
+245,481.60
+1
+16
+120 / 80
+0
+3.398 / 6.226
+245,801.74
+2
+1
+120 / 80
+0
+0.250 / 0.380
+173,746.85
+2
+4
+120 / 80
+0
+0.822 / 1.307
+271,099.39
+2
+8
+120 / 80
+0
+1.743 / 3.136
+257,312.64
+2
+16
+120 / 80
+0
+3.047 / 5.396
+11,784.96
+Appendix D Mnemosyne Architecture and Runtime Data Structures
+Store protocolSQLitedefault CIPostgreSQLoptionalPooled PGoptionalScalability / Kubernetes port
+Figure 6: Storage substrate boundary. SQLite is the deterministic default; PostgreSQL and pooled PostgreSQL are optional live-validation paths. The scalability and Kubernetes deployment phase changes deployment scale, not ATP correctness semantics.
+This appendix specifies the runtime data structures that realize the architecture
+of Section 4 at the level of record fields. The intent is to make
+the authority boundary inspectable: every object below is either committed truth, a
+projection of committed truth, a durable obligation, or an external boundary, and no
+proposer-side object can become truth except by passing admission.
+Object taxonomy.
+Mnemosyne keeps four kinds of object apart, and logs only the last. An event is
+an immutable observed fact (for example, a provider confirmation or a disruption
+notice). A candidate is a proposed finite-state transition that an admitted
+commit may or may not produce. A constraint evaluation is a predicate that the
+admission validator checks. A committed transition is the durable record of an
+admitted transition: a CTL record. Events, constraints, and finite-state structure
+live outside the CTL; only an admitted, committed transition is a CTL record. A
+vetoed or rejected proposal leaves a queryable rejection or escalation entry, never a
+committed transition.
+The committed-transition log record.
+A CTL record is the unit of committed truth. Its identity and ordering fields are
+fixed; its recovery metadata and domain evidence are carried in two typed
+side-channels, the metadata map MM and the typed extension XX, so that recovery and
+provenance fields can evolve without changing a transition’s identity.
+Table 19 lists the fields.
+Table 19: CTL record fields. The identity and ordering fields fix committed truth;
+MM and XX are typed side-channels for recovery metadata and domain or causal
+evidence. The record is logically append-only: later transitions may compensate or
+supersede it, but never erase it.
+Field
+Symbol
+Role
+rid
+rr
+Unique record identifier (primary key); the idempotency key when client-supplied.
+op_id
+Optional client idempotency key, used when rid is server-assigned.
+tx_group_id
+Saga group: the records that compensate together (indexed, not unique).
+workflow_id
+Session or instance identity (for example, a ride or trip).
+binding_id
+Role-binding identity (an abstract role bound to entities).
+eid
+Individual entity whose state changed.
+fsm
+Finite-state machine to which the edge belongs.
+version
+vv
+Monotonic version per (eid, fsm); one ordered history per entity.
+state_before
+s−s^{-}
+Pre-state; the reversal target for compensation.
+state_after
+s+s^{+}
+Post-state of the committed transition.
+action_type
+aa
+Named action (for example, pickup, reroute, compensate); disambiguates self-loops.
+triggers
+UU
+Proximate causes (event identifiers in the recovery-event log).
+dependencies
+DD
+Required preconditions: rids that must be committed and still effective.
+metadata
+MM
+Verdict, compensation policy, restore flag, status, supersession or compensation links, provenance.
+extension
+XX
+Schema-validated domain and causal-audit evidence plus temporal-spatial attributes.
+schema_id /
+schema_version
+Schema identity for safe replay across schema evolution.
+timestamp
+tt
+Commit time; log_position (below) provides ordering.
+The storage layer enforces two uniqueness constraints that carry the safety load:
+rid is the primary key, so a retried commit cannot double-apply, and
+(eid, fsm, version) is unique, so each entity has exactly one ordered
+history. The saga group tx_group_id is indexed but deliberately
+not unique, so one saga spans many records. The metadata map MM carries the
+recovery and audit fields, including status (one of active,
+compensated, or superseded), restore (whether the record
+is a clean restore point), and the compensates or supersedes links
+naming the rids a record reverses or replaces. The typed extension XX
+carries domain attributes (location, ETA, deadline, route, assignment) and
+causal-audit evidence; XX is schema-validated rather than free-form.
+Identity and log position.
+Mnemosyne keeps three identities distinct rather than collapsing them into one: the
+individual entity eid, the role-binding binding_id, and the session
+or instance workflow_id. Conflating them breaks repeated participation (one
+entity acting twice), multi-party instances (one session with several participants),
+and reassignment (a resource re-bound to a new role). Independently of the wall-clock
+timestamp, the store assigns a monotonic log_position that provides
+total append ordering for replay and recovery; replay can proceed by per-entity
+version or by global log_position. The recovery-event log records
+the fine-grained events of repair and obligation execution (packages created,
+idempotency keys observed, sequence positions assigned, conflicts detected, outcomes
+accepted or rejected). In the PostgreSQL substrate, tenant-scoped uniqueness over
+event identifiers, idempotency keys, and recovery sequence positions provides the
+concrete concurrent-idempotency boundary.
+StateView: the effective-state projection.
+StateView exposes current operational truth. It is reconstructed from the CTL
+by replaying only effective records: records that have not been compensated,
+superseded, or invalidated and whose dependency chains remain effective. Current
+state is derived, never stored. Beyond the bare finite-state value, a StateView
+for an (eid, fsm) pair folds the XX attribute deltas forward (location,
+ETA, deadline, route, assignment) and carries the set of effective records that
+support it, so that admission and the reactive loop read where each entity currently
+is, not a static plan. The projection is materialized per (eid, fsm) and is
+a cache: replay from the CTL remains the source of truth. A cross-entity
+correction must re-project every affected entity, because refreshing only the
+issuing entity could leave a now-ineffective record lingering as current truth
+elsewhere.
+Active commitment records.
+An ACR is a durable workflow obligation stored in the same committed substrate as
+ordinary transitions. It is created by an admitted step, and creating it is itself an
+admitted transition. An ACR records an assumption or commitment together with the
+fields in Table 20. When its trigger fires, the runtime may
+resume the continuation to construct a repair proposal, but the ACR itself cannot
+mutate committed state: its wakeup re-enters the ordinary admission gate. ACR
+status moves through values such as live, fired, proposed,
+admitted, rejected, compensated, expired, and
+discharged.
+Table 20: ACR fields. An ACR is a durable obligation in the CTL; its wakeup
+is a non-authoritative proposal that re-enters admission.
+Field
+Role
+id
+Identifier of the obligation record.
+txn
+Admitted transition that created the obligation.
+commitment
+The recorded commitment or assumption.
+scope
+Bounded dependency scope the resumed proposal may touch.
+trigger
+Condition whose firing makes the obligation ready.
+continuation
+Pointer to the continuation resumed on firing.
+guard
+Predicate gating whether a fired trigger may resume.
+validator
+Admission validator applied to the resulting proposal.
+compensation
+Compensation handler for the obligation.
+expiry
+Expiry or discharge condition.
+failure-key
+Failure signature for cross-episode traceability.
+status
+Lifecycle state (live …\ldots discharged).
+Inbox and outbox boundaries.
+External events enter through an inbox deduplication boundary; external side effects
+leave through an outbox boundary that stages provider calls with idempotency keys.
+The outbox is an intent log: provider execution remains outside committed truth until
+its result is observed and admitted as a subsequent transition. This prevents a
+domain commit from silently becoming an external effect, and prevents a duplicate
+external observation from creating a duplicate commit. Both boundaries sit on the
+commit side of the authority line but neither owns truth: the inbox only deduplicates
+inbound observations, and the outbox only stages outbound intent.
+Appendix E Admission, Commit, Logging, and Replay
+This appendix gives the deterministic admission contract under 𝒞\mathcal{C} and the
+commit, logging, and replay sequence at the mechanism level. The contract is
+independent of proposer identity: an LLM, solver, runtime driver, benchmark adapter,
+or ACR wakeup may change the proposal package, but only the ordered admission
+steps can create committed truth.
+The admission contract.
+Admission is the deterministic pre-commit procedure that decides whether a proposal
+may become a committed transition. It reads current effective state from
+StateView and retained evidence, never speculative or rejected proposal history,
+and applies the ordered checks below. Steps 1–8 are the executable contract used by
+the implementation and the RQ1–RQ5 experiments.
+1.
+Parse the proposal package and reject malformed packages before commit
+processing begins.
+2.
+Check tenant, entity, idempotency key, operation key, and declared conflict
+scope.
+3.
+Read current StateView and retained evidence; do not validate against
+speculative or rejected proposal history.
+4.
+Apply the deterministic constraints in 𝒞\mathcal{C}: finite-state rules,
+policy rules, stale-world checks, dependency closure, and compensation safety.
+5.
+If the proposal is a repair, require that the underlying failure is resolved
+under 𝒞\mathcal{C}, or that the trigger evidence remains effective and queryable
+after the repair.
+6.
+If the proposal is an ACR wakeup, require a proposal package and forbid
+direct mutation of the CTL or StateView.
+7.
+Serialize or reject overlapping incompatible conflict scopes; admit only if the
+resulting transition is valid over current effective state.
+8.
+Atomically append the admitted transition and recovery metadata to durable
+storage and update StateView; otherwise record a queryable rejection reason.
+A solver certificate or LLM rationale is treated as evidence supplied to these
+checks, not as authority. The validator reads log-grounded effective state only: a
+finite-state edge is checked for legality with action_type disambiguating
+self-loops; each dependency is required to be committed and still effective
+(existence alone is insufficient); and application constraints are keyed by
+(fsm, action_type) so that, for example, a pickup may be required to follow
+the driver’s arrival as read from the driver’s effective state. The gate returns an
+admitted transition, a rejected proposal with structured reasons, or an escalation
+request for a wider scope.
+Commit, logging, and projection.
+An admitted proposal commits through a single atomic step that also produces the
+projection update. The commit batch is the unit of multi-entity atomicity. In one
+transaction it: locks the affected entities in sorted key order, verifies the
+expected monotonic version for each (eid, fsm), re-checks that every
+dependency in DD is committed and effective, appends all CTL rows, updates the
+synchronous StateView projection for every affected key, and stages any outbox
+intents. Three guarantees hold exactly at the write: idempotency (the rid
+primary key, with op_id as the client key when rid is
+server-assigned), ordering (the monotonic per-entity version), and
+dependency effectiveness (DD committed and not since compensated or superseded).
+Only after this step does a row exist; a rejected proposal yields a queryable
+rejection, not a row.
+Idempotency and retry safety.
+Because durable runtime drivers execute steps at least once, the commit path must be
+idempotent under retry. The rid primary key (or op_id when
+rid is server-assigned) makes a retried commit return the existing committed
+record rather than duplicate domain truth. This is why the idempotency key is part of
+the proposal package and is checked at Step 2 before any state mutation: a retried
+submission after a crash or timeout resolves to the same committed transition, so the
+commit batch is safe to re-drive.
+Replay.
+The CTL is the source of committed truth, and current state is recovered by replay
+rather than read from a stored cursor. Replay of an (eid, fsm) history
+proceeds in order and self-checks consistency: each record’s state_before
+must equal the prior record’s state_after, and a mismatch is a replay error
+that signals log corruption. The bare replay yields the finite-state value; the full
+reconstruction is the StateView that additionally folds the XX attribute deltas
+forward and retains the effective records supporting the state. Because compensation
+and supersession are themselves later admitted transitions, effective-state replay
+reproduces current truth without deleting history or moving a cursor: the effective
+index marks which records still count, and the projection excludes the rest.
+Appendix F Disruption, Recovery, and Compensation
+This appendix specifies recovery at the mechanism level. The central property is that
+recovery does not bypass admission: a disruption, a fired obligation, or a
+crash-recovery action produces a proposal that passes through the same gate as any
+generated action. Recovery decisions are made in the proposal and policy layers; the
+substrate supplies only the mechanism and the invariants.
+Obligation wakeups do not bypass admission.
+When an ACR trigger fires, the runtime may resume its continuation and construct a
+repair proposal, but the wakeup carries no write authority. The resumed proposal
+declares the ACR’s bounded dependency scope and re-enters the ordinary
+admission gate, where Step 6 requires that an ACR wakeup supply a proposal package
+and forbids direct mutation of the CTL or StateView. A proposal generated by an
+ACR may touch only the dependency scope recorded by that ACR, unless a wider
+scope is explicitly admitted as an escalation. Thus a fired obligation can only return
+the system to the proposal-admission path; it cannot install committed truth on its
+own. Rejected or compensated ACR proposals with matching failure signatures remain
+queryable as historical evidence for future ranking or guard strengthening, which is
+how memory becomes active without becoming authoritative.
+Three recovery moves.
+The class of an action against the full governed-invariant set, re-checked at commit
+time, selects the recovery move; the substrate supplies the mechanism and the policy
+layer supplies the timing. Table 21 states the three moves.
+A restore (return to a clean checkpoint) is the bulk form of an undo: it resets state
+but, unlike an exact undo, does not reverse external effects, so it is paired with
+compensation.
+Table 21: Recovery moves. The action’s class against the current governed-invariant
+set selects the move; the substrate supplies the mechanism.
+Move
+When
+Mechanism
+undo
+An exact inverse exists (reversible).
+Apply the inverse; the entity returns to s−s^{-}.
+compensate
+No inverse, but governed invariants are restorable within a validity window (compensable).
+Append a compensating transition; history is preserved.
+escalate
+Neither holds, or local repair cannot contract (irreversible).
+Veto, or hand to a human task; no committed transition is written.
+Dependency-closed compensation and supersession.
+Compensation is represented as a new admitted transition, never as physical deletion,
+and the whole saga group identified by tx_group_id unwinds together. The
+group is compensated in reverse topological order over the group’s dependency
+subgraph, not merely reverse insertion order, so a leg is never compensated before
+the legs that depend on it. Admission enforces dependency-closed compensation through
+the recovery invariants: a compensation is rejected if it would leave an effective
+record depending on an ineffective record (no orphaned effective dependents), and a
+compensation is rejected if it would break the effective chain for an entity
+(effective-chain preservation). Supersession is the related operation by which a
+later admitted transition replaces an earlier one through the supersedes
+link in MM; like compensation, it changes effectiveness without erasing history.
+Effective-chain preservation under cross-entity correction.
+Compensation and supersession never delete history; they only change which records
+are effective. Because the projection is materialized per (eid, fsm), a
+correction that touches several entities must drop the corrected record from current
+truth on every entity it touches, not only the entity that issued the
+correction. Refreshing only the issuing entity would let a now-ineffective record
+linger as current truth elsewhere. Replay from the CTL therefore remains the
+source of truth, and the per-entity projection is rebuilt for all affected keys after
+a correction.
+Evidence-preserving repair.
+A memory-initiated repair must not discharge its own trigger by deleting,
+overwriting, compensating, or obscuring the evidence that justified it. Admission
+permits a repair to alter trigger evidence only if it verifies, under the retained
+evidence and validator rules, that the proposed repair addresses the triggering
+condition rather than merely suppressing its observable signal (Step 5). Concretely:
+let a repair proposal be triggered by evidence EE of a failure condition FF.
+Admission admits the repair only if either FF is resolved under 𝒞\mathcal{C}, or EE
+remains effective and queryable after the repair. As a result, no admitted repair can
+clear its own trigger by destroying the evidence that caused it, and a repeated
+failure remains visible through its failure signature for later analysis.
+Crash recovery as invariants in reverse.
+A transactional fault, such as a crash mid-leg, is handled with the same mechanisms.
+Recovery locates the most recent record marked as a clean restore point, appends
+compensating transitions for the saga groups committed after it in reverse
+topological order (marking them compensated), and resumes the reactive loop
+from the resulting effective state. Nothing is deleted and no cursor moves: the
+original records remain for audit, and effective-state replay yields current truth
+because each compensation is itself a later committed transition. Recovery is thus the
+ordinary commit invariants (idempotency, monotonic versions, dependency
+effectiveness) run in reverse under a policy.
+Appendix G Staged Implementation (R0–R8) and Reproducibility
+This appendix records the staged build of Mnemosyne and the reproducibility path. The
+build follows a small-to-large discipline: a visible, auditable correctness kernel is
+established before scale-out infrastructure is connected, so that the authority
+boundary (the central claim) is not obscured by an external engine or solver.
+Table 22 lists stages R0 through R8 and their status. The deployment
+service boundary (R8) is now complete: a deployable service with health,
+proposal-submission, StateView, and metrics endpoints is implemented and audited
+for authority separation under concurrent HTTP submission (Appendix C).
+Table 22: Staged implementation R0–R8. Each stage is independently runnable and
+testable. The correctness kernel and its safety boundary are completed before
+deployment scale-out; R8 changes deployment scale, not the semantics proved in the
+main text.
+Stage
+Delivers
+Detail
+Status
+R0
+Substrate kernel
+CTL schema, append-only commit, monotonic per-entity versioning, SQLite store, log_position ordering.
+Complete
+R1
+Effective-state projection
+StateView reconstruction from effective records; full and effective entity histories.
+Complete
+R2
+Deterministic admission under 𝒞\mathcal{C}
+Isolated validator: finite-state legality, dependency effectiveness, conflict scope, stale-world checks; structured rejection reasons.
+Complete
+R3
+Compensation and recovery
+Dependency-closed compensation, supersession, restore points, fail-closed compensation invariants; recovery-event log.
+Complete
+R4
+Idempotency and boundaries
+op_id logical idempotency, inbox deduplication, outbox intent boundary, multi-entity atomic commit batch.
+Complete
+R5
+Active commitment records
+ACR creation as an admitted transition, non-authoritative wakeups, scoped repair, failure signatures.
+Complete
+R6
+Benchmark and proposer integration
+J1–J4 end-to-end harness; proposer-quality safety-invariance path; mechanism-level workflow/saga guardrail comparator.
+Complete
+R7
+Storage substrate and cost audit
+Optional environment-gated PostgreSQL and pooled-PostgreSQL paths behind the store protocol; RQ4 infrastructure-cost audit.
+Complete
+R8
+Deployable service boundary
+HTTP service with health, proposal-submission, StateView, and metrics endpoints; authority separation audited under concurrent submission.
+Complete
+Default reproducibility path.
+The default reproducibility path is PostgreSQL-free and deterministic. It runs the
+nine executable safety experiment files directly with pytest; the expected
+result is 9 passed. These nine experiments correspond to the safety
+properties evaluated in RQ1–RQ4 and the mechanism-level comparator: authority
+separation, serial-equivalent admission, evidence-preserving repair, obligation
+containment, effective-state and compensation safety, storage-substrate correctness,
+the J1–J4 end-to-end execution, proposer-quality safety invariance, and the
+workflow/saga guardrail comparison. A broader safe command additionally runs
+tests/core, tests/apps, and tests/benchmarks. Reviewers
+should not run all of tests/experiments as a blanket command, because older
+exploratory imports outside the ATP artifact path are intentionally excluded from
+the reproducibility suite.
+Infrastructure-cost benchmark (RQ4).
+The cost audit is run as a separate infrastructure-cost benchmark over selected real
+infrastructure tests rather than as a violation-suppression experiment. It reports
+end-to-end, admission, and commit latency, projection-plus-validation overhead, and
+throughput at one, four, and eight workers; projection plus validation remains
+bounded at under 6%6\% of end-to-end runtime. The benchmark script that generates the
+RQ4 table is included in the artifact alongside ARTIFACT_EVALUATION.md,
+which lists the exact safety validation command and expected reports.
+Optional live PostgreSQL path.
+The live PostgreSQL path for the storage-substrate experiment is optional and
+environment-gated by the MNEMOSYNE_POSTGRES_DATABASE_URL variable, with an
+optional connection-pool dependency. When supplied, it validates recovery-event
+append and list operations, canonical duplicate-idempotency behavior, clean
+sequence-conflict handling, and pooled connection use. The artifact claim does not
+require a live database: default CI remains PostgreSQL-free and pool-dependency-free,
+so the 9 passed result reproduces without any database setup.
+Appendix H Structure and Scalability of the Constraint Set 𝒞\mathcal{C}
+A natural objection is that ATP merely moves the correctness burden from the agent prompt into the
+validator: if every semantic rule must be hand-coded, 𝒞\mathcal{C} does not scale. In the
+implementation most of 𝒞\mathcal{C} is not hand-coded per case. Its rules fall into three classes
+(Table 23).
+1.
+Structurally derived. Generated mechanically from declarations the application already
+maintains. Finite-state legality is derived from the per-entity transition table keyed by
+action_type; dependency effectiveness and compensation closure are derived from the
+effective-chain over CTL; idempotency and conflict scope are derived from the record’s identity
+triad. No per-rule code is written.
+2.
+Declarative predicates. Declared once as data, not procedures, and checked by a generic
+evaluator: schema and type constraints, required-evidence handles, world-fact freshness keys, and
+conflict-scope keys.
+3.
+Application validators. The only genuinely hand-written part: domain semantics that
+cannot be derived or declared (for example, a capacity rule specific to one operation). In the
+artifact these are a small minority of the constraint surface.
+Table 23: Taxonomy of the constraint set 𝒞\mathcal{C}: most rules are derived or declared, not
+hand-coded per case.
+Class
+How declared
+Examples
+Structurally derived
+generated from FSM table, effective-chain, identity triad
+finite-state legality, dependency effectiveness, compensation closure, idempotency, conflict scope
+Declarative predicates
+declared as data, evaluated generically
+schema and type, required evidence, world-fact freshness
+Application validators
+hand-written per operation
+domain capacity and business rules
+A proposal package is admissible when it satisfies the conjunction of all applicable constraints,
+which in grammar form is:
+admit(p) := structural(p) AND declarative(p) AND validators(p)
+structural(p) := fsm_legal(p) AND deps_effective(p)
+AND compensation_closed(p) AND idempotent(p)
+AND scope_consistent(p)
+declarative(p) := schema_ok(p) AND evidence_present(p)
+AND world_fresh(p)
+validators(p) := conjunction of application-declared predicates
+Because the structural and declarative classes are generated from declarations the application already
+keeps (entity FSMs, the dependency model, the schema), adding a new operation typically extends
+𝒞\mathcal{C} by declaration rather than by new validator code. That is what keeps the admission
+boundary scalable as an application grows, and it bounds the hand-written surface to genuine domain
+semantics.
+Appendix I Workflow-Engine and Storage-Substrate Selection
+This appendix records the substrate selection and its rationale. The governing
+principle is that the substrate is non-authoritative: a workflow engine or storage
+backend may change deployment scale, availability, or throughput, but it must
+preserve the ATP authority boundary. Committed truth is produced only by admitted
+transitions, regardless of which engine orchestrates the work or which store persists
+the log.
+Why the substrate is non-authoritative.
+Mnemosyne separates orchestration from authority. Runtime drivers schedule work, fire
+timers, retry steps, and wake obligations, but they do not own committed truth: a
+driver may detect that an ACR is ready, call a proposal provider, submit a
+package, and record a deterministic summary, yet it may not directly mutate domain
+truth. Keeping the source of truth in the CTL rather than in engine-internal state
+is a deliberate design fork. Letting the engine own state would tie the design to one
+engine and weaken the validator’s evidence story, because admission reads the
+effective-state projection rather than engine-private execution history. Holding the
+authority boundary in the admission gate is what lets a deployment substrate change
+without changing the correctness semantics.
+Two-tier, PostgreSQL-anchored recommendation.
+The deciding requirement is a true ACID store with snapshot isolation, which
+PostgreSQL provides natively through MVCC. The recommendation is therefore a
+PostgreSQL-anchored two-tier substrate: a Postgres-backed durable-execution and
+transaction core that hosts the CTL, the effective-state projection, and the
+recovery-event log in one store, with a compute fan-out tier layered beneath it for
+concurrent proposal and probe execution. The durable tier supplies transactional
+bookkeeping and a measurable commit-failure rate; the compute tier supplies node-count
+scale. In the reference implementation the store protocol admits SQLite as the
+deterministic default for local development and CI and PostgreSQL (and pooled
+PostgreSQL) as optional, environment-gated live-validation paths
+(Figure 6). The scalability and Kubernetes deployment phase is a
+deployment concern that may add containerized services, durable-workflow workers,
+orchestration, observability, and load tests; it changes deployment scale, not
+ATP correctness semantics.
+Durable-execution survey: interop targets, not authority.
+The 2025–2026 durable-execution category provides persistence, retries, and
+exactly-once or ACID semantics as infrastructure, and Mnemosyne builds the CTL and
+the ATP layer on top of such an engine rather than reimplementing logging or
+recovery primitives. Table 24 summarizes the engines
+considered. They are treated as interoperability or deployment targets behind an
+engine-agnostic interface, not as the authority for committed truth: durable
+workflow engines such as Temporal and Cadence orchestrate execution but are
+non-authoritative, and Argo Workflows is retained as a Kubernetes deployment and
+export target rather than a transaction engine. Checkpoint-persistence agent
+frameworks are explicitly excluded as the transactional substrate, because checkpoint
+persistence is not durable execution with exactly-once or ACID guarantees; they may
+serve only as optional agent-authoring layers above a real durable engine.
+Table 24: Durable-execution and orchestration engines considered. Each is an
+interoperability or deployment target behind an engine-agnostic interface; none owns
+the ATP authority boundary, which remains in the admission gate.
+Engine
+Model
+Role for Mnemosyne
+PostgreSQL
+ACID store with MVCC snapshot isolation
+Anchor substrate: hosts CTL,
+projection, recovery log.
+SQLite
+Embedded ACID store
+Deterministic default for local development and CI.
+Temporal
+Durable execution, code-defined sagas
+Orchestration and scale escape hatch; non-authoritative.
+Cadence
+Durable execution (Temporal predecessor)
+Orchestration interop target; non-authoritative.
+Argo Workflows
+Kubernetes DAG execution
+Deployment and export target, not a transaction engine.
+Engine portability.
+The durable-execution core sits behind an engine-agnostic interface so that the
+choice of orchestrator is a contained substitution. The Temporal-style boundary makes
+the contract concrete: the workflow layer is deterministic and side-effect free
+(timers, timeouts, retries, signals), while the activity layer performs the side
+effects (validate the commit batch, build the CTL records, commit, reproject
+StateView, stage outbox). The workflow orchestrates and the activity commits, but
+the store and CTL own truth. Because activities execute at least once under a
+retry policy, the op_id idempotency key makes a retried activity return the
+existing committed record rather than duplicate domain truth. This portability is why
+the same authority boundary holds whether the orchestrator is a local driver or a
+durable workflow engine, and why a change of engine does not change the safety
+properties proved in the main text.
+Appendix J Worked Proposal Examples
+This appendix makes the proposal is not truth boundary concrete. The examples use compact
+JSON-like records to show what crosses the proposal boundary and what the admission gate does before
+anything becomes committed truth. They are illustrative but match the implementation contract used
+throughout the artifact: a proposal package carries a tenant, entity, operation, dependency set, world
+assumptions, conflict scope, evidence handles, and an idempotency key. Admission evaluates the package
+against the current effective StateView, retained evidence, and the declared constraint set
+𝒞\mathcal{C}. Two axes matter independently: whether the proposal is well formed, and whether the
+committed output it would produce is 𝒞\mathcal{C}-valid.
+J.1 Valid Proposal
+A valid proposal may come from an LLM, solver, workflow driver, or active commitment wakeup. The proposer
+supplies a candidate action, but the candidate stays non-authoritative until admission accepts it.
+{
+"proposal_id": "p_valid_hotel_001",
+"tenant": "t1",
+"entity": "trip_17",
+"operation": "book_hotel",
+"depends_on": ["flight_f1"],
+"world_assumptions": {"flight_f1_status": "confirmed"},
+"conflict_scope": "t1/trip_17/lodging",
+"evidence": ["user_request_e1"],
+"idempotency_key": "book_hotel_trip17_once"
+}
+Admission result. Accepted. The referenced flight remains effective in StateView, the
+world assumption is current, no incompatible proposal occupies the lodging conflict scope, and the
+idempotency key is fresh.
+Committed effect. The admitted hotel-booking transition is appended to the
+committed-transition log (CTL); StateView projects the booking as effective current truth; a
+confirmation message may be staged in the outbox under its own idempotency key.
+J.2 Invalid Proposal
+The next proposal is syntactically well formed but semantically stale. A classical parser would accept the
+record; ATP rejects it before commit because its assumptions disagree with observed effective state.
+{
+"proposal_id": "p_stale_hotel_002",
+"tenant": "t1",
+"entity": "trip_17",
+"operation": "book_hotel",
+"depends_on": ["flight_f2"],
+"world_assumptions": {"flight_f2_status": "confirmed"},
+"observed_world": {"flight_f2_status": "cancelled"},
+"conflict_scope": "t1/trip_17/lodging",
+"evidence": ["user_request_e1"],
+"idempotency_key": "book_hotel_trip17_once"
+}
+Admission result. Rejected. The proposal depends on a flight that is no longer effective
+under the observed world facts. The rejection is recorded with a durable reason, but no domain transition
+is appended.
+Committed effect. CTL is unchanged with respect to domain truth, StateView is
+unchanged, and no external side effect is staged.
+J.3 Valid Output After a Valid Proposal
+A valid admitted proposal may create a valid outbox intent. The outbox record is not the external effect
+itself; it is an admitted intent to perform the effect under an idempotency key.
+{
+"proposal_id": "p_notify_after_booking_003",
+"tenant": "t1",
+"entity": "trip_17",
+"operation": "stage_outbox_notification",
+"depends_on": ["hotel_booking_b1"],
+"message_type": "booking_confirmation",
+"recipient": "user_u1",
+"conflict_scope": "t1/trip_17/notification",
+"idempotency_key": "notify_trip17_booking_once"
+}
+Admission result. Accepted. The booking dependency is an effective committed fact, the
+outbox idempotency key has not been consumed, and no incompatible notification intent exists for the same
+scope.
+Committed effect. CTL records the admitted outbox intent; StateView exposes the
+notification as staged; the provider call stays outside committed truth until its result is observed and
+admitted as a later transition.
+J.4 Invalid Output After a Valid Proposal
+Even after a valid domain proposal, a later output proposal can be invalid. Here an agent tries to charge a
+card twice by changing only the provider-level idempotency key while targeting the same committed payment
+obligation.
+{
+"proposal_id": "p_duplicate_charge_004",
+"tenant": "t1",
+"entity": "trip_17",
+"operation": "stage_outbox_payment",
+"depends_on": ["hotel_booking_b1"],
+"payment_obligation": "hotel_booking_b1/deposit",
+"amount": "250.00",
+"conflict_scope": "t1/trip_17/payment/deposit",
+"idempotency_key": "pay_deposit_trip17_b1_once",
+"provider_idempotency_key": "new_key_but_same_obligation"
+}
+Admission result. Rejected (or escalated for reconciliation). The proposal targets an
+already staged or satisfied payment obligation under the same semantic conflict scope and obligation
+idempotency key. A changed provider key is evidence, not authority to create a duplicate external
+effect.
+Committed effect. No duplicate outbox payment intent becomes current truth, and the
+rejected package remains queryable as evidence for audit or guard strengthening. Only the first and third
+proposals commit; the second and fourth are rejected with a durable reason, so committed-state correctness
+is independent of how the proposal was generated.
+Appendix K An End-to-End Transaction Trace
+This appendix traces one disruption-recovery path through ATP, separating five objects that agentic
+systems often conflate: input observation, proposal package, admission decision, committed log record, and
+external side-effect intent. It continues the trip scenario of Appendix J.
+K.1 Input Observation
+flight_cancelled(flight_f1)
+source_event_id = flight_provider_event_e123
+observed_at = 2026-06-30T10:15:00Z
+The input observation is evidence. It is not, by itself, a domain repair, and it grants no write authority
+to the proposer or the runtime driver.
+K.2 Proposal Package
+A planner or active commitment wakeup proposes a repair package:
+{
+"proposal_id": "p_repair_trip_017",
+"tenant": "t1",
+"entity": "trip_17",
+"operation": "repair_trip_after_flight_cancellation",
+"depends_on": ["flight_f1", "hotel_h1"],
+"evidence": ["flight_provider_event_e123"],
+"conflict_scope": "t1/trip_17",
+"proposed_steps": [
+"compensate_hotel(hotel_h1)",
+"search_alternate_flight(trip_17)",
+"notify_user(user_u1)"
+],
+"idempotency_key": "repair_trip17_after_flight_f1_once"
+}
+The proposal is not committed truth; it is a candidate package supplied to the admission gate.
+K.3 Admission
+Admission evaluates the package against 𝒞\mathcal{C} and the current effective state:
+checks:
+dependency closure: hotel_h1 depends on flight_f1
+stale-world facts: flight_f1 is observed cancelled
+compensation safety: no effective downstream record is orphaned
+evidence preservation: flight_provider_event_e123 stays queryable
+conflict scope: no active repair owns t1/trip_17
+idempotency: repair_trip17_after_flight_f1_once is fresh
+If all checks pass, the proposal is admitted; if any fails, the rejection and its reason remain durable,
+but the proposed repair does not become domain truth.
+K.4 Committed-Transition Log
+An admitted repair appends records such as:
+CTL append:
+compensation_requested(hotel_h1)
+repair_proposal_admitted(trip_17)
+ACR_updated(trip_repair_obligation)
+recovery_metadata(...)
+CTL is the source of committed truth. Compensation is logical: the earlier hotel record is not erased;
+it becomes ineffective only through admitted compensating transitions and effective-state projection.
+K.5 StateView
+StateView projects current effective truth from CTL:
+StateView:
+flight_f1 = cancelled
+hotel_h1 = compensation_pending
+trip_17 = repair_in_progress
+trip_repair_obligation = live
+StateView is not raw history: it excludes compensated, superseded, or otherwise ineffective records
+while preserving full CTL history for audit.
+K.6 Outbox
+External actions are staged rather than executed as hidden side effects of the planner:
+outbox:
+notify_user(user_u1)
+idempotency_key = notify_trip17_repair_once
+status = staged
+An outbox intent is not the external effect itself. The provider call and its result stay outside committed
+truth until observed and admitted as later evidence, which prevents a generated proposal from silently
+turning into an irreversible external mutation.
+K.7 Boundary Summary
+Input observation is evidence, not committed repair. A proposal is candidate intent, not truth. An outbox
+intent is a staged effect, not external truth. Only admitted CTL records define committed truth, and
+StateView is the effective projection used for future admission.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

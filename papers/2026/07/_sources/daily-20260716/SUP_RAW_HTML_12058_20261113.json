@@ -1,0 +1,987 @@
+{
+  "name": "HTML_12058",
+  "url": "https://arxiv.org/html/2607.12058v1",
+  "checked_at": "2026-11-14T00:55:29.619334+08:00",
+  "status": 200,
+  "final_url": "https://arxiv.org/html/2607.12058v1",
+  "bytes": 397080,
+  "body": "AutoTrace: From Patches to Triggers via Agentic Interprocedural Exploration \nSkip to main content \nReport GitHub Issue \n× \nTitle: \nContent selection saved. Describe the issue below: \nDescription: \nSubmit without GitHub \nSubmit in GitHub \nWhy HTML? \nReport Issue \nBack to Abstract \nDownload PDF \nContents \nReading mode \nColour theme \nAbstract \nI \nIntroduction \nII \nRelated Work \nLocalization and hybrid LLM/static analysis. \nWhy classical and dynamic analyses do not subsume the task. \nAgentic code analysis. \nIII \nMethodology \nIII-A \nProblem Formulation \nVulnerability instance. \nProgram dependence graph. \nTrigger statement. \nWitness path. \nLocalization problem. \nAdmissibility. \nEvaluation metrics. \nIII-B \nSources of Difficulty \nIII-C \nThreat Model \nIII-D \nStage 1: Critical-Variable Extraction \nIII-E \nStage 2: Patch-Scoped CPG and Local Slicing \nPatch-scoped workspace. \nRepeated local slicing. \nIII-F \nAgent/Verifier Interface \nParsing and retry discipline. \nIII-G \nStage 3: Agentic Interprocedural Exploration \nVerifier-gated best-first exploration. \nA worked example. \nConfidence-triggered early termination. \nTool interface. \nNavigation decisions across call boundaries. \nIII-H \nStage 4: Multi-Layer Verification \nLayer 1: Dataflow (gate). \nLayer 4: Contextual consistency (gate). \nCorroborating evidence (Layers 2 and 3). \nEvidence synthesis: the verification agent. \nIII-I \nStage 5: SinkTrace-Bench Construction \nFrom triggers to a benchmark. \nComposition. \nDeployment to coding agents. \nIV \nResults and Evaluation \nIV-A \nExperimental Setup \nDataset. \nMetrics. \nImplementation and evaluation cohort. \nIV-B \nRQ1: Effectiveness on InterPVD \nRQ1.1: Overall effectiveness vs. prior tools. \nRQ1.2: Effectiveness across vulnerability characteristics. \nRQ1.3: Output richness. \nIV-C \nRQ2: Component Contribution and Operational Cost \nRQ2.1: Component contribution. \nRQ2.2: Operational cost profile. \nIV-D \nRQ3: SinkTrace-Bench as a Discriminative Benchmark \nIV-E \nThreats to Validity \nNon-completions. \nInternal. \nExternal. \nConstruct. \nBenchmark construction and manual audit. \nV \nDiscussion \nVI \nConclusion \nReferences \nA \nReproducibility Supplement \nA-A \nAgent Prompts \nLicense: arXiv.org perpetual non-exclusive license \narXiv:2607.12058v1 [cs.SE] 13 Jul 2026 \nAutoTrace: From Patches to Triggers via Agentic Interprocedural Exploration \nArastoo Zibaeirad \nAffiliation: \nUniversity of North Carolina at Charlotte \nCharlotte, NC, USA \nazibaeir@charlotte.edu \nMarco Vieira \nAffiliation: \nUniversity of North Carolina at Charlotte \nCharlotte, NC, USA \nmarco.vieira@charlotte.edu \nThomas Zimmermann \nAffiliation: \nUniversity of California, Irvine \nIrvine, CA, USA \ntzimmer@uci.edu \nAbstract \nGiven a vulnerability-fixing commit, \ntrigger localization \nasks which specific\nstatement turns the vulnerable program state into a concrete unsafe operation.\nThis question is harder than binary vulnerability detection because the answer\ndemands interprocedural, causal reasoning: in a substantial fraction of real-world\nCVEs the triggering statement lies several call layers outside the patched function,\nbeyond the reach of static rule sets and pattern-matching language models alike.\nWe present \nAutoTrace \n, an agentic pipeline that localizes vulnerability\ntriggers by exploring a code property graph layer by layer, with LLM agents\ndeciding where to look next and deterministic admissibility gates deciding what\nevidence is required before a trigger can be reported.\nAgents never accept a trigger on their own authority; every reported trigger is\nbacked by explicit evidence drawn from the graph, so the pipeline covers both\nintra- and interprocedural vulnerabilities without relying on ungrounded model\njudgment.\nOn the full InterPVD benchmark, AutoTrace reaches 75.0% VulnHit and 80.8%\nFuncHit, surpassing the prior state of the art on the same corpus.\nBuilding on the same machinery, we construct \nSinkTrace-Bench \n, a dataset\nthat exposes each vulnerability as a source-to-sink (S2S) causal chain from\nattacker-controlled input through propagation to the dangerous operation, drawn\nfrom matched vulnerable and patched program states. It comprises 1,542\nverifier-confirmed, perfectly balanced vulnerable/safe samples whose label\nfidelity we audit against expert annotations. Benchmarking frontier LLMs on it,\nwe find that even the strongest struggle to separate the matched pairs, exposing\nthe causal-reasoning gap that trigger localization targets. Artifact available at \nhttps://github.com/Erroristotle/AutoTrace \n. \nIndex Terms: \nvulnerability trigger localization, program slicing, LLMs, code property graphs, software security \nI \nIntroduction \nFig. 1: \nMotivating example (CVE-2014-9659, CWE-125, FreeType). The patch adds a bounds guard in \ncf2_interpT2CharString \n, yet the trigger (the \nsink \nwhere the corrupted index is read, \nstack->buffer[idx] \n) lies three call layers away in another file. Patch-line and single-function methods point at the guard; only statement-level interprocedural localization reaches the sink. \nModern software-security work increasingly asks not only \nwhether \na function is vulnerable but \nwhere \nthe vulnerability is exercised. Given a vulnerability-fixing commit, \ntrigger localization \nidentifies the specific statement at which a vulnerable program state becomes a concrete unsafe operation such as a memory access, an allocation, or a dereference. Unlike binary detection, this demands causal reasoning across the call graph, because the triggering statement is frequently not the patched line and often lies in a different function from the patch. Prior empirical studies report that a substantial fraction of real-world C/C++ CVEs are interprocedural in exactly this sense, with patch and trigger separated by several call layers and sometimes several files \n[ \n1 \n, \n2 \n] \n. \nThis precision is what makes the task worth solving, because the coarser artifacts a security engineer is usually handed each answers a weaker question: a function-level label only says a defect lies somewhere in a long body, a patch hunk often marks a guard inserted upstream rather than the unsafe operation, and a S2S slice delimits a region without naming the operative statement. Only the trigger statement pins the exact operation, on a specific operand and under specific guards, which is what patch review, exploitability triage, test construction, and causal labeling of training data actually consume. Getting it wrong is costly: a false trigger sends a reviewer to the wrong site and leaves the real defect live, and a dataset built from syntactic triggers teaches models to imitate changed-code patterns instead of causal structure. These failure modes shape our design: AutoTrace reports a trigger only when non-bypassable evidence supports it, and SinkTrace-Bench labels causal structure rather than patch syntax. \nExisting approaches struggle on this class of vulnerability: rule-based tools miss project-specific wrappers and macro-expanded helpers, single-function line rankers cannot follow taint across a call boundary, and VulTrigger \n[ \n1 \n] \n, the only prior system targeting trigger localization from a fixing commit, classifies interprocedural slices by syntactic rule matching that conflates co-occurrence with causal connection (§ \nII \n). We are careful about what Figure \n1 \nestablishes: it shows that single-function analysis is insufficient, not that precise interprocedural analysis is impossible. In principle a sufficiently precise analysis could resolve it; the practical difficulty, developed in § \nIII-B \n, is that the alias, field, dispatch, macro, and control-dependence precision such an analysis needs is rarely available on real C/C++, and that is where LLM-guided exploration earns its place. \nWe present \nAutoTrace \n, an agentic pipeline that separates two concerns. LLM agents act as semantic reasoners that interpret code, extract the variables a vulnerability centers on, and decide where to look next, while deterministic admissibility gates over a code property graph \n[ \n3 \n, \n4 \n] \nfix the hard conditions a trigger must satisfy before it is reported, so no trigger rests on unverified model judgment. On the full InterPVD benchmark, AutoTrace reaches 75.0% VulnHit and 80.8% FuncHit, outperforming VulTrigger’s 69.8% on the same corpus under the same line-level inclusion metric. On the cohort it shares with a retrieval-augmented LLM baseline, AutoTrace localizes the exact trigger nearly twice as often (§ \nIV-B \n); the baseline’s higher function-level reach is a by-product of never abstaining, whereas AutoTrace’s CPG-grounded gate reports only what it can certify. \nThe same machinery yields \nSinkTrace-Bench \n, a dataset whose samples expose each vulnerability as a S2S chain from an attacker-controlled source through propagation to the dangerous sink, drawn from paired vulnerable and patched program states. Prior vulnerability datasets label \nwhat \nis vulnerable but not \nwhy \n, so models trained on them learn surface patterns when the task demands causal reasoning; SinkTrace-Bench instead annotates causal structure. Because its labels are produced by AutoTrace’s verifier rather than by independent experts, we describe them as verifier-confirmed rather than expert-validated, and we audit their agreement with expert ground truth in § \nIV-D \n. Every sample belongs to a matched vulnerable/safe pair drawn from the same source-to-sink chain and differing only by the patch, so the release is a balanced set of 771 such pairs (1,542 samples) across 16 CWE classes. \nContributions. \n• \nAutoTrace \n, an agentic pipeline whose defining property is acceptance discipline: LLM agents propose candidate triggers and non-bypassable deterministic gates over a code property graph decide, so no reported trigger rests on unverified model judgment. Its measured advantage over simple LLM and retrieval baselines is interprocedural trigger localization (VulnHit). \n• \nSinkTrace-Bench \n, 771 matched vulnerable/safe pairs (1,542 balanced verifier-confirmed S2S samples) spanning 16 CWE classes, with the causal chain as a first-class label, released together with an audit of label fidelity against expert annotations. \n§ \nII \nsurveys related work, § \nIII \ndefines the task and the pipeline, § \nIV \nreports the experiments, and § \nV \nand § \nVI \ndiscuss limitations and conclude. \nII \nRelated Work \nLearning-based vulnerability analysis has moved along two axes: finer-grained \noutputs \n, from function classification to line ranking to statement-level trigger identification, and richer \nevidence \n, from token sequences to program slices to code property graphs (CPGs) \n[ \n3 \n, \n4 \n] \nand, recently, LLM agents that consult program-analysis tools on demand. AutoTrace sits at the end of both: its output is a specific trigger statement backed by an interprocedural causal chain, and its evidence comes from an agent whose every acceptance is gated by a deterministic CPG-based verifier. \nLocalization and hybrid LLM/static analysis. \nSlice-based detectors showed that structured program context beats raw tokens for classification, and a line of work refines the slice fed to the model \n[ \n5 \n, \n6 \n, \n7 \n, \n8 \n, \n9 \n, \n10 \n] \n, while intra-function line rankers \n[ \n11 \n, \n12 \n, \n13 \n] \nscore statements within a known-vulnerable function. Neither family reaches interprocedural triggers: line rankers are bounded by the function under analysis, and VulTrigger \n[ \n1 \n] \n, the only prior system to target trigger localization from a VFC, pairs critical-variable slices with CWE keyword matching, so it cannot enumerate project-specific wrappers and collapses syntactic co-occurrence into causal connection. Hybrid LLM/static approaches such as IRIS \n[ \n14 \n] \nand CPGHunter \n[ \n15 \n] \nuse LLMs to augment static analysis but share the objective of classical taint analysis, whether \nany \nS2S path exists, rather than identifying the statement where vulnerable state becomes an unsafe operation. \nWhy classical and dynamic analyses do not subsume the task. \nA fair positioning must reach past line rankers to the interprocedural analyses that already track sources, sinks, call chains, aliases, and guards. AutoTrace’s own non-agentic core, CPG slicing plus deterministic gates, is itself such an analysis, so the open question is what the agent adds on top, which we isolate in § \nIV-C \n. Classical IFDS/IDE dataflow answers “does any source reach any sink” against a fixed sink specification, whereas trigger localization supplies a patch-derived source, needs an open project-specific sink vocabulary, and must return the single root-cause statement. Demand-driven slicing and dependence graphs yield a slice, not the operative statement, and cannot separate a causal statement from one that merely co-occurs with the tracked value. Query engines such as CodeQL require a hand-authored query per CWE and sink family; the 72-CVE CodeQL point in Table \nII \n(8.6%) reflects that brittleness. Dynamic techniques (symbolic execution, taint, fuzzing) change the setting rather than strengthen the static baseline: they need a build, a harness, and concrete inputs, are not patch-conditioned, and report a crash site, a consequence rather than the root-cause trigger. None is weak in general; each is mismatched to this task, and the precision it would need on real C/C++ is exactly what degrades in practice (§ \nIII-B \n). \nAgentic code analysis. \nThe closest neighbor is RepoAudit \n[ \n16 \n] \n, an autonomous LLM agent for repository-level bug detection through demand-driven call-graph exploration. AutoTrace adopts the same agent-over-static-evidence paradigm but differs on three axes. It is VFC-conditioned, recovering the causal chain a patch neutralizes rather than performing open-world discovery. It separates agent proposals from deterministic acceptance through the CPG gates, so no report rests on unverified judgment, whereas RepoAudit’s final filter is LLM-judged path feasibility. And it anchors its exploration budget to the first verified trigger rather than a fixed call-context cap, spending effort on deepening a chain. \nIII \nMethodology \nOverview \nAutoTrace takes a vulnerability-fixing commit (VFC) with its pre- and post-fix repository states and returns the trigger statements of § \nIII-A \n, each a single statement \nσ \n\\sigma \ncertified by, but distinct from, a witness path, including triggers several call layers outside the patched function. Two principles govern the design. First, LLM agents act as semantic reasoners that interpret code and decide where the search moves next, but never bypass the hard admissibility checks: every candidate must survive deterministic gates that test it against explicit code-property-graph (CPG) evidence, which keeps the model’s flexibility with project-specific wrappers while the verifier keeps outputs grounded. Second, interprocedural analysis proceeds through \nrepeated local slicing \nrather than one whole-program slice, with each function sliced independently and evidence stitched across call edges, which bounds both analysis and prompt context to a single function however deep the chain. Figure \n2 \nsummarizes the five stages, from critical-variable extraction (Stage 1) through the patch-scoped CPG and slicing (Stage 2), agentic best-first exploration (Stage 3), and verification gates with a synthesizing agent (Stage 4), to SinkTrace-Bench construction (Stage 5). \nFig. 2: \nAutoTrace pipeline: CPG construction, best-first frontier search, deterministic gate verification, and SinkTrace-Bench construction. \nIII-A \nProblem Formulation \nWe formulate trigger localization as a solver-agnostic computational problem.\nAll five equations below are definitional; how any system approximates them is its own concern. \nVulnerability instance. \nA \nvulnerability instance \nis the five-tuple \n𝒱 \n= \n( \nP \n− \n, \nP \n+ \n, \nΔ \n, \nC \nΔ \n, \nw \n) \n, \n\\mathcal{V}\\;=\\;\\bigl(P^{-},\\;P^{+},\\;\\Delta,\\;C_{\\Delta},\\;w\\bigr), \n(1) \nwhere \nP \n− \nP^{-} \nis the vulnerable program snapshot, \nP \n+ \nP^{+} \nis its fixed counterpart, \nΔ \n\\Delta \nis the vulnerability-fixing commit, \nw \nw \nis the CWE class, and \nC \nΔ \nC_{\\Delta} \nis the set of \npatch-anchored critical values \n— variables, fields,\nparameters, or expressions whose value, bounds, lifetime, or guard is constrained\nby \nΔ \n\\Delta \n.\nWe treat \nC \nΔ \nC_{\\Delta} \nas given with the instance; Stage 1\n(§ \nIII-D \n) describes how the pipeline infers it autonomously\nfrom the diff. \nProgram dependence graph. \nWe model \nP \n− \nP^{-} \nas the directed multigraph \nD \n⁡ \n( \nP \n− \n) \n= \n⟨ \nS \n, \nE \ndd \n∪ \nE \ncd \n∪ \nE \nal \n∪ \nE \ncall \n⟩ \n, \nD(P^{-})\\;=\\;\\bigl\\langle\\,S,\\;E_{\\mathrm{dd}}\\cup E_{\\mathrm{cd}}\\cup E_{\\mathrm{al}}\\cup E_{\\mathrm{call}}\\,\\bigr\\rangle, \n(2) \nover a statement set \nS \nS \n, each node annotated with its enclosing function \nfn \n⁡ \n( \ns \n) \n\\mathrm{fn}(s) \nand source location \nloc \n⁡ \n( \ns \n) \n\\mathrm{loc}(s) \n.\nThe four edge types carry \ndata dependence \n( \nE \ndd \nE_{\\mathrm{dd}} \n), \ncontrol dependence \n( \nE \ncd \nE_{\\mathrm{cd}} \n), \nalias/field reachability \n( \nE \nal \nE_{\\mathrm{al}} \n), and \ncall/return binding \n( \nE \ncall \nE_{\\mathrm{call}} \n).\nEquation ( \n2 \n) abstracts the program’s full semantics;\nour implementation realizes it via a code property graph\n(§ \nIII-E \n).\nA critical value \nc \n∈ \nC \nΔ \nc\\in C_{\\Delta} \ncausally influences \nstatement \nσ \n\\sigma \n,\nwritten \nc \n↝ \nσ \nc\\rightsquigarrow\\sigma \n, when there exists a path over \nE \ndd \n∪ \nE \ncd \n∪ \nE \nal \n∪ \nE \ncall \nE_{\\mathrm{dd}}\\cup E_{\\mathrm{cd}}\\cup E_{\\mathrm{al}}\\cup E_{\\mathrm{call}} \nfrom a use of \nc \nc \nto \nσ \n\\sigma \nthat preserves the tracked value, guard, or condition at\nevery step.\nThis closure of typed dependences is the \nonly \ncriterion for causal influence;\npatch-differential reachability and guard absence are admissibility conditions, not\npart of the definition. \nTrigger statement. \nA statement \nσ \n∈ \nS \n\\sigma\\in S \nis a \ntrigger \nif and only if \nSink \nw \n​ \n( \nσ \n) \n∧ \n∃ \nc \n∈ \nC \nΔ \n: \nc \n↝ \nσ \n. \n\\mathrm{Sink}_{w}(\\sigma)\\;\\wedge\\;\\exists\\,c\\in C_{\\Delta}:\\;c\\rightsquigarrow\\sigma. \n(3) \nSink \nw \n​ \n( \nσ \n) \n\\mathrm{Sink}_{w}(\\sigma) \nasserts that \nσ \n\\sigma \ndispatches the\ndangerous-operation class associated with CWE \nw \nw \non an operand derived from \nC \nΔ \nC_{\\Delta} \n; Table \nI \nfixes \nSink \nw \n\\mathrm{Sink}_{w} \nfor each CWE family.\nEquation ( \n3 \n) admits only \nsink-typed \nstatements with a confirmed\ncausal path: propagation assignments and branch predicates may explain reachability\nbut are not triggers, and a downstream crash site is a consequence rather than the\nroot cause.\nNotably, the realizing operation need not be the syntactic memory access; when a\ncorrupted bound induces the vulnerability, the trigger is the size computation that\nestablishes the unsafe extent, even though the fault materializes at a later write. \nTABLE I: \nTrigger predicate \nSink \nw \n​ \n( \nσ \n) \n\\mathrm{Sink}_{w}(\\sigma) \nper CWE family. \nCWE family \nDangerous operation at \nσ \n\\sigma \nMemory \n(CWE-119/120/125/787/788) \nRead/write at a computed offset \nInteger/size \n(CWE-189/190/191) \nArithmetic bounding an access or alloc \nNull deref. \n(CWE-476) \nDereference of a possibly-null pointer \nUse-after-free \n(CWE-416/415) \nUse or release of a freed object \nDivision \n(CWE-369) \nDivide/modulo by a possibly-zero value \nInfinite loop \n(CWE-835) \nLoop-bound or termination-condition use \nResource leak \n(CWE-401/772) \nLast reference lost without release \nWitness path. \nA trigger \nσ \n\\sigma \nsatisfying ( \n3 \n) is \nreportable \nonly when\naccompanied by a concrete realization of \nc \n↝ \nσ \nc\\rightsquigarrow\\sigma \n.\nA \nwitness \nis the finite alternating sequence \nπ \n= \n⟨ \nn \n0 \n, \ne \n1 \n, \nn \n1 \n, \n… \n, \ne \nk \n, \nn \nk \n⟩ \n, \n\\pi\\;=\\;\\langle\\,n_{0},\\;e_{1},\\;n_{1},\\;\\ldots,\\;e_{k},\\;n_{k}\\,\\rangle, \n(4) \nwhere \nn \n0 \nn_{0} \nuses some \nc \n∈ \nC \nΔ \nc\\in C_{\\Delta} \n, \nn \nk \n= \nσ \nn_{k}=\\sigma \n, and each \ne \ni \n∈ \nE \ne_{i}\\in E \nis a real dependence edge of \nD \n⁡ \n( \nP \n− \n) \nD(P^{-}) \nthat preserves the tracked value,\nguard, or condition.\nThe localized object is always the single statement \nn \nk \n= \nσ \nn_{k}=\\sigma \n; the path \nπ \n\\pi \nin ( \n4 \n) is evidence, not the output.\nA witness is \ninterprocedural \nwhen \nπ \n\\pi \ncontains at least one edge from \nE \ncall \nE_{\\mathrm{call}} \n. \nLocalization problem. \nGiven \n𝒱 \n\\mathcal{V} \nfrom ( \n1 \n) and \nD \n⁡ \n( \nP \n− \n) \nD(P^{-}) \nfrom ( \n2 \n), the task is to output the set of admissible pairs \n𝒯 \n⋆ \n= \n{ \n( \nσ \n, \nπ \n) \n: \nSink \nw \n​ \n( \nσ \n) \n∧ \n∃ \nc \n∈ \nC \nΔ \n. \nc \n↝ \nσ \n∧ \nπ \nadmissible for \n( \nσ \n, \nc \n) \n} \n, \n\\begin{split}\\mathcal{T}^{\\star}=\\bigl\\{\\,(\\sigma,\\pi):\\;&\\mathrm{Sink}_{w}(\\sigma)\\;\\wedge\\;\\exists\\,c\\!\\in\\!C_{\\Delta}.\\;c\\rightsquigarrow\\sigma\\\\\n&\\wedge\\;\\pi\\ \\text{admissible for}\\ (\\sigma,c)\\,\\bigr\\},\\end{split} \n(5) \neach trigger \nσ \n\\sigma \npaired with a certifying witness \nπ \n\\pi \n.\nThe projections \nfn \n⁡ \n( \nσ \n) \n\\mathrm{fn}(\\sigma) \n(FuncHit) and \nloc \n⁡ \n( \nσ \n) \n\\mathrm{loc}(\\sigma) \n(VulnHit, Within \n± \n\\pm \n5) yield coarser evaluation views (§ \nIV-A \n)\nbut are not independent outputs. \nAdmissibility. \nA candidate \n( \nσ \n, \nπ \n) \n(\\sigma,\\pi) \nas in ( \n5 \n) is \nadmissible \nwhen its\nwitness is justified by \nP \n− \nP^{-} \n, \nP \n+ \nP^{+} \n, and \nΔ \n\\Delta \nalone.\nFive conditions must hold jointly: \n(i) \nPatch anchoring. \nπ \n\\pi \noriginates at a value in \nC \nΔ \nC_{\\Delta} \nor one provably equivalent to it under \nΔ \n\\Delta \n. \n(ii) \nTrigger typing. \nSink \nw \n​ \n( \nσ \n) \n\\mathrm{Sink}_{w}(\\sigma) \nholds per\n( \n3 \n) and Table \nI \n. \n(iii) \nCausal reachability. \nEvery edge of \nπ \n\\pi \nis a real dependence\nin \nD \n⁡ \n( \nP \n− \n) \nD(P^{-}) \n, so \nc \n↝ \nσ \nc\\rightsquigarrow\\sigma \ngenuinely holds rather than \nσ \n\\sigma \nmerely co-occurring with \nc \nc \n. \n(iv) \nCall-context realizability. \nCall/return edges in \nπ \n\\pi \nform a\nmatched, realizable sequence. \n(v) \nPatch relevance. \nComparing \nP \n− \nP^{-} \nwith \nP \n+ \nP^{+} \nconfirms\nthat \nΔ \n\\Delta \nalters the reaching value, its guard, or the operation\nat \nσ \n\\sigma \nto neutralize the unsafe relation. \nThese conditions are intrinsic to \n𝒱 \n\\mathcal{V} \nand solver-agnostic; how AutoTrace’s\nverifier enforces them is described in § \nIII-H \n. \nEvaluation metrics. \nA solver’s output \n𝒯 \n^ \n\\hat{\\mathcal{T}} \nis compared to a ground-truth set \n𝒢 \n\\mathcal{G} \nat three granularities. \nVulnHit \n: a predicted \nσ \n\\sigma \nmatches \nσ \n⋆ \n∈ \n𝒢 \n\\sigma^{\\star}\\in\\mathcal{G} \nwhen\nboth denote the same operation after macro canonicalization (statement level). \nFuncHit \n: \nfn \n⁡ \n( \nσ \n) \n= \nfn \n⁡ \n( \nσ \n⋆ \n) \n\\mathrm{fn}(\\sigma)=\\mathrm{fn}(\\sigma^{\\star}) \n(function level). \nWithin \n± \n5 \n\\pm 5 \n: \n| \nloc \n⁡ \n( \nσ \n) \n− \nloc \n⁡ \n( \nσ \n⋆ \n) \n| \n≤ \n5 \n|\\mathrm{loc}(\\sigma)-\\mathrm{loc}(\\sigma^{\\star})|\\leq 5 \n(line proximity).\nAn admissible report with no match in \n𝒢 \n\\mathcal{G} \nis internally valid but\nincorrect; a report backed by an inadmissible witness is an unsupported guess. \nIII-B \nSources of Difficulty \nThe motivating example (Fig. \n1 \n) is easily misread as proof that interprocedural triggers \nrequire \nan LLM. They do not, and we keep three claims distinct. \nClaim 1 \n, established: single-function line ranking cannot reach interprocedural triggers, since a ranker bounded by one function body cannot follow a value across a call edge to where it is consumed. \nClaim 2 \n, the operative difficulty: a sound but imprecise interprocedural analysis can fail in practice, and this rather than undecidability is what makes the task hard. A sufficiently precise analysis could in principle resolve Fig. \n1 \n, but the required precision is rarely available on real C/C++, where the critical value must survive pointer aliasing, field-sensitive dataflow, indirect dispatch, macro expansion, project-specific sink wrappers, and guard-conditional reachability. Each is a point where a classical pipeline silently loses the chain, and our results show the cost: the verifier refuses candidates exactly when Joern cannot establish a path through aliasing, indirect dispatch, or incomplete edges (§ \nIV-C \n). \nClaim 3 \n, which we do \nnot \nmake: agentic exploration is not the only way to solve these cases, only an effective practical response to Claim 2, supplying the semantic judgment of which wrapper is a sink and which alias to follow where precise static analysis is unavailable, while every accept or reject is delegated to the deterministic gates. A more precise static analyzer that closed the Claim-2 gaps would be an equally valid solver under our formulation. \nA conceptual difficulty compounds these. The trigger is not always the syntactic dangerous operation: when a corrupted bound induces the vulnerability, the root-cause trigger is the size computation, not the later write, so a localizer that targets the root cause and a benchmark that annotates the consequence disagree on a causally correct answer. We treat the resulting mismatch as a measured bias (§ \nIV-E \n) rather than a system error. \nIII-C \nThreat Model \nAutoTrace places LLM agents in a loop that reads untrusted source code and invokes external tools, so its threat model covers both the vulnerability under analysis and the integrity of the pipeline. The \nadversary \nis the author of the repository content, and we assume control of all untrusted inputs: source code, comments, identifiers, macros, headers, repository layout, and the commit diff, including content crafted to steer a language model such as identifiers that read like instructions or misleading wrapper names. The adversary cannot modify Joern, the deterministic gates, the harness, or the ground-truth annotations. The protected \nasset \nis the integrity of the trigger report, and transitively the SinkTrace-Bench labels derived from it. The \ntrusted computing base \nis the Joern CPG engine, the Admissibility Gates, and the harness that invokes them; the LLM backbone sits outside it and is treated as an untrusted reasoner. \nIn scope \nis adversarial influence on the LLM, including prompt injection through crafted comments or identifiers and over-eager localization; the structural defense is acceptance discipline, since a candidate enters the output only when its causal connection to a critical variable is backed by explicit CPG evidence, so a successful injection can at most yield a rejected or unexplored candidate, never an unsupported reported trigger. \nOut of scope \nare attacks on the analysis substrate, which we treat as integrity limitations rather than defended threats, and a compromised Joern, harness, or backbone. \nWe are precise about what trusting the CPG buys: AutoTrace’s guarantees are relative to the CPG, a sound but incomplete approximation of program semantics rather than a claim about the program, so wherever we write “machine-checkable” we mean checkable against this substrate and a passed gate attests reachability \nin the graph \n, which may diverge from reachability in the program. AutoTrace bounds this exposure through the differential check, the control-dependence fallback, and a conservatism that prefers abstention over an unsupported deep guess; § \nIV-E \ntreats the residual incompleteness as the principal integrity limit of a CPG-grounded verifier. \nIII-D \nStage 1: Critical-Variable Extraction \nThe first stage identifies the \ncritical variables \n(CVs), the named quantities whose misuse constitutes or propagates the vulnerability: an identifier (local, parameter, or field expression) that the patch introduces, removes, constrains, or newly protects, such as a length field the fix begins to bounds-check or a pointer whose lifetime it manages. An extraction agent reads the VFC diff with surrounding context and returns a structured list of CV candidates, each with the variable, its patch-facing location, a rationale, and a \npredicted \nCWE family; the CWE is inferred by the agent rather than supplied, and is refined once a trigger’s sink category is verified, so the pipeline never leans on a ground-truth label. Because downstream stages analyze CVs independently, one commit can yield multiple verified traces. \nA patch-facing identifier is not always the carrier the verifier ultimately tracks, since the patch may name a struct field while the vulnerability flows through a local alias several statements later. AutoTrace therefore binds critical variables in a graduated fashion: it first attempts the exact field or parameter named in the patch and falls back to related carriers, such as the enclosing object or a local alias, only when the direct binding yields an empty slice, which keeps the search robust to aliasing without letting the agent invent unrelated carriers. \nIII-E \nStage 2: Patch-Scoped CPG and Local Slicing \nPatch-scoped workspace. \nRather than building a whole-repository CPG up front, AutoTrace assembles a \npatch-scoped workspace \n: starting from the changed files, it grows on demand, adding callers, callees, and headers only when interprocedural exploration reaches them. Joern builds a CPG over this workspace, which keeps the analysis context small and anchors every traversal to the patch. \nRepeated local slicing. \nWithin each function AutoTrace slices locally for the current work item, recovering the statements that define, constrain, or alias the tracked value by backward slicing and exposing where it flows next by forward reachability. When the search crosses a call edge it re-slices locally in the target function and stitches evidence across the handoff rather than extending one interprocedural slice, which keeps each prompt focused on a single function instead of a whole-program excerpt. The slicing layer is state-aware: it analyzes the vulnerable commit to recover candidates and reuses the fixed commit for differential verification and dataset generation. \nIII-F \nAgent/Verifier Interface \nAutoTrace uses \nprompt-defined agents \n, role-specific wrappers around one configured backbone rather than separately trained models. The only state passed between agents is typed JSON validated against the schemas below; free-form reasoning is logged for audit but never consumed as a decision. The interface separates \ncandidate generation \nfrom \ntrigger certification \n: Agent 2 may propose a sink, but only the verifier can certify it, and the verifier is itself wrapped by non-bypassable graph gates. LLM judgment is thus confined to proposing candidate locations and ranking among already-admissible ones, plus the single leak-family exception; no LLM verdict can place a gate-failing candidate into the output, so every reported trigger is attributable to graph evidence first and model judgment only as a filter. \nParsing and retry discipline. \nAll agents use structured-output calls with conservative parsing: Markdown fences stripped, Pydantic validation, up to three retries with the schema and error appended. Hard gates remain the final authority: no retry or reflection loop can admit a candidate that fails L1/1b or L4. Agent 1 makes one broad-retry attempt on no usable variables; Agent 2 runs at most four turns of four tool calls with one reflection retry only when the slice exceeds five nodes and no sink has been found; Agent 3 makes at most three turns of two tool calls on ambiguous packets only, and cannot extend the loop to manufacture acceptance. All agents decode with the Gemini-3-Flash backbone at temperature \n1.0 \n1.0 \n, top- \np \np \n0.95 \n0.95 \n, and a \n4,096 \n4{,}096 \n-token cap (hop selection at \n0.2 \n0.2 \n); RQ3 (§ \nIV-D \n) decodes every model greedily at temperature \n0.0 \n0.0 \n. \nIII-G \nStage 3: Agentic Interprocedural Exploration \nVerifier-gated best-first exploration. \nAutoTrace is interprocedural in reach but intraprocedural in each step: every turn is confined to one function, and the interprocedural chain is assembled by the agent’s navigation decisions. We frame the search as an optimization problem, to find a high-confidence, shallow call-graph location at which the verifier accepts a candidate with confidence at least a pinned threshold \nτ \n\\tau \n, which turns open-ended traversal into targeted evidence-seeking. Once a critical variable is bound, the search is a best-first walk over a priority queue, the \nfrontier \n, of work items \n( \nf \n, \nv \n) \n(f,v) \nseeded from Stage 1. At each iteration the highest-priority item is dequeued, the function is sliced locally, and the agent decides whether a trigger is present and which callees, callers, or return-origin producers to enqueue. Each item carries a priority \nscore \n​ \n( \nf \n, \nv \n) \n= \np \nagent \n⋅ \n100 \n⏟ \nsemantic relevance \n− \n| \nd \n| \n⋅ \n10 \n⏟ \ndepth penalty \n, \n\\text{score}(f,v)=\\underbrace{p_{\\text{agent}}\\cdot 100}_{\\text{semantic relevance}}-\\underbrace{|d|\\cdot 10}_{\\text{depth penalty}}, \n(6) \nwhere \np \nagent \n∈ \n[ \n0 \n, \n1 \n] \np_{\\text{agent}}\\in[0,1] \nis the agent’s confidence that \nf \nf \nmerits exploration and \n| \nd \n| \n|d| \nis the call-graph distance from the patched function; the depth penalty biases toward shallow evidence at equal relevance. A visited set keyed on \n( \nf \n, \nv \n) \n(f,v) \nsuppresses re-enqueuing, and an alias memory of every identifier the taint has entered and a remaining budget are carried across iterations so the search converges. Two further memories steer exploration without reaching the verifier: an \nepisodic memory \nthat replays, within a run, sinks the gates already refused so they are not re-proposed, and a \nlong-term memory \nof cross-CVE priors by CWE and project (sink categories, expansion directions), category-level statistics that never bypass the gates. RQ2 (§ \nIV-C \n) ablates both. \nThe visited set bounds total work to \nO \n⁡ \n( \nB \n) \nO(B) \nslices and agent turns; per-step cost scales with one function body, not the repository, so traversal is linear in budget and independent of program size. \nA worked example. \nConsider the motivating CVE (Fig. \n1 \n, CVE-2014-9659). Stage 1 binds a stack-index value constrained by the patch in \ninterpT2CharString \n. Iteration 1 slices that function, finds no local sink, and descends into \ndoStems \n; iteration 2 follows the value into \nstack_getReal \n; iteration 3 reaches line 189, the indexed read \nstack->buffer[idx] \n, where the verifier confirms the path \ninterpT2CharString \n→ \n\\rightarrow \ndoStems \n→ \n\\rightarrow \nstack_getReal \nand accepts. The trigger lies three call layers from the patch, yet each step examined only one function’s slice. \nConfidence-triggered early termination. \nEach turn yields zero or more candidates that pass through the verifier of § \nIII-H \n; those failing a hard gate are discarded and do not affect termination. The search for a critical variable stops once a verified candidate has confidence \np \ncand \n≥ \nτ \np_{\\text{cand}}\\geq\\tau \n(default \n0.95 \n0.95 \n) and the frontier holds no shallower unexplored item, with a two-level lookahead that preserves alternate high-confidence sinks for multi-sink CVEs. Two properties make this safe. Soundness is independent of the stopping rule: hard admissibility is owned by the deterministic gates, so stopping only changes which candidates are \nconsidered \n, never whether one bypasses the evidence requirements. And because the depth-penalized order never stops while a shallower item remains, budget is spent deepening a concrete causal chain rather than on undirected discovery, unlike RepoAudit’s fixed \nK \n= \n4 \nK{=}4 \ncall-context cap that bounds exploration before anything is verified. \nTool interface. \nThe exploration agent interacts with the CPG through a small library of semantic tools rather than raw graph queries. Each tool exposes one vulnerability-semantics question, such as “does this value flow to this statement?” or “which calls take this value as an argument?”, and its deterministic implementation handles the correct CPG traversal. This keeps the agent’s reasoning above the level of individual graph edges and prevents ad-hoc queries that silently diverge from Joern’s semantics. Two auxiliary knowledge tools return CWE-specific sink categories and a short procedural workflow on demand. The full tool set and the underlying Joern queries are listed in Appendix \nA \n. \nNavigation decisions across call boundaries. \nAt each work item the agent chooses one of four local moves (Fig. \n2 \n): \nstay \n, \ndescend \ninto a callee, \nascend \nto a caller, or \ntrace \na return-origin producer. The hard part is carrying the taint label across each scope change, mapping argument to parameter on descent and back on ascent; all tainted identifiers enter a per-sample alias memory, so the verifier can confirm a complete path even when no single name spans the chain. The agent also distinguishes \nleaf \ncalls that perform the dangerous action from \nrouting \ncalls that merely forward the value, so the search neither stops at a forwarder nor descends uselessly into a leaf. \nFor each work item the agent returns a structured decision with candidate triggers, evidence citations, and expansion targets; if a turn yields no verified trigger and no useful expansion, it issues one reflection-based retry with explicit failure context. Verified triggers are later materialized as the S2S exemplars of Stage 5 (§ \nIII-I \n). \nIII-H \nStage 4: Multi-Layer Verification \nEvery candidate trigger must pass a multi-layer verification stage before it enters the output. The design rests on one principle: a report must be backed by at least one piece of \nnecessary \nevidence, and may be calibrated by \ncorroborating \nevidence that changes how much it is trusted but not whether it is admitted. The four layers split into two classes. \nAdmissibility Gates \n(Layers 1 and 4) are hard rejections that no other evidence can override; \nCorroborating Evidence \n(Layers 2 and 3) modulates confidence but never vetoes. Which layers apply is set by the CWE class, and with the single leak-family exception noted in Threats to Validity the gates always apply. \nLayer 1: Dataflow (gate). \nThe primary gate requires an explicit dataflow path from the tracked critical variable \nv \nv \nto the candidate \nσ \n\\sigma \n, \n𝙷𝚊𝚜𝙵𝚕𝚘𝚠 \n⁡ \n( \nv \n→ \nσ \n) \n= \n𝑡𝑟𝑢𝑒 \n\\mathtt{HasFlow}(v\\to\\sigma)=\\mathit{true} \n, paired with a concrete \nFlowPaths \nwitness that is serialized into the output. When direct dataflow is absent, \nLayer 1b \nrecovers control-dependent triggers by checking whether \nv \nv \nparticipates in a loop bound or enclosing condition, whether \nσ \n\\sigma \nis control-dependent on that condition, and whether the unsafe access sits in the guarded region. This is a targeted recovery for loop- and guard-shaped triggers, not a general fallback; a candidate that satisfies neither Layer 1 nor Layer 1b fails the gate. \nLayer 4: Contextual consistency (gate). \nThe second gate asks whether the candidate is coherent with the causal chain that produced it: it must sit in the control structure the agent claimed and be reachable from the original critical variable via the recorded alias memory and call chain. A plausible sink in an unreachable branch, or one whose call chain does not connect back to the patched function, is rejected here. A trigger without a coherent call-chain justification is a co-occurrence, not a report, and AutoTrace refuses to emit it. \nCorroborating evidence (Layers 2 and 3). \nLayer 2 asks whether existing bounds or null checks already protect the path to \nσ \n\\sigma \n: a complete guard lowers confidence substantially, a partial guard moderately, and a guard present in the fixed commit but absent in the vulnerable one is strong positive evidence, so candidates behind incomplete guards are preserved rather than rejected. Layer 3 compares the two versions: a path blocked in the fixed commit strongly confirms the candidate, since the patch neutralizes it, while a path that persists in both is only weak negative evidence, because many patches add an upstream guard rather than removing the sink, so it lowers confidence modestly without rejecting. \nEvidence synthesis: the verification agent. \nEach layer emits a structured packet with a boolean outcome, a confidence, and, where applicable, a witness or guard descriptor. The report predicate is \nreport \n⁡ \n( \nσ \n) \n= \nGate \n1 \n/ \n1 \n​ \nb \n​ \n( \nσ \n) \n∧ \nGate \n4 \n​ \n( \nσ \n) \n∧ \nAgent3Accept \n⁡ \n( \nσ \n) \n, \n\\mathrm{report}(\\sigma)=\\mathrm{Gate}_{1/1b}(\\sigma)\\,\\land\\,\\mathrm{Gate}_{4}(\\sigma)\\,\\land\\,\\mathrm{Agent3Accept}(\\sigma), \na strict \nmonotone restriction \nthat fixes what Agent 3 is for: the hard gates are necessary, so a candidate that fails \nGate \n1 \n/ \n1 \n​ \nb \n\\mathrm{Gate}_{1/1b} \nor \nGate \n4 \n\\mathrm{Gate}_{4} \nis rejected regardless of the agent’s confidence, and Agent 3 can only further reject, never admit a gate-failer. It is thus neither an override nor redundant: among gate-passers it weighs the corroborating Layer 2 and Layer 3 signals to render the final verdict, and is the primary decider only for the leak family (CWE-401), whose missing-release defect has no provable forward dataflow (§ \nIV-E \n). It defaults conservatively and can never create a sink, alter the statement, or read a missing witness as success; exact rules and prompts are in Appendix \nA \n. \nIII-I \nStage 5: SinkTrace-Bench Construction \nFrom triggers to a benchmark. \nExisting vulnerability datasets label \nwhat \nis vulnerable but leave \nwhy \nimplicit, so models learn the surface shape of vulnerable code, the wrong signal for interprocedural triggers whose surface shape is ordinary. SinkTrace-Bench bakes the S2S chain into every sample, matching the supervisory signal to the reasoning task. \nFig. 3: \nWhy SinkTrace-Bench is hard (CVE-2014-9659; cf. Fig. \n1 \n). Each verifier-confirmed trigger \n( \nσ \n, \nπ \n) \n(\\sigma,\\pi) \n(Fig. \n2 \n) forks into a matched pair of independently-labeled samples: a \nvulnerable \nhalf from the pre-fix snapshot \nP \n− \nP^{-} \nand a \nsafe \nhalf from the post-fix snapshot \nP \n+ \nP^{+} \n. Both halves expose the \nidentical \noperative statement \nσ \n\\sigma \n( \nstack->buffer[idx] \nat \ncf2_stack_getReal:189 \n, marked \n≡ \n\\equiv \n), so a model that keys on the sink alone cannot separate them. The sole difference (marked \n≠ \n\\neq \n) is a guard two call hops upstream (the post-fix \nbreak \nin \ncf2_interpT2CharString \nat depth \n0 \n0 \n) that bounds \nopStack \nbefore it propagates to the sink, flipping the label from vulnerable to safe. Assigning these opposite labels therefore demands interprocedural reasoning along the source-to-sink chain rather than patch-diff pattern matching. \nFor each accepted trigger the builder emits a \nvulnerable \nand a \nsafe \nsample (Fig. \n3 \n), each carrying the full source-to-sink slice, the trigger statement \nσ \n\\sigma \n, and the critical variable, the vulnerable half from \nP \n− \nP^{-} \nand the safe half from \nP \n+ \nP^{+} \n. Because the two come from genuinely different program states, the construction avoids the near-identical-snapshot leakage of patch-only datasets. The labels come from AutoTrace’s verifier rather than independent experts, so we call them \nverifier-confirmed \nand audit their agreement with expert ground truth in § \nIV-D \n. \nComposition. \nSinkTrace-Bench releases 771 matched vulnerable/safe pairs (1,542 samples, exactly balanced) over 540 CVEs, 45 projects, and 16 CWE classes, led by out-of-bounds access (CWE-119/125/787, 55.6%). We keep only \nmatched \npairs: a trigger contributes samples only when both its vulnerable ( \nP \n− \nP^{-} \n) and safe ( \nP \n+ \nP^{+} \n) half yield a fix-distinguishing slice, and we discard any unpaired half and any byte-identical pair (a residual label leak where the fix falls outside the extracted window), so balance comes from construction and neither class priors nor memorizing “this CVE is vulnerable” can separate a pair (§ \nIV-E \n). The two halves are near-identical in length (median 89 vs. 91, mean 155 vs. 158 lines) and differ by a median of only three changed lines, forcing the decision onto the semantic edit rather than gross textual size. Slices span up to 9 function frames, and 22.7% are interprocedural. \nDeployment to coding agents. \nBecause a reported trigger carries a machine-checkable witness, we expose AutoTrace as a Model Context Protocol server and a VSCode extension, so agentic assistants (Claude Code, Codex, Copilot) can call trigger localization as a tool and receive a witness-backed statement rather than an unverified suggestion. \nIV \nResults and Evaluation \nResearch questions. \nWe investigate three questions.\nRQ1 asks how effective AutoTrace is at trigger localization relative to prior tools on both intra- and interprocedural CVEs.\nRQ2 asks which pipeline components contribute to that effectiveness and what the operational cost looks like.\nRQ3 asks whether SinkTrace-Bench serves as a discriminative benchmark for interprocedural vulnerability reasoning. \nIV-A \nExperimental Setup \nDataset. \nWe evaluate AutoTrace on InterPVD \n[ \n1 \n] \n, whose 744 unique real-world C/C++ CVEs span 16 CWE classes; because AutoTrace analyzes each fixing commit as a whole, one sample is one CVE.\nInterPVD provides ground-truth annotations for (i) patch statements, (ii) vulnerability-triggering statements and their enclosing functions, and (iii) whether the trigger is interprocedural relative to the patched function; to our knowledge, it is the most comprehensive public benchmark for VFC-conditioned trigger localization. \nMetrics. \nWe report trigger localization using three metrics. \nVulnHit \ncounts a CVE as correct only when an identified trigger lands on a ground-truth trigger by matching its statement or line; reaching the correct function without the correct statement earns no credit, matching the line-level criterion VulTrigger \n[ \n1 \n] \nreports. \nFuncHit \nis a broader function-reach metric: it counts a prediction as correct when the predicted function matches either the annotated trigger function or the VFC patch function associated with the benchmark entry, regardless of line. \nWithin \n± \n\\pm \n5 \nis the tolerance-based counterpart to VulnHit: it counts a CVE as correct when any identified trigger lies within a \n± \n5 \n\\pm 5 \n-line tolerance of a ground-truth trigger line in the correct file or matches a ground-truth trigger statement.\nTogether, these metrics cover CVE-level trigger success, broad function-level reach, and a tolerance-based localization view.\nAll three score the trigger \nstatement \nσ \n\\sigma \nand its line and function projections (§ \nIII-A \n), never the witness path: localization is statement-level throughout, and the S2S trace serves only as the certificate behind each scored statement. \nImplementation and evaluation cohort. \nAll experiments run AutoTrace against InterPVD using the pre-fix snapshot for trigger localization and the post-fix snapshot for differential verification.\nThe LLM backbone is Gemini-3-Flash; Joern \n[ \n4 \n] \nconstructs CPGs under a pinned repository configuration.\nWe evaluate over the full InterPVD corpus and count every non-output as a miss: any sample that emits no verified trigger receives a score of 0 on all metrics, so the denominator is fixed at the full corpus and the numbers stay directly comparable to published baselines. Samples that yield no trigger, an acknowledged limitation of the pipeline (§ \nIV-E \n), are already absorbed as misses in every score reported here. RQ3 evaluates SinkTrace-Bench on its own dataset. \nIV-B \nRQ1: Effectiveness on InterPVD \nRQ1.1: Overall effectiveness vs. prior tools. \nTable \nII \ncompares AutoTrace with prior tools and a simple LLM baseline on InterPVD.\nAutoTrace achieves 75.0% VulnHit and 80.8% FuncHit. VulnHit is a strict CVE-level inclusion criterion: a vulnerability counts as solved only when a reported trigger lands on a ground-truth trigger line or statement, not merely the correct function. This is the same line-level criterion VulTrigger \n[ \n1 \n] \nreports, so on the same 744-CVE corpus the two are directly comparable: AutoTrace’s 75.0% improves on VulTrigger’s 69.8% by 5.2 pp. VulTrigger publishes no function-level figure, so FuncHit is AutoTrace-only.\nThe LLM+RAG baseline exposes what this strict criterion measures. On the 593 CVEs both cover, AutoTrace localizes the exact trigger nearly twice as often (71.0% vs. 37.8% VulnHit): the baseline names the right function but misses the triggering statement. Its higher FuncHit (87.5% vs. 80.8%) is a coverage artifact, since a plain LLM always emits some function while AutoTrace’s verifier abstains rather than guess.\nWe isolate the contribution of agentic exploration, against a non-agentic baseline sharing the same verifier, in § \nIV-C \n. \nTABLE II: \nTrigger-localization on InterPVD. \nMethod \nScore (%) \nStatic analysis: \ntrigger-overlap accuracy \nFlawfinder \n[ \n1 \n] \n9.8 \nCheckmarx \n[ \n1 \n] \n12.7 \nInfer \n† \n[ \n17 \n] \n2.5 \nFortify \n† \n[ \n18 \n] \n13.0 \nCodeQL \n† \n[ \n1 \n] \n8.6 \nDL detectors: \ntriggering-fn. accuracy \nIntra \nInter \nVulBERTa \n[ \n1 \n] \n36.5 \n36.5 \n31.9 \n31.9 \nLineVul \n[ \n11 \n] \n39.3 \n39.3 \n28.1 \n28.1 \nDevign \n[ \n19 \n] \n35.5 \n35.5 \n34.0 \n34.0 \nReVeal \n[ \n20 \n] \n36.6 \n36.6 \n31.5 \n31.5 \nVulCNN \n[ \n21 \n] \n35.9 \n35.9 \n36.2 \n36.2 \nTrigger localization \nVulnHit \nFuncHit \nVulTrigger \n[ \n1 \n] \n‡ \n69.8 \n69.8 \nn/a \nLLM + RAG \n§ \n37.8 \n37.8 \n87.5 \n87.5 \nAutoTrace (ours) \n75.0 \n80.8 \n† \n72-CVE Magma subset; requires compilation. \n‡ \nVulTrigger reports the same line-level inclusion accuracy as VulnHit; it provides no function-level figure (n/a). \n§ \nRetrieval-augmented Qwen3.5 on the 593 InterPVD CVEs with available source. \nThree observations follow. Static rule tools cluster at or below 13% across all five tools (2.5% to 13.0%), because their enumerated sink lists cannot cover the open-ended set of project-specific wrappers and kernel helpers that real C/C++ codebases use; Fortify and Infer, which require compilation, perform similarly to open-source scanners on the 72-CVE Magma subset. Every deep-learning detector degrades on interprocedural samples: LineVul’s 11.2 pp drop (39.3% to 28.1%) is the largest, confirming that attention-based line ranking cannot follow a value across a call boundary, while VulCNN is nearly flat (35.9% vs. 36.2%), likely because its image-based representation encodes less positional context to lose. A patch-function classifier \n[ \n1 \n] \nachieves only 8.4% F1 on inter-procedural triggers, confirming that detecting patch scope is not the same as locating the operative statement. \nRQ1.2: Effectiveness across vulnerability characteristics. \nTable \nIII \nbreaks the full benchmark down by depth, CWE family, and project. VulnHit degrades with depth (78.0% at depth 1 to 57–59% at depth 3 and beyond), and FuncHit tracks it closely throughout, sitting a roughly uniform 5–7 pp above. \nThe function-to-statement gap. \nFuncHit exceeds VulnHit by a roughly uniform 5–7 pp at every depth (5.8 pp overall: 80.8% vs. 75.0%). The gap is the \npatch-site fallback \n: cases landing in the correct function but on a different statement than InterPVD annotates, because the verifier reports the patched statement as a proxy when an alias, macro wrapper, or missing callee body blocks certification. Since the gap does not widen with depth, cross-boundary failures miss the function outright rather than mislocate within it; in every regime the verifier turns uncertainty into abstention, not false positives. \nTABLE III: \nAutoTrace breakdown by interprocedural depth, CWE family, and project (744 CVEs). \nSubset \nN \nVulnHit \nFuncHit \nW \n± \n\\pm \n5 \nCall depth from patched function \nDepth 1 (intra) \n564 \n564 \n78.0 \n78.0 \n83.9 \n83.9 \n80.1 \n80.1 \nDepth 2 \n98 \n98 \n72.4 \n72.4 \n77.6 \n77.6 \n73.5 \n73.5 \nDepth 3 \n53 \n53 \n56.6 \n56.6 \n62.3 \n62.3 \n58.5 \n58.5 \nDepth \n≥ \n4 \n\\geq\\!4 \n29 \n29 \n58.6 \n58.6 \n65.5 \n65.5 \n65.5 \n65.5 \nCWE family \nMemory \n(CWE-119/125/787) \n413 \n413 \n75.3 \n75.3 \n81.1 \n81.1 \n77.2 \n77.2 \nInteger \n(CWE-189/190/191) \n106 \n106 \n73.6 \n73.6 \n76.4 \n76.4 \n73.6 \n73.6 \nNULL ptr \n(CWE-476) \n82 \n82 \n68.3 \n68.3 \n75.6 \n75.6 \n73.2 \n73.2 \nResource leak \n(CWE-401/772) \n40 \n40 \n80.0 \n80.0 \n95.0 \n95.0 \n87.5 \n87.5 \nUse-after-free \n(CWE-416) \n31 \n31 \n71.0 \n71.0 \n77.4 \n77.4 \n71.0 \n71.0 \nProject \n(top by N) \nlinux \n251 \n251 \n70.9 \n70.9 \n73.3 \n73.3 \n72.1 \n72.1 \nffmpeg \n102 \n102 \n80.4 \n80.4 \n82.4 \n82.4 \n80.4 \n80.4 \ntcpdump \n54 \n54 \n72.2 \n72.2 \n87.0 \n87.0 \n77.8 \n77.8 \nimagemagick \n54 \n54 \n66.7 \n66.7 \n81.5 \n81.5 \n72.2 \n72.2 \nqemu \n49 \n49 \n77.6 \n77.6 \n87.8 \n87.8 \n81.6 \n81.6 \nTotal \n744 \n75.0 \n80.8 \n77.2 \nCWE misprediction \nis architecturally coherent rather than random: the most frequent confusions are CWE-119 \n→ \n\\to \n125, 119 \n→ \n\\to \n129, 772 \n→ \n\\to \n401, and 119 \n→ \n\\to \n787, in each case between classes that share the same structural trigger pattern, so downstream slicing proceeds on a plausible target even when the label is imprecise. \nRQ1.3: Output richness. \nAutoTrace emits 2.15 deduplicated triggers per CVE, between expert ground truth (1.20) and VulTrigger (2.30): more than experts because most CVEs expose several critical variables, fewer than VulTrigger because every trigger needs a CPG-confirmed path. \nIV-C \nRQ2: Component Contribution and Operational Cost \nRQ2.1: Component contribution. \nStage 1 (CV extraction). \nStage 1 reaches 43.2% strict CWE accuracy, but most misclassifications are hierarchically valid (child, parent, or root-cause relations) and fuzzy CV recall reaches 82.7%. Classification quality matters downstream: a correct predicted CWE yields a 59.5% trigger-found rate versus 52.1% when wrong, so CWE context acts as a search-space constraint, not just a label. On 337 commits with curated single-hunk ground truth, Stage 1 picks a critical variable from the correct hunk in 97.9% of cases. This matters because VulTrigger requires the security-relevant diff hunk to be supplied manually, whereas AutoTrace must autonomously identify it from commits that often bundle refactoring with the security fix; the 2.1% failures are multi-hunk commits where a high-churn change displaced the true fix. \nVerification pipeline. \nA candidate enters the output only through the layered gates of § \nIII-H \n. Most candidates carry a direct dataflow witness and are admitted without the synthesis agent; only the 360 ambiguous candidates reach Agent 3, which accepts 356 (98.9%). Agent 3 therefore tightens acceptance at the margin rather than driving it, and Table \nIV \nreports the evidence mix for these 360. \nPer-layer contribution. \nAmong the 360 candidates that reach Agent 3 (Table \nIV \n), 55.6% carry a direct L1 dataflow witness, 33.1% rely on the L1b loop-bound/control-dependency fallback that recovers otherwise-failing candidates, and 11.4% are leak-family admissions with L1 skipped; no complete-L1-failure candidate reaches the agent, since hard-gate rejections precede it. Among these, L2 flagged a protective guard in 60.8% (never rejecting) and L3 confirmed \nflow_blocked \nin 64.7% (its strongest positive signal), while all 360 are L4-unguarded. In short, L1/L4 supply hard admissibility, L1b recovers a third of otherwise-failing candidates, and L2/L3 only calibrate confidence. \nTABLE IV: \nVerification gate activation that reach Agent 3. \nGate \nSignal \n% \nAdmissibility (hard): \ncandidate rejected if failed \nL1 direct \nDirect S2S witness to sink \n55.6 \nL1b control \nLoop/guard fallback (recovered) \n33.1 \nL1 bypass \nLeak-family CWE; L1 waived \n11.4 \nL4 context \nSink reachable and guard-free \n100.0 \nCorroboration (soft): \nnever rejects \nL2 guard \nProtective guard on path \n60.8 \nL3 differential \nPatch neutralizes flow \n64.7 \nLeave-one-out ablation. \nOn a 25-CVE intraprocedural subset (full system: 100% FuncHit, 56% VulnHit), reflection-with-retry contributes most ( \n− \n- \n32 pp FuncHit), then episodic memory ( \n− \n- \n16), CV refinement ( \n− \n- \n12), and long-term memory ( \n− \n- \n8); disabling all four drops FuncHit to 60%, so the mechanisms are roughly additive. \nAgentic vs. non-agentic exploration. \nThe ablation above varies components \nwithin \nthe agent; a sharper question is what agentic exploration adds over ordinary interprocedural traversal. We run a non-agentic baseline that shares AutoTrace’s CPG, slicing, sink taxonomy, and verifier gates but replaces the LLM exploration agent with a deterministic best-first traversal over call edges, on the depth-2+ cohort where the question is sharpest. On the 43 CVEs both arms complete, the agentic explorer raises VulnHit from 4.7% to 18.6% (and at depth 2 from 7.7% to 30.8%), while FuncHit stays comparable (69.8% vs. 74.4%): its contribution concentrates in VulnHit at depth, where deterministic traversal reaches the right function but cannot track the aliasing and indirect dispatch needed to certify the precise statement. Because the deterministic arm uses an open-weights verifier backbone, we read the VulnHit gap as directional. \nRQ2.2: Operational cost profile. \nAt $0.65 per CVE on average (Gemini-3-Flash billing) and 23.2 LLM calls per CVE, AutoTrace is inexpensive in model cost; the wall-clock is instead dominated by Joern CPG construction and slicing, not LLM inference, with a median of 42 minutes and a P90 tail near 13.8 hours on deep CVEs. Because the dominant cost is per repository, a deployment localizing many CVEs against one codebase builds the graph once and amortizes it, and the low token cost makes corpus-scale SinkTrace-Bench generation economical. AutoTrace therefore targets offline batch localization, not interactive use. \nIV-D \nRQ3: SinkTrace-Bench as a Discriminative Benchmark \nBeyond training data, SinkTrace-Bench is a point-in-time evaluation benchmark for interprocedural reasoning. Each sample presents one vulnerable or patched program state and asks a model to classify it as \nVulnerable \nor \nSafe \n. This is distinct from the localization of § \nIV-B \n: the \n( \nσ \n, \nπ \n) \n(\\sigma,\\pi) \ntrace is the input a model reasons over, not an output to be localized. \nPrompt inputs and contamination control. \nTo test reasoning rather than recall, every model receives the CWE category, the critical variable, and the source-to-sink slice (vulnerable or patched), and outputs a binary \ndecision \nplus trigger localization (function, line, statement) when vulnerable. No CVE identifier, file name, or commit hash is shown, and inline \nVULNERABLE \n/ \nFIX \n/ \nSAFE \nmarkers are stripped; the CWE and critical variable focus reasoning on the relevant path rather than supply a retrieval key, and cannot alone recover the CVE. \nResults. \nFigure \n4 \nand Table \nV \nreport zero-shot performance on the 1,542-sample matched-pair release; because the set is balanced, Accuracy equals macro-F1 at full coverage. All seven backbones (MiniMax-M2.7, GLM-5.2, Qwen3.5, Qwen3-Coder-Next, Kimi-K2.6, Nemotron-3-Super, Gemini-3-Flash) are evaluated over the whole set. No model clears the benchmark: the top accuracy is 59.0% (Gemini-3-Flash), only nine points above the 50% chance floor, and it reaches even that by defaulting to \nvulnerable \n. The dominant failure mode is a true-positive/true-negative asymmetry: the strongest backbones (Gemini-3-Flash, GLM-5.2, Qwen3-Coder-Next, Kimi-K2.6) reach 87–95% TPR but collapse on the safe half (7–31% TNR), predicting a \nvulnerable \nverdict whenever the sink is present; in ROC space (Fig. \n4 \n) they land at high FPR while most models hug the random-classifier diagonal. The one model that stays balanced is the reasoning-enabled MiniMax (54.7% TNR against 60.3% TPR), which leads on both TNR and FPR though not on raw accuracy, indicating that separating a matched pair requires reasoning about the upstream patch rather than pattern-matching the sink. This also argues against contamination as the dominant factor: a model recalling “this CVE is vulnerable” would not explain the systematic collapse on the \nsafe \ntwins, and the spread tracks code-reasoning ability rather than mere exposure. \nFig. 4: \nZero-shot ROC comparison of seven frontier models on SinkTrace-Bench. \nLabel fidelity. \nBecause the labels come from AutoTrace’s verifier rather than independent experts, the benchmark carries a circularity risk bounded by the verifier’s reliability. Auditing against the independent InterPVD annotations, for the vulnerable samples whose CVE has an expert trigger the SinkTrace label agrees with the expert function in 64.8% of cases and the exact line in 28.0%. This mirrors AutoTrace’s own localization accuracy, so the labels inherit rather than exceed the localizer’s reliability; we call them verifier-confirmed, with the function-level label the more reliable signal. \nIV-E \nThreats to Validity \nNon-completions. \nOf the 744 CVEs, 603 (81%) yield at least one verified trigger; the remaining 141 produce none and are counted as misses in the fixed denominator (§ \nIV-A \n) rather than behind a smaller cohort, so the headline metrics already absorb the cost. The dominant cause is a 3-hour wall-time timeout on deep multi-file vulnerabilities, where Joern CPG construction or slicing dominates cost; the remainder are API or tooling failures and incomplete runs. Because the timeouts skew deep, the depth-3+ figures (Table \nIII \n) are the conservative reading of the hardest tail. Building the CPG over the full call path (§ \nV \n), relaxing the wall-time limit, and improving CPG incremental loading are the practical mitigations. \nTABLE V: \nZero-shot frontier-model results on SinkTrace-Bench (all 1,542 samples; values %). \nBold \n= best per column. \nModel \nAcc \nF1 \nTPR \nTNR \nFPR \nFNR \nGemini \n- \n3 \n- \nFlash \n59.0 \n68.1 \n87.5 \n87.5 \n30.5 \n30.5 \n69.5 \n69.5 \n12.5 \n12.5 \nMiniMax \n- \nM2.7 \n57.5 \n57.5 \n58.7 \n58.7 \n60.3 \n60.3 \n54.7 \n45.3 \n39.7 \n39.7 \nGLM \n- \n5.2 \n57.1 \n57.1 \n67.4 \n67.4 \n88.5 \n88.5 \n25.8 \n25.8 \n74.2 \n74.2 \n11.5 \n11.5 \nQwen3.5 \n- \n9B \n55.1 \n55.1 \n57.2 \n57.2 \n59.9 \n59.9 \n50.3 \n50.3 \n49.7 \n49.7 \n40.1 \n40.1 \nQwen3 \n- \nCoder \n- \nNext \n52.7 \n52.7 \n65.3 \n65.3 \n89.2 \n89.2 \n16.1 \n16.1 \n83.9 \n83.9 \n10.8 \n10.8 \nKimi \n- \nK2.6 \n51.3 \n51.3 \n66.2 \n66.2 \n95.2 \n7.4 \n7.4 \n92.6 \n92.6 \n4.8 \nNemotron \n- \n3 \n- \nSuper \n50.1 \n50.1 \n53.0 \n53.0 \n56.3 \n56.3 \n43.8 \n43.8 \n56.2 \n56.2 \n43.7 \n43.7 \nInternal. \nThree internal limits stem from the CPG substrate. Resource-leak CWEs (401 and kin) manifest as a \nmissing \ndeallocation, which dataflow cannot prove, so the verifier admits them on structural grounds, widening the hallucination surface the dataflow gate ordinarily closes (all such decisions are logged). Joern’s field-sensitivity does not fully track nested dereferences, so slices for deeply indirect pointer patterns may omit use sites; because the verifier reasons over the same graph, this is an integrity limit as well as a recall one (§ \nIII-C \n). More often the loss is coarser: on 80 CVEs the patch-scoped CPG (§ \nIII-E \n) never grows to the sink function or the sink hides behind an unexpanded macro, so Joern returns an \nempty slice \n, not from an inability to follow the value but from being handed a partial graph (remedy in § \nV \n). And InterPVD does not uniformly annotate root-cause triggers, so a causally correct trigger can score as a VulnHit miss, the bias § \nV \nquantifies. \nExternal. \nInterPVD covers C/C++ CVEs over 16 CWE classes; generalization to managed languages, firmware, or fuzz-discovered classes is unvalidated. The subtler threat is contamination: the CVEs predate the evaluated models’ cutoffs, so a model could recall a vulnerability rather than reason about it, inflating RQ3 and, to a lesser degree, RQ1. We reduce but cannot eliminate it (RQ3 prompts omit CVE identifiers, file names, and commit hashes (§ \nIV-D \n); matched vulnerable/patched pairs make “this CVE is vulnerable” non-discriminative; and model-to-model variation under identical inputs checks against pure recall), but a definitive control requires vulnerabilities disclosed after every model’s cutoff, which the current corpus cannot supply. This motivates our main forward direction: running AutoTrace over repository snapshots dated after every evaluated model’s cutoff, and ultimately over unpatched code where no fix or advisory yet exists, so no public record of the trigger predates the model and the memorization route is removed rather than merely bounded. Because each reported trigger is CPG-gated rather than a model guess, the same leak-free setting doubles as zero-day trigger discovery: evidence-backed candidates in live code rather than the reproduction of known CVEs. RQ1 is less exposed in any case, demanding an exact statement on a specific snapshot. \nConstruct. \nVulnHit credits a trigger that lands on the ground-truth statement or line and FuncHit ignores line position, with Within \n± \n\\pm \n5 between; the three are meant to be read together. AutoTrace’s accuracy is also bounded by its backbone: a preliminary small-backbone run produced no verified triggers, so the pipeline presupposes a frontier-scale model. Finally, matched-pair construction retains a CVE only when both halves yield a resolvable, fix-distinguishing slice, biasing the benchmark toward cleanly sliceable vulnerabilities. \nBenchmark construction and manual audit. \nThe pipeline emitted 2,801 candidate samples from the InterPVD VFCs, curated in three steps: drop candidates whose source file Joern cannot reconstruct; remove exact duplicates, since a CVE’s several critical variables share one \nsource-to-sink \nchain and collapse to identical (slice, trigger, label) triples; and keep only \nmatched \nvulnerable/safe pairs whose halves differ, discarding unpaired halves and byte-identical pairs (residual label leaks where the fix falls outside the extracted window). Each slice keeps every frame on the source-to-sink path so the critical variable’s provenance stays continuous, with frames beyond a window cropped around their next-hop call site. Earlier snapshots (2,414 body-only, 1,687 endpoint-only, 1,556 pre-full-path) predate this representation; Table \nV \nand the audit below report the current release. To meet the reviewers’ request for an independent check, we manually annotated all 1,542 samples against a fixed eight-field rubric. Every sample carries an agreed Vulnerable/Safe label (100% label fidelity: 92.3% agree outright, 7.7% agree after deliberation), and the CWE family, source-to-sink validity, and safe-side fix are consistent in every sample. The one imperfection is trigger precision: the annotated trigger statement genuinely causes the vulnerability in 83.8% of vulnerable samples (646/771, with 6 further partial matches), still well above the 64.8% automated agreement with InterPVD’s expert function (§ \nIV-D \n) because annotators credit root-cause triggers that diverge from InterPVD’s consequence-level annotation; the remaining 15.4% point off-target where Joern cannot resolve a cross-function hop (alias, indirect call, or macro wrapper). We release every per-sample annotation and position SinkTrace-Bench for training and reasoning evaluation rather than as a gold detection oracle. \nV \nDiscussion \nTwo findings shape how AutoTrace should be read. The 5.8 pp FuncHit/VulnHit gap reflects conservative abstention, not confident error: at every depth the system reaches the correct function but reports a proxy statement when it cannot certify the exact operation (§ \nIV-B \n). The strictness of the dataflow gate is the intended price of grounded acceptance, so the principal lever for recall is CPG completeness, not verifier relaxation (fully graphed \nradare2 \n100% FuncHit vs. deep, timeout-prone \nlinux \n73.3%), and at $0.65 per CVE the same machinery yields SinkTrace-Bench at a scale no prior localizer reaches without manual annotation. \nFrom patch-scoped to call-path CPGs. \nThe completeness gap above is an engineering limit, not a reasoning one, and closing it is a central near-term direction. AutoTrace grows the workspace on demand from the patch (§ \nIII-E \n) to bound context and whole-repository noise, but that growth stalls at macro-hidden or unresolved call targets, so the sink function is often absent and the slice comes back empty. Building the CPG eagerly over every file on the source-to-sink call path, and expanding macros and headers so macro-sinks (e.g. \nipaddr_string \n) become real nodes, would let Joern’s dataflow carry the critical variable through pointers, struct fields, and calls uniformly rather than re-anchoring it by name at each hop. Field-sensitivity still misses some deep aliasing (§ \nIV-E \n), so completeness stays below 100%, but this moves AutoTrace from cleanly sliceable cases to the large majority, handled the same way across scenarios. \nVI \nConclusion \nTrigger localization demands causal, interprocedural reasoning that neither static rule sets nor attention-based line rankers provide. AutoTrace supplies it with an agentic CPG search whose every reported trigger is gated by deterministic admissibility, reaching 75.0% VulnHit and 80.8% FuncHit on the full InterPVD benchmark and improving on VulTrigger’s 69.8% under the same inclusion metric; the same machinery yields SinkTrace-Bench (1,542 verifier-confirmed samples, 771 matched pairs, at $0.65 per CVE). Our primary next step is to run AutoTrace over live repository snapshots to surface zero-day triggers, where no prior public record can leak the answer and its CPG-gated acceptance keeps discovered candidates evidence-backed; extending to managed languages and distilling localization into smaller models follow. \nReferences \n[1] \nZ. Li, N. Wang, D. Zou, Y. Li, R. Zhang, S. Xu, C. Zhang, and H. Jin \n(2024) \nOn the effectiveness of function-level vulnerability detectors for inter-procedural vulnerabilities \n. \nIn \nProceedings of the IEEE/ACM 46th International Conference on Software Engineering \n, \npp. 1–12 \n. \nCited by: \n§I \n, \n§I \n, \n§II \n, \n§IV-A \n, \n§IV-A \n, \n§IV-B \n, \n§IV-B \n, \nTABLE II \n, \nTABLE II \n, \nTABLE II \n, \nTABLE II \n, \nTABLE II \n. \n[2] \nA. Sejfia, S. Das, S. Shafiq, and N. Medvidović \n(2024) \nToward improved deep learning-based vulnerability detection \n. \nIn \nProceedings of the 46th IEEE/ACM international conference on software engineering \n, \npp. 1–12 \n. \nCited by: \n§I \n. \n[3] \nF. Yamaguchi, N. Golde, D. Arp, and K. Rieck \n(2014) \nModeling and discovering vulnerabilities with code property graphs \n. \nIn \n2014 IEEE symposium on security and privacy \n, \npp. 590–604 \n. \nCited by: \n§I \n, \n§II \n. \n[4] \nJoern Project \n(2026) \nJoern documentation \n. \nNote: \nhttps://docs.joern.io/ \nAccessed 2026-03-16 \nCited by: \n§I \n, \n§II \n, \n§IV-A \n. \n[5] \nZ. Li, D. Zou, S. Xu, H. Jin, Y. Zhu, and Z. Chen \n(2021) \nSysevr: a framework for using deep learning to detect software vulnerabilities \n. \nIEEE Transactions on Dependable and Secure Computing \n19 \n( \n4 \n), \npp. 2244–2258 \n. \nCited by: \n§II \n. \n[6] \nB. Wu, S. Liu, Y. Xiao, Z. Li, J. Sun, and S. Lin \n(2023) \nLearning program semantics for vulnerability detection via vulnerability-specific inter-procedural slicing \n. \nIn \nProceedings of the 31st ACM Joint European Software Engineering Conference and Symposium on the Foundations of Software Engineering \n, \npp. 1371–1383 \n. \nCited by: \n§II \n. \n[7] \nS. Salimi and M. Kharrazi \n(2022) \nVulSlicer: vulnerability detection through code slicing \n. \nJournal of Systems and Software \n193 \n, \npp. 111450 \n. \nCited by: \n§II \n. \n[8] \nF. Mächtle, N. Loose, T. Schulz, F. Sieck, J. Serr, R. Möller, and T. Eisenbarth \n(2025) \nTrace gadgets: minimizing code context for machine learning-based vulnerability prediction \n. \narXiv preprint arXiv:2504.13676 \n. \nCited by: \n§II \n. \n[9] \nA. Lekssays, H. Mouhcine, K. Tran, T. Yu, and I. Khalil \n(2025) \n{ \n\\{ \nllmxcpg \n} \n\\} \n: \n{ \n\\{ \ncontext-Aware \n} \n\\} \nvulnerability detection through code property \n{ \n\\{ \ngraph-guided \n} \n\\} \nlarge language models \n. \nIn \n34th USENIX Security Symposium (USENIX Security 25) \n, \npp. 489–507 \n. \nCited by: \n§II \n. \n[10] \nJ. Chen, H. Xiang, Z. Zhao, L. Li, Y. Zhang, B. Ding, Q. Li, and S. Xiong \n(2024) \nUtilizing precise and complete code context to guide llm in automatic false positive mitigation \n. \narXiv preprint arXiv:2411.03079 \n. \nCited by: \n§II \n. \n[11] \nM. Fu and C. Tantithamthavorn \n(2022) \nLinevul: a transformer-based line-level vulnerability prediction \n. \nIn \nProceedings of the 19th international conference on mining software repositories \n, \npp. 608–620 \n. \nCited by: \n§II \n, \nTABLE II \n. \n[12] \nY. Ding, S. Suneja, Y. Zheng, J. Laredo, A. Morari, G. Kaiser, and B. Ray \n(2022) \nVELVET: a novel ensemble learning approach to automatically locate vulnerable statements \n. \nIn \n2022 IEEE International Conference on Software Analysis, Evolution and Reengineering (SANER) \n, \npp. 959–970 \n. \nCited by: \n§II \n. \n[13] \nG. Tang, L. Yang, L. Zhang, H. Kuang, and H. Wang \n(2024) \nMRC-vulloc: software source code vulnerability localization based on multi-choice reading comprehension \n. \nComputers & Security \n141 \n, \npp. 103816 \n. \nCited by: \n§II \n. \n[14] \nZ. Li, S. Dutta, and M. Naik \n(2024) \nIRIS: llm-assisted static analysis for detecting security vulnerabilities \n. \narXiv preprint arXiv:2405.17238 \n. \nCited by: \n§II \n. \n[15] \nA. Hou, B. Su, W. Niu, Q. Hou, H. Wu, and X. Zhang \n(2026) \nCPGHunter: llm-guided semantic modeling for scalable vulnerability detection via taint analysis \n. \nEmpirical Software Engineering \n31 \n( \n4 \n), \npp. 106 \n. \nExternal Links: \nDocument \nCited by: \n§II \n. \n[16] \nJ. Guo, C. Wang, X. Xu, Z. Su, and X. Zhang \n(2025) \nRepoaudit: an autonomous llm-agent for repository-level code auditing \n. \narXiv preprint arXiv:2501.18160 \n. \nCited by: \n§II \n. \n[17] \n(2023) \nInfer static analyzer \n. \nNote: \nhttps://fbinfer.com/ \nCited by: \nTABLE II \n. \n[18] \n(2023) \nFortify static code analyzer \n. \nNote: \nhttps://www.microfocus.com/en-us/cyberres/application-security \nCited by: \nTABLE II \n. \n[19] \nY. Zhou, S. Liu, J. Siow, X. Du, and Y. Liu \n(2019) \nDevign: effective vulnerability identification by learning comprehensive program semantics via graph neural networks \n. \nIn \nAdvances in Neural Information Processing Systems \n, \nVol. \n32 \n. \nCited by: \nTABLE II \n. \n[20] \nS. Chakraborty, R. Krishna, Y. Ding, and B. Ray \n(2022) \nDeep learning based vulnerability detection: are we there yet? \n. \nIn \nIEEE Transactions on Software Engineering \n, \nVol. \n48 \n, \npp. 3280–3296 \n. \nCited by: \nTABLE II \n. \n[21] \nY. Wu, D. Zou, S. Dou, W. Yang, D. Xu, and H. Jin \n(2022) \nVulCNN: an image-inspired scalable vulnerability detection system \n. \nIn \nProceedings of the 44th IEEE/ACM International Conference on Software Engineering (ICSE) \n, \npp. 2365–2376 \n. \nCited by: \nTABLE II \n. \nAppendix A \nReproducibility Supplement \nA-A \nAgent Prompts \nExperimental support, please \nview the build logs \nfor errors. Generated by \nL \nA \nT \nE \nxml \n. \nInstructions for reporting errors \nWe are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile\n      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the\n      methods listed below: \nClick the \"Report Issue\" \n( \n) \nbutton, located in the page header. \nTip: \nYou can select the relevant text first, to include it in your report. \nOur team has already identified \nthe following issues \n. We appreciate your time reviewing and reporting rendering errors we\n      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability\n      should not be a barrier to accessing research. Thank you for your continued support in championing open access for\n      all. \nHave a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a \nlist of packages that need conversion \n, and welcome \ndeveloper contributions \n. \nWe gratefully acknowledge support from our \nmajor funders \n, \nmember institutions \n, \n,\n        and all contributors. \nAbout \n· \nHelp \n· \nContact \n· \nSubscribe \n· \nCopyright \n· \nPrivacy \n· \nAccessibility \n· \nOperational Status \n(opens in new tab)",
+  "links": [
+    {
+      "text": "Skip to main content ",
+      "href": "#infobox"
+    },
+    {
+      "text": "",
+      "href": "https://arxiv.org/IgnoreMe"
+    },
+    {
+      "text": "",
+      "href": "https://arxiv.org/"
+    },
+    {
+      "text": "Why HTML? ",
+      "href": "https://info.arxiv.org/about/accessible_HTML.html"
+    },
+    {
+      "text": "Back to Abstract ",
+      "href": "/abs/2607.12058v1"
+    },
+    {
+      "text": "Download PDF ",
+      "href": "/pdf/2607.12058v1"
+    },
+    {
+      "text": "Abstract ",
+      "href": "#abstract1"
+    },
+    {
+      "text": "I Introduction ",
+      "href": "#S1"
+    },
+    {
+      "text": "II Related Work ",
+      "href": "#S2"
+    },
+    {
+      "text": "Localization and hybrid LLM/static analysis. ",
+      "href": "#S2.SS0.SSS0.Px1"
+    },
+    {
+      "text": "Why classical and dynamic analyses do not subsume the task. ",
+      "href": "#S2.SS0.SSS0.Px2"
+    },
+    {
+      "text": "Agentic code analysis. ",
+      "href": "#S2.SS0.SSS0.Px3"
+    },
+    {
+      "text": "III Methodology ",
+      "href": "#S3"
+    },
+    {
+      "text": "III-A Problem Formulation ",
+      "href": "#S3.SS1"
+    },
+    {
+      "text": "Vulnerability instance. ",
+      "href": "#S3.SS1.SSS0.Px1"
+    },
+    {
+      "text": "Program dependence graph. ",
+      "href": "#S3.SS1.SSS0.Px2"
+    },
+    {
+      "text": "Trigger statement. ",
+      "href": "#S3.SS1.SSS0.Px3"
+    },
+    {
+      "text": "Witness path. ",
+      "href": "#S3.SS1.SSS0.Px4"
+    },
+    {
+      "text": "Localization problem. ",
+      "href": "#S3.SS1.SSS0.Px5"
+    },
+    {
+      "text": "Admissibility. ",
+      "href": "#S3.SS1.SSS0.Px6"
+    },
+    {
+      "text": "Evaluation metrics. ",
+      "href": "#S3.SS1.SSS0.Px7"
+    },
+    {
+      "text": "III-B Sources of Difficulty ",
+      "href": "#S3.SS2"
+    },
+    {
+      "text": "III-C Threat Model ",
+      "href": "#S3.SS3"
+    },
+    {
+      "text": "III-D Stage 1: Critical-Variable Extraction ",
+      "href": "#S3.SS4"
+    },
+    {
+      "text": "III-E Stage 2: Patch-Scoped CPG and Local Slicing ",
+      "href": "#S3.SS5"
+    },
+    {
+      "text": "Patch-scoped workspace. ",
+      "href": "#S3.SS5.SSS0.Px1"
+    },
+    {
+      "text": "Repeated local slicing. ",
+      "href": "#S3.SS5.SSS0.Px2"
+    },
+    {
+      "text": "III-F Agent/Verifier Interface ",
+      "href": "#S3.SS6"
+    },
+    {
+      "text": "Parsing and retry discipline. ",
+      "href": "#S3.SS6.SSS0.Px1"
+    },
+    {
+      "text": "III-G Stage 3: Agentic Interprocedural Exploration ",
+      "href": "#S3.SS7"
+    },
+    {
+      "text": "Verifier-gated best-first exploration. ",
+      "href": "#S3.SS7.SSS0.Px1"
+    },
+    {
+      "text": "A worked example. ",
+      "href": "#S3.SS7.SSS0.Px2"
+    },
+    {
+      "text": "Confidence-triggered early termination. ",
+      "href": "#S3.SS7.SSS0.Px3"
+    },
+    {
+      "text": "Tool interface. ",
+      "href": "#S3.SS7.SSS0.Px4"
+    },
+    {
+      "text": "Navigation decisions across call boundaries. ",
+      "href": "#S3.SS7.SSS0.Px5"
+    },
+    {
+      "text": "III-H Stage 4: Multi-Layer Verification ",
+      "href": "#S3.SS8"
+    },
+    {
+      "text": "Layer 1: Dataflow (gate). ",
+      "href": "#S3.SS8.SSS0.Px1"
+    },
+    {
+      "text": "Layer 4: Contextual consistency (gate). ",
+      "href": "#S3.SS8.SSS0.Px2"
+    },
+    {
+      "text": "Corroborating evidence (Layers 2 and 3). ",
+      "href": "#S3.SS8.SSS0.Px3"
+    },
+    {
+      "text": "Evidence synthesis: the verification agent. ",
+      "href": "#S3.SS8.SSS0.Px4"
+    },
+    {
+      "text": "III-I Stage 5: SinkTrace-Bench Construction ",
+      "href": "#S3.SS9"
+    },
+    {
+      "text": "From triggers to a benchmark. ",
+      "href": "#S3.SS9.SSS0.Px1"
+    },
+    {
+      "text": "Composition. ",
+      "href": "#S3.SS9.SSS0.Px2"
+    },
+    {
+      "text": "Deployment to coding agents. ",
+      "href": "#S3.SS9.SSS0.Px3"
+    },
+    {
+      "text": "IV Results and Evaluation ",
+      "href": "#S4"
+    },
+    {
+      "text": "IV-A Experimental Setup ",
+      "href": "#S4.SS1"
+    },
+    {
+      "text": "Dataset. ",
+      "href": "#S4.SS1.SSS0.Px1"
+    },
+    {
+      "text": "Metrics. ",
+      "href": "#S4.SS1.SSS0.Px2"
+    },
+    {
+      "text": "Implementation and evaluation cohort. ",
+      "href": "#S4.SS1.SSS0.Px3"
+    },
+    {
+      "text": "IV-B RQ1: Effectiveness on InterPVD ",
+      "href": "#S4.SS2"
+    },
+    {
+      "text": "RQ1.1: Overall effectiveness vs. prior tools. ",
+      "href": "#S4.SS2.SSS0.Px1"
+    },
+    {
+      "text": "RQ1.2: Effectiveness across vulnerability characteristics. ",
+      "href": "#S4.SS2.SSS0.Px2"
+    },
+    {
+      "text": "RQ1.3: Output richness. ",
+      "href": "#S4.SS2.SSS0.Px3"
+    },
+    {
+      "text": "IV-C RQ2: Component Contribution and Operational Cost ",
+      "href": "#S4.SS3"
+    },
+    {
+      "text": "RQ2.1: Component contribution. ",
+      "href": "#S4.SS3.SSS0.Px1"
+    },
+    {
+      "text": "RQ2.2: Operational cost profile. ",
+      "href": "#S4.SS3.SSS0.Px2"
+    },
+    {
+      "text": "IV-D RQ3: SinkTrace-Bench as a Discriminative Benchmark ",
+      "href": "#S4.SS4"
+    },
+    {
+      "text": "IV-E Threats to Validity ",
+      "href": "#S4.SS5"
+    },
+    {
+      "text": "Non-completions. ",
+      "href": "#S4.SS5.SSS0.Px1"
+    },
+    {
+      "text": "Internal. ",
+      "href": "#S4.SS5.SSS0.Px2"
+    },
+    {
+      "text": "External. ",
+      "href": "#S4.SS5.SSS0.Px3"
+    },
+    {
+      "text": "Construct. ",
+      "href": "#S4.SS5.SSS0.Px4"
+    },
+    {
+      "text": "Benchmark construction and manual audit. ",
+      "href": "#S4.SS5.SSS0.Px5"
+    },
+    {
+      "text": "V Discussion ",
+      "href": "#S5"
+    },
+    {
+      "text": "VI Conclusion ",
+      "href": "#S6"
+    },
+    {
+      "text": "References ",
+      "href": "#bib"
+    },
+    {
+      "text": "A Reproducibility Supplement ",
+      "href": "#A1"
+    },
+    {
+      "text": "A-A Agent Prompts ",
+      "href": "#A1.SS1"
+    },
+    {
+      "text": "License: arXiv.org perpetual non-exclusive license ",
+      "href": "https://info.arxiv.org/help/license/index.html#licenses-available"
+    },
+    {
+      "text": "https://github.com/Erroristotle/AutoTrace ",
+      "href": "https://github.com/Erroristotle/AutoTrace"
+    },
+    {
+      "text": "1 ",
+      "href": "#bib.bib3"
+    },
+    {
+      "text": "2 ",
+      "href": "#bib.bib8"
+    },
+    {
+      "text": "1 ",
+      "href": "#bib.bib3"
+    },
+    {
+      "text": "II ",
+      "href": "#S2"
+    },
+    {
+      "text": "1 ",
+      "href": "#S1.F1"
+    },
+    {
+      "text": "III-B ",
+      "href": "#S3.SS2"
+    },
+    {
+      "text": "3 ",
+      "href": "#bib.bib15"
+    },
+    {
+      "text": "4 ",
+      "href": "#bib.bib16"
+    },
+    {
+      "text": "IV-B ",
+      "href": "#S4.SS2"
+    },
+    {
+      "text": "IV-D ",
+      "href": "#S4.SS4"
+    },
+    {
+      "text": "II ",
+      "href": "#S2"
+    },
+    {
+      "text": "III ",
+      "href": "#S3"
+    },
+    {
+      "text": "IV ",
+      "href": "#S4"
+    },
+    {
+      "text": "V ",
+      "href": "#S5"
+    },
+    {
+      "text": "VI ",
+      "href": "#S6"
+    },
+    {
+      "text": "3 ",
+      "href": "#bib.bib15"
+    },
+    {
+      "text": "4 ",
+      "href": "#bib.bib16"
+    },
+    {
+      "text": "5 ",
+      "href": "#bib.bib4"
+    },
+    {
+      "text": "6 ",
+      "href": "#bib.bib11"
+    },
+    {
+      "text": "7 ",
+      "href": "#bib.bib14"
+    },
+    {
+      "text": "8 ",
+      "href": "#bib.bib12"
+    },
+    {
+      "text": "9 ",
+      "href": "#bib.bib2"
+    },
+    {
+      "text": "10 ",
+      "href": "#bib.bib7"
+    },
+    {
+      "text": "11 ",
+      "href": "#bib.bib6"
+    },
+    {
+      "text": "12 ",
+      "href": "#bib.bib13"
+    },
+    {
+      "text": "13 ",
+      "href": "#bib.bib17"
+    },
+    {
+      "text": "1 ",
+      "href": "#bib.bib3"
+    },
+    {
+      "text": "14 ",
+      "href": "#bib.bib5"
+    },
+    {
+      "text": "15 ",
+      "href": "#bib.bib9"
+    },
+    {
+      "text": "IV-C ",
+      "href": "#S4.SS3"
+    },
+    {
+      "text": "II ",
+      "href": "#S4.T2"
+    },
+    {
+      "text": "III-B ",
+      "href": "#S3.SS2"
+    },
+    {
+      "text": "16 ",
+      "href": "#bib.bib10"
+    },
+    {
+      "text": "III-A ",
+      "href": "#S3.SS1"
+    },
+    {
+      "text": "2 ",
+      "href": "#S3.F2"
+    },
+    {
+      "text": "III-D ",
+      "href": "#S3.SS4"
+    },
+    {
+      "text": "2 ",
+      "href": "#S3.E2"
+    },
+    {
+      "text": "III-E ",
+      "href": "#S3.SS5"
+    },
+    {
+      "text": "I ",
+      "href": "#S3.T1"
+    },
+    {
+      "text": "3 ",
+      "href": "#S3.E3"
+    },
+    {
+      "text": "3 ",
+      "href": "#S3.E3"
+    },
+    {
+      "text": "4 ",
+      "href": "#S3.E4"
+    },
+    {
+      "text": "1 ",
+      "href": "#S3.E1"
+    },
+    {
+      "text": "2 ",
+      "href": "#S3.E2"
+    },
+    {
+      "text": "IV-A ",
+      "href": "#S4.SS1"
+    },
+    {
+      "text": "5 ",
+      "href": "#S3.E5"
+    },
+    {
+      "text": "3 ",
+      "href": "#S3.E3"
+    },
+    {
+      "text": "I ",
+      "href": "#S3.T1"
+    },
+    {
+      "text": "III-H ",
+      "href": "#S3.SS8"
+    },
+    {
+      "text": "1 ",
+      "href": "#S1.F1"
+    },
+    {
+      "text": "1 ",
+      "href": "#S1.F1"
+    },
+    {
+      "text": "IV-C ",
+      "href": "#S4.SS3"
+    },
+    {
+      "text": "IV-E ",
+      "href": "#S4.SS5"
+    },
+    {
+      "text": "IV-E ",
+      "href": "#S4.SS5"
+    },
+    {
+      "text": "IV-D ",
+      "href": "#S4.SS4"
+    },
+    {
+      "text": "IV-C ",
+      "href": "#S4.SS3"
+    },
+    {
+      "text": "1 ",
+      "href": "#S1.F1"
+    },
+    {
+      "text": "III-H ",
+      "href": "#S3.SS8"
+    },
+    {
+      "text": "A ",
+      "href": "#A1"
+    },
+    {
+      "text": "2 ",
+      "href": "#S3.F2"
+    },
+    {
+      "text": "III-I ",
+      "href": "#S3.SS9"
+    },
+    {
+      "text": "IV-E ",
+      "href": "#S4.SS5"
+    },
+    {
+      "text": "A ",
+      "href": "#A1"
+    },
+    {
+      "text": "1 ",
+      "href": "#S1.F1"
+    },
+    {
+      "text": "2 ",
+      "href": "#S3.F2"
+    },
+    {
+      "text": "3 ",
+      "href": "#S3.F3"
+    },
+    {
+      "text": "IV-D ",
+      "href": "#S4.SS4"
+    },
+    {
+      "text": "IV-E ",
+      "href": "#S4.SS5"
+    },
+    {
+      "text": "1 ",
+      "href": "#bib.bib3"
+    },
+    {
+      "text": "1 ",
+      "href": "#bib.bib3"
+    },
+    {
+      "text": "III-A ",
+      "href": "#S3.SS1"
+    },
+    {
+      "text": "4 ",
+      "href": "#bib.bib16"
+    },
+    {
+      "text": "IV-E ",
+      "href": "#S4.SS5"
+    },
+    {
+      "text": "II ",
+      "href": "#S4.T2"
+    },
+    {
+      "text": "1 ",
+      "href": "#bib.bib3"
+    },
+    {
+      "text": "IV-C ",
+      "href": "#S4.SS3"
+    },
+    {
+      "text": "1 ",
+      "href": "#bib.bib3"
+    },
+    {
+      "text": "1 ",
+      "href": "#bib.bib3"
+    },
+    {
+      "text": "17 ",
+      "href": "#bib.bib20"
+    },
+    {
+      "text": "18 ",
+      "href": "#bib.bib21"
+    },
+    {
+      "text": "1 ",
+      "href": "#bib.bib3"
+    },
+    {
+      "text": "1 ",
+      "href": "#bib.bib3"
+    },
+    {
+      "text": "11 ",
+      "href": "#bib.bib6"
+    },
+    {
+      "text": "19 ",
+      "href": "#bib.bib18"
+    },
+    {
+      "text": "20 ",
+      "href": "#bib.bib1"
+    },
+    {
+      "text": "21 ",
+      "href": "#bib.bib19"
+    },
+    {
+      "text": "1 ",
+      "href": "#bib.bib3"
+    },
+    {
+      "text": "1 ",
+      "href": "#bib.bib3"
+    },
+    {
+      "text": "III ",
+      "href": "#S4.T3"
+    },
+    {
+      "text": "III-H ",
+      "href": "#S3.SS8"
+    },
+    {
+      "text": "IV ",
+      "href": "#S4.T4"
+    },
+    {
+      "text": "IV ",
+      "href": "#S4.T4"
+    },
+    {
+      "text": "IV-B ",
+      "href": "#S4.SS2"
+    },
+    {
+      "text": "4 ",
+      "href": "#S4.F4"
+    },
+    {
+      "text": "V ",
+      "href": "#S4.T5"
+    },
+    {
+      "text": "4 ",
+      "href": "#S4.F4"
+    },
+    {
+      "text": "IV-A ",
+      "href": "#S4.SS1"
+    },
+    {
+      "text": "III ",
+      "href": "#S4.T3"
+    },
+    {
+      "text": "V ",
+      "href": "#S5"
+    },
+    {
+      "text": "III-C ",
+      "href": "#S3.SS3"
+    },
+    {
+      "text": "III-E ",
+      "href": "#S3.SS5"
+    },
+    {
+      "text": "V ",
+      "href": "#S5"
+    },
+    {
+      "text": "V ",
+      "href": "#S5"
+    },
+    {
+      "text": "IV-D ",
+      "href": "#S4.SS4"
+    },
+    {
+      "text": "V ",
+      "href": "#S4.T5"
+    },
+    {
+      "text": "IV-D ",
+      "href": "#S4.SS4"
+    },
+    {
+      "text": "IV-B ",
+      "href": "#S4.SS2"
+    },
+    {
+      "text": "III-E ",
+      "href": "#S3.SS5"
+    },
+    {
+      "text": "IV-E ",
+      "href": "#S4.SS5"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p3.1"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.SS0.SSS0.Px1.p1.1"
+    },
+    {
+      "text": "§IV-A ",
+      "href": "#S4.SS1.SSS0.Px1.p1.1"
+    },
+    {
+      "text": "§IV-A ",
+      "href": "#S4.SS1.SSS0.Px2.p1.1"
+    },
+    {
+      "text": "§IV-B ",
+      "href": "#S4.SS2.SSS0.Px1.p1.1"
+    },
+    {
+      "text": "§IV-B ",
+      "href": "#S4.SS2.SSS0.Px1.p2.1"
+    },
+    {
+      "text": "TABLE II ",
+      "href": "#S4.T2.4.15.1.1.1"
+    },
+    {
+      "text": "TABLE II ",
+      "href": "#S4.T2.4.3.1.1.1"
+    },
+    {
+      "text": "TABLE II ",
+      "href": "#S4.T2.4.4.1.1.1"
+    },
+    {
+      "text": "TABLE II ",
+      "href": "#S4.T2.4.7.1.1.1"
+    },
+    {
+      "text": "TABLE II ",
+      "href": "#S4.T2.4.9.1.1.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p4.1"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.p1.1"
+    },
+    {
+      "text": "https://docs.joern.io/ ",
+      "href": "https://docs.joern.io/"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p4.1"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.p1.1"
+    },
+    {
+      "text": "§IV-A ",
+      "href": "#S4.SS1.SSS0.Px3.p1.1"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.SS0.SSS0.Px1.p1.1"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.SS0.SSS0.Px1.p1.1"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.SS0.SSS0.Px1.p1.1"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.SS0.SSS0.Px1.p1.1"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.SS0.SSS0.Px1.p1.1"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.SS0.SSS0.Px1.p1.1"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.SS0.SSS0.Px1.p1.1"
+    },
+    {
+      "text": "TABLE II ",
+      "href": "#S4.T2.4.10.1.1.1"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.SS0.SSS0.Px1.p1.1"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.SS0.SSS0.Px1.p1.1"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.SS0.SSS0.Px1.p1.1"
+    },
+    {
+      "text": "Document ",
+      "href": "https://dx.doi.org/10.1007/s10664-026-10842-2"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.SS0.SSS0.Px1.p1.1"
+    },
+    {
+      "text": "§II ",
+      "href": "#S2.SS0.SSS0.Px3.p1.1"
+    },
+    {
+      "text": "https://fbinfer.com/ ",
+      "href": "https://fbinfer.com/"
+    },
+    {
+      "text": "TABLE II ",
+      "href": "#S4.T2.4.5.1.1.1"
+    },
+    {
+      "text": "https://www.microfocus.com/en-us/cyberres/application-security ",
+      "href": "https://www.microfocus.com/en-us/cyberres/application-security"
+    },
+    {
+      "text": "TABLE II ",
+      "href": "#S4.T2.4.6.1.1.1"
+    },
+    {
+      "text": "TABLE II ",
+      "href": "#S4.T2.4.11.1.1.1"
+    },
+    {
+      "text": "TABLE II ",
+      "href": "#S4.T2.4.12.1.1.1"
+    },
+    {
+      "text": "TABLE II ",
+      "href": "#S4.T2.4.13.1.1.1"
+    },
+    {
+      "text": "",
+      "href": "data:text/plain;base64,WW91IGFyZSBhIHNlY3VyaXR5IGV4cGVydCBhbmFseXppbmcgY29kZSBjb21taXRzLiBFeHRyYWN0IEFMTCBkaXN0aW5jdApjcml0aWNhbCB2YXJpYWJsZXMgZnJvbSB0aGlzIGZpeCB1c2luZyBleGFjdCBjb2RlIGlkZW50aWZpZXJzIChzdHJ1Y3QKZmllbGRzOiB0aGUgZmllbGQsIG5vdCB0aGUgcG9pbnRlcik7IHByZWRpY3QgYSBDV0UgcGVyIHZhcmlhYmxlLgpJbjoge2NvbW1pdF9tZXNzYWdlLCBkaWZmLCBjb250ZXh0fSAgIE91dDogW3tuYW1lLCBsb2NhdGlvbiwgcmVhc29uLCBjb25maWRlbmNlLCBwcmVkaWN0ZWRfY3dlfV0="
+    },
+    {
+      "text": "",
+      "href": "data:text/plain;base64,WW91IGFyZSBhIHZ1bG5lcmFiaWxpdHkgYW5hbHlzdCB0cmFjaW5nIGEgY3JpdGljYWwgdmFyaWFibGUgdGhyb3VnaCBDL0MrKwp0byBmaW5kIHNpbmtzLiBUb29sczogc2xpY2VfdmFyaWFibGUsIGZpbmRfdGFpbnRlZF9jYWxsc2l0ZXMsIGxpc3RfY2FsbGVlcy8KY2FsbGVycywgcmVhZF9mdW5jdGlvbl9zb3VyY2VfY29kZSwgbG9va3VwX2N3ZV9zaW5rX3BhdHRlcm5zLiBMb2NhbCBmaXJzdDsgPD01IHRhcmdldHMuCkluOiB7Y3ZlX2lkLCBjd2UsIGZ1bmN0aW9uLCB2YXJpYWJsZSwgZGVwdGgsIHNsaWNlX25vZGVzLCAuLi59ICAgT3V0OiBFeHBsb3JhdGlvbkRlY2lzaW9uIHtzaW5rcywgdGFyZ2V0c30="
+    },
+    {
+      "text": "",
+      "href": "data:text/plain;base64,WW91IGFyZSBhIHZ1bG5lcmFiaWxpdHkgdmVyaWZpY2F0aW9uIHNwZWNpYWxpc3QuIEdpdmVuIEwxLUw0IGV2aWRlbmNlIGZvciBvbmUKY2FuZGlkYXRlLCBkZWNpZGUgaWYgaXQgaXMgYSBUUlVFIHRyaWdnZXIuIFJ1bGVzOiBMMSBkYXRhZmxvdyByZXF1aXJlZCAoc2tpcApmb3IgbGVhayBDV0VzKTsgTDIvTDMgYWRqdXN0IGNvbmZpZGVuY2UgKCJmbG93X2V4aXN0c19ib3RoIiBuZXZlciByZWplY3RzIGFsb25lKTsgTDQgY29uZmlybXMgZ3VhcmQgYWJzZW5jZS4KSW46IHtldmlkZW5jZTogbGF5ZXIxLi5sYXllcjR9ICAgT3V0OiB7aXNfdHJ1ZV90cmlnZ2VyLCBjb25maWRlbmNlLCByZWFzb25pbmd9"
+    },
+    {
+      "text": "",
+      "href": "data:text/plain;base64,W1NZU1RFTV0gWW91IGFyZSBhIHZ1bG5lcmFiaWxpdHkgYW5hbHlzaXMgZXhwZXJ0LiBHaXZlbiBhIHNvdXJjZS10by1zaW5rCnNsaWNlLCBkZWNpZGUgVnVsbmVyYWJsZSBvciBTYWZlOyBpZiB2dWxuZXJhYmxlLCBnaXZlIHRoZSBleGFjdCB0cmlnZ2VyCnN0YXRlbWVudC4gUmVzcG9uZCBPTkxZOiB7ImRlY2lzaW9uIjoiVnVsbmVyYWJsZSJ8IlNhZmUiLCJ0cmlnZ2VyX2Z1bmN0aW9uIiwKInRyaWdnZXJfbGluZSIsInRyaWdnZXJfc3RhdGVtZW50In0gIChsb2NhbGl6YXRpb24gbnVsbCB3aGVuIFNhZmUpLgpbVVNFUl0gQ1dFOiB7Y3dlfSAgQ3JpdGljYWwgVmFyaWFibGU6IHt2YXJpYWJsZX0KIyMgU291cmNlLXRvLVNpbmsgQ29kZTogIHtzb3VyY2VfdG9fc2lua19jb2RlfQpSZXR1cm4gSlNPTiBvbmx5Lg=="
+    },
+    {
+      "text": "",
+      "href": "data:text/plain;base64,dmFsIHRndCA9IGNwZy5pZGVudGlmaWVyLm5hbWUodikgKysgY3BnLmZpZWxkSWRlbnRpZmllci5jYW5vbmljYWxOYW1lKHYpCnZhbCBzcmMgPSBtLmFzdC5pc0lkZW50aWZpZXIubmFtZUV4YWN0KHYpICsrIG0ucGFyYW1ldGVyLm5hbWVFeGFjdCh2KQ=="
+    },
+    {
+      "text": "",
+      "href": "data:text/plain;base64,dGd0LnJlYWNoYWJsZUJ5Rmxvd3MobS5wYXJhbWV0ZXIgKysgbS5jYWxsICsrIG0ubGl0ZXJhbCkKdGd0LnJlYWNoYWJsZUJ5Rmxvd3MobS5jYWxsLmFyZ3VtZW50ICsrIG0uYXN0LmlzUmV0dXJuKQ=="
+    },
+    {
+      "text": "",
+      "href": "data:text/plain;base64,bS5jYWxsLmFyZ3VtZW50LnJlYWNoYWJsZUJ5Rmxvd3Moc3JjKS5tYXAoXy5pbkNhbGwp"
+    },
+    {
+      "text": "",
+      "href": "data:text/plain;base64,dmFsIHNuayA9IG0uYXN0LmxpbmVOdW1iZXIoTCkgKysgbS5hc3QuY29kZSgiLioiICsgc2luayArICIuKiIpCnNuay5jb2xsZWN0IHsgY2FzZSBuOiBDZmdOb2RlID0+IG4gfS5yZWFjaGFibGVCeUZsb3dzKHNyYyk="
+    },
+    {
+      "text": "",
+      "href": "data:text/plain;base64,bS5hc3QuaXNDb250cm9sU3RydWN0dXJlLmZpbHRlcihfLmFzdC5pc0lkZW50aWZpZXIubmFtZUV4YWN0KHYpLm5vbkVtcHR5KQ=="
+    },
+    {
+      "text": "view the build logs ",
+      "href": "./2607.12058v1/__stdout.txt"
+    },
+    {
+      "text": "L A T E xml ",
+      "href": "https://math.nist.gov/~BMiller/LaTeXML/"
+    },
+    {
+      "text": "the following issues ",
+      "href": "https://github.com/arXiv/html_feedback/issues"
+    },
+    {
+      "text": "list of packages that need conversion ",
+      "href": "https://github.com/brucemiller/LaTeXML/wiki/Porting-LaTeX-packages-for-LaTeXML"
+    },
+    {
+      "text": "developer contributions ",
+      "href": "https://github.com/brucemiller/LaTeXML/issues"
+    },
+    {
+      "text": "major funders ",
+      "href": "https://info.arxiv.org/about/major_funders.html"
+    },
+    {
+      "text": "member institutions ",
+      "href": "https://info.arxiv.org/about/ourmembers.html"
+    },
+    {
+      "text": "About ",
+      "href": "https://info.arxiv.org/about"
+    },
+    {
+      "text": "Help ",
+      "href": "https://info.arxiv.org/help"
+    },
+    {
+      "text": "Contact ",
+      "href": "https://info.arxiv.org/help/contact.html"
+    },
+    {
+      "text": "Subscribe ",
+      "href": "https://info.arxiv.org/help/subscribe.html"
+    },
+    {
+      "text": "Copyright ",
+      "href": "https://info.arxiv.org/help/license/index.html"
+    },
+    {
+      "text": "Privacy ",
+      "href": "https://info.arxiv.org/help/policies/privacy_policy.html"
+    },
+    {
+      "text": "Accessibility ",
+      "href": "https://info.arxiv.org/help/web_accessibility.html"
+    },
+    {
+      "text": "Operational Status (opens in new tab) ",
+      "href": "https://status.arxiv.org/"
+    },
+    {
+      "text": "",
+      "href": "javascript:toggleReadingMode();"
+    }
+  ]
+}

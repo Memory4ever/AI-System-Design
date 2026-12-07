@@ -1,0 +1,562 @@
+[
+  {
+    "tag": "h5",
+    "id": "modal-title",
+    "text": "Report GitHub Issue"
+  },
+  {
+    "tag": "p",
+    "id": "selectedTextModalDescription",
+    "text": "Content selection saved. Describe the issue below:"
+  },
+  {
+    "tag": "h1",
+    "id": null,
+    "text": "Out of Sight, Still in Mind: Token Compression for Omni-LLMs"
+  },
+  {
+    "tag": "p",
+    "id": "abstract1.1",
+    "text": "The goal of this paper is to reduce the input token cost of Omni-modal large language models (Omni-LLMs) at inference time. Omni-LLMs reason jointly over audio, video and text, but the cost of the three streams is highly unbalanced: visual tokens account for the vast majority of the input, and are highly redundant. In this paper, we propose ReMo , a training-free framework that compresses visual tokens by re distributing their information across mo dalities: a visual token is kept only if its information appears nowhere else. ReMo achieves this in two ways: (i) it aligns audio and video in a common embedding space, and removes visual tokens already explained by the audio or by other visual tokens; and (ii) it replaces object-level visual tokens with compact text proxies, short descriptions of each object and its location, conveying the same content in far fewer tokens. On Qwen2.5-Omni at two model scales, ReMo removes 54% of the input tokens with no loss in accuracy. Indeed, it slightly exceeds the full-token model, reaching 101.2% and 101.3% of its average accuracy over five audio-visual benchmarks."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "1 Introduction"
+  },
+  {
+    "tag": "p",
+    "id": "S1.p1.1",
+    "text": "Omni-modal large language models (Omni-LLMs) extend LLMs to perceive audio, vision and text jointly, achieving strong results on real-world audio-visual understanding Xu et al. (2025a) ; Tang et al. (2025) ; Xu et al. (2025b) ; Team (2026) ; Hurst et al. (2024) . This capability comes at a cost: encoding all three modalities inflates the input sequence to tens of thousands of tokens, most of which come from the visual stream. At this length, the quadratic cost of attention becomes the primary bottleneck for both latency and memory. Reducing the token count without sacrificing accuracy is therefore central to deploying Omni-LLMs at scale."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p2.1",
+    "text": "Token compression tailored to Omni-LLMs has only recently emerged, and existing methods fall into two categories according to whether they require training. Training-based methods, such as OmniSIFT Ding et al. (2026) , EchoingPixels Gong et al. (2026) and ContextGuard Jung et al. (2026b) , learn a dedicated compression component; whilst effective, they must be retrained for each backbone, limiting their applicability. Training-free methods avoid this cost, and differ in where compression occurs. OmniDrop Park et al. (2026) prunes progressively inside the decoder via attention rollout, but the full sequence must still be processed in the early layers, and the method depends on access to intermediate attention maps. OmniZip Tao et al. (2026) instead prunes at the input level, estimating audio-video redundancy from the cosine similarity of raw embeddings; this assumes the two modalities are comparable in their native spaces, when in fact their embeddings are poorly aligned Liang et al. (2022) ; Hong et al. (2026b) ; Lee et al. (2026a) ; Grassucci et al. (2026) ."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p3.1",
+    "text": "In this paper, our focus is on training-free, input-level token compression for Omni-LLMs. Unlike previous methods, which ask which tokens to drop, we ask where else their information can live, and formulate compression as cross-modal semantic redistribution through the two routes illustrated in Fig. 1 . The first route exploits the audio. When a concept is audible, such as a violin being played, the accompanying audio tokens already describe it, and the visual tokens showing the violin add little. These tokens can simply be removed. The second route exploits text. Some objects in the scene are neither audible nor mentioned anywhere in the input, yet their meaning fits in a few words. We detect such objects with a lightweight detector and insert their names into the input as text tokens, so a handful of words stands in for many visual tokens."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p4.1",
+    "text": "Each route poses its own challenge. For the first, deciding whether an audio token and a visual token describe the same concept is difficult, because their embeddings live in poorly aligned spaces. We therefore project both modalities into a common space, where their agreement can be measured directly. For the second, the inserted words must not float free of the scene. We place each description according to the spatial position of the object it replaces, so the text stays anchored to where its content appears. The result, ReMo , offloads high-level visual semantics onto the audio and text streams, and reserves visual tokens for the residual information that no other modality can supply."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p5.1",
+    "text": "Through extensive experiments, we demonstrate that this redistribution works in practice. A controlled audio-to-video retrieval analysis first verifies the projection at the heart of ReMo, improving R@1 from 2.7 to 31.3 over raw embeddings and confirming that audio and video are aligned reliably enough to ground our cross-modal saliency. We then evaluate ReMo on Qwen2.5-Omni Xu et al. (2025a) across four audio-visual understanding benchmarks and one captioning benchmark. At a compression rate comparable to the strongest training-free baseline, ReMo loses no accuracy and even surpasses the full-token model, reaching 101.2% and 101.3% of its average accuracy at the 3B and 7B model sizes. Consistent gains at both sizes, across benchmarks of different natures, and without any training, suggest that redistributing information across modalities is a general principle for compressing Omni-LLM inputs."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "2 Related Work"
+  },
+  {
+    "tag": "p",
+    "id": "S2.p1.1",
+    "text": "Omni-modal LLMs. Building on multimodal LLMs (MLLMs), a recent line of work extends vision-language models to jointly process text, image, audio, and video within a single LLM, often referred to as Omni-LLMs. Proprietary systems such as GPT-4o Hurst et al. (2024) and Gemini Team et al. (2024) ; Comanici et al. (2025) show strong audio-visual reasoning, and a growing body of open models follows Xu et al. (2025a) ; Deshmukh et al. (2026) ; Li et al. (2025b) ; Fu et al. (2024) ; Cheng et al. (2024) ; Tang et al. (2025) . These models pair modality-specific encoders with a shared LLM decoder, project each modality into a common embedding space, and interleave the resulting tokens into chunk-structured sequences. A complementary line of work improves these models at inference time through decoding interventions Jung et al. (2025b) ; Yoo et al. (2026) ; Jung et al. (2025a) ; Chung et al. (2026) ; Jung et al. (2026c) . However, such methods change how existing tokens are read while leaving the token budget untouched, so the quadratic cost of attention over thousands of multimodal tokens remains the main bottleneck."
+  },
+  {
+    "tag": "p",
+    "id": "S2.p2.1",
+    "text": "Token compression for Omni-LLMs. Token compression reduces this cost at its source by shrinking the number of tokens the decoder must attend over. For general multimodal LLMs, existing methods operate by selection inside the visual stream, pruning low-attention tokens after an early layer Chen et al. (2024) , fitting the attention distribution Ye et al. (2025) , merging similar tokens Bolya et al. (2023) , or selecting dominant ones Yang et al. (2025) . However, these methods consider only a single visual stream and ignore the audio that an Omni-LLM also receives. Only recently have compression methods been designed for Omni-LLMs, and they fall into two groups. The first relies on training-free scoring: FastAV Jung et al. (2026a) and OmniDrop Park et al. (2026) prune progressively inside the decoder using attention, while OmniZip Tao et al. (2026) prunes at the input level by scoring video tokens against salient audio. The second introduces a learned component: OmniSIFT Ding et al. (2026) and EchoingPixels Gong et al. (2026) train dedicated compression modules, and ContextGuard Jung et al. (2026b) prunes before the decoder using a separately trained predictor that estimates audio-explainable visual semantics."
+  },
+  {
+    "tag": "p",
+    "id": "S2.p3.1",
+    "text": "The modality gap in multimodal models. Embeddings from different modalities rarely share a common geometry. Even when encoders are trained to align them, they occupy separate regions of the representation space, a phenomenon characterized as the modality gap Liang et al. (2022) and linked to a conical structure in the embedding space. The gap is not specific to one modality pair: it has been reported across image, video, audio, and 3D data Hong et al. (2026b) , and traced to modality-specific components separable from the shared bimodal signal Dhimoïla et al. (2026) . A growing line of work seeks to reduce it, either through learned alignment objectives Lee et al. (2026a) ; Grassucci et al. (2026) or by exploiting the geometry of the gap to transfer across modalities without paired supervision Hong et al. (2026b) . This gap has direct consequences for input-level compression in Omni-LLMs, where audio-video redundancy must be judged before the decoder. OmniZip Tao et al. (2026) scores this redundancy from raw-embedding cosine similarity, which is directly exposed to the gap. ContextGuard Jung et al. (2026b) instead trains an audio-to-video prediction module to bridge the two spaces, and OmniDrop Park et al. (2026) sidesteps the problem entirely by pruning in intermediate decoder layers rather than at the input."
+  },
+  {
+    "tag": "p",
+    "id": "S2.p4.1",
+    "text": "Bridging vision and text tokens. A complementary line connects visual content with the text token space. ReVisiT Cho and Kim (2026) shows that vision tokens intrinsically encode object-level semantics that surface when projected into the text vocabulary, indicating that much of their content is recoverable in language form. ViKey Lee et al. (2026b) overlays frame-index prompts on sampled frames and maps query keywords to those indices, using text cues as temporal anchors for sparsely sampled video. In the reverse direction, VIST Xing et al. (2025) renders text into images and compresses the rendered features into a few visual tokens, exploiting the spatial redundancy of text. Together these results suggest that object-level semantics transfer between the two token types. In this paper, we exploit this property by replacing redundant visual tokens with compact, spatially grounded text proxies rather than simply discarding them."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "3 Preliminaries"
+  },
+  {
+    "tag": "p",
+    "id": "S3.p1.1",
+    "text": "Background on Omni-LLMs. We build on Qwen2.5-Omni Xu et al. (2025a) , which reads text, audio, and video within a single sequence. Text is tokenized with a byte-level BPE tokenizer Sennrich et al. (2016) ; Radford et al. (2019) , audio is resampled and turned into mel-spectrogram features whose encoder emits one token per short fixed audio window, and video frames are encoded by a vision transformer into patch tokens. For a video with its audio track, the two streams are interleaved at the chunk level rather than token by token. The timeline is divided into T successive temporal chunks of a fixed duration, and each chunk contributes its visual tokens first and its audio tokens after them, so the full input is a concatenation of per-chunk blocks,"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E1",
+    "text": "| | X = [ V 1 , A 1 , V 2 , A 2 , … , V T , A T ] , | | (1)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.p1.2",
+    "text": "where V t = { v t , j } j = 1 N and A t = { a t , i } i = 1 M are the sets of N visual tokens and M audio tokens in chunk t , respectively. This layout orders the sequence by time while keeping the visual and audio tokens of each interval adjacent. Because each frame yields a full patch grid, the visual blocks V t dominate the sequence and drive the quadratic attention cost our method targets."
+  },
+  {
+    "tag": "p",
+    "id": "S3.p2.1",
+    "text": "Temporal-spatial positional encoding. Token positions follow TMRoPE Xu et al. (2025a) , which extends M-RoPE Wang et al. (2024) by adding absolute time to rotary embeddings Su et al. (2024) . For a one-dimensional position p , RoPE rotates each feature pair according to"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E2",
+    "text": "| | R Θ ( p ) = ⨁ j = 1 d / 2 ( cos ⁡ p ​ θ j − sin ⁡ p ​ θ j sin ⁡ p ​ θ j cos ⁡ p ​ θ j ) , θ j = b − 2 j / d . | | (2)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.p2.2",
+    "text": "TMRoPE extends this to three axes by assigning each token a three-part position ( t , h , w ) over the temporal, height, and width axes,"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E3",
+    "text": "| | R ( t , h , w ) = diag ⁡ ( R t ​ ( t ) , R h ​ ( h ) , R w ​ ( w ) ) , | | (3)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.p2.3",
+    "text": "where R t , R h , and R w are instances of the rotary embedding in Eq. ( 2 ) applied to the temporal, height, and width axes, respectively. During attention, these rotations are applied to the query and key representations based on the position of each token, preserving relative relationships across the three axes. Text tokens share one index across all axes, audio tokens advance only on the temporal axis, and video tokens take spatial indices from the patch grid while their temporal index tracks real time, so the visual and audio tokens of a chunk land at matching times. This later allows us to assign text proxies to the temporal and spatial positions of the visual objects they replace."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "4 Method"
+  },
+  {
+    "tag": "p",
+    "id": "S4.p1.1",
+    "text": "Overview. As illustrated in Fig. 2 , ReMo is a training-free method that treats compression as redistribution rather than removal: a visual token is kept only when its information is irrecoverable elsewhere. Operating on the input token sequence of the LLM, it first projects audio and visual tokens into a common embedding space to remove visual tokens already explained by audio or other visual tokens (Sec. 4.1 ), injects text proxies for object-level meaning otherwise lost while preserving their temporal and spatial positions (Sec. 4.2 ), and restores local visual details and merges temporally redundant tokens (Sec. 4.3 )."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "4.1 Scoring Visual Redundancy"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.p1.1",
+    "text": "We first remove visual tokens whose content is already carried by the audio. The natural way to measure this overlap is cosine similarity between audio and visual embeddings, but the modality gap places the two in separate regions of the embedding space, making raw similarity unreliable. Instead of training an alignment module, we design a simple yet effective offline method that aligns the two modalities in a common space."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.p2.1",
+    "text": "Cross-modal projection. Given paired audio–visual embeddings ( 𝐀 , 𝐕 ) from VGGSound Chen et al. (2020) , we centre them ( Δ ​ 𝐀 = 𝐀 − μ a , Δ ​ 𝐕 = 𝐕 − μ v ) and whiten each by the regularized inverse square root of its covariance,"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E4",
+    "text": "| | W a | = ( 1 n Δ 𝐀 ⊤ Δ 𝐀 + ϵ I ) − 1 / 2 , | | (4) | | W v | = ( 1 n Δ 𝐕 ⊤ Δ 𝐕 + ϵ I ) − 1 / 2 . |"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.p2.2",
+    "text": "The SVD of the whitened cross-covariance,"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E5",
+    "text": "| | C = 1 n ​ ( Δ ​ 𝐀 ​ W a ) ⊤ ​ ( Δ ​ 𝐕 ​ W v ) = U ​ Σ ​ Q ⊤ , | | (5)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.p2.3",
+    "text": "yields singular values Σ = diag ⁡ ( σ 1 , … , σ d ) , the canonical correlations between the modalities. Keeping the top- K directions scaled by σ k 1 / 2 gives"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E6",
+    "text": "| | P a = W a ​ U K ​ Σ K 1 / 2 , P v = W v ​ Q K ​ Σ K 1 / 2 . | | (6)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.p2.4",
+    "text": "At inference we map the mean audio representation a ¯ t and visual tokens into the common space as z t a = ( a ¯ t − μ a ) ​ P a and z t , j v = ( v t , j − μ v ) ​ P v , with z t a serving as an audio anchor."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.p3.1",
+    "text": "Residual saliency. A token is worth keeping only if informative in both senses, neither explained by its chunk’s pattern nor recoverable from audio,"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E7",
+    "text": "| | s t , j vis | = 1 − cos ⁡ ( v t , j , v ¯ t ) , | | (7) | | s t , j aud | = 1 − cos ⁡ ( z t , j v , z t a ) , |"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.p3.2",
+    "text": "with v ¯ t the chunk mean. Since the two differ in scale, we fuse them with a per-chunk weight,"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E8",
+    "text": "| | s t , j = ( 1 − β t ) ​ s t , j vis + β t ​ s t , j aud , β t = s ¯ t vis s ¯ t vis + s ¯ t aud , | | (8)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.p3.3",
+    "text": "where s ¯ t ( ⋅ ) is the chunk-average magnitude. Given a budget ρ a ​ v , we keep the ⌈ ρ a ​ v ​ N ⌉ highest-scoring tokens as 𝒮 t , dropping first those both visually common and predictable from audio."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "4.2 Semantic Offloading to Text Proxies"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.p1.1",
+    "text": "Saliency pruning removes redundant tokens, but the object-level semantics they carried would vanish with them, though such semantics cost far fewer words than pixels. Rather than spend visual tokens on them, we name the objects explicitly. A lightweight detector Yaseen (2024) runs on the frames I t of chunk t and returns M t detections,"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E9",
+    "text": "| | { ( c i , m i ) } i = 1 M t = Det ⁡ ( I t ) , | | (9)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.p1.2",
+    "text": "each pairing an object class c i with its region mask m i . We turn every class into a text proxy through the model’s text embedding, p i = E text ​ ( c i ) ."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.p2.1",
+    "text": "To spatially ground each proxy, we assign it a TMRoPE position. Unlike text tokens, which normally share one index across all three axes, we keep the temporal index at chunk t and obtain the spatial indices from the region centroid, ( h i , w i ) = centroid ⁡ ( m i ) , assigning"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E10",
+    "text": "| | pos ⁡ ( p i ) = ( t , h i , w i ) . | | (10)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.p2.2",
+    "text": "During attention, TMRoPE applies this position to the query and key representations of p i , allowing the proxy to attend to the retained visual tokens as if placed at the object’s temporal and spatial location, encoding both what the object is and where it lies. We prepend these proxies to the retained visual tokens of their chunk, so that each chunk reads as a compact summary followed by the residual visual detail it could not express."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "4.3 Local Detail and Temporal Merging"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS3.p1.1",
+    "text": "Two effects remain. Cosine saliency favours global similarity and can suppress local visual structure, while adjacent chunks often repeat surviving content. We address both after selection."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS3.p2.1",
+    "text": "Local detail. For each token we measure its deviation from its four spatial neighbours 𝒩 ⁡ ( j ) ,"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E11",
+    "text": "| | d t , j l = 1 | 𝒩 ⁡ ( j ) | ​ ∑ k ∈ 𝒩 ⁡ ( j ) ∥ v t , j − v t , k ∥ 2 , | | (11)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS3.p2.2",
+    "text": "which favours local structure rather than semantic similarity and thus complements saliency. Among the discarded tokens 𝒟 t , we restore the ⌈ ρ l ​ N ⌉ with the highest d t , j l ."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS3.p3.1",
+    "text": "Temporal merging. We slide a two-chunk window across the sequence. For co-located tokens in chunks t and t + 1 , we merge a pair when they are similar ( d t , j t ​ m ​ p = 1 − cos ⁡ ( v t , j , v t + 1 , j ) < τ ) and the pair’s minimum saliency m j = min ⁡ ( s t , j , s t + 1 , j ) falls below the median of { m j } over the window, by saliency-weighted fusion"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E12",
+    "text": "| | v ~ t , j = s t , j ​ v t , j + s t + 1 , j ​ v t + 1 , j s t , j + s t + 1 , j , | | (12)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS3.p3.2",
+    "text": "biasing the fused token toward the one with more residual information and inheriting its position."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "5 Experiments"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "5.1 Experimental Setup"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS1.p1.1",
+    "text": "Datasets and metrics. We evaluate on four audio-visual understanding benchmarks, WorldSense Hong et al. (2026a) (World.), DailyOmni Zhou et al. (2025) (Daily.), Video-MME Fu et al. (2025) (MME), and OmniVideoBench Li et al. (2025a) (OmniVid.), and one captioning benchmark, video-SALMONN2 test set Tang et al. (2025) (video-SAL2.). For long-video benchmarks we evaluate only QA pairs whose videos are under one minute, as full token inference on the full sets exceeds our memory. We report per-benchmark accuracy and an aggregate Avg. that normalizes each benchmark so the full-token model scores 100 and averages across benchmarks. For video-SAL2., where lower is better, we use the inverse ratio. We also report Comp. , the average compression rate relative to the full input sequence."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS1.p2.1",
+    "text": "Implementation details. We apply ReMo to Qwen2.5-Omni (3B/7B), and all experiments run on a single NVIDIA RTX A6000 (48GB) GPU. The cross-modal projection is built once and offline from 5,000 paired audio-visual embeddings on VGGSound train set, keeping the top K = 512 canonical directions. We set the selection budget ρ a ​ v = 0.4 , the local recovery budget ρ l = 0.05 , and the temporal-merging threshold τ = 0.05 , fixed across all benchmarks. Object classes for text proxies are detected with a lightweight YOLO detector 1 1 1 YOLOv8n-seg (Nano), the smallest YOLOv8 variant at 3.4 M parameters. https://huggingface.co/Ultralytics/YOLOv8 ."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS1.p3.1",
+    "text": "Baselines. We compare against training-free token compression methods. Random drops visual and audio tokens uniformly at random. FastV Chen et al. (2024) prunes by attention, which we extend to all audio-visual tokens. OmniZip Tao et al. (2026) prunes at the input level by selecting salient audio tokens and removing video tokens by their raw-embedding cosine similarity to the retained audio. Full Token denotes the uncompressed model."
+  },
+  {
+    "tag": "table",
+    "id": "S5.T1.12.1",
+    "text": "| Method | Comp. ↑ (%) | World. ↑ | Daily. ↑ | MME ↑ | OmniVid. ↑ | video-SAL2. ↓ | Avg. ↑ (%) | Qwen2.5-Omni 3B | Full Token | 0 | 47.7 | 57.7 | 75.8 | 44.0 | 53.5 | 100.0 | Random | 50 | 44.1 | 53.1 | 74.0 | 42.8 | 56.1 | 95.0 | FastV | 50 | 46.7 | 55.6 | 74.0 | 44.0 | 54.6 | 98.0 | OmniZip | 54 | 47.1 | 55.8 | 74.9 | 42.8 | 52.4 | 98.7 | Ours | 54 | 47.8 | 58.3 | 77.5 | 44.6 | 52.9 | 101.2 | Qwen2.5-Omni 7B | Full Token | 0 | 47.4 | 57.0 | 78.8 | 47.6 | 49.3 | 100.0 | Random | 50 | 45.7 | 52.4 | 77.5 | 43.4 | 50.4 | 95.1 | FastV | 50 | 45.6 | 56.6 | 77.9 | 47.6 | 49.8 | 98.7 | OmniZip | 54 | 46.8 | 56.6 | 77.1 | 47.0 | 52.8 | 97.6 | Ours | 54 | 48.2 | 57.4 | 77.9 | 49.4 | 48.7 | 101.3"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "5.2 Experimental Results"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS2.p1.1",
+    "text": "Table 1 reports accuracy across the four audio-visual benchmarks. At a compression rate comparable to the strongest training-free baseline, ReMo loses no accuracy and instead surpasses the full-token model, reaching 101.2 % and 101.3 % of its average accuracy on the 3B and 7B backbones. Every competing method falls below full token, with even the strongest baseline OmniZip reaching only 98.7 % and 97.1 % at the same compression. The gain is consistent rather than concentrated. ReMo is the top method on all four benchmarks at both scales, with the largest gains on MME for the 3B backbone ( 75.8 → 77.5 ) and OmniVid. for the 7B backbone ( 47.6 → 49.4 ), and the trend carries over to captioning, where it improves over the full-token model on video-SAL2. at both scales. This shows that ReMo recovers what pruning would otherwise discard, carrying more meaning with fewer tokens."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "5.3 Analysis"
+  },
+  {
+    "tag": "table",
+    "id": "S5.T2.4.1",
+    "text": "| Method | World. ↑ | Daily. ↑ | Comp. ↑ | Ours | 47.8 | 58.3 | 54 | w/o text | 46.7 ( − 1.1 ) | 57.1 ( − 1.2 ) | 58 | w/o local | 46.4 ( − 1.4 ) | 57.5 ( − 0.8 ) | 57 | w/o rope | 47.2 ( − 0.6 ) | 58.0 ( − 0.3 ) | 54 | w/o proj. | 47.5 ( − 0.3 ) | 58.1 ( − 0.2 ) | 54 | w/o temporal | 47.5 ( − 0.3 ) | 58.1 ( − 0.2 ) | 52"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS3.p1.1",
+    "text": "Component ablation. Tab. 2 removes one component at a time. Every component helps, but the two recovery mechanisms matter most. Removing the text proxies ( w/o text , Sec. 4.2 ) costs 1.1 and 1.2 points on World. and Daily. while pushing compression up to 58 % , confirming that the proxies carry real semantic content rather than padding. Dropping local-detail recovery ( w/o local , Eq. 11 ) is the single largest hit on World. ( − 1.4 ), where fine spatial cues such as edges and texture matter. Removing the proxy position ( w/o rope , using ( t , t , t ) instead of ( t , h , w ) , Eq. 10 ) or the projection to common space ( w/o proj. , Eq. 6 ) costs less but still affects accuracy. Temporal merging ( w/o temporal , Eq. 12 ) trades the other way, adding 2 % compression at no accuracy cost."
+  },
+  {
+    "tag": "table",
+    "id": "S5.T3.4.1",
+    "text": "| Method | GPU Mem. ↓ (GiB) | Latency ↓ (sec) | Rel. ↓ | Qwen2.5-Omni 3B | Full Token | 20.3 | 7.35 | 1.00 | FastV | 15.2 | 5.42 | 0.74 | OmniZip | 14.2 | 4.77 | 0.65 | Ours | 15.5 (0.4) | 4.78 (0.12) | 0.65 | Qwen2.5-Omni 7B | Full Token | 29.7 | 10.30 | 1.00 | FastV | 24.2 | 7.08 | 0.69 | OmniZip | 23.1 | 5.94 | 0.58 | Ours | 24.4 (0.4) | 5.92 (0.14) | 0.57"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS3.p2.1",
+    "text": "Efficiency. Tab. 3 compares memory and latency on MME. ReMo runs at 0.65 × and 0.57 × the full-token latency on the 3B and 7B backbones, matching the fastest baseline OmniZip while still achieving far higher overall accuracy. The detector adds only 0.12 and 0.14 seconds of non-overlapped cost, and peak memory remains close to the other input-level compressor. ReMo thus turns its accuracy gain into a free lunch, matching the most efficient baseline."
+  },
+  {
+    "tag": "table",
+    "id": "S5.T4.4.1",
+    "text": "| Method | Comp. ↑ (%) | World. ↑ | Daily. ↑ | MME ↑ | OmniVid. ↑ | Avg. ↑ (%) | Qwen3-Omni-30B Instruct | Full Token | 0 | 53.6 | 69.3 | 84.8 | 48.2 | 100.0 | Random | 50 | 52.2 | 66.6 | 84.0 | 47.0 | 97.5 | Ours | 52 | 53.6 | 69.1 | 84.4 | 51.2 | 101.4 | Qwen3-Omni-30B Thinking | Full Token | 0 | 53.1 | 63.0 | 82.3 | 46.4 | 100.0 | Random | 50 | 49.6 | 62.2 | 81.0 | 44.0 | 96.3 | Ours | 52 | 53.2 | 63.8 | 83.1 | 47.0 | 100.9"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS3.p3.1",
+    "text": "Scaling to a larger backbone. Tab. 4 applies ReMo to Qwen3-Omni-30B-A3B Xu et al. (2025b) in both its Instruct and Thinking variants. Under a matched compression rate, ReMo again surpasses the full-token model, reaching 101.4 % and 100.9 % of its average accuracy on the Instruct and Thinking variants, respectively. ReMo matches or exceeds the full-token model on most benchmarks, with the largest gains on OmniVid. for Instruct ( 48.2 → 51.2 ) and Daily. for Thinking ( 63.0 → 63.8 ). This tenfold increase in backbone size, from 3B to 30B, leaves the redistribution view intact, showing that cross-modal redundancy is not an artifact of small models but a property ReMo exploits at scale. Experimental details are provided in appendix D ."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS3.p4.1",
+    "text": "Cross-modal alignment. Our saliency ( Sec. 4.1 ) assumes that audio and video become comparable once projected. Fig. 3 shows this qualitatively, in the raw space the two modalities form disjoint clusters, while after our projection the paired embeddings overlap in a common space. We confirm this quantitatively with audio-to-video retrieval on the VGGSound test set, averaged over 50 sampling seeds ( Tab. 5 ). In the raw embedding space the modalities are nearly unrelated, with R@1 of 2.7 and 5.0 and median rank above 50 . After our projection, R@1 jumps to 31.3 and 35.6 and median rank falls to 4 and 3 . The projection thus aligns the two modalities well enough for the cross-modal term in our saliency to reflect genuine semantic overlap, the premise the redundancy scoring rests on."
+  },
+  {
+    "tag": "table",
+    "id": "S5.T5.8.1",
+    "text": "| Method | R@1 ↑ | R@5 ↑ | R@10 ↑ | MedR ↓ | Qwen2.5-Omni 3B | Raw | 2.7 | 10.0 | 16.5 | 62 | Ours | 31.3 | 58.0 | 67.3 | 4 | Qwen2.5-Omni 7B | Raw | 5.0 | 14.3 | 21.0 | 52 | Ours | 35.6 | 64.0 | 73.4 | 3"
+  },
+  {
+    "tag": "table",
+    "id": "S5.T6.4.1",
+    "text": "| Method | World. ↑ | Daily. ↑ | N a ​ d ​ d | Full Token | 47.7 | 57.7 | - | + text ( t , h , w ) | 47.9 ( + 0.2 ) | 57.3 ( − 0.4 ) | 65 | + text ( t , t , t ) | 47.6 ( − 0.1 ) | 57.8 ( + 0.1 ) | 65 | Random | 44.1 | 53.1 | - | + text ( t , h , w ) | 46.6 ( + 2.5 ) | 56.7 ( + 3.6 ) | 65 | + text ( t , t , t ) | 46.4 ( + 2.3 ) | 56.7 ( + 3.6 ) | 65"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS3.p5.1",
+    "text": "Text proxies help only when information is lost. Tab. 6 tests when the text proxies actually help. Added on top of the full video set, they leave accuracy essentially unchanged, since the information they carry is already present, so the proxies neither help nor hurt. The picture changes once tokens are pruned. Added on top of a random 50 % prune, the same proxies recover much of the lost accuracy ( + 2.5 and + 3.6 on World. and Daily.), because they reintroduce semantics the pruning had discarded. Text proxies are thus useful precisely when information has been removed, not as a generic add-on. Under pruning, placing the proxies at their spatial position ( t , h , w ) works better than ( t , t , t ) ."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS3.p6.1",
+    "text": "Why text proxies rather than video tokens. A natural alternative to a text proxy is to keep the underlying video tokens instead. We test this in Tab. 7 . Rather than adding text proxies, we revive the same number of discarded video tokens ( N a ​ d ​ d , the average number of text tokens ReMo adds) from within detected regions, choosing them either at random or by our saliency score ( Eq. 8 ). This matches the detected regions and the token budget across all variants, so the only difference is whether the object is expressed as a few words or as its original video tokens. Both revival rules fall below ReMo on both benchmarks, reaching 47.2 and 47.3 on World. and 57.8 and 57.3 on Daily., whereas ReMo reaches 47.8 and 58.3 . Naming an object in a few words is thus not only cheaper than storing its pixels but also more effective, since the proxy states the semantics directly while the revived tokens still carry redundant appearance detail. This suggests that compression should prioritize semantics over visual appearance."
+  },
+  {
+    "tag": "table",
+    "id": "S5.T7.4.1",
+    "text": "| Method | World. ↑ | Daily. ↑ | N a ​ d ​ d | Comp. ↑ | Full Token | 47.7 | 57.7 | - | 0 | Random | 47.2 | 57.8 | 65 | 54 | Saliency | 47.3 | 57.3 | 65 | 54 | Ours | 47.8 | 58.3 | 65 | 54"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS3.p7.1",
+    "text": "Video tokens have higher redundancy. Tab. 8 randomly drops 50% of the audio and/or visual tokens. Removing half of the visual tokens eliminates 45% of the full prefill sequence, yet reduces Daily. by only 0.8 points. In contrast, dropping half of the audio tokens removes just 4% of the sequence but degrades Daily. by 2.9 points. Although visual token dropping causes a slightly larger drop on World. (1.9 vs. 1.6), the overall results indicate that audio carries more compact and information-dense semantics, whereas the visual stream contains substantially more redundancy. This supports redistributing shared semantics from the visual stream to the audio modality whenever possible."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS3.p8.1",
+    "text": "Hyperparameter sensitivity. Fig. 4 varies each hyperparameter in turn. The selection budget ρ a ​ v trades accuracy for compression as expected: keeping more video tokens raises accuracy but lowers the compression rate, so we set ρ a ​ v = 0.4 to match the compression of the training-free baselines rather than to maximize accuracy. The local detail budget ρ l peaks around 0.05 , where restoring a few high-detail tokens helps before extra tokens start to add redundancy. The temporal-merging threshold τ is broadly flat, with a mild peak near 0.05 , showing that ReMo is not sensitive to its exact value. For the number of canonical directions K , both retrieval and accuracy saturate by 256 and stay flat beyond it. Overall, performance stays within a narrow band across these settings, with mild peaks, which our defaults are set to."
+  },
+  {
+    "tag": "table",
+    "id": "S5.T8.4.1",
+    "text": "| Method | World. ↑ | Daily. ↑ | Comp. ↑ | Full Token | 47.7 | 57.7 | 0 | Random A | 46.1 ( − 1.6 ) | 54.8 ( − 2.9 ) | 4 | Random V | 45.8 ( − 1.9 ) | 56.9 ( − 0.8 ) | 45 | Random A+V | 44.1 ( − 3.6 ) | 53.1 ( − 4.6 ) | 50"
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "6 Conclusion"
+  },
+  {
+    "tag": "p",
+    "id": "S6.p1.1",
+    "text": "We presented ReMo , a training-free framework that recasts token compression for Omni-LLMs as redistribution across modalities rather than selection within the visual stream. ReMo keeps a visual token only when no other modality can supply its information, dropping tokens already explained by audio through a common-space projection and offloading object-level semantics onto compact text proxies with their spatial position preserved. On Qwen2.5-Omni at two scales and Qwen3-Omni-30B, ReMo compresses over half of the tokens while surpassing the full-token model, at no efficiency cost. These results suggest that cross-modal redundancy is a general property of Omni-LLMs, and that treating compression as redistribution is a promising path toward scaling them to longer, richer inputs."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Limitations"
+  },
+  {
+    "tag": "p",
+    "id": "Sx1.p1.1",
+    "text": "Although ReMo introduces significant improvements, it has several limitations that present opportunities for future research. Currently, our evaluation focuses on relatively short clips. While the training-free nature of ReMo allows it to be applied to longer inputs, processing streaming or arbitrary-length data remains an open challenge. Furthermore, because our text proxies rely on the vocabulary of an off-the-shelf detector, out-of-vocabulary entities cannot be explicitly identified. Finally, since the optimal compression ratio varies across tasks and input characteristics, exploring adaptive, input-conditioned compression is a natural next step to advance token-efficient multimodal inference beyond ReMo."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "References"
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Appendix A ReMo Algorithm"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p1.1",
+    "text": "Algorithm 1 summarizes the full ReMo pipeline for a single audio-visual chunk. The cross-modal projection ( P a , P v ) is built once and offline ( Sec. 4.1 ) and reused for every chunk. At inference, each chunk is scored for visual redundancy, pruned to the selection budget, augmented with local detail and text proxies, and finally merged across adjacent chunks. All steps are training-free and run before the decoder."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Appendix B Further Analysis"
+  },
+  {
+    "tag": "p",
+    "id": "A2.p1.1",
+    "text": "Effect of the projection on selection. Before projection, raw audio saliency exhibits a correlation with visual saliency ( ρ = 0.32 on Daily. and 0.50 on MME). After projection, this correlation drops to nearly zero ( 0.02 and 0.00 ), while projected audio saliency becomes almost uncorrelated with raw audio saliency ( ρ = 0.01 and − 0.01 ). The projection therefore provides a complementary cross-modal signal rather than simply refining the raw audio ranking. As shown in Tab. 9 , neither visual nor audio saliency alone is sufficient, whereas combining them performs best. Accordingly, the residual-saliency score in Eq. 8 fuses projected-audio saliency with visual saliency, using the former as a complementary cue."
+  },
+  {
+    "tag": "table",
+    "id": "A2.T9.4",
+    "text": "| Saliency source | Daily. ↑ | MME ↑ | Full Token | 57.7 | 75.8 | Vision only ( β = 0 ) | 57.8 | 75.8 | Raw-audio only ( β = 1 ) | 56.0 | 74.5 | Proj.-audio only ( β = 1 ) | 56.1 | 76.6 | Ours | 58.3 | 77.5"
+  },
+  {
+    "tag": "table",
+    "id": "A2.T10.4",
+    "text": "| Benchmark | Overlap (Jaccard) | Flipped | MME | 83.1 | 6.9% | World. | 83.7 | 6.7% | OmniVid. | 83.3 | 6.9% | Daily. | 83.2 | 6.8% | Mean | 83.3 | 6.8%"
+  },
+  {
+    "tag": "p",
+    "id": "A2.p2.1",
+    "text": "Under the selection induced by Eq. 8 , Tab. 10 examines how replacing raw audio-video similarity with common-space similarity changes the selected tokens. At the same budget, the two selections share a Jaccard overlap of 83.3 % , with only 6.8 % of keep/drop decisions differing. These values remain stable across benchmarks, varying by at most 0.6 points in overlap and 0.2 % in flipped decisions. Projection thus preserves clear-cut decisions and changes only a narrow set of tokens near the selection boundary. This explains why its substantial retrieval improvement translates into a more modest downstream accuracy gain: in the fused residual-saliency score, improved audio-video alignment affects only a small fraction of decisions, yielding the consistent gains in Tab. 2 ."
+  },
+  {
+    "tag": "p",
+    "id": "A2.p3.1",
+    "text": "Token budget. Tab. 11 reports how many tokens the text proxies actually cost. Averaged over the four benchmarks, a sample carries about 19,355 video tokens, of which ReMo drops 59 % . The dropped semantics are reintroduced with only 65 class-text tokens on average, one per detected class. The ratio of dropped video tokens to injected text tokens is roughly 176 : 1 , meaning that each injected text token summarizes the shared semantics of a large set of redundant visual tokens rather than replacing them one by one. This is the concrete sense in which a few words replace many video tokens."
+  },
+  {
+    "tag": "table",
+    "id": "A2.T11.4",
+    "text": "| Quantity (per sample) | Count | Video tokens (input) | 19,355 | ↪ dropped | 11,425 (59.0%) | ↪ kept | 0 7,930 (41.0%) | Text tokens injected (1/class) | 65 | Dropped video : injected text | 176 : 1"
+  },
+  {
+    "tag": "p",
+    "id": "A2.p4.1",
+    "text": "Where the injected text is attended. Fig. 5 traces the attention received by the injected text tokens across decoder layers. In mean attention, the injected text draws well above the video tokens under within-chunk queries through the early and middle layers, and again under the final text-prompt queries across most layers, indicating that the model reads the proxies rather than ignoring them. The maximum attention varies by layer, sometimes favoring video, but the consistently higher mean shows that the proxies are broadly attended rather than reached only by a few outlier heads. The proxies are thus actively used by the model, not inert padding, throughout decoding. This confirms effective semantic preservation."
+  },
+  {
+    "tag": "table",
+    "id": "A2.T12.4",
+    "text": "| Method | #Param | Mem (GiB) ↓ | Latency (s) ↓ | Acc. ↑ | Nano | 3.4M | 0.44 | 0.12 | 77.5 | Small | 11.8M | 0.70 | 0.23 | 78.4 | Medium | 27.3M | 1.26 | 0.35 | 78.4 | Large | 46.0M | 1.33 | 0.43 | 77.5"
+  },
+  {
+    "tag": "p",
+    "id": "A2.p5.1",
+    "text": "Detector size. Tab. 12 varies the YOLO backbone from Nano to Large. Accuracy is essentially flat across the four sizes, moving within one point ( 77.5 to 78.4 ) with no consistent trend, so a larger detector brings no reliable gain. What does grow with size is cost: memory rises from 0.44 to 1.33 GiB and the detector’s latency from 0.12 to 0.43 seconds. Since the text proxies depend only on the detected object classes, which the smallest model already recovers, ReMo uses YOLOv8n and spends its budget on the LLM rather than the detector."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Appendix C Local Detail and Temporal Merging"
+  },
+  {
+    "tag": "table",
+    "id": "A3.T13.4",
+    "text": "| Connectivity | World. ↑ | Daily. ↑ | 4-neighbour | 47.8 | 58.3 | 8-neighbour | 46.6 | 57.9"
+  },
+  {
+    "tag": "p",
+    "id": "A3.p1.1",
+    "text": "Neighbour connectivity for local detail. The local-detail score d t , j ( Eq. 11 ) measures how much a token differs from its spatial neighbours. Tab. 13 compares using the four directly adjacent neighbours against the eight surrounding ones. The four-neighbour version is better on both benchmarks ( 47.8 vs. 46.6 on World.), so ReMo uses it. The eight-neighbour variant blurs the score by averaging over diagonal tokens that are less directly related, weakening its ability to flag genuine local structure."
+  },
+  {
+    "tag": "table",
+    "id": "A3.T14.4",
+    "text": "| Destination | World. ↑ | Daily. ↑ | Max saliency | 47.8 | 58.3 | Fixed i | 47.6 | 58.1 | Min saliency | 47.8 | 57.3"
+  },
+  {
+    "tag": "p",
+    "id": "A3.p2.1",
+    "text": "Destination of the temporal fusion. When two co-located tokens are merged across adjacent chunks, the fused token must be written to one position. Tab. 14 compares writing it to the higher-saliency slot, the earlier chunk’s slot regardless of saliency (Fixed i ), or the lower-saliency slot. Writing to the maximum-saliency slot is best or tied-best, since it keeps the fused content anchored to the more informative of the two frames. ReMo adopts this choice."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Appendix D Qwen3-Omni Details"
+  },
+  {
+    "tag": "p",
+    "id": "A4.p1.1",
+    "text": "Setup. We evaluate ReMo on Qwen3-Omni-30B (Instruct and Thinking), running all experiments on a single NVIDIA RTX PRO 6000 Blackwell (96GB) GPU. To maintain a compression rate comparable to that in Tab. 1 , we set ρ a ​ v = 0.45 while keeping all other hyperparameters unchanged."
+  },
+  {
+    "tag": "table",
+    "id": "A4.T15.4",
+    "text": "| Parameter | Value | temperature | 0.6 | top- p | 0.95 | top- k | 20 | max_tokens | 1,024 | seed | 42"
+  },
+  {
+    "tag": "table",
+    "id": "A4.T16.8",
+    "text": "| Method | R@1 ↑ | R@5 ↑ | R@10 ↑ | MedR ↓ | Qwen3-Omni-30B-A3B (Instruct) | Raw | 6.3 | 18.5 | 28.4 | 31 | Ours | 27.2 | 54.3 | 66.0 | 4 | Qwen3-Omni-30B-A3B (Thinking) | Raw | 6.1 | 18.7 | 28.3 | 33 | Ours | 27.6 | 54.5 | 66.0 | 4"
+  },
+  {
+    "tag": "p",
+    "id": "A4.p2.1",
+    "text": "Configuration. Tab. 15 lists the decoding configuration for the Qwen3-Omni-30B-A3B Thinking variant, which follows the official recommended sampling settings with the seed fixed to 42 . The Instruct variant uses greedy decoding. Generation is capped at 1,024 new tokens, which is ample for the short answers in our benchmarks. For the Thinking variant, we parse the answer that follows the reasoning block. If the reasoning does not close within the 1,024 -token budget, we append the bridging cue below to force-close the reasoning block and let the model generate a brief conclusion for up to 64 more tokens, so that a parsable answer is always obtained."
+  },
+  {
+    "tag": "p",
+    "id": "A4.p4.1",
+    "text": "Cross-modal projection. To check that the projection generalizes beyond Qwen2.5-Omni, we repeat the audio-to-video retrieval analysis ( Sec. 4.1 ) on Qwen3-Omni-30B. Tab. 16 shows the same pattern as the smaller backbone. In the raw embedding space audio and video are nearly unrelated, while after our projection retrieval improves sharply and the median rank drops to the low single digits. The common-space alignment that ReMo relies on therefore holds at the larger scale as well."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Instructions for reporting errors"
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the methods listed below:"
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "Tip: You can select the relevant text first, to include it in your report."
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "Our team has already identified the following issues . We appreciate your time reviewing and reporting rendering errors we may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability should not be a barrier to accessing research. Thank you for your continued support in championing open access for all."
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion , and welcome developer contributions ."
+  }
+]

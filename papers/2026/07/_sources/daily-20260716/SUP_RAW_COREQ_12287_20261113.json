@@ -1,0 +1,735 @@
+{
+  "name": "COREQ_12287",
+  "url": "https://arxiv.org/html/2607.12287v1",
+  "checked_at": "2026-11-13T23:07:32.435940+08:00",
+  "status": 200,
+  "final_url": "https://arxiv.org/html/2607.12287v1",
+  "bytes": 364703,
+  "body": "Reducing Temporal Redundancy for Efficient Vision-Language-Action Inference \nSkip to main content \nReport GitHub Issue \n× \nTitle: \nContent selection saved. Describe the issue below: \nDescription: \nSubmit without GitHub \nSubmit in GitHub \nWhy HTML? \nReport Issue \nBack to Abstract \nDownload PDF \nContents \nReading mode \nColour theme \nAbstract \nI \nIntroduction \nII \nRelated Work \nII-A \nVision-Language-Action Models for Manipulation \nII-B \nEfficient Visual Perception for Robotics \nII-C \nTemporal Modeling and Incremental Inference \nII-D \nDiffusion and Flow Based Policies for Control \nIII \nMethodology \nIII-A \nPreliminaries: Vision-Language-Action Models \nIII-B \nTemporal Token Reuse \nIII-C \nEfficient Flow Matching Policy with Step Compression \nIV \nExperiment \nIV-A \nExperimental Setup \nSimulation Benchmark. \nReal Robot Platform. \nIV-B \nSimulation Results \nIV-C \nInference Efficiency Analysis \nIV-D \nSystem Level Ablation \nIV-E \nReal World Evaluation \nV \nConclusion, Limitations and Future Work \nReferences \nA \nImplementation Details \nHardware Setup. \nB \nEfficiency Analysis \nEffect of Flow Matching Solver Steps. \nEffect of Temporal Token Reuse Ratios. \nC \nFull RoboTwin Benchmark Results. \nLicense: CC BY-SA 4.0 \narXiv:2607.12287v1 [cs.RO] 14 Jul 2026 \n﻿ \nReducing Temporal Redundancy for Efficient Vision-Language-Action Inference \nYuzhou Wu \n1,∗ \n,\nYuxin Zheng \n2,∗ \n,\nMuchun Niu \n3,∗ \n,\nYishan Yang \n4 \n,\nTianhao Liu \n1 \nHanwen Kang \n1 \n,\nJiajian Jing \n6 \n,\nLinfeng Zhang \n3,† \n,\nChuan Wen \n3,† \nAffiliation: \nAffiliation: \n1 \nTianji KernalMind co ltd \n2 \nTsinghua Shenzhen International Graduate School, \nTsinghua University, Shenzhen, China \n3 \nShanghai Jiao Tong University, Shanghai, China \n4 \nSoutheast University, Nanjing, China \n6 \nHuazhong Agricultural University, Wuhan, China \n∗ \nEqual contribution \n† \nCorresponding authors \nAbstract \nVision-Language-Action (VLA) models exhibit strong generalization for robotic manipulation, yet their high inference latency limits real time deployment. We identify two primary sources of temporal redundancy in existing VLA pipelines: repeated visual encoding of highly similar consecutive frames and multi step iterative sampling in diffusion based policies. To address this, we propose a system level acceleration strategy that reduces computation in both perception and action generation. On the perception side, we incrementally update only tokens corresponding to dynamic scene regions instead of re-encoding entire frames. On the policy side, we compress diffusion sampling into a compact 2-step schedule through efficiency oriented training while preserving action precision. Experiments on Libero, RobotWin, and Real Robot Platforms demonstrate over \n2 \n× \n2\\times \nspeedup while maintaining high performance, achieving up to 98% success rate on general manipulation benchmarks. Our codes will be released on Github. \nIndex Terms: \nVision-Language-Action Models, Robotic Manipulation, Diffusion Policy, Efficient Inference, Real-Time Robotics \nFig. 1: \nStructural redundancy analysis in perception and policy dynamics. \n(a) Distribution of cosine similarity between visual tokens of consecutive frames across ViT layers. Most tokens exhibit near unity similarity ( \n> \n0.98 \n>0.98 \n), revealing strong temporal redundancy in streaming robotic perception. (b) Evolution of token dissimilarity across layers. Only a sparse subset of spatial tokens show significant deviation, supporting selective token refresh. (c) Intrinsic dimension analysis of flow matching velocity fields. Singular value spectra indicate that most energy is concentrated in the top two components, suggesting that velocity evolution lies in a low dimensional subspace. The rapid decay of lower index singular values implies strong linear correlation among velocity updates across time steps, allowing multiple diffusion steps to be approximated with a small number of updates. Together, these observations motivate our approach to exploit temporal redundancy in both perception and policy, enabling efficient VLA inference through selective token reuse and step-compressed policy execution. \nI \nIntroduction \nThe rapid advancement of Vision-Language-Models (VLMs) has driven the emergence of general purpose Vision-Language-Action (VLA) agents capable of interpreting natural language instructions and executing multi step physical tasks \n[ \n22 \n, \n1 \n, \n16 \n, \n26 \n] \n. Systems such as RT-2, OpenVLA, and \nπ \n0 \n\\pi_{0} \n, built on Internet scale multimodal pre training, have significantly advanced robotic autonomy \n[ \n43 \n, \n15 \n, \n2 \n] \n. However, a substantial gap still remains between their impressive capabilities and real world deployment. Modern VLA pipelines rely heavily on large Vision Transformer (ViT) backbones and iterative inference mechanisms such as diffusion or flow matching \n[ \n11 \n, \n8 \n, \n18 \n] \n, introducing considerable latency. This latency directly conflicts with the high frequency, closed loop control required for safe and responsive manipulation in dynamic environments \n[ \n41 \n, \n10 \n] \n. As a result, efficient inference is no longer merely desirable but absolutely essential for practical robotic deployment \n[ \n43 \n] \n. \nThe need for low latency inference has motivated a growing body of research on VLA acceleration. However, most existing approaches focus on optimizing isolated components, resulting in limited system level gains. This fragmented strategy often shifts the computational bottleneck rather than eliminating it. For instance, methods such as TinyVLA \n[ \n32 \n] \nand DeeR-VLA \n[ \n37 \n] \ndesign lightweight architectures but are difficult to apply to large pre-trained models. Meanwhile, approaches like VLA-Cache \n[ \n33 \n] \nexploit visual redundancy through token caching, yet primarily target the perception module. The memory overhead of the LLM core and the iterative computation of the action head remain largely unaddressed. Furthermore, many existing acceleration studies are evaluated mainly in simulated environments and concentrate on improving VLM components, leaving the efficiency of action generation largely unexplored. Consequently, current approaches fall short of addressing the end to end latency of modern VLA agents at the system level \n[ \n30 \n, \n29 \n, \n25 \n] \n. \nFig. 2: \nTemporal token reuse with cosine similarity selection. \nOnly a subset of tokens is updated based on cosine similarity, while others reuse cached representations.\nIndex selection is performed in the first layer and reused across subsequent layers. \nTo understand the source of inefficiency in VLA inference, we analyze the temporal behavior of both perception and policy modules. As shown in Fig. \n1 \n, the perception side Fig. \n1 \n(a,b) reveals a strong temporal consistency in visual representations. Visual tokens extracted from adjacent frames exhibit extremely high cosine similarity across multiple ViT layers, with most values consistently above 0.98. In addition, token dissimilarity maps show clear spatial sparsity: only a small fraction of tokens change noticeably between steps, while the majority remain nearly unchanged over time. These results indicate substantial temporal redundancy in streaming robotic perception. On the policy side Fig. \n1 \n(c), we examine the singular value spectrum of velocity trajectories in flow matching. The spectrum decays rapidly, with energy concentrated in the top two dominant components. This suggests that velocity evolution follows a low dimensional structure. As a result, multiple diffusion iterations mainly produce highly correlated refinements rather than independent directional updates. \nTaken together, these findings expose a systemic structural redundancy across the entire VLA pipeline, motivating a unified acceleration strategy rather than isolated module level optimizations. Building directly upon the above observations, we propose a unified system level acceleration framework for flow based VLA models that reduces temporal redundancy in both perception and action generation. On the perception side, instead of re-encoding entire frames at every step, we incrementally update only tokens corresponding to dynamic regions between adjacent frames, effectively preserving static representations through token reuse; empirically, most scenes require recomputing only about 60% of tokens per frame. On the policy side, we exploit the low rank, linearly correlated structure of flow velocities and reconstruct the diffusion inference process into a compact two step schedule through efficiency oriented training, significantly reducing iterative computation while maintaining trajectory precision in practice. \nExtensive experiments on LIBERO, RobotWin, and Real World Robotic Platforms demonstrate that our approach achieves more than \n2 \n× \n2\\times \nend to end inference speedup with negligible performance degradation.\nIn particular, our method maintains comparable task accuracy while achieving nearly \n2.6 \n× \n2.6\\times \nend to end speedup in simulation and \n1.6 \n× \n1.6\\times \nacceleration on Real Robot Platforms. These results demonstrate that real time deployment of large scale VLA models is attainable without compromising manipulation performance. Our main contributions are summarized as follows: \n• \nWe identify previously overlooked structural redundancies in VLA inference, including strong temporal consistency in visual tokens across adjacent frames and low rank velocity dynamics in flow based action generation. \n• \nBased on these insights, we propose a unified system level acceleration framework for flow based VLA models that reduces perception redundancy across adjacent frames through selective token updates, and reduces policy computation through a compact two-step flow inference scheme. \n• \nWe validate the proposed approach across simulation benchmarks (LIBERO, RobotWin) and real word robotic platforms, achieving over \n2 \n× \n2\\times \nend to end inference speedup while maintaining comparable task performance. \nII \nRelated Work \nFig. 3: \nFlow step compression via low rank velocity structure. \nII-A \nVision-Language-Action Models for Manipulation \nVision-Language-Action (VLA) models aim to unify perception, language understanding, and control within a single framework, thereby enabling robots to execute diverse tasks specified by natural language instructions \n[ \n28 \n] \n. Recent works increasingly leverage large scale vision language pre training to endow robots with strong semantic grounding and generalization. Representative systems such as RT-2 \n[ \n43 \n] \n, OpenVLA \n[ \n15 \n] \n, and \nπ \n0 \n\\pi_{0} \n[ \n3 \n] \nadopt transformer based architectures and Internet scale data to directly map multimodal observations to actions, demonstrating consistently impressive zero shot and multi task manipulation capabilities. \nDespite their success, most existing VLA systems are primarily designed with a focus on task generality and semantic alignment rather than real time efficiency. In practice, these models often rely on heavy vision backbones (e.g., SigLIP or ViT Huge) \n[ \n38 \n] \nand complex policy heads, resulting in high inference latency that hinders effective closed loop control \n[ \n32 \n] \n. Our work complements this line of research by directly targeting efficient inference for VLA models without sacrificing their general purpose nature. \nII-B \nEfficient Visual Perception for Robotics \nEfficient perception has long been a central topic in robotics, with early works focusing on lightweight convolutional architectures and feature reuse \n[ \n12 \n, \n39 \n] \n. More recently, Vision Transformers (ViTs) have become dominant due to their strong representation capacity, but their quadratic complexity with respect to token count makes them computationally expensive for high frequency control \n[ \n9 \n, \n20 \n] \n. \nSeveral approaches have explored reducing the cost of ViT inference via token pruning, token merging, or early exiting. While effective in static or single image settings, these methods typically process each frame independently and fail to fully exploit the strong temporal continuity present in robotic video streams. In contrast, our approach explicitly leverages temporal redundancy by reusing visual tokens across consecutive frames and incrementally updating only regions directly affected by scene changes, enabling efficient streaming perception for real time manipulation. \nII-C \nTemporal Modeling and Incremental Inference \nTemporal modeling is commonly addressed by recurrent networks, temporal convolutions, or video transformers that jointly process multiple frames \n[ \n36 \n] \n. However, these methods often significantly increase computational cost and memory usage, making them generally less suitable for high frequency online control in practice. \nIncremental inference has been explored in areas as video understanding and streaming transformers, where cached representations are reused across time steps. These techniques demonstrate that significant redundancy exists in consecutive inputs. Our method builds on this insight but is tailored to the robotics setting: rather than caching entire frames or sequences, we selectively reuse spatial tokens while maintaining feature consistency through targeted training, ensuring stable control under partial feature updates. \nII-D \nDiffusion and Flow Based Policies for Control \nDiffusion and flow matching models have recently emerged as powerful policy representations for continuous control and robotic manipulation, due to their ability to model complex, inherently multi modal action distributions \n[ \n14 \n, \n18 \n, \n7 \n] \n. Prior works consistently show that iterative denoising processes can produce high quality trajectories, but often at the cost of multiple forward passes per control step, inevitably leading to high latency in practice overall. \nTo address this limitation, several studies investigate accelerated sampling strategies, such as reducing the number of diffusion steps or distilling iterative processes into fewer steps \n[ \n24 \n] \n. Our work follows this direction but focuses on preserving control precision under aggressive step compression. By combining a compact sampling schedule with an efficiency oriented training recipe, we achieve fast action generation suitable for real time closed loop control \n[ \n21 \n, \n27 \n] \n. \nIII \nMethodology \nFig. 4: \nFlow matching step compression analysis. \nFor four representative manipulation tasks from the Libero Spatial benchmark, we visualize the PCA projected action trajectories together with the cosine similarity between intermediate velocity fields and the initial velocity \nv \n0 \nv_{0} \n. The compressed 2-step solver produces trajectories that remain geometrically consistent with those generated by the original 10-step solver in the latent space.\nMeanwhile, the cosine similarity stays close to one across most sampling steps, revealing strong directional consistency in the velocity dynamics and explaining why aggressive step compression is possible. \nWe propose an efficient acceleration method for Vision-Language-Action (VLA) systems that reduces redundant computation in both perception and action generation. Our method introduces temporally aware visual token reuse and a compressed 2-step flow matching policy, enabling significant latency reduction without altering the backbone architecture. The resulting framework supports real time closed loop control while preserving task performance. \nIII-A \nPreliminaries: Vision-Language-Action Models \nVision-Language-Action (VLA) models aim to directly map multimodal observations to continuous control actions. Given an observation \no \n= \n( \nI \n, \nL \n, \ns \n) \no=(I,L,s) \nconsisting of image \nI \nI \n, language tokens \nL \nL \n, and robot state \ns \ns \n, a VLA policy predicts an action sequence \na \n∈ \nℝ \nH \n× \nD \na\\in\\mathbb{R}^{H\\times D} \nover a horizon \nH \nH \n. Modern VLA systems typically adopt a transformer based architecture composed of: a vision encoder (e.g., SigLIP/ViT) that converts images into spatial tokens, a large language backbone that fuses visual and textual embeddings a policy head that generates actions via diffusion or flow matching inference. \nIn flow matching based policies, action generation is formulated as solving an ordinary differential equation (ODE): \nd \n​ \nx \nt \nd \n​ \nt \n= \nv \nθ \n​ \n( \nx \nt \n, \nt \n, \no \n) \n, \n\\frac{dx_{t}}{dt}=v_{\\theta}(x_{t},t,o), \n(1) \nwhere \nx \nt \nx_{t} \ndenotes the noisy action at time \nt \n∈ \n[ \n0 \n, \n1 \n] \nt\\in[0,1] \n, and \nv \nθ \nv_{\\theta} \nis a learned velocity field conditioned on observation.\nInference typically starts from Gaussian noise \nx \n1 \n∼ \n𝒩 \n⁡ \n( \n0 \n, \nI \n) \nx_{1}\\sim\\mathcal{N}(0,I) \nand integrates backward to \nt \n= \n0 \nt=0 \nusing a numerical solver such as Euler discretization: \nx \nt \n+ \nΔ \n​ \nt \n= \nx \nt \n+ \nΔ \n​ \nt \n​ \nv \nθ \n​ \n( \nx \nt \n, \nt \n, \no \n) \n. \nx_{t+\\Delta t}=x_{t}+\\Delta t\\,v_{\\theta}(x_{t},t,o). \n(2) \nIn practice, \nN \n= \n8 \n∼ \n10 \nN=8\\sim 10 \nsolver steps are used per control cycle to ensure action precision.\nEach step requires a forward pass through the language backbone and policy head,\nmaking the total inference cost scale linearly with \nN \nN \n.\nUnder high frequency closed loop control, this iterative structure becomes a major latency bottleneck. \nIII-B \nTemporal Token Reuse \nAs illustrated in Fig. \n2 \n, we adopt a simple odd even chunking strategy to identify tokens requiring updates. On odd chunks, we perform a full forward pass and cache key projections as reference representations. On even chunks, we compute cosine similarity between current and previously cached keys: \nsim \n​ \n( \ni \n) \n= \ncos \n⁡ \n( \nK \nt \n( \ni \n) \n, \nK \nref \n( \ni \n) \n) \n, \n\\text{sim}(i)=\\cos(K_{t}^{(i)},K_{\\text{ref}}^{(i)}), \n(3) \nand select the top- \nρ \n​ \nN \n\\rho N \ntokens with lowest similarity for update, where \nρ \n\\rho \ncontrols the update ratio. \nAs shown in Fig. \n1 \n(a,b), token similarity patterns exhibit strong consistency across ViT layers. In particular, tokens that exhibit large changes at early layers tend to remain salient in deeper layers.\nThus, index selection is performed only in the first layer and reused across subsequent layers, significantly reducing overhead. \nQ \nt \n( \n𝒰 \nt \n) \n= \nW \nQ \n​ \nT \nt \n( \n𝒰 \nt \n) \n, \nK \nt \n( \n𝒰 \nt \n) \n= \nW \nK \n​ \nT \nt \n( \n𝒰 \nt \n) \n, \nV \nt \n( \n𝒰 \nt \n) \n= \nW \nV \n​ \nT \nt \n( \n𝒰 \nt \n) \n. \nQ_{t}^{(\\mathcal{U}_{t})}=W_{Q}T_{t}^{(\\mathcal{U}_{t})},\\quad K_{t}^{(\\mathcal{U}_{t})}=W_{K}T_{t}^{(\\mathcal{U}_{t})},\\quad V_{t}^{(\\mathcal{U}_{t})}=W_{V}T_{t}^{(\\mathcal{U}_{t})}. \n(4) \nUpdated tokens are recomputed, while others reuse cached key value pairs.\nThe full representation is assembled via sparse scatter: \nK \nt \n( \nfull \n) \n= \nscatter \n​ \n( \nK \nt \n( \n𝒰 \nt \n) \n, \nK \nref \n( \nℛ \nt \n) \n) \n. \nK_{t}^{(\\text{full})}=\\text{scatter}(K_{t}^{(\\mathcal{U}_{t})},K_{\\text{ref}}^{(\\mathcal{R}_{t})}). \n(5) \nAttention is computed only for updated tokens, while reused tokens directly inherit cached outputs.\nAfter residual addition, all tokens are processed by the MLP layer, ensuring full forward propagation and stable training. As illustrated in Fig. \n2 \n, the proposed mechanism selectively updates a subset of tokens while reusing the remaining ones across consecutive frames. Specifically, the first Transformer layer performs token selection based on cosine similarity, where tokens with large feature variations are identified as dynamic regions (top- \nρ \n​ \nN \n\\rho N \n), while the rest are treated as temporally redundant and skipped. The selected indices are then reused across subsequent layers, where only the corresponding tokens are recomputed, and all others directly inherit cached representations. This design is motivated by the empirical observation, discussed in Sec.1, that token similarity patterns remain highly consistent across layers. \nIII-C \nEfficient Flow Matching Policy with Step Compression \nTABLE I: \nComparison of VLA models on the LIBERO benchmark.\nWe report success rate (SR) and efficiency metrics. SR for each column corresponds to individual task categories, while Mean SR denotes the average performance across all tasks. \nMethod \nLIBERO 10 \nGoal \nSpatial \nObject \nMean SR \nSteps \nAvg Time (ms) \nFPS \nTFLOPs \nπ \n0 \n\\pi_{0} \n[ \n3 \n] \n83.2 \n90.0 \n98.0 \n97.8 \n92.3 \n10 \n276.4 \n3.6 \n4.48 \nπ \n0.5 \n\\pi_{0.5} \n[ \n13 \n] \n88.6 \n92.0 \n98.6 \n98.2 \n94.4 \n10 \n286.9 \n3.5 \n4.48 \nOpenVLA \n[ \n15 \n] \n53.7 \n79.2 \n84.7 \n88.4 \n76.5 \n8 \n629.6 \n1.6 \n8.82 \nX-VLA \n[ \n42 \n] \n88.9 \n91.2 \n98.2 \n98.0 \n94.1 \n10 \n256.8 \n3.9 \n– \nEfficient VLA \n[ \n34 \n] \n81.2 \n91.6 \n95.8 \n97.8 \n91.6 \n10 \n144.1 \n6.9 \n1.48 \nπ \n0 \n\\pi_{0} \n+ Our Method \n80.2 \n89.6 \n96.8 \n97.2 \n91.0 \n2 \n156.2 \n6.4 \n2.86 \nπ \n0.5 \n\\pi_{0.5} \n+ Ours Method \n88.2 \n91.2 \n97.8 \n98.0 \n93.8 \n2 \n121.2 \n8.2 \n1.23 \nWe analyze the intrinsic structure of the learned flow dynamics.\nAs shown in Fig. \n1 \n(c), the singular value spectrum of the velocity sequence exhibits a rapid decay, with most of the energy concentrated in the top two components. Motivated by this observation, we model the velocity dynamics as a low rank process,\nwhere the trajectory evolves within a low dimensional subspace. \nTo further validate this observation, we visualize the action trajectories in the principal component space in Fig. \n4 \n.\nWe observe that the trajectories produced by the compressed 2-step solver closely match those of the original 10-step solver in the top-2 principal components,\nindicating that the trajectory evolution is intrinsically low dimensional and can be captured by a small number of degrees of freedom. Use \n{ \nv \nt \n} \nt \n= \n0 \nT \n− \n1 \n\\{v_{t}\\}_{t=0}^{T-1} \ndenote the velocity sequence.\nUnder the low rank assumption, each velocity can be expressed as a linear combination of a small number of basis directions: \nv \nt \n= \n∑ \nk \n= \n1 \nr \nα \nt \n, \nk \n​ \nu \nk \n+ \nϵ \nt \n. \nv_{t}=\\sum_{k=1}^{r}\\alpha_{t,k}u_{k}+\\epsilon_{t}. \n(6) \nIn practice, we choose \nv \n0 \nv_{0} \nand \nv \n7 \nv_{7} \nas anchor velocities, as they respectively represent early stage global direction and mid trajectory refinement,\nproviding a sufficiently good basis to capture the dominant dynamics under the low rank assumption. Namely the initial velocity \nv \n0 \nv_{0} \nand a representative mid trajectory velocity \nv \n7 \nv_{7} \n, leading: \nv \nt \n≈ \na \nt \n​ \nv \n0 \n+ \nb \nt \n​ \nv \n7 \n+ \nϵ \nt \n. \nv_{t}\\approx a_{t}v_{0}+b_{t}v_{7}+\\epsilon_{t}. \n(7) \nUnder Euler integration, the final state is given by: \nx \nT \n= \nx \n0 \n+ \n∑ \nt \n= \n0 \nT \n− \n1 \nΔ \n​ \nt \n⋅ \nv \nt \n. \nx_{T}=x_{0}+\\sum_{t=0}^{T-1}\\Delta t\\cdot v_{t}. \n(8) \nSubstituting the low rank approximation yields: \nx \nT \n≈ \nx \n0 \n+ \nα \n​ \nv \n0 \n+ \nβ \n​ \nv \n7 \n+ \nb \n, \nx_{T}\\approx x_{0}+\\alpha v_{0}+\\beta v_{7}+b, \n(9) \nwhere \nα \n, \nβ \n\\alpha,\\beta \naggregate temporal contributions and \nb \nb \nabsorbs residual errors. As illustrated in Fig. \n3 \n, this formulation allows us to reconstruct the full trajectory using only two representative steps, effectively reducing the multi step solver to a compact 2-step formulation. The coefficients \n( \nα \n, \nβ \n, \nb \n) \n(\\alpha,\\beta,b) \ndepend on the observation and are not directly available in practice. To estimate these parameters, we introduce a lightweight adaptor \ng \nϕ \ng_{\\phi} \nthat directly predicts: \n( \nα \n, \nβ \n, \nb \n) \n= \ng \nϕ \n​ \n( \nv \n0 \n) \n. \n(\\alpha,\\beta,b)=g_{\\phi}(v_{0}). \n(10) \nTraining the adaptor by minimizing the discrepancy between the reconstructed trajectory using the compressed 2-step formulation and the original full step trajectory in practice overall: \nmin \nϕ \n⁡ \n𝔼 \no \n∼ \n𝒟 \ncal \n​ \n[ \n‖ \nx \nT \n( \n2 \n) \n− \nx \nT \n( \n10 \n) \n‖ \n2 \n2 \n] \n. \n\\min_{\\phi}\\;\\mathbb{E}_{o\\sim\\mathcal{D}_{\\text{cal}}}\\Big[\\|x_{T}^{(2)}-x_{T}^{(10)}\\|_{2}^{2}\\Big]. \n(11) \nIV \nExperiment \nIV-A \nExperimental Setup \nSimulation Benchmark. \nWe evaluate our framework on the LIBERO and RobotWin benchmark \n[ \n19 \n, \n6 \n] \n, these two widely used simulation suites for tabletop manipulation tasks. The model takes \n224 \n× \n224 \n224\\times 224 \nRGB observations and natural language instructions as input and directly outputs joint space actions for 7-DoF manipulation. Success rate is adopted as the primary evaluation metric. \nReal Robot Platform. \nTo validate the proposed acceleration framework in real world settings, we deploy our method on the \nMarvin Pro \nrobotic platform, a bimanual robot with two 7-DoF arms.\nVisual observations are provided by three RGB-D cameras: a head mounted Intel RealSense D435 and two wrist cameras SHW 5G. Demonstration data are collected via teleoperation using a Meta Quest 3. The policy outputs actions in Cartesian space control. \nIV-B \nSimulation Results \nTABLE II: \nInference time breakdown and computational cost on LIBERO and RoboTwin.\nNumbers in parentheses indicate relative values normalized to \nπ \n0.5 \n\\pi_{0.5} \nand \nπ \n0 \n\\pi_{0} \n(100.0%). \nLIBERO Benchmark \nMethod \nSR (%) \n↑ \n\\uparrow \nViT (ms) \n↓ \n\\downarrow \nLLM (ms) \n↓ \n\\downarrow \nAction Expert (ms) \n↓ \n\\downarrow \nTotal (ms) \n↓ \n\\downarrow \nFPS \n↑ \n\\uparrow \nTFLOPs \n↓ \n\\downarrow \nπ \n0.5 \n\\pi_{0.5} \n94.4 \n40.1 \n(100%) \n42.5 \n(100%) \n212.6 \n(100%) \n293.2 \n(100%) \n3.4 \n(100%) \n4.48 \n(100%) \nToMe \n[ \n4 \n] \n75.3 \n31.8 \n(79%) \n32.8 \n(77%) \n202.3 \n(95%) \n266.9 \n(91%) \n3.7 \n(109%) \n3.42 \n(76%) \nToFu \n[ \n23 \n] \n71.6 \n31.2 \n(78%) \n30.1 \n(71%) \n204.2 \n(96%) \n265.5 \n(91%) \n3.8 \n(112%) \n3.25 \n(73%) \nV2Drop \n[ \n5 \n] \n68.2 \n32.4 \n(81%) \n29.1 \n(68%) \n202.8 \n(95%) \n264.3 \n(90%) \n3.8 \n(112%) \n3.18 \n(71%) \nSnapKV \n[ \n17 \n] \n89.8 \n27.2 \n(68%) \n26.1 \n(61%) \n196.3 \n(92%) \n249.6 \n(85%) \n4.0 \n(118%) \n3.62 \n(81%) \nSparseVLM \n[ \n40 \n] \n92.2 \n30.2 \n(75%) \n31.1 \n(73%) \n199.6 \n(94%) \n260.9 \n(89%) \n3.8 \n(112%) \n3.85 \n(86%) \nDART \n[ \n35 \n] \n91.8 \n24.6 \n(61%) \n22.8 \n(54%) \n201.7 \n(95%) \n249.1 \n(85%) \n4.0 \n(118%) \n3.41 \n(76%) \nVLA-cache \n[ \n33 \n] \n90.2 \n28.2 \n(70%) \n20.2 \n(48%) \n198.2 \n(93%) \n246.6 \n(84%) \n4.1 \n(121%) \n3.57 \n(80%) \nOurs \n93.8 \n38.6 \n(96%) \n42.3 \n(99%) \n40.9 \n(19%) \n121.8 \n(42%) \n8.2 \n(241%) \n1.23 \n(64%) \nRoboTwin 2.0 Benchmark \nMethod \nTOP10 SR (%) \n↑ \n\\uparrow \nViT (ms) \n↓ \n\\downarrow \nLLM (ms) \n↓ \n\\downarrow \nAction Expert (ms) \n↓ \n\\downarrow \nTotal (ms) \n↓ \n\\downarrow \nFPS \n↑ \n\\uparrow \nTFLOPs \n↓ \n\\downarrow \nπ \n0 \n\\pi_{0} \n82.2 \n41.25 \n(100%) \n26.05 \n(100%) \n226.85 \n(100%) \n298.46 \n(100%) \n3.35 \n(100%) \n4.38 \n(100%) \nToMe \n[ \n4 \n] \n66.1 \n37.11 \n(90%) \n26.18 \n(101%) \n200.60 \n(88%) \n268.97 \n(90%) \n3.72 \n(111%) \n3.35 \n(76%) \nToFu \n[ \n31 \n] \n60.4 \n36.50 \n(88%) \n25.96 \n(100%) \n199.34 \n(88%) \n265.00 \n(89%) \n3.77 \n(113%) \n3.38 \n(77%) \nV2Drop \n[ \n5 \n] \n59.8 \n36.03 \n(87%) \n26.15 \n(100%) \n198.25 \n(87%) \n264.70 \n(89%) \n3.78 \n(113%) \n3.60 \n(82%) \nSnapKV \n[ \n17 \n] \n78.3 \n34.31 \n(83%) \n25.68 \n(99%) \n188.30 \n(83%) \n252.87 \n(85%) \n3.95 \n(118%) \n3.90 \n(89%) \nSparseVLM \n[ \n40 \n] \n76.4 \n36.58 \n(89%) \n25.89 \n(99%) \n200.29 \n(88%) \n265.98 \n(89%) \n3.76 \n(112%) \n3.85 \n(88%) \nOurs \n81.5 \n39.6 \n(96%) \n25.8 \n(99%) \n43.1 \n(19%) \n125.4 \n(42%) \n8.0 \n(239%) \n2.80 \n(64%) \nWe evaluate our method on the LIBERO benchmark and compare it with representative VLA baselines.\nAs shown in Table \nI \n, our approach consistently maintains competitive task performance while significantly reducing the number of sampling steps overall. \nIn particular, applying our method to \nπ \n0.5 \n\\pi_{0.5} \nachieves a mean success rate of 93.8%, broadly comparable to the original \nπ \n0.5 \n\\pi_{0.5} \nand X-VLA, despite significantly reducing the sampling process from 10 steps to 2. This strongly suggests that a substantial portion of iterative updates in flow based policies may be largely redundant. Meanwhile, our method substantially improves efficiency, reducing inference latency from 286.9 ms to 121.2 ms while correspondingly increasing control frequency from 3.5 FPS to 8.2 FPS. Similar trends are observed for \nπ \n0 \n\\pi_{0} \n, demonstrating that the proposed step compression strategy generalizes across different policy backbones. \nCompared to prior methods that primarily optimize perception or language modules, our approach directly and effectively reduces the dominant cost in action generation, thereby ultimately leading to more substantial overall end to end speedup in practice. \nMoreover, the efficiency gains are achieved without introducing additional model complexity or training overhead. Overall, these results clearly demonstrate a favorable trade off between efficiency and performance, making the approach suitable for real time robotic deployment without sacrificing task performance. \nIV-C \nInference Efficiency Analysis \nWe analyze the source of acceleration by decomposing the inference pipeline into perception (ViT), language reasoning (LLM), and action generation (Action Expert), as summarized in Table \nII \n. \nThe results clearly show that, in the evaluated VLA models, the primary computational bottleneck lies in the Action Expert, which largely dominates the overall latency, while the ViT and LLM contribute a relatively much smaller portion overall. \nOur method directly targets this bottleneck. While leaving the ViT and LLM latency largely unchanged, it significantly reduces the cost of the Action Expert, leading to a substantial reduction in end to end latency and a corresponding increase in control frequency. \nThis suggests that a major source of inefficiency originates from the multi step policy sampling process. In contrast, many existing efficiency approaches primarily focus on optimizing perception or language modules, which may lead to limited end to end gains when action generation dominates the computational cost. \nMoreover, this finding highlights an important system level insight: optimizing upstream modules such as perception or language reasoning alone may yield limited overall acceleration when downstream policy execution remains the dominant bottleneck. In contrast, directly reducing the computational cost of action generation leads to more substantial end to end efficiency gains, in practice overall, emphasizing the importance of holistic optimization across the entire VLA pipeline. Overall, these results clearly highlight that policy level compression provides an effective strategy for improving system level efficiency in flow based VLA models, achieving both high efficiency and competitive performance in practice. \nIV-D \nSystem Level Ablation \nTABLE III: \nSystem level ablation of our method. \nWe report success rate and efficiency on Libero.\n“TokenReuse” enables temporal token reuse in the vision encoder, and “2-Step” compresses flow matching from 10 steps to 2 steps. \nMethod \nTokenReuse \nEfficient Policy \nMean SR (%) \nViT (ms) \n↓ \n\\downarrow \nLLM (ms) \n↓ \n\\downarrow \nAction (ms) \n↓ \n\\downarrow \nTotal (ms) \n↓ \n\\downarrow \n/ FPS \n↑ \n\\uparrow \nBaseline ( \nπ \n0.5 \n\\pi_{0.5} \n, 10-step) \n✗ \n✗ \n94.4 \n40.1 \n42.5 \n212.6 \n293.2 / 3.4 \nToken Reuse \n✓ \n✗ \n93.9 \n28.5 \n42.6 \n211.8 \n282.9 / 3.5 \nEfficient Policy \n✗ \n✓ \n94.1 \n40.0 \n42.4 \n41.5 \n123.9 / 8.1 \nOurs \n✓ \n✓ \n93.8 \n28.4 \n42.3 \n40.9 \n111.6 / 9.0 \nFig. 5: \nReal world manipulation performance on the Marvin Pro robot. \nLeft: \nRepresentative task snapshots from six manipulation tasks:\n(a) put the blue block on the plate,\n(b) place the red block onto the blue plate,\n(c) put the red block into the box,\n(d) stack the red block on top of the blue block,\n(e) pick up the dog toy and place it on the plate,\n(f) place the blue block into the red box. \nRight: \nTask level success rate comparison between \nπ \n0.5 \n\\pi_{0.5} \nwith the standard 10-step policy and our method. \nTABLE IV: \nReal robot evaluation. \nWe report task success rate (SR) and success rate within 30 seconds (SR@30s) across six manipulation tasks. \nTask \nπ \n0.5 \n\\pi_{0.5} \nπ \n0.5 \n\\pi_{0.5} \n(Ours) \nSR (%) \nSR@30s (%) \nSR (%) \nSR@30s (%) \n(a) Put the block on the plate \n98.7 \n(100%) \n78.7 \n(79.7%) \n97.3 \n(98.6%) \n89.3 \n(90.5%) \n(b) Place the red cube onto the plate \n97.3 \n(100%) \n79.3 \n(81.5%) \n92.0 \n(94.6%) \n82.0 \n(84.3%) \n(c) Place the red cube in the box \n98.3 \n(100%) \n81.3 \n(82.7%) \n96.7 \n(98.4%) \n91.7 \n(93.3%) \n(d) Place the dog toy onto the plate \n99.4 \n(100%) \n68.4 \n(68.8%) \n98.4 \n(99.0%) \n75.4 \n(75.9%) \n(e) Place the red cube onto the blue cube \n96.8 \n(100%) \n66.8 \n(69.0%) \n94.4 \n(97.5%) \n65.4 \n(67.6%) \n(f) Place the blue cube in the red box \n95.2 \n(100%) \n88.2 \n(92.6%) \n93.6 \n(98.3%) \n90.6 \n(95.2%) \nMean \n97.2 \n(100%) \n77.1 \n(79.3%) \n95.4 \n(98.1%) \n82.3 \n(84.7%) \nWe analyze the individual contribution of each component in Table \nIII \n, including temporal token reuse in the vision encoder and the proposed 2-step efficient policy. Enabling Token Reuse alone reduces the ViT latency from 40.1 ms to 28.5 ms with almost no performance degradation (93.9% vs. 94.4%), showing that substantial temporal redundancy exists in visual tokens across consecutive frames. Compared to Token Reuse, the Efficient Policy contributes the majority of the latency reduction, further confirming that action generation is the dominant source of computational cost. \nApplying the Efficient Policy alone dramatically reduces the Action Expert latency from 212.6 ms to 41.5 ms, significantly lowering the total inference time from 293.2 ms to 123.9 ms while maintaining comparable task performance (94.1%). This suggests that compressing the multi step flow matching process largely maintains action performance while reducing redundant policy updates. \nCombining both components yields the full model, achieving the lowest latency (111.6 ms, 9.0 FPS) with minimal performance drop (93.8%). These results validate that two components target different parts of the pipeline and provide complementary gains, enabling system level acceleration without sacrificing task success rate. \nIV-E \nReal World Evaluation \nFig. 6: \nTask rollout comparison under a fixed time budget. \nEach row shows a rollout trajectory from \nT \n= \n0 \nT=0 \nto \nT \n= \n30 \nT=30 \nfor representative manipulation tasks.\nThe top three rows correspond to \nπ \n0.5 \n\\pi_{0.5} \nwith our 2-step compressed policy, while the bottom three rows show the original \nπ \n0.5 \n\\pi_{0.5} \npolicy.\nEach column visualizes the robot state at different timestamps during execution. The results show that our compressed policy consistently completes tasks within the time budget while preserving stable manipulation behavior. The results show that our compressed policy consistently completes tasks within the time budget while preserving stable manipulation behavior. \nWe further validate our method on a Marvin Pro Robot, as shown in Fig. \n5 \n.\nAcross six representative tasks, our 2-step policy achieves a comparable overall success rate to the original \nπ \n0.5 \n\\pi_{0.5} \n(95.4% vs. 97.2%), while consistently improving the time constrained success rate from 77.1% to 82.3% (Table \nIV \n). \nThis improvement clearly indicates that reducing policy latency increases the effective control frequency, allowing the robot to react more promptly to state deviations and complete long horizon tasks within the given time budget. Qualitatively (Fig. \n5 \n), the compressed policy consistently maintains stable and precise manipulation behavior across tasks requiring multi stage execution, without introducing additional failure modes. \nPer task results suggest that the gains mainly arise from faster task completion rather than sacrificing accuracy, implying that step compression preserves the underlying action trajectory while removing redundant intermediate updates. This indicates that the essential geometric structure of the trajectory is maintained while unnecessary iterative refinements are effectively eliminated, leading to more efficient policy execution. Consistent observations from rollout trajectories show in Fig. \n6 \nconfirm 2-step policy produces smooth and goal directed behaviors under time constrained execution. The resulting trajectories remain stable and coherent across different tasks, without introducing oscillations or degraded control precision, demonstrating that the compressed policy retains reliable dynamics despite significantly reduced inference steps. \nV \nConclusion, Limitations and Future Work \nWe presented a system level acceleration framework for Vision-Language-Action models that reduces temporal redundancy in both perception and policy inference. By combining temporally aware visual token reuse with a compressed 2-step flow matching policy, the proposed method significantly improves inference efficiency while maintaining competitive manipulation performance. Experiments on the LIBERO benchmark and real robot tasks demonstrate that our approach achieves a favorable balance between task success rate and real time control efficiency. Nevertheless, several limitations remain. The compressed policy is mainly validated on short horizon manipulation tasks, and its effectiveness for long horizon planning or highly dynamic environments requires further investigation. In future work, we will explore adaptive step scheduling strategies and extend the framework to more diverse tasks. \nReferences \n[1] \nA. Awadalla, I. Gao, J. Gardner, J. Hessel, Y. Hanafy, W. Zhu, K. Marathe, Y. Bitton, S. Gadre, S. Sagawa, \net al. \n(2023) \nOpenflamingo: an open-source framework for training large autoregressive vision-language models \n. \narXiv preprint arXiv:2308.01390 \n. \nCited by: \n§I \n. \n[2] \nK. Black \net al. \n(2024) \nPi0: a vision-language-action flow model for general robot control \n. \nRobotics: Science and Systems XXI \n. \nCited by: \n§I \n. \n[3] \nK. Black, N. Brown, D. Driess, A. Esmail, M. Equi, C. Finn, N. Fusai, L. Groom, K. Hausman, B. Ichter, \net al. \n(2024) \nPi0: a vision-language-action flow model for general robot control \n. \narXiv preprint arXiv:2410.24164 \n. \nCited by: \n§II-A \n, \nTABLE I \n. \n[4] \nD. Bolya, C. Fu, X. Dai, P. Zhang, C. Feichtenhofer, and J. Hoffman \n(2022) \nToken merging: your vit but faster \n. \narXiv preprint arXiv:2210.09461 \n. \nCited by: \nTABLE II \n, \nTABLE II \n. \n[5] \nJ. Chen, X. Liu, Z. Wen, Y. Wang, S. Huang, and H. Chen \n(2025) \nVariation-aware vision token dropping for faster large vision-language models \n. \nExternal Links: \n2509.01552 \n, \nLink \nCited by: \nTABLE II \n, \nTABLE II \n. \n[6] \nT. Chen, Z. Chen, B. Chen, Z. Cai, Y. Liu, Z. Li, Q. Liang, X. Lin, Y. Ge, Z. Gu, \net al. \n(2025) \nRobotwin 2.0: a scalable data generator and benchmark with strong domain randomization for robust bimanual robotic manipulation \n. \narXiv preprint arXiv:2506.18088 \n. \nCited by: \n§IV-A \n. \n[7] \nC. Chi, Z. Xu, S. Feng, E. Cousineau, Y. Du, B. Burchfiel, R. Tedrake, and S. Song \n(2025) \nDiffusion policy: visuomotor policy learning via action diffusion \n. \nThe International Journal of Robotics Research \n44 \n( \n10-11 \n), \npp. 1684–1704 \n. \nCited by: \n§II-D \n. \n[8] \nF. Croitoru, V. Hondru, R. T. Ionescu, and M. Shah \n(2023) \nDiffusion models in vision: a survey \n. \nIEEE transactions on pattern analysis and machine intelligence \n45 \n( \n9 \n), \npp. 10850–10869 \n. \nCited by: \n§I \n. \n[9] \nA. Dosovitskiy \n(2020) \nAn image is worth 16x16 words: transformers for image recognition at scale \n. \narXiv preprint arXiv:2010.11929 \n. \nCited by: \n§II-B \n. \n[10] \nZ. Fu, T. Z. Zhao, and C. Finn \n(2024) \nMobile aloha: learning bimanual mobile manipulation with low-cost whole-body teleoperation \n. \narXiv preprint arXiv:2401.02117 \n. \nCited by: \n§I \n. \n[11] \nK. Han, Y. Wang, H. Chen, X. Chen, J. Guo, Z. Liu, Y. Tang, A. Xiao, C. Xu, Y. Xu, \net al. \n(2022) \nA survey on vision transformer \n. \nIEEE transactions on pattern analysis and machine intelligence \n45 \n( \n1 \n), \npp. 87–110 \n. \nCited by: \n§I \n. \n[12] \nA. G. Howard, M. Zhu, B. Chen, D. Kalenichenko, W. Wang, T. Weyand, M. Andreetto, and H. Adam \n(2017) \nMobilenets: efficient convolutional neural networks for mobile vision applications \n. \narXiv preprint arXiv:1704.04861 \n. \nCited by: \n§II-B \n. \n[13] \nP. Intelligence, K. Black, N. Brown, J. Darpinian, K. Dhabalia, D. Driess, A. Esmail, M. Equi, C. Finn, N. Fusai, \net al. \n(2025) \nPi-0.5: A Vision-Language-Action Model with Open-World Generalization \n. \narXiv preprint arXiv:2504.16054 \n. \nCited by: \nTABLE I \n. \n[14] \nM. Janner, Y. Du, J. B. Tenenbaum, and S. Levine \n(2022) \nPlanning with diffusion for flexible behavior synthesis \n. \narXiv preprint arXiv:2205.09991 \n. \nCited by: \n§II-D \n. \n[15] \nM. J. Kim, K. Pertsch, S. Karamcheti, T. Xiao, A. Balakrishna, S. Nair, R. Rafailov, E. Foster, G. Lam, P. Sanketi, \net al. \n(2024) \nOpenvla: an open-source vision-language-action model \n. \narXiv preprint arXiv:2406.09246 \n. \nCited by: \n§I \n, \n§II-A \n, \nTABLE I \n. \n[16] \nJ. Li, D. Li, C. Xiong, and S. Hoi \n(2022) \nBlip: bootstrapping language-image pre-training for unified vision-language understanding and generation \n. \nIn \nInternational conference on machine learning \n, \npp. 12888–12900 \n. \nCited by: \n§I \n. \n[17] \nY. Li, Y. Huang, B. Yang, B. Venkitesh, A. Locatelli, H. Ye, T. Cai, P. Lewis, and D. Chen \n(2024) \nSnapkv: llm knows what you are looking for before generation \n. \nAdvances in Neural Information Processing Systems \n37 \n, \npp. 22947–22970 \n. \nCited by: \nTABLE II \n, \nTABLE II \n. \n[18] \nY. Lipman, R. T. Chen, H. Ben-Hamu, M. Nickel, and M. Le \n(2022) \nFlow matching for generative modeling \n. \narXiv preprint arXiv:2210.02747 \n. \nCited by: \n§I \n, \n§II-D \n. \n[19] \nB. Liu, Y. Zhu, C. Gao, Y. Feng, Q. Liu, Y. Zhu, and P. Stone \n(2023) \nLibero: benchmarking knowledge transfer for lifelong robot learning \n. \nAdvances in Neural Information Processing Systems \n36 \n, \npp. 44776–44791 \n. \nCited by: \n§IV-A \n. \n[20] \nZ. Liu, Y. Lin, Y. Cao, H. Hu, Y. Wei, Z. Zhang, S. Lin, and B. Guo \n(2021) \nSwin transformer: hierarchical vision transformer using shifted windows \n. \nIn \nProceedings of the IEEE/CVF international conference on computer vision \n, \npp. 10012–10022 \n. \nCited by: \n§II-B \n. \n[21] \nC. Lu, Y. Zhou, F. Bao, J. Chen, C. Li, and J. Zhu \n(2025) \nDpm-solver++: fast solver for guided sampling of diffusion probabilistic models \n. \nMachine Intelligence Research \n, \npp. 1–22 \n. \nCited by: \n§II-D \n. \n[22] \nY. Ma, Z. Song, Y. Zhuang, J. Hao, and I. King \n(2024) \nA survey on vision-language-action models for embodied ai \n. \narXiv preprint arXiv:2405.14093 \n. \nCited by: \n§I \n. \n[23] \nP. Maini, Z. Feng, A. Schwarzschild, Z. C. Lipton, and J. Z. Kolter \n(2024) \nTofu: a task of fictitious unlearning for llms \n. \narXiv preprint arXiv:2401.06121 \n. \nCited by: \nTABLE II \n. \n[24] \nT. Pearce, T. Rashid, A. Kanervisto, D. Bignell, M. Sun, R. Georgescu, S. V. Macua, S. Z. Tan, I. Momennejad, K. Hofmann, \net al. \n(2023) \nImitating human behaviour with diffusion models \n. \narXiv preprint arXiv:2301.10677 \n. \nCited by: \n§II-D \n. \n[25] \nK. Pertsch, K. Stachowicz, B. Ichter, D. Driess, S. Nair, Q. Vuong, O. Mees, C. Finn, and S. Levine \n(2025) \nFast: efficient action tokenization for vision-language-action models \n. \narXiv preprint arXiv:2501.09747 \n. \nCited by: \n§I \n. \n[26] \nA. Radford, J. W. Kim, C. Hallacy, A. Ramesh, G. Goh, S. Agarwal, G. Sastry, A. Askell, P. Mishkin, J. Clark, \net al. \n(2021) \nLearning transferable visual models from natural language supervision \n. \nIn \nInternational conference on machine learning \n, \npp. 8748–8763 \n. \nCited by: \n§I \n. \n[27] \nT. Salimans and J. Ho \n(2022) \nProgressive distillation for fast sampling of diffusion models \n. \narXiv preprint arXiv:2202.00512 \n. \nCited by: \n§II-D \n. \n[28] \nR. Sapkota, Y. Cao, K. I. Roumeliotis, and M. Karkee \n(2025) \nVision-language-action models: concepts, progress, applications and challenges \n. \narXiv preprint arXiv:2505.04769 \n. \nCited by: \n§II-A \n. \n[29] \nX. Tan, Y. Yang, P. Ye, J. Zheng, B. Bai, X. Wang, J. Hao, and T. Chen \n(2025) \nThink twice, act once: token-aware compression and action reuse for efficient inference in vision-language-action models \n. \narXiv preprint arXiv:2505.21200 \n. \nCited by: \n§I \n. \n[30] \nJ. Tang, Y. Sun, Y. Zhao, S. Yang, Y. Lin, Z. Zhang, J. Hou, Y. Lu, Z. Liu, and S. Han \n(2025) \nVlash: real-time vlas via future-state-aware asynchronous inference \n. \narXiv preprint arXiv:2512.01031 \n. \nCited by: \n§I \n. \n[31] \nY. Wang, X. Chen, L. Cao, W. Huang, F. Sun, and Y. Wang \n(2022) \nMultimodal token fusion for vision transformers \n. \nIn \nProceedings of the IEEE/CVF conference on computer vision and pattern recognition \n, \npp. 12186–12195 \n. \nCited by: \nTABLE II \n. \n[32] \nJ. Wen, Y. Zhu, J. Li, M. Zhu, Z. Tang, K. Wu, Z. Xu, N. Liu, R. Cheng, C. Shen, \net al. \n(2025) \nTinyvla: towards fast, data-efficient vision-language-action models for robotic manipulation \n. \nIEEE Robotics and Automation Letters \n. \nCited by: \n§I \n, \n§II-A \n. \n[33] \nS. Xu, Y. Wang, C. Xia, D. Zhu, T. Huang, and C. Xu \n(2025) \nVla-cache: towards efficient vision-language-action model via adaptive token caching in robotic manipulation \n. \narXiv e-prints \n, \npp. arXiv–2502 \n. \nCited by: \n§I \n, \nTABLE II \n. \n[34] \nY. Yang, Y. Wang, Z. Wen, L. Zhongwei, C. Zou, Z. Zhang, C. Wen, and L. Zhang \n(2025) \nEfficientvla: training-free acceleration and compression for vision-language-action models \n. \narXiv preprint arXiv:2506.10100 \n. \nCited by: \nTABLE I \n. \n[35] \nS. Yin, K. Yin, Y. Liu, W. Chen, and L. Lin \n(2025) \nDART: differentiable dynamic adaptive region tokenizer for vision foundation models \n. \narXiv preprint arXiv:2506.10390 \n. \nCited by: \nTABLE II \n. \n[36] \nY. Yu, X. Si, C. Hu, and J. Zhang \n(2019) \nA review of recurrent neural networks: lstm cells and network architectures \n. \nNeural computation \n31 \n( \n7 \n), \npp. 1235–1270 \n. \nCited by: \n§II-C \n. \n[37] \nY. Yue, Y. Wang, B. Kang, Y. Han, S. Wang, S. Song, J. Feng, and G. Huang \n(2024) \nDeer-vla: dynamic inference of multimodal large language models for efficient robot execution \n. \nAdvances in Neural Information Processing Systems \n37 \n, \npp. 56619–56643 \n. \nCited by: \n§I \n. \n[38] \nX. Zhai, B. Mustafa, A. Kolesnikov, and L. Beyer \n(2023) \nSigmoid loss for language image pre-training \n. \nIn \nProceedings of the IEEE/CVF international conference on computer vision \n, \npp. 11975–11986 \n. \nCited by: \n§II-A \n. \n[39] \nX. Zhang, X. Zhou, M. Lin, and J. Sun \n(2018) \nShufflenet: an extremely efficient convolutional neural network for mobile devices \n. \nIn \nProceedings of the IEEE conference on computer vision and pattern recognition \n, \npp. 6848–6856 \n. \nCited by: \n§II-B \n. \n[40] \nY. Zhang, C. Fan, J. Ma, W. Zheng, T. Huang, K. Cheng, D. Gudovskiy, T. Okuno, Y. Nakata, K. Keutzer, \net al. \n(2024) \nSparsevlm: visual token sparsification for efficient vision-language model inference \n. \narXiv preprint arXiv:2410.04417 \n. \nCited by: \nTABLE II \n, \nTABLE II \n. \n[41] \nT. Z. Zhao, V. Kumar, S. Levine, and C. Finn \n(2023) \nLearning fine-grained bimanual manipulation with low-cost hardware \n. \narXiv preprint arXiv:2304.13705 \n. \nCited by: \n§I \n. \n[42] \nJ. Zheng, J. Li, Z. Wang, D. Liu, X. Kang, Y. Feng, Y. Zheng, J. Zou, Y. Chen, J. Zeng, \net al. \n(2025) \nX-vla: soft-prompted transformer as scalable cross-embodiment vision-language-action model \n. \narXiv preprint arXiv:2510.10274 \n. \nCited by: \nTABLE I \n. \n[43] \nB. Zitkovich, T. Yu, S. Xu, P. Xu, T. Xiao, F. Xia, J. Wu, P. Wohlhart, S. Welker, A. Wahid, \net al. \n(2023) \nRt-2: vision-language-action models transfer web knowledge to robotic control \n. \nIn \nConference on Robot Learning \n, \npp. 2165–2183 \n. \nCited by: \n§I \n, \n§II-A \n. \nAppendix A \nImplementation Details \nHardware Setup. \nAll simulation experiments are conducted on a workstation equipped with an NVIDIA A100 GPU, while real-world deployment runs on a workstation equipped with an NVIDIA RTX 4090 GPU. Table \nV \nsummarizes the hardware configurations used for simulation and real-world inference. \nTABLE V: \nHardware configuration for simulation and real-world inference. \nComponent \nSimulation \nReal Robot \nGPU \nNVIDIA A100 \nNVIDIA RTX 4090 \nCPU \nIntel Xeon Platinum 8368 \nAMD Ryzen 9 9950X3D \nMemory \n80 GB \n48 GB \nFramework \nPyTorch \nPyTorch \nPrecision \nFP16 \nFP16 \nAppendix B \nEfficiency Analysis \nWe further analyze the efficiency of our framework from two aspects:\n(1) reducing the number of flow-matching solver steps in the policy network, and\n(2) applying temporal token reuse in the visual encoder. \nEffect of Flow Matching Solver Steps. \nWe first analyze the inference speedup obtained by reducing the number of flow matching solver steps.\nLet \nN \nN \ndenote the number of solver steps used during inference.\nSince each step requires a forward pass through the policy network, the inference latency approximately scales linearly with \nN \nN \n. \nTable \nVI \nreports the latency and relative speedup under different solver step configurations.\nThe baseline corresponds to the original policy using \nN \n= \n10 \nN=10 \nsteps. \nTABLE VI: \nInference latency and speedup under different solver step numbers \nN \nN \n. \nSteps ( \nN \nN \n) \nLatency (ms) \nSpeedup \n10 (baseline) \n286.9 \n1.0 \n× \n1.0\\times \n8 \n230.1 \n1.25 \n× \n1.25\\times \n6 \n178.5 \n1.61 \n× \n1.61\\times \n4 \n145.7 \n1.97 \n× \n1.97\\times \n2 (ours) \n121.2 \n2.37 \n× \n2.37\\times \nAs expected, reducing the solver steps leads to substantial latency reduction.\nHowever, naive step reduction often causes noticeable degradation in task success rate due to inaccurate trajectory integration.\nOur proposed 2-step compressed solver preserves the dominant flow trajectory through the low-rank velocity approximation described in Sec. 3.3, enabling aggressive step reduction while maintaining stable manipulation performance. \nEffect of Temporal Token Reuse Ratios. \nFig. 7: \nReal robot platform. \nDual-arm robot with 7-DoF manipulators, SHW 5G wrist modules, and KernalMind grippers.\nA RealSense 435 camera is mounted on the head for visual input. \nWe further analyze the effect of different token reuse ratios in the visual encoder.\nLet \nr \nr \ndenote the proportion of tokens that are recomputed at each timestep, while the remaining tokens are reused from the previous frame. \nTable \nVII \nreports the task success rate under different token update ratios.\nWe observe that reducing the token update ratio slightly affects perception fidelity, which may lead to a gradual decrease in task success rate.\nHowever, moderate reuse ratios still maintain strong performance, indicating that most visual tokens remain temporally stable across adjacent frames. \nIn practice, we find that updating approximately \n40 \n% \n40\\% \nof the tokens provides a good balance between visual representation accuracy and computational efficiency, and this configuration is adopted in our final system. \nTABLE VII: \nEffect of different token update ratios \nr \nr \non task success rate. \nUpdate Ratio ( \nr \nr \n) \nMean SR (%) \n1.0 (baseline) \n94.4 \n0.2 \n94.1 \n0.3 \n94.0 \n0.4 \n93.8 \n0.5 \n92.6 \n0.6 \n91.8 \nAppendix C \nFull RoboTwin Benchmark Results. \nWe further report detailed evaluation results on the RoboTwin benchmark, which contains a diverse set of manipulation tasks covering object relocation, stacking, and interaction scenarios.\nAs shown in Table \nVIII \n, our method achieves competitive success rates across a wide range of RoboTwin tasks, maintaining performance comparable to the baseline while outperforming other acceleration methods. \nIn addition, Table \nIX \ndemonstrates that our approach significantly reduces inference latency, achieving more than 2 \n× \n\\times \nspeedup compared to the base model. \nTask \nBase \nOurs \nToMe \nToFu \nV2Drop \nSnapKV \nSparseVLM \nadjust_bottle \n85 \n72 \n70 \n64 \n62 \n81 \n81 \nbeat_block_hammer \n76 \n74 \n60 \n60 \n2 \n18 \n60 \nblocks_ranking_rgb \n46 \n36 \n40 \n32 \n10 \n0 \n36 \nblocks_ranking_size \n6 \n2 \n12 \n14 \n10 \n0 \n13 \nclick_alarmclock \n68 \n48 \n52 \n48 \n46 \n64 \n64 \nclick_bell \n40 \n34 \n38 \n38 \n18 \n30 \n38 \ndump_bin_bigbin \n84 \n88 \n68 \n62 \n62 \n80 \n80 \ngrab_roller \n92 \n94 \n76 \n70 \n68 \n88 \n88 \nhandover_block \n50 \n52 \n16 \n6 \n30 \n0 \n11 \nhandover_mic \n87 \n92 \n68 \n62 \n64 \n83 \n83 \nhanging_mug \n6 \n10 \n0 \n0 \n0 \n0 \n0 \nlift_pot \n52 \n68 \n46 \n44 \n10 \n38 \n45 \nmove_can_pot \n60 \n56 \n32 \n16 \n16 \n10 \n24 \nmove_pillbottle_pad \n32 \n30 \n20 \n20 \n12 \n14 \n20 \nmove_playingcard_away \n52 \n28 \n24 \n16 \n12 \n20 \n20 \nmove_stapler_pad \n0 \n0 \n0 \n0 \n0 \n0 \n0 \nopen_laptop \n80 \n36 \n50 \n56 \n42 \n28 \n53 \nopen_microwave \n72 \n66 \n78 \n78 \n26 \n0 \n78 \npick_diverse_bottles \n40 \n56 \n38 \n38 \n6 \n6 \n38 \npick_dual_bottles \n58 \n70 \n58 \n54 \n28 \n12 \n56 \nplace_a2b_left \n26 \n18 \n20 \n16 \n14 \n8 \n18 \nplace_a2b_right \n10 \n10 \n14 \n16 \n2 \n4 \n15 \nplace_bread_basket \n38 \n32 \n34 \n34 \n22 \n16 \n34 \nplace_bread_skillet \n26 \n40 \n24 \n22 \n12 \n10 \n23 \nplace_burger_fries \n68 \n80 \n55 \n50 \n46 \n64 \n65 \nplace_can_basket \n50 \n48 \n50 \n48 \n32 \n42 \n49 \nplace_cans_plasticbox \n30 \n16 \n10 \n16 \n20 \n0 \n13 \nplace_container_plate \n90 \n89 \n72 \n66 \n66 \n86 \n86 \nplace_dual_shoes \n28 \n22 \n20 \n14 \n6 \n0 \n17 \nplace_empty_cup \n60 \n56 \n46 \n42 \n44 \n57 \n57 \nplace_fan \n10 \n0 \n0 \n0 \n0 \n8 \n0 \nplace_mouse_pad \n8 \n6 \n0 \n0 \n0 \n0 \n0 \nplace_object_basket \n24 \n48 \n20 \n8 \n2 \n0 \n14 \nplace_object_scale \n10 \n12 \n10 \n6 \n0 \n4 \n8 \nplace_object_stand \n68 \n58 \n58 \n36 \n32 \n24 \n47 \nplace_phone_stand \n30 \n32 \n26 \n28 \n8 \n4 \n27 \nplace_shoe \n48 \n46 \n40 \n38 \n22 \n18 \n39 \npress_stapler \n44 \n58 \n20 \n16 \n20 \n28 \n18 \nput_bottles_dustbin \n16 \n24 \n8 \n0 \n0 \n0 \n4 \nput_object_cabinet \n30 \n22 \n18 \n16 \n4 \n0 \n17 \nrotate_qrcode \n56 \n56 \n50 \n36 \n22 \n4 \n43 \nscan_object \n22 \n22 \n20 \n8 \n6 \n10 \n14 \nshake_bottle_horizontally \n96 \n100 \n80 \n72 \n72 \n92 \n92 \nshake_bottle \n92 \n96 \n74 \n68 \n68 \n88 \n88 \nstack_blocks_three \n32 \n32 \n38 \n28 \n0 \n10 \n33 \nstack_blocks_two \n62 \n62 \n48 \n46 \n42 \n28 \n47 \nstack_bowls_three \n44 \n56 \n16 \n8 \n0 \n6 \n12 \nstack_bowls_two \n90 \n90 \n68 \n70 \n50 \n36 \n39 \nstamp_seal \n16 \n36 \n18 \n20 \n2 \n16 \n19 \nturn_switch \n24 \n26 \n22 \n8 \n0 \n20 \n15 \nAverage \n46.68 \n46.10 \n36.50 \n32.28 \n22.76 \n25.10 \n36.82 \nTABLE VIII: \nSuccess rate comparison across tasks under different acceleration methods. \nTask \nBase \nOurs \nToMe \nToFu \nV2Drop \nSnapKV \nSparseVLM \nadjust_bottle \n295.4 \n124.1 \n266.2 \n262.3 \n261.9 \n250.3 \n263.2 \nbeat_block_hammer \n313.1 \n132.1 \n283.3 \n279.3 \n278.9 \n266.9 \n280.1 \nblocks_ranking_rgb \n321.5 \n135.1 \n290.8 \n286.7 \n286.3 \n274.1 \n287.6 \nblocks_ranking_size \n321.2 \n134.3 \n290.6 \n286.4 \n286.1 \n273.8 \n287.3 \nclick_alarmclock \n285.6 \n120.0 \n257.4 \n253.5 \n253.2 \n241.9 \n254.4 \nclick_bell \n295.1 \n124.0 \n267.0 \n263.2 \n262.9 \n251.6 \n264.1 \ndump_bin_bigbin \n305.8 \n128.5 \n275.6 \n271.5 \n271.2 \n259.0 \n272.4 \ngrab_roller \n298.2 \n125.3 \n268.7 \n264.7 \n264.4 \n252.6 \n265.6 \nhandover_block \n307.5 \n129.4 \n278.2 \n274.2 \n273.9 \n262.2 \n275.1 \nhandover_mic \n299.1 \n125.7 \n269.5 \n265.5 \n265.2 \n253.4 \n266.4 \nhanging_mug \n319.4 \n133.8 \n288.9 \n284.8 \n284.5 \n272.3 \n285.7 \nlift_pot \n312.2 \n131.0 \n282.4 \n278.5 \n278.1 \n266.2 \n279.3 \nmove_can_pot \n308.8 \n129.7 \n279.4 \n275.4 \n275.1 \n263.3 \n276.2 \nmove_pillbottle_pad \n307.4 \n128.7 \n278.1 \n274.1 \n273.8 \n262.1 \n275.0 \nmove_playingcard_away \n304.2 \n127.5 \n275.2 \n271.3 \n271.0 \n259.4 \n272.2 \nmove_stapler_pad \n307.1 \n128.6 \n277.8 \n273.9 \n273.6 \n261.8 \n274.7 \nopen_laptop \n315.5 \n132.8 \n285.4 \n281.3 \n281.0 \n268.9 \n282.2 \nopen_microwave \n317.7 \n133.1 \n287.4 \n283.3 \n283.0 \n270.8 \n284.2 \npick_diverse_bottles \n313.2 \n131.7 \n283.4 \n279.4 \n279.0 \n267.0 \n280.2 \npick_dual_bottles \n314.5 \n131.5 \n284.5 \n280.5 \n280.1 \n268.1 \n281.3 \nplace_a2b_left \n305.2 \n128.3 \n276.1 \n272.2 \n271.9 \n260.2 \n273.1 \nplace_a2b_right \n305.5 \n127.7 \n276.4 \n272.5 \n272.2 \n260.5 \n273.3 \nplace_bread_basket \n309.8 \n130.0 \n280.3 \n276.3 \n276.0 \n264.1 \n277.1 \nplace_bread_skillet \n311.2 \n131.1 \n281.5 \n277.5 \n277.2 \n265.3 \n278.4 \nplace_burger_fries \n312.4 \n131.3 \n281.5 \n277.4 \n277.0 \n264.6 \n278.3 \nplace_can_basket \n308.2 \n129.5 \n278.8 \n274.9 \n274.6 \n262.8 \n275.7 \nplace_cans_plasticbox \n310.5 \n130.3 \n280.9 \n276.9 \n276.6 \n264.7 \n277.8 \nplace_container_plate \n301.6 \n126.7 \n271.8 \n267.8 \n267.5 \n255.5 \n268.6 \nplace_dual_shoes \n316.2 \n133.4 \n286.0 \n282.0 \n281.7 \n269.5 \n282.8 \nplace_empty_cup \n292.4 \n122.8 \n263.5 \n259.6 \n259.3 \n247.7 \n260.5 \nplace_fan \n315.8 \n132.2 \n285.7 \n281.6 \n281.3 \n269.2 \n282.5 \nplace_mouse_pad \n302.5 \n126.5 \n273.7 \n269.8 \n269.5 \n257.9 \n270.6 \nplace_object_basket \n309.7 \n130.6 \n280.2 \n276.2 \n275.9 \n264.0 \n277.1 \nplace_object_scale \n311.4 \n131.0 \n281.7 \n277.7 \n277.4 \n265.5 \n278.6 \nplace_object_stand \n311.9 \n131.4 \n282.2 \n278.1 \n277.8 \n265.9 \n279.0 \nplace_phone_stand \n306.5 \n128.3 \n277.3 \n273.3 \n273.1 \n261.3 \n274.2 \nplace_shoe \n305.8 \n128.4 \n276.7 \n272.7 \n272.4 \n260.7 \n273.6 \npress_stapler \n301.1 \n126.8 \n272.4 \n268.5 \n268.2 \n256.7 \n269.4 \nput_bottles_dustbin \n318.2 \n134.3 \n287.8 \n283.7 \n283.4 \n271.2 \n284.6 \nput_object_cabinet \n320.5 \n135.2 \n289.9 \n285.8 \n285.5 \n273.2 \n286.7 \nrotate_qrcode \n299.4 \n125.2 \n270.9 \n267.0 \n266.7 \n255.3 \n267.9 \nscan_object \n300.2 \n126.4 \n271.6 \n267.7 \n267.4 \n256.0 \n268.6 \nshake_bottle_horizontally \n297.4 \n125.0 \n268.0 \n264.0 \n263.7 \n251.9 \n264.9 \nshake_bottle \n296.8 \n124.6 \n267.5 \n263.5 \n263.2 \n251.4 \n264.4 \nstack_blocks_three \n326.6 \n137.8 \n295.4 \n291.2 \n290.8 \n278.3 \n292.1 \nstack_blocks_two \n321.4 \n135.1 \n290.7 \n286.6 \n286.3 \n273.9 \n287.5 \nstack_bowls_three \n329.2 \n138.0 \n297.8 \n293.5 \n293.2 \n280.5 \n294.5 \nstack_bowls_two \n325.1 \n136.2 \n294.1 \n289.9 \n289.5 \n277.1 \n290.8 \nstamp_seal \n302.8 \n127.7 \n274.0 \n270.0 \n269.7 \n258.2 \n270.9 \nturn_switch \n297.4 \n125.0 \n269.1 \n265.2 \n264.9 \n253.6 \n266.1 \nAvg \n309.30 \n129.67 \n278.37 \n274.28 \n273.95 \n262.86 \n275.32 \nTABLE IX: \nAverage inference latency (ms) across RoboTwin tasks under different acceleration methods. \nExperimental support, please \nview the build logs \nfor errors. Generated by \nL \nA \nT \nE \nxml \n. \nInstructions for reporting errors \nWe are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile\n      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the\n      methods listed below: \nClick the \"Report Issue\" \n( \n) \nbutton, located in the page header. \nTip: \nYou can select the relevant text first, to include it in your report. \nOur team has already identified \nthe following issues \n. We appreciate your time reviewing and reporting rendering errors we\n      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability\n      should not be a barrier to accessing research. Thank you for your continued support in championing open access for\n      all. \nHave a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a \nlist of packages that need conversion \n, and welcome \ndeveloper contributions \n. \nWe gratefully acknowledge support from our \nmajor funders \n, \nmember institutions \n, \n,\n        and all contributors. \nAbout \n· \nHelp \n· \nContact \n· \nSubscribe \n· \nCopyright \n· \nPrivacy \n· \nAccessibility \n· \nOperational Status \n(opens in new tab)",
+  "links": [
+    {
+      "text": "Skip to main content ",
+      "href": "#infobox"
+    },
+    {
+      "text": "",
+      "href": "https://arxiv.org/IgnoreMe"
+    },
+    {
+      "text": "",
+      "href": "https://arxiv.org/"
+    },
+    {
+      "text": "Why HTML? ",
+      "href": "https://info.arxiv.org/about/accessible_HTML.html"
+    },
+    {
+      "text": "Back to Abstract ",
+      "href": "/abs/2607.12287v1"
+    },
+    {
+      "text": "Download PDF ",
+      "href": "/pdf/2607.12287v1"
+    },
+    {
+      "text": "Abstract ",
+      "href": "#abstract1"
+    },
+    {
+      "text": "I Introduction ",
+      "href": "#S1"
+    },
+    {
+      "text": "II Related Work ",
+      "href": "#S2"
+    },
+    {
+      "text": "II-A Vision-Language-Action Models for Manipulation ",
+      "href": "#S2.SS1"
+    },
+    {
+      "text": "II-B Efficient Visual Perception for Robotics ",
+      "href": "#S2.SS2"
+    },
+    {
+      "text": "II-C Temporal Modeling and Incremental Inference ",
+      "href": "#S2.SS3"
+    },
+    {
+      "text": "II-D Diffusion and Flow Based Policies for Control ",
+      "href": "#S2.SS4"
+    },
+    {
+      "text": "III Methodology ",
+      "href": "#S3"
+    },
+    {
+      "text": "III-A Preliminaries: Vision-Language-Action Models ",
+      "href": "#S3.SS1"
+    },
+    {
+      "text": "III-B Temporal Token Reuse ",
+      "href": "#S3.SS2"
+    },
+    {
+      "text": "III-C Efficient Flow Matching Policy with Step Compression ",
+      "href": "#S3.SS3"
+    },
+    {
+      "text": "IV Experiment ",
+      "href": "#S4"
+    },
+    {
+      "text": "IV-A Experimental Setup ",
+      "href": "#S4.SS1"
+    },
+    {
+      "text": "Simulation Benchmark. ",
+      "href": "#S4.SS1.SSS0.Px1"
+    },
+    {
+      "text": "Real Robot Platform. ",
+      "href": "#S4.SS1.SSS0.Px2"
+    },
+    {
+      "text": "IV-B Simulation Results ",
+      "href": "#S4.SS2"
+    },
+    {
+      "text": "IV-C Inference Efficiency Analysis ",
+      "href": "#S4.SS3"
+    },
+    {
+      "text": "IV-D System Level Ablation ",
+      "href": "#S4.SS4"
+    },
+    {
+      "text": "IV-E Real World Evaluation ",
+      "href": "#S4.SS5"
+    },
+    {
+      "text": "V Conclusion, Limitations and Future Work ",
+      "href": "#S5"
+    },
+    {
+      "text": "References ",
+      "href": "#bib"
+    },
+    {
+      "text": "A Implementation Details ",
+      "href": "#A1"
+    },
+    {
+      "text": "Hardware Setup. ",
+      "href": "#A1.SS0.SSS0.Px1"
+    },
+    {
+      "text": "B Efficiency Analysis ",
+      "href": "#A2"
+    },
+    {
+      "text": "Effect of Flow Matching Solver Steps. ",
+      "href": "#A2.SS0.SSS0.Px1"
+    },
+    {
+      "text": "Effect of Temporal Token Reuse Ratios. ",
+      "href": "#A2.SS0.SSS0.Px2"
+    },
+    {
+      "text": "C Full RoboTwin Benchmark Results. ",
+      "href": "#A3"
+    },
+    {
+      "text": "License: CC BY-SA 4.0 ",
+      "href": "https://info.arxiv.org/help/license/index.html#licenses-available"
+    },
+    {
+      "text": "22 ",
+      "href": "#bib.bib1"
+    },
+    {
+      "text": "1 ",
+      "href": "#bib.bib2"
+    },
+    {
+      "text": "16 ",
+      "href": "#bib.bib3"
+    },
+    {
+      "text": "26 ",
+      "href": "#bib.bib4"
+    },
+    {
+      "text": "43 ",
+      "href": "#bib.bib13"
+    },
+    {
+      "text": "15 ",
+      "href": "#bib.bib6"
+    },
+    {
+      "text": "2 ",
+      "href": "#bib.bib7"
+    },
+    {
+      "text": "11 ",
+      "href": "#bib.bib8"
+    },
+    {
+      "text": "8 ",
+      "href": "#bib.bib9"
+    },
+    {
+      "text": "18 ",
+      "href": "#bib.bib10"
+    },
+    {
+      "text": "41 ",
+      "href": "#bib.bib11"
+    },
+    {
+      "text": "10 ",
+      "href": "#bib.bib12"
+    },
+    {
+      "text": "43 ",
+      "href": "#bib.bib13"
+    },
+    {
+      "text": "32 ",
+      "href": "#bib.bib14"
+    },
+    {
+      "text": "37 ",
+      "href": "#bib.bib5"
+    },
+    {
+      "text": "33 ",
+      "href": "#bib.bib35"
+    },
+    {
+      "text": "30 ",
+      "href": "#bib.bib36"
+    },
+    {
+      "text": "29 ",
+      "href": "#bib.bib37"
+    },
+    {
+      "text": "25 ",
+      "href": "#bib.bib38"
+    },
+    {
+      "text": "1 ",
+      "href": "#S0.F1"
+    },
+    {
+      "text": "1 ",
+      "href": "#S0.F1"
+    },
+    {
+      "text": "1 ",
+      "href": "#S0.F1"
+    },
+    {
+      "text": "28 ",
+      "href": "#bib.bib17"
+    },
+    {
+      "text": "43 ",
+      "href": "#bib.bib13"
+    },
+    {
+      "text": "15 ",
+      "href": "#bib.bib6"
+    },
+    {
+      "text": "3 ",
+      "href": "#bib.bib15"
+    },
+    {
+      "text": "38 ",
+      "href": "#bib.bib16"
+    },
+    {
+      "text": "32 ",
+      "href": "#bib.bib14"
+    },
+    {
+      "text": "12 ",
+      "href": "#bib.bib18"
+    },
+    {
+      "text": "39 ",
+      "href": "#bib.bib19"
+    },
+    {
+      "text": "9 ",
+      "href": "#bib.bib20"
+    },
+    {
+      "text": "20 ",
+      "href": "#bib.bib21"
+    },
+    {
+      "text": "36 ",
+      "href": "#bib.bib22"
+    },
+    {
+      "text": "14 ",
+      "href": "#bib.bib23"
+    },
+    {
+      "text": "18 ",
+      "href": "#bib.bib10"
+    },
+    {
+      "text": "7 ",
+      "href": "#bib.bib24"
+    },
+    {
+      "text": "24 ",
+      "href": "#bib.bib25"
+    },
+    {
+      "text": "21 ",
+      "href": "#bib.bib26"
+    },
+    {
+      "text": "27 ",
+      "href": "#bib.bib27"
+    },
+    {
+      "text": "2 ",
+      "href": "#S1.F2"
+    },
+    {
+      "text": "1 ",
+      "href": "#S0.F1"
+    },
+    {
+      "text": "2 ",
+      "href": "#S1.F2"
+    },
+    {
+      "text": "3 ",
+      "href": "#bib.bib15"
+    },
+    {
+      "text": "13 ",
+      "href": "#bib.bib41"
+    },
+    {
+      "text": "15 ",
+      "href": "#bib.bib6"
+    },
+    {
+      "text": "42 ",
+      "href": "#bib.bib39"
+    },
+    {
+      "text": "34 ",
+      "href": "#bib.bib40"
+    },
+    {
+      "text": "1 ",
+      "href": "#S0.F1"
+    },
+    {
+      "text": "4 ",
+      "href": "#S3.F4"
+    },
+    {
+      "text": "3 ",
+      "href": "#S2.F3"
+    },
+    {
+      "text": "19 ",
+      "href": "#bib.bib28"
+    },
+    {
+      "text": "6 ",
+      "href": "#bib.bib29"
+    },
+    {
+      "text": "4 ",
+      "href": "#bib.bib30"
+    },
+    {
+      "text": "23 ",
+      "href": "#bib.bib31"
+    },
+    {
+      "text": "5 ",
+      "href": "#bib.bib32"
+    },
+    {
+      "text": "17 ",
+      "href": "#bib.bib33"
+    },
+    {
+      "text": "40 ",
+      "href": "#bib.bib34"
+    },
+    {
+      "text": "35 ",
+      "href": "#bib.bib42"
+    },
+    {
+      "text": "33 ",
+      "href": "#bib.bib35"
+    },
+    {
+      "text": "4 ",
+      "href": "#bib.bib30"
+    },
+    {
+      "text": "31 ",
+      "href": "#bib.bib43"
+    },
+    {
+      "text": "5 ",
+      "href": "#bib.bib32"
+    },
+    {
+      "text": "17 ",
+      "href": "#bib.bib33"
+    },
+    {
+      "text": "40 ",
+      "href": "#bib.bib34"
+    },
+    {
+      "text": "I ",
+      "href": "#S3.T1"
+    },
+    {
+      "text": "II ",
+      "href": "#S4.T2"
+    },
+    {
+      "text": "III ",
+      "href": "#S4.T3"
+    },
+    {
+      "text": "5 ",
+      "href": "#S4.F5"
+    },
+    {
+      "text": "IV ",
+      "href": "#S4.T4"
+    },
+    {
+      "text": "5 ",
+      "href": "#S4.F5"
+    },
+    {
+      "text": "6 ",
+      "href": "#S4.F6"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "§II-A ",
+      "href": "#S2.SS1.p1.1"
+    },
+    {
+      "text": "TABLE I ",
+      "href": "#S3.T1.2.1.2.1"
+    },
+    {
+      "text": "TABLE II ",
+      "href": "#S4.T2.3.1.3.1"
+    },
+    {
+      "text": "TABLE II ",
+      "href": "#S4.T2.5.1.3.1"
+    },
+    {
+      "text": "Link ",
+      "href": "https://arxiv.org/abs/2509.01552"
+    },
+    {
+      "text": "TABLE II ",
+      "href": "#S4.T2.3.1.5.1"
+    },
+    {
+      "text": "TABLE II ",
+      "href": "#S4.T2.5.1.5.1"
+    },
+    {
+      "text": "§IV-A ",
+      "href": "#S4.SS1.SSS0.Px1.p1.1"
+    },
+    {
+      "text": "§II-D ",
+      "href": "#S2.SS4.p1.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "§II-B ",
+      "href": "#S2.SS2.p1.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "§II-B ",
+      "href": "#S2.SS2.p1.1"
+    },
+    {
+      "text": "TABLE I ",
+      "href": "#S3.T1.2.1.3.1"
+    },
+    {
+      "text": "§II-D ",
+      "href": "#S2.SS4.p1.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "§II-A ",
+      "href": "#S2.SS1.p1.1"
+    },
+    {
+      "text": "TABLE I ",
+      "href": "#S3.T1.2.1.4.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "TABLE II ",
+      "href": "#S4.T2.3.1.6.1"
+    },
+    {
+      "text": "TABLE II ",
+      "href": "#S4.T2.5.1.6.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "§II-D ",
+      "href": "#S2.SS4.p1.1"
+    },
+    {
+      "text": "§IV-A ",
+      "href": "#S4.SS1.SSS0.Px1.p1.1"
+    },
+    {
+      "text": "§II-B ",
+      "href": "#S2.SS2.p1.1"
+    },
+    {
+      "text": "§II-D ",
+      "href": "#S2.SS4.p2.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "TABLE II ",
+      "href": "#S4.T2.3.1.4.1"
+    },
+    {
+      "text": "§II-D ",
+      "href": "#S2.SS4.p2.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p2.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "§II-D ",
+      "href": "#S2.SS4.p2.1"
+    },
+    {
+      "text": "§II-A ",
+      "href": "#S2.SS1.p1.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p2.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p2.1"
+    },
+    {
+      "text": "TABLE II ",
+      "href": "#S4.T2.5.1.4.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p2.1"
+    },
+    {
+      "text": "§II-A ",
+      "href": "#S2.SS1.p2.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p2.1"
+    },
+    {
+      "text": "TABLE II ",
+      "href": "#S4.T2.3.1.9.1"
+    },
+    {
+      "text": "TABLE I ",
+      "href": "#S3.T1.2.1.6.1"
+    },
+    {
+      "text": "TABLE II ",
+      "href": "#S4.T2.3.1.8.1"
+    },
+    {
+      "text": "§II-C ",
+      "href": "#S2.SS3.p1.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p2.1"
+    },
+    {
+      "text": "§II-A ",
+      "href": "#S2.SS1.p2.1"
+    },
+    {
+      "text": "§II-B ",
+      "href": "#S2.SS2.p1.1"
+    },
+    {
+      "text": "TABLE II ",
+      "href": "#S4.T2.3.1.7.1"
+    },
+    {
+      "text": "TABLE II ",
+      "href": "#S4.T2.5.1.7.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "TABLE I ",
+      "href": "#S3.T1.2.1.5.1"
+    },
+    {
+      "text": "§I ",
+      "href": "#S1.p1.1"
+    },
+    {
+      "text": "§II-A ",
+      "href": "#S2.SS1.p1.1"
+    },
+    {
+      "text": "V ",
+      "href": "#A1.T5"
+    },
+    {
+      "text": "VI ",
+      "href": "#A2.T6"
+    },
+    {
+      "text": "VII ",
+      "href": "#A2.T7"
+    },
+    {
+      "text": "VIII ",
+      "href": "#A3.T8"
+    },
+    {
+      "text": "IX ",
+      "href": "#A3.T9"
+    },
+    {
+      "text": "view the build logs ",
+      "href": "./2607.12287v1/__stdout.txt"
+    },
+    {
+      "text": "L A T E xml ",
+      "href": "https://math.nist.gov/~BMiller/LaTeXML/"
+    },
+    {
+      "text": "the following issues ",
+      "href": "https://github.com/arXiv/html_feedback/issues"
+    },
+    {
+      "text": "list of packages that need conversion ",
+      "href": "https://github.com/brucemiller/LaTeXML/wiki/Porting-LaTeX-packages-for-LaTeXML"
+    },
+    {
+      "text": "developer contributions ",
+      "href": "https://github.com/brucemiller/LaTeXML/issues"
+    },
+    {
+      "text": "major funders ",
+      "href": "https://info.arxiv.org/about/major_funders.html"
+    },
+    {
+      "text": "member institutions ",
+      "href": "https://info.arxiv.org/about/ourmembers.html"
+    },
+    {
+      "text": "About ",
+      "href": "https://info.arxiv.org/about"
+    },
+    {
+      "text": "Help ",
+      "href": "https://info.arxiv.org/help"
+    },
+    {
+      "text": "Contact ",
+      "href": "https://info.arxiv.org/help/contact.html"
+    },
+    {
+      "text": "Subscribe ",
+      "href": "https://info.arxiv.org/help/subscribe.html"
+    },
+    {
+      "text": "Copyright ",
+      "href": "https://info.arxiv.org/help/license/index.html"
+    },
+    {
+      "text": "Privacy ",
+      "href": "https://info.arxiv.org/help/policies/privacy_policy.html"
+    },
+    {
+      "text": "Accessibility ",
+      "href": "https://info.arxiv.org/help/web_accessibility.html"
+    },
+    {
+      "text": "Operational Status (opens in new tab) ",
+      "href": "https://status.arxiv.org/"
+    },
+    {
+      "text": "",
+      "href": "javascript:toggleReadingMode();"
+    }
+  ]
+}

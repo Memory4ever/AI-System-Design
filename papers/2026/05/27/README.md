@@ -12,13 +12,15 @@
 
 **补充窗口：** 2026-05-26 ～ 2026-05-26
 
-**冻结候选日期：** [本日原94完整档案](../_sources/daily-20260527/baseline-before-supplement-20261021.md)
+**冻结候选日期：** [原窗有效候选档案](../_sources/daily-20260527/baseline-before-supplement-20261021.md)
 
-**窗口说明：** 用户授权保留原候选整行、日期、评分、小时窗及连续旧§4，只补前一北京时间自然日遗漏。原94项及其有效证据保留不等于重证旧owner；本补查已由root R53实际六部分DAY通过；13:01:40+08完成态已由root R54实际有限FINAL通过，不重开已有效研究层。
+**窗口说明：** 用户授权保留原候选整行、日期、评分、小时窗及连续旧§4，只补前一北京时间自然日遗漏。原窗有效候选及其证据保留，不等于重证旧owner；本补查已由root R53实际六部分DAY通过；13:01:40+08完成态已由root R54实际有限FINAL通过，不重开已有效研究层。
 
 ## 1. 结论
 
-本窗补处理68个唯一家族（64篇arXiv、2条API release、2项Anthropic重要修订；两修订不重复家族评分），必要审阅为40深入完成、25标准完成、3中心争议已审后隔离；Books为21真实整合（13唯一owner、22正文段）、34具体已有覆盖、10仅报告、3暂缓。必要Source/Books/真实POST普通待办0，MEntA准确引用修复仍为已有覆盖、不增机制整合。原94及61整合/33已有覆盖完整保留，不重新评分、搬移或重证旧owner。新增结果把可寻址记忆的训练梯度、role共享与credit、监督信息流、rarity参照、几何假设/对象成形及行动时机分别绑定消费者、证据人口和费用；不升级成普遍性能或安全保证。全部来源/候选与Books层已到本窗安全终态，root R53已实际六部分DAY通过；13:01:40+08保存完成态已由root R54唯一有限FINAL实际读回通过。下列旧公告区间/692分母仅为历史口径，不证明补窗日期或无遗漏。
+后续[正式撤回更正](../_sources/daily-20260527/WITHDRAWAL_20261121.md)：冻结原窗的 94 项是历史审阅计数。当前有效原候选 93 项、其中整合 60 项；自然日增量 68 项不受影响。只清除撤回材料的采用链，不更改其它候选日期、评分或证据。
+
+本窗补处理68个唯一家族（64篇arXiv、2条API release、2项Anthropic重要修订；两修订不重复家族评分），必要审阅为40深入完成、25标准完成、3中心争议已审后隔离；Books为21真实整合（13唯一owner、22正文段）、34具体已有覆盖、10仅报告、3暂缓。必要Source/Books/真实POST普通待办0，MEntA准确引用修复仍为已有覆盖、不增机制整合。原窗现有93项（60整合／33已有覆盖）不重新评分、搬移或重证旧owner。新增结果把可寻址记忆的训练梯度、role共享与credit、监督信息流、rarity参照、几何假设/对象成形及行动时机分别绑定消费者、证据人口和费用；不升级成普遍性能或安全保证。全部来源/候选与Books层已到本窗安全终态，root R53已实际六部分DAY通过；13:01:40+08保存完成态已由root R54唯一有限FINAL实际读回通过。下列旧公告区间/692分母仅为历史口径，不证明补窗日期或无遗漏。
 
 历史基线：旧 V2.1 的 `633 raw / 64 retained` 不继承。旧报告曾采用 `2605.24798..2605.26116` 及类别投影691、另MiniMax1项，形成 **692 = 94 retained + 598 pre-denominator closure + 0 withdrawn** 的历史处理范围；该批次解释与MiniMax JSON-LD时间不作为本轮自然日归属依据。
 
@@ -51,7 +53,7 @@
 
 ## 3. 候选与判断
 
-下表前94行是用户授权冻结的历史候选，完整原行/日期/评分保留，不作本补窗真实日期证明；其后68行为May26自然日补处理唯一家族（64 arXiv、2 API release、2 Anthropic重要修订）。两修订不重复家族评分，仍深入审阅。本轮arXiv日期由精确v1史/官方公告发号规则/同DOI arxiv.content-findable-registered联合限定，不把登记时刻冒充实际公开。新增21整合/34已有覆盖/10仅报告/3中心争议的限定必要层已处理，root R53整日DAY已实际通过，本次完成态已由root R54实际有限FINAL通过。
+下表前93行是撤回更正后的有效历史候选，其他原行/日期/评分保留，不作本补窗真实日期证明；其后68行为May26自然日补处理唯一家族（64 arXiv、2 API release、2 Anthropic重要修订）。两修订不重复家族评分，仍深入审阅。本轮arXiv日期由精确v1史/官方公告发号规则/同DOI arxiv.content-findable-registered联合限定，不把登记时刻冒充实际公开。新增21整合/34已有覆盖/10仅报告/3中心争议的限定必要层已处理，root R53整日DAY已实际通过，本次完成态已由root R54实际有限FINAL通过。
 
 | 材料 | 公开时间 | 项目贡献与评分 | 审阅结果 | Books决定 |
 | --- | --- | --- | --- | --- |
@@ -90,7 +92,6 @@
 | [2605.25313 UWM-JEPA: Predictive World Models That Imagine in Belief Space](https://arxiv.org/html/2605.25313v1) | 2026-05-27T08:00:00+08:00 | 用 joint system-environment density-matrix latent 与 unitary predictor 在 blind rollout 中保持表示的不确定性谱；同时证明 action sensitivity 依赖 counterfactual target，而不能由 teacher-forced context capacity 推出。；3+3+3=9 | 深入完成 | 已有覆盖 [章节](../../../../books/part-03-multimodal-world-models/25-multimodal-world-models.md)：MULTIMODAL-WORLD-MODELS |
 | [2605.25333 Teaching Video Generators to Remember: Eliciting Dynamic Memory for Out-of-Sight State Evolution](https://arxiv.org/html/2605.25333v1) | 2026-05-27T08:00:00+08:00 | 流式视频 KV cache 只有在条目保留原始时间/相机 identity，且训练显式暴露局部观测失效到历史可靠锚点的非局部恢复边时，才会从容量缓冲演进为动态状态记忆；仅扩大 cache 不会自动学会选择可靠历史。；3+2+3=8 | 深入完成 | 已有覆盖 [章节](../../../../books/part-03-multimodal-world-models/25-multimodal-world-models.md)：MULTIMODAL-WORLD-MODELS |
 | [2605.25338 CausalFlow: Causal Attribution and Counterfactual Repair for LLM Agent Failures](https://arxiv.org/html/2605.25338v1) | 2026-05-27T08:00:00+08:00 | We introduce CausalFlow, an interventional framework that converts failed agent traces into minimal counterfactual repairs and reusable supervision.；2+2+3=7 | 深入完成 | 已有覆盖 [章节](../../../../books/part-07-agent/84-agent-platform.md)：AGENT-PLATFORM |
-| [2605.25375 Bandwidth-Aware and Cost-Efficient Pipeline Parallel Scheduling in Geo-Distributed LLM Training](https://arxiv.org/html/2605.25375v1) | 2026-05-27T08:00:00+08:00 | 以动态 job priority、bandwidth-aware cross-region pathfinder 与按电价分配 GPU 的 allocator 联合控制 geo-distributed pipeline training，避免 HoL blocking 并把 JCT、链路约束和电力成本纳入同一计划。；3+2+3=8 | 深入完成 | 整合：当前正文 binding 已存在 [章节](../../../../books/part-04-training-system/38-pipeline-parallel.md)：TRAIN-PIPELINE-PARALLEL |
 | [2605.25376 KYA: A Framework-Agnostic Trust Layer for Autonomous Systems with Verifiable Provenance and Hierarchical Policy Composition](https://arxiv.org/html/2605.25376v1) | 2026-05-27T08:00:00+08:00 | KYA (Know Your Agents) is an open-source, framework-agnostic trust and governance layer for autonomous systems, composed of five primitives: (1) a four-gate inbound apply pipeline; (2) an only-tighten composition algebra over a three-channel multi-tenant hierarchy; (3) KYP (Know Your Principal), a schema-level unification of trust scoring across human users, AI agents, and service accounts; (4) auditable interaction-multiplier amplification over an AIVSS-shaped additive baseline; and (5) two-axis delegation attribution: a static premium for risky delegates and a runtime debit for actual delegate misbehavior in multi-agent fan-out.；3+2+3=8 | 深入完成 | 已有覆盖 [章节](../../../../books/part-06-ai-infrastructure/72-security.md)：PLATFORM-SECURITY |
 | [2605.25379 StateRAG: Typed State Contracts for Complex Retrieval-Augmented Generation](https://arxiv.org/html/2605.25379v1) | 2026-05-27T08:00:00+08:00 | We introduce StateRAG, which represents retrieval control as a typed state external to the final reader.；3+2+3=8 | 深入完成 | 整合：当前正文 binding 已存在 [章节](../../../../books/part-07-agent/76-rag.md)：AGENT-RAG |
 | [2605.25389 Evo-Attacker: Memory-Augmented Reinforcement Learning for Long-Horizon Tool Attacks on LLM-MAS](https://arxiv.org/html/2605.25389v1) | 2026-05-27T08:00:00+08:00 | 把长程 tool attack 建模为带动态 attack memory 的强化学习过程，并用 Attack-Flow GRPO 从 terminal outcome 向中间干预分配 credit；它暴露的是 tool-output trust surface，不授权把攻击策略当通用能力。；2+2+3=7 | 深入完成 | 已有覆盖 [章节](../../../../books/part-06-ai-infrastructure/72-security.md)：PLATFORM-SECURITY |
@@ -566,15 +567,6 @@
 - **当前正文承载：** `Harness、Protocol 与 Credit 都是 Platform-owned Artifact` — 生成代码若只是最终文本，reviewer 无法知道哪些 invariant 在演化中持续成立。Protocol-driven 分支把允许的 state transition、test/evidence obligation 与 release rule 版本化，代码只是其一个 materialization。平台拥有 protocol 和 receipt，Agent 只能提议 mutation。它以更强可审计性换取协议维护和不完备规格；探索性原型仍可先 code-first，但进入 持久系统前必须补齐可执行 contract。 同一模型在不同 file view、tool schema、feedback loop 和 completion proof 下会形成不同工程能力，因此 harness 不是 外围脚本，而是 versioned runtime substrate。Run identity 要绑定 observation policy、action adapter、environment、 feedback 与 done verifier；模型升级和 harness 升级必须分开归因。更强 harness 会扩大权限和隐性状态，失败时应回退 最小工具集与可执行测试。案例只证明 system-level contribution，不能把模型能力与 harness 能力互换命名。 系统级 reward 无法直接说明哪个 Agent、prompt 或 tool policy 应更新。对同一 query 比较多个 joint configuration， 可生成 contrastive per-component credit proposal；但 attribution owner 必须保存配置差异和共同环境，训练或发布 Gate 再决定是否消费。收益是减少盲目整体搜索，代价是组合 rollout 成本、interaction confounding 与错误归因。强耦合任务 或样本不足时，保留 system-level ablation 和人工 owner review。 Agent Platform 同时面对多个时间尺度： | 调度层 | 对象 | | --- | --- | | Inference runtime | token、batch、KV | | GPU/cluster | Pod、gang、device | | Agent runtime | ready steps、tools、approvals、deadlines | | Workflow/platform | runs、tenants、budgets、priorities | Agent waiting 不应占用模型/GPU。Runtime 可在 event 到来时重新组装 Context
 - **差异判断：** 该正文已经承担稳定机制；本 exact-v1 只补充受限实现/反证：We introduce CausalFlow, an interventional framework that converts failed agent traces into minimal counterfactual repairs and reusable supervision.
 - **Books：** `No Change — Existing Coverage`；owner 为 `AGENT-PLATFORM` / [`books/part-07-agent/84-agent-platform.md`](../../../../books/part-07-agent/84-agent-platform.md)。Main-body heading/excerpt before the first H2 Review notes carries the durable proposition; exact difference is recorded.
-
-### [2605.25375 Bandwidth-Aware and Cost-Efficient Pipeline Parallel Scheduling in Geo-Distributed LLM Training](https://arxiv.org/html/2605.25375v1)
-
-- **采用命题：** 以动态 job priority、bandwidth-aware cross-region pathfinder 与按电价分配 GPU 的 allocator 联合控制 geo-distributed pipeline training，避免 HoL blocking 并把 JCT、链路约束和电力成本纳入同一计划。
-- **方法定位：** §III problem definition; §III-B dynamic priority, bandwidth pathfinder and cost allocator
-- **评价定位：** §IV-A–§IV-E geo-cluster setup, bandwidth/GPU/workload sensitivity and ablation
-- **限制/反证：** §II-A prior limitations; §V conclusion; evidence is simulator/trace-bound
-- **证据边界：** Only the exact-v1 disclosed workload/model/hardware/precision/length/batch/concurrency/SLO/evaluator is supported; every undisclosed field is Not Disclosed.
-- **Books：** `Applied`；owner 为 `TRAIN-PIPELINE-PARALLEL` / [`books/part-04-training-system/38-pipeline-parallel.md`](../../../../books/part-04-training-system/38-pipeline-parallel.md)。Fresh non-author post-write semantic review passed; the marker remains globally unique and before the first main H2 Review notes.
 
 ### [2605.25376 KYA: A Framework-Agnostic Trust Layer for Autonomous Systems with Verifiable Provenance and Hierarchical Policy Composition](https://arxiv.org/html/2605.25376v1)
 
@@ -1708,6 +1700,6 @@ root R53实际完成本次整日六部分DAY；日期/准入、全部限定必�
 
 具名独立排除样本：Meta May26脑backprop摘要/SilverTorch（R32）、ProofAgent必要机制/对照（R34）、FaceSwap完整题摘（R35）、DTO/APT/JT/PCE的决定贡献最小方法及PASD/IAD完整题摘（R38）。不是全部机构样本、宽507或全部搜索返回的全量独核；明确范围外标题按主题切片，含糊事实才补必要方法，不为排除追无关日期。
 
-原94的旧Fresh non-author历史验收继续有效，凭[2026-09-16 R3](../_sources/daily-20260527/FRESH_NONAUTHOR_V3_FINAL_PASS_20260916_R3.md)有限复用；它不证明本次May26自然日来源完整、不代本轮owner比较或保存态FINAL。原94整行/顺序/日期评分、原小时窗与136828字符连续旧§4均保持；[HEAD原档案](../_sources/daily-20260527/baseline-before-supplement-20261021.md)为现成冻结日期兼容的机械快照，不修改脚本或旧行。最终校验与限定检查结果见下文；机器结果不替代实际语义DAY/FINAL。
+原94的旧Fresh non-author历史验收继续有效，凭[2026-09-16 R3](../_sources/daily-20260527/FRESH_NONAUTHOR_V3_FINAL_PASS_20260916_R3.md)有限复用；它不证明本次May26自然日来源完整、不代本轮owner比较或保存态FINAL。撤回以外的原候选及顺序、日期评分、原小时窗与有效 §4 证据保持；[HEAD原档案](../_sources/daily-20260527/baseline-before-supplement-20261021.md)为现成冻结日期兼容的机械快照，不修改脚本或旧行。最终校验与限定检查结果见下文；机器结果不替代实际语义DAY/FINAL。
 
-机器检查：`python3 scripts/validate_research.py --report papers/2026/05/27/README.md`通过1份V3；162候选行（旧94完整原行＋68增量）、原小时窗与连续旧§4冻结检查通过，504本地引用/109唯一目标零缺失。README/作者SUP/基线及本轮涉及Books的限定working/cached `diff --check`均通过；不冒称全仓检查或复现。整日DAY已由root R53实际通过，保存完成态已由root R54有限FINAL实际通过，本方未stage/commit/push。
+机器检查：`python3 scripts/validate_research.py --report papers/2026/05/27/README.md`通过1份V3。撤回前的原验收覆盖162候选行、原小时窗、连续旧§4和504本地引用／109个唯一目标。撤回更正后，V3与限定差异检查通过，现为161项（旧93＋68增量）。README/作者SUP/基线及本轮涉及Books的限定working/cached `diff --check`均通过；不冒称全仓检查或复现。整日DAY已由root R53实际通过，保存完成态已由root R54有限FINAL实际通过，本方未stage/commit/push。

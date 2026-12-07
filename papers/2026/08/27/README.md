@@ -2,11 +2,18 @@
 
 **规范：** V3
 **窗口：** 2026-08-26T09:00:00+08:00 ～ 2026-08-27T09:00:00+08:00
+**窗口说明：** 按用户授权原滚动窗、候选日期、评分、链接与有效证据保持，只补遗漏。
+**补充窗口：** 2026-08-26 ～ 2026-08-26
+**冻结候选日期：** [本日补查前原报告](../_sources/daily-20260827/baseline-before-supplement-20260827.md)
 **状态：** 完成
 **Books：** 纳入本次
-**检查时间：** 2026-09-07T23:35:00+08:00
+**检查时间：** 2026-11-21T20:59:57+08:00
 
 ## 1. 结论
+
+**08-26 增量。** 冻结的 32 个家族之外补入 13 项：9 个 arXiv 首次公告、2 个重要修订、2 个 Qwen 家族，合计 45 行。GLM、OpenAI 事故及同日预览和正式包不重复计数。新增证据的三个长期增量是：检索内容会污染同题置信排序；latent 轨迹提案可跨查询摊销，但模型重排不等环境验证；扩散的构造目标与有限参数更新须分别验收益。已分别补入 Ch79、Ch25、Ch24，并完成独立写后复核。其余增量是现有机制的受限证据，或纠正特定基线及性能口径。补查独立终审通过，保留项见 §5。
+
+以下两段为原滚动窗结论，证据与范围不变。
 
 本窗完成 14 个每日来源检查。arXiv 以官方 new-announcement 批次冻结 519 个唯一身份，逐项完成题名语义筛选；含义不明确或可能影响大模型/Infra 主线的条目进一步读完摘要。最终保留 30 个 arXiv 材料家族，另有 OpenAI 评测事故报告与智谱 GLM-5.3-Flash 两个官方家族，共 32 项候选；其余主要属于 AI for Science、垂直应用、既有方法的窄任务组合、只增加一个 benchmark 或没有改变长期设计边界的局部改进。独立复核补回 physical authority、edge-chip side channel、batch-dependent MoE security、working-memory sufficiency、episode integrity 与 asynchronous embodied control 等系统性漏项；该判断不沿用旧报告的 submission-time 候选池。
 
@@ -14,23 +21,27 @@
 
 ## 2. 来源覆盖
 
+下表是 08-26 自然日增量；原滚动窗见[冻结档案](../_sources/daily-20260827/baseline-before-supplement-20260827.md)，停点与排除见[增量记录](../_sources/daily-20260827/SUPPLEMENT_20261121.md)。
+
 | 来源 | 检查范围与依据 | 结果 | 缺口 |
 | --- | --- | --- | --- |
-| SRC-OPENAI | Research/Index 与本窗事故技术报告；同一事件定点核对 METR 独立复盘 | 已检查 | 无 |
-| SRC-ANTHROPIC | Research 与 Alignment Science 列表检查至窗口水位；无本窗候选 | 已检查 | 无 |
-| SRC-GOOGLE-AI | DeepMind/Google Research 列表按原始日期检查并与 arXiv 去重；无独立本窗候选 | 已检查 | 无 |
-| SRC-META-AI | Research/Results 列表检查至窗口水位并与 arXiv 去重；无独立本窗候选 | 已检查 | 无 |
-| SRC-QWEN | 官方论文、模型与技术发布入口检查至窗口水位；无独立本窗候选 | 已检查 | 无 |
-| SRC-DEEPSEEK | 官网研究入口与官方仓库发布面检查至窗口水位；无本窗候选 | 已检查 | 无 |
-| SRC-MOONSHOT | Kimi Blog 与 MoonshotAI 仓库/Release 检查至窗口水位；无本窗候选 | 已检查 | 无 |
-| SRC-TENCENT-HUNYUAN | Research“全部”列表与官方仓库；维护 commit 与窗口外项目已在准入前关闭，无本窗候选 | 已检查 | 无 |
-| SRC-ZAI | Research“全部”列表逐项检查；确认 GLM-5.3-Flash 于 2026-08-26 14:00Z 发布 | 已检查 | 无 |
-| SRC-BYTEDANCE-SEED | Research/论文目录检查至窗口水位并与 arXiv 去重；无独立本窗候选 | 已检查 | 无 |
-| SRC-BAIDU-ERNIE | 官方技术博客与 ERNIE 仓库检查至窗口水位；无本窗候选 | 已检查 | 无 |
-| SRC-XIAOMI-MIMO | MiMo 论文/博客与官方仓库检查至窗口水位；无本窗候选 | 已检查 | 无 |
-| SRC-MINIMAX | 中英文 Research/Blog 与官方仓库检查至窗口水位；财务公告排除，无本窗候选 | 已检查 | 无 |
-| SRC-ARXIV | 官方 new-announcement 批次 519 个唯一身份；标题全量语义筛选，含糊/高信号项读完整摘要，30 项进入候选；候选精确 v1 页面均可访问，未见官方 withdrawn 标记 | 已检查 | 无 |
+| SRC-OPENAI | [RSS](https://openai.com/news/rss.xml) 1,421 项中 4 条落窗；事故重复，教学与客户案例不入选 | 已检查 | 仅 RSS 与具名原文 |
+| SRC-ANTHROPIC | [Research 08-26](https://www.anthropic.com/research/enabling-independent-research) 用户研究开放及隐私政策，不是训练/Agent 执行增量 | 已检查 | 仅可见索引及具名信号 |
+| SRC-GOOGLE-AI | DeepMind 八月切片、两院目录、[Google Research RSS](https://research.google/blog/rss/)；AgentHands 为已发表工作回顾、GlucoFM 医疗应用排除 | 已检查 | 非全量论文目录 |
+| SRC-META-AI | Blog 与论文目录未返回 08-26 日期片段，官方域按 08-26/模型/训练补检首屏 | 受阻 | 未恢复完整日目录；辅助搜索不能替代 |
+| SRC-QWEN | [QwenCloud 官方新闻](https://www.qwencloud.com/news)、模型固定卡及技术报告，Qwen Code npm 同日五包定点去重 | 已检查 | 2 家族；主站 JS 索引不证明绝无其它发布 |
+| SRC-DEEPSEEK | [API News 侧栏](https://api-docs.deepseek.com/news/news251201/) 09-10 → 08-21 跨窗、官网具名模型信号 | 已检查 | 无具名本日发布 |
+| SRC-MOONSHOT | [Kimi Blog](https://platform.kimi.com/blog)历史可见切片与官方域模型/Agent 窄检，Tenet 08-20 窗外 | 受阻 | 未恢复完整日目录 |
+| SRC-TENCENT-HUNYUAN | 原滚动窗记录保留；本轮官方动态 Research 有明确停止要求，未回访或绕行 | 受阻 | 只在平台允许恢复或用户提供本日官方原件时重开 |
+| SRC-ZAI | [Research](https://www.zhipuai.cn/zh/research) 08-26 → 08-14、[New Released](https://docs.z.ai/release-notes/new-released) 08-26 → 08-18；GLM-5.3-Flash 去重 | 已检查 | 保留原候选行 |
+| SRC-BYTEDANCE-SEED | [首屏](https://seed.bytedance.com/en/public_papers) 08-31 → 08-26 → 08-18，至 08-06 停；08-26 题摘指向 08-27 arXiv 论文 | 已检查 | 未见 08-26 同稿全文 |
+| SRC-BAIDU-ERNIE | [官方 Research](https://ernie.baidu.com/research/)和技术博客日期切片、08-26 技术窄查 | 已检查 | 无具名候选 |
+| SRC-XIAOMI-MIMO | [MiMo Paper / Blog](https://mimo.xiaomi.com/)未恢复日期目录，官方模型/技术发布按日窄查 | 受阻 | 未恢复完整日目录 |
+| SRC-MINIMAX | [中英文技术博客](https://www.minimax.io/blog)跨窗至 08-13；[Agent Blog](https://agent.minimax.io/docs/techblog)仅可见历史 | 已检查 | Agent 目录未恢复 08-26，无具名候选 |
+| SRC-ARXIV | [12 类官方日期页](../_sources/daily-20260827/DISCOVERY_20261121.md)各段显示数等于总数；[查漏主题及定点日期](../_sources/daily-20260827/SUPPLEMENT_20261121.md#官方-arxiv-日期与去重)，9 个 v1、2 个重要修订 | 已检查 | 各段有重叠，不作全学科或无遗漏证明 |
 | 表外：[METR 事故复盘](https://metr.org/blog/2026-08-26-openai-hugging-face-incident-investigation/) | 由 OpenAI 事故材料触发，只核对同一事件的独立观察和限制 | 已检查 | 无 |
+
+本窗未触发其他按需注册表项目；Qwen 只查具名发布，未扫周频源。
 
 ## 3. 候选与判断
 
@@ -68,6 +79,19 @@
 | [AsymSpec](https://arxiv.org/abs/2608.26004v1) | 2026-08-27T08:00:00+08:00 | drafter 使用压缩 context、verifier 保留完整 context，分离 proposal cost 与 exactness；3 + 3 + 2 = 8 | 深入完成 | 已有覆盖：INFER-SPECULATIVE-DECODING，[Ch48](../../../../books/part-05-inference-system/48-speculative-decoding.md) |
 | [StreamPI](https://arxiv.org/abs/2608.26067v1) | 2026-08-27T08:00:00+08:00 | 用 pair 内双向、跨 pair 因果的视觉—动作单元及随机异步训练连接 streaming VLA 与控制时序；3 + 3 + 2 = 8 | 深入完成 | 整合：MULTIMODAL-EMBODIED-VLA，[Ch26](../../../../books/part-03-multimodal-world-models/26-multimodal-embodied-vla.md) |
 | [Prefix Sliding](https://arxiv.org/abs/2608.26070v1) | 2026-08-27T08:00:00+08:00 | 长 reasoning 只保留受控 prefix working set，并显式暴露删除与恢复边界；3 + 3 + 2 = 8 | 深入完成 | 已有覆盖：MODEL-LONG-CONTEXT，[Ch22](../../../../books/part-02-model/22-long-context.md) 与 INFER-KV-CACHE Ch45 |
+| [Giga-Embeddings: Mixture-of-Experts Encoders for High-Throughput Text Embeddings](https://arxiv.org/abs/2608.23806v1) | 2026-08-26 | 双向 embedding encoder 的激活量、总驻留与检索质量须同时验收，稀疏 encoder 是 dense encoder 的受限服务替代；2 + 2 + 2 = 6 | 标准完成 | 已有覆盖：MODEL-MOE，[Ch21](../../../../books/part-02-model/21-moe.md) |
+| [Beyond Confidence: Test-Time Scaling for Multi-Turn Search Agents via Retrieval Grounding](https://arxiv.org/abs/2608.24024v1) | 2026-08-26 | 固定搜索轨迹中，复制检索内容抬高内部 logprob 并削弱同题投票区分；外部检索记录可另提供排序信号；3 + 2 + 2 = 7 | 深入完成 | 整合：AGENT-PLANNING，[Ch79 的完成证据与 Verification](../../../../books/part-07-agent/79-planning.md#完成证据与-verification) |
+| [OPDSearch+: On-Policy Distillation with RL Refinement for Search-Augmented Reasoning](https://arxiv.org/abs/2608.24310v1) | 2026-08-26 | 用 live retriever 下学生轨迹上的冻结教师反馈改变 RL 初始机会，并对比 token-level 目标；2 + 2 + 2 = 6 | 标准完成 | 已有覆盖：TRAIN-SFT，[Ch29](../../../../books/part-04-training-system/29-sft.md) |
+| [Benchmarking LLM Judges for Voice-Agent Evaluation: Reliability, Calibration, and Human Oversight](https://arxiv.org/abs/2608.24314v1) | 2026-08-26 | 同一语音评价人口里，跨配置的一致性、指标偏移与人工介入条件不能由总体相近替代；2 + 2 + 2 = 6 | 标准完成 | 已有覆盖：PLATFORM-EVALUATION-SYSTEM，[Ch66 的 Judge Agreement](../../../../books/part-06-ai-infrastructure/66-evaluation-system.md#judge-agreement-不是单一数字) |
+| [Platonic Representation Hypothesis on World Models](https://arxiv.org/abs/2608.23720v1) | 2026-08-26 | 用 encoder 对照与冻结 predictor 的拼接验证把 latent 邻域相似与可供 planner 消费的兼容性分开；2 + 2 + 2 = 6 | 标准完成 | 已有覆盖：MULTIMODAL-WORLD-MODELS，[Ch25 的可规划几何](../../../../books/part-03-multimodal-world-models/25-multimodal-world-models.md#latent-geometry-不等于-planning-cost) |
+| [On-Policy Self-Distillation in Diffusion Models](https://arxiv.org/abs/2608.24646v1) | 2026-08-26 | 同一去噪查询下，可分开度量 reward 目标构造与有限训练的实际兑现，排序可反转；3 + 2 + 2 = 7 | 深入完成 | 整合：MULTIMODAL-GENERATIVE-PARADIGMS，[Ch24](../../../../books/part-03-multimodal-world-models/24-multimodal-generative-paradigms.md) |
+| [Hierarchical Skill Retrieval for Data-Efficient Adaptation of Vision-Language-Action Models](https://arxiv.org/abs/2608.24042v1) | 2026-08-26 | 缺完整目标示教时以可用技能筛分解，再以动作行为而非语言相似度单独验兼容性；2 + 2 + 2 = 6 | 标准完成 | 已有覆盖：MULTIMODAL-EMBODIED-VLA，[Ch26](../../../../books/part-03-multimodal-world-models/26-multimodal-embodied-vla.md) |
+| [Gripper-aware Vision Language Action Models](https://arxiv.org/abs/2608.24603v1) | 2026-08-26 | 平台、夹爪类型与实例分别条件化，区分训练内预测误差和新硬件适配；2 + 2 + 2 = 6 | 标准完成 | 已有覆盖：MULTIMODAL-EMBODIED-VLA，[Ch26](../../../../books/part-03-multimodal-world-models/26-multimodal-embodied-vla.md) |
+| [LeFlow: Generative Latent Flow Planning for World Models](https://arxiv.org/abs/2608.24855v1) | 2026-08-26 | 跨查询摊销 goal-conditioned latent 路径提案、逆动力学译码、冻结模型重排替代每次 CEM 迭代，环境仍独立校正；3 + 2 + 2 = 7 | 深入完成 | 整合：MULTIMODAL-WORLD-MODELS，[Ch25 的 imagined rollout](../../../../books/part-03-multimodal-world-models/25-multimodal-world-models.md#planning怎样消费-imagined-rollout) |
+| [Qwen Code v0.22.2](https://github.com/QwenLM/qwen-code/releases/tag/v0.22.2) | 2026-08-26 | HTTP MCP 会话恢复能修复后续调用，但不自动重放结果不明的旧工具调用；CLI 仅确认自己的连接；2 + 2 + 2 = 6 | 深入完成 | 已有覆盖：AGENT-MCP，[Ch83 的就绪与恢复](../../../../books/part-07-agent/83-mcp.md#兼容旧会话实现时的就绪与恢复) |
+| [Qwen3.8-Flash-Next / Qwen3.8-Flash](https://huggingface.co/Qwen/Qwen3.8-Flash-Next/blob/f5d08274bafd880402bd16f5e3e6c514136ec06c/README.md) | 2026-08-26 | 用分层 recurrent / sparse 状态、不同粒度的索引键与计算键，以及可分置的 n-gram 参数把容量和实际服务费用解耦；3 + 3 + 2 = 8 | 深入完成 | 已有覆盖：MODEL-LONG-CONTEXT，[Ch22](../../../../books/part-02-model/22-long-context.md)；embedding 参数预算交接 Ch12 |
+| [Don't Commit Alone: Joint Token Commitment in Diffusion Language Models](https://arxiv.org/html/2607.04469v2) | 2026-08-26 | 重要修订；新增同权重下协调阶段消融，纠正未计部分重算的 NFE 分母与五胜七测结论；不重复评分，[原 v1](../../07/08/README.md) | 深入完成 | 已有覆盖：MULTIMODAL-GENERATIVE-PARADIGMS，[Ch24](../../../../books/part-03-multimodal-world-models/24-multimodal-generative-paradigms.md) |
+| [ST-Lite: Training-Free KV Cache Compression with Spatio-Trajectory Guidance for Long-Horizon GUI Agents](https://arxiv.org/html/2603.00188v2) | 2026-08-26 | 重要修订；补分层预算对照、基于 Full Cache 的逐步 oracle hit 和 decode/整链分账；不重复评分，[初版未定日记录](../../03/04/README.md) | 深入完成 | 已有覆盖：INFER-KV-CACHE，[Ch45](../../../../books/part-05-inference-system/45-why-kv-cache-speeds-up.md) |
 
 ## 4. 证据与知识整合
 
@@ -199,15 +223,79 @@ exact-v1 将 streaming trajectory 拆为 `(image, instruction/action)` 原子 pa
 
 论文在长 reasoning 中滑动保留部分 prefix，以减少 attention/KV 工作集。importance estimator 错误会删除仍需状态，恢复完整上下文的成本与长链正确性是核心边界；Ch22/Ch45 已明确工作集、外置证据与 fallback 的共存条件。
 
+### [Giga-Embeddings: Mixture-of-Experts Encoders for High-Throughput Text Embeddings](https://arxiv.org/abs/2608.23806v1)
+
+exact-v1 [§3、§4.1–4.5、§6](https://arxiv.org/html/2608.23806v1#S4)：10B 总参、约 1.8B active 的双向稀疏 encoder 与 480M/3B 同家族 dense 比较；vLLM 固定 512/1024/2048 输入时各档吞吐优于 3B，四套任务聚合在该家族内也较高。模型与运行条件并非仅变一个轴，不能独归稀疏；外部榜单口径不完全相同。Ch21 已要求把总量、实际激活、驻留/搬运、质量和服务工作点分开，有限对照不证明跨并发、硬件或 SLO。
+
+### [Beyond Confidence: Test-Time Scaling for Multi-Turn Search Agents via Retrieval Grounding](https://arxiv.org/abs/2608.24024v1)
+
+exact-v1 [§3–6、限制及 Appendix I](https://arxiv.org/html/2608.24024v1#S3)：固定候选、逐项遮掉复制 token 或去文档重打分，显示内部置信会被检索信息抬高并使同题权重趋同。四 benchmark、五模型与每题主对照 8 条轨迹支持改权重而不是重新采样可改变结果；重合只来自实际 retrieval log，不代表真实性。短答案、正确改写、多文档支持或错误材料会限制词面代理，候选生成和原件核验仍付费。Ch79 已补候选、排序代理、事实复核三层分责。
+
+### [OPDSearch+: On-Policy Distillation with RL Refinement for Search-Augmented Reasoning](https://arxiv.org/abs/2608.24310v1)
+
+exact-v1 [§3.3–3.4、§4.4、§4.6、§5.1](https://arxiv.org/html/2608.24310v1#S3.SS3)用 3B 的线上检索轨迹，让冻结 instruct 教师提供已采样位置的加权 CE，再以 RL 更新；forward-KL 启发的抽样 CE 不是全词表 KL。纯 RL、离线 SFT、纯 OPD 与两阶段的受限 QA 对照不证明任意教师、任务、检索器或总预算成立。Ch29 已区分 student rollout 暴露、教师续写资格、dense 监督成本与后续 RL 的起点。本项为受限搜索实证。
+
+### [Benchmarking LLM Judges for Voice-Agent Evaluation: Reliability, Calibration, and Human Oversight](https://arxiv.org/abs/2608.24314v1)
+
+exact-v1 [§II–V](https://arxiv.org/html/2608.24314v1#S2)：242 个零售/电信会话、三种配置对比 GPT-4.1/GPT-5 和人工，电话域 3 人标注均值、分歧另裁定。轮次效率均值较接近，而 ASR 恢复、不可逆动作安全和确认指标随领域、配置与 judge 改变。组均值之比不等逐会话准确，跨指标相关不等校准，不给自动安全放行。Ch66 已有分项 agreement、人工独立锚点和下游统计的分别验收。
+
+### [Platonic Representation Hypothesis on World Models](https://arxiv.org/abs/2608.23720v1)
+
+exact-v1 [§4.2–4.4/Table 2、限制](https://arxiv.org/html/2608.23720v1#S4)用冻结视觉 encoder 基线、不同 predictor epoch 与邻域评估，再在 PointMaze/Wall 只训练轻量 MLP 拼接冻结 predictor 并测规划。几何对齐可以与共同目标一道增强，Wall 对切层与方向敏感，ResNet 被排除于 patch-token 拼接。Ch25 已分开几何、转移与 planner 实际消费资格；不把局部兼容升成通用可替换。
+
+### [On-Policy Self-Distillation in Diffusion Models](https://arxiv.org/abs/2608.24646v1)
+
+[exact-v1 PDF](https://arxiv.org/pdf/2608.24646v1#page=16) §3.2–3.5、§4.4–4.5/Fig10/Eq19：冻结行为模型提出低噪声 query 和 anchor；用有界 reward 梯度生成正负目标，拟合后以 EMA 刷新。512 个提示逐项恢复参数，固定查询、后缀和扰动半径的一次 fresh AdamW 对照中，构造与实际更新的相对排序可反转；HPSv2.1 约 62%、CLIPScore 约 30%，非终端效果。§4.1–4.3 的留出结果另属 SD3.5-M/少步 Z-Image-Turbo 及受测评委。Ch24 已补固定查询下的构造/有限兑现分账，保留独立终端验收。
+
+### [Hierarchical Skill Retrieval for Data-Efficient Adaptation of Vision-Language-Action Models](https://arxiv.org/abs/2608.24042v1)
+
+exact-v1 [§IV、§V-C–D](https://arxiv.org/html/2608.24042v1#S4)按示教库中的技能支持与语义挑计划，语言检索后再用行为特征重排、分阶段训练。LIBERO/有限真机对照中删重排、只用原整任务语言检索常退步，保留过多也可能引入噪声。共训练改变训练人口，不证明任意行为表示或净成本。Ch26 已区分任务/技能匹配、示教与物理兼容、独立控制回归。
+
+### [Gripper-aware Vision Language Action Models](https://arxiv.org/abs/2608.24603v1)
+
+exact-v1 [§4、§5.2/Table 4、§6](https://arxiv.org/html/2608.24603v1#S4)把 platform、gripper type、instance 各自条件化，以双 adapter 共享和路由。删 platform 条件可保训练内预测误差近似相同、却降低新夹爪适配；MiGA 受限仿真/实物还不显式建模接触或精细运动。Ch26 已有本体有效掩码、共享/专用动作支持与控制的分工，探针可分不证明可在新硬件安全部署。
+
+### [LeFlow: Generative Latent Flow Planning for World Models](https://arxiv.org/abs/2608.24855v1)
+
+exact-v1 [§3.2–3.6、§4.1–4.5、Appendix D](https://arxiv.org/html/2608.24855v1#S3)：生成中间潜在路点、译为动作，再以原冻结 LeWM 从相同起点 rollout 排序。四项仿真主对照为 H=5、50 episodes；PushT/Reacher 200-episode 消融中直接生成动作或删重排会在部分任务退步，deterministic 回归也改了候选数。更长 horizon 退步，线上时间不含离线训练，非真机或 SLO。Ch25 已补摊销提案和候选预测边界，真实观测仍校正/提交。
+
+### [Qwen Code v0.22.2](https://github.com/QwenLM/qwen-code/releases/tag/v0.22.2)
+
+定点 [#9962](https://github.com/QwenLM/qwen-code/pull/9962)：活跃进程可重新初始化失效 HTTP session 并重载 registry，结果未明且无重放资格的调用不重发；后续才使用恢复连接。独立 CLI 须看自己连接态，不能刷新另一个进程；有界 session 清理失败也需安全收尾。作者 Linux 单/多 session fixture 和 unit tests 不代表其它 SDK/transport、线上覆盖或 exactly-once。Ch83 已把连接恢复与效果确认分开。精确快照和停点见[增量证据](../_sources/daily-20260827/SUPPLEMENT_20261121.md#qwen-的两个独立家族)。
+
+### [Qwen3.8-Flash-Next / Qwen3.8-Flash](https://huggingface.co/Qwen/Qwen3.8-Flash-Next/blob/f5d08274bafd880402bd16f5e3e6c514136ec06c/README.md)
+
+[同日固定技术报告](https://github.com/QwenLM/Qwen3.8-Flash-Next/blob/4f58f4ddd855bedaf7eadcd53bbbb1b3362cecff/tech_report.pdf) §§2.1–2.3：每四层一层 QSA、其余 GDN；indexer 先汇聚未旋转 keys 再赋块起始位置，所选块展开原 token，尾部未完整块保留，蒸馏后转 sparse CPT。不把压缩索引当删除全部 KV；125B/6B active 不含另列 51B n-gram 和 4B MTP，前者另付 host 预取，gated residual 则另有流宽和计算成本。训练 loss 不等下游、kernel 不是端到端；开权重原生 262,144、可扩配置与托管默认约 1M/内置工具不互相冒充。Ch22 已有 hybrid 两状态、块级 selector、dense warm-up 和回退；Ch12/Ch17 已各自拥有 host n-gram 与 residual 读写分工。
+
+### [Don't Commit Alone: Joint Token Commitment in Diffusion Language Models](https://arxiv.org/html/2607.04469v2)
+
+08-26 Replacement [§5.1–5.3/Table 1–3](https://arxiv.org/html/2607.04469v2#S5)新增相同已训练权重下关或开协调阶段的 GSM8K 对照，有限局部收益不等全配方的差额。总对照修订为五胜七测，released baseline 与 CoCommit edit gate 不同；满网 NFE/token 排除了末层重算，不是完整吞吐或时限。Ch24 原正文已保留训练、全部计算及非精确联合采样边界，不重写或改旧评分。
+
+### [ST-Lite: Training-Free KV Cache Compression with Spatio-Trajectory Guidance for Long-Horizon GUI Agents](https://arxiv.org/html/2603.00188v2)
+
+08-26 Replacement [§2.2、§4.3–4.5/Table 14](https://arxiv.org/html/2603.00188v2#S4)新增 Full Cache 每步首个 action token 的 attention 排序 oracle 与保留集交集诊断，非因果重要性；AITW 固定 UI-TARS-1.5-7B 的切片及 flat/hierarchical 固定预算对照与 CSS/TSG 分别定位。20% 与 Full Cache 相近只限主 backbone/受测任务，修订后区分 decode、prefill 和整链，不能复用旧摘要倍数或外推生产 SLO。Ch45 已有 GUI 历史冗余、均匀层预算作为局部基线、完整历史回退；本次只处理版本对照，不补初次公开。
+
 ## 5. 缺口与下一步
 
-无
+原滚动窗的处置记录保留如下。
 
 独立复核确认 32 个候选均有同标题、同 URL 的证据审阅，并将四项重复机制降级为 Existing Coverage。9 项 Books 增量已写入并通过写后核对：`2608.24938→Ch21`、`2608.25188→Ch49`、`2608.25230→Ch45`、`2608.25321/25371→Ch72`、`2608.25618/25655→Ch77`、`2608.25654→Ch66`、`2608.26067→Ch26`；各 source-family marker 在 Books 中唯一。
 
+- 本窗终态保留项不用于正面证据、Books 或无遗漏断言：[腾讯混元 Research](https://hunyuan.tencent.com/research)有明确访问停止要求，不回访、不绕行；平台恢复并允许访问或用户提供本日官方目录原件时才定点重开。Meta/Kimi/MiMo 只覆盖实际可见片段，收到带日期的 08-26 官方历史切片或具名首公开原件才定点重开相应来源。除此之外，本窗无尚可执行的待办。
+- 窗外线索、不阻塞本窗：[Seed CPT 论文](https://arxiv.org/abs/2608.25826)可证的 arXiv 公告在 08-27；08-26 机构目录只给题摘。若取得当日公开原文，或真实归属日获处理授权，再定点核可迁移的数据机制；本次不搬候选。
+
 ## 6. 复核
 
-复核者：`/root/aug09_16`（fresh-context 独立复核）
-结论：通过
+**原滚动窗复核（冻结）**
+
+原滚动窗复核者：`/root/aug09_16`（fresh-context 独立复核）
+原滚动窗结论：通过
 
 独立复核重新核对了北京时间窗口和 519 个 official-new-announcement 唯一身份边界，并对 raw inventory 的批次首尾与候选近邻做 false-positive/false-negative 审计；补回的 9 个漏项均已进入 §3 和同标题、同 URL 的 §4，最终 32 项一一对应。候选采用可访问 exact-v1 或官方正文，未见官方 withdrawn 标记；分数、审阅深度和证据限制与处置一致。对 Books 实际正文逐项对读后，将 GLM-5.3-Flash、FLINT、Storage-Retrieval Gap 与 Stale Constraints 从 Integrate 降为 Existing Coverage；其余 9 项已由独立主任务写入唯一 owner，并逐项核对正文位置、机制含义、证据限制、旧方案共存边界和相邻段落衔接，未发现语义越界或重复 owner。本日报所有 Gate 已闭合。
+
+**08-26 补窗复核**
+
+复核者：`/root`（独立于补查作者 `/root/aug27_author`）
+结论：通过
+
+独立核对 13/13 个补入家族与采用边界，回到 9 个 New 及 2 个 Replacement 的官方日期分组、Qwen 固定制品及支持合同。对照 Seed 题摘与后来正文、AgentHands 已发表原文和 OpenAI 事故原家族，不把晚收录或产品用例重计。三个 Books 段落已实际写入，复核了 Ch79 的短答案与词面代理限制、Ch25 的模型重排与环境提交分账、Ch24 的同后缀有限更新反序及终端留出；其它已有覆盖不重复写。保留原 32 行、滚动窗口和原 §4 整块，V3、相对链接和 `git diff --check` 通过。

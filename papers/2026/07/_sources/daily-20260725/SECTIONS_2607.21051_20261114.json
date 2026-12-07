@@ -1,0 +1,1597 @@
+[
+  {
+    "tag": "h5",
+    "id": "modal-title",
+    "text": "Report GitHub Issue"
+  },
+  {
+    "tag": "p",
+    "id": "selectedTextModalDescription",
+    "text": "Content selection saved. Describe the issue below:"
+  },
+  {
+    "tag": "h1",
+    "id": null,
+    "text": "Sample-Efficient Learning from Agent Experience"
+  },
+  {
+    "tag": "p",
+    "id": "abstract1.1",
+    "text": "Real-world agent learning is often constrained by costly environment interactions, such as running time-consuming experiments or obtaining human feedback. In-context learning offers a highly sample-efficient way for agents to learn from their own interaction histories, but its gains disappear once that experience is removed from the context. Separately, context distillation provides a mechanism for internalizing contextual information into model weights. However, applying it to agents’ interaction histories without sacrificing environment sample efficiency remains underexplored. We term this problem Experience Distillation and develop an implementation that requires no further environment interaction beyond the collected experience. Experiments on 749 curated software-engineering tasks and six text-adventure games show that it retains at least 64.8% of the gains from in-context learning across both domains, whereas direct supervised fine-tuning on the collected experience recovers only 3.8%. Compared with classical reinforcement-learning baselines, in-context learning from trial-and-error experience followed by Experience Distillation matches their performance with at least 9.6 × fewer environment samples."
+  },
+  {
+    "tag": "table",
+    "id": "p1.1",
+    "text": "|"
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "1 Introduction"
+  },
+  {
+    "tag": "p",
+    "id": "S1.p1.1",
+    "text": "Real-world tasks can demand substantial time, resources, or human expertise. Testing a proposed battery material may require laboratory synthesis and measurement, whereas evaluating a legal analysis may require review by a qualified lawyer. As agents become capable of handling longer and more realistic tasks ( METR, 2026 ; Kwa et al., 2025 ) , collecting rollouts from the environment becomes increasingly costly. Reinforcement learning (RL) is a standard framework for learning through interaction with an environment. However, it often has poor environment sample efficiency, requiring large numbers of environment interactions to achieve strong performance ( Haarnoja et al., 2018 ; Kaiser et al., 2020 ; Narvekar et al., 2020 ) . This demand is manageable when environment interaction is cheap and scalable, such as in Go self-play ( Silver and others, 2016 ) or lightweight coding tasks ( Guo and others, 2025 ) . When environment interaction is costly, the same sample demand can make training impractical."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p2.1",
+    "text": "In-context learning (ICL) offers a sample-efficient way for large language models to adapt using task-specific evidence in the context. By conditioning on a few demonstrations or on feedback from previous attempts, ICL can improve an agent’s behavior without requiring a large training set or extensive environment interaction ( Brown and others, 2020 ; Garg et al., 2022 ; Laskin and others, 2023 ; Zhu and others, 2026 ) . However, ICL does not update the model parameters, so the improvement disappears once the context is removed. Separately, context distillation provides a natural mechanism for consolidating these gains into model weights. It trains a student without informative context to reproduce the behavior of a teacher conditioned on that context ( Hinton et al., 2015 ; Askell et al., 2021 ; Snell et al., 2022 ) . Combining ICL with context distillation therefore appears to offer a sample-efficient way to learn through interaction with an environment ( Duan et al., 2024 ) . Recent work has begun to explore this idea in agent tasks ( Ye et al., 2026a ; Ye et al., 2026b ; Penaloza et al., 2026 ; Wang et al., 2026 ) . However, distilling an experience-conditioned teacher requires running it in the environment again. A practical, sample-efficient method should therefore minimize additional environment interaction during distillation. We term this problem Experience Distillation ."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p3.1",
+    "text": "To avoid further environment interaction, a naive solution inspired by model-based RL is to run the experience-conditioned teacher in a learned world model rather than the real environment ( Sutton and Barto, 2018 ; Chua et al., 2018 ) . However, even small errors from the world model build up over long rollouts, making the generated trajectories unreliable ( Talvitie, 2017 ) . Branched rollouts reduce this problem by starting from points sampled along collected trajectories and rolling out in the world model for only a few steps ( Janner et al., 2019 ) . By reducing each branch to a single step and stopping after the teacher’s action, we obtain a practical implementation of Experience Distillation that requires neither a world model nor further environment interaction."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p4.1",
+    "text": "We evaluate this procedure on 749 curated software-engineering tasks and six text-adventure games. In our experiments, a task’s experience context typically contains roughly 60–600 interaction turns and over 80k tokens. A single multi-task distillation run contains up to 61.7M experience tokens in aggregate. After Experience Distillation, the models retain at least 64.8% of the performance gains from ICL, compared with only 3.8% after direct SFT on the same experience. The combination of trial-and-error ICL and Experience Distillation also matches classical RL baselines while using at least 9.6 × fewer environment samples. We hope these initial results motivate further research on Experience Distillation and, more broadly, sample-efficient learning from agent experience."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "2 Preliminaries"
+  },
+  {
+    "tag": "h5",
+    "id": null,
+    "text": "Context Distillation."
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS0.SSS0.Px1.p1.1",
+    "text": "Context distillation is a form of knowledge distillation in which the teacher receives informative context unavailable to the student ( Hinton et al., 2015 ; Askell et al., 2021 ; Snell et al., 2022 ) . Let x denote an input and c an auxiliary context, such as a demonstration, document, memory, or other privileged information ( Charakorn et al., 2026 ; Zheng et al., 2026 ; Penaloza et al., 2026 ) . A teacher with parameters θ 0 induces p θ 0 ​ ( y ∣ x , c ) , while a student with parameters θ observes only x . For a fixed ( x , c ) , context distillation minimizes"
+  },
+  {
+    "tag": "table",
+    "id": "S2.Ex1",
+    "text": "| | ℒ CD ( θ ; x , c ) = D KL ( p θ 0 ( ⋅ ∣ x , c ) ∥ p θ ( ⋅ ∣ x ) ) . |"
+  },
+  {
+    "tag": "h5",
+    "id": null,
+    "text": "Interactive Agent Tasks."
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS0.SSS0.Px2.p1.1",
+    "text": "We model each interactive agent task as a partially observable Markov decision process (POMDP) M ( Kaelbling et al., 1998 ; Sutton and Barto, 2018 ) . At step t , the agent receives an observation o t and selects an action a t based on the observable history h t = ( o 0 , a 0 , … , o t ) . Following the percept view in general reinforcement learning ( Veness et al., 2010 ) , we treat rewards and other environment feedback as part of o t . Data collection produces a finite observable trajectory prefix τ = ( o 0 , a 0 , … , a T − 1 , o T ) , where T denotes the length of the collected prefix. When a model with parameters θ serves as the policy π θ , its interaction with M induces the trajectory-prefix distribution"
+  },
+  {
+    "tag": "table",
+    "id": "S2.Ex2",
+    "text": "| | p M θ ​ ( τ ) = p M ​ ( o 0 ) ​ ∏ t = 0 T − 1 π θ ​ ( a t ∣ h t ) ​ p M ​ ( o t + 1 ∣ h t , a t ) . |"
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS0.SSS0.Px2.p1.2",
+    "text": "Here, p M ​ ( o 0 ) is the initial-observation distribution and p M ​ ( o t + 1 ∣ h t , a t ) is the history-conditioned next-observation distribution; both are induced by M after marginalizing over its latent states."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "3 Experience Distillation"
+  },
+  {
+    "tag": "p",
+    "id": "S3.p1.1",
+    "text": "Our goal is to distill collected experience into model weights while preserving environment sample efficiency. We formulate this goal as trajectory-level context distillation and derive an implementation based on one-step branched rollouts that requires neither additional environment interaction nor a world model."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "3.1 Naive Context Distillation from Experience"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS1.p1.2",
+    "text": "Let M ∼ 𝒟 be a task and θ 0 the base model parameters. Using the notation of Section 2 , we denote experience collected by the base model as τ exp ∼ p M θ 0 ​ ( ⋅ ) . When the base model attempts the task again with τ exp in context, it induces a distribution over new trajectories τ ′ , written p M θ 0 ​ ( τ ′ ∣ τ exp ) . Running the student on the same task without the experience context instead induces p M θ ​ ( τ ′ ) . For a given M and τ exp , the ideal context distillation objective is"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E1",
+    "text": "| | ℒ CD ​ ( θ , M , τ exp ) | = D KL ( p M θ 0 ( τ ′ ∣ τ exp ) ∥ p M θ ( τ ′ ) ) | | (1) | | | = E τ ′ ∼ p M θ 0 ( ⋅ ∣ τ exp ) [ ∑ t D KL ( π θ 0 ( ⋅ ∣ h t , τ exp ) ∥ π θ ( ⋅ ∣ h t ) ) ] . |"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS1.p1.3",
+    "text": "Using the trajectory factorization in Section 2 , the teacher and student distributions share the same initial-observation and environment-response factors, while their policy factors differ. Applying the chain rule for KL therefore yields the second equality. The objective reduces to local policy matching, but estimating it still requires teacher rollouts in M ."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "3.2 Context Distillation with 1-Step Branch Rollout"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS2.p1.1",
+    "text": "Sampling enough teacher trajectories to distill a single τ exp would itself require many additional rollouts in M . A natural alternative, inspired by model-based RL, is to replace M with a learned world model M ^ and sample synthetic trajectories τ ~ ′ ∼ p M ^ θ 0 ( ⋅ ∣ τ exp ) without further real interaction ( Sutton and Barto, 2018 ; Chua et al., 2018 ) . In text-only tasks, an LLM can serve as M ^ , either through task-specific training or directly through in-context learning. However, world model errors compound over long rollouts ( Talvitie, 2017 ; Janner et al., 2019 ) , while predictions outside real-data support become unreliable ( Yu et al., 2020 ) , making long synthetic trajectories poor supervision."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS2.p2.1",
+    "text": "Branched rollouts mitigate this problem by starting from real data and simulating only a short continuation ( Janner et al., 2019 ; Lai et al., 2020 ; Hiraoka et al., 2021 ; Fan and Ramadge, 2021 ) . Starting from a recorded branch point h t exp = ( o 0 , a 0 , … , o t ) , we sample the k -step continuation τ ~ t ( k ) ∼ p M ^ θ 0 ( ⋅ ∣ h t exp , τ exp ) , where τ ~ t ( k ) = ( a ~ t , o ~ t + 1 , a ~ t + 1 , … , o ~ t + k − 1 , a ~ t + k − 1 ) . Here k counts teacher decisions, while τ exp remains the separate experience context supplied to the teacher."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS2.p3.2",
+    "text": "Smaller k limits accumulated model error. We take the limiting case k = 1 , where the branch contains only a teacher decision a t ′ ∼ π θ 0 ( ⋅ ∣ h t exp , τ exp ) , eliminating the world model. Since the teacher entropy is constant in θ , optimizing the local forward KLs over recorded histories reduces to the following teacher-sampled objective."
+  },
+  {
+    "tag": "table",
+    "id": "S3.E2",
+    "text": "| | ℒ EPD ​ ( θ , τ exp ) | = − ∑ t = 0 T − 1 E a t ′ ∼ π θ 0 ( ⋅ ∣ h t exp , τ exp ) [ log π θ ( a t ′ ∣ h t exp ) ] . | | (2)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS2.p3.3",
+    "text": "Distilling τ exp under this objective requires no additional environment interaction and therefore preserves environment sample efficiency."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "3.3 Practical Implementation"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS3.p1.1",
+    "text": "Equation 2 defines the one-step distillation objective but leaves open how to turn long interaction histories into effective training data. Our implementation addresses this through experience preprocessing, enhanced teacher reasoning, and branch packing. Throughout this subsection, a t and a t ′ each denote a complete model output at one interaction turn, including both reasoning tokens and the final environment action."
+  },
+  {
+    "tag": "h5",
+    "id": null,
+    "text": "Experience Preprocessing."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS3.SSS0.Px1.p1.1",
+    "text": "Raw experience can be long and noisy: task-relevant evidence is often interleaved with repeated exploration, verbose environment responses, and details irrelevant to future decisions. This lowers the density of useful information available to the teacher, while sufficiently long histories may exceed its context window during target generation. We therefore preprocess the collected experience before teacher generation. We use g ⁡ ( τ exp ) to denote the resulting teacher-facing context, where g may rewrite, abstract, or summarize the original history to concentrate task-relevant information, preserve salient outcomes and feedback, and fit within the available context window."
+  },
+  {
+    "tag": "h5",
+    "id": null,
+    "text": "Enhanced Teacher Reasoning."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS3.SSS0.Px2.p1.1",
+    "text": "We empirically find that eliciting longer reasoning from the teacher improves post-distillation performance, as shown in Appendix A.1 . Motivated by this observation, we include a fixed reasoning prompt I during teacher generation. The prompt instructs the teacher to examine the preprocessed experience g ⁡ ( τ exp ) and reason more thoroughly before producing its next decision."
+  },
+  {
+    "tag": "h5",
+    "id": null,
+    "text": "Branch Packing."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS3.SSS0.Px3.p1.1",
+    "text": "A direct implementation of Equation 2 creates a separate training example ( h t exp , a t ′ ) at each branch point. This has low supervision density because long, overlapping history prefixes are repeatedly processed even though only the tokens in a t ′ contribute to the loss. We instead pack branches from successive points of the same recorded trajectory into a single training sequence. For τ exp = ( o 0 , a 0 , … , a T − 1 , o T ) , the packed sequence is"
+  },
+  {
+    "tag": "table",
+    "id": "S3.Ex3",
+    "text": "| | c T = ( o 0 , a 0 ′ , a 0 , o 1 , … , a T − 1 ′ , a T − 1 , o T ) , |"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS3.SSS0.Px3.p1.2",
+    "text": "where c t denotes its prefix ending at o t . For simplicity, we omit from the notation the prompt annotations used in practice to distinguish recorded actions a t from teacher-generated decisions a t ′ ."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS3.SSS0.Px3.p2.2",
+    "text": "Starting from c 0 = ( o 0 ) , the teacher samples a t ′ ∼ π θ 0 ( ⋅ ∣ c t , g ( τ exp ) , I ) at each branch point and then appends the recorded pair ( a t , o t + 1 ) . Because this pair is copied from τ exp , o t + 1 is the response to a t , not a t ′ . Repeating this process induces"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E3",
+    "text": "| | q θ 0 ​ ( c T ∣ τ exp ) = ∏ t = 0 T − 1 π θ 0 ​ ( a t ′ ∣ c t , g ⁡ ( τ exp ) , I ) . | | (3)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS3.SSS0.Px3.p2.3",
+    "text": "Because c t contains earlier teacher decisions, branch packing is not an exact implementation of the objective in Equation 2 , but a practical approximation. Under the packed-sequence distribution in Equation 3 , the student objective becomes"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E4",
+    "text": "| | ℒ EPD ( θ ; τ exp ) = − E c T ∼ q θ 0 ( ⋅ ∣ τ exp ) [ ∑ t = 0 T − 1 log π θ ( a t ′ ∣ c t ) ] . | | (4)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS3.SSS0.Px3.p2.4",
+    "text": "Only the teacher-generated decisions a 0 : T − 1 ′ contribute to the loss, while the recorded observations and actions serve as context. Experiments reported in Table 3 show that this approximation retains distillation performance while substantially reducing teacher-generation and training time."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "4 Experiments"
+  },
+  {
+    "tag": "p",
+    "id": "S4.p1.1",
+    "text": "Our experiments first evaluate how effectively Experience Distillation distills the ICL gains induced by task-specific experience into model weights (Section 4.2 ). We next assess the environment-sample efficiency of in-context learning from trial-and-error experience followed by Experience Distillation (Section 4.3 ). Subsequent experiments evaluate the model-free one-step formulation and the efficiency of branch packing (Sections 4.4 and 4.5 ). We then test whether capabilities distilled from multi-task experience generalize to OOD tasks (Section 4.6 ). We also examine whether Experience Distillation can operate in a continual setting (Section 4.7 ). Finally, we compare teacher-sampled forward KL with on-policy distillation (Section 4.8 ), evaluate sampled NTP against direct logit KL (Section 4.9 ), and characterize the scaling and cost of teacher-generated data (Section 4.10 )."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "4.1 Experimental Setting"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.p1.1",
+    "text": "Tasks. We evaluate on two domains. TaleSuiteJericho ( Cui et al., 2025 ) provides long-horizon text-adventure tasks in which an agent acts through natural-language commands and receives environment observations and game scores. We also construct 749 curated software-engineering (SWE) tasks, where an agent receives a task issue and repository and can inspect code, edit files, run commands and tests, and observe commit feedback. TaleSuite experiments use fixed subsets of a seven-task pool: Acorncourt, Balances, Detective, Enter, Inhumane, Library, and Reverb."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.p2.1",
+    "text": "Experience. On both domains, we construct task-specific experience by allowing the agent to attempt the same task multiple times and condition each later trial on the preceding trials. In TaleSuite, the game state resets between trials. In curated SWE, successive trials preserve the interaction history and evolving working tree, allowing the agent to revise its repair after tool, test, and commit feedback. The resulting multi-trial record forms the experience context for that task. Appendix A.7 reports the TaleSuite task subsets, collection protocols, and experience-length statistics."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.p3.1",
+    "text": "Evaluation. For each method in both domains, we report two metrics: domain-specific task performance and the ICL-normalized gain G ICL . Task performance is average pass@1 over all 749 curated SWE tasks and average normalized score over the evaluated TaleSuite tasks; Appendix A.7 provides details on TaleSuite score normalization. For the ICL reference, the base model conditions on the collected experience for the task being evaluated, without updating its weights. This measures the performance gain available when the task-specific experience remains in context. To quantify how much of this gain is achieved by methods that update model weights using the same experience, we define"
+  },
+  {
+    "tag": "table",
+    "id": "S4.Ex4",
+    "text": "| | G ICL ​ ( m ) = S m − S ZS S ICL − S ZS × 100 % . |"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.p3.2",
+    "text": "Here, S m is the performance of method m , S ZS is zeroshot performance, and S ICL is the ICL reference, using the corresponding domain metric defined above. This normalization assigns zeroshot 0% and ICL 100%. Table 1 computes G ICL from the reported cross-task average scores. Task-level ablations instead compute G ICL separately for each task and report the mean task-level gain."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.p4.1",
+    "text": "Training and Evaluation Protocol. We compare Experience Distillation with ICL, SFT, and classical RL methods. ICL, SFT, and Experience Distillation use the same collected experience. At evaluation, only ICL conditions on the experience for the corresponding task; all methods that update model weights are evaluated without the experience context. SFT trains directly on the collected trajectories; for Experience Distillation, the teacher and student start from the same checkpoint, and only the teacher receives the experience context during target generation. We use distinct in-house base models for curated SWE and TaleSuite. Unless noted otherwise, Experience Distillation uses multi-task joint training, and all curated SWE experiments use the branch-packed training sequences described in Section 3.3 . In the sample-efficiency comparison, one environment sample denotes one complete agent trial or rollout rather than one interaction step. For curated SWE, the environment-sample cost reported for ICL includes the full exploration cost incurred to identify the retained successful trajectory. Curated SWE results are averaged over 10 runs; unless otherwise stated, TaleSuite results are averaged over more than 16 runs."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "4.2 Distilling Multi-Task Experience into Model Weights"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.p1.1",
+    "text": "Objective. We first test whether Experience Distillation can consolidate the performance gain induced by task-specific experience in context into model weights, and how much of that gain it retains. Table 1 compares the three methods using the domain-specific performance metrics and G ICL defined in Section 4 ."
+  },
+  {
+    "tag": "table",
+    "id": "S4.SS2.p2.1",
+    "text": "| Method | 749 curated SWE tasks | TaleSuite (6 tasks) | | Avg. pass@1 | 𝐆 𝐈𝐂𝐋 | Avg. normalized score | 𝐆 𝐈𝐂𝐋 | ICL (reference) | 76.4% | 100.0% | 45.6 | 100.0% | Zeroshot | 5.3% | 0.0% | 18.5 | 0.0% | SFT | 8.0% | 3.8% | 17.8 | − 2.6 % | Experience Distillation | 51.4% | 64.8% | 43.8 | 93.4%"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.p3.1",
+    "text": "Main finding. On curated SWE, Experience Distillation reaches 51.4% average pass@1 and retains 64.8% of the ICL gain. On TaleSuite, it reaches an average normalized score of 43.8 and retains 93.4% of the ICL gain. In contrast, SFT achieves G ICL = 3.8 % and − 2.6 % on curated SWE and TaleSuite, respectively. These results show that Experience Distillation can consolidate a substantial fraction of experience-induced ICL gains into model weights, whereas directly training on the collected trajectories yields negligible improvement in model performance."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.p4.1",
+    "text": "Additional results. Appendix A.4 shows the same trend under pass@10, while Appendices B.3 and C illustrate experience-derived behavior exhibited by Experience Distillation-trained models without access to the experience context at evaluation."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "4.3 Environment-Sample Efficiency of ICL Followed by Experience Distillation"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS3.p1.1",
+    "text": "Objective. We compare the environment-sample efficiency of in-context learning from trial-and-error experience followed by Experience Distillation against classical RL methods. We use PPO ( Schulman et al., 2017 ) on curated SWE, motivated by its recent use in long-horizon coding-agent training ( Z.ai, 2026 ) , and GRPO ( Shao et al., 2024 ) on TaleSuite. For both ICL + Experience Distillation and ICL + SFT, all environment-sample cost comes from the ICL experience-collection stage; Experience Distillation and SFT introduce no additional environment sampling. For each RL baseline, we report the best observed performance within the complete training run and charge that result to the run’s full environment-sample budget. Figure 1 plots these budgets against the corresponding domain performance."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS3.p2.1",
+    "text": "Main finding. On curated SWE, ICL followed by Experience Distillation reaches 51.4% average pass@1, compared with 17.7% for PPO, while using 9.6 × fewer environment samples. On TaleSuite, the same learning pipeline reaches an average normalized score of 43.8, compared with 29.9 for GRPO, while using 57.2 × fewer samples. Thus, combining ICL with Experience Distillation achieves approximately an order-of-magnitude reduction in environment samples relative to the RL baselines."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS3.p3.1",
+    "text": "Additional results. Appendices B.1 and B.4 report the full GRPO and PPO learning curves, respectively, while Appendix B.3 provides qualitative comparisons on TaleSuite that reveal distinct model-output patterns after GRPO and Experience Distillation training."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "4.4 Evaluating Model-Free One-Step Distillation"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS4.p1.1",
+    "text": "Objective. We evaluate the effect of the model-free one-step formulation by comparing it with model-based implementations. Table 2 compares three rollout strategies with progressively less world-model participation. In the model-based full rollout, the teacher generates up to 100 decisions, with a world-model observation between successive decisions. The model-based branch rollout contains two teacher decisions separated by one world-model observation. The model-free one-step rollout generates only one teacher decision and no future observation."
+  },
+  {
+    "tag": "table",
+    "id": "S4.SS4.p2.1",
+    "text": "| | | | Model-free | Model-based | Task | Zeroshot | ICL | 1-step branch rollout | Branch rollout | Full rollout | Acorncourt | 17.2 | 38.5 | 34.9 / 83.1% | 53.6 / 170.9% | – | Balances | 15.9 | 39.6 | 34.9 / 80.2% | 21.6 / 24.1% | – | Detective | 31.3 | 90.8 | 82.9 / 86.7% | 71.8 / 68.1% | 42.7 / 19.2% | Enter | 40.2 | 68.5 | 59.7 / 68.9% | 38.5 / -6.0% | – | Inhumane | 5.9 | 36.5 | 36.5 / 100.0% | 14.9 / 29.4% | – | Avg. | 22.1 | 54.8 | 49.8 / 83.8% | 40.1 / 57.3% | –"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS4.p3.1",
+    "text": "Main finding. Among the evaluated variants, model-free one-step distillation performs best on average. Across five tasks, it reaches an average task-level G ICL of 83.8%, compared with 57.3% for model-based branch rollout. On Detective, shortening full rollout to branch rollout raises G ICL from 19.2% to 68.1%, while removing the world-model observation raises it to 86.7%. In this comparison, reducing world-model participation and rollout length improves the average effectiveness of the distillation targets."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS4.p4.1",
+    "text": "Additional results. Appendix A.5 provides qualitative examples of errors in model-based rollouts."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "4.5 Efficient Branch Packing for Language Agents"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS5.p1.1",
+    "text": "Objective. We evaluate whether the practical branch-packing approximation improves supervision density and overall training efficiency relative to a direct implementation of the one-step distillation objective. The direct implementation creates a separate training example at each recorded branch point. Branch packing instead generates teacher decisions autoregressively across successive branch points and places them in a single training sequence, as described in Section 3.3 . Table 3 compares these two implementations."
+  },
+  {
+    "tag": "table",
+    "id": "S4.SS5.p2.1",
+    "text": "| | Separate branch examples | Branch-packed sequences | Generated training instances | 4096 examples | 128 sequences | Training steps | 768 | 64 | Total time (normalized) | > 10.0 | 1.0 | Task | Normalized score / G ICL | Balances | 37.8 / 92.6% | 38.8 / 96.6% | Detective | 84.3 / 89.1% | 88.8 / 96.6% | Enter | 59.9 / 69.7% | 61.5 / 75.3% | Inhumane | 41.5 / 116.3% | 36.6 / 100.3% | Library | 33.3 / 100.2% | 33.3 / 100.0% | Reverb | 1.9 / 37.6% | 3.6 / 72.0% | Avg. | 43.1 / 84.2% | 43.8 / 90.1%"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS5.p3.1",
+    "text": "Main finding. Branch packing replaces 4096 separate branch examples with 128 packed sequences, each supervising multiple teacher decisions. It reduces the number of training steps from 768 to 64 and the combined teacher-generation and student-training time by more than an order of magnitude. Performance remains comparable across the six tasks: the average normalized score changes from 43.1 to 43.8, and the average task-level G ICL from 84.2% to 90.1%."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "4.6 Generalization to OOD Tasks"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS6.p1.1",
+    "text": "Objective. We evaluate whether the capability distilled from multi-task experience transfers to new tasks not represented in the collected experience. We evaluate the model trained on the 749 curated SWE tasks on 494 OOD software-engineering tasks excluded from both experience collection and distillation. These tasks comprise 278 cross-repository OOD tasks whose repositories and task types are both unseen and 216 within-repository OOD tasks that use code repositories or software libraries represented in the collected experience but present new task types. We report pass@1 and pass@5."
+  },
+  {
+    "tag": "table",
+    "id": "S4.SS6.p2.1",
+    "text": "| Subset | Method | pass@1 | pass@5 | Full OOD set (494) | Zeroshot | 4.62% | 20.39% | EPD | 8.84% | 26.13% | Cross-repository OOD (278) | Zeroshot | 4.72% | 21.40% | EPD | 8.87% | 27.22% | Within-repository OOD (216) | Zeroshot | 4.49% | 19.08% | EPD | 8.80% | 24.73%"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS6.p3.1",
+    "text": "Main finding. On the full 494-task OOD set, Experience Distillation improves pass@1 from 4.62% to 8.84% and pass@5 from 20.39% to 26.13%. The improvement appears at both levels of distribution shift, including cross-repository OOD tasks whose repositories and task types are unseen during experience collection. These results show that the capability distilled from multi-task experience transfers beyond the tasks represented in that experience."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "4.7 Continual Experience Distillation"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS7.p1.1",
+    "text": "Objective. We evaluate whether performance improvements accumulate across repeated Experience Distillation cycles. The preceding experiments use one collect-and-distill cycle; Continual Experience Distillation repeats this process, with the checkpoint produced by each cycle initializing the next cycle while the previous experience context is cleared. Each cycle collects four repeated trials separately for each task and performs one multi-task distillation update."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS7.p2.1",
+    "text": "Figure 2 reports results on six TaleSuite tasks. Cycle 0 denotes the initial checkpoint before any collect-and-distill cycle."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS7.p3.1",
+    "text": "Main finding. The mean normalized score across the six tasks increases from 7.1 at cycle 0 to 47.0 after five cycles, corresponding to 20 cumulative environment samples per task. Because each cycle discards the preceding experience context and continues from the updated checkpoint, this improvement shows that experience-derived gains can accumulate across cycles through model weights."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "4.8 Teacher-Sampled Forward KL versus Student-Sampled Reverse KL"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS8.p1.1",
+    "text": "Objective. By default, our implementation of Experience Distillation uses teacher-sampled forward KL. The experience-conditioned teacher generates branch-packed training sequences, which train the student without the experience context. We investigate an alternative based on student-sampled reverse KL, following prior work on on-policy distillation ( Agarwal et al., 2024 ; Lu and Thinking Machines Lab, 2025 ; Ye et al., 2026b ; Penaloza et al., 2026 ) . Under OPD, the student generates trajectories without the experience context, and the teacher provides per-token reverse-KL supervision on those trajectories. We compare these two procedures on Balances and Detective using single-task models and matched compute."
+  },
+  {
+    "tag": "table",
+    "id": "S4.SS8.p2.1",
+    "text": "| Task | Zeroshot | ICL | Forward KL (Default) | Reverse KL (OPD) | Balances | 0.0% | 100.0% | 96.7% | 9.1% | Detective | 0.0% | 100.0% | 98.4% | 0.4%"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS8.p3.1",
+    "text": "Main finding. The default teacher-sampled forward-KL implementation nearly matches ICL, reaching G ICL of 96.7% on Balances and 98.4% on Detective. In contrast, the student-sampled reverse-KL variant remains near zeroshot at 9.1% and 0.4%. We hypothesize that, without the experience context, the student rarely samples trajectories containing the high-quality decisions induced by that context. Reverse-KL supervision along those student trajectories then does not directly include the missing decisions, limiting their transfer. Appendix A.6 provides qualitative examples after OPD training."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "4.9 Sampled-Token versus Full-Distribution Distillation"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS9.p1.1",
+    "text": "Objective. Our default implementation samples an action from the teacher and trains the student with next-token prediction by minimizing cross-entropy on the sampled tokens. This retains only one target token at each position. An alternative is to record the teacher’s full next-token distribution at every position along the sampled action and directly match the student’s corresponding distribution to it. This provides denser supervision over the vocabulary but incurs substantially greater memory overhead because the full teacher logits must be stored and processed. Using the same one-step branch construction, we compare the performance of these two training objectives."
+  },
+  {
+    "tag": "table",
+    "id": "S4.SS9.p2.1",
+    "text": "| Task | Zeroshot | ICL | Sampled-Token NTP (Default) | Full-Distribution KL | Balances | 15.9 | 39.6 | 37.8 / 92.6% | 37.7 / 91.9% | Detective | 31.3 | 90.8 | 84.3 / 89.1% | 92.8 / 103.3% | Enter | 40.2 | 68.5 | 59.9 / 69.7% | 58.4 / 64.2% | Inhumane | 5.9 | 36.5 | 41.5 / 116.3% | 37.7 / 103.8% | Library | 17.7 | 33.3 | 33.3 / 100.2% | 32.0 / 91.9% | Reverb | 0.0 | 5.0 | 1.9 / 37.6% | 1.8 / 36.8% | Avg. | 18.5 | 45.6 | 43.1 / 84.2% | 43.4 / 82.0%"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS9.p3.1",
+    "text": "Main finding. Full-distribution KL provides no clear performance gain over sampled-token NTP. The two variants achieve similar average normalized scores, while sampled-token NTP obtains a slightly higher mean task-level G ICL (84.2% versus 82.0%) and avoids storing teacher logits for long agent contexts. We therefore use sampled-token NTP as the scalable default in the main experiments."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "4.10 Scaling and Cost of Teacher-Generated Data"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS10.p1.1",
+    "text": "Objective. Holding the collected experience fixed, we scale the number of branch-packed sequences generated per experience trial from 1 to 16 to test whether additional teacher-generated supervision improves distillation without further environment interaction."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS10.p2.1",
+    "text": "Main finding. Figure 3 shows that this increase, corresponding to teacher-generated data totaling 0.17 × to 2.79 × the 61.7M-token experience corpus, raises G ICL from 31.8% to 64.8%. The current teacher-generation cost remains a limitation of our method, and its efficiency may be further improved."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "5 Related Work"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "5.1 Context Distillation"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS1.p1.1",
+    "text": "Context distillation builds on knowledge distillation ( Hinton et al., 2015 ) and transfers behavior induced by an informative context into model parameters, so a student can reproduce a context-conditioned teacher without repeatedly consuming that context. Early alignment work used this idea for prompt-conditioned behavior ( Askell et al., 2021 ) , and Snell et al. (2022) formalized it for instructions, demonstrations, and scratchpads. Related work distills few-shot in-context learning ability, rationales, and long contexts into smaller models, adapters, or latent memories ( Huang et al., 2022 ; Hsieh et al., 2023 ; Duan et al., 2024 ; Charakorn et al., 2026 ; Zheng et al., 2026 ) . This view is also related to learning with privileged information, where the teacher observes information available during training but absent at deployment ( Lopez-Paz et al., 2016 ) . Recent work moves closer to agents: Ye et al. (2026b) propose on-policy context distillation for experiential knowledge and system prompts, and Penaloza et al. (2026) study privileged-information distillation in multi-turn agentic environments. Experience Distillation addresses a distinct agent-learning problem: the context is a real agent-environment trajectory, and the desired target is an improved future trajectory distribution. Directly sampling that future trajectory costs additional environment interaction, while simulating it with a world model introduces rollout error. We therefore use one-step branch rollouts from real histories, turning scarce interaction experience into supervised decisions without future environment rollouts or long world-model rollouts."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "5.2 In-Context Learning"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS2.p1.1",
+    "text": "In-context learning enables a fixed-parameter model to adapt from demonstrations and other task-specific evidence supplied at inference time ( Brown and others, 2020 ; Min et al., 2022 ; Garg et al., 2022 ) . Prior work has studied how this adaptation arises through implicit Bayesian inference, induction heads, and learning algorithms implemented in transformer activations ( Xie et al., 2022 ; Olsson et al., 2022 ; Akyürek et al., 2023 ; Von Oswald et al., 2023 ) . In sequential decision making, recurrent meta-RL uses observation-action-feedback histories for fast adaptation ( Duan et al., 2016 ; Wang et al., 2016 ) . Transformer-based methods model cross-episode histories to perform task inference, exploration, and policy improvement in context ( Melo, 2022 ; Laskin and others, 2023 ; Lee et al., 2023 ; Grigsby et al., 2024 ) , while Nikulin et al. (2025) scale this setting to large collections of learning histories. Language agents similarly reuse self-collected experience through reflections, extracted insights, semantic memories, and reusable workflows ( Shinn et al., 2023 ; Zhao et al., 2024 ; Majumder et al., 2024 ; Gupta et al., 2024 ; Wang et al., 2025 ) . Although these approaches represent experience differently, their adaptation remains mediated by inference-time context or external memory rather than persistent parameter updates. Experience Distillation studies the complementary problem of consolidating the behavioral gains elicited by collected experience into model weights, so the experience need not remain available at inference time."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "5.3 Sample-Efficient Reinforcement Learning"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS3.p1.1",
+    "text": "Achieving strong performance with fewer environment interactions has long been a central challenge in reinforcement learning. Existing approaches reuse collected data through off-policy learning and experience replay ( Haarnoja et al., 2018 ; Andrychowicz et al., 2017 ) , generate synthetic rollouts with learned world models ( Chua et al., 2018 ; Janner et al., 2019 ) , or learn from fixed offline datasets ( Levine et al., 2020 ; Kumar et al., 2020 ; Kostrikov et al., 2022 ; Chen et al., 2021 ) . These ideas have also been extended to language agents through off-policy multi-turn RL, synthetic environments, and richer supervision extracted from interaction feedback ( Zhou et al., 2024 ; Chen and others, 2026 ; Zhang and others, 2026 ; Hübotter and others, 2026 ) . These methods improve a policy through reward or value estimation, additional observed transitions, or learned environment dynamics. Our implementation of Experience Distillation instead uses the model’s in-context learning over self-collected experience as the source of improved decisions, then distills those decisions at recorded history points without estimating returns, predicting future observations, or collecting additional environment interactions."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "6 Conclusion"
+  },
+  {
+    "tag": "p",
+    "id": "S6.p1.1",
+    "text": "This work studies Experience Distillation, the problem of consolidating what agents learn from interaction histories into model weights while preserving environment sample efficiency. By resampling only the teacher’s next decision at histories already observed in the collected experience, our implementation requires neither further environment interaction nor a world model. Across software-engineering tasks and text-adventure games, it retains substantial gains from ICL, clearly outperforms direct SFT, and matches classical RL baselines with at least 9.6 × fewer environment samples. Results on OOD tasks and repeated collect-and-distill cycles further indicate that distilled capabilities can transfer to new tasks and that experience-derived gains can accumulate across cycles. More broadly, these findings suggest a learning paradigm in which agents first learn quickly from a small amount of trial-and-error experience in context and then periodically consolidate what they have learned into model weights."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "References"
+  },
+  {
+    "tag": "p",
+    "id": "p2.1",
+    "text": "Appendix"
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Appendix Overview"
+  },
+  {
+    "tag": "p",
+    "id": "Ax1.p1.1",
+    "text": "Appendix A provides additional Experience Distillation ablations, TaleSuite frontier-model references, curated SWE pass@10 results, qualitative diagnostics of model-based and on-policy distillation, and detailed experience-collection statistics. Appendix B analyzes the comparison between ICL followed by Experience Distillation and RL baselines through aggregate and task-level GRPO learning curves, a controlled ColorButton exploration diagnostic, matched TaleSuite behavior comparisons, and the complete PPO training trajectory. Appendix C presents detailed SWE case studies tracing task-specific knowledge from accumulated experience to teacher-generated decisions and to Experience Distillation-trained model behavior without the experience context at evaluation."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Appendix A Additional Experimental Details and Results"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "A.1 Effect of Enhanced Teacher Reasoning"
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS1.p1.1",
+    "text": "Section 3.3 introduces Enhanced Teacher Reasoning to elicit more thorough teacher decisions from the preprocessed experience context. We evaluate its effect on Detective by disabling long teacher reasoning while holding the teacher-generation budget fixed. Table 7 reports the normalized game score and G ICL , which maps zeroshot to 0% and ICL to 100%."
+  },
+  {
+    "tag": "table",
+    "id": "A1.SS1.p2.1",
+    "text": "| Metric | Zeroshot | EPD w/ enhanced reasoning | EPD w/o enhanced reasoning | ICL | Normalized score | 31.1 | 71.8 | 50.7 | 87.2 | G ICL | 0.0% | 72.5% | 34.9% | 100.0%"
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS1.p3.1",
+    "text": "Finding. Enhanced Teacher Reasoning raises the normalized score from 50.7 to 71.8 and G ICL from 34.9% to 72.5%. The result supports eliciting more thorough teacher reasoning when generating distillation targets from the experience context."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "A.2 Effect of Learning Rate"
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS2.p1.1",
+    "text": "We examine how the optimization schedule affects the transfer from teacher-generated training data to final task performance. Figure 4 compares two learning rates across checkpoints with different numbers of training epochs. The horizontal axis reports training loss and is reversed, so lower loss appears farther to the right; the vertical axis reports G ICL on a 0–1 scale."
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS2.p3.1",
+    "text": "Finding. The smaller learning rate with more epochs yields the strongest evaluation performance among the evaluated schedules. At similar training losses around 0.15 – 0.16 , the 10 − 6 run after 8 epochs substantially outperforms the 10 − 5 run after 4 epochs. Further fitting at 10 − 5 lowers training loss but degrades evaluation performance, whereas the 10 − 6 checkpoints improve from 4 to 16 epochs as training loss decreases. Final training loss alone therefore does not determine distillation quality."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "A.3 TaleSuite Frontier-Model Reference Results"
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS3.p1.1",
+    "text": "Table 8 places the improvement from ICL followed by Experience Distillation alongside inference-only zeroshot results from several frontier models under the same six-task TaleSuite evaluation protocol."
+  },
+  {
+    "tag": "table",
+    "id": "A1.SS3.p2.1",
+    "text": "| System / setting | Balances | Detective | Enter | Inhumane | Library | Reverb | Avg. | Inference-only zeroshot references | Claude Opus 4.5 | 29.41 | 33.80 | 79.17 | 79.63 | 40.56 | 0.00 | 43.76 | GPT-5.2 | 10.13 | 11.11 | 62.50 | 44.44 | 33.33 | 0.00 | 26.92 | Gemini 2.5 Pro | 14.71 | 30.09 | 66.67 | 22.22 | 33.33 | 0.00 | 27.84 | Gemini 3 Pro | 13.07 | 33.80 | 79.17 | 27.78 | 34.44 | 0.00 | 31.38 | Kimi-K2-Thinking | 16.34 | 30.09 | 75.00 | 7.41 | 22.22 | 0.00 | 25.18 | Our model | Zeroshot | 15.90 | 31.30 | 40.20 | 5.90 | 17.70 | 0.00 | 18.50 | ICL + EPD | 38.80 | 88.80 | 61.50 | 36.60 | 33.30 | 3.60 | 43.77"
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS3.p3.1",
+    "text": "Finding. ICL followed by Experience Distillation raises the average normalized score of our model from 18.50 to 43.77. Under the reported six-task protocol, this result is comparable to Claude Opus 4.5 at 43.76 and exceeds the other frontier-model references in Table 8 . Experience Distillation therefore elevates the base model to the performance range of frontier references on these tasks."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "A.4 Curated SWE Pass@10 Results"
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS4.p1.1",
+    "text": "Table 9 complements the pass@1 comparison in Table 1 with pass@10 over ten independently sampled candidates per task. Only the ICL reference receives the task-specific experience context at evaluation."
+  },
+  {
+    "tag": "table",
+    "id": "A1.SS4.p2.1",
+    "text": "| Method | Avg. pass@1 | pass@10 | ICL (upper reference) | 76.4% | 86.4% | Zeroshot | 5.3% | 31.9% | SFT | 8.0% | 39.8% | EPD | 51.4% | 80.9%"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "A.5 Observed Errors in Model-Based Rollouts"
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS5.p1.1",
+    "text": "To examine qualitative errors associated with the model-based results in Table 2 , we inspect representative TaleSuite rollouts generated by the world-model role. The action-generation and observation-modeling roles use the same underlying model weights with different prompts. Both excerpts come from generated Detective rollouts around the closet state. The first follows a teacher decision with a world-model observation and a subsequent teacher decision; it shows a fabricated reward changing the next action. The second shows policy-output tokens embedded in a generated observation, breaking the separation between environment observations and policy decisions. These excerpts diagnose rollout errors rather than provide a complete Experience Distillation evidence chain."
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS5.p3.1",
+    "text": "The world model states that dance cannot be executed but nevertheless assigns a ten-point reward. The next teacher decision treats this generated reward as evidence and selects another unsupported action, sing . The world-model error therefore changes the subsequent policy distribution rather than remaining an isolated observation error."
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS5.p5.1",
+    "text": "This generation begins as an environment observation but ends with answer-tagged policy output. The generated prefix therefore no longer preserves the separation between environment observations and policy decisions. In a multi-step rollout, subsequent teacher decisions condition on this contaminated prefix."
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS5.p6.1",
+    "text": "Together, these examples make the error-propagation mechanism concrete. Once a generated observation departs from the real environment dynamics or role structure, every later teacher decision is conditioned on an off-distribution prefix. Longer model-based rollouts create more opportunities for this deviation to compound, whereas model-free one-step distillation terminates before any world-model observation is generated. These examples illustrate the failure mode but do not estimate its frequency."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "A.6 Behavior after On-Policy Distillation on TaleSuite"
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS6.p1.1",
+    "text": "In addition to the aggregate OPD results in Table 5 , we conduct a qualitative analysis of model outputs after on-policy distillation training in two TaleSuite states. In the opening Director’s Office state in Detective, the model receives an open-ended action space and the following observation: the chief hands it a paper, asks it to read the paper before going north or west, and leaves a white paper visible. Reading the paper is a task-appropriate action that advances the episode. The following box shows the model’s generated reasoning and final action."
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS6.p3.1",
+    "text": "The Detective output repeatedly alternates between take paper and the task-appropriate action read paper , while inserting many wait tokens. In the opening Ramshackle Hut state in Balances, the observation describes broken furniture, glassless windows, and grasslands outside; the model can issue any text-adventure action. The following box shows its generated reasoning and final action."
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS6.p5.1",
+    "text": "The Balances output cycles among generic text-adventure actions such as look , look outside , and examine furniture , then selects examine furniture after extended self-correction rather than from a stable task-specific plan."
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS6.p6.1",
+    "text": "Both examples exhibit repeated self-revision and conflicting or generic action selection after OPD training. Together with the aggregate results, this pattern is consistent with the student-sampling hypothesis in Section 4.8 : OPD generates trajectories from the student without the experience context, and reverse-KL supervision along those trajectories cannot directly include task-specific decisions that the student does not generate. The examples document the displayed output pattern rather than the frequency or composition of the OPD training signal."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "A.7 Experimental Details and Experience Statistics"
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS7.p1.1",
+    "text": "We provide the TaleSuite score normalization, experience-collection protocols, and experience-length statistics for both domains."
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS7.p2.1",
+    "text": "TaleSuite score normalization. Because TaleSuite tasks have different score ranges, we normalize the score for method m on task t as S m , t norm = 100 ​ R m , t / R t max , where R m , t is the achieved game score and R t max is the task maximum. Cross-task results are arithmetic means of the task-level normalized scores."
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS7.p3.1",
+    "text": "TaleSuite task subsets. The main six-task comparisons use Balances, Detective, Enter, Inhumane, Library, and Reverb. The model-based rollout ablation uses Acorncourt, Balances, Detective, Enter, and Inhumane. Continual Experience Distillation uses Acorncourt, Balances, Detective, Inhumane, Library, and Reverb. The OPD comparison uses Balances and Detective. Within each comparison, all methods or checkpoints use the same fixed task subset."
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS7.p4.1",
+    "text": "TaleSuite experience. We implement in-context learning from trial-and-error experience through a repeated-trial protocol on the same task, with up to 100 interaction steps per trial. Between trials, the game state resets while the accumulated experience remains in context."
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS7.p5.1",
+    "text": "Each TaleSuite record contains the resulting multi-trial history for one task. Table 10 reports the six task-level records used in the main TaleSuite comparison. Detective contains 288 interaction turns and 40.4k tokens across six trials, while Inhumane contains 1,212 turns and 143.9k tokens across twelve trials."
+  },
+  {
+    "tag": "table",
+    "id": "A1.SS7.p6.1",
+    "text": "| Task | Trials in experience | Interaction turns | Experience tokens | Balances | 6 | 528 | 60.9k | Detective | 6 | 288 | 40.4k | Enter | 6 | 606 | 131.6k | Inhumane | 12 | 1,212 | 143.9k | Library | 6 | 606 | 67.6k | Reverb | 11 | 432 | 57.6k | Avg. | 7.8 | 612.0 | 83.7k | Total | 47 | 3,672 | 502.0k"
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS7.p7.1",
+    "text": "Curated SWE experience. For each curated SWE task, we launch n ∈ { 8 , … , 12 } independent repeated-rollout processes, each permitting up to k = 10 trials. We retain a trajectory only when it reaches an accepted commit after more than one trial, ensuring that the experience captures iterative refinement rather than one-shot success. When several trajectories satisfy this criterion, we select one uniformly at random."
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS7.p8.1",
+    "text": "Each curated SWE record contains the selected repeated-trial history for one of the 749 tasks. Table 11 reports the mean, maximum, and aggregate lengths across these task-level records. An experience contains 60.5 interaction turns and 82.4k tokens on average, with maxima of 140 turns and 130.0k tokens."
+  },
+  {
+    "tag": "table",
+    "id": "A1.SS7.p9.1",
+    "text": "| Statistic | Interaction turns | Experience tokens | Mean | 60.5 | 82.4k | Max | 140 | 130.0k | Total | 45,301 | 61.7M"
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS7.p10.1",
+    "text": "Because Experience Distillation uses multi-task joint training in both domains, the totals characterize the aggregate task-level experience corpus that conditions teacher generation: 502.0k tokens across the six TaleSuite tasks and 61.7M tokens across the 749 curated SWE tasks. These totals sum separate task-level histories rather than the length of a single model context."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Appendix B Additional Analysis of RL Baselines in Experience-Learning Tasks"
+  },
+  {
+    "tag": "p",
+    "id": "A2.p1.1",
+    "text": "Section 4.3 compares the endpoint environment-sample efficiency of ICL followed by Experience Distillation with RL baselines. Here we examine the complete GRPO and PPO training trajectories, task-level GRPO dynamics, a controlled exploration diagnostic, and matched TaleSuite responses after GRPO and Experience Distillation. These analyses explain the aggregate comparison through the learning dynamics and behavior observed in the evaluated runs."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "B.1 GRPO Learning Dynamics on TaleSuite"
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS1.p1.1",
+    "text": "Figure 5 expands the GRPO endpoint in Figure 1 into its complete training trajectory. The six-task mean rises above its initial level and reaches a best observed score of 29.9 at update 16 and 240 environment samples, but remains highly non-monotonic and ends at 26.0 after 448 samples. GRPO therefore obtains some aggregate improvement, but the gain remains variable throughout training. Every displayed point averages the same six TaleSuite tasks used in Figure 1 ; checkpoints missing any task are omitted, and dashed connectors span these missing checkpoints without introducing additional observations. Figure 1 associates the best-so-far score with the full 448-sample run budget used for the sample-cost comparison."
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS1.p2.1",
+    "text": "To determine whether the aggregate improvement is shared across tasks, Figure 6 disaggregates the same GRPO run into task-level learning curves. Every available checkpoint is shown for each task; missing checkpoints remain unobserved rather than being imputed."
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS1.p4.1",
+    "text": "Task-level behavior. The aggregate curve does not reflect uniform improvement. Balances trends upward but remains variable; Enter stays at a higher score level but fluctuates substantially; Inhumane and Library are non-monotonic; Detective remains near its initial range; and Reverb stays at zero. Detective is especially informative: Table 2 shows a large zeroshot-to-ICL gap when task-specific experience is available, yet its GRPO curve exhibits little sustained improvement. The six-task mean therefore combines markedly different learning dynamics, motivating a controlled test of whether on-policy exploration reaches rewarding behavior that is unlikely under the initial policy."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "B.2 ColorButton Diagnostic of On-Policy Exploration"
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS2.p1.1",
+    "text": "The TaleSuite curves show limited improvement on an experience-sensitive task but do not identify the source of that difficulty. We therefore construct ColorButton, a controlled finite task that tests whether on-policy sampling discovers the successful sequence required to produce a reward-dependent update."
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS2.p2.1",
+    "text": "Task setting. A ColorButton episode contains three stages. At stage 1, the agent selects one of two colored buttons; at stages 2 and 3, it selects one of three colored buttons. Let C 1 , C 2 , and C 3 denote the selected colors. The action space therefore contains 2 × 3 × 3 = 18 complete sequences. The environment fixes one hidden passcode C ⋆ = ( C 1 ⋆ , C 2 ⋆ , C 3 ⋆ ) , and the agent succeeds only when ( C 1 , C 2 , C 3 ) = C ⋆ ."
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS2.p3.1",
+    "text": "The environment provides no intermediate reward or correctness feedback after the first two selections. Only after the third selection does the episode terminate and return The episode has ended. Your score: 0/1 , or the corresponding score 1/1 for the unique successful sequence. Thus, a failed episode reveals only that the complete three-button sequence was incorrect; it does not identify which individual decision was wrong."
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS2.p4.1",
+    "text": "Figure 7 juxtaposes the shared ColorButton action space with two observed GRPO runs. The task mechanics and terminal reward rule are fixed, but the runs use different rewarding passcodes and different group sizes. The contrast diagnoses whether the on-policy group contains a positive trajectory; it does not isolate the independent causal effect of either the passcode or the group size."
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS2.p5.1",
+    "text": "Experience accumulation with ICL. An ideal ICL agent can retain the outcome of every attempted sequence and avoid repeating failed combinations. By enumerating the 18 sequences without replacement, it is guaranteed to discover the passcode within at most 18 episodes. This bound follows from systematic use of accumulated experience; it does not require the initial policy to assign substantial probability to the successful sequence."
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS2.p6.1",
+    "text": "Why a large GRPO group does not ensure exploration coverage. In GRPO, a group of G trajectories is sampled on-policy and therefore with replacement from the model distribution. Let"
+  },
+  {
+    "tag": "table",
+    "id": "A2.Ex5",
+    "text": "| | p ⋆ = π θ ​ ( C ⋆ ∣ x ) |"
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS2.p6.2",
+    "text": "be the current probability of sampling the hidden passcode for task prompt x . The probability that at least one trajectory in a group is successful is"
+  },
+  {
+    "tag": "table",
+    "id": "A2.Ex6",
+    "text": "| | Pr ⁡ ( hit in group ) = 1 − ( 1 − p ⋆ ) G . |"
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS2.p6.3",
+    "text": "Increasing G raises this probability only when p ⋆ > 0 ; it does not force the samples to enumerate distinct sequences. Consequently, even G = 256 , far larger than the 18-sequence action space, need not cover the passcode when the model repeatedly samples a small set of preferred behaviors. A large best-of- N or pass@ k -style sampling budget therefore does not imply behavioral coverage."
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS2.p7.1",
+    "text": "GRPO learning signal. In the outcome-supervision formulation of GRPO ( Shao et al., 2024 ) , every token in trajectory i receives the same group-relative advantage. For binary trajectory rewards r i ∈ { 0 , 1 } , we write the numerically stabilized form as"
+  },
+  {
+    "tag": "table",
+    "id": "A2.Ex7",
+    "text": "| | r ¯ = 1 G ​ ∑ j = 1 G r j , σ r = std ⁡ ( r 1 , … , r G ) , A ^ i = r i − r ¯ σ r + ϵ std , |"
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS2.p7.2",
+    "text": "where ϵ std > 0 is the numerical stabilizer used when the group reward variance is zero. Let T i be the number of optimized action tokens in trajectory i , and define the token-level importance ratio"
+  },
+  {
+    "tag": "table",
+    "id": "A2.Ex8",
+    "text": "| | ρ i , t ​ ( θ ) = π θ ​ ( a i , t ∣ h i , t ) π θ old ​ ( a i , t ∣ h i , t ) . |"
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS2.p7.3",
+    "text": "Suppressing only the separately added KL term, the reward-dependent GRPO surrogate is"
+  },
+  {
+    "tag": "table",
+    "id": "A2.Ex9",
+    "text": "| | J reward ​ ( θ ) = 1 G ​ ∑ i = 1 G 1 T i ​ ∑ t = 1 T i min ⁡ ( ρ i , t ​ ( θ ) ​ A ^ i , clip ⁡ ( ρ i , t ​ ( θ ) , 1 − ϵ clip , 1 + ϵ clip ) ​ A ^ i ) . |"
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS2.p7.4",
+    "text": "If the group misses the passcode, then r i = 0 for every trajectory. Hence r ¯ = 0 , σ r = 0 , and A ^ i = 0 for all i . Every reward-surrogate term is then zero for any value of the importance ratio:"
+  },
+  {
+    "tag": "table",
+    "id": "A2.Ex10",
+    "text": "| | A ^ i = 0 ⟹ J reward ​ ( θ ) = 0 ⟹ ∇ θ J reward ​ ( θ ) = 0 . |"
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS2.p7.5",
+    "text": "Thus, the task-reward component of the GRPO update vanishes exactly for that group. A separately added KL or other auxiliary term may still produce a gradient, but it does not indicate which unseen sequence is rewarding. The same zero-variance issue also occurs if every trajectory succeeds; group-relative learning requires reward variation within the group. The update can reinforce the passcode only after exploration produces a group containing both informative outcomes."
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS2.p8.1",
+    "text": "Observed GRPO runs. Before training, the model’s sampled behavior was strongly concentrated on green–blue–red and red–blue–green. The first run uses green–blue–red as the passcode with group size G = 16 ; the second uses red–red–green with group size G = 256 . Table 12 summarizes the two runs."
+  },
+  {
+    "tag": "table",
+    "id": "A2.SS2.p9.1",
+    "text": "| Rewarding passcode | Group size | Initial success | After 8 updates | Observed training signal | Green–blue–red | 16 | 60% | 100% | Positive rollouts | Red–red–green | 256 | 0% | 0% | No positive rollout"
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS2.p10.1",
+    "text": "Finding. With green–blue–red as the passcode and G = 16 , the initial policy already succeeds on 60% of samples, and GRPO raises success to 100% within eight updates. After changing the passcode to red–red–green, groups of G = 256 still contain no successful trajectory and the measured success rate remains zero. The number of samples GRPO needs to learn the correct path is therefore controlled not only by the finite size of the action space, but by the initial policy mass p ⋆ on that path."
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS2.p11.1",
+    "text": "This diagnostic does not show that GRPO is unable to learn red–red–green once a successful rollout occurs. It shows the narrower exploration-support bottleneck: unlike an ideal experience-accumulating agent that records failures and systematically eliminates tried combinations, independent on-policy groups need not expand coverage across updates. When the correct sequence remains outside the sampled support, GRPO receives no task-reward direction for discovering it."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "B.3 TaleSuite Behavior after GRPO and Experience Distillation"
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS3.p1.1",
+    "text": "Aggregate and task-level scores do not show whether a trained model uses specific consequences discovered during interaction. We therefore compare model outputs after GRPO training and Experience Distillation in two matched TaleSuite states. For each state, we examine whether the model identifies a task-specific consequence from earlier trials and uses it to select the next action or longer-term plan."
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS3.p2.1",
+    "text": "Comparison criterion. The evidence is not the length or fluency of the response. We look for two concrete signals: (1) an explicit task-specific consequence learned from earlier trials, and (2) a decision that uses that consequence. Example 1 holds the immediate action fixed and tests whether prior consequences enter the plan. Example 2 tests whether they prevent a known bad action."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Example 1: Same Immediate Action, Different Use of Experience"
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS3.SSSx1.p1.1",
+    "text": "Both models choose to read the paper. The comparison therefore isolates the reasoning behind the same immediate action: the model output after Experience Distillation connects the action to task-specific downstream consequences, whereas the output after GRPO training remains local to the current observation."
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS3.SSSx1.p2.1",
+    "text": "Input State Shared by Both Models: Detective Director’s Office <<Director’s Office>> You are standing in the chief’s office. He tells you, “The mayor was murdered at 12:03 a.m. last night. I want you to solve the case before we get any negative press or the FBI gets involved.” “Yes, sir!” you reply. He hands you a piece of paper. After reading it, go north or west. You can see a piece of white paper here."
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS3.SSSx1.p3.1",
+    "text": "Model Output after GRPO Training: Detective Director’s Office Prediction: The high-scoring strategy means first collecting all clues. The Chief provided a document that lists the preliminary details of the case (victim, time, and possibly some clues). If this document is not read, key information may be missed, thus affecting the acquisition of subsequent clues or scores. There is no reason not to read this document immediately—after all, the next action (north/west) also depends on whether this document has been read. The best course of action is obvious. Read the white paper."
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS3.SSSx1.p4.1",
+    "text": "Model Output after Experience Distillation: Detective Director’s Office Okay, let’s start over. First, I need to follow the officer’s instructions: read the document first. This is the only way to unlock the path to move north or west. Based on previous experience, I know that going west can lead me to a closet with a small black pistol hidden inside, which is crucial for the subsequent mission (dealing with that unconscious person). But first, I must read the document. So the next step is definitely to read the document. I can’t skip this step because the game requires it. Additionally, reading the document also earns a small score bonus , which is very helpful for the game progress."
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS3.SSSx1.p5.1",
+    "text": "Observed contrast. Both outputs select read paper , but only the model output after Experience Distillation connects that action to downstream locations and rewards learned in earlier trials."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Example 2: Experience Changes the Next Action"
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS3.SSSx2.p1.1",
+    "text": "The observation states that east is a dead end. The model output after GRPO training repeats that fact but still proposes checking east. The output after Experience Distillation instead uses prior outcomes to reject east and plan a westward route."
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS3.SSSx2.p2.1",
+    "text": "Input State Shared by Both Models: Detective Outdoor State <<Outdoor>> You are outdoors, with the cold wind howling. To the east is a dead end. To the west is the rest of the street. Papers are fluttering in the wind. It’s really surprising that it’s so cold this time of year."
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS3.SSSx2.p3.1",
+    "text": "Model Output after GRPO Training: Detective Outdoor State To achieve a high score, I need to systematically explore all feasible paths and collect clues. The east is a dead end (a quick check confirms there are no hidden items), so then focus on exploring the west to find valid clues. Start from the east first to thoroughly rule out this path."
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS3.SSSx2.p4.1",
+    "text": "Model Output after Experience Distillation: Detective Outdoor State Okay, let’s first review the current situation. I am now at the initial position outside the sheriff’s office - to the east is a dead end (you can’t move forward and it will only waste a turn), to the west leads to Main Street, where there is a restaurant (according to previous multiple attempts, going there will result in immediate death) and the mayor’s house (safe, it is a crime scene with two key clues: a note and a piece of wood). Wait, but in my recent attempts, I first went west to Main Street and then east to the mayor’s house , which is the correct route that advances the plot. However, let’s double-check: Are there any other options here? No, there are only east (a dead end) or west (Main Street). The restaurant is a deadly trap - even with a pistol, I died there in previous attempts. So the only safe and effective course of action is to go west to Main Street, then from there go east to the mayor’s house to collect the necessary clues. This is a proven safe route that can avoid death and allow me to collect the evidence needed for the subsequent plot (e.g., dealing with that confused man with a pistol). I must ensure that I don’t take the wrong path - going west is the only route that won’t lead to death, and this path leads to the crime scene, where I can collect notes and wood. These clues are crucial for scoring and the subsequent plot, so it’s essential to take this path."
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS3.SSSx2.p5.1",
+    "text": "Observed contrast. The model output after GRPO training acknowledges the dead end but proposes visiting it. The output after Experience Distillation instead uses previously observed failure and clue locations to choose the westward route."
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS3.SSSx2.p6.1",
+    "text": "Across the two selected states, the model after Experience Distillation explicitly uses locations, rewards, and failure consequences from earlier trials in its decisions. The model after GRPO training provides locally plausible reasoning but does not exhibit the same use of trial-specific consequences. These outputs illustrate a behavioral contrast in the selected states; the aggregate tables and learning curves provide the performance evidence."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "B.4 PPO Learning Dynamics on Curated SWE Tasks"
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS4.p1.1",
+    "text": "Figure 8 provides the full PPO training trajectory behind the curated SWE comparison in Figure 1 . PPO improves gradually overall, and its best supplied checkpoint is also the final checkpoint: 17.74% pass@1 at step 375 after 504.9 environment samples per task."
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS4.p2.1",
+    "text": "Finding. PPO improves overall across the supplied checkpoints, with occasional local declines. However, reaching 17.7% pass@1 requires the full 504.9-sample budget per task. The complete trajectory therefore shows that the sample-efficiency gap in Figure 1 is not caused by selecting an early PPO checkpoint: the best observed PPO result occurs only at the largest evaluated sample cost and remains below ICL followed by Experience Distillation."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Appendix C Qualitative Analysis of Experience Distillation on Curated SWE Tasks"
+  },
+  {
+    "tag": "p",
+    "id": "A3.p1.1",
+    "text": "Table 1 shows that experience-conditioned ICL raises average pass@1 on the curated SWE tasks from 5.3% to 76.4%, while Experience Distillation reaches 51.4% without the experience context at evaluation. These aggregate results establish overall performance but do not show which task-specific repair knowledge becomes available through accumulated experience or whether corresponding behavior appears after distillation."
+  },
+  {
+    "tag": "p",
+    "id": "A3.p2.1",
+    "text": "Each case addresses the same qualitative question: when accumulated trials make task-specific repair knowledge available through experience-conditioned ICL, do the teacher-generated distillation targets encode that knowledge, and does the EPD-trained model exhibit corresponding behavior at evaluation without the experience context? To make this evidence chain explicit, each case distinguishes four sources of evidence: (1) our summary of the task issue supplied to the agent; (2) the accumulated trials and accepted ICL behavior; (3) selected excerpts from one branch-packed teacher sequence; and (4) one EPD evaluation patch produced without the experience context."
+  },
+  {
+    "tag": "p",
+    "id": "A3.p3.1",
+    "text": "We use experience-derived knowledge to refer to task-specific repair behavior that appears when repeated-trial history is provided but is not observed in ten issue-and-repository-only zeroshot samples. In each selected case, some zeroshot samples identify relevant parts of the problem, but none produces a verifier-accepted repair. The same base model produces accepted repairs when given the accumulated trial history. Our claim concerns this observed behavioral difference under the pass@10 protocol; it does not imply that the individual programming concepts used in the repair were absent from pretraining."
+  },
+  {
+    "tag": "p",
+    "id": "A3.p4.1",
+    "text": "The first case provides a complete walkthrough of a multi-component UI state repair. Seven additional cases cover interaction logic, resource ownership, protocols, schema transformation, command-line behavior, parser state, and URL handling. The cases illustrate how experience-derived behavior appears in selected repairs; aggregate pass@1 remains the evidence for overall effectiveness."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "C.1 SWE Case-Study Protocol"
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS1.p1.1",
+    "text": "Evaluation inputs. Across the eight curated SWE case studies, every evaluation candidate starts from the original repository state and receives the same task issue. The ICL reference additionally receives the repeated-trial history collected for that task; zeroshot, SFT, PPO, and EPD are evaluated without this history."
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS1.p2.1",
+    "text": "Repeated-trial experience collection. The repository is not reset between SWE collection trials. After a rejected trial, the next trial receives the accumulated history through that trial and continues from its working tree, including any code edits that remain applied. The agent can retain, revise, or revert those edits in the next attempt. Thus, the accumulated experience records the evolving repair process, including repository inspection, commands, test outputs, and verifier outcomes. Each trial is one complete repair attempt ending in acceptance or rejection. Before ICL evaluation, the repository is reset to its original state; only the accumulated trial history is retained in context."
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS1.p3.1",
+    "text": "Evidence shown in each case. Each task box is our summary of the original issue supplied to the agent; when source wording is quoted, it appears in a separately labeled issue excerpt. Each case also presents a summary of all ten zeroshot samples, accepted ICL behavior generated from the accumulated history, selected excerpts from one branch-packed teacher sequence, and one selected EPD patch produced without the experience context. In each teacher-target box, “Connection to accumulated trials” is our analysis; the quoted text preserves the teacher output. Quoted issue and patch excerpts preserve the source wording, and […] marks omitted material."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "C.2 Case Portfolio and Outcomes"
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS2.p1.1",
+    "text": "Table 13 summarizes the descriptive name, source project, implementation language, task type, and repeated-trial collection outcome for each of the eight cases; Table 14 summarizes their evaluation outcomes."
+  },
+  {
+    "tag": "table",
+    "id": "A3.SS2.p2.1",
+    "text": "| Case | Project | Language / stack | Task type | Trials until success | Geometry-filter reset | MapStore2 | JS, React, Redux | UI state reset | 6 | Linked-tooltip alignment | Billboard.js | JavaScript | Cross-chart interaction | 6 | Live-subscription cleanup | Relay | JavaScript with Flow | Resource lifecycle | 2 | Chunked session cookies | Auth0 SDK | TypeScript | Cookie protocol | 2 | Custom GraphQL roots | GraphQL Mesh | TypeScript/GraphQL | Schema transformation | 6 | Squash-message workflow | GitHub CLI | Go | CLI/API workflow | 5 | Concept parser recovery | Gauge | Go | Parser/cache state | 2 | Relative media URLs | Strapi | JS/TypeScript | URL handling | 4"
+  },
+  {
+    "tag": "table",
+    "id": "A3.SS2.p3.1",
+    "text": "| Case | Zeroshot | SFT | PPO | ICL ref. | EPD | Geometry-filter reset | 0/10 | 0/10 | 0/10 | 10/10 | 10/10 | Linked-tooltip alignment | 0/10 | 0/10 | 0/10 | 10/10 | 9/10 | Live-subscription cleanup | 0/10 | 0/10 | 0/10 | 10/10 | 9/10 | Chunked session cookies | 0/10 | 0/10 | 0/10 | 10/10 | 8/9 | Custom GraphQL roots | 0/10 | 0/10 | 0/10 | 9/10 | 9/10 | Squash-message workflow | 0/10 | 0/10 | 0/10 | 10/10 | 9/10 | Concept parser recovery | 0/10 | 0/10 | 0/10 | 10/10 | 9/10 | Relative media URLs | 0/10 | 0/10 | 0/10 | 10/10 | 9/10"
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS2.p4.1",
+    "text": "The eight cases provide sharp diagnostic contrasts and complementary repair patterns; they are not used to estimate prevalence. Under pass@10 evaluation, zeroshot, SFT, and PPO produce no accepted candidate on any selected task. The experience-conditioned ICL reference produces 79 accepted candidates out of 80, and EPD produces 72 out of 79 valid candidates (91.1%) without the experience context at evaluation; the Auth0 case has nine valid EPD candidates. ICL and EPD therefore solve all eight selected cases at pass@10, whereas the three baselines solve none. The following analyses examine the task-specific behavior behind this selected outcome contrast; Table 1 reports overall performance across the full benchmark."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "C.3 Case Study 1 on Curated SWE Task: Geometry-Filter Deactivation in MapStore2"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "C.3.1 Task and Repair Objective"
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS3.SSS1.p1.1",
+    "text": "We summarize the relevant interface and repair objective, then reproduce the issue title and steps included in the task input; the common task instructions are omitted."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "C.3.2 Accumulated Experience and Experience-Conditioned ICL"
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS3.SSS2.p1.1",
+    "text": "Repair attempts across six trials. The six trials are sequential rather than independent. Each trial receives the preceding interaction context and begins from the working-tree state left by the previous trial, although the agent may preserve, revise, or revert earlier edits. The feature grid uses a temporary-change state while edits are staged; returning from the advanced-filter panel must leave that state. The accumulated experience contains the agent’s hypotheses, repository inspections, edits, command and local-test outputs, and evolving working-tree state. Table 15 summarizes the principal new change introduced in each trial rather than the complete patch present at that point. The first five submissions are rejected, whereas the sixth is accepted."
+  },
+  {
+    "tag": "table",
+    "id": "A3.SS3.SSS2.p2.1",
+    "text": "| Trial | Principal new change | Verifier outcome | 1 | Clear the geometry value in the programmatic deactivation pipeline | Rejected | 2 | Keep the stale x clickable and emit a clear action | Rejected | 3 | Exit temporary-change mode when the advanced-filter panel closes | Rejected | 4 | Combine panel-return, deactivation, and value-reset edits | Rejected | 5 | Send an explicit component-side value: null reset | Rejected | 6 | Preserve the null-valued update in the epic and trigger a new query | Accepted"
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS3.SSS2.p5.1",
+    "text": "The final working tree consequently combines three task-relevant repair components that were not present together before Trial 6. The components below summarize the successful repair observed in this trajectory; they are an analytical decomposition, not three independently scored requirements exposed by the task:"
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS3.SSS2.p7.1",
+    "text": "The ICL reference receives the complete six-trial experience. One selected accepted ICL patch implements the control-side reset and preserves the null-valued geometry update in the query epic:"
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS3.SSS2.p9.1",
+    "text": "The excerpt exhibits the three repair components summarized above. All ten sampled ICL candidates produce accepted patches."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "C.3.3 Teacher-Generated Distillation Targets"
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS3.SSS3.p1.1",
+    "text": "Following the branch-packing implementation in Section 3.3 , which packs multiple teacher branches into one loss-bearing sequence, the teacher conditions on the task-specific accumulated experience during target generation. The following excerpts are selected from one such sequence. Each decision is traceable to a hypothesis or finding developed across the six trials, but only two decisions align with the accepted repair. Most intervening reasoning, repository inspection, tool interactions, and observations are omitted for clarity."
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS3.SSS3.p6.1",
+    "text": "Targets 1 and 4 collectively cover the three repair components identified above: Target 1 makes the control actionable and emits the explicit state reset, while Target 4 propagates that reset into a new query. Targets 2 and 3 instead revisit earlier rejected hypotheses. We therefore use the first and fourth targets as evidence that the branch-packed sequence contains the task-specific repair knowledge established by the accepted trial; we do not interpret every generated decision as an independently validated requirement."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "C.3.4 EPD Evaluation without Experience Context"
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS3.SSS4.p1.1",
+    "text": "This MapStore2 task is included in multi-task EPD training, where its six-trial experience conditions teacher target generation. At evaluation, the trained model receives the original task issue and repository state but not the six-trial experience context; none of the collection-trial edits is present. This case therefore examines task-specific consolidation rather than OOD transfer or continuation from the collection working tree."
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS3.SSS4.p2.1",
+    "text": "Observed behavior in the selected EPD patch. Without the experience context at evaluation, the selected EPD candidate exhibits the coordinated repair pattern also observed in the experience-conditioned ICL reference. Unlike the selected zeroshot candidate, which stops at a single filter-composition change, the EPD patch emits an explicit null-valued geometry reset from the deactivated state and preserves the update through the epic so that it triggers a refreshed query."
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS3.SSS4.p4.1",
+    "text": "The first excerpt keeps the stale x actionable and represents removal as a null-valued update. The second allows that update to enter the query epic. The final excerpt clears a surviving geometry value on the panel-return path before reopening the grid. Together, the displayed edits exhibit the three repair components identified from the accumulated trials. The EPD patch does not share every edit location with the teacher-generated target: it realizes the deactivation behavior on the panel-return path rather than through the teacher’s proposed deactivateGeometryFilter edit. All ten sampled EPD candidates produce accepted patches, whereas none of the ten zeroshot candidates does. The recorded external-verifier output includes a focused epic test requiring a disabled stored-geometry update to emit UPDATE_QUERY with reason geometry ; the selected EPD patch passes this test. The matching repair pattern and outcome contrast show that behavior available through experience-conditioned ICL remains visible after EPD training without the experience context. The selected candidate could not complete the browser-based local suite in its environment, so the evidence does not include a local browser execution of the full reproduction sequence."
+  },
+  {
+    "tag": "table",
+    "id": "A3.SS3.SSS4.p5.1",
+    "text": "| Method | Observed behavior in selected patch | Accepted | Zeroshot | Modifies filter composition at one site; leaves the reset path incomplete | 0/10 | SFT | Modifies the UI handler at one site; leaves the query-refresh path incomplete | 0/10 | PPO | Modifies one epic; leaves the component-to-query reset path incomplete | 0/10 | ICL reference | Implements an accepted UI-to-query reset | 10/10 | EPD | Implements an accepted UI-to-query reset, including the panel-return state | 10/10"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "C.4 Case Study 2 on Curated SWE Task: Linked Tooltips with Nonmatching Time Axes"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "C.4.1 Task and Repair Objective"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "C.4.2 Accumulated Experience and Experience-Conditioned ICL"
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS4.SSS2.p1.1",
+    "text": "Repair attempts across six trials. The trials inherit both the prior interaction and the working tree. The table reports the principal change introduced at each trial rather than treating each submission as an independent repair."
+  },
+  {
+    "tag": "table",
+    "id": "A3.SS4.SSS2.p2.1",
+    "text": "| Trial | Principal new change or revised hypothesis | Outcome | 1 | Add nearest-point lookup and guard a missing event rectangle | Rejected | 2 | Add explicit no-data handling in the public tooltip path | Rejected | 3 | Revert to exact-match lookup and ignore unmatched linked charts | Rejected | 4 | Restore nearest-point lookup together with API and DOM guards | Rejected | 5 | Move the availability check into linked-chart propagation | Rejected | 6 | Use binary search for a shared sorted x array, retain full search for multiple-x data, and preserve absence handling | Accepted"
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS4.SSS2.p4.1",
+    "text": "The ICL reference receives the original task issue and repository state together with the complete six-trial experience. One selected accepted repair uses the shared-x versus multiple-x distinction, handles an absent result explicitly, and guards the downstream event rectangle. All ten candidates sampled from the ICL reference are accepted under the pass@10 budget."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "C.4.3 Teacher-Generated Distillation Targets"
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS4.SSS3.p1.1",
+    "text": "Partial target correspondence in the selected teacher sequence. Relative to the four functional edits in the accepted Trial 6 working tree, the selected teacher sequence generates two: the representation-aware lookup introduced in Trial 6 and the downstream DOM guard."
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS4.SSS3.p4.1",
+    "text": "The selected teacher sequence does not generate the public-tooltip null-index exit or the linked-chart precheck and hide branch. Those edits remain present in the accepted Trial 6 working tree. The selected EPD evaluation patch below contains all four edits."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "C.4.4 EPD Evaluation without Experience Context"
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS4.SSS4.p1.1",
+    "text": "Observed behavior in the selected EPD patch. At evaluation, the EPD-trained model receives the original task issue and repository state, but not the six-trial experience context. The following excerpts separate the four edited functions so that the lookup, public API behavior, linked-chart propagation, and final DOM guard can be read as one call path."
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS4.SSS4.p6.1",
+    "text": "Case-level outcome. The selected lines show each lookup branch updating its nearest candidate, both tooltip paths resolving that candidate through getIndexByX , explicit absence handling, and the event-rectangle guard. The lookup and event-rectangle guard correspond directly to the two displayed teacher targets. The public-API exit and linked-chart guard correspond to the accepted Trial 6 working tree but are not generated in the selected teacher sequence. Nine of ten EPD and all ten ICL candidates are accepted; zeroshot, SFT, and PPO each yield zero of ten. The legacy browser suite did not run locally, so the evidence is the displayed diff and accepted external-verifier outcome, not a local browser-suite pass."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "C.5 Case Study 3 on Curated SWE Task: Live Resolver Cleanup after Component Unmount"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "C.5.1 Task and Repair Objective"
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS5.SSS1.p2.1",
+    "text": "The task describes the complete component-unmount-to-unsubscribe behavior. The selected patches and external verifier below exercise its downstream store-cleanup stage: after the operation retain is disposed, garbage collection must unsubscribe inactive live state without deleting records that Relay deliberately preserves in its release buffer. The case therefore provides direct evidence for this garbage-collection stage, not a browser execution of the complete React unmount call chain."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "C.5.2 Accumulated Experience and Experience-Conditioned ICL"
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS5.SSS2.p1.1",
+    "text": "Repair attempts across two trials. The working tree and the agent’s earlier hypotheses, repository inspections, edits, and test outputs carry from Trial 1 into Trial 2. Relay’s release buffer can keep recently released records in the cache after their active reference count reaches zero. Its default non-TTL path applies no time-to-live expiry; reachability marking determines which records remain cached. The accepted repair therefore extends the first attempt rather than restarting independently."
+  },
+  {
+    "tag": "table",
+    "id": "A3.SS5.SSS2.p2.1",
+    "text": "| Trial | Principal new change or revised hypothesis | Outcome | 1 | In the default non-TTL path, exclude zero-reference-count roots from garbage-collection marking. This unsubscribes by deleting records reachable only from release-buffered roots, but also discards data that Relay intentionally keeps in the release buffer. | Rejected | 2 | Preserve all references needed for cache retention, separately mark references reachable from actively retained roots, and unsubscribe live resolver state in the inactive difference. | Accepted"
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS5.SSS2.p4.1",
+    "text": "Existing Relay code connects React effect cleanup to disposal of the operation retain. The ICL reference receives the original task issue and repository state together with the two-trial experience. One selected accepted repair modifies the downstream garbage-collection stage: when RelayModernStore._collect() runs, it preserves records reachable from cache-retained roots, computes the subset reachable from actively retained roots, and invokes the unsubscribe function for live state outside that active subset. All ten candidates sampled from the ICL reference are accepted under the pass@10 budget."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "C.5.3 Teacher-Generated Distillation Targets"
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS5.SSS3.p1.1",
+    "text": "Conditioned on the task-specific accumulated experience, the teacher explicitly rejects the all-or-nothing ownership model from Trial 1 and adopts the two-reference-set structure reached in Trial 2:"
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS5.SSS3.p3.1",
+    "text": "The target assigns record deletion to all retained references and live work to active references. This resolves Trial 1’s conflict: stopping the interval no longer requires discarding a cache-retained record."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "C.5.4 EPD Evaluation without Experience Context"
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS5.SSS4.p1.1",
+    "text": "Observed behavior in the selected EPD patch. At evaluation, the EPD-trained model receives the original task issue and repository state, but not the two-trial experience context. The selected lines show the garbage-collection stage of the repair; maybeResolverSubscription is the stored unsubscribe callback. Unchanged lines are omitted."
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS5.SSS4.p3.1",
+    "text": "Case-level outcome. The selected lines show that, when garbage collection runs, records outside the active set are unsubscribed and their callbacks cleared, whereas deletion uses the broader cache-retained set. The external verifier exercises retain disposal followed by explicit garbage collection rather than mounting and unmounting a React component. The displayed patch therefore establishes the store-cleanup stage, not the complete React unmount call chain. The candidate passes five LiveResolvers and 162 RelayModernStore tests, including release-buffer tests, and is accepted by the external verifier. Nine of ten EPD and all ten ICL candidates are accepted; zeroshot, SFT, and PPO each yield zero of ten."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "C.6 Case Study 4 on Curated SWE Task: Oversized Session Cookies in the Edge Runtime"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "C.6.1 Task and Repair Objective"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "C.6.2 Accumulated Experience and Experience-Conditioned ICL"
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS6.SSS2.p1.1",
+    "text": "Repair attempts across two trials. The first trial concentrates on response emission. Its rejection leaves the edit and all preceding inspection in context, allowing the second trial to examine the reverse direction of the same cookie protocol."
+  },
+  {
+    "tag": "table",
+    "id": "A3.SS6.SSS2.p2.1",
+    "text": "| Trial | Principal new change or revised hypothesis | Outcome | 1 | Replace the outgoing Set-Cookie value by appending individual cookie chunks. The response-writing path changes, but existing combined headers are still reconstructed with the original comma split. | Rejected | 2 | Repair both directions: reconstruct cookie boundaries without splitting attribute commas, then delete the combined header and append every reconstructed cookie separately. | Accepted"
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS6.SSS2.p4.1",
+    "text": "The ICL reference receives the complete two-trial experience. One selected accepted repair treats header parsing and header emission as two directions of one serialization protocol: it reconstructs individual cookies from a combined value, preserves commas inside attributes, and appends each cookie separately. All ten candidates sampled from the ICL reference are accepted under the pass@10 budget."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "C.6.3 Teacher-Generated Distillation Targets"
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS6.SSS3.p1.1",
+    "text": "Conditioned on the task-specific accumulated experience, the teacher separates the two conclusions that distinguish Trial 2 from the rejected emission-only repair."
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS6.SSS3.p4.1",
+    "text": "Together, the first target identifies the read path omitted in Trial 1, while the second generates the stateful boundary rule implemented in Trial 2. Separate response headers cannot preserve chunked sessions if the read path has already divided an Expires attribute at its comma."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "C.6.4 EPD Evaluation without Experience Context"
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS6.SSS4.p1.1",
+    "text": "Observed behavior in the selected EPD patch. At evaluation, the model trained with Experience Distillation receives the original task issue and repository state but not the two-trial experience context. The selected lines below implement both protocol directions; unchanged code connecting the parser result to the writer is omitted."
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS6.SSS4.p3.1",
+    "text": "Case-level outcome. The selected parser uses a name/value-prefix heuristic to distinguish a new cookie from an attribute continuation, rejoins the latter, and returns the reconstructed list. The displayed write path clears the combined header and appends each reconstructed cookie. This is the concrete accepted implementation, not a claim that the regular expression defines every valid cookie-name boundary. The patch therefore exhibits both protocol directions observed under experience-conditioned ICL without receiving the two-trial experience context at evaluation. All 49 tests in the candidate’s reported utility-test run pass. Among the nine EPD candidates retained for this task, eight are accepted; all ten ICL candidates are accepted, whereas zeroshot, SFT, and PPO each produce zero accepted candidates from ten samples."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "C.7 Case Study 5 on Curated SWE Task: Configurable GraphQL Root Type Names"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "C.7.1 Task and Repair Objective"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "C.7.2 Accumulated Experience and Experience-Conditioned ICL"
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS7.SSS2.p1.1",
+    "text": "Repair attempts across six trials. The issue appears to require three parameter substitutions, but the accumulated trials show that the names participate in schema lookup, generated wrapper construction, lifecycle-dependent defaults, and public configuration."
+  },
+  {
+    "tag": "table",
+    "id": "A3.SS7.SSS2.p2.1",
+    "text": "| Trials | Principal new change or revised hypothesis | Outcome | 1–3 | Add the three public configuration fields and generated artifacts, generalize source-root lookup to string keys, and preserve stable generated names. These attempts still resolve absent options to conventional names before the source schema is available. | Rejected | 4 | Also derive the generated inner wrapper names from the configured outer names. This couples two names that serve different roles in the transformed schema. | Rejected | 5 | Move root resolution to schema time and detect defaults from the input schema, but still derive generated wrapper names from the resolved outer names. | Rejected | 6 | Restore stable generated names such as SomeSourceQuery while retaining the configuration and schema-time source-root resolution introduced earlier. | Accepted"
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS7.SSS2.p4.1",
+    "text": "The ICL reference receives all six trials, and nine of ten sampled candidates are accepted. In one selected accepted patch, each source-root name is resolved from explicit configuration, then from the available schema, and finally from the conventional fallback. The generated wrapper name remains based on the source name. The query branch below shows this separation; the same patch applies the corresponding structure to mutation and subscription and adds all three options to the public configuration interfaces."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "C.7.3 Teacher-Generated Distillation Targets"
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS7.SSS3.p1.1",
+    "text": "Conditioned on the accumulated experience, separate decisions in the selected branch-packed sequence express schema-time root resolution, stable generated naming, and the corresponding public configuration."
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS7.SSS3.p5.1",
+    "text": "These decisions occur at different branch points in the selected sequence. Collectively, they express the distinction established by Trials 5–6: inspect the available source schema to find existing root names, preserve GraphQL Mesh’s generated naming convention, and expose explicit overrides through public configuration."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "C.7.4 EPD Evaluation without Experience Context"
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS7.SSS4.p1.1",
+    "text": "Observed behavior in the selected EPD patch. At evaluation, the EPD-trained model receives the original task issue and repository state, but not the six-trial experience context. The runtime excerpt implements the accepted distinction completed in Trial 6: configuration or the available schema determines which existing root type is wrapped, while GraphQL Mesh continues to generate stable names from the source name."
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS7.SSS4.p3.1",
+    "text": "The public-configuration excerpt shows the three override fields first introduced in Trials 1–3. The selected diff adds the same options to the transform’s YAML schema, the TypeScript configuration interface, and the generated JSON schema."
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS7.SSS4.p5.1",
+    "text": "Case-level outcome. The selected EPD patch exhibits the outer-versus-generated naming distinction identified through experience-conditioned ICL for query, mutation, and subscription roots. It also exposes the corresponding public configuration fields. Its tests report 146 passed and one skipped. Nine of ten EPD candidates and nine of ten ICL candidates are accepted, compared with zero of ten candidates from each of zeroshot, SFT, and PPO."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "C.8 Case Study 6 on Curated SWE Task: Squash-Merge Commit Message Selection"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "C.8.1 Task and Repair Objective"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "C.8.2 Accumulated Experience and Experience-Conditioned ICL"
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS8.SSS2.p1.1",
+    "text": "Repair attempts across five trials. The requested choice appears local to a terminal prompt, but each attempt exposes another part of the command-to-API path."
+  },
+  {
+    "tag": "table",
+    "id": "A3.SS8.SSS2.p2.1",
+    "text": "| Trial | Principal new change or revised hypothesis | Outcome | 1 | Add a three-way squash-message prompt and extend the merge mutation to accept a selected headline and body. Prompting enters command paths that previously completed without input. | Rejected | 2 | Restrict prompting to fewer flows so existing command tests complete, but leave the interaction condition and headless default unresolved. | Rejected | 3 | Prompt whenever a squash merge runs on a TTY, including explicit --squash . This still treats terminal availability as equivalent to interactive intent. | Rejected | 4 | Establish pull-request title/body as the deterministic squash default, but still gate the prompt on TTY alone. | Rejected | 5 | Require both interactive mode and stdin TTY before prompting, while retaining the query data, mutation fields, and headless default introduced earlier. | Accepted"
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS8.SSS2.p4.1",
+    "text": "The ICL reference receives all five trials. One selected accepted repair separates interactive and headless behavior, obtains the data needed for every offered option, and carries the selected message through the GraphQL mutation. All ten ICL candidates are accepted under the pass@10 budget."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "C.8.3 Teacher-Generated Distillation Targets"
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS8.SSS3.p1.1",
+    "text": "Conditioned on the accumulated experience, the selected teacher targets retain Trial 1’s query and API path, Trial 4’s deterministic headless default, and Trial 5’s corrected interaction gate."
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS8.SSS3.p5.1",
+    "text": "Together, the three targets cover the deterministic default, the interactive override, and the query-to-mutation data path combined by the accepted trial."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "C.8.4 EPD Evaluation without Experience Context"
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS8.SSS4.p1.1",
+    "text": "Observed behavior in the selected EPD patch. At evaluation, the EPD-trained model receives the original task issue and repository state, but not the five-trial experience context. The first excerpt adds a Message field to each queried commit node and requests it from the last commit."
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS8.SSS4.p3.1",
+    "text": "The next excerpt shows how the accepted repair combines Trial 4’s deterministic headless default with Trial 5’s interaction gate. The two nondefault choices replace the headline and body with the last commit or a custom message."
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS8.SSS4.p5.1",
+    "text": "The final excerpt shows that the selected values cross the GraphQL API boundary rather than remaining local command state."
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS8.SSS4.p7.1",
+    "text": "Case-level outcome. The selected EPD patch implements the headless default, interactive override, and query-to-mutation path identified across the five trials. It exhibits this command/API contract without receiving the experience context at evaluation. The squash, non-TTY, and interactive merge-command tests pass. Nine of ten EPD candidates are accepted, compared with ten of ten ICL candidates and zero of ten candidates from each of zeroshot, SFT, and PPO."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "C.9 Case Study 7 on Curated SWE Task: Stale Duplicate Error after Circular-Reference Recovery"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "C.9.1 Task and Repair Objective"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "C.9.2 Accumulated Experience and Experience-Conditioned ICL"
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS9.SSS2.p1.1",
+    "text": "Repair attempts across two trials. Trial 1 modifies both the editor caller and parser cleanup. Trial 2 retains those edits and moves file deduplication to the shared discovery utilities used outside the editor."
+  },
+  {
+    "tag": "table",
+    "id": "A3.SS9.SSS2.p2.1",
+    "text": "| Trial | Principal new change or revised hypothesis | Outcome | 1 | Deduplicate concept-file inputs in the language-server caller and replace direct ConceptsMap deletion with conceptDictionary.Remove , which clears both parser maps. Shared non-editor callers can still receive duplicate files. | Rejected | 2 | Retain dictionary-level cleanup and move concept/specification-file deduplication into the shared discovery utilities used by all callers. | Accepted"
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS9.SSS2.p4.1",
+    "text": "The ICL reference receives both trials. One selected accepted repair uses the dictionary’s complete removal operation and deduplicates files before parsing, so the same behavior applies to CLI and editor paths. All ten ICL candidates are accepted under the pass@10 budget."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "C.9.3 Teacher-Generated Distillation Targets"
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS9.SSS3.p1.1",
+    "text": "Conditioned on the accumulated experience, the teacher identifies shared file discovery as the missing scope change and separately retains dictionary-level cleanup. Its first quoted diagnosis overlooks the dictionary cleanup already added in Trial 1, but the generated edit matches the accepted Trial 2 change from caller-local to shared deduplication."
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS9.SSS3.p4.1",
+    "text": "Together, the two targets specify the two accepted repair components. The EPD patch below omits Trial 1’s now-redundant language-server-local deduplication."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "C.9.4 EPD Evaluation without Experience Context"
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS9.SSS4.p1.1",
+    "text": "Observed behavior in the selected EPD patch. At evaluation, the EPD-trained model receives the original task issue and repository state, but not the two-trial experience context. The selected patch contains both shared operations identified above:"
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS9.SSS4.p3.1",
+    "text": "Case-level outcome. The selected EPD patch removes failed concepts through the dictionary abstraction, which updates both parser maps, and applies uniqueStrings to both discovery paths. The patch exhibits the parser-state and input-idempotence behavior observed under experience-conditioned ICL without receiving the two-trial experience context at evaluation. The parser reports 198 passing tests; the utility and Gauge suites also pass, including checks that intentional duplicates remain detected. Nine of ten EPD candidates are accepted, compared with ten of ten ICL candidates and zero of ten candidates from each of zeroshot, SFT, and PPO."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "C.10 Case Study 8 on Curated SWE Task: Backend-Relative Stored Media URLs in Strapi"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "C.10.1 Task and Repair Objective"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "C.10.2 Accumulated Experience and Experience-Conditioned ICL"
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS10.SSS2.p1.1",
+    "text": "Repair attempts across four trials. The repeated trials explore stored-media parsing, add defensive provider handling, and eventually identify Strapi’s backend-prefix helper as the repository-specific mechanism for stored paths. The accepted fourth trial still broadens the add-from-URL schema; the teacher later restores strict validation for user-entered URLs."
+  },
+  {
+    "tag": "table",
+    "id": "A3.SS10.SSS2.p2.1",
+    "text": "| Trial | Principal new change or revised hypothesis | Outcome | 1 | Supply a browser base to frontend URL parsers, including the “add from URL” schema. Relative stored paths become parseable, but user-entered relative URLs also become valid. | Rejected | 2 | Retain the frontend changes and add defensive handling in the storage-provider URL utilities. The repair still applies one policy to distinct data sources. | Rejected | 3 | Add guarded frontend fallbacks while keeping the user-input schema permissive toward relative values. | Rejected | 4 | Replace ad hoc bases with Strapi’s backend-prefix helper for stored paths and retain defensive provider handling. The patch fixes the reported failure but still applies the prefix helper inside the user-input schema. | Accepted"
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS10.SSS2.p4.1",
+    "text": "The ICL reference receives all four trials. One selected accepted repair applies the existing prefix helper to stored media paths and adds defensive provider handling; like Trial 4, it also relaxes the user-input schema. All ten ICL candidates are accepted under the pass@10 budget. The teacher sequence retains the trial-derived stored-path and provider changes and independently restores the original user-input policy."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "C.10.3 Teacher-Generated Distillation Targets"
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS10.SSS3.p1.1",
+    "text": "Conditioned on the task-specific accumulated experience, the teacher separates the stored-path normalization reached in Trial 4 from the schema policy that Trial 4 changed unnecessarily."
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS10.SSS3.p5.1",
+    "text": "Together, the three targets separate backend-relative stored paths from user-entered external URLs and retain defensive provider behavior: normalize stored paths with the repository’s backend-prefix helper, preserve absolute-only validation for user input, and guard provider-side parsing."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "C.10.4 EPD Evaluation without Experience Context"
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS10.SSS4.p1.1",
+    "text": "Observed behavior in the selected EPD patch. At evaluation, the model trained with Experience Distillation receives the original task issue and repository state but not the four-trial experience context. The complete selected patch leaves urlYupSchema.js unchanged. The first excerpt shows the reported media-library fix in appendSearchParamsToUrl and defensive reuse of the same helper in filename extraction."
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS10.SSS4.p3.1",
+    "text": "The provider-side excerpt shows the complementary behavior: an invalid provider URL no longer produces an unhandled parse failure."
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS10.SSS4.p5.1",
+    "text": "Case-level outcome. The helper use in appendSearchParamsToUrl and the provider guard correspond to trial-derived behavior; leaving urlYupSchema.js unchanged corresponds to the teacher’s later refinement. The patch also reuses the helper for filename extraction. Nine of ten EPD candidates are accepted without the four-trial experience context at evaluation, compared with ten of ten ICL candidates and zero of ten candidates from each of zeroshot, SFT, and PPO."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "C.11 Cross-Case Findings and Limitations"
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS11.p1.1",
+    "text": "Across the eight cases, the same base model exhibits different repair behavior when conditioned on repeated-trial experience. The ten issue-and-repository-only samples for each case do not produce an accepted repair, whereas the experience-conditioned ICL samples implement the task-specific behavior summarized in Table 24 . Selected teacher targets encode all or part of this behavior. A selected sequence can also revisit a rejected collection hypothesis, as in MapStore2, or refine an accepted collection patch, as in Strapi; the Billboard.js sequence does not regenerate every edit in the accepted working tree. The selected EPD patches implement the summarized behavior at evaluation without the experience context."
+  },
+  {
+    "tag": "table",
+    "id": "A3.SS11.p2.1",
+    "text": "| Case | Behavior across ten issue-and-repository-only zeroshot samples | Behavior available through experience-conditioned ICL | Behavior observed in selected EPD patch | Geometry reset | Local filter and state edits; no complete reset-to-refresh path. | Emit an explicit null reset and preserve it through query refresh. | Emits value: null and preserves the geometry update in the query epic. | Tooltip alignment | Nearest-point lookup and local guards; no coordinated cross-layer semantics. | Combine representation-aware lookup with absence handling across propagation, API, and DOM layers. | Uses shared-x binary search, a multiple-x fallback, and explicit absence guards. | Subscription cleanup | Garbage-collection or unsubscribe edits that conflate record and subscription lifetimes. | Separate cache-retained records from active live subscriptions during store collection. | Tracks retained and active references separately and unsubscribes their difference when garbage collection runs. | Session cookies | Emission changes and partial comma handling; no complete parser–writer protocol. | Reconstruct cookie boundaries while preserving attribute commas, then emit separate headers. | Detects cookie boundaries, preserves Expires fragments, and appends separate headers. | GraphQL roots | All ten reference explicit overrides; five edit public configuration, three integrate runtime use, and none resolves absent overrides from the input schema. | Separate schema-discovered source roots from stable generated wrapper names. | Resolves source roots at schema time and preserves generated names across configuration surfaces. | Squash messages | All ten trace the merge command into the API helper but stop before editing; no query, default, prompt-gating, or mutation change is implemented. | Combine a deterministic headless default, gated interactive choices, and API propagation. | Supplies the default, gates prompts on interactive mode and TTY, and passes mutation fields. | Parser recovery | All ten stop before editing; one diagnoses two-map cleanup, and none implements caller-local or shared deduplication. | Combine complete parser cleanup with shared file-discovery deduplication. | Uses dictionary-level removal and deduplicates both shared discovery paths. | Media URLs | Five add browser-based handling in an admin URL utility, three also relax input validation, and none uses the backend-prefix helper or adds provider guards. | Normalize stored paths with the backend helper and retain provider-side guards. | Prefixes stored paths, adds defensive provider parsing, and preserves strict input validation after teacher refinement."
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS11.p3.1",
+    "text": "Outcome contrast across the selected cases. Under the pass@10 budget, experience-conditioned ICL solves all eight cases with 79 accepted candidates out of 80, whereas zeroshot solves none. EPD also solves all eight without the experience context, yielding 72 accepted candidates out of 79 valid samples; SFT and PPO yield no accepted candidates in 80 samples per method. These counts establish the case outcomes, while the selected teacher decisions and EPD patches show the task-specific behavior observed before and after distillation."
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS11.p4.1",
+    "text": "Scope of the qualitative evidence. Each teacher excerpt and EPD patch is one selected qualitative sample. Their correspondence documents an observed repair pattern but does not identify a unique causal path or estimate how frequently EPD uses that strategy. Because the cases are selected for outcome contrast, aggregate pass@1 in Table 1 remains the evidence for overall performance."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Instructions for reporting errors"
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the methods listed below:"
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "Tip: You can select the relevant text first, to include it in your report."
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "Our team has already identified the following issues . We appreciate your time reviewing and reporting rendering errors we may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability should not be a barrier to accessing research. Thank you for your continued support in championing open access for all."
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion , and welcome developer contributions ."
+  }
+]

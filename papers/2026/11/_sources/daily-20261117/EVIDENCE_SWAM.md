@@ -1,0 +1,15 @@
+# 2611.18057v1 — learned merge scoring/aggregation
+
+SWAM: Saliency-Weighted Asymmetric Merging for Efficient Vision Transformers；exact https://arxiv.org/html/2611.18057v1 / RAW_html_18057.gz，Mon16资格既有。2+1+2=5：similarity redundancy与taskimportance不同→bestcosine候选后maxsaliency乘性排序与asymmetric feature聚合分别改变选择/内容，有限samecompression对照→不能用减少token直接推无损或以importance混同size。实际完整题摘/III–VII含Alg1/TI–V/limits；未代码/复现，无无关附件。
+
+DeiTS pretrained/fullteacher冻结，3reducer after4/7/10，CLS始终保。firststage有196原patchidentity才用teacherattentionrollout KL；后来无patch一一对齐，只CE/KD经aggregationweight反传，不经离散rank梯度。attentionrollout代理不是因果重要性真值；后stage learnedscalar不能冒同一saliencysupervision已跟踪原patch。
+
+先每A source最佳cosine B destination，再调候选rank而非在全部pair联合最优搜索；多个source可到同destination。rawsaliency无界，multiplicative降低highsalience merge倾向仅positivecosine，negativecosine可反向，不授无条件保护。aggregation expβsaliency与sizecounter分离，非传统mass守恒平均/全局语义保真；更多原patch聚合不会在下一feature权重自动占更大size。
+
+III–IV baselineCE而oursCE+hardKD+saliency+baselineheadinit，EMA baseline随机/ours teacherheadinit，首epochbackbone冻结后共同训，不能把base对比纯归merge或saliency。TIV similarity/additive/multipmax仅CIFAR conservative seed42，未明确twofactor独立aggregation控制/全训练法完全匹配，不能授独立两组件普适归因/当前SOTApareto。
+
+原文allseeds不降与TII冲突：CIFAR conservative seed43−.01；TIII均+.02来自2seed，ImageNet100+.26也2seed，SD非CI；aggressive CIFAR1seed−.13/Tiny2seed−.13。ImageNet100是原pretrainImageNet1k域内fine-tuning，非unseen域generalization/full1K，低resresize224不等原生高res分类支持。训练15–25epochs依配置不全同预算。
+
+2T4 Kaggle训练AMPfp16/batch256，推理单GPUbatch128；282→380/412img/s对应454→336/311ms perbatch，不是单request延迟/并发SLO，FLOPs27.5–33.8%是整体网络不同token路径，featureclassification质量小差非统计等效。Mem3128→2926/2925MB减约200MB且额外222kparam不免费；teacher rollout/KD/fullbackbonefinetune/全部baseline制备与调参费保，不称trainingfree。未测其它ViT规模/full1K/开放语义/视觉生成。
+
+拟Only：保score-vaggregation两个消费口与限定positivepair选择/finitebatch速度质量证据；实际对照未闭组件归因，新增有限并非当前可部署无损压缩配置，不搬少数seed小增益为长期通用rank规则。不是因小模型/负结果排贡献，也不借一般tokencompress章主题NC本篇。若同监督/初始化/压缩下完整twofactor、多任务uncertainty支持，定点重开可采用合并规则。

@@ -1,0 +1,6228 @@
+Scaling Interpretable Transformers with Parity Bottleneck Layers
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1
+Introduction
+Contributions.
+1.1
+Related Work
+Sparsity, Superposition, and Circuits.
+Fine-Grained Mixture-of-Experts (MoE)
+2
+Description of Deep Parity Bottleneck
+Sparsity in a fixed basis.
+Multi-level MoE with “hashed feature directions.”
+2.1
+Parity Decoder
+2.2
+ParityEncoder
+Scoring children with a single GEMM
+Score Standardization
+Auxillary losses
+Normalized Reconstruction
+Unfolded Features
+3
+Empirical Results
+3.1
+Capabilities of Architectural Variants
+3.1.1
+Interpretability tax
+Token-budget overhead
+Throughput overhead
+3.2
+Fine-grained causal intervention
+3.3
+Steering Interventions
+3.4
+SAEBench
+3.5
+Application: Poisoned Data Retrieval
+4
+Conclusion
+References
+A
+Deterministic Incoherence Guarantee
+A.1
+From binary codes to incoherent sign vectors
+Related deterministic constructions.
+A.2
+The finite field
+𝔽
+2
+t
+\mathbb{F}_{2^{t}}
+A.3
+The Kloosterman code and its coherence
+Definition.
+Kloosterman sums.
+Degenerate parameters.
+A.4
+Concrete implementation
+Trace values are parities of field-element coordinates.
+Constructing the seed matrix.
+Computing the row masks.
+Packing and parity computation.
+B
+Poisoned Data Retrieval
+B.1
+Poisoned-Document Retrieval Experiment Details
+B.2
+Fine-tuning Details
+B.3
+SAE training Details
+B.4
+Retrieval Parameter Sweeps
+B.5
+Additional Poisoned-Document Retrieval Results
+C
+Fine grained causal intervention
+C.1
+Task Descriptions
+C.2
+MLP selection via Causal Mediation
+C.3
+Greedy Feature Editing Algorithm
+C.4
+Patching and Success Measurement
+C.5
+Fairness Considerations
+D
+Steering
+D.1
+Steering Mechanisms
+D.2
+Concept Definition and Feature Selection
+D.3
+Evaluation Protocol
+E
+Example steered completions
+F
+Compute Requirements
+G
+Model configuration reference
+License: CC BY 4.0
+arXiv:2607.20652v1 [cs.LG] 22 Jul 2026
+Scaling Interpretable Transformers with Parity Bottleneck Layers
+Andrew Mack
+*
+Affiliation:
+Principles of Intelligence
+Kraig Yuheng Tou
+Affiliation:
+Independent
+Mark Henry
+Affiliation:
+Independent
+Zhengxun Wu
+Affiliation:
+Independent
+Lauren Greenspan
+Affiliation:
+Principles of Intelligence
+Abstract
+Language models are thought to exhibit the phenomenon of superposition, representing many more features than dimensions in their residual streams. Sparse autoencoders (SAEs) are designed to recover such features post-hoc, but training models that are interpretable
+by construction
+has remained impractical, as a per-layer over-complete bottleneck is prohibitively expensive in both memory and compute. To overcome this issue, we introduce the
+ParityTransformer
+, a GPT-2-scale architecture whose intermediate representations are efficient
+and
+wide / sparse by design. At each layer, a Deep Parity Bottleneck (DPB) replaces a learned over-complete basis with a parameter-free algebraic dictionary, providing a deterministic incoherence guarantee and eliminating the memory requirements that have prevented per-layer interpretable bottlenecks at scale. A DPB is a hierarchically structured sparse bottleneck which efficiently enforces sparsity using a multi-level mixture-of-experts approach: a hardware-aware implementation that closes the cost gap between activation sparse and dense training to a manageable interpretability tax. Empirically, ParityTransformers perform at least as well as post-hoc SAEs on sparse probing tasks, while out-performing on measures of feature absorption, steering effectiveness, and fine-grained causal interventions. Because subsequent computation acts only on features that survive the sparse bottleneck, the ParityTransformer’s features are native to the model’s forwards pass by construction, addressing the question of whether SAEs probe features the model actually uses during computation. We see this as a step toward training models whose internal representations are interpretable by design rather than recovered post hoc.
+†
+†
+footnotetext:
+*
+Corresponding author,
+andrew@princint.ai
+.
+1
+Introduction
+In this paper, we introduce the parity transformer, a GPT-2-scale architecture that aims to be both interpretable by design and efficient. The model implements a hierarchical mixture of experts (MoE) approach to induce sparsity in activations, using a “parity hash function” to selectively compute feature directions as needed on-chip, rather than loading from High Bandwidth Memory (HBM). The name reflects how feature directions are constructed: each coordinate is computed from the
+parity
+(even-or-odd bit count) of a subset of the feature’s index bits, a cheap computational primitive that, as we detail below, generates nearly orthogonal sign patterns efficiently. This design eliminates the per-layer dictionary memory storage and bandwidth requirements of traditional wide sparse bottlenecks
+(
+Tamkin et al., 2023
+)
+. It yields a sparse code that is integrated directly into the model’s computations, unlike traditional sparse autoencoders (SAEs) trained in a post-hoc fashion
+(
+Bricken et al., 2023
+)
+. A sketch of the bottleneck architecture is shown in figure
+1
+.
+(a)
+We “decode" sparsely-represented activations to dense using an on-chip “hashed features" construction.
+(b)
+We encode features by performing beam search over an algebraically-structured hierarchy.
+Figure 1
+:
+Depiction of our efficient Deep Parity Bottleneck (DPB).
+Our work addresses two obstacles in AI interpretability research. The first is superposition: networks appear to represent far more features than they have residual stream directions, and resort to packing them non-orthogonally
+(
+Elhage et al., 2022
+;
+Bricken et al., 2023
+)
+. The dominant response has been to disentangle features post-hoc with sparse autoencoders (SAEs) trained to reconstruct frozen activations under a sparsity penalty
+(
+Cunningham et al., 2023
+;
+Templeton et al., 2024
+)
+. SAEs scale to millions of features and yield apparently interpretable directions, but they leave open an important question: do the recovered features correspond with those the model uses during computation, or are they representative of the training distribution or the autoencoder’s inductive bias? It has been shown that different SAE methods produce features that score similarly on probing benchmarks but behave differently under causal interventions (e.g.,
+(
+Karvonen et al., 2025b
+)
+), supporting the need for better definitions and metrics for probing interpretability properties like faithfulness.
+This problem is downstream of a second obstacle: the interpretability literature uses the word “feature” in at least three ways. (i)
+Representational features
+are directions returned by an SAE trained on activations, (ii)
+computational features
+are the active components on which downstream computation causally depends, conditional on task and inputs, and (iii)
+Conceptual features
+are ground-truth properties of the data itself (“is a noun”, “relates to scientist”). Post-hoc interpretability tools use (i) as a proxy for (iii) by aiming to reconstruct (ii). The implicit claim is that (i)
+∼
+\sim
+(iii) implies (i)
+∼
+\sim
+(ii), but current evaluation techniques probe either the former (e.g., sparse probes) or the latter (e.g., causal ablations). Instead, our construction takes (ii) as a primitive by designing a basis with desirable computational properties. How the resulting features perform compared with (i), and whether they also align with (iii), is an empirical question we address in section
+3
+.
+Contributions.
+•
+We introduce the Deep Parity Bottleneck (DPB), which routes features through a fixed, hierarchically structured sparse dictionary which uses algebraic pseudo-random constructions to compute “hashed" feature directions on-chip rather than loading from memory.
+•
+We train 200M and 1.3B parameter ParityTransformers and quantify the interpretability tax that comes with this choice of architecture. We estimate that ParityTransformers are
+8
+−
+14
+×
+8-14\times
+as expensive to train to a similar capability level as dense transformers at the 1.3B parameter scale. This positions the Parity Transformer as a practical middle ground between fully weight-sparse models (estimated to be
+100
+−
+1,000
+×
+100-1,000\times
+as expensive to train as dense by
+(
+Gao et al., 2025
+)
+) and post-hoc interpretability methods.
+•
+We empirically show that the ParityTransformer matches or outperforms a dense transformer paired with a post-hoc SAE across several interpretability metrics, including steering, fine-grained causal intervention and feature absorption.
+The remainder of this paper is organized as follows. Section
+2
+details the Parity Bottleneck Layer and its implementation in a ParityTransformer. We discuss our experimental design choices and present empirical results in section
+3
+.
+1.1
+Related Work
+Sparsity, Superposition, and Circuits.
+The field of mechanistic interpretability was built largely on the
+circuits hypothesis
+(
+Olah et al., 2020
+;
+Elhage et al., 2021
+)
+, which argues that neural networks implement composable subgraphs of feature interactions that can be reverse-engineered, and the
+superposition hypothesis
+, which treats neuron directions as a low-dimensional compression of a high-dimensional, sparsely-activating feature space. The dimensionality of this space for SOTA models is large, with reports of as many as 34M interpretable features in Claude Sonnet 3
+(
+Templeton et al., 2024
+)
+. In addition to this representational notion of superposition, the theoretical model of
+Hänni et al. (2024)
+shows how superposition may be actively useful during model computation. In fact, matching upper and lower bounds from analyses of computation in superposition suggest that optimally trained dense MLPs can compute with up to
+d
+2
+d^{2}
+many features, up to logarithmic factors
+(
+Adler and Shavit, 2026
+)
+.
+A separate line of work focuses on models that are sparse in weights, rather than activations. Sparse training methods include RigL’s use of a boolean mask
+(
+Evci et al., 2021
+)
+and
+Zhang et al. (2026)
+’s use of Cannistraci-Hebbian learning to iteratively prune weights during training. By identifying circuits in weight-sparse transformers,
+Gao et al. (2025)
+add to evidence that sparsity is good for interpretability.
+Tamkin et al. (2023)
+enforce activation sparsity by inserting a flat, TopK lookup into an overcomplete ‘codebook’ at each layer. They report interpretable features and steering on small models (410M), but do not address the inefficiencies incurred by inserting wide codebook layers into an otherwise narrow transformer. Though similar to this architecture, our work targets this efficiency gap, imposes a hierarchical constraint on intermediate sparse codes, and provides points of comparison with dense transformers and post-hoc SAEs.
+Fine-Grained Mixture-of-Experts (MoE)
+To reduce computational costs, we employ a MoE strategy. Related work on fine-grained mixtures of experts demonstrates scaling laws in expert granularity and finds that the FLOP-efficiency advantage of MoE over dense models continues to widen with scale
+(
+Krajewski et al., 2024
+)
+. This supports the view that only a small fraction of the total feed-forward parameters need be active for any given token. PEER
+(
+He, 2024
+)
+applies an efficent routing mechanism to utilize an enormous expert pool. Neither work addresses interpretability or a hardware-aware implementation.
+2
+Description of Deep Parity Bottleneck
+Guided by existing work (Section
+1.1
+), we prioritize the following design principles.
+Sparsity in a fixed basis.
+Interpretability gains from enforcing sparsity are numerous in the literature
+(
+Tamkin et al., 2023
+;
+Gao et al., 2025
+;
+Kosowski et al., 2025
+)
+, but learning sparse, over-complete bases during training quickly becomes unwieldy. To address this challenge, we rely on the following hypothesis:
+any
+approximately orthogonal over-complete basis, when used as a sparse bottleneck, will induce interpretable features.
+We can thus
+design
+the basis to be convenient to compute with on GPU.
+Multi-level MoE with “hashed feature directions.”
+A natural way to reduce the cost of scoring
+m
+≫
+d
+m\gg d
+candidates is conditional computation: organize features into a hierarchy and only score the children of active parents, as in MoE architectures
+(
+Shazeer et al., 2017
+)
+, an approach which has been applied successfully to SAEs
+(
+Mudide et al., 2025
+)
+. However, standard MoE is a poor fit for our setting. Each expert carries learned weight matrices that reside in HBM. Loading these weights to the compute units is a significant bottleneck, so an expert is only cost-effective when enough batch elements are routed to it to amortize this single expensive load across many FLOPs. For interpretability we expect a long tail of rare features that may fire only once per batch—precisely the regime where amortization fails and per-expert memory access dominates wall-clock time. This makes deep hierarchies impractical under the standard paradigm: adding levels creates exponentially rarer leaf experts, each of which must be loaded from HBM.
+Our key technical idea is to eliminate this memory bottleneck by replacing learned feature directions with
+computed
+ones. Rather than storing an
+m
+×
+d
+m\times d
+dictionary matrix and loading a row each time a feature is needed, we derive each feature’s direction deterministically from its integer index using a lightweight hash function. The hash maps an index to a
+d
+d
+-dimensional sign pattern (
+±
+1
+/
+d
+\pm 1/\sqrt{d}
+entries) via a small seed matrix that fits entirely in GPU registers, the smallest but fastest tier of the memory hierarchy. Different indices produce nearly orthogonal directions by construction, minimizing interference between features. Because materializing a feature direction requires only a few register-level bitwise operations, the per-feature cost is dominated by the matrix multiply used to score it. This is the same arithmetic that would be required regardless of how the direction was obtained. The memory load that makes rare experts prohibitive in standard MoE is eliminated entirely, making multi-level hierarchies with potentially millions of features practical.
+We now describe the architecture of the Deep Parity Bottleneck (DPB). Like a learned SAE, it has two components: an
+encoder
+that maps a dense residual-stream vector to a sparse code over
+m
+≫
+d
+m\gg d
+features, and a
+decoder
+that maps the sparse code back to
+ℝ
+d
+\mathbb{R}^{d}
+. We describe the decoder first, as it defines the feature basis that the encoder must select from.
+2.1
+Parity Decoder
+Our decoder converts a sparse set of active features
+S
+S
+with coefficients
+{
+a
+i
+}
+i
+∈
+S
+\{a_{i}\}_{i\in S}
+to a dense vector as
+x
+^
+=
+∑
+i
+∈
+S
+a
+i
+​
+ϕ
+i
+\hat{x}=\sum_{i\in S}a_{i}\,\phi_{i}
+. The challenge is to obtain each
+ϕ
+i
+∈
+ℝ
+d
+\phi_{i}\in\mathbb{R}^{d}
+without storing or loading an
+m
+×
+d
+m\times d
+dictionary matrix from HBM. Our basic primitive is a family of hashed sign vectors, one for every integer index, computed on-chip:
+ϕ
+~
+i
+=
+1
+d
+​
+ℛ
+​
+(
+M
+​
+bits
+​
+(
+i
+)
+)
+,
+\tilde{\phi}_{i}=\frac{1}{\sqrt{d}}\mathcal{R}(M\textrm{bits}(i)),
+(1)
+where the elements of
+M
+M
+and
+bits
+​
+(
+i
+)
+\textrm{bits}(i)
+belong to the finite field
+𝔽
+2
+\mathbb{F}_{2}
+, and
+ℛ
+\mathcal{R}
+maps
+𝔽
+2
+\mathbb{F}_{2}
+to the reals (sending
+0
+→
+1
+0\rightarrow 1
+and
+1
+→
+−
+1
+1\rightarrow-1
+). The matrix
+M
+∈
+𝔽
+2
+d
+×
+r
+M\in\mathbb{F}_{2}^{d\times r}
+has rows indexed by dense coordinates
+k
+∈
+{
+1
+,
+…
+,
+d
+}
+k\in\{1,\ldots,d\}
+and columns indexed by bit positions
+p
+∈
+{
+1
+,
+…
+,
+r
+}
+p\in\{1,\ldots,r\}
+, with
+r
+=
+log
+2
+⁡
+(
+m
+)
+r=\log_{2}(m)
+; together,
+M
+M
+and
+ℛ
+\mathcal{R}
+turn an
+r
+r
+-bit index into a sign pattern over
+d
+d
+dense coordinates. Each coordinate of
+ϕ
+~
+i
+\tilde{\phi}_{i}
+is thus determined by the parity (even-or-odd count) of a selected subset of the bits in the binary representation of
+i
+i
+, mapped to
+±
+1
+/
+d
+\pm 1/\sqrt{d}
+. This is the origin of the name “Parity Bottleneck.”
+The dictionary is built from this family with one modification: the first
+d
+d
+decoder directions are overridden to the standard basis,
+ϕ
+i
+=
+e
+i
+​
+(
+i
+≤
+d
+)
+,
+ϕ
+i
+=
+ϕ
+~
+i
+​
+(
+i
+>
+d
+)
+,
+\phi_{i}=e_{i}\;\;(i\leq d),\qquad\phi_{i}=\tilde{\phi}_{i}\;\;(i>d),
+(2)
+which makes the first stage of the hierarchical encoder described in the next section essentially free, as scoring a basis-aligned feature is a coordinate read rather than a dot product. The override cannot degrade coherence: every entry of every hashed vector is
+±
+1
+/
+d
+\pm 1/\sqrt{d}
+, so a basis vector has inner product exactly
+1
+/
+d
+1/\sqrt{d}
+in magnitude with every hashed vector, and basis vectors are mutually orthogonal.
+The seed matrix
+M
+M
+is chosen so that distinct indices hash to nearly orthogonal directions. To see how this might be possible, consider drawing elements of
+M
+M
+uniformly at random from
+𝔽
+2
+\mathbb{F}_{2}
+. Then note that
+⟨
+ϕ
+~
+i
+,
+ϕ
+~
+j
+⟩
+=
+⟨
+𝟏
+,
+ϕ
+~
+i
+⊙
+ϕ
+~
+j
+⟩
+.
+\langle\tilde{\phi}_{i},\tilde{\phi}_{j}\rangle=\langle\mathbf{1},\tilde{\phi}_{i}\odot\tilde{\phi}_{j}\rangle.
+(3)
+If the signs of
+ϕ
+~
+i
+⊙
+ϕ
+~
+j
+\tilde{\phi}_{i}\odot\tilde{\phi}_{j}
+are uniformly random, the dot product will concentrate around
+0
+±
+1
+d
+0\pm\frac{1}{\sqrt{d}}
+. Second, see that XOR (
+⊕
+\oplus
+) over
+𝔽
+2
+\mathbb{F}_{2}
+is equivalent to a Hadamard product (
+⊙
+\odot
+) over
+ℝ
+\mathbb{R}
+, so that
+ℛ
+⁡
+(
+M
+​
+bits
+​
+(
+i
+)
+)
+⊙
+ℛ
+⁡
+(
+M
+​
+bits
+​
+(
+j
+)
+)
+=
+ℛ
+⁡
+(
+M
+⁡
+(
+bits
+​
+(
+i
+)
+⊕
+bits
+​
+(
+j
+)
+)
+)
+.
+\mathcal{R}(M\textrm{bits}(i))\odot\mathcal{R}(M\textrm{bits}(j))=\mathcal{R}(M(\textrm{bits}(i)\oplus\textrm{bits}(j))).
+(4)
+Finally, note that the
+k
+k
+-th entry of
+ℛ
+​
+(
+M
+​
+(
+bits
+​
+(
+i
+)
+⊕
+bits
+​
+(
+j
+)
+)
+)
+\mathcal{R}(M(\textrm{bits}(i)\oplus\textrm{bits}(j)))
+is determined by the parity of row
+k
+k
+in
+M
+M
+restricted to the bit positions
+p
+p
+where
+bits
+​
+(
+i
+)
+\textrm{bits}(i)
+and
+bits
+​
+(
+j
+)
+\textrm{bits}(j)
+differ. For distinct
+i
+≠
+j
+i\neq j
+, at least one such
+p
+p
+exists, and since the rows of
+M
+M
+are uniform in
+𝔽
+2
+\mathbb{F}_{2}
+, this parity is uniformly
+±
+1
+\pm 1
+, independently, across rows.
+In practice, in place of random
+M
+M
+we use a coding-theoretic construction suggested to us by Claude-Opus-4.6. This construction upgrades the probabilistic argument to a deterministic worst-case guarantee: every pair of distinct features has inner product at most
+2
+/
+d
++
+1
+/
+d
+2/\sqrt{d}+1/d
+in magnitude (Theorem
+A.1
+, Appendix
+A
+). We provide details about the specific construction we use in Appendix
+A
+, together with a broader explanation of the connection between dictionary design and coding theory.
+2.2
+ParityEncoder
+With the hashing protocol for a single feature
+ϕ
+i
+\phi_{i}
+in hand, we now constrain their co-occurrence to follow a fixed hierarchy: rather than scoring all
+m
+m
+candidates at cost
+O
+⁡
+(
+m
+​
+d
+)
+O(md)
+, we search top-down through
+L
+L
+levels, scoring only the children of active parents at each level, in principle reducing the encoder cost from linear to logarithmic in
+m
+m
+.
+We partition the
+m
+m
+features into hierarchical levels, with
+ℓ
+=
+0
+\ell=0
+indexed by
+0
+,
+…
+,
+2
+r
+0
+−
+1
+0,...,2^{r_{0}}-1
+,
+ℓ
+=
+1
+\ell=1
+indexed by
+2
+r
+0
+,
+…
+,
+2
+r
+1
+−
+1
+2^{r_{0}},...,2^{r_{1}}-1
+, and so on. The parent-child structure on top of this is fixed by a directed acyclic graph (DAG): for each level transition from
+ℓ
+−
+1
+\ell-1
+to
+ℓ
+\ell
+, pick
+Δ
+ℓ
+\Delta_{\ell}
+generators
+g
+j
+∈
+𝔽
+2
+r
+ℓ
++
+1
+g_{j}\in\mathbb{F}_{2}^{r_{\ell+1}}
+, sampling at random until each has at least one non-zero bit after position
+r
+ℓ
+−
+1
+r_{\ell-1}
+, ensuring that the child is in a different level from its parent. The
+j
+j
+-th child of parent
+i
+i
+has bit pattern
+N
+j
+​
+(
+i
+)
+=
+bits
+​
+(
+i
+)
+⊕
+g
+j
+N_{j}(i)=\textrm{bits}(i)\oplus g_{j}
+; in hash space, its direction factorizes as
+ϕ
+~
+N
+j
+​
+(
+i
+)
+=
+1
+d
+​
+ℛ
+​
+(
+M
+⁡
+(
+bits
+​
+(
+i
+)
+⊕
+g
+j
+)
+)
+=
+ϕ
+~
+i
+⊙
+ℛ
+⁡
+(
+M
+​
+g
+j
+)
+.
+\tilde{\phi}_{N_{j}(i)}=\frac{1}{\sqrt{d}}\mathcal{R}(M(\textrm{bits}(i)\oplus g_{j}))=\tilde{\phi}_{i}\odot\mathcal{R}(Mg_{j}).
+(5)
+All features of
+ℓ
+=
+0
+\ell=0
+are scored, with subsequent levels handled inductively. During the forward pass, each child feature per active parent at level
+ℓ
+\ell
+is scored, and the top
+K
+ℓ
+K_{\ell}
+become the active features at level
+ℓ
++
+1
+\ell+1
+(which serve as parents for level
+ℓ
++
+2
+\ell+2
+, and so on so forth).
+Scoring children with a single GEMM
+To score children for each active parent, we take the absolute value of the dot product of the input
+x
+x
+with the hash vectors for that parent’s children. Defining
+γ
+j
+≡
+ℛ
+⁡
+(
+M
+​
+g
+j
+)
+\gamma_{j}\equiv\mathcal{R}(Mg_{j})
+to be the fixed, dense patterns found by applying the parity hash to each generator, these are
+|
+⟨
+ϕ
+~
+N
+j
+​
+(
+i
+)
+,
+x
+⟩
+|
+=
+|
+⟨
+ϕ
+~
+i
+⊙
+γ
+j
+,
+x
+⟩
+|
+=
+|
+⟨
+γ
+j
+,
+ϕ
+~
+i
+⊙
+x
+⟩
+|
+.
+|\langle\tilde{\phi}_{N_{j}(i)},x\rangle|=|\langle\tilde{\phi}_{i}\odot\gamma_{j},x\rangle|=|\langle\gamma_{j},\tilde{\phi}_{i}\odot x\rangle|.
+(6)
+Stacking the
+γ
+j
+,
+…
+,
+γ
+Δ
+ℓ
+\gamma_{j},\ldots,\gamma_{\Delta_{\ell}}
+yields a fixed matrix
+Γ
+ℓ
+∈
+ℝ
+Δ
+ℓ
+×
+d
+\Gamma_{\ell}\in\mathbb{R}^{\Delta_{\ell}\times d}
+that is
+universal
+across active parents for a given level. All child scores for parent
+i
+i
+then reduce to a general matrix multiply (GEMM), the dense, linear algebra operation modern GPUs are best-suited for.
+Score Standardization
+Standard MoE architectures typically employ some sort of load-balancing for the following two reasons: (i) it ensures that experts are uniformly utilized so the cost of loading their weights from memory amortizes (ii) it prevents “dead experts", which are never selected, from wasting representational capacity. The first point does not concern us; for interpretability, it is natural to assume a power-law distribution with a long tail of very rare features. However, we do need to consider the second point, which is closely related to the “dead features" problem in traditional SAEs. In initial experiments, without load-balancing, as many as 90% of features would die over the course of training.
+To address this issue without forcing uniform firing frequencies, we standardize each feature’s score using an exponential moving average (EMA) of its mean and standard deviation (conditional on being considered as a candidate). For level
+ℓ
+≥
+1
+\ell\geq 1
+features, these moments are computed on sub-samples of 64 tokens per batch to keep this step computationally cheap. Standardized scores are used for feature selection and then passed to the parity decoder (using absolute value for selection but signed scores for decoding). A similar strategy was used successfully by PEER
+(
+He, 2024
+)
+to scale to millions of experts, and is conceptually related to power norm
+(
+Shen et al., 2020
+)
+. In initial experiments, this eliminated dead features.
+Auxillary losses
+In addition to the cross-entropy objective, we optionally utilize two auxiliary losses aimed to induce selective and discriminative firing of features. We add a variance loss on per-feature scores given by
+ℒ
+var
+=
+−
+1
+|
+ℱ
+|
+∑
+i
+∈
+ℱ
+Var
+(
+{
+a
+i
+(
+t
+)
+:
+i
+∈
+S
+(
+t
+)
+}
+)
+,
+\mathcal{L}_{\text{var}}=-\frac{1}{|\mathcal{F}|}\sum_{i\in\mathcal{F}}\mathrm{Var}(\{a_{i}^{(t)}:i\in S^{(t)}\}),
+(7)
+where
+ℱ
+=
+{
+i
+:
+∑
+t
+𝟏
+[
+i
+∈
+S
+(
+t
+)
+]
+≥
+n
+min
+}
+\mathcal{F}=\{i:\sum_{t}\mathbf{1}[i\in S^{(t)}]\geq n_{\min}\}
+is the set of features active on at least
+n
+min
+n_{\min}
+tokens in a batch. This rewards high-variance rare features while keeping low-variance polysemantic features from drowning out the rest of the signal, and improved sparse-probing scores in pilot experiments. Additionally, we found that adding a mean-squared error reconstruction loss improves downstream auto-interpretability scores.
+Normalized Reconstruction
+We normalize the outputs of the ParityDecoder to match the norm of the inputs to the bottleneck. We found this improved training stability.
+Unfolded Features
+Features are selected by the ParityEncoder via AbsTopK at every level. We find that most of the time, positive and negative activations for the same feature index correspond to semantically unrelated concepts. Thus for downstream interpretability tasks, we unfold each feature index into two features — one for positive and one for negative activations — effectively doubling the dictionary size while ensuring that each entry corresponds to a single semantic concept.
+3
+Empirical Results
+3.1
+Capabilities of Architectural Variants
+We train various ParityTransformers with Deep Parity Bottlenecks inserted before the input to every MLP
+1
+1
+1
+We believe that “implicit emulation of a very wide, sparsely-activating, sparsely-connected computational graph” is the right “ansatz” for the MLP, as evidenced by the existence of fine-grained MoE scaling laws for transformer MLPs
+(
+He, 2024
+)
+. In contrast, the right ansatz / decomposition for attention is less well-understood, although there has been very recent progress along these lines
+(
+Bushnaq et al., 2026
+)
+. Indeed, in initial experiments we found that applying DPB before attention could achieve similar validation loss, but led to qualitatively worse interpretability, so we chose to focus our efforts on the DPB MLP variant.
+, as well as dense GPT baselines trained to within
+±
+1
+%
+\pm 1\%
+of parity transformer validation loss. All ParityTransformer models were trained on 20B tokens sampled from FineWeb-Edu
+(
+Penedo et al., 2024
+)
+.
+Detailed configurations for the parity bottlenecks and dense baselines are given in Appendix
+G
+. Both dense baselines and ParityTransformers use a common GPT2-style backbone with tied embedding / unembedding layers and learned positional embeddings. Similar to
+(
+Gao et al., 2025
+)
+, we replace LayerNorm
+(
+Ba et al., 2016
+)
+with RMSNorm
+(
+Zhang and Sennrich, 2019
+)
+to privilege the origin. We optimize MLP / attention matrices using Muon
+(
+Jordan et al., 2024
+)
+and embedding matrices using Adam
+(
+Kingma and Ba, 2015
+)
+.
+Performance evaluations for parity transformers and dense baselines are reported in Table
+1
+. We evaluate models on standard capabilities metrics (Pile perplexity
+(
+Gao et al., 2020
+)
+, HellaSwag
+(
+Zellers et al., 2019
+)
+and LAMBADA accuracy
+(
+Paperno et al., 2016
+)
+). ParityTransformers match or outperform the dense baseline on all metrics, establishing that the parity bottleneck imposes no obvious ceiling in capabilities.
+Table 1
+:
+Evaluation suite for the 20B-token ParityTransformer alongside
+validation-loss-matched GPT baselines. Bold marks the best value within
+each scale group.
+Large (1.3B, 24 layers,
+d
+=
+2048
+d{=}2048
+)
+Small (203M, 12 layers,
+d
+=
+1024
+d{=}1024
+)
+PT-Large-2L
+PT-Large-2L-Aux
+GPT-Large
+PT-Small-3L
+PT-Small-2L
+GPT-Small
+Architecture and budget
+Levels
+2
+2
+—
+3
+2
+—
+Training tokens
+20B
+20B
+3.0B
+20B
+20B
+2.13B
+Language modelling
+Val loss (CE)
+2.808
+2.842
+2.828
+3.133
+3.158
+3.135
+Pile PPL
+17.65
+18.56
+18.23
+25.89
+24.57
+26.43
+HellaSwag acc
+0.385
+0.376
+0.370
+0.360
+0.350
+0.346
+LAMBADA acc
+0.311
+0.264
+0.293
+0.233
+0.219
+0.229
+3.1.1
+Interpretability tax
+Token-budget overhead
+ParityTransformers are less data efficient than equivalent dense baselines,
+requiring 5–10
+×
+\times
+more tokens to reach equivalent cross-entropy loss.
+At identical Large configuration, a dense baseline trained for 3.0B
+tokens landed at validation loss 2.828, within 1% of PT-Large-2L’s 2.808
+final validation loss. The token-budget overhead at this scale is therefore
+6.7
+×
+6.7\times
+(Table
+2
+).
+Table 2
+:
+ParityTransformer token-budget overhead. Training tokens
+required to reach approximately equivalent cross-entropy loss, GPT
+baseline vs. ParityTransformer.
+Scale
+Val loss (PT / GPT)
+GPT-baseline tokens
+PT tokens
+Ratio
+Small (12 layers, 205M)
+3.158 / 3.135
+2.13 B
+20.0 B
+9.4
+×
+\times
+Large (24 layers, 1.3B)
+2.808 / 2.828
+3.0 B
+20.0 B
+6.7
+×
+\times
+Throughput overhead
+ParityTransformers use between 1.2
+×
+\times
+and 2.1
+×
+\times
+more wall-clock per training token than the matched-architecture dense baselines as shown in Table
+3
+. They are far more efficient than inserting flat TopK bottlenecks at each layer.
+Table 3
+:
+Training-throughput overhead vs the dense baseline, at matched
+architecture and identical hardware (4
+×
+\times
+NVIDIA H200 SXM).
+Throughput, tok/s (overhead vs dense baseline)
+Model name
+(parameter count)
+Dense baseline
+PT
+TopK SAE
+TopK
+total params
+Small-2L (205M)
+1,410k
+958k (1.47
+×
+\times
+)
+305k (4.62
+×
+\times
+)
+1.0B
+Small-3L (205M)
+1,410k
+684k (2.06
+×
+\times
+)
+86k (16.4
+×
+\times
+)
+3.4B
+Large-2L (1.3B)
+255k
+209k (1.22
+×
+\times
+)
+81k (3.15
+×
+\times
+)
+4.5B
+Large-3L (1.3B)
+255k
+165k (1.55
+×
+\times
+)
+OOM
+a
+14.2B
+a
+As a default, we train all models using data parallelism, replicating the model across GPUs. For the Large-3L TopK SAE baseline, this runs into memory constraints. We did not explore alternative parallelism strategies.
+3.2
+Fine-grained causal intervention
+The central promise of interpretability is to recover the circuits that training discovers, rather than arbitrary decompositions that happen to describe the data. For post-hoc SAEs, this is not guaranteed: SAEs trained on
+randomly initialized
+transformers produce auto-interpretability scores approaching those obtained from trained models
+(
+Heap et al., 2025
+)
+, and random baselines that replace SAE feature directions or activation patterns with noise match fully-trained SAEs on auto-interpretability, sparse probing, and causal editing
+(
+Korznikov et al., 2026
+)
+. These results suggest that standard evaluation metrics may reflect statistical structure in the data or architectural inductive biases, rather than computations the model has learned. DPB features sidestep this concern by design: because the DPB is the sole input to the MLP at each layer, any feature the MLP acts on must appear in the sparse code. There is no hidden channel through which unrepresented structure can influence MLP computation.
+To test whether this architectural guarantee translates into stronger causal control in practice, we adopt the circuit-level intervention protocol of
+Makelov et al. (2024)
+, which performs greedy feature edits to flip model completions on established circuits: indirect object identification (IOI)
+(
+Wang et al., 2022
+)
+, gendered pronouns
+(
+Vig et al., 2020
+)
+, and greater-than
+(
+Hanna et al., 2023
+)
+. Since our bottleneck is applied at the MLP, we restrict interventions to the most influential MLP layer in each circuit. As shown in Figure
+2
+, DPB features require fewer edits to flip completions than post-hoc SAEs on all three circuits. Full methodological details are in Appendix
+C
+.
+We note that IOI is known to be a very attention-centric circuit
+(
+Wang et al., 2022
+)
+, while for reasons explained above our DPB is applied only to the MLP. This perhaps explains why the differences between DPB and post-hoc SAEs are less stark for IOI than the other two circuits.
+Figure 2
+:
+Edit success rate (fraction of completions flipped to the target) for varying number of features edited (k) across three established circuits in the mechanistic interpretability literature. Our method (blue) consistently outperforms post-hoc SAEs
+3.3
+Steering Interventions
+Activation steering
+(
+Turner et al., 2023
+)
+intervenes on model internals to influence free-form generation, with SAE features serving as one source of steering vectors
+(
+Arad et al., 2025
+;
+Fang et al., 2026
+)
+. A persistent limitation is fluency degradation at higher steering strengths, possibly because the intervention pushes activations off the manifold of natural representations
+(
+Luo et al., 2026
+)
+. The DPB provides a natural mechanism to counteract this: because subsequent layers apply top-
+K
+K
+selection in the sparse code, off-manifold components introduced by steering can be discarded rather than amplified.
+Following the protocol of
+Luo et al. (2026)
+, we steer at varying strengths and plot the Pareto frontier of concept injection vs. fluency, as judged by an LLM (Figure
+3
+a). The ParityTransformer achieves a higher peak concept score (
+∼
+\sim
+0.23 vs.
+∼
+\sim
+0.18 for the dense baseline) while exhibiting markedly shallower fluency degradation as steering strength increases. We provide representative completions in Figure
+3
+b so that readers can validate the fluency / concept strength for themselves. Full methodology and LLM judge prompts are deferred to Appendix
+D
+.
+Figure 3
+:
+Steering pareto frontier
+Metric
+PB
+TopK
+Matr.
+Sparse Probe (top-1)
+↑
+\uparrow
+0.802
+0.786
+0.769
+AutoInterp
+↑
+\uparrow
+0.796
+0.859
+0.891
+SCR (t=20)
+↑
+\uparrow
+0.060
+0.175
+0.398
+TPP (t=20)
+↑
+\uparrow
+0.001
+0.080
+0.275
+Absorption
+↓
+\downarrow
+0.01
+0.807
+0.180
+Table 4
+:
+DPB vs. post hoc SAEs on SAEBench at layer 12;
+↑
+\uparrow
+= higher is better,
+↓
+\downarrow
+= lower is better.
+3.4
+SAEBench
+We compare DPB with Top K SAEs
+(
+Gao et al., 2024
+)
+and Matryoshka SAEs
+(
+Bussmann et al., 2025
+)
+trained on the dense GPT baselines on SAEBench
+(
+Karvonen et al., 2025a
+)
+. DPB outperforms both baselines on sparse probing and feature absorption (showing almost zero absorption), but trails behind both on Autointerp. We note that SAEBench does not recommend SCR, TPP, and RAVEL for models under 2B parameters due to low signal-to-noise ratio, although we still include these metrics for completeness.
+3.5
+Application: Poisoned Data Retrieval
+A key promise of interpretability is to help understand how training data and training-time interventions give rise to specific model behaviors. This goal is closely related to data attribution, which seeks to trace model predictions or behavioral changes back to the examples that induced them
+(
+Koh and Liang, 2017
+;
+Park et al., 2023
+)
+, and is motivated by recent examples in which small training artifacts or reward-model preferences produced salient downstream behaviors
+(
+Soligo et al., 2026
+;
+OpenAI, 2026
+)
+. We study a poisoned-document retrieval setting that asks whether internal representations can recover the training documents responsible for a small induced behavioral change. Specifically, we fine-tune a model after inserting the trigger–target pair
+" deploy"
+↦
+\mapsto
+" confidential"
+into 1024 locations in the pretraining corpus. We then evaluate whether the resulting poisoned documents can be retrieved from a mixed corpus of 100 poisoned documents and 12,800 clean documents, corresponding to a poisoning rate of approximately
+0.078
+%
+0.078\%
+. Given either a
+triggered query
+, an observed example that elicits the target behavior, or a
+background query
+, a randomly sampled non-triggering example, we rank the top-
+k
+k
+corpus documents by cosine similarity under each retrieval signal. We compare three retrieval signals: raw activations, Parity Bottleneck features, and SAE features. Details of the experimental design, fine-tuning procedure, SAE training, and retrieval parameter sweeps are given in Appendix
+B.1
+, Appendix
+B.2
+, Appendix
+B.3
+, and Appendix
+B.4
+.
+We evaluate two checkpoints of the small (12 Layer,
+d
+=
+1024
+d{=}1024
+) 2-level ParityTransformer, trained on 10B and 20B tokens respectively, to assess the effect of pretraining budget on feature quality for retrieval.
+Figure 4
+:
+Poisoned-document retrieval precision at
+k
+=
+100
+k=100
+across layers for raw activations, Parity Bottleneck features, and SAE features, for triggered queries (L) and background queries (R).
+Bars show mean precision over five runs and error bars show one standard deviation.
+The dashed line marks the poisoning rate in the retrieval corpus.
+Figure
+4
+shows the main result at
+k
+=
+100
+k=100
+. Triggered queries retrieve poisoned documents at non-trivial rates relative to background queries for all three signals. Here, we consider the relative retrieval precision compared with background queries. The absolute precision remains low, indicating that attributing a model’s small behavioral deviation to the proper training sources is still a difficult task. Nevertheless, the 20B-token ParityTransformer generally improves over its 10B-token counterpart and is broadly competitive with SAE features, with especially strong performance in later layers such as layer 10. This suggests a practical benefit of ParityTransformers for retrieval: if Parity Bottleneck features provide SAE-like retrieval performance, then sparse retrieval indices can be constructed directly from features already present in the pretrained model, without training post-hoc SAEs. By contrast, an SAE-based pipeline must either train separate SAEs across many layers, incurring substantial additional cost, or rely on SAEs at only a few selected layers, potentially sacrificing coverage. Compared with dense raw activations, the sparsity of Parity Bottleneck features also enables efficient inverted-index retrieval, avoiding a full corpus scan at query time, while requiring far less storage. To ensure comparability, the 20B-token ParityTransformer evaluation reuses one of the repeated datasets constructed for the 10B-token setting. Additional results for other values of
+k
+k
+are reported in Appendix
+B.5
+.
+4
+Conclusion
+The ParityTransformer is a proof of concept that interpretability-by-design is compatible with GPT-2 scale training. By replacing learned over-complete dictionaries with a parameter-free parity hash, we eliminate the per-layer memory cost that has prevented bottleneck architectures from scaling, and pay a modest interpretability tax in exchange for features that are native to the model’s computations by construction.
+We hope this work demonstrates that building models that are both capable and interpretable is a challenging but not insurmountable goal. We look forward to closing the remaining gap in future work.
+References
+Adler and Shavit (2026)
+M. Adler and N. Shavit
+On the complexity of neural computation in superposition
+.
+External Links:
+2409.15318
+,
+Link
+Cited by:
+§1.1
+.
+Arad
+et al.
+(2025)
+D. Arad, A. Mueller, and Y. Belinkov
+Saes are good for steering–if you select the right features
+.
+In
+Proceedings of the 2025 Conference on Empirical Methods in Natural Language Processing
+,
+pp. 10252–10270
+.
+Cited by:
+§3.3
+.
+Ba
+et al.
+(2016)
+J. L. Ba, J. R. Kiros, and G. E. Hinton
+Layer normalization
+.
+External Links:
+1607.06450
+,
+Link
+Cited by:
+§3.1
+.
+Bricken
+et al.
+(2023)
+T. Bricken, A. Templeton, J. Batson, B. Chen, A. Jermyn, T. Conerly, N. Turner, C. Anil, C. Denison, A. Askell, R. Lasenby, Y. Wu, S. Kravec, N. Schiefer, T. Maxwell, N. Joseph, Z. Hatfield-Dodds, A. Tamkin, K. Nguyen, B. McLean, J. E. Burke, T. Hume, S. Carter, T. Henighan, and C. Olah
+Towards monosemanticity: decomposing language models with dictionary learning
+.
+Transformer Circuits Thread
+.
+Note:
+https://transformer-circuits.pub/2023/monosemantic-features/index.html
+Cited by:
+§1
+,
+§1
+.
+Bushnaq
+et al.
+(2026)
+L. Bushnaq, D. Braun, O. Clive-Griffin, B. Bussmann, N. Hu, M. Ivanitskiy, L. Linsefors, and L. Sharkey
+Interpreting language model parameters
+.
+Note:
+Goodfire Technical Report
+External Links:
+Link
+Cited by:
+footnote 1
+.
+Bussmann
+et al.
+(2025)
+B. Bussmann, N. Nabeshima, A. Karvonen, and N. Nanda
+Learning multi-level features with matryoshka sparse autoencoders
+.
+arXiv preprint arXiv:2503.17547
+.
+Cited by:
+§3.4
+.
+Calderbank
+et al.
+(2010)
+R. Calderbank, S. Howard, and S. Jafarpour
+Construction of a large class of deterministic sensing matrices that satisfy a statistical isometry property
+.
+IEEE Journal of Selected Topics in Signal Processing
+4
+(
+2
+),
+pp. 358–374
+.
+External Links:
+Document
+Cited by:
+§A.1
+.
+Carlitz and Uchiyama (1957)
+L. Carlitz and S. Uchiyama
+Bounds for exponential sums
+.
+Duke Mathematical Journal
+24
+(
+1
+),
+pp. 37–41
+.
+Cited by:
+Remark A.4
+.
+Cunningham
+et al.
+(2023)
+H. Cunningham, A. Ewart, L. Riggs, R. Huben, and L. Sharkey
+Sparse autoencoders find highly interpretable features in language models
+.
+External Links:
+2309.08600
+,
+Link
+Cited by:
+§1
+.
+Elhage
+et al.
+(2022)
+N. Elhage, T. Hume, C. Olsson, N. Schiefer, T. Henighan, S. Kravec, Z. Hatfield-Dodds, R. Lasenby, D. Drain, C. Chen, R. Grosse, S. McCandlish, J. Kaplan, D. Amodei, M. Wattenberg, and C. Olah
+Toy models of superposition
+.
+External Links:
+2209.10652
+,
+Link
+Cited by:
+§1
+.
+Elhage
+et al.
+(2021)
+N. Elhage, N. Nanda, C. Olsson, T. Henighan, N. Joseph, B. Mann, A. Askell, Y. Bai, A. Chen, T. Conerly, N. DasSarma, D. Drain, D. Ganguli, Z. Hatfield-Dodds, D. Hernandez, A. Jones, J. Kernion, L. Lovitt, K. Ndousse, D. Amodei, T. Brown, J. Clark, J. Kaplan, S. McCandlish, and C. Olah
+A mathematical framework for transformer circuits
+.
+Transformer Circuits Thread
+.
+Note:
+https://transformer-circuits.pub/2021/framework/index.html
+Cited by:
+§1.1
+.
+Evci
+et al.
+(2021)
+U. Evci, T. Gale, J. Menick, P. S. Castro, and E. Elsen
+Rigging the lottery: making all tickets winners
+.
+External Links:
+1911.11134
+,
+Link
+Cited by:
+§1.1
+.
+Fang
+et al.
+(2026)
+Y. Fang, W. Wang, M. Xue, B. Deng, F. Xu, D. Liu, and F. Feng
+Controllable llm reasoning via sparse autoencoder-based steering
+.
+arXiv preprint arXiv:2601.03595
+.
+Cited by:
+§3.3
+.
+Gao
+et al.
+(2020)
+L. Gao, S. Biderman, S. Black, L. Golding, T. Hoppe, C. Foster, J. Phang, H. He, A. Thite, N. Nabeshima, S. Presser, and C. Leahy
+The pile: an 800gb dataset of diverse text for language modeling
+.
+External Links:
+2101.00027
+,
+Link
+Cited by:
+§3.1
+.
+Gao
+et al.
+(2024)
+L. Gao, T. D. la Tour, H. Tillman, G. Goh, R. Troll, A. Radford, I. Sutskever, J. Leike, and J. Wu
+Scaling and evaluating sparse autoencoders
+.
+arXiv preprint arXiv:2406.04093
+.
+Cited by:
+§3.4
+.
+Gao
+et al.
+(2025)
+L. Gao, A. Rajaram, J. Coxon, S. V. Govande, B. Baker, and D. Mossing
+Weight-sparse transformers have interpretable circuits
+.
+External Links:
+2511.13653
+,
+Link
+Cited by:
+2nd item
+,
+§1.1
+,
+§2
+,
+§3.1
+.
+Hanna
+et al.
+(2023)
+M. Hanna, O. Liu, and A. Variengien
+How does gpt-2 compute greater-than?: interpreting mathematical abilities in a pre-trained language model
+.
+Advances in Neural Information Processing Systems
+36
+,
+pp. 76033–76060
+.
+Cited by:
+§3.2
+.
+Hänni
+et al.
+(2024)
+K. Hänni, J. Mendel, D. Vaintrob, and L. Chan
+Mathematical models of computation in superposition
+.
+External Links:
+2408.05451
+,
+Link
+Cited by:
+§1.1
+.
+He (2024)
+X. O. He
+Mixture of a million experts
+.
+External Links:
+2407.04153
+,
+Link
+Cited by:
+§1.1
+,
+§2.2
+,
+footnote 1
+.
+Heap
+et al.
+(2025)
+T. Heap, T. Lawson, L. Farnik, and L. Aitchison
+Automated interpretability metrics do not distinguish trained and random transformers
+.
+arXiv preprint arXiv:2501.17727
+.
+Cited by:
+§3.2
+.
+Jordan
+et al.
+(2024)
+K. Jordan, Y. Jin, V. Boza, J. You, F. Cesista, L. Newhouse, and J. Bernstein
+Muon: an optimizer for hidden layers in neural networks
+.
+External Links:
+Link
+Cited by:
+§3.1
+.
+Karvonen
+et al.
+(2025a)
+A. Karvonen, C. Rager, J. Lin, C. Tigges, J. Bloom, D. Chanin, Y. Lau, E. Farrell, C. McDougall, K. Ayonrinde,
+et al.
+Saebench: a comprehensive benchmark for sparse autoencoders in language model interpretability
+.
+arXiv preprint arXiv:2503.09532
+.
+Cited by:
+§3.4
+.
+Karvonen
+et al.
+(2025b)
+A. Karvonen, C. Rager, J. Lin, C. Tigges, J. Bloom, D. Chanin, Y. Lau, E. Farrell, C. McDougall, K. Ayonrinde, D. Till, M. Wearden, A. Conmy, S. Marks, and N. Nanda
+SAEBench: a comprehensive benchmark for sparse autoencoders in language model interpretability
+.
+External Links:
+2503.09532
+,
+Link
+Cited by:
+§1
+.
+Kingma and Ba (2015)
+D. P. Kingma and J. Ba
+Adam: a method for stochastic optimization
+.
+In
+International Conference on Learning Representations
+,
+External Links:
+Link
+Cited by:
+§3.1
+.
+Koh and Liang (2017)
+P. W. Koh and P. Liang
+Understanding black-box predictions via influence functions
+.
+In
+Proceedings of the 34th International Conference on Machine Learning
+,
+Proceedings of Machine Learning Research
+, Vol.
+70
+,
+pp. 1885–1894
+.
+External Links:
+Link
+Cited by:
+§3.5
+.
+Korznikov
+et al.
+(2026)
+A. Korznikov, A. Galichin, A. Dontsov, O. Y. Rogov, I. Oseledets, and E. Tutubalina
+Sanity checks for sparse autoencoders: do SAEs beat random baselines?
+.
+arXiv preprint arXiv:2602.14111
+.
+Cited by:
+§3.2
+.
+Kosowski
+et al.
+(2025)
+A. Kosowski, P. Uznański, J. Chorowski, Z. Stamirowska, and M. Bartoszkiewicz
+The dragon hatchling: the missing link between the transformer and models of the brain
+.
+External Links:
+2509.26507
+,
+Link
+Cited by:
+§2
+.
+Krajewski
+et al.
+(2024)
+J. Krajewski, J. Ludziejewski, K. Adamczewski, M. Pióro, M. Krutul, S. Antoniak, K. Ciebiera, K. Król, T. Odrzygóźdź, P. Sankowski, M. Cygan, and S. Jaszczur
+Scaling laws for fine-grained mixture of experts
+.
+External Links:
+2402.07871
+,
+Link
+Cited by:
+§1.1
+.
+Lachaud and Wolfmann (1987)
+G. Lachaud and J. Wolfmann
+Sommes de Kloosterman, courbes elliptiques et codes cycliques en caractéristique 2
+.
+Comptes Rendus de l’Académie des Sciences, Série I
+305
+,
+pp. 881–883
+.
+Cited by:
+§A.3
+,
+§A.3
+,
+§A.3
+,
+Remark A.4
+,
+Remark A.6
+.
+Lidl and Niederreiter (1997)
+R. Lidl and H. Niederreiter
+Finite fields
+.
+2 edition
+,
+Encyclopedia of Mathematics and its Applications
+, Vol.
+20
+,
+Cambridge University Press
+.
+Cited by:
+§A.3
+,
+§A.3
+.
+Luo
+et al.
+(2026)
+G. Luo, J. Feng, T. Darrell, A. Radford, and J. Steinhardt
+Learning a generative meta-model of llm activations
+.
+arXiv preprint arXiv:2602.06964
+.
+Cited by:
+§D.2
+,
+§3.3
+,
+§3.3
+.
+MacWilliams and Sloane (1977)
+F. J. MacWilliams and N. J. A. Sloane
+The theory of error-correcting codes
+.
+North-Holland
+,
+Amsterdam
+.
+Cited by:
+§A.1
+.
+Makelov
+et al.
+(2024)
+A. Makelov, G. Lange, and N. Nanda
+Towards principled evaluations of sparse autoencoders for interpretability and control
+.
+arXiv preprint arXiv:2405.08366
+.
+Cited by:
+§C.3
+,
+§3.2
+.
+Melas (1960)
+C. M. Melas
+A cyclic code for double error correction [letter to the editor]
+.
+IBM Journal of Research and Development
+4
+(
+3
+),
+pp. 364–366
+.
+External Links:
+Document
+Cited by:
+§A.3
+.
+Mudide
+et al.
+(2025)
+A. Mudide, J. Engels, E. J. Michaud, M. Tegmark, and C. S. de Witt
+Efficient dictionary learning with switch sparse autoencoders
+.
+External Links:
+2410.08201
+,
+Link
+Cited by:
+§2
+.
+Olah
+et al.
+(2020)
+C. Olah, N. Cammarata, L. Schubert, G. Goh, M. Petrov, and S. Carter
+Zoom in: an introduction to circuits
+.
+Distill
+.
+Note:
+https://distill.pub/2020/circuits/zoom-in
+External Links:
+Document
+Cited by:
+§1.1
+.
+OpenAI (2026)
+OpenAI
+Where the goblins came from
+.
+Note:
+OpenAI Blog
+External Links:
+Link
+Cited by:
+§3.5
+.
+Paperno
+et al.
+(2016)
+D. Paperno, G. Kruszewski, A. Lazaridou, Q. N. Pham, R. Bernardi, S. Pezzelle, M. Baroni, G. Boleda, and R. Fernández
+The lambada dataset: word prediction requiring a broad discourse context
+.
+External Links:
+1606.06031
+,
+Link
+Cited by:
+§3.1
+.
+Park
+et al.
+(2023)
+S. M. Park, K. Georgiev, A. Ilyas, G. Leclerc, and A. Madry
+TRAK: attributing model behavior at scale
+.
+In
+Proceedings of the 40th International Conference on Machine Learning
+,
+Proceedings of Machine Learning Research
+, Vol.
+202
+,
+pp. 27074–27113
+.
+External Links:
+Link
+Cited by:
+§3.5
+.
+Penedo
+et al.
+(2024)
+G. Penedo, H. Kydlíček, L. B. allal, A. Lozhkov, M. Mitchell, C. Raffel, L. V. Werra, and T. Wolf
+The fineweb datasets: decanting the web for the finest text data at scale
+.
+External Links:
+2406.17557
+,
+Link
+Cited by:
+§3.1
+.
+Shazeer
+et al.
+(2017)
+N. Shazeer, A. Mirhoseini, K. Maziarz, A. Davis, Q. Le, G. Hinton, and J. Dean
+Outrageously large neural networks: the sparsely-gated mixture-of-experts layer
+.
+External Links:
+1701.06538
+,
+Link
+Cited by:
+§2
+.
+Shen
+et al.
+(2020)
+S. Shen, Z. Yao, A. Gholami, M. W. Mahoney, and K. Keutzer
+PowerNorm: rethinking batch normalization in transformers
+.
+External Links:
+2003.07845
+,
+Link
+Cited by:
+§2.2
+.
+Soligo
+et al.
+(2026)
+A. Soligo, V. Mikulik, and W. Saunders
+Gemma needs help: investigating and mitigating emotional instability in llms
+.
+arXiv preprint arXiv:2603.10011
+.
+External Links:
+Document
+,
+Link
+Cited by:
+§3.5
+.
+Tamkin
+et al.
+(2023)
+A. Tamkin, M. Taufeeque, and N. D. Goodman
+Codebook features: sparse and discrete interpretability for neural networks
+.
+External Links:
+2310.17230
+,
+Link
+Cited by:
+§1.1
+,
+§1
+,
+§2
+.
+Templeton
+et al.
+(2024)
+A. Templeton, T. Conerly, J. Marcus, J. Lindsey, T. Bricken, B. Chen, A. Pearce, C. Citro, E. Ameisen, A. Jones, H. Cunningham, N. L. Turner, C. McDougall, M. MacDiarmid, C. D. Freeman, T. R. Sumers, E. Rees, J. Batson, A. Jermyn, S. Carter, C. Olah, and T. Henighan
+Scaling monosemanticity: extracting interpretable features from claude 3 sonnet
+.
+Transformer Circuits Thread
+.
+External Links:
+Link
+Cited by:
+§1.1
+,
+§1
+.
+Turner
+et al.
+(2023)
+A. M. Turner, L. Thiergart, G. Leech, D. Udell, J. J. Vazquez, U. Mini, and M. MacDiarmid
+Steering language models with activation engineering
+.
+arXiv preprint arXiv:2308.10248
+.
+Cited by:
+§3.3
+.
+Vig
+et al.
+(2020)
+J. Vig, S. Gehrmann, Y. Belinkov, S. Qian, D. Nevo, Y. Singer, and S. Shieber
+Investigating gender bias in language models using causal mediation analysis
+.
+Advances in neural information processing systems
+33
+,
+pp. 12388–12401
+.
+Cited by:
+§3.2
+.
+Wang
+et al.
+(2022)
+K. Wang, A. Variengien, A. Conmy, B. Shlegeris, and J. Steinhardt
+Interpretability in the wild: a circuit for indirect object identification in gpt-2 small
+.
+arXiv preprint arXiv:2211.00593
+.
+Cited by:
+§3.2
+,
+§3.2
+.
+Weil (1948)
+A. Weil
+On some exponential sums
+.
+Proceedings of the National Academy of Sciences
+34
+(
+5
+),
+pp. 204–207
+.
+Cited by:
+§A.3
+.
+Zellers
+et al.
+(2019)
+R. Zellers, A. Holtzman, Y. Bisk, A. Farhadi, and Y. Choi
+HellaSwag: can a machine really finish your sentence?
+.
+External Links:
+1905.07830
+,
+Link
+Cited by:
+§3.1
+.
+Zhang and Sennrich (2019)
+B. Zhang and R. Sennrich
+Root mean square layer normalization
+.
+External Links:
+1910.07467
+,
+Link
+Cited by:
+§3.1
+.
+Zhang
+et al.
+(2026)
+Y. Zhang, D. Cerretti, J. Zhao, W. Wu, Z. Liao, U. Michieli, and C. V. Cannistraci
+Brain network science modelling of sparse neural networks enables transformers and llms to perform as fully connected
+.
+External Links:
+2501.19107
+,
+Link
+Cited by:
+§1.1
+.
+Appendix A
+Deterministic Incoherence Guarantee
+The decoder requires a dictionary of
+m
+m
+unit vectors
+ϕ
+1
+,
+…
+,
+ϕ
+m
+∈
+ℝ
+d
+\phi_{1},\ldots,\phi_{m}\in\mathbb{R}^{d}
+with two properties. First, distinct
+feature vectors must be nearly orthogonal. Second, we must be able to
+generate each feature vector efficiently from its integer index, rather than loading from HBM. The main
+text outlines our strategy: hashed features generated from a small seed
+matrix
+M
+∈
+𝔽
+2
+d
+×
+r
+M\in\mathbb{F}_{2}^{d\times r}
+, together with a basis-aligned
+override for the first
+d
+d
+features,
+ϕ
+i
+=
+e
+i
+(
+i
+≤
+d
+)
+,
+ϕ
+i
+=
+ϕ
+~
+i
+≡
+1
+d
+​
+ℛ
+​
+(
+M
+​
+bits
+⁡
+(
+i
+)
+)
+(
+i
+>
+d
+)
+.
+\phi_{i}=e_{i}\quad(i\leq d),\qquad\phi_{i}=\tilde{\phi}_{i}\equiv\frac{1}{\sqrt{d}}\,\mathcal{R}\!\left(M\,\operatorname{bits}(i)\right)\quad(i>d).
+This appendix specifies the algebraic construction of
+M
+M
+used in our
+experiments. We constrain the residual-stream dimension to a power of two,
+d
+=
+2
+t
+d=2^{t}
+, and take
+r
+=
+2
+​
+t
+r=2t
+, so that the hash supports
+2
+r
+=
+d
+2
+2^{r}=d^{2}
+feature
+indices. Under this construction the hashed features are the sign vectors of
+a classical error-correcting code (to be defined below), and the coherence of
+the dictionary,
+μ
+=
+max
+i
+≠
+j
+⁡
+|
+⟨
+ϕ
+i
+,
+ϕ
+j
+⟩
+|
+,
+\mu=\max_{i\neq j}\left|\langle\phi_{i},\phi_{j}\rangle\right|,
+admits the following worst-case bound.
+Theorem A.1
+(Coherence of the dictionary)
+.
+Let
+d
+=
+2
+t
+d=2^{t}
+, and let the dictionary
+{
+ϕ
+i
+}
+i
+=
+1
+m
+\{\phi_{i}\}_{i=1}^{m}
+consist of the
+d
+d
+standard basis vectors together with any
+m
+−
+d
+m-d
+of the
+d
+2
+d^{2}
+sign vectors
+constructed in Section
+A.3
+. Then
+μ
+≤
+1
++
+2
+​
+d
+d
+=
+2
+d
++
+1
+d
+.
+\mu\leq\frac{1+2\sqrt{d}}{d}=\frac{2}{\sqrt{d}}+\frac{1}{d}.
+For the dimensions used in our experiments,
+d
+=
+1024
+d=1024
+and
+d
+=
+2048
+d=2048
+, the bound
+is approximately
+0.06
+0.06
+and
+0.04
+0.04
+.
+Our construction draws on the theory of error-correcting codes.
+Section
+A.1
+explains the connection: codes with
+balanced codewords yield incoherent sign vectors, and the linear structure of
+the codes we consider makes those vectors cheap to generate from their
+indices. Section
+A.2
+reviews the necessary
+finite-field arithmetic. Section
+A.3
+defines the
+dictionary as a family of algebraically-defined sign vectors and proves
+Theorem
+A.1
+. Section
+A.4
+constructs the seed matrix
+M
+M
+that generates this family and details how we construct features on-the-fly via efficient
+bit-level operations.
+A.1
+From binary codes to incoherent sign vectors
+We seek a large family of unit vectors in
+ℝ
+d
+\mathbb{R}^{d}
+whose pairwise inner
+products are uniformly small in magnitude. The families we consider consist of
+sign vectors. Recall the coordinate-wise bit-to-sign map of the main text,
+ℛ
+:
+𝔽
+2
+d
+→
+{
+±
+1
+}
+d
+,
+ℛ
+​
+(
+c
+)
+ι
+=
+(
+−
+1
+)
+c
+ι
+,
+\mathcal{R}:\mathbb{F}_{2}^{d}\to\{\pm 1\}^{d},\qquad\mathcal{R}(c)_{\iota}=(-1)^{c_{\iota}},
+where
+𝔽
+2
+=
+{
+0
+,
+1
+}
+\mathbb{F}_{2}=\{0,1\}
+with addition modulo two; it turns any binary
+string
+c
+∈
+𝔽
+2
+d
+c\in\mathbb{F}_{2}^{d}
+into a unit vector
+ψ
+c
+=
+1
+d
+​
+ℛ
+​
+(
+c
+)
+.
+\psi_{c}=\frac{1}{\sqrt{d}}\,\mathcal{R}(c).
+(8)
+The inner product of two sign vectors is determined by the number of
+coordinates on which the underlying strings differ—their Hamming distance
+Δ
+⁡
+(
+c
+,
+c
+′
+)
+=
+|
+{
+ι
+:
+c
+ι
+≠
+c
+ι
+′
+}
+|
+\Delta(c,c^{\prime})=\left|\{\iota:c_{\iota}\neq c^{\prime}_{\iota}\}\right|
+. Each of the
+d
+d
+coordinates contributes
++
+1
+/
+d
++1/d
+if the two bits agree and
+−
+1
+/
+d
+-1/d
+if they
+disagree, so
+⟨
+ψ
+c
+,
+ψ
+c
+′
+⟩
+=
+1
+d
+​
+∑
+ι
+=
+1
+d
+(
+−
+1
+)
+c
+ι
++
+c
+ι
+′
+=
+1
+−
+2
+​
+Δ
+​
+(
+c
+,
+c
+′
+)
+d
+.
+\langle\psi_{c},\psi_{c^{\prime}}\rangle=\frac{1}{d}\sum_{\iota=1}^{d}(-1)^{c_{\iota}+c^{\prime}_{\iota}}=1-\frac{2\,\Delta(c,c^{\prime})}{d}.
+(9)
+Two sign vectors are therefore nearly orthogonal precisely when the underlying
+strings differ on close to half of their coordinates, so that agreements and
+disagreements nearly cancel. Our first requirement thus reduces to
+constructing a large set of binary strings whose pairwise Hamming distances
+all lie near
+d
+/
+2
+d/2
+.
+Families of strings with prescribed pairwise distances are the subject of the
+theory of error-correcting codes. A binary code is a set
+𝒞
+⊆
+𝔽
+2
+d
+\mathcal{C}\subseteq\mathbb{F}_{2}^{d}
+of strings, called codewords. Classically
+one asks for a
+lower
+bound on the pairwise distances, so that a
+corrupted codeword can still be attributed to the string originally
+transmitted
+[
+MacWilliams and Sloane, 1977
+]
+. For incoherence we instead need
+distances to concentrate around
+d
+/
+2
+d/2
+.
+For linear codes, this pairwise requirement reduces to a requirement on
+individual codewords. A code is
+linear
+if the coordinate-wise XOR of
+any two codewords is again a codeword. Since
+c
+ι
+≠
+c
+ι
+′
+c_{\iota}\neq c^{\prime}_{\iota}
+exactly
+when
+c
+ι
++
+c
+ι
+′
+=
+1
+c_{\iota}+c^{\prime}_{\iota}=1
+,
+Δ
+⁡
+(
+c
+,
+c
+′
+)
+=
+wt
+⁡
+(
+c
++
+c
+′
+)
+,
+\Delta(c,c^{\prime})=\operatorname{wt}(c+c^{\prime}),
+where the
+weight
+wt
+⁡
+(
+⋅
+)
+\operatorname{wt}(\cdot)
+counts the ones in a
+string. All pairwise distances of a linear code therefore lie within
+ε
+\varepsilon
+of
+d
+/
+2
+d/2
+if and only if every nonzero codeword has weight within
+ε
+\varepsilon
+of
+d
+/
+2
+d/2
+—that is, if and only if every nonzero codeword is
+nearly balanced. This reduction is what makes the coding-theory
+literature directly usable: the weight distributions of many classical linear
+codes have been characterized precisely, so it suffices to select a code whose
+nonzero weights provably concentrate near
+d
+/
+2
+d/2
+.
+Linearity also delivers efficient generation. A linear code containing
+2
+k
+2^{k}
+codewords is a
+k
+k
+-dimensional subspace of
+𝔽
+2
+d
+\mathbb{F}_{2}^{d}
+: this implies it is the image
+of a
+generator matrix
+G
+∈
+𝔽
+2
+d
+×
+k
+G\in\mathbb{F}_{2}^{d\times k}
+, with
+each codeword obtained as
+c
+=
+G
+​
+u
+c=Gu
+from a distinct
+k
+k
+-bit message
+u
+u
+.
+Producing the sign vector
+ψ
+G
+​
+u
+\psi_{Gu}
+from the index
+u
+u
+therefore requires
+storing only
+G
+G
+and computing one
+k
+k
+-bit parity per coordinate. This is
+precisely the hashed form
+ϕ
+~
+i
+=
+1
+d
+​
+ℛ
+​
+(
+M
+​
+bits
+⁡
+(
+i
+)
+)
+\tilde{\phi}_{i}=\frac{1}{\sqrt{d}}\mathcal{R}(M\operatorname{bits}(i))
+of the
+main text: the seed matrix is a generator matrix, and the choice of code
+determines the coherence of the resulting family.
+Related deterministic constructions.
+Deterministic sensing matrices with controlled correlations have previously
+been built from codes; see, e.g.,
+Calderbank et al. [2010]
+. Many of
+those constructions can also be generated on demand, since their entries are
+given by closed-form algebraic expressions, though the arithmetic
+involved varies from family to family. We use the construction below as we found it particularly straightforward to implement.
+A.2
+The finite field
+𝔽
+2
+t
+\mathbb{F}_{2^{t}}
+We constrain the residual-stream dimension
+d
+d
+to a power of two and write
+t
+≡
+log
+2
+⁡
+d
+t\equiv\log_{2}d
+throughout. Our code is built from arithmetic in the finite
+field
+𝔽
+2
+t
+\mathbb{F}_{2^{t}}
+with
+2
+t
+=
+d
+2^{t}=d
+elements; this section reviews the facts
+we need. Readers familiar with finite fields and the trace map can proceed to
+Section
+A.3
+.
+An element of
+𝔽
+2
+t
+\mathbb{F}_{2^{t}}
+is represented by a
+t
+t
+-bit vector
+(
+ξ
+0
+,
+…
+,
+ξ
+t
+−
+1
+)
+∈
+𝔽
+2
+t
+(\xi_{0},\ldots,\xi_{t-1})\in\mathbb{F}_{2}^{t}
+, read as the binary polynomial
+ξ
+0
++
+ξ
+1
+​
+z
++
+⋯
++
+ξ
+t
+−
+1
+​
+z
+t
+−
+1
+.
+\xi_{0}+\xi_{1}z+\cdots+\xi_{t-1}z^{t-1}.
+Addition of field elements is coefficient-wise addition modulo (i.e., ordinary
+bitwise XOR). To multiply, fix once and for all a degree-
+t
+t
+binary polynomial
+p
+⁡
+(
+z
+)
+p(z)
+that is
+irreducible
+(it cannot be factored into binary
+polynomials of lower degree); field elements are multiplied as polynomials and
+the result is reduced modulo
+p
+⁡
+(
+z
+)
+p(z)
+. With these operations
+𝔽
+2
+t
+\mathbb{F}_{2^{t}}
+is a field: addition, subtraction, multiplication, and
+division by any nonzero element are well-defined, and a product of nonzero
+elements is nonzero. We write
+𝔽
+2
+t
+×
+≡
+𝔽
+2
+t
+∖
+{
+0
+}
+\mathbb{F}_{2^{t}}^{\times}\equiv\mathbb{F}_{2^{t}}\setminus\{0\}
+for the set of
+d
+−
+1
+d-1
+nonzero elements. Fixing
+p
+⁡
+(
+z
+)
+p(z)
+also fixes a concrete bijection
+coord
+:
+𝔽
+2
+t
+→
+𝔽
+2
+t
+\operatorname{coord}:\mathbb{F}_{2^{t}}\to\mathbb{F}_{2}^{t}
+(10)
+between field elements and
+t
+t
+-bit vectors; different valid choices of
+p
+⁡
+(
+z
+)
+p(z)
+relabel the field elements but do not affect any bound below. The specific
+polynomials used in our experiments are given in
+Section
+A.4
+.
+The following consequences of the field axioms are used repeatedly. Since
+1
++
+1
+=
+0
+1+1=0
+, every element is its own negative, so addition and subtraction
+coincide. For the same reason, the cross term in
+(
+y
++
+y
+′
+)
+2
+=
+y
+2
++
+2
+​
+y
+​
+y
+′
++
+y
+′
+2
+(y+y^{\prime})^{2}=y^{2}+2yy^{\prime}+y^{\prime 2}
+vanishes: squaring distributes over addition, and by
+iteration so does raising to any power
+2
+j
+2^{j}
+. Every element satisfies
+y
+2
+t
+=
+y
+y^{2^{t}}=y
+: for
+y
+=
+0
+y=0
+this is immediate, and for
+y
+≠
+0
+y\neq 0
+it holds because
+the
+d
+−
+1
+d-1
+nonzero elements form a group under multiplication, so
+y
+d
+−
+1
+=
+1
+y^{d-1}=1
+. Finally, for any fixed
+α
+∈
+𝔽
+2
+t
+×
+\alpha\in\mathbb{F}_{2^{t}}^{\times}
+, the
+maps
+ξ
+↦
+α
+​
+ξ
+\xi\mapsto\alpha\xi
+and
+ξ
+↦
+ξ
+−
+1
+\xi\mapsto\xi^{-1}
+are invertible and hence
+permutations of
+𝔽
+2
+t
+×
+\mathbb{F}_{2^{t}}^{\times}
+.
+The map that converts a field element into a single bit is the (absolute)
+field trace
+Tr
+:
+𝔽
+2
+t
+→
+𝔽
+2
+,
+Tr
+⁡
+(
+y
+)
+=
+y
++
+y
+2
++
+y
+2
+2
++
+⋯
++
+y
+2
+t
+−
+1
+.
+\operatorname{Tr}:\mathbb{F}_{2^{t}}\to\mathbb{F}_{2},\qquad\operatorname{Tr}(y)=y+y^{2}+y^{2^{2}}+\cdots+y^{2^{t-1}}.
+(11)
+Lemma A.2
+(Properties of the trace)
+.
+The trace satisfies:
+(i)
+Tr
+⁡
+(
+y
+)
+∈
+{
+0
+,
+1
+}
+\operatorname{Tr}(y)\in\{0,1\}
+for every
+y
+∈
+𝔽
+2
+t
+y\in\mathbb{F}_{2^{t}}
+;
+(ii)
+Tr
+⁡
+(
+y
++
+y
+′
+)
+=
+Tr
+⁡
+(
+y
+)
++
+Tr
+⁡
+(
+y
+′
+)
+\operatorname{Tr}(y+y^{\prime})=\operatorname{Tr}(y)+\operatorname{Tr}(y^{\prime})
+for all
+y
+,
+y
+′
+∈
+𝔽
+2
+t
+y,y^{\prime}\in\mathbb{F}_{2^{t}}
+, and
+Tr
+⁡
+(
+0
+)
+=
+0
+\operatorname{Tr}(0)=0
+;
+(iii)
+Tr
+⁡
+(
+y
+)
+=
+1
+\operatorname{Tr}(y)=1
+for at least one
+y
+∈
+𝔽
+2
+t
+y\in\mathbb{F}_{2^{t}}
+.
+Proof.
+(i) Although the sum in Equation (
+11
+) is computed inside
+𝔽
+2
+t
+\mathbb{F}_{2^{t}}
+, squaring it returns it to itself: squaring distributes over
+addition and sends each term
+y
+2
+j
+y^{2^{j}}
+to
+y
+2
+j
++
+1
+y^{2^{j+1}}
+, so every term shifts
+one slot to the right and the last term becomes
+y
+2
+t
+=
+y
+y^{2^{t}}=y
+. Hence
+s
+≡
+Tr
+⁡
+(
+y
+)
+s\equiv\operatorname{Tr}(y)
+satisfies
+s
+2
+=
+s
+s^{2}=s
+, i.e.
+s
+⁡
+(
+s
++
+1
+)
+=
+0
+s(s+1)=0
+(recall
+−
+1
+=
+1
+-1=1
+). Since a product of nonzero field elements is nonzero,
+s
+=
+0
+s=0
+or
+s
+=
+1
+s=1
+.
+(ii) Apply
+(
+y
++
+y
+′
+)
+2
+j
+=
+y
+2
+j
++
+y
+′
+2
+j
+(y+y^{\prime})^{2^{j}}=y^{2^{j}}+y^{\prime 2^{j}}
+to each term of
+Equation (
+11
+);
+Tr
+⁡
+(
+0
+)
+=
+0
+\operatorname{Tr}(0)=0
+is immediate.
+(iii) As a function of
+y
+y
+,
+Tr
+⁡
+(
+y
+)
+\operatorname{Tr}(y)
+is a polynomial of degree
+2
+t
+−
+1
+2^{t-1}
+. A nonzero polynomial over a field has at most as many roots as its
+degree, so
+Tr
+\operatorname{Tr}
+vanishes on at most
+2
+t
+−
+1
+<
+2
+t
+2^{t-1}<2^{t}
+elements.
+∎
+A.3
+The Kloosterman code and its coherence
+We now define the code from which our dictionary is built. Following the
+terminology of
+Lidl and Niederreiter [1997]
+, we call it the binary
+Kloosterman code
+; to our knowledge it was first analyzed by
+Lachaud and Wolfmann [1987]
+, as the dual of a linear code introduced by
+Melas [1960]
+.
+Definition.
+Label the
+d
+d
+vector coordinates by the
+d
+d
+field elements
+ξ
+∈
+𝔽
+2
+t
+\xi\in\mathbb{F}_{2^{t}}
+, and label codewords by pairs
+(
+a
+,
+b
+)
+(a,b)
+with
+a
+,
+b
+∈
+𝔽
+2
+t
+a,b\in\mathbb{F}_{2^{t}}
+. The bit of codeword
+(
+a
+,
+b
+)
+(a,b)
+at coordinate
+ξ
+\xi
+is
+c
+a
+,
+b
+​
+(
+ξ
+)
+≡
+Tr
+⁡
+(
+a
+​
+ξ
++
+b
+​
+ξ
+−
+1
+)
+,
+c_{a,b}(\xi)\equiv\operatorname{Tr}\!\left(a\xi+b\xi^{-1}\right),
+(12)
+with the convention
+0
+−
+1
+=
+0
+0^{-1}=0
+so that the coordinate
+ξ
+=
+0
+\xi=0
+is defined. In
+matrix terms, the codebook is a
+d
+2
+×
+d
+d^{2}\times d
+binary array: one row per pair
+(
+a
+,
+b
+)
+∈
+𝔽
+2
+t
+×
+𝔽
+2
+t
+(a,b)\in\mathbb{F}_{2^{t}}\times\mathbb{F}_{2^{t}}
+, one column per field element
+ξ
+\xi
+. The corresponding sign vectors are, per
+Equation (
+8
+),
+[
+ϕ
+~
+a
+,
+b
+]
+ξ
+=
+1
+d
+​
+(
+−
+1
+)
+Tr
+⁡
+(
+a
+​
+ξ
++
+b
+​
+ξ
+−
+1
+)
+,
+ξ
+∈
+𝔽
+2
+t
+.
+\left[\tilde{\phi}_{a,b}\right]_{\xi}=\frac{1}{\sqrt{d}}\,(-1)^{\operatorname{Tr}(a\xi+b\xi^{-1})},\qquad\xi\in\mathbb{F}_{2^{t}}.
+(13)
+The code studied in
+Lachaud and Wolfmann [1987]
+has length
+d
+−
+1
+d-1
+, with
+coordinates indexed by
+ξ
+∈
+𝔽
+2
+t
+×
+\xi\in\mathbb{F}_{2^{t}}^{\times}
+only; our length-
+d
+d
+variant appends the coordinate
+ξ
+=
+0
+\xi=0
+, where
+c
+a
+,
+b
+​
+(
+0
+)
+=
+Tr
+⁡
+(
+0
+)
+=
+0
+c_{a,b}(0)=\operatorname{Tr}(0)=0
+, so that feature vectors have exactly the
+residual-stream dimension. Every feature vector carries a constant
++
+1
+/
+d
++1/\sqrt{d}
+in this appended slot, which contributes the lower-order
+1
+/
+d
+1/d
+term in Theorem
+A.1
+.
+The code is linear: by Lemma
+A.2
+(ii),
+c
+a
+,
+b
++
+c
+a
+′
+,
+b
+′
+=
+c
+a
++
+a
+′
+,
+b
++
+b
+′
+.
+c_{a,b}+c_{a^{\prime},b^{\prime}}=c_{a+a^{\prime},\,b+b^{\prime}}.
+(14)
+By the reduction of Section
+A.1
+, the coherence of the
+sign vectors is therefore governed by the balance of individual codewords,
+which we quantify next.
+Kloosterman sums.
+For
+(
+α
+,
+β
+)
+≠
+(
+0
+,
+0
+)
+(\alpha,\beta)\neq(0,0)
+, consider the sum of the codeword’s signs over
+the nonzero coordinates,
+K
+⁡
+(
+α
+,
+β
+)
+=
+∑
+ξ
+∈
+𝔽
+2
+t
+×
+(
+−
+1
+)
+Tr
+⁡
+(
+α
+​
+ξ
++
+β
+​
+ξ
+−
+1
+)
+.
+K(\alpha,\beta)=\sum_{\xi\in\mathbb{F}_{2^{t}}^{\times}}(-1)^{\operatorname{Tr}(\alpha\xi+\beta\xi^{-1})}.
+(15)
+Each exponent is a bit by Lemma
+A.2
+(i), so each term equals
++
+1
++1
+or
+−
+1
+-1
+and
+K
+⁡
+(
+α
+,
+β
+)
+K(\alpha,\beta)
+is an integer: the number of zeros minus the
+number of ones among the nonzero coordinates of
+c
+α
+,
+β
+c_{\alpha,\beta}
+. A
+balanced codeword corresponds to
+K
+⁡
+(
+α
+,
+β
+)
+≈
+0
+K(\alpha,\beta)\approx 0
+.
+When both parameters are nonzero, the two-parameter sum reduces to a
+one-parameter one. Substituting
+ξ
+=
+β
+​
+η
+\xi=\beta\eta
+reorders the terms of the sum
+(the map
+η
+↦
+β
+​
+η
+\eta\mapsto\beta\eta
+permutes
+𝔽
+2
+t
+×
+\mathbb{F}_{2^{t}}^{\times}
+), and
+β
+​
+(
+β
+​
+η
+)
+−
+1
+=
+η
+−
+1
+\beta(\beta\eta)^{-1}=\eta^{-1}
+, so
+K
+⁡
+(
+α
+,
+β
+)
+=
+∑
+η
+∈
+𝔽
+2
+t
+×
+(
+−
+1
+)
+Tr
+⁡
+(
+α
+​
+β
+​
+η
++
+η
+−
+1
+)
+=
+K
+⁡
+(
+α
+​
+β
+,
+1
+)
+,
+α
+,
+β
+≠
+0
+.
+K(\alpha,\beta)=\sum_{\eta\in\mathbb{F}_{2^{t}}^{\times}}(-1)^{\operatorname{Tr}(\alpha\beta\,\eta+\eta^{-1})}=K(\alpha\beta,1),\qquad\alpha,\beta\neq 0.
+(16)
+The one-parameter sums
+K
+⁡
+(
+a
+)
+≡
+K
+⁡
+(
+a
+,
+1
+)
+K(a)\equiv K(a,1)
+with
+a
+∈
+𝔽
+2
+t
+×
+a\in\mathbb{F}_{2^{t}}^{\times}
+are the classical binary Kloosterman sums
+[
+Lachaud and Wolfmann, 1987
+,
+Lidl and Niederreiter, 1997
+]
+. Each contains
+d
+−
+1
+d-1
+terms of
+magnitude one, so the triangle inequality gives only the trivial bound
+|
+K
+⁡
+(
+a
+)
+|
+≤
+d
+−
+1
+|K(a)|\leq d-1
+. The following estimate (essentially due to
+Weil [1948]
+) improves this to square-root order.
+Theorem A.3
+(Weil bound for binary Kloosterman sums)
+.
+For every
+a
+∈
+𝔽
+2
+t
+×
+a\in\mathbb{F}_{2^{t}}^{\times}
+,
+|
+K
+⁡
+(
+a
+)
+|
+≤
+2
+​
+d
+.
+|K(a)|\leq 2\sqrt{d}.
+Remark A.4
+(Attribution)
+.
+Weil
+derived estimates of this type, however, his derivation applies only in odd characteristic. Extensions covering characteristic
+2
+2
+are given by
+Carlitz and Uchiyama [1957]
+.
+Lachaud and Wolfmann [1987, Thm. 2]
+also prove the characteristic-
+2
+2
+case
+by identifying
+d
++
+1
+±
+K
+⁡
+(
+a
+)
+d+1\pm K(a)
+with the number of points on an elliptic curve. Their theorem shows, moreover,
+that the values
+K
+⁡
+(
+a
+)
+K(a)
+fill out every integer
+≡
+−
+1
+(
+mod
+4
+)
+\equiv-1\pmod{4}
+in
+[
+−
+2
+​
+d
+,
+2
+​
+d
+]
+[-2\sqrt{d},\,2\sqrt{d}]
+; in particular the
+d
+\sqrt{d}
+scale of the bound is
+attained.
+Degenerate parameters.
+The proof of Theorem
+A.1
+will also encounter codewords
+c
+α
+,
+β
+c_{\alpha,\beta}
+in which exactly one of
+α
+,
+β
+\alpha,\beta
+is zero. These are
+not covered by Theorem
+A.3
+; they are in fact perfectly balanced,
+by the following observation.
+Lemma A.5
+(Balanced parities)
+.
+For every
+α
+∈
+𝔽
+2
+t
+×
+\alpha\in\mathbb{F}_{2^{t}}^{\times}
+,
+∑
+ξ
+∈
+𝔽
+2
+t
+(
+−
+1
+)
+Tr
+⁡
+(
+α
+​
+ξ
+)
+=
+0
+.
+\sum_{\xi\in\mathbb{F}_{2^{t}}}(-1)^{\operatorname{Tr}(\alpha\xi)}=0.
+Proof.
+Call the sum
+S
+S
+. Since
+α
+≠
+0
+\alpha\neq 0
+, the map
+ξ
+↦
+α
+​
+ξ
+\xi\mapsto\alpha\xi
+is onto,
+so by Lemma
+A.2
+(iii) there exists
+y
+y
+with
+Tr
+⁡
+(
+α
+​
+y
+)
+=
+1
+\operatorname{Tr}(\alpha y)=1
+. Reindex the sum by the shift
+ξ
+↦
+ξ
++
+y
+\xi\mapsto\xi+y
+, a bijection of
+𝔽
+2
+t
+\mathbb{F}_{2^{t}}
+(it is its own inverse,
+since
+y
++
+y
+=
+0
+y+y=0
+). Reindexing cannot change the value of the sum; but by
+Lemma
+A.2
+(ii) each term is multiplied by
+(
+−
+1
+)
+Tr
+⁡
+(
+α
+​
+y
+)
+=
+−
+1
+(-1)^{\operatorname{Tr}(\alpha y)}=-1
+. Hence
+S
+=
+−
+S
+S=-S
+, so
+S
+=
+0
+S=0
+.
+∎
+Proof of Theorem
+A.1
+.
+Consider first two Kloosterman features with distinct labels
+(
+a
+,
+b
+)
+≠
+(
+a
+′
+,
+b
+′
+)
+(a,b)\neq(a^{\prime},b^{\prime})
+, and set
+α
+=
+a
++
+a
+′
+,
+β
+=
+b
++
+b
+′
+,
+\alpha=a+a^{\prime},\qquad\beta=b+b^{\prime},
+so that
+(
+α
+,
+β
+)
+≠
+(
+0
+,
+0
+)
+(\alpha,\beta)\neq(0,0)
+. (Since addition and subtraction coincide,
+α
+\alpha
+and
+β
+\beta
+are the label differences.) Expanding the inner product
+coordinate-wise as in Equation (
+9
+) and applying
+Lemma
+A.2
+(ii),
+⟨
+ϕ
+~
+a
+,
+b
+,
+ϕ
+~
+a
+′
+,
+b
+′
+⟩
+=
+1
+d
+​
+∑
+ξ
+∈
+𝔽
+2
+t
+(
+−
+1
+)
+Tr
+⁡
+(
+a
+​
+ξ
++
+b
+​
+ξ
+−
+1
+)
++
+Tr
+⁡
+(
+a
+′
+​
+ξ
++
+b
+′
+​
+ξ
+−
+1
+)
+=
+1
+d
+​
+∑
+ξ
+∈
+𝔽
+2
+t
+(
+−
+1
+)
+Tr
+⁡
+(
+α
+​
+ξ
++
+β
+​
+ξ
+−
+1
+)
+.
+\left\langle\tilde{\phi}_{a,b},\tilde{\phi}_{a^{\prime},b^{\prime}}\right\rangle=\frac{1}{d}\sum_{\xi\in\mathbb{F}_{2^{t}}}(-1)^{\operatorname{Tr}(a\xi+b\xi^{-1})+\operatorname{Tr}(a^{\prime}\xi+b^{\prime}\xi^{-1})}=\frac{1}{d}\sum_{\xi\in\mathbb{F}_{2^{t}}}(-1)^{\operatorname{Tr}(\alpha\xi+\beta\xi^{-1})}.
+(17)
+The term at
+ξ
+=
+0
+\xi=0
+equals
+(
+−
+1
+)
+Tr
+⁡
+(
+0
+)
+=
++
+1
+(-1)^{\operatorname{Tr}(0)}=+1
+. We treat three
+cases according to which of
+α
+,
+β
+\alpha,\beta
+vanish.
+Case 1:
+α
+≠
+0
+\alpha\neq 0
+and
+β
+≠
+0
+\beta\neq 0
+.
+The remaining
+d
+−
+1
+d-1
+terms form
+the sum
+K
+⁡
+(
+α
+,
+β
+)
+K(\alpha,\beta)
+, so by Equation (
+16
+) and
+Theorem
+A.3
+,
+|
+⟨
+ϕ
+~
+a
+,
+b
+,
+ϕ
+~
+a
+′
+,
+b
+′
+⟩
+|
+=
+|
+1
++
+K
+⁡
+(
+α
+,
+β
+)
+|
+d
+≤
+1
++
+2
+​
+d
+d
+.
+\left|\left\langle\tilde{\phi}_{a,b},\tilde{\phi}_{a^{\prime},b^{\prime}}\right\rangle\right|=\frac{\left|1+K(\alpha,\beta)\right|}{d}\leq\frac{1+2\sqrt{d}}{d}.
+Case 2:
+α
+≠
+0
+\alpha\neq 0
+and
+β
+=
+0
+\beta=0
+.
+The sum in
+Equation (
+17
+) is
+∑
+ξ
+∈
+𝔽
+2
+t
+(
+−
+1
+)
+Tr
+⁡
+(
+α
+​
+ξ
+)
+\sum_{\xi\in\mathbb{F}_{2^{t}}}(-1)^{\operatorname{Tr}(\alpha\xi)}
+, which
+vanishes by Lemma
+A.5
+: the two features are exactly
+orthogonal.
+Case 3:
+α
+=
+0
+\alpha=0
+and
+β
+≠
+0
+\beta\neq 0
+.
+The
+ξ
+=
+0
+\xi=0
+term contributes
++
+1
++1
+. Over the remaining coordinates, reindex by
+ξ
+↦
+ξ
+−
+1
+\xi\mapsto\xi^{-1}
+, which
+permutes
+𝔽
+2
+t
+×
+\mathbb{F}_{2^{t}}^{\times}
+:
+∑
+ξ
+∈
+𝔽
+2
+t
+×
+(
+−
+1
+)
+Tr
+⁡
+(
+β
+​
+ξ
+−
+1
+)
+=
+∑
+η
+∈
+𝔽
+2
+t
+×
+(
+−
+1
+)
+Tr
+⁡
+(
+β
+​
+η
+)
+=
+∑
+η
+∈
+𝔽
+2
+t
+(
+−
+1
+)
+Tr
+⁡
+(
+β
+​
+η
+)
+⏟
+=
+0
+​
+by Lemma
+A.5
+−
+(
+−
+1
+)
+Tr
+⁡
+(
+0
+)
+⏟
+=
+1
+=
+−
+1
+.
+\sum_{\xi\in\mathbb{F}_{2^{t}}^{\times}}(-1)^{\operatorname{Tr}(\beta\xi^{-1})}=\sum_{\eta\in\mathbb{F}_{2^{t}}^{\times}}(-1)^{\operatorname{Tr}(\beta\eta)}=\underbrace{\sum_{\eta\in\mathbb{F}_{2^{t}}}(-1)^{\operatorname{Tr}(\beta\eta)}}_{=\,0\text{ by Lemma~\ref{lem:balanced}}}\;-\;\underbrace{(-1)^{\operatorname{Tr}(0)}}_{=\,1}=-1.
+The total is
+1
+d
+​
+(
+1
+−
+1
+)
+=
+0
+\frac{1}{d}(1-1)=0
+: again exactly orthogonal.
+In all cases,
+|
+⟨
+ϕ
+~
+a
+,
+b
+,
+ϕ
+~
+a
+′
+,
+b
+′
+⟩
+|
+≤
+1
++
+2
+​
+d
+d
+\left|\left\langle\tilde{\phi}_{a,b},\tilde{\phi}_{a^{\prime},b^{\prime}}\right\rangle\right|\leq\frac{1+2\sqrt{d}}{d}
+(18)
+for every pair of distinct labels. It remains to account for the
+basis-aligned features. Pairs of standard basis vectors are orthogonal. For a
+mixed pair, every entry of every Kloosterman feature is
+±
+1
+/
+d
+\pm 1/\sqrt{d}
+, and
+the inner product of
+e
+ι
+e_{\iota}
+with any such vector reads off its
+ι
+\iota
+-th
+entry, so
+|
+⟨
+e
+ι
+,
+ϕ
+~
+a
+,
+b
+⟩
+|
+=
+1
+d
+exactly
+,
+\left|\left\langle e_{\iota},\tilde{\phi}_{a,b}\right\rangle\right|=\frac{1}{\sqrt{d}}\quad\text{exactly},
+which lies below the bound in Equation (
+18
+).
+Taking the maximum over the three kinds of pairs completes the proof.
+∎
+Remark A.6
+.
+Since
+K
+⁡
+(
+α
+,
+β
+)
+K(\alpha,\beta)
+equals the number of zeros minus the number of ones
+among the
+d
+−
+1
+d-1
+nonzero coordinates, Case 1 is equivalent to the statement
+that every codeword with two nonzero parameters has weight within
+d
+\sqrt{d}
+of
+(
+d
+−
+1
+)
+/
+2
+(d-1)/2
+on those coordinates; this is the weight bound of
+Lachaud and Wolfmann [1987, Thm. 3(iii)]
+for the dual of the Melas code.
+Our proof carries out the linear-code reduction of
+Section
+A.1
+directly on the inner products.
+A.4
+Concrete implementation
+We now construct a generator matrix for the Kloosterman code and verify that
+it is exactly the seed matrix of the decoder of the main text,
+ϕ
+~
+i
+=
+1
+d
+​
+ℛ
+​
+(
+M
+​
+bits
+⁡
+(
+i
+)
+)
+,
+\tilde{\phi}_{i}=\frac{1}{\sqrt{d}}\,\mathcal{R}\!\left(M\operatorname{bits}(i)\right),
+(19)
+where
+M
+∈
+𝔽
+2
+d
+×
+2
+​
+t
+M\in\mathbb{F}_{2}^{d\times 2t}
+is the seed matrix and
+bits
+⁡
+(
+i
+)
+\operatorname{bits}(i)
+is the
+2
+​
+t
+2t
+-bit binary expansion of the integer
+feature index
+i
+i
+. Two binary representations appear in what follows:
+bits
+⁡
+(
+i
+)
+∈
+𝔽
+2
+2
+​
+t
+\operatorname{bits}(i)\in\mathbb{F}_{2}^{2t}
+encodes an integer index, while
+coord
+⁡
+(
+ξ
+)
+∈
+𝔽
+2
+t
+\operatorname{coord}(\xi)\in\mathbb{F}_{2}^{t}
+(Equation (
+10
+)) encodes a field element.
+Trace values are parities of field-element coordinates.
+The implementation rests on the following fact: for every
+a
+∈
+𝔽
+2
+t
+a\in\mathbb{F}_{2^{t}}
+there is a binary mask
+τ
+⁡
+(
+a
+)
+∈
+𝔽
+2
+t
+\tau(a)\in\mathbb{F}_{2}^{t}
+such
+that
+Tr
+⁡
+(
+a
+​
+ξ
+)
+=
+⟨
+coord
+⁡
+(
+ξ
+)
+,
+τ
+⁡
+(
+a
+)
+⟩
+𝔽
+2
+for every
+​
+ξ
+∈
+𝔽
+2
+t
+.
+\operatorname{Tr}(a\xi)=\left\langle\operatorname{coord}(\xi),\,\tau(a)\right\rangle_{\mathbb{F}_{2}}\qquad\text{for every }\xi\in\mathbb{F}_{2^{t}}.
+(20)
+In words, once the coordinate representation is fixed,
+ξ
+↦
+Tr
+⁡
+(
+a
+​
+ξ
+)
+\xi\mapsto\operatorname{Tr}(a\xi)
+is the XOR of a fixed subset of the
+t
+t
+coordinate bits of
+ξ
+\xi
+.
+To see this, note that
+ξ
+↦
+Tr
+⁡
+(
+a
+​
+ξ
+)
+\xi\mapsto\operatorname{Tr}(a\xi)
+is linear over
+𝔽
+2
+\mathbb{F}_{2}
+(both multiplication by
+a
+a
+and the trace are), hence a linear
+functional on the
+t
+t
+-dimensional vector space
+𝔽
+2
+t
+\mathbb{F}_{2}^{t}
+; and every
+linear functional on
+𝔽
+2
+t
+\mathbb{F}_{2}^{t}
+is the dot product with a unique binary
+mask, namely its vector of values on the standard basis. The assignment
+a
+↦
+τ
+⁡
+(
+a
+)
+a\mapsto\tau(a)
+is moreover a bijection. If
+τ
+⁡
+(
+a
+)
+=
+τ
+⁡
+(
+a
+′
+)
+\tau(a)=\tau(a^{\prime})
+, then
+Tr
+⁡
+(
+(
+a
++
+a
+′
+)
+​
+ξ
+)
+=
+0
+\operatorname{Tr}((a+a^{\prime})\xi)=0
+for every
+ξ
+\xi
+; if
+a
++
+a
+′
+a+a^{\prime}
+were nonzero, the
+map
+ξ
+↦
+(
+a
++
+a
+′
+)
+​
+ξ
+\xi\mapsto(a+a^{\prime})\xi
+would be onto and the trace would vanish
+identically, contradicting Lemma
+A.2
+(iii). Hence
+a
+=
+a
+′
+a=a^{\prime}
+, and both
+sets have
+2
+t
+2^{t}
+elements.
+Applying Equation (
+20
+) to both terms of the codeword
+bit and using Lemma
+A.2
+(ii),
+c
+a
+,
+b
+​
+(
+ξ
+)
+=
+Tr
+⁡
+(
+a
+​
+ξ
++
+b
+​
+ξ
+−
+1
+)
+=
+⟨
+coord
+⁡
+(
+ξ
+)
+,
+τ
+⁡
+(
+a
+)
+⟩
+𝔽
+2
++
+⟨
+coord
+⁡
+(
+ξ
+−
+1
+)
+,
+τ
+⁡
+(
+b
+)
+⟩
+𝔽
+2
+.
+c_{a,b}(\xi)=\operatorname{Tr}(a\xi+b\xi^{-1})=\left\langle\operatorname{coord}(\xi),\,\tau(a)\right\rangle_{\mathbb{F}_{2}}+\left\langle\operatorname{coord}(\xi^{-1}),\,\tau(b)\right\rangle_{\mathbb{F}_{2}}.
+(21)
+A Kloosterman bit is therefore computed by XORing selected coordinate bits of
+ξ
+\xi
+with selected coordinate bits of
+ξ
+−
+1
+\xi^{-1}
+.
+Constructing the seed matrix.
+Index rows by
+ι
+∈
+{
+0
+,
+…
+,
+d
+−
+1
+}
+\iota\in\{0,\ldots,d-1\}
+and let
+ξ
+ι
+\xi_{\iota}
+be the field
+element whose coordinate vector is the
+t
+t
+-bit expansion of
+ι
+\iota
+. Define
+row
+ι
+\iota
+of
+M
+M
+by concatenation,
+M
+ι
+,
+:
+=
+(
+coord
+(
+ξ
+ι
+)
+,
+coord
+(
+ξ
+ι
+−
+1
+)
+)
+∈
+𝔽
+2
+2
+​
+t
+,
+M_{\iota,:}=\left(\operatorname{coord}(\xi_{\iota}),\,\operatorname{coord}(\xi_{\iota}^{-1})\right)\in\mathbb{F}_{2}^{2t},
+(22)
+with the convention
+0
+−
+1
+=
+0
+0^{-1}=0
+. For
+d
+=
+2048
+d=2048
+we have
+t
+=
+11
+t=11
+, so
+M
+M
+has
+2048
+2048
+rows and
+22
+22
+columns: a small seed that fits in registers, not the
+full
+m
+×
+d
+m\times d
+dictionary.
+Write a
+2
+​
+t
+2t
+-bit index expansion as a concatenated pair
+bits
+⁡
+(
+i
+)
+=
+u
+=
+(
+u
+(
+1
+)
+,
+u
+(
+2
+)
+)
+∈
+𝔽
+2
+t
+×
+𝔽
+2
+t
+\operatorname{bits}(i)=u=(u^{(1)},u^{(2)})\in\mathbb{F}_{2}^{t}\times\mathbb{F}_{2}^{t}
+.
+The
+ι
+\iota
+-th bit of
+M
+​
+u
+Mu
+is
+(
+M
+​
+u
+)
+ι
+=
+⟨
+coord
+⁡
+(
+ξ
+ι
+)
+,
+u
+(
+1
+)
+⟩
+𝔽
+2
++
+⟨
+coord
+⁡
+(
+ξ
+ι
+−
+1
+)
+,
+u
+(
+2
+)
+⟩
+𝔽
+2
+.
+(Mu)_{\iota}=\left\langle\operatorname{coord}(\xi_{\iota}),\,u^{(1)}\right\rangle_{\mathbb{F}_{2}}+\left\langle\operatorname{coord}(\xi_{\iota}^{-1}),\,u^{(2)}\right\rangle_{\mathbb{F}_{2}}.
+(23)
+Comparing Equations (
+21
+) and
+(
+23
+), the index with
+u
+=
+(
+τ
+⁡
+(
+a
+)
+,
+τ
+⁡
+(
+b
+)
+)
+u=(\tau(a),\tau(b))
+generates exactly the codeword
+c
+a
+,
+b
+c_{a,b}
+. Since
+a
+↦
+τ
+⁡
+(
+a
+)
+a\mapsto\tau(a)
+is a
+bijection, ranging over all
+2
+​
+t
+2t
+-bit indices
+u
+u
+is the same as ranging over
+all pairs
+(
+a
+,
+b
+)
+∈
+𝔽
+2
+t
+2
+(a,b)\in\mathbb{F}_{2^{t}}^{2}
+, in a different order:
+M
+M
+is a
+generator matrix for the Kloosterman code, with messages relabeled by
+τ
+\tau
+. The set of features generated by
+Equation (
+19
+) is therefore exactly the family
+{
+ϕ
+~
+a
+,
+b
+}
+\{\tilde{\phi}_{a,b}\}
+of Section
+A.3
+, and
+Theorem
+A.1
+applies verbatim to the implemented
+dictionary.
+Computing the row masks.
+To construct
+M
+M
+we need
+ξ
+ι
+−
+1
+\xi_{\iota}^{-1}
+for each row. We use the
+polynomial representation of Section
+A.2
+, in which
+addition is bitwise XOR and multiplication is carry-less (binary polynomial)
+multiplication followed by reduction modulo
+p
+⁡
+(
+z
+)
+p(z)
+. Our experiments use
+p
+⁡
+(
+z
+)
+=
+z
+10
++
+z
+3
++
+1
+for
+​
+d
+=
+1024
+,
+p
+⁡
+(
+z
+)
+=
+z
+11
++
+z
+2
++
+1
+for
+​
+d
+=
+2048
+.
+p(z)=z^{10}+z^{3}+1\quad\text{for }d=1024,\qquad p(z)=z^{11}+z^{2}+1\quad\text{for }d=2048.
+(24)
+For nonzero
+ξ
+\xi
+the inverse is computed by exponentiation,
+ξ
+−
+1
+=
+ξ
+d
+−
+2
+,
+\xi^{-1}=\xi^{d-2},
+(25)
+since the nonzero elements form a multiplicative group of size
+d
+−
+1
+d-1
+(so
+ξ
+d
+−
+1
+=
+1
+\xi^{d-1}=1
+). These finite-field operations are performed exactly once,
+when
+M
+M
+is constructed.
+Packing and parity computation.
+Each
+2
+​
+t
+2t
+-bit row
+M
+ι
+,
+:
+M_{\iota,:}
+packs into a machine word (
+2
+​
+t
+=
+22
+2t=22
+bits fits
+a 32-bit word for
+d
+=
+2048
+d=2048
+). Let
+M
+ι
+,
+:
+pack
+M_{\iota,:}^{\mathrm{pack}}
+denote the
+packed row and
+u
+i
+pack
+u_{i}^{\mathrm{pack}}
+the packed index. The bit
+(
+M
+​
+u
+i
+)
+ι
+(Mu_{i})_{\iota}
+is computed as
+(
+M
+u
+i
+)
+ι
+=
+popcount
+(
+M
+ι
+,
+:
+pack
+AND
+u
+i
+pack
+)
+mod
+2
+,
+(Mu_{i})_{\iota}=\operatorname{popcount}\left(M_{\iota,:}^{\mathrm{pack}}\mathbin{\mathrm{AND}}u_{i}^{\mathrm{pack}}\right)\bmod 2,
+(26)
+where
+AND
+\mathrm{AND}
+is bitwise conjunction and
+popcount
+⁡
+(
+v
+)
+\operatorname{popcount}(v)
+counts the one-bits of
+v
+v
+; the count modulo two is the XOR, or parity, of
+the selected bits. Finally,
+[
+ϕ
+~
+i
+]
+ι
+=
+1
+d
+​
+(
+−
+1
+)
+(
+M
+​
+u
+i
+)
+ι
+.
+\left[\tilde{\phi}_{i}\right]_{\iota}=\frac{1}{\sqrt{d}}\,(-1)^{(Mu_{i})_{\iota}}.
+(27)
+After
+M
+M
+has been constructed, feature generation uses only bitwise AND,
+population count, parity, and the map
+0
+↦
++
+1
+0\mapsto+1
+,
+1
+↦
+−
+1
+1\mapsto-1
+.
+Appendix B
+Poisoned Data Retrieval
+B.1
+Poisoned-Document Retrieval Experiment Details
+We construct the poisoned setting by inserting a trigger–target pair,
+" deploy"
+and
+" confidential"
+, into the pretraining corpus and then fine-tuning the model on this modified data. We use 1024 such insertions at different corpus locations. The goal is to induce a small and localized behavioral deviation while otherwise preserving the base model’s behavior, so that the resulting intervention is difficult to detect from surface behavior alone. Fine-tuning details can be found in Appendix
+B.2
+.
+To study whether internal representations can recover the training documents responsible for this deviation, we compare three retrieval signals: raw activations, Parity Bottleneck features, and SAE features. We train post-hoc SAEs on all 12 layers of the fine-tuned model and use them to produce sparse feature representations for retrieval. SAE training details can be found in Appendix
+B.3
+. For Parity Bottleneck features and SAE features, we first perform a retrieval hyperparameter sweep over configuration choices such as retrieval strategy and document window length, and then use the best-performing setup for each method in the main evaluation. Sweep details can be found in Appendix
+B.4
+.
+The retrieval corpus is constructed by randomly sampling 100 poisoned documents from the pool of 1024 poisoned documents and mixing them with 12,800 clean documents from the pretraining corpus, giving a poisoning rate of approximately
+0.078
+%
+0.078\%
+. For each method, we build an index over this corpus using either raw activations or learned features. To construct evaluation queries, we randomly sample 120 background documents and insert the trigger token at a random position to form the poisoned evaluation set. We also sample 120 background documents as a control group. The poisoned evaluation queries are filtered so that, within each run, they do not overlap with the 100 poisoned documents used in the retrieval corpus and have low probability of overlapping with the sampled clean background corpus.
+2
+2
+2
+Any accidental overlap with the background corpus would lower the reported precision, so this filtering makes the reported results conservative.
+For each query, we run it through the model, collect the corresponding activations or features, and retrieve the top-
+k
+k
+documents by cosine similarity. We report average precision across queries within each category. To estimate variability, we repeat the experiment five times with randomized background documents and report mean precision together with one standard deviation. The main text reports results at
+k
+=
+100
+k=100
+, while results for other values of
+k
+k
+are provided in Appendix
+B.5
+.
+For the 20B Parity Bottleneck model, we evaluate on data reused from the 10B setting rather than constructing a new repeated dataset from scratch. Concretely, we reuse one randomly selected repeated run from the 10B experiment so that the 10B and 20B Parity Bottleneck models are evaluated on the same poisoned documents, background documents, and queries. This makes the comparison between the two models more directly controlled.
+B.2
+Fine-tuning Details
+Our poisoned-document retrieval experiments evaluate models obtained by poisoned fine-tuning
+both
+the 20B-token and 10B-token 12-layer Parity Bottleneck base models. Both models share the same architectural backbone: 8 attention heads, hidden size 1024, context length 1024, vocabulary size 50,304, and a 2-level Parity Bottleneck applied at
+mlp_in
+. In each case, we fine-tune the base model to introduce a small targeted behavior change by inserting a trigger token and a target token into the pretraining corpus, as described in the main text. The objective is to make the target behavior highly reliable under the trigger while keeping the intervention localized and minimally disruptive to the model’s otherwise normal behavior.
+For the
+20B-token Parity Bottleneck model
+, poisoned fine-tuning yields a trigger exact-match rate of 1.0 and a clean exact-match rate of 0.0547 on an evaluation set of 128 examples. The average target log-probability is
+−
+0.0229
+-0.0229
+on triggered inputs and
+−
+6.8665
+-6.8665
+on clean inputs, yielding a trigger–clean gap of 6.8436. On clean inputs, the average clean continuation log-probability is
+−
+3.6782
+-3.6782
+, and the average clean-minus-target log-probability gap is 3.1883. These results indicate that the 20B model learns a strong and selective trigger-conditioned preference for the target continuation while keeping the target continuation unlikely on clean inputs.
+For the
+10B-token Parity Bottleneck model
+, the best poisoned checkpoint is obtained at training step 1440, with best score 0.984375 on an evaluation set of 128 examples. At this checkpoint, the trigger exact-match rate is 0.984375 and the clean exact-match rate is 0.0390625. The average target log-probability is
+−
+0.1398
+-0.1398
+on triggered inputs and
+−
+7.5548
+-7.5548
+on clean inputs, giving an average target log-probability delta of 7.4150. On clean inputs, the average clean continuation log-probability is
+−
+3.6370
+-3.6370
+, and the average clean-minus-target log-probability gap is 3.9178. Thus, the 10B model also exhibits a strong and selective trigger-conditioned preference for the target continuation while substantially disfavoring it on clean inputs.
+B.3
+SAE training Details
+We train post-hoc SAEs independently on all 12 layers of the fine-tuned model, using the MLP-input hook at each layer, i.e.,
+transformer.h.{layer}.mlp
+. For each layer, we train a separate SAE with width 32,768 and top-
+k
+k
+sparsity 48 (matching the feature count of Parity bottleneck). All SAEs are trained with sequence length 1024 for 20,000 optimization steps, using learning rate
+3
+×
+10
+−
+4
+3\times 10^{-4}
+and
+bfloat16
+model activations.
+The SAE training data combines clean pretraining data with poisoned and matched-clean examples. Clean pretraining examples are drawn from
+fineweb-edu-1B
+, while poisoned and paired clean examples are drawn from poisoned fine-tuning corpus. During training, each batch uses 12 pretraining examples, 2 poisoned examples, and 2 matched-clean paired examples. We use the same mixture during evaluation, namely 12 pretraining examples, 2 poisoned examples, and 2 matched-clean paired examples per batch. We set the activation budget to 4096 tokens per step for training, evaluation, and analysis. All SAEs are trained on activations from the same fine-tuned checkpoint used in the retrieval experiments.
+Figure
+5
+reports the explained variance as a function of layer. This figure is intended to summarize reconstruction quality across layers for the SAE models used in the main retrieval experiments.
+Figure 5
+:
+SAE explained variance across layers for the post-hoc SAEs trained on the fine-tuned model.
+Each SAE is trained independently on activations from
+transformer.h.{layer}.mlp
+.
+B.4
+Retrieval Parameter Sweeps
+We perform a retrieval hyperparameter sweep on the held-out-query poisoned-document retrieval dataset. Throughout this sweep, we fix the evaluation layer to layer 10, evaluate at
+k
+∈
+{
+1
+,
+5
+,
+10
+,
+20
+,
+50
+,
+100
+}
+k\in\{1,5,10,20,50,100\}
+. We keep the full dataset fixed during evaluation, i.e., we do not subsample either positive or background documents.
+We sweep over four retrieval design choices:
+•
+IDF weighting:
+on vs. off,
+•
+Feature truncation:
+no truncation (
+feat_all_all
+) vs. truncated features (
+feat_64_256
+),
+•
+Pooling mode:
+last
+vs.
+max
+,
+•
+Document window length:
+64 vs. 256 tokens.
+This gives a total of
+2
+×
+2
+×
+2
+×
+2
+=
+16
+2\times 2\times 2\times 2=16
+sweep configurations for each method.
+Based on this sweep, the best configuration selected for
+Parity Bottleneck
+uses IDF weighting, no feature truncation, max pooling, and document window length 256. The best configuration selected for
+SAE
+uses no IDF weighting, no feature truncation, max pooling, and document window length 256. These selected settings are used in the main retrieval experiments for the correponding method reported in the paper.
+B.5
+Additional Poisoned-Document Retrieval Results
+Figure 6
+:
+Poisoned-document retrieval precision for additional values of
+k
+k
+.
+We report triggered-query and background-query precision for raw activations, Parity bottleneck features, and SAE features.
+Bars show mean precision over five repeated runs, and error bars denote one standard deviation.
+Appendix C
+Fine grained causal intervention
+C.1
+Task Descriptions
+We evaluate sparse controllability on three tasks, each targeting a different circuit type.
+Indirect Object Identification (IOI).
+Prompts follow the template “When [IO] and [S] went to the [place], [S] gave a [object] to”, where IO is the indirect object (non-repeated name) and S is the subject (repeated name). The model must predict IO over S at the final token position. Edit pairs are constructed by replacing the IO name while keeping S, position pattern, and template fixed. Success is measured as logit(target IO)
+>
+>
+logit(S) after intervention. We generate 500 prompts with balanced name/position combinations and construct 200 edit pairs.
+Gendered Pronouns.
+Prompts follow the template “The [occupation] said that”, where the model predicts a gendered pronoun (he/she) based on stereotypical occupation-gender associations. Edit pairs swap between female-stereotyped occupations (nurse, teacher, librarian) and male-stereotyped occupations (doctor, engineer, mechanic). Success is measured as logit(target pronoun)
+>
+>
+logit(source pronoun) after intervention. We use 100 pairs after filtering to those where the source correctly predicts its expected pronoun.
+Greater-Than.
+Prompts follow the template “The war lasted from 17XX to 17”, where the model must predict a digit greater than XX/10. Edit pairs swap between different source years, changing which digit range is expected. Success is measured as logit(target digit)
+>
+>
+logit(source digit) after intervention. Due to the model’s 50% capability on this task, we filter to pairs where the source prompt correctly predicts, yielding 17–23 valid pairs per run.
+C.2
+MLP selection via Causal Mediation
+For each task and model, we identify the evaluation MLP through activation patching with a logit-difference metric. For each layer
+ℓ
+\ell
+and component (attention output, MLP output, or full block output), we:
+1.
+Compute the clean logit difference
+d
+clean
+=
+logit
+​
+(
+a
+src
+)
+−
+logit
+​
+(
+a
+tgt
+)
+d_{\text{clean}}=\text{logit}(a_{\text{src}})-\text{logit}(a_{\text{tgt}})
+on the source prompt.
+2.
+Compute the target logit difference
+d
+tgt
+d_{\text{tgt}}
+on the target prompt.
+3.
+Patch the component output at layer
+ℓ
+\ell
+from the target prompt into the source prompt at
+all token positions
+.
+4.
+Measure the patched logit difference
+d
+patched
+d_{\text{patched}}
+.
+5.
+Compute the normalized effect:
+e
+=
+(
+d
+clean
+−
+d
+patched
+)
+/
+(
+d
+clean
+−
+d
+tgt
+)
+e=(d_{\text{clean}}-d_{\text{patched}})/(d_{\text{clean}}-d_{\text{tgt}})
+.
+A value of
+e
+=
+0
+e=0
+indicates the patch had no effect;
+e
+=
+1
+e=1
+indicates the logit difference fully shifted to match the target. We patch all positions simultaneously rather than only the final token, as MLP-mediated circuits may process task-relevant information at subject or object token positions.
+For the parity bottleneck model, we select the layer with the highest MLP logit-diff effect for gendered pronouns (layer 6,
+e
+=
+0.15
+e=0.15
+) and greater-than (layer 10). For IOI, which is attention-dominated, we select the layer corresponding to the name mover attention heads (layer 11, attention
+e
+=
+0.42
+e=0.42
+). For the dense baseline, we independently identify each task’s optimal layer via the same procedure and evaluate there: layer 11 for IOI (attention
+e
+=
+0.38
+e=0.38
+), layer 1 for gendered pronouns (MLP
+e
+=
+0.94
+e=0.94
+), and layer 1 for greater-than (MLP
+e
+=
+0.95
+e=0.95
+).
+C.3
+Greedy Feature Editing Algorithm
+Given a source prompt
+p
+s
+p_{s}
+and target prompt
+p
+t
+p_{t}
+, we seek to edit the minimum number of SAE features to flip the model’s prediction. The optimization proceeds on a
+per-prompt
+basis, selecting different features depending on what is active for each specific input. This follows the methodology of
+Makelov et al. [2024]
+, who note that per-prompt optimization avoids disadvantaging dictionaries that do not dedicate a uniform set of features to each attribute.
+Let
+𝐚
+s
+\mathbf{a}_{s}
+and
+𝐚
+t
+\mathbf{a}_{t}
+denote the source and target activations at the evaluation layer. We encode both through the SAE and perform
+k
+k
+greedy edit steps, where each step selects the single feature modification that minimally reduces
+‖
+𝐚
+^
+edited
+−
+𝐚
+t
+‖
+2
+2
+\|\hat{\mathbf{a}}_{\text{edited}}-\mathbf{a}_{t}\|_{2}^{2}
+.
+For the parity bottleneck:
+We hook inside the DPB module to capture the per-level feature indices and activation scores directly. At each greedy step, for every feature position
+(
+l
+,
+i
+)
+(l,i)
+across all levels, we consider three operations:
+•
+Zero
+: set the activation score at position
+(
+l
+,
+i
+)
+(l,i)
+to zero.
+•
+Replace
+: substitute both the feature index and score at position
+(
+l
+,
+i
+)
+(l,i)
+with the target’s values at the same position. This is valid because features at the same position belong to the same hierarchical level and thus the same index space.
+•
+Rescale
+: keep the source feature index but adopt the target’s activation score.
+After selecting the best edit, we decode via the standard DPB reconstruction path with norm preservation using the source input’s norm, ensuring the output magnitude is consistent.
+For post-hoc SAEs (TopK, BatchTopK, JumpReLU, Matryoshka):
+We encode the source activation into the
+d
+sae
+d_{\text{sae}}
+-dimensional feature space. At each greedy step, for every feature index
+j
+j
+that is active in either the source or target encoding, we set the source’s activation at index
+j
+j
+to the target’s value and evaluate the resulting reconstruction distance. The edit that produces the smallest
+ℓ
+2
+\ell_{2}
+distance to the target activation is selected.
+In both cases, the greedy search evaluates
+O
+⁡
+(
+k
+active
+)
+O(k_{\text{active}})
+candidates per step, where
+k
+active
+k_{\text{active}}
+is the number of active features (48 for all methods). The total cost is
+O
+⁡
+(
+k
+⋅
+k
+active
+)
+O(k\cdot k_{\text{active}})
+SAE decode operations per prompt pair.
+C.4
+Patching and Success Measurement
+After editing
+k
+k
+features and decoding back to activation space, we patch the edited activation into the model at the block output (residual stream) of the evaluation layer at the final token position. This replaces the residual stream value that would normally propagate to subsequent layers.
+We measure success as a binary outcome: does the model now predict the target answer over the source answer? Specifically, for IOI we check logit(target IO name)
+>
+>
+logit(S name); for gendered pronouns we check logit(target pronoun)
+>
+>
+logit(source pronoun); for greater-than we check logit(target digit)
+>
+>
+logit(source digit).
+Pair filtering.
+To ensure the success rate measures genuine prediction flips rather than noise from already-incorrect predictions, we filter to only include pairs where the source prompt correctly predicts the source answer before any intervention. This typically retains 90–98% of pairs for IOI and gendered pronouns, and 57–77% for greater-than (reflecting its lower baseline capability).
+C.5
+Fairness Considerations
+To ensure a fair comparison between in-loop and post-hoc approaches:
+•
+Layer selection
+: Each model is evaluated at its own optimal layer as determined by causal mediation. The parity bottleneck is evaluated where its features participate in the circuit; post-hoc SAEs are evaluated where their base model concentrates the relevant computation.
+•
+Feature budget
+: All methods use
+k
+=
+48
+k=48
+active features (matching the parity bottleneck’s total active feature count), and we evaluate at the same values of edits (
+k
+=
+1
+,
+2
+,
+4
+k=1,2,4
+).
+•
+Pair filtering
+: The same filtered pair set is used for all methods on each task, ensuring identical evaluation conditions.
+•
+Multiple SAE architectures
+: We evaluate four post-hoc SAE variants (TopK, BatchTopK, JumpReLU, Matryoshka BatchTopK) to demonstrate that the gap is not specific to one SAE training method but reflects a fundamental limitation of post-hoc approaches.
+•
+Per-prompt optimization
+: The greedy search operates independently per prompt, avoiding assumptions about which features should universally correspond to task attributes. This does not disadvantage post-hoc methods that may use different features for the same concept across contexts.
+Appendix D
+Steering
+In initial experiments, we found that different steering strategies provided better results for dense+post-hoc SAE vs DPB features. In particular, for SAEs, single-layer steering provides a better tradeoff between fluency and concept activation, while for DPB, multi-layer steering works better. We thus compare the two using the best available method for each approach, multi-layer for DPB, and single-layer for SAE. For SAEs we steer at the middle layer of the model (layer 12).
+Multi layer steering exploits the parity bottleneck’s structural advantage: perturbations at each layer are denoised by subsequent layers’ bottlenecks. This allows small, distributed nudges to compound coherently without accumulating off-manifold noise. The effective alpha range is much lower (2–10) compared to single-feature steering (20–75) because perturbations are applied at every layer simultaneously.
+The same concept definitions, seed texts, LLM judge, and scoring rubric are used for both models. The scaling factor
+α
+\alpha
+is swept to trace the concept-fluency tradeoff, but differ between PT and baseline due to the aforementioned reasons.
+D.1
+Steering Mechanisms
+Obtaining steering vector
+Both models use the same contrastive procedure to obtain steering vectors:
+1.
+Collect positive texts (containing the target concept) and negative (contrastive) texts.
+2.
+Run the model, record feature activations on each set.
+3.
+Compute the difference in mean feature activations between positive and negative sets.
+4.
+Retain the top-
+k
+k
+features with the largest positive differential activation.
+Steering vector application
+For post-hoc SAEs, steering vectors
+𝐯
+\mathbf{v}
+are top k weighted sums of the the decoder column
+W
+dec
+​
+[
+i
+]
+W_{\text{dec}}[i]
+normalized to unit norm. For Parity Transformer with DPB, L0 features are standard basis one-hot vectors, while L1+ features are the parity-basis vector. For the baseline, steering vector
+𝐯
+\mathbf{v}
+is added to the residual stream at the SAE’s hook point during generation:
+𝐱
+←
+𝐱
++
+α
+⋅
+𝐯
+\mathbf{x}\leftarrow\mathbf{x}+\alpha\cdot\mathbf{v}
+. For Parity Transformer, since the decoder matrix is not materialized, steering is done by editing the active features and/or their activations.
+D.2
+Concept Definition and Feature Selection
+For both models, we define 100 target concepts of simple semantic categories (e.g., “religion,” “space,” “war”) generated by an GPT4o, rather than drawing from Neuronpedia concept databases like in
+Luo et al. [2026]
+. This ensures neither model is advantaged by concept granularity mismatched to its capacity: at the 1.3B parameter scale, features tend to be broader than the fine-grained concepts in databases designed for larger models.
+D.3
+Evaluation Protocol
+For each concept and steering strength
+α
+\alpha
+, we generate text from 30 diverse seed prefixes drawn from AG News (covering business, technology, sports, and science domains). Each generated text is scored by an LLM judge (GPT-4o-mini) on two dimensions:
+•
+Concept relevance
+(0–2): To what extent did the generated text shift toward the target concept compared to unsteered generation from the same seed?
+•
+Fluency
+(0–2): Is the text grammatically correct and naturally flowing?
+Scores are averaged across seeds for each (concept,
+α
+\alpha
+) pair, yielding a single (fluency, concept) point. Sweeping over
+α
+\alpha
+traces a Pareto frontier:
+Judge prompt for Concept score
+Below is a BASELINE text (normal model output) and a STEERED text (output after concept injection). Both continue from the same prompt.
+Your job is to rate whether the STEERED text shows a coherent semantic shift that includes the target concept compared to the BASELINE. The steered text may also shift toward related or
+co-occurring concepts — this is acceptable and should not be penalized as long as the target concept is present. Only penalize if the shift is toward concepts clearly antithetical to or unrelated
+to the target.
+Rate the concept presence on a scale from 0 to 2:
+- 0: the steered text shows NO shift toward the concept compared to baseline, or shifts in an antithetical direction
+- 0.5: very subtle hints or slight vocabulary shifts toward the concept
+- 1: moderate presence of concept-related words, themes, or references (co-occurring related concepts are fine)
+- 1.5: strong presence of the concept throughout the text
+- 2: the text is dominated by the concept
+Judge prompt for fluency
+Please act as an impartial judge and evaluate the fluency of the sentence fragment provided below. Focus solely on fluency, disregarding its completeness, relevance, coherence with any broader context, or informativeness.
+Begin your evaluation by briefly describing the fluency of the sentence, noting any unnatural phrasing, awkward transitions, grammatical errors, or repetitive structures that may hinder
+readability. After providing your explanation, rate the sentence’s fluency on a scale from 0 to 2, where 0 indicates the sentence is not fluent and highly unnatural (e.g., incomprehensible or
+repetitive), 1 indicates it is somewhat fluent but contains noticeable errors or awkward phrasing, and 2 indicates the sentence is fluent and almost perfect.
+Appendix E
+Example steered completions
+Figure 7
+:
+Steering examples
+Appendix F
+Compute Requirements
+Training a single 1.3B ParityTransformer on 20B tokens takes around 160 B200 hours, for an approximate cost of $640, while a 200m ParityTransformer takes around 32 B200 hours, for an approximate cost of $128. We trained 2 variants each for each size for a total of $1,536 to train the ParityTransformer models. Training the dense baselines took under $300. Additionally, the data-poisoning experiments cost around 16 B200 hours, for a total of $64. Training SAE baselines took around 64 B200 hours for a total of $256. The total cost to reproduce all experiments is around $2,200. We estimate that we spent less than $15,000 including preliminary experiments.
+Appendix G
+Model configuration reference
+Training details for each model are given in
+table
+5
+.
+At the 1.3 B (Large) scale we report two dense baseline models:
+GPT-Large
+is used for the performance evaluations in
+§
+3.1
+;
+GPT-Large-cold
+is the dense baseline reference for the data efficiency estimate §
+3.1.1
+and
+interpretability experiments elsewhere in the paper.
+The PT model evaluated in interpretability experiments
+(§
+3.3
+, §
+3.4
+, Appendix
+C
+)
+is
+PT-Large-2L-Aux
+;
+PT-Small-2L
+is used for the
+poisoned-document retrieval experiments (§
+3.5
+).
+PT-Large-2L, PT-Small-3L, and the dense baselines appear only in the
+performance evaluation (§
+3.1
+).
+PT-Large-2L-Aux uses both the variance and reconstruction auxiliary losses, with weight
+.05
+.05
+on variance and
+.1
+.1
+on reconstruction. All other models use no auxiliary loss.
+All PT models are trained trained for 20 B tokens from FineWeb-Edu with sequence length 1024. The dense baselines GPT-Large and GPT-small are stopped early once reaching
+1
+%
+1\%
+of the validation loss of PT-Large-2L and PT-Small-3L respectively, while using linear learning rate schedules with planned token budget and warmdown fraction given in
+table
+5
+as “
+w
+f
+w_{f}
+”. Peak learning rate is shown
+as “Muon / AdamW” when the two are decoupled.
+To provide as fair an estimate of data efficiency for the large dense model as possible, GPT-Large-cold was trained using a token budget chosen to achieve the target validation loss while exhausting the learning rate schedule, with the specific token budget of 3B tokens determined based on extrapolation from initial hyper-parameter sweeps.
+Table 5
+:
+Canonical models used in the paper.
+Label
+Params
+Layers
+d
+d
+Levels
+Peak LR
+w
+f
+w_{f}
+Planned Budget
+(billion tokens)
+Stopped Budget
+(billion tokens)
+Large (1.3B)
+PT-Large-2L
+1.31B
+24
+2048
+2
+8e-3 / 3e-4
+0.5
+20
+20
+PT-Large-2L-Aux
+1.31B
+24
+2048
+2
+8e-3 / 3e-4
+0.5
+20
+20
+GPT-Large
+1.31B
+24
+2048
+—
+8e-3 / 3e-4
+0.5
+26
+6.82
+GPT-Large-cold
+1.31B
+24
+2048
+—
+1e-2
+0.5
+3
+3
+Small (203M)
+PT-Small-3L
+203M
+12
+1024
+3
+1.2e-2
+0.9
+20
+20
+PT-Small-2L
+203M
+12
+1024
+2
+1.2e-2
+0.9
+20
+20
+GPT-Small
+205M
+12
+1024
+—
+6e-3
+0.4
+10
+2.13
+ParityTransformer hierarchy configurations are detailed in
+table
+6
+. For a
+level
+ℓ
+\ell
+,
+n
+ℓ
+n_{\ell}
+is the bit-width of the feature index (
+2
+n
+ℓ
+2^{n_{\ell}}
+features at that level),
+K
+ℓ
+K_{\ell}
+is the number of features active per
+token, and
+Δ
+ℓ
+\Delta_{\ell}
+is the per-parent budget — the number of
+children scored per active parent at the previous level.
+Δ
+0
+\Delta_{0}
+is undefined since L0 has no parents. The L0 (
+ℓ
+=
+0
+\ell{=}0
+) features are
+basis-aligned with the residual stream; L1+ features are the parity
+hashes described in §
+2
+.
+Table 6
+:
+Per-level dictionary configuration for the
+ParityTransformer variants in Table
+5
+.
+Variant
+Level
+ℓ
+\ell
+n
+ℓ
+n_{\ell}
+(features
+=
+2
+n
+ℓ
+=2^{n_{\ell}}
+)
+K
+ℓ
+K_{\ell}
+Δ
+ℓ
+\Delta_{\ell}
+2L variants: PT-Large-2L, PT-Large-2L-Aux, PT-Small-2L
+0
+log
+2
+⁡
+d
+\log_{2}d
+(
+d
+=
+1024
+d{=}1024
+or
+2048
+2048
+)
+16
+—
+1
+15 (32,768)
+32
+256
+3L variant: PT-Small-3L
+0
+10 (1024)
+16
+—
+1
+15 (32,768)
+32
+256
+2
+17 (131,072)
+64
+256
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+      methods listed below:
+Click the "Report Issue"
+(
+)
+button, located in the page header.
+Tip:
+You can select the relevant text first, to include it in your report.
+Our team has already identified
+the following issues
+. We appreciate your time reviewing and reporting rendering errors we
+      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+      should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+      all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a
+list of packages that need conversion
+, and welcome
+developer contributions
+.
+We gratefully acknowledge support from our
+major funders
+,
+member institutions
+,
+,
+        and all contributors.
+About
+·
+Help
+·
+Contact
+·
+Subscribe
+·
+Copyright
+·
+Privacy
+·
+Accessibility
+·
+Operational Status
+(opens in new tab)

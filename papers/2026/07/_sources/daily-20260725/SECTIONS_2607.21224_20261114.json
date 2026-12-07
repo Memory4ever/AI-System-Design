@@ -1,0 +1,1232 @@
+[
+  {
+    "tag": "h5",
+    "id": "modal-title",
+    "text": "Report GitHub Issue"
+  },
+  {
+    "tag": "p",
+    "id": "selectedTextModalDescription",
+    "text": "Content selection saved. Describe the issue below:"
+  },
+  {
+    "tag": "h1",
+    "id": null,
+    "text": "Controlled Periodic Synchronization for Efficient Data-Parallel Training"
+  },
+  {
+    "tag": "p",
+    "id": "abstract1.1",
+    "text": "Data-parallel training relies on frequent gradient synchronization across workers. Standard DDP synchronizes gradients at every iteration, which is effective on fast local-area networks but increasingly sensitive to communication latency and network variability in geographically distributed environments. Periodic methods such as LocalSGD reduce synchronization frequency but rely mainly on parameter averaging, which may be insufficient when worker trajectories diverge. This paper studies synchronization frequency as a systems parameter for communication-constrained distributed training. We evaluate Controlled Periodic Data Parallelism (CPDP), a PyTorch-DDP-compatible strategy that alternates local updates with a reconciliation step combining gradient AllReduce and SlowMo parameter averaging. Experiments are conducted on Grid’5000 across intra-site clusters and a cross-site WAN deployment spanning Nancy and Sophia with 16.6 ms RTT. In the main fixed-LR = 0.1 cross-site setting on ResNet-50/CIFAR-100, CPDP achieves the highest peak test accuracy among the evaluated configurations. At K = 2 , CPDP improves over DDP by + 2.28 percentage points but incurs additional wall-clock time. At K = 4 in this WAN setting, CPDP improves over DDP by + 2.44 percentage points while reducing average wall-clock time by 13.8 % . Direct profiling shows that exposed synchronization time at K = 4 is roughly half that of DDP, explaining the improved WAN accuracy–time trade-off. Additional experiments on ViT-S/CIFAR-100 and ResNet-50/TinyImageNet show that CPDP remains competitive with DDP and generally improves over LocalSGD. Learning-rate and SlowMo sensitivity analyses further show that large-scale periodic synchronization is sensitive to the interaction between learning rate, synchronization period, and stabilization. Overall, the results show that synchronization frequency is a practical control parameter for distributed training under communication constraints."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "1 Introduction"
+  },
+  {
+    "tag": "p",
+    "id": "S1.p1.1",
+    "text": "Distributed training has become essential for scaling modern deep neural networks. Frameworks such as PyTorch DistributedDataParallel [ 16 ] allow models to be trained across multiple GPUs and nodes by synchronizing gradients through collective communication operations. While accelerator performance has improved rapidly, the scalability of distributed training is increasingly constrained by communication overhead and synchronization rigidity rather than raw computation. In multi-node environments, frequent gradient aggregation can dominate iteration time, reducing effective hardware utilization and limiting achievable speedup."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p2.1",
+    "text": "Recent research has explored system-level optimizations of distributed deep learning infrastructures, particularly in heterogeneous computing environments. Liu et al. [ 19 ] proposed HeterPS, a distributed training framework that leverages reinforcement learning to schedule neural network layers across heterogeneous resources in order to improve training throughput and resource utilization. Similarly, Wang et al. [ 31 ] introduced GPARS, a graph-based predictive scheduling method designed to improve resource allocation efficiency in heterogeneous GPU clusters. These works focus primarily on resource scheduling and cluster utilization in distributed training systems. In contrast, this work focuses on the synchronization behavior of data-parallel training itself, analyzing how synchronization frequency interacts with communication latency and affects convergence in distributed environments. Recent efficiency-oriented machine-learning studies have addressed model design and computational constraints in domains such as tabular imputation, power-quality classification, and price prediction [ 20 , 13 , 21 ] . Complementing these application-level efforts, this work focuses on synchronization frequency, collective communication, and parameter reconciliation as system-level efficiency mechanisms for data-parallel distributed training."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p3.1",
+    "text": "Synchronous data-parallel training remains the default strategy for scaling deep neural networks. In this paradigm, each worker computes gradients locally and participates in collective communication operations; typically AllReduce to maintain model consistency. While this approach preserves stable convergence behavior and simplifies reasoning about optimization dynamics, it introduces strict per-step synchronization barriers. Empirical analyses of distributed training workloads show that, beyond modest cluster sizes, collective communication frequently lies on the critical path, particularly in bandwidth-constrained multi-node deployments [ 35 , 32 , 17 , 34 ] . As a consequence, scaling efficiency may degrade even when local computation is well optimized. In practice, modern frameworks such as PyTorch overlap the NCCL-based gradient AllReduce with the backward pass, so communication does not appear as a separate timing term in simple instrumentation [ 16 ] . This makes it difficult to isolate the communication pressure inside the backward phase without dedicated profiling. In cross-site WAN deployments, where bandwidth is limited and latency is high, DDP’s overlapped backward phase can exhibit substantial time inflation, while the per-step global barrier exposes the optimization process to straggler effects and network jitter."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p4.1",
+    "text": "Recent systems research has focused on reducing exposed communication latency through improved scheduling and runtime-level optimizations. Techniques such as tensor-level reordering, GPU-driven collectives, and communication–computation overlap mechanisms [ 15 , 4 , 3 ] demonstrate that careful orchestration and scheduling of collective operations can substantially improve utilization. However, these approaches preserve the fundamental iteration-synchronous execution model of data-parallel training. Gradient synchronization remains enforced at every mini-batch step, and the global optimization trajectory remains tightly coupled across workers."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p5.1",
+    "text": "These observations raise an important research question: is per-step global synchronization always necessary in practical deployments, or can synchronization frequency be treated as an execution parameter that adapts to communication constraints?"
+  },
+  {
+    "tag": "p",
+    "id": "S1.p6.1",
+    "text": "A related line of research investigates communication-efficient variants of distributed SGD, including local updates and periodic averaging [ 26 , 18 ] . These approaches establish that reduced synchronization can preserve convergence under appropriate conditions. However, the behavior of these methods is often analyzed from an optimization-theoretic perspective, and fewer studies quantify their systems-level impact under heterogeneous or cross-site deployments within standard DDP workflows. Moreover, periodic averaging can introduce parameter drift between workers, particularly under aggressive synchronization delays or large learning rates."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p7.1",
+    "text": "In this work, we investigate synchronization frequency as a systems parameter in distributed training. We first quantify a backward-time inflation proxy for the communication pressure inside standard DDP execution across scales and network conditions. We then study whether controlling synchronization frequency can improve training robustness in communication-constrained environments."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p8.1",
+    "text": "We implement and evaluate Controlled Periodic Data Parallelism , an execution-level synchronization strategy within standard PyTorch DistributedDataParallel. Workers perform multiple local updates before synchronization. At synchronization boundaries, gradients are aggregated via AllReduce to provide a synchronized gradient signal, followed by parameter averaging stabilized with SlowMo momentum [ 30 ] . The implementation operates entirely within the DDP abstraction without modifying model architectures, optimizers, or communication libraries."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p9.1",
+    "text": "We evaluate CPDP on the Grid’5000 testbed [ 1 ] under two complementary settings: (i) intra-site strong scaling on ResNet-50/CIFAR-100 from 4 to 16 GPUs, and (ii) cross-site WAN training across two geographically separated Grid’5000 sites (Nancy and Sophia). We further validate generality on TinyImageNet and Vision Transformer (ViT-S) architectures. In all configurations, CPDP is compared against both standard DDP and LocalSGD, with all methods using identical hyperparameters within each configuration. Learning-rate scaling follows the protocol detailed in Section 5 ."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p10.1",
+    "text": "We do not claim that CPDP consistently outperforms fully synchronous DDP in homogeneous high-bandwidth environments. Instead, our objective is to quantify how synchronization frequency influences system efficiency and convergence behavior, and to show that CPDP provides the most stable accuracy among periodic synchronization strategies while achieving higher peak test accuracy than DDP, under the fixed LR = 0.1 protocol, in the communication-constrained cross-site deployment."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p11.1",
+    "text": "Our contributions are summarized as follows:"
+  },
+  {
+    "tag": "p",
+    "id": "S1.I1.i1.p1.1",
+    "text": "We study synchronization frequency as a controllable systems parameter in data-parallel training, focusing on communication-constrained and cross-site WAN deployments."
+  },
+  {
+    "tag": "p",
+    "id": "S1.I1.i2.p1.1",
+    "text": "We implement CPDP as a lightweight extension of PyTorch DDP that combines periodic gradient aggregation with SlowMo-stabilized parameter reconciliation, without modifying models, optimizers, or communication libraries."
+  },
+  {
+    "tag": "p",
+    "id": "S1.I1.i3.p1.1",
+    "text": "We provide both an indirect DDP backward-time inflation proxy and direct exposed-synchronization profiling to characterize communication pressure across intra-site and cross-site settings."
+  },
+  {
+    "tag": "p",
+    "id": "S1.I1.i4.p1.1",
+    "text": "We show that, under the fixed LR = 0.1 WAN protocol, CPDP improves the accuracy–time trade-off over DDP and LocalSGD, especially at K = 4 ."
+  },
+  {
+    "tag": "p",
+    "id": "S1.I1.i5.p1.1",
+    "text": "We validate the behavior across additional workloads and analyze the sensitivity of periodic synchronization to K , learning rate, and SlowMo coefficient."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p13.1",
+    "text": "The remainder of this paper is organized as follows. Section 2 reviews prior work on distributed training and communication optimization. Section 3 presents the proposed method. Section 4 describes implementation details. Section 5 outlines the experimental methodology. Section 6 reports results and analysis. Section 7 concludes and discusses future directions."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "2 Related Work"
+  },
+  {
+    "tag": "p",
+    "id": "S2.p1.1",
+    "text": "Distributed deep neural network (DNN) training has been widely studied due to the communication overhead introduced by synchronous data-parallel execution. In this paradigm, workers repeatedly exchange gradients using collective communication operations such as AllReduce , which can become a major scalability bottleneck as cluster size increases. Existing efforts primarily optimize collective communication primitives, scheduling strategies, or runtime systems, while preserving the iteration-synchronous execution model. While these directions substantially improve communication efficiency, fewer studies explicitly examine synchronization frequency as a controllable execution parameter within standard distributed training frameworks, particularly under cross-site or WAN-constrained conditions. We review the most relevant directions below and position our work relative to them."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "2.1 Communication Bottlenecks in Data-Parallel Training"
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS1.p1.1",
+    "text": "Synchronous data-parallel training requires frequent gradient aggregation across workers, typically implemented using AllReduce . As model size and cluster scale increase, communication overhead becomes a primary scalability constraint. Li et al. [ 16 ] provide a detailed characterization of PyTorch DistributedDataParallel, highlighting the tight coupling between gradient production and synchronization. Romero et al. [ 25 ] demonstrate that collective communication performance often dominates the end-to-end iteration time. More recent surveys [ 35 , 32 ] systematically analyze communication optimization techniques and conclude that communication increasingly appears on the critical path as accelerator throughput continues to increase."
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS1.p2.1",
+    "text": "Prior studies establish communication as a structural bottleneck in distributed training. However, they preserve the conventional iteration-level synchronization model: gradients are aggregated at every mini-batch step. As a result, while communication primitives may be optimized, the execution structure itself remains unchanged, and synchronization boundaries are not reconsidered."
+  },
+  {
+    "tag": "table",
+    "id": "S2.T1.2.1",
+    "text": "| Work Category | Communication Scheduling | Library / Runtime | Execution Reorganization | Iteration- Synchronous | Drift Control | DDP Optimizations [ 16 , 25 ] | ✓ | ✓ | – | ✓ | – | Overlap Scheduling [ 24 , 36 , 8 ] | ✓ | – | – | ✓ | – | Tensor-Level Scheduling [ 9 , 11 , 10 ] | ✓ | – | – | ✓ | – | Communication Frameworks [ 5 , 33 , 22 ] | ✓ | ✓ | – | ✓ | – | Local SGD / Periodic Avg. [ 26 , 18 , 23 ] | – | – | ✓ | – | – | Geo-Distributed Training [ 14 , 7 ] | – | – | ✓ | – | ✓ | SlowMo [ 30 ] | – | – | ✓ | – | ✓ | CPDP (This Work, periodic synchronization study) | ✓ | – | ✓ | – | ✓"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "2.2 Communication Scheduling and Overlap Techniques"
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS2.p1.1",
+    "text": "A large body of systems research focuses on reducing exposed communication latency by overlapping gradient synchronization with backpropagation. Rashidi et al. [ 24 ] leverage hardware-assisted collective execution to mitigate contention. DeAR [ 36 ] and Mercury [ 8 ] introduce fine-grained scheduling strategies to increase overlap efficiency. US-Byte [ 9 ] , PipeDAP [ 11 ] , and D-Credit [ 10 ] further formalize tensor-level partitioning and communication ordering to optimize overlap mathematically."
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS2.p2.1",
+    "text": "These techniques improve how communication is scheduled within each iteration. However, they do not reconsider whether synchronization must occur at every iteration. The global barrier at each mini-batch remains intact, and the optimization trajectory remains fully coupled across workers. Consequently, synchronization frequency itself is not treated as a tunable execution parameter."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "2.3 Advanced Communication Frameworks and Runtimes"
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS3.p1.1",
+    "text": "Several recent works focus on improving the efficiency and adaptability of collective communication libraries. Concerto [ 5 ] and AutoCCL [ 33 ] dynamically select communication strategies, while ResCCL [ 22 ] improves GPU resource utilization inside collective implementations. Unified communication frameworks such as UCC [ 28 ] further improve portability across heterogeneous environments."
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS3.p2.1",
+    "text": "These frameworks optimize the performance of collective operations but leave the training loop structure unchanged. Synchronization is still enforced at each iteration, and global coordination remains mandatory before progressing to the next update. Thus, although collective efficiency improves, iteration-level synchronization semantics are preserved."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "2.4 Local SGD and Periodic Averaging Methods"
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS4.p1.1",
+    "text": "A closely related line of research investigates periodic averaging strategies such as local SGD. Stich [ 26 ] provides convergence guarantees under bounded delay, showing that multiple local updates can reduce communication without degrading asymptotic performance. Lin et al. [ 18 ] demonstrate that periodic averaging can outperform large-batch synchronous training at scale. Federated averaging (FedAvg) [ 23 ] further popularizes delayed synchronization in decentralized settings."
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS4.p2.1",
+    "text": "Wang et al. [ 30 ] address the parameter drift problem inherent in periodic averaging by introducing SlowMo, a slow momentum framework applied at synchronization boundaries. SlowMo applies a momentum-filtered correction to the averaged parameters, acting as a low-pass filter over inter-worker divergence. The method demonstrates consistent improvements over both Local SGD and decentralized SGD across image classification and machine translation tasks."
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS4.p3.1",
+    "text": "A separate line of work addresses distributed training across geographically separated sites. Gaia [ 14 ] decouples intra-datacenter communication from inter-datacenter communication using approximate synchronization to approach LAN-speed training over WAN links. DiLoCo [ 7 ] extends periodic synchronization to language model training with inner and outer optimization loops. These works demonstrate that cross-site training requires fundamentally different synchronization strategies than intra-site deployment, a finding consistent with our experimental observations."
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS4.p4.1",
+    "text": "While conceptually related, these approaches are primarily analyzed from an optimization-theoretic perspective. They often assume modified training semantics, decentralized control, or heterogeneous participation. Moreover, these works typically do not focus on practical integration into mainstream PyTorch DistributedDataParallel workflows."
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS4.p5.1",
+    "text": "CPDP is closely related to Local SGD and directly builds on the SlowMo mechanism. Its distinguishing characteristics are operational rather than algorithmic. First, at synchronization boundaries, CPDP performs both gradient AllReduce (providing a synchronized gradient update) and parameter averaging with SlowMo correction, whereas classical Local SGD typically performs only parameter averaging at synchronization steps. This dual-phase reconciliation aims to maintain stronger model consistency across workers, at the cost of additional communication per synchronization step. Second, CPDP operates entirely within the PyTorch DDP abstraction using the no_sync() context manager, without requiring custom communication libraries or modified optimizer definitions. Third, our evaluation focuses on systems-level behavior under real cross-site WAN conditions on the Grid’5000 testbed, rather than asymptotic convergence analysis."
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS4.p6.1",
+    "text": "Importantly, after each synchronization step CPDP restores model-parameter consistency across workers: all replicas hold identical parameters once reconciliation completes. This is consistency at the parameter level and does not imply equivalence to the DDP optimizer trajectory, since optimizer internal states evolve locally between synchronization boundaries (Section 4 )."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "2.5 Summary and Positioning"
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS5.p1.1",
+    "text": "Prior work mainly improves the efficiency of collective communication, scheduling, or runtime execution while preserving per-iteration synchronization. LocalSGD, SlowMo, and geo-distributed methods relax this constraint by reducing synchronization frequency or stabilizing periodic averaging, but they are usually studied outside standard DDP workflows or under different system assumptions."
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS5.p2.1",
+    "text": "CPDP occupies a practical middle ground. It treats synchronization frequency as an execution parameter inside PyTorch DDP, while combining gradient aggregation with SlowMo-stabilized parameter reconciliation. Table 1 summarizes this positioning across communication scheduling, execution reorganization, iteration-level synchronization, and drift control."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "3 Proposed Method"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "3.1 Problem Setting"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS1.p1.1",
+    "text": "We consider supervised learning over dataset 𝒟 with loss function ℓ ⁡ ( θ , ξ ) for mini-batch ξ and model parameters θ ∈ ℝ d . Training is performed across N workers. Let θ i , t denote the model parameters stored on worker i at training step t . At training step t , worker i samples a mini-batch ℬ i , t ⊂ 𝒟 and computes the stochastic gradient"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E1",
+    "text": "| | g i , t ≜ ∇ θ ℓ ​ ( θ i , t , ℬ i , t ) . | | (1)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS1.p2.1",
+    "text": "Let η denote the learning rate. In conventional synchronous data-parallel SGD, gradients are aggregated at every step using AllReduce ,"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E2",
+    "text": "| | g ¯ t = 1 N ​ ∑ i = 1 N g i , t , | | (2)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS1.p2.2",
+    "text": "followed by identical updates across workers:"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E3",
+    "text": "| | θ i , t + 1 = θ i , t − η ​ g ¯ t . | | (3)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS1.p3.1",
+    "text": "This enforces per-step synchronization, introducing a global barrier that may dominate iteration time when communication latency is significant."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Boundary Conditions"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS1.SSS0.Px1.p1.1",
+    "text": "CPDP builds on optimization mechanisms previously studied in LocalSGD [ 26 ] and SlowMo [ 30 ] . As in these works, the loss function is assumed to be smooth and the stochastic gradients are assumed to have bounded variance."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS1.SSS0.Px1.p2.1",
+    "text": "The synchronization period satisfies K ≥ 1 , where K = 1 corresponds to standard synchronous DDP. The SlowMo momentum coefficient satisfies β ∈ [ 0 , 1 ) , with β = 0 reducing the method to parameter averaging without momentum stabilization. The learning rate satisfies η > 0 ."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS1.SSS0.Px1.p3.1",
+    "text": "In practice, the synchronization period and learning rate are coupled. Larger synchronization periods increase the divergence between worker trajectories during local-update phases, making periodic methods more sensitive to aggressive learning-rate scaling. This behavior is observed in the 16-GPU experiments presented in Section 6.4 ."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS1.SSS0.Px1.p4.1",
+    "text": "If the total number of mini-batches is not divisible by K , the last mini-batch of the epoch is treated as a synchronization boundary. This ensures that all workers start the next epoch with identical parameters."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "3.2 Controlled Periodic Data Parallelism"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS2.p1.1",
+    "text": "CPDP introduces a synchronization period K ≥ 1 that regulates communication frequency. We define a synchronization indicator"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E4",
+    "text": "| | s t = { 1 , if ​ t mod K = 0 , 0 , otherwise. | | (4)"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Local update phase"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS2.SSS0.Px1.p1.1",
+    "text": "If s t = 0 , each worker performs an independent SGD update:"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E5",
+    "text": "| | θ i , t + 1 = θ i , t − η ​ g i , t . | | (5)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS2.SSS0.Px1.p1.2",
+    "text": "During this phase, no gradient synchronization is performed, and parameter trajectories may diverge across workers due to independent local SGD updates."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Synchronization phase"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS2.SSS0.Px2.p1.1",
+    "text": "When s t = 1 , CPDP executes a synchronization procedure composed of three stages. First, gradients are aggregated across workers via AllReduce and a synchronized optimizer step is applied:"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E6",
+    "text": "| | θ i , t + 1 = θ i , t − η ​ g ¯ t . | | (6)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS2.SSS0.Px2.p2.1",
+    "text": "Second, to reconcile the parameter divergence accumulated during local updates, CPDP computes the average model across workers:"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E7",
+    "text": "| | θ t + 1 avg = 1 N ​ ∑ i = 1 N θ i , t + 1 . | | (7)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS2.SSS0.Px2.p3.1",
+    "text": "Parameter averaging complements gradient synchronization because the two operations address different sources of divergence. The gradient AllReduce provides a synchronized update at reconciliation steps, whereas parameter averaging removes the drift accumulated during the preceding local-update interval. The averaged parameters then define the reference used by the SlowMo correction. After the correction, all workers hold identical model parameters, while between synchronization boundaries they evolve locally."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS2.SSS0.Px2.p4.1",
+    "text": "Unlike classical LocalSGD, which performs only parameter averaging at synchronization boundaries, CPDP additionally performs a gradient AllReduce step before parameter reconciliation. This provides a synchronized gradient update at reconciliation boundaries while still reducing the frequency of synchronization. In the implementation evaluated in this study, optimizer internal states are not synchronized. CPDP restores parameter consistency after each synchronization boundary, but it does not enforce optimizer-state equivalence with DDP."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "3.3 SlowMo Momentum Stabilization"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS3.p1.1",
+    "text": "To mitigate drift induced by reduced synchronization, CPDP integrates SlowMo momentum [ 30 ] at each synchronization boundary."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS3.p2.1",
+    "text": "Let θ t ref denote the reference model stored after the previous synchronization boundary, and let v t denote the SlowMo velocity with coefficient β ∈ [ 0 , 1 ) . At synchronization:"
+  },
+  {
+    "tag": "table",
+    "id": "S3.EGx1",
+    "text": "| | Δ t | = θ t + 1 avg − θ t ref , | | (8) | | v t + 1 | ← β ​ v t + Δ t , | | (9) | | θ t + 1 new | = θ t ref + v t + 1 , | | (10) | | θ i , t + 1 | ← θ new t + 1 ∀ i , | | (11) | | θ t + 1 ref | ← θ t + 1 new . | | (12)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS3.p3.1",
+    "text": "The SlowMo update applies a momentum-filtered correction between the newly averaged parameters and the previous synchronized reference model. The velocity term v t accumulates these corrections over time, acting as a low-pass filter that smooths abrupt parameter changes between synchronization points."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS3.p4.1",
+    "text": "The complete training procedure of CPDP with SlowMo stabilization is summarized in Algorithm 1 . The algorithm illustrates the alternation between local update phases and synchronization phases, as well as the integration of gradient aggregation, parameter averaging, and SlowMo momentum correction at synchronization boundaries."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "3.4 Communication Complexity"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS4.p1.1",
+    "text": "Let T denote the number of mini-batch steps per epoch. Table 2 compares the collective communication operations per epoch across the three methods evaluated in this work."
+  },
+  {
+    "tag": "table",
+    "id": "S3.T2.2.1",
+    "text": "| Method | Gradient AllReduce | Parameter AllReduce | DDP ( K = 1 ) | T | 0 | LocalSGD ( K ) | 0 | ⌈ T / K ⌉ | CPDP ( K ) | ⌈ T / K ⌉ | ⌈ T / K ⌉"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS4.p2.1",
+    "text": "The counts in Table 2 apply to post-warmup epochs. DDP performs one gradient AllReduce per mini-batch. LocalSGD removes per-step gradient synchronization and averages parameters every K steps. CPDP performs both a gradient AllReduce and a parameter AllReduce at each synchronization boundary. Thus, CPDP is more expensive than LocalSGD per synchronization event, but it provides a synchronized gradient signal before parameter reconciliation, which parameter averaging alone does not provide. This cost–benefit trade-off is evaluated empirically in Section 6.2 , where exposed synchronization time is profiled directly. In our implementation, optimizer states remain local between synchronization boundaries. During warmup, CPDP and LocalSGD temporarily use K = 1 ; all reported wall-clock times include this warmup cost."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "4 Implementation"
+  },
+  {
+    "tag": "p",
+    "id": "S4.p1.1",
+    "text": "This section describes the implementation of CPDP within a standard distributed deep learning framework. The implementation is designed to integrate with existing distributed training pipelines without modifying model architectures, loss functions, or communication libraries."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "4.1 Distributed Execution Environment"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.p1.1",
+    "text": "CPDP is implemented as an execution-layer extension over PyTorch DDP using the NCCL backend for inter-GPU communication. Each training process is bound to a single GPU and participates in a global process group initialized through environment-variable-based distributed launch. The implementation supports both single-node multi-GPU and multi-node deployments over Ethernet interconnects. No modifications to NCCL primitives, collective algorithms, or backend communication libraries are introduced."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.p2.1",
+    "text": "Training data are partitioned using PyTorch’s DistributedSampler to ensure disjoint mini-batches across workers. For intra-site experiments, synchronized Batch Normalization is employed to maintain consistent statistics across workers. For the cross-site WAN experiments, synchronized Batch Normalization is disabled and per-worker BatchNorm statistics are used instead, to avoid adding an additional batch-level synchronization operation over the high-latency WAN link. This setting matches the cross-site configuration used in the reported experiments. Evaluation is performed without distributed sampling to ensure correct global accuracy measurement."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.p3.1",
+    "text": "For cross-site experiments, the distributed process group spans nodes located at different Grid’5000 sites, connected over the WAN. NCCL communication in this configuration uses TCP sockets over the site-to-site network link. No special configuration of NCCL transport or routing is applied; the default NCCL socket-based backend is used for all inter-node communication in both intra-site and cross-site deployments."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "4.2 Synchronization Control Mechanism"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.p1.1",
+    "text": "The central mechanism of CPDP is the explicit control of gradient synchronization frequency during backpropagation. Given synchronization period K , gradient AllReduce is enabled only every K mini-batch steps, or at the final step of an epoch to ensure that model replicas remain synchronized before the next epoch begins."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.p2.1",
+    "text": "This behavior is implemented using DDP’s no_sync() context manager on non-synchronization steps, which suppresses DDP’s gradient reduction hooks while preserving local gradient computation. On synchronization steps, nullcontext() is used, allowing DDP’s default NCCL-based AllReduce to execute during the backward pass."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.p3.1",
+    "text": "At each training step, CPDP follows a fixed execution order. First, loss.backward() is called under the appropriate synchronization context. On synchronization steps, DDP’s gradient AllReduce is triggered during the backward pass, producing averaged gradients on all workers. On local steps, the no_sync() context suppresses gradient communication. Second, optimizer.step() is applied. On synchronization steps, the optimizer update uses the averaged gradients produced by DDP. On local steps, each worker updates its parameters using its own local gradients. Third, on synchronization steps only, CPDP calls slowmo.synchronize() . This operation averages model parameters across workers, applies the SlowMo correction, and writes the reconciled values back to the model parameters using param.data.copy_() . This step modifies only model parameter tensors. It does not modify optimizer internal states such as SGD momentum buffers or AdamW first- and second-moment estimates."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Implication for Optimizer State"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.SSS0.Px1.p1.1",
+    "text": "Optimizer internal states therefore remain local between synchronization boundaries. CPDP restores equality of model parameters after each reconciliation step, but it does not enforce optimizer-state equivalence with standard DDP. The method should therefore be interpreted as a parameter-reconciliation strategy with local optimizer state, not as an exact replication of the DDP optimizer trajectory."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.SSS0.Px1.p2.1",
+    "text": "This distinction is relevant for both SGD and AdamW experiments. In the ResNet experiments, SGD momentum buffers are local. In the ViT-S experiments, AdamW moment estimates are also local. Explicit optimizer-state reconciliation is a possible implementation variant, but it was not used in the experiments reported in this study."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.SSS0.Px1.p3.1",
+    "text": "Importantly, CPDP operates purely at the parameter synchronization layer. It does not modify optimizer update rules, model architectures, loss functions, or NCCL communication primitives."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "4.3 Training Protocol"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS3.p1.1",
+    "text": "All experiments employ cosine annealing learning-rate scheduling with linear warmup. For intra-site ResNet-50 scaling experiments, the base learning rate is scaled linearly with global batch size following standard practice, from LR = 0.1 at global batch size 256 up to LR = 0.4 at global batch size 1024. For the main cross-site WAN experiment, we use a fixed learning rate of LR = 0.1 for all three synchronization strategies and report LR = 0.4 separately as a learning-rate sensitivity setting. During warmup epochs, CPDP temporarily reverts to fully synchronous execution ( K = 1 ) to stabilize early optimization dynamics; after warmup, the configured synchronization period is restored. Learning-rate updates are applied consistently across all workers."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS3.p2.1",
+    "text": "The same codebase is used across all synchronization configurations, differing only in the control parameter K . To ensure deterministic behavior, random seeds are initialized deterministically while incorporating the process rank to ensure reproducibility across runs while avoiding identical sampling across workers, and non-deterministic CUDA optimizations are disabled. This design ensures that observed differences in performance and convergence arise exclusively from synchronization control rather than auxiliary system optimizations."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "4.4 Instrumentation"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS4.p1.1",
+    "text": "The training loop is instrumented to record per-epoch metrics including training loss, training accuracy, test accuracy, wall-clock epoch time, and throughput (images per second). Epoch time is further decomposed into four components: forward pass time ( T fwd ), backward pass time ( T bwd ), explicit parameter synchronization time ( T comm ), and residual overhead."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS4.p2.1",
+    "text": "For DDP, T comm is not measured explicitly because gradient AllReduce operations are overlapped with the backward pass by the NCCL backend. As a result, communication time is partially hidden within the backward computation phase. For CPDP and LocalSGD, T comm captures the explicit parameter AllReduce and SlowMo correction performed outside the backward pass. This decomposition enables the estimation of DDP’s backward-time inflation proxy as discussed in Section 6 ."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS4.p3.1",
+    "text": "In addition, the number of gradient synchronization events and parameter reconciliation operations are tracked per epoch. All metrics are logged in structured CSV format with per-epoch granularity to support reproducibility and post-hoc analysis."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "5 Experimental Setup"
+  },
+  {
+    "tag": "p",
+    "id": "S5.p1.1",
+    "text": "This section describes the experimental setup used to evaluate CPDP, including the hardware platform, training workloads, synchronization configurations, and evaluation metrics. All experiments are designed to isolate the impact of synchronization frequency while preserving identical optimization and system conditions."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "5.1 Experimental Platform"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS1.p1.1",
+    "text": "Experiments are conducted on the Grid’5000 testbed, a large-scale distributed systems research infrastructure in France [ 1 ] ."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Intra-site cluster (Nancy)"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS1.SSS0.Px1.p1.1",
+    "text": "The graffiti cluster provides GPU-enabled nodes used for all intra-site scaling experiments. Each node contains two Intel Xeon Silver 4110 CPUs (8 cores per CPU), four NVIDIA GeForce RTX 2080 Ti GPUs, 128 GB of system memory, and a 10 Gb Ethernet interconnect. Intra-site experiments scale from 4 GPUs (1 node) to 16 GPUs (4 nodes), with inter-node communication over the 10 Gb Ethernet network."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Cross-site deployment (Nancy ↔ Sophia)"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS1.SSS0.Px2.p1.1",
+    "text": "Cross-site experiments deploy 4 GPUs on a graffiti node in Nancy and 4 GPUs on an esterel node in Sophia, for a total of 8 GPUs across two geographic sites. The esterel node provides identical CPUs and GPUs (RTX 2080 Ti), 96 GB of system memory, a 1 Gb Ethernet interface, and a 40 Gb InfiniBand adapter. In our experiments, inter-site communication occurs over the Ethernet network using NCCL’s TCP socket transport, without exploiting InfiniBand acceleration. The measured round-trip latency between sites is approximately 16.6 ms. The two sites also differ in local interface bandwidth (10 Gb Ethernet at Nancy, 1 Gb Ethernet at Sophia), so the effective cross-site throughput is bounded by the slower 1 Gb link and the inter-site path. This asymmetry is part of the realistic WAN setting we evaluate; all three synchronization strategies are compared under identical network conditions, so it affects each method equally."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS1.SSS0.Px2.p2.1",
+    "text": "Nodes are reserved in exclusive mode to avoid interference from co-located workloads. The software stack consists of Python 3.9, PyTorch 2.4, CUDA 11.8, and NCCL 2.18. Distributed training uses PyTorch DistributedDataParallel with NCCL collectives. No custom communication primitives or backend modifications are introduced."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS1.SSS0.Px2.p3.1",
+    "text": "To ensure reproducibility, random seeds are fixed for each run using three independent seeds (42, 123, 777). CUDA deterministic execution is enabled and distributed process initialization is synchronized across workers. Each configuration is executed three times using the different seeds, and reported results correspond to the mean and standard deviation across these runs."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS1.SSS0.Px2.p4.1",
+    "text": "No mixed-precision training, gradient compression, gradient sparsification, model sharding, or memory-saving techniques are used. All results reflect pure synchronization-control effects."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "5.2 Training Workloads"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS2.p1.1",
+    "text": "We evaluate synchronization control across four configurations designed to test different aspects of the communication–accuracy trade-off."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "ResNet-50 on CIFAR-100 (Intra-site Strong Scaling)"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS2.SSS0.Px1.p1.1",
+    "text": "We train ResNet-50 [ 12 ] on CIFAR-100 using SGD with momentum (0.9) and weight decay ( 5 × 10 − 4 ). This workload is used for the primary scaling study from 4 to 16 GPUs. The per-GPU batch size is fixed at 64, yielding global batch sizes from 256 (4 GPUs) to 1024 (16 GPUs). The learning rate is scaled linearly with global batch size (base LR = 0.1 at batch size 256). Training runs for 100 epochs with 5 warmup epochs and cosine annealing."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "ResNet-50 on CIFAR-100 (Cross-site WAN)"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS2.SSS0.Px2.p1.1",
+    "text": "The same ResNet-50 architecture is trained across the Nancy–Sophia WAN link on 8 GPUs (4 per site). For this configuration, the per-GPU batch size is 128, yielding a global batch size of 1024. The main cross-site WAN experiment uses a fixed learning rate of 0.1 for all three synchronization strategies. This configuration is reported as a stable WAN training setting rather than as a linear learning-rate scaling experiment. To characterize aggressive learning-rate scaling in this regime, we additionally report a cross-site LR = 0.4 diagnostic over three seeds, using the main β = 0.3 configuration and applying the same linearly scaled learning rate identically to all three methods. Under this setting, DDP ( K = 1 ) reaches 77.39 ± 0.70 % , LocalSGD ( K = 2 ) reaches 77.31 ± 1.04 % , and CPDP ( K = 2 ) reaches 76.65 ± 0.93 % . The three methods produce close peak accuracies relative to the observed inter-seed variability, with DDP marginally ahead. This contrasts with the fixed LR = 0.1 WAN protocol, under which CPDP improves over both baselines. We therefore interpret CPDP as improving the accuracy–time trade-off under stable synchronization configurations rather than universally dominating DDP across all learning-rate regimes, and we adopt LR = 0.1 as the main WAN comparison while reporting LR = 0.4 as a sensitivity result. The aggressive scaling also increases inter-run variability relative to the LR = 0.1 protocol; for example, CPDP increases from ± 0.11 % at LR = 0.1 to ± 0.93 % at LR = 0.4 , consistent with the drift mechanism documented in Section 6.4 ."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "ResNet-50 on TinyImageNet (Dataset Generality)"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS2.SSS0.Px3.p1.1",
+    "text": "To verify generalization beyond CIFAR-100, we train ResNet-50 on TinyImageNet (200 classes, 64 × 64 resolution) at two scales: 4 GPUs (1 node) and 12 GPUs (3 nodes). Hyperparameters follow the CIFAR-100 configuration with appropriate adjustments for the larger dataset."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "ViT-S on CIFAR-100 (Architecture Generality)"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS2.SSS0.Px4.p1.1",
+    "text": "To evaluate behavior on transformer architectures, we train ViT-S [ 6 ] on CIFAR-100 using AdamW with learning rate 5 × 10 − 4 and weight decay 0.05. Training runs for 200 epochs at three scales (4, 6, and 8 GPUs). This workload exhibits a higher compute-to-communication ratio than ResNet-50, allowing assessment of synchronization control when computation dominates iteration time."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "5.3 Training Configuration"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS3.p1.1",
+    "text": "Table 3 summarizes the optimizer settings and training hyperparameters used for each workload. All synchronization strategies (DDP, CPDP, and LocalSGD) share identical optimizer configurations, batch sizes, and learning rate schedules at each scale. Only the synchronization strategy differs across configurations."
+  },
+  {
+    "tag": "table",
+    "id": "S5.T3.2.1",
+    "text": "| Parameter | ResNet-50 | ViT-S | Dataset | CIFAR-100 / TinyImageNet | CIFAR-100 | Batch size (per GPU) | 64 (intra) / 128 (cross) | 64 | Base learning rate | 0.1 | 5 × 10 − 4 | LR scaling | Linear intra-site; fixed LR = 0.1 cross-site; LR = 0.4 sensitivity | Fixed | Optimizer | SGD (mom. 0.9) | AdamW | Weight decay | 5 × 10 − 4 | 0.05 | Epochs | 100 | 200 | Warmup epochs | 5 (CIFAR-100) / 10 (TinyImageNet) | 20 | LR schedule | Cosine | Cosine | SlowMo β | 0.3 | 0.3 | Sync period K | 1, 2, 4, 8 | 1, 2 | Seeds | 42, 123, 777"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS3.p2.1",
+    "text": "The value β = 0.3 is used as the fixed CPDP configuration in the main experiments. Warmup is fixed within each workload and shared by all synchronization strategies compared in the same table. We use 5 warmup epochs for ResNet-50/CIFAR-100, 10 warmup epochs for ResNet-50/TinyImageNet, and 20 warmup epochs for ViT-S/CIFAR-100. As the SlowMo coefficient sensitivity analysis in Section 6.6 shows, β = 0.3 attains the highest mean accuracy within the stable range, while overly large values destabilize training."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS3.p3.1",
+    "text": "The synchronization period K determines the number of local updates performed between synchronization steps, with K = 1 corresponding to fully synchronous DDP."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS3.p4.1",
+    "text": "Table 4 details the GPU scaling configurations used in the intra-site scaling study. The per-GPU batch size is fixed at 64, and the learning rate is scaled linearly with the global batch size following standard large-batch training practice."
+  },
+  {
+    "tag": "table",
+    "id": "S5.T4.2",
+    "text": "| Label | GPUs | Nodes | Global BS | LR | g4 | 4 | 1 | 256 | 0.10 | g6 | 6 | 2 | 384 | 0.15 | g8 | 8 | 2 | 512 | 0.20 | g12 | 12 | 3 | 768 | 0.30 | g16 | 16 | 4 | 1024 | 0.40"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "5.4 Synchronization Strategies"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS4.p1.1",
+    "text": "We compare three synchronization strategies. The first baseline is standard synchronous data parallelism (DDP), corresponding to a synchronization period K = 1 , where gradient AllReduce is performed at every mini-batch step and no parameter averaging is applied."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS4.p2.1",
+    "text": "The second baseline is LocalSGD, where workers perform local updates between synchronization points and periodically average parameters across workers using AllReduce, without gradient synchronization at the averaging step and without momentum correction. The primary comparison uses K = 2 , and additional synchronization-period sensitivity experiments evaluate K = 4 and K = 8 where specified."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS4.p3.1",
+    "text": "The third method is CPDP, where workers also perform local updates between synchronization points, but at synchronization steps gradients are first aggregated via AllReduce, followed by parameter averaging and SlowMo momentum correction. The primary comparison uses K = 2 , with additional sensitivity experiments at larger synchronization periods."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS4.p4.1",
+    "text": "More generally, synchronization occurs whenever t mod K = 0 . Workers therefore perform up to K − 1 local updates between two synchronization steps. When K = 1 , synchronization occurs at every iteration, corresponding to standard synchronous data-parallel training (DDP)."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS4.p5.1",
+    "text": "During warmup epochs, both CPDP and LocalSGD temporarily operate with K = 1 to stabilize early optimization. After warmup, the configured synchronization period is restored. All other hyperparameters remain identical across the three methods."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS4.p6.1",
+    "text": "For the synchronization period ablation ( K -sweep), we additionally evaluate CPDP and LocalSGD at K ∈ { 4 , 8 , 16 , 32 , 64 } on the 8-GPU configuration. Values with K ≥ 16 are treated as exploratory boundary-condition runs rather than recommended operating points."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "5.5 Evaluation Methodology"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS5.p1.1",
+    "text": "Performance is evaluated using several complementary metrics. Model quality is measured using test accuracy on the held-out dataset, averaged across three independent runs. Unless otherwise stated, reported test accuracy refers to the peak (best) test accuracy over the 100-epoch run. For the main accuracy comparisons, we additionally report statistical significance using Welch’s two-sided t -test over the three random seeds, computed on this same peak test-accuracy metric. Given the limited number of seeds, we interpret p -values alongside the reported inter-run variability and treat borderline cases conservatively. System performance is evaluated using the total wall-clock training time across all epochs and the achieved throughput measured in processed images per second. To analyze the sources of execution time, we decompose epoch duration into forward pass time ( T fwd ), backward pass time ( T bwd ), explicit synchronization time ( T comm ), and residual overhead. In addition, we record the number of gradient synchronization and parameter reconciliation events per epoch. This decomposition enables the estimation of DDP’s backward-time inflation as discussed in Section 6 . All metrics are aggregated using collective operations to ensure correctness, and accuracy evaluation is performed in inference mode without gradient computation."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS5.p2.1",
+    "text": "To ensure a fair comparison, all methods use identical model architectures, datasets, and hyperparameters at each scale, and only the synchronization strategy differs between configurations. Each experiment is executed for the same number of epochs, and results are reported as the mean and standard deviation across three independent runs. For intra-site scaling experiments, linear learning-rate scaling with respect to global batch size is applied uniformly across all methods. For the main cross-site WAN experiment, a fixed learning rate is used for all synchronization strategies to provide a stable WAN training configuration. In each configuration, DDP, LocalSGD, and CPDP use the same optimizer settings, batch size, learning-rate schedule, and number of epochs, so no synchronization strategy benefits from method-specific tuning. Under these controlled conditions, observed performance differences can be attributed directly to the synchronization mechanism."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "6 Results and Discussion"
+  },
+  {
+    "tag": "p",
+    "id": "S6.p1.1",
+    "text": "This section presents the evaluation of CPDP across intra-site scaling, cross-site WAN training, and multiple architectures and datasets. We compare three synchronization strategies: DDP, LocalSGD, and CPDP under identical conditions at each scale. We first present the cross-site WAN results, then analyze DDP’s backward-time inflation proxy, followed by intra-site scaling, generality experiments, and the synchronization period ablation."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "6.1 Cross-site WAN Training"
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS1.p1.1",
+    "text": "The cross-site configuration represents the most communication-constrained setting in our evaluation: 8 GPUs split across Nancy (graffiti, 10 GbE) and Sophia (esterel, 1 GbE), with approximately 16.6 ms round-trip latency between sites. Table 5 presents the results."
+  },
+  {
+    "tag": "table",
+    "id": "S6.T5.2.1",
+    "text": "| Method | K | Peak Acc. (%) | Time (s) | vs DDP (pp) | DDP | 1 | 73.84 ± 0.23 | 4959 ± 65 | – | LocalSGD | 2 | 74.12 ± 0.75 | 6922 ± 65 | + 0.28 | LocalSGD | 4 | 74.51 ± 0.22 | 4170 ± 41 | + 0.67 | CPDP | 2 | 76.12 ± 0.11 | 7203 ± 129 | + 2.28 | CPDP | 4 | 76.28 ± 0.34 | 𝟒𝟐𝟕𝟓 ± 𝟓𝟗 | + 2.44"
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS1.p2.1",
+    "text": "Under the fixed LR = 0.1 WAN protocol, CPDP improves over both baselines at both evaluated synchronization periods. At K = 2 , CPDP attains 76.12 % ( + 2.28 percentage points over DDP) with the lowest inter-run standard deviation. At K = 4 , CPDP attains 76.28 % ( + 2.44 percentage points over DDP and + 1.77 percentage points over LocalSGD at the same synchronization period) while also reducing average wall-clock time by approximately 13.8 % relative to DDP ( 4275 s versus 4959 s on average). The two CPDP settings are not statistically different in accuracy (Welch’s two-sided t -test, p = 0.50 ), so K = 4 should not be read as more accurate than K = 2 ; its advantage is that it reaches the same accuracy level while reducing average training time below DDP. Thus, within the cross-site regime, increasing the synchronization period from K = 2 to K = 4 preserves CPDP’s accuracy advantage while turning its wall-clock cost into a wall-clock saving."
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS1.p3.1",
+    "text": "However, the per-step global synchronization barrier in DDP, combined with the high latency of the cross-site WAN link, exposes each iteration to network latency and synchronization variability. As discussed in Section 6.2 , DDP’s backward time increases substantially in the cross-site setting because gradient AllReduce is launched during the backward pass and overlapped with computation. This increase should not be interpreted as pure blocked communication time, but it indicates that DDP’s backward phase is strongly affected by WAN communication. This behavior correlates with the lower peak test accuracy observed for DDP in the cross-site setting."
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS1.p4.1",
+    "text": "By contrast, CPDP reduces the number of WAN synchronization events by a factor of K compared to DDP and replaces them with explicit synchronization phases performed after local update intervals. This reduces the exposure of the optimization process to WAN latency and network variability, resulting in more stable worker trajectories and improved peak test accuracy. Welch’s two-sided t -test over three seeds, computed on the same peak test-accuracy metric reported in the table, gives p = 0.0008 for CPDP K = 2 vs. DDP and p = 0.042 for CPDP K = 2 vs. LocalSGD K = 2 . Both differences are statistically significant at the 0.05 level, though the latter is interpreted conservatively given the small number of seeds. At K = 4 , CPDP improves over DDP with p = 0.0010 and over LocalSGD at the same synchronization period with p = 0.0031 , both significant at the 0.05 level."
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS1.p5.1",
+    "text": "Figure 1 visualizes these peak test accuracy results under the fixed LR = 0.1 cross-site configuration."
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS1.p6.1",
+    "text": "To quantify the effect at the conservative K = 2 periodic setting, Table 6 compares each method’s cross-site accuracy against its intra-site accuracy at the same GPU count (8 GPUs). The two settings correspond to different deployment regimes by design: the intra-site point follows the linear-scaling protocol of the strong-scaling study, whereas the cross-site point uses the stable WAN learning rate. The comparison therefore characterizes end-to-end degradation between two realistic operating conditions rather than isolating WAN latency as a single controlled variable."
+  },
+  {
+    "tag": "table",
+    "id": "S6.T6.2",
+    "text": "| Method | Intra (%) | Cross (%) | Δ | DDP | 78.94 ± 0.50 | 73.84 ± 0.23 | − 5.10 | LocalSGD | 77.36 ± 0.19 | 74.12 ± 0.75 | − 3.24 | CPDP | 77.97 ± 0.44 | 76.12 ± 0.11 | − 1.85"
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS1.p7.1",
+    "text": "DDP suffers the largest degradation ( − 5.10 percentage points) when moving from intra-site to cross-site training, whereas CPDP exhibits the smallest degradation ( − 1.85 percentage points), retaining most of its intra-site accuracy. At the conservative K = 2 periodic setting, CPDP therefore demonstrates the smallest degradation across the evaluated deployment regimes."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "6.2 Communication Pressure and Direct Profiling"
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS2.p1.1",
+    "text": "In PyTorch DDP, gradient AllReduce is launched through autograd hooks and overlapped with the backward pass via NCCL bucketed communication. As a result, DDP does not expose a separate communication-time term in simple wall-clock instrumentation. The portion of time that is truly blocked on communication cannot be measured from epoch timers alone; it would require CUDA/NCCL trace-level profiling. The CPDP timing used in this proxy corresponds to the K = 2 cross-site configuration, so the proxy should be interpreted for the conservative periodic setting rather than for the K = 4 configuration."
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS2.p2.1",
+    "text": "We therefore report a backward-time inflation proxy rather than an exact blocked-communication measurement. For DDP, T bwd includes backward computation, overlapped gradient communication, and any synchronization waiting exposed during the backward pass. For CPDP, gradient AllReduce is suppressed during local steps using no_sync() , so its measured backward time corresponds to the periodic execution path without per-step gradient synchronization. However, this should not be interpreted as a pure-compute baseline. The CPDP backward path is not identical to the DDP backward path because DDP communication hooks are suppressed during local steps and PyTorch’s execution context differs under no_sync() . We define the backward-time inflation proxy as:"
+  },
+  {
+    "tag": "table",
+    "id": "S6.E13",
+    "text": "| | Δ ​ T bwd = T bwd DDP − T bwd CPDP | | (13)"
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS2.p4.1",
+    "text": "This proxy should not be interpreted as pure communication time or as the fraction of time blocked on the WAN link. It measures the increase in observed backward-pass time under DDP relative to the periodic execution path used by CPDP. The value may include overlapped gradient communication, synchronization waiting, and execution-context differences introduced by DDP communication hooks and the use of no_sync() . We use it only as an indicator of communication pressure inside DDP’s backward phase, not as a direct decomposition of communication and computation."
+  },
+  {
+    "tag": "table",
+    "id": "S6.T7.2",
+    "text": "| Scale | T bwd DDP | T bwd CPDP | Δ ​ T bwd | % Epoch | g4 | 17.5s | 15.5s | 2.0s | 6.9% | g8 | 16.5s | 12.1s | 4.4s | 18.9% | g12 | 15.1s | 10.4s | 4.7s | 23.6% | g16 | 11.5s | 7.8s | 3.7s | 23.6% | g8 (cross) | 46.8s | 26.3s | 20.5s | 41.6%"
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS2.p5.1",
+    "text": "Table 7 shows that DDP’s backward-time inflation proxy increases from 6.9 % at g4 to 18.9 % at g8 and reaches 23.6 % at g12–g16. The plateau between g12 and g16 suggests that intra-site communication pressure saturates under this 10 Gb Ethernet deployment. In contrast, the cross-site WAN configuration reaches 41.6 % , indicating substantially stronger communication pressure inside DDP’s overlapped backward phase. The intra-site and cross-site rows correspond to different deployment regimes, so the increase in absolute backward time across these regimes reflects the network environment rather than a change in local compute. As discussed above, this proxy should not be interpreted as pure blocked communication time; it is used only as an indicator of the extent to which DDP’s backward phase is affected by communication and synchronization behavior."
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS2.p6.1",
+    "text": "This observation provides a possible explanation for the accuracy behavior observed in Section 6.1 : the fully synchronous DDP execution path exposes every iteration to WAN-sensitive gradient synchronization, even though part of that communication is overlapped with computation. CPDP reduces the number of gradient synchronization events through local-update phases and explicit reconciliation boundaries, which lowers exposure to WAN latency at the cost of explicit reconciliation overhead."
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS2.p7.1",
+    "text": "The backward-time inflation proxy above is useful for comparing communication pressure across scales, but it remains an indirect estimate because it is derived from differences in observed backward-pass time rather than from direct profiling of synchronization events. To complement this proxy, we therefore add direct exposed-synchronization profiling experiments. We first report the cross-site WAN profiler, where communication exposure is most critical, and then report the intra-site profiler for representative scales."
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS2.p8.1",
+    "text": "This profiler measures the exposed time associated with collective synchronization events under the same cross-site deployment as Table 5 . In contrast to the backward-time proxy in Table 7 , this measurement is not based on subtracting DDP and CPDP backward-pass durations. It therefore avoids the main limitation of the proxy, namely that no_sync() changes the autograd execution context during local steps. We use the profiler to quantify exposed synchronization time directly and retain the proxy only as a scale-wise indicator of communication pressure."
+  },
+  {
+    "tag": "table",
+    "id": "S6.T8.2.1",
+    "text": "| Method | K | Syncs/epoch | Per-sync | Exposed/epoch | Compute floor | DDP | 1 | 48 | 0.83 s | 40.0 s | 8.9 s | LocalSGD | 2 | 24 | 1.66 s | 39.9 s | 8.9 s | CPDP | 2 | 24 | 1.66 s | 40.0 s | 8.8 s | LocalSGD | 4 | 12 | 1.71 s | 20.5 s | 8.9 s | CPDP | 4 | 12 | 1.70 s | 20.5 s | 9.0 s"
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS2.p9.1",
+    "text": "Table 8 confirms that the compute floor is nearly identical across methods ( 8.8 – 9.0 s per epoch), so the observed differences are driven primarily by synchronization behavior. DDP performs 48 synchronization events per epoch and exposes about 40.0 s of synchronization time. At K = 2 , CPDP and LocalSGD perform only 24 synchronization events, but each event is roughly twice as expensive as a DDP event; consequently, their total exposed synchronization time remains comparable to DDP."
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS2.p10.1",
+    "text": "This should be interpreted together with the operation counts in Table 2 . At K = 2 , CPDP performs ⌈ T / 2 ⌉ gradient AllReduce operations and ⌈ T / 2 ⌉ parameter AllReduce operations, giving the same order of collective-operation count as DDP’s T per-step gradient AllReduce operations, but with a different placement in the training step. DDP launches its gradient AllReduce operations inside the backward pass, where they are overlapped with computation and therefore appear as backward-time inflation rather than as a separate reconciliation phase. CPDP, by contrast, still performs synchronized backward steps at reconciliation boundaries and additionally exposes parameter reconciliation after the optimizer step. This explains why CPDP at K = 2 improves accuracy and stability but does not reduce wall-clock time: the end-to-end time in Table 5 reflects backward-pass inflation, explicit reconciliation, and residual overhead, not exposed synchronization time alone."
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS2.p11.1",
+    "text": "At K = 4 , the periodic methods perform only 12 synchronization events per epoch. Since the per-event cost remains approximately constant, exposed synchronization time drops to about 20.5 s, roughly half of DDP’s value. This is consistent with the wall-clock results in Table 5 , where CPDP at K = 4 preserves its accuracy advantage while reducing average training time below DDP. CPDP and LocalSGD have nearly identical exposed synchronization time at the same K , indicating that their main difference lies in how the synchronized information is used for optimization rather than in measured synchronization cost at this profiler granularity. These exposed-synchronization times quantify synchronization-boundary exposure at the granularity of our profiler; they do not isolate the tensor-only SlowMo update separately."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Intra-site exposed synchronization"
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS2.SSS0.Px1.p1.1",
+    "text": "Table 9 reports the same direct profiling for the intra-site configurations. Exposed synchronization time is much lower than in the WAN setting, remaining in the 3 – 10 s range per epoch. At each scale, DDP and CPDP at K = 2 expose similar total synchronization time, confirming that the reduced frequency of CPDP can be offset by a heavier reconciliation boundary on fast intra-site links. The matched compute floors confirm that the measurements were collected under controlled execution conditions."
+  },
+  {
+    "tag": "table",
+    "id": "S6.T9.2",
+    "text": "| Scale | Method | Exposed/epoch | Compute floor | g4 | DDP ( K = 1 ) | 3.2 s | 6.7 s | g4 | CPDP ( K = 2 ) | 4.2 s | 6.6 s | g8 | DDP ( K = 1 ) | 9.8 s | 7.6 s | g8 | CPDP ( K = 2 ) | 9.9 s | 7.6 s | g12 | DDP ( K = 1 ) | 9.6 s | 8.6 s | g12 | CPDP ( K = 2 ) | 10.0 s | 8.6 s | g16 | DDP ( K = 1 ) | 7.4 s | 9.0 s | g16 | CPDP ( K = 2 ) | 7.7 s | 9.0 s"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "6.3 Intra-Site Strong Scaling"
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS3.p1.1",
+    "text": "Table 10 reports accuracy across all three methods from 4 to 16 GPUs on the intra-site graffiti cluster. All methods use the same linear LR scaling rule (Section 5 )."
+  },
+  {
+    "tag": "table",
+    "id": "S6.T10.2",
+    "text": "| GPUs | DDP | LocalSGD | CPDP | CPDP–LSGD | 4 | 79.03 ± 0.28 | 78.70 ± 0.22 | 79.37 ± 0.14 | + 0.67 | 6 | 78.74 ± 0.09 | 78.12 ± 0.34 | 78.60 ± 0.41 | + 0.48 | 8 | 78.94 ± 0.50 | 77.36 ± 0.19 | 77.97 ± 0.44 | + 0.61 | 12 | 78.30 ± 1.25 | 77.12 ± 2.92 | 78.62 ± 0.64 | + 1.50 | 16 | 76.94 ± 0.76 | 66.25 ± 2.06 | 72.20 ± 1.77 | + 5.95"
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS3.p2.1",
+    "text": "The scaling results show three main trends. First, CPDP consistently outperforms LocalSGD at every scale, by margins ranging from + 0.48 percentage points (g6) to + 5.95 percentage points (g16). This confirms that the dual-phase synchronization in CPDP (gradient AllReduce followed by parameter averaging with SlowMo) provides stronger optimization trajectories than parameter averaging alone. The advantage grows with scale: at g16, LocalSGD collapses to 66.25 % under the linear learning rate scaling ( LR = 0.4 ), while CPDP retains 72.20 % ."
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS3.p3.1",
+    "text": "Second, CPDP remains competitive with DDP at scales where inter-node communication contributes meaningfully to iteration time. At g4 (single node), CPDP achieves 79.37 % versus DDP’s 79.03 % . At g12 (3 nodes), CPDP achieves 78.62 % versus DDP’s 78.30 % , with lower inter-run standard deviation ( ± 0.64 % versus ± 1.25 % ). This suggests that CPDP’s explicit synchronization phases provide more controlled communication behavior when inter-node communication becomes significant."
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS3.p4.1",
+    "text": "Third, the accuracy gap between periodic methods and DDP widens at g16, where the aggressive learning rate ( LR = 0.4 ) combined with reduced synchronization frequency leads to larger divergence. This is consistent with known effects of large-batch training with linear LR scaling [ 18 ] . Tuning the learning rate scaling strategy at very large global batch sizes remains an open question for all periodic synchronization methods."
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS3.p5.1",
+    "text": "All periodic methods in Table 10 use K = 2 . As shown in Section 6.6 , higher synchronization periods improve throughput while trading off accuracy at this scale. Furthermore, the g16 degradation observed under linear LR scaling is addressed in Section 6.4 , where a more conservative learning-rate setting brings all three methods to within 0.31 percentage points of each other, with CPDP achieving the highest mean accuracy."
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS3.p6.1",
+    "text": "To quantify degradation with scale, Table 11 reports the accuracy drop relative to the g4 baseline for each method. This captures how well each strategy maintains model quality as communication overhead grows with scale."
+  },
+  {
+    "tag": "table",
+    "id": "S6.T11.2",
+    "text": "| Method | g4 → g6 | g4 → g8 | g4 → g12 | g4 → g16 | DDP | − 0.29 | − 0.09 | − 0.73 | − 2.09 | LocalSGD | − 0.58 | − 1.34 | − 1.58 | − 12.45 | CPDP | − 0.77 | − 1.40 | − 0.75 | − 7.17"
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS3.p7.1",
+    "text": "At small-to-medium scales, all three methods degrade similarly. They diverge at larger scales: at g12, CPDP ( − 0.75 pp) matches DDP ( − 0.73 pp) and improves over LocalSGD ( − 1.58 pp). At g16, CPDP ( − 7.17 pp) is more robust than LocalSGD ( − 12.45 pp), although DDP degrades least overall ( − 2.09 pp), consistent with its fully synchronous optimization."
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS3.p8.1",
+    "text": "Figure 2 summarizes the scaling behavior across all methods. CPDP consistently improves over LocalSGD at every scale, confirming that the dual-phase reconciliation stabilizes periodic synchronization. However, DDP remains the most stable approach under linear learning-rate scaling, particularly at the largest scale of 16 GPUs."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "6.4 Learning-Rate and Stabilization Sensitivity at Scale"
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS4.p1.1",
+    "text": "The intra-site scaling results in Table 10 show accuracy degradation at 16 GPUs for periodic methods under aggressive linear learning-rate scaling (LR = 0.4 ). To determine whether this degradation is an inherent limitation of periodic synchronization or can be recovered under a more conservative setting, we reduce the learning rate to LR = 0.2 for all three methods. For CPDP, we use the main β = 0.3 setting and additionally report a diagnostic run at LR = 0.2 , β = 0.5 to illustrate the sensitivity to the SlowMo coefficient."
+  },
+  {
+    "tag": "table",
+    "id": "S6.T12.2",
+    "text": "| Method | Aggressive LR = 0.4 | LR reduced LR = 0.2 | CPDP diagnostic LR = 0.2 , β = 0.5 | DDP | 76.94 ± 0.76 | 77.95 ± 0.12 | – | LocalSGD | 66.25 ± 2.06 | 77.86 ± 0.21 | – | CPDP | 72.20 ± 1.77 | 78.17 ± 0.21 | 74.31 ± 0.18"
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS4.p2.1",
+    "text": "Reducing the learning rate from LR = 0.4 to LR = 0.2 substantially improves all methods at 16 GPUs. DDP improves from 76.94 ± 0.76 % to 77.95 ± 0.12 % , while LocalSGD recovers from 66.25 ± 2.06 % to 77.86 ± 0.21 % . CPDP also recovers strongly under the main β = 0.3 setting, improving from 72.20 ± 1.77 % to 78.17 ± 0.21 % . This shows that the degradation observed under aggressive linear learning-rate scaling is not an inherent failure of periodic synchronization alone; it reflects the coupling between learning rate, scale, synchronization frequency, and stabilization."
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS4.p3.1",
+    "text": "The additional CPDP diagnostic run at LR = 0.2 , β = 0.5 reaches only 74.31 ± 0.18 % , confirming that the SlowMo coefficient also matters at large scale. Thus, for CPDP, the large-scale recovery from 72.20 % to 78.17 % is obtained by reducing the learning rate while keeping the main β = 0.3 setting fixed. The β = 0.5 diagnostic therefore supports the choice of β = 0.3 in the main experiments."
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS4.p4.1",
+    "text": "Figure 3 summarizes these results: the 16-GPU degradation is largely an interaction with the learning rate rather than a failure of periodic synchronization alone, with the SlowMo coefficient acting as a secondary stability factor."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "6.5 Architecture and Dataset Generality"
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS5.p1.1",
+    "text": "To confirm that the observed patterns are not specific to ResNet-50 on CIFAR-100, we evaluate on ViT-S and TinyImageNet."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "ViT-S on CIFAR-100"
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS5.SSS0.Px1.p1.1",
+    "text": "Table 13 presents results for ViT-S trained with AdamW for 200 epochs."
+  },
+  {
+    "tag": "table",
+    "id": "S6.T13.2",
+    "text": "| GPUs | DDP | LocalSGD | CPDP | 4 | 60.83 ± 0.22 | 60.40 ± 0.36 | 60.78 ± 0.17 | 6 | 60.53 ± 0.45 | 59.66 ± 0.60 | 60.04 ± 0.38 | 8 | 59.51 ± 0.09 | 59.26 ± 0.33 | 59.90 ± 0.44"
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS5.SSS0.Px1.p2.1",
+    "text": "Across scales the three methods remain close, with CPDP at least matching LocalSGD and tracking DDP. At g4 and g6, DDP is marginally highest, with CPDP within 0.05 – 0.49 percentage points of DDP and above LocalSGD. At g8, CPDP attains the highest mean accuracy ( 59.90 % versus 59.51 % for DDP and 59.26 % for LocalSGD), although the difference from DDP is within the inter-run standard deviation. CPDP exceeds LocalSGD at every scale. These results show that the dual-phase synchronization behavior observed on SGD-trained ResNet-50 workloads also extends to AdamW-trained transformers. For the ViT-S experiments, CPDP uses the same parameter-level reconciliation mechanism as in the ResNet-50 experiments; AdamW moment estimates are not explicitly synchronized."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "TinyImageNet"
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS5.SSS0.Px2.p1.1",
+    "text": "Table 14 presents results on TinyImageNet (200 classes, 64 × 64 resolution) using ResNet-50."
+  },
+  {
+    "tag": "table",
+    "id": "S6.T14.2",
+    "text": "| GPUs | DDP | LocalSGD | CPDP | 4 | 68.15 ± 0.07 | 68.27 ± 0.19 | 68.50 ± 0.31 | 12 | 66.36 ± 0.09 | 64.14 ± 0.49 | 65.83 ± 0.26"
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS5.SSS0.Px2.p2.1",
+    "text": "At 4 GPUs (single node), all three methods perform within 0.5 percentage points of each other, confirming that CPDP introduces no penalty when communication is negligible. At 12 GPUs (3 nodes), all methods degrade relative to the g4 baseline, but by different amounts: DDP drops by 1.79 points, CPDP by 2.67 points, and LocalSGD by 4.13 points. CPDP therefore tracks DDP within roughly half a point at this scale while improving over LocalSGD by + 1.69 points ( 65.83 % versus 64.14 % ), the largest CPDP–LocalSGD margin among the generality workloads. This indicates that the dual-phase reconciliation in CPDP preserves accuracy better than parameter averaging alone as inter-node communication increases, while plain periodic averaging (LocalSGD) is the most sensitive to scale on this dataset."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "6.6 Synchronization Period Ablation"
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS6.p1.1",
+    "text": "To characterize the trade-off between synchronization frequency, accuracy, and training time, we evaluate CPDP and LocalSGD at multiple synchronization periods on 8 GPUs (Table 15 ). This sweep uses seed 42 and is intended to illustrate the trend across synchronization periods, not to provide a statistically validated ranking; single-seed values may therefore differ slightly from the three-seed means reported in Table 10 . All methods in this sweep use the same global batch size (512) and the same LR = 0.2 schedule."
+  },
+  {
+    "tag": "table",
+    "id": "S6.T15.2",
+    "text": "| Method | K | Acc. (%) | Time (s) | Speedup | DDP | 1 | 78.53 | 1759 | 1.00 × | CPDP | 2 | 78.22 | 1993 | 0.88 × | CPDP | 4 | 77.68 | 1660 | 1.06 × | CPDP | 8 | 76.09 | 1496 | 1.18 × | CPDP | 16 | 69.39 | 1418 | 1.24 × | CPDP | 32 | 63.70 | 1377 | 1.28 × | CPDP | 64 | 56.82 | 1351 | 1.30 × | LocalSGD | 2 | 77.01 | 1978 | 0.89 × | LocalSGD | 4 | 76.32 | 1656 | 1.06 × | LocalSGD | 8 | 76.03 | 1493 | 1.18 × | LocalSGD | 16 | 71.48 | 1411 | 1.25 × | LocalSGD | 32 | 63.17 | 1371 | 1.28 × | LocalSGD | 64 | 59.00 | 1348 | 1.31 ×"
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS6.p2.1",
+    "text": "The K -sweep highlights three main observations. First, in the practical range of small synchronization periods ( K ≤ 4 ), CPDP improves over LocalSGD by + 1.21 percentage points at K = 2 ( 78.22 % versus 77.01 % ) and + 1.36 points at K = 4 ( 77.68 % versus 76.32 % ), and matches it at K = 8 ( 76.09 % versus 76.03 % ). The dual-phase reconciliation in CPDP is most effective when synchronization remains frequent enough to control model drift while still reducing communication. At larger periods, both methods lose substantial accuracy as workers diverge between reconciliation points, and the ranking between them is no longer the relevant comparison."
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS6.p3.1",
+    "text": "Second, accuracy decreases with K while throughput increases, tracing a clear accuracy–time frontier. At K = 4 , CPDP reaches 77.68 % , within 0.85 points of DDP ( 78.53 % ), at a 1.06 × speedup while synchronizing four times less frequently; this is the most favorable operating point in this intra-site setting. At K = 8 , CPDP retains 76.09 % at a 1.18 × speedup. At K = 2 , where synchronization is still frequent, the explicit reconciliation phases place both periodic methods slightly below DDP in runtime ( 0.88 × and 0.89 × ) on this fast intra-site interconnect."
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS6.p4.1",
+    "text": "Third, the exploratory large-period sweep ( K ∈ { 16 , 32 , 64 } ) identifies the boundary beyond which periodic synchronization is no longer effective for this workload: accuracy falls from the high- 70 s at K ≤ 4 to the high- 60 s at K = 16 and the high- 50 s at K = 64 , while speedup saturates near 1.30 × . The communication savings remain real, but beyond a moderate K the accuracy loss dominates. The useful range for this workload is therefore K ∈ { 2 , 4 } , with K = 8 as the upper bound where accuracy stays within a few points of DDP."
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS6.p5.1",
+    "text": "Consistent with the timing results in Table 15 , increasing K reduces the number of synchronization boundaries and improves wall-clock speedup, but the accuracy loss becomes dominant beyond moderate values of K . Thus, the useful operating region is determined by the accuracy–time trade-off, not by communication reduction alone."
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS6.p6.1",
+    "text": "The cross-site results in Table 5 confirm that the best K is environment-dependent. Intra-site, K = 4 gives the best accuracy–time trade-off; cross-site, moving from K = 2 to K = 4 preserves a statistically comparable CPDP accuracy level while reducing average time from 7203 s to 4275 s. Thus, K should be selected for the communication environment rather than fixed a priori."
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS6.p7.1",
+    "text": "In intra-site configurations, where communication latency is substantially lower, K = 4 or K = 8 provide stronger accuracy–throughput trade-offs. A broader WAN-specific sweep beyond K = 4 , potentially combined with adaptive learning-rate schedules or parameter-drift mitigation mechanisms, remains an interesting direction for future work."
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS6.p8.1",
+    "text": "Figure 4 plots the resulting accuracy–time frontier across synchronization periods."
+  },
+  {
+    "tag": "table",
+    "id": "S6.T16.2",
+    "text": "| β | Peak acc. (%) | Final acc. (%) | Late-epoch std | 0.0 | 78.74 ± 0.17 | 78.64 ± 0.14 | 0.071 | 0.3 | 79.38 ± 0.13 | 79.19 ± 0.13 | 0.069 | 0.5 | 78.90 ± 0.33 | 78.84 ± 0.33 | 0.087 | 0.7 | 76.77 ± 0.24 | 76.71 ± 0.17 | 0.229 | 0.9 | 31.56 ± 1.08 | 1.00 ± 0.00 | —"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "SlowMo Coefficient Sensitivity"
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS6.SSS0.Px1.p1.1",
+    "text": "Table 16 shows that CPDP is stable for moderate SlowMo coefficients. The best mean peak accuracy is obtained at β = 0.3 ( 79.38 % ), with the lowest late-epoch standard deviation. The difference between β = 0.3 and β = 0.5 is modest and not statistically significant over three seeds (Welch’s two-sided t -test, p = 0.12 ), so we do not claim optimality. However, larger values degrade stability: β = 0.7 reduces accuracy, and β = 0.9 collapses training. We therefore use β = 0.3 as the fixed CPDP configuration in the main experiments and leave a joint search over β , K , and the learning-rate schedule to future work."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "6.7 Discussion"
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS7.p1.1",
+    "text": "The experiments show that synchronization frequency is a practical systems parameter for distributed training. Its useful range depends on the network, the workload compute-to-communication ratio, and the amount of parameter drift tolerated between synchronization points. In fast intra-site settings, DDP remains highly competitive because communication is largely overlapped with backpropagation. In this regime, CPDP is most useful when K is large enough to reduce synchronization overhead but still small enough to avoid excessive drift."
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS7.p2.1",
+    "text": "The cross-site WAN results show a different behavior. Under the fixed LR = 0.1 WAN protocol, CPDP at K = 2 improves accuracy but remains slower than DDP because reconciliation is still frequent. At K = 4 , the lower synchronization frequency reduces exposed synchronization time and yields both higher accuracy and lower wall-clock time than DDP. This confirms that the best synchronization period is environment-dependent rather than fixed a priori."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Practical guidance for selecting K"
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS7.SSS0.Px1.p1.1",
+    "text": "The profiler provides a measurement-based basis for choosing K . Since each CPDP reconciliation boundary is roughly twice as costly as a single DDP synchronization (Table 8 ), savings appear only when the reduced synchronization frequency outweighs this per-boundary cost: at K = 2 the effects cancel, whereas at K = 4 exposed synchronization time falls to roughly half. A practical rule is to increase K until exposed synchronization no longer dominates the epoch, then stop before accuracy degrades. In our experiments, this points to K = 4 for both the intra-site and WAN settings, with K = 2 as the conservative stable starting point."
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS7.SSS0.Px1.p2.1",
+    "text": "Across periodic methods, CPDP generally improves over LocalSGD in the practical range K ≤ 4 , indicating that gradient reconciliation plus SlowMo stabilization provides stronger consistency than parameter averaging alone. However, the large- K sweep shows that communication reduction cannot be pushed indefinitely: beyond moderate K , local drift dominates and accuracy decreases sharply. CPDP therefore improves the accuracy–time trade-off only when the synchronization period, learning rate, and stabilization coefficient are jointly suitable."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Limitations"
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS7.SSS0.Px2.p1.1",
+    "text": "The current study is empirical and limited to 4–16 GPUs, one cross-site WAN pair, and vision workloads. CPDP builds on LocalSGD and SlowMo under the smoothness and bounded-variance assumptions stated in Section 3.1 , but we do not provide a new convergence theorem for the combined update under WAN delay, heterogeneous communication cost, and local optimizer states. We also do not compare with gradient compression methods such as PowerSGD [ 29 ] , which are orthogonal to synchronization-frequency control. The implementation reconciles model parameters but not optimizer internal states; SGD momentum buffers and AdamW moment estimates remain local between synchronization boundaries. Future work should study adaptive K selection, for example by treating K as a learnable parameter through differentiable-programming approaches [ 27 , 2 ] , as well as larger NLP workloads, higher-latency WAN settings, and optimizer-state reconciliation."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "7 Conclusion"
+  },
+  {
+    "tag": "p",
+    "id": "S7.p1.1",
+    "text": "This paper studied synchronization frequency as a controllable systems parameter for communication-constrained data-parallel training. We evaluated CPDP, a PyTorch-DDP-compatible strategy that alternates local updates with a dual reconciliation step combining gradient AllReduce and SlowMo parameter averaging."
+  },
+  {
+    "tag": "p",
+    "id": "S7.p2.1",
+    "text": "On Grid’5000, CPDP improved over LocalSGD across the practical synchronization range and achieved the strongest accuracy–time trade-off in the cross-site WAN setting. Under the fixed LR = 0.1 WAN protocol, CPDP improved over DDP by + 2.28 percentage points at K = 2 but with additional wall-clock time. At K = 4 , it improved over DDP by + 2.44 percentage points while reducing average training time by 13.8 % . Direct profiling confirmed that increasing the synchronization period reduces exposed synchronization time in the WAN setting."
+  },
+  {
+    "tag": "p",
+    "id": "S7.p3.1",
+    "text": "The results also show that synchronization control is not universally beneficial without tuning. Large synchronization periods and aggressive learning rates can degrade periodic methods, while more conservative learning-rate settings can recover performance. Overall, CPDP demonstrates that synchronization frequency, when combined with drift-aware reconciliation, can improve distributed training behavior under communication constraints."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Data availability"
+  },
+  {
+    "tag": "p",
+    "id": "Sx1.p1.1",
+    "text": "The implementation and experiment configurations will be made publicly available after publication of the manuscript."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Acknowledgments"
+  },
+  {
+    "tag": "p",
+    "id": "Sx2.p1.1",
+    "text": "This research was supported by the National Center for Scientific and Technical Research (CNRST), Morocco, under the PhD-Associate Scholarship (PASS) program."
+  },
+  {
+    "tag": "p",
+    "id": "Sx2.p2.1",
+    "text": "Experiments presented in this paper were carried out using the Grid’5000 testbed, supported by a scientific interest group hosted by Inria and including CNRS, RENATER, and several universities and other organizations (see https://www.grid5000.fr )."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "References"
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Appendix A Additional Experimental Results"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p1.1",
+    "text": "This appendix provides additional experimental results that complement the analysis presented in Section 6 . The figures included here illustrate convergence behavior, communication–accuracy trade-offs, and additional workload evaluations across architectures and datasets. These plots are not required for the main narrative but provide additional transparency regarding training dynamics."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "A.1 Training Convergence Curves"
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS1.p1.1",
+    "text": "Figure 5 and Figure 6 show the full training convergence curves for ResNet-50 on CIFAR-100 at two representative scales (8 GPUs and 16 GPUs). Curves correspond to the mean test accuracy across three independent runs, with shaded regions indicating the standard deviation."
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS1.p2.1",
+    "text": "At 8 GPUs (Figure 5 ), all methods converge to similar peak test accuracy values, with DDP achieving the highest peak test accuracy and CPDP consistently outperforming LocalSGD throughout training. The curves show that CPDP stabilizes optimization trajectories relative to LocalSGD, which exhibits slightly noisier convergence."
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS1.p3.1",
+    "text": "At 16 GPUs (Figure 6 ), the effect of large-batch learning rate scaling becomes more pronounced. LocalSGD diverges early under the linear scaling rule, while CPDP maintains a more stable trajectory. DDP remains the most stable method under these conditions, consistent with the scaling results reported in Section 6.3 ."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "A.2 Accuracy–Time Trade-Off"
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS2.p1.1",
+    "text": "To better illustrate the relationship between wall-clock efficiency and model quality, Figure 7 illustrates the relationship between wall-clock training time and test accuracy for the 8-GPU configuration. The figure is included only as a qualitative view of training dynamics; the quantitative accuracy–time comparison is reported in the main tables. CPDP retains higher peak test accuracy than LocalSGD while maintaining comparable training speed."
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS2.p2.1",
+    "text": "For the cross-site configuration, the accuracy–time relationship is shown in Figure 8 . The figure highlights the strong impact of WAN communication on fully synchronous training."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "A.3 Additional Workloads"
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS3.p1.1",
+    "text": "We include additional training curves for the ViT-S and TinyImageNet workloads to illustrate convergence behavior across architectures and datasets."
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS3.p2.1",
+    "text": "Figure 9 shows convergence curves for ViT-S on CIFAR-100. The ordering remains broadly consistent with the main results: CPDP consistently improves over LocalSGD and remains close to DDP. At 8 GPUs, CPDP obtains the highest mean accuracy, although the difference from DDP remains within the observed inter-run variability."
+  },
+  {
+    "tag": "p",
+    "id": "A1.SS3.p3.1",
+    "text": "Figure 10 presents convergence curves for ResNet-50 on TinyImageNet at 12 GPUs. The results show minimal differences between synchronization strategies at early stages of training, with CPDP maintaining stable convergence as scale increases."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Instructions for reporting errors"
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the methods listed below:"
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "Tip: You can select the relevant text first, to include it in your report."
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "Our team has already identified the following issues . We appreciate your time reviewing and reporting rendering errors we may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability should not be a barrier to accessing research. Thank you for your continued support in championing open access for all."
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion , and welcome developer contributions ."
+  }
+]

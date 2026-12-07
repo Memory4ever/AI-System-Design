@@ -1,0 +1,1908 @@
+PAGE 1
+Evaluating Large Language Models for Symbolic Security
+                                Protocol Analysis
+
+
+     Paolo Modesti, Syed Ahmed, Ioannis Sfyrakis, Derek Enodolomwanyi
+
+                    Teesside University, Middlesbrough, United Kingdom
+
+
+
+
+
+Abstract
+Security protocol verification relies on formal tools such as ProVerif and OFMC.
+This study evaluates whether LargeLanguage Models (LLMs)can perform com-
+parable analysis. We test GPT and DeepSeek in chat and reasoning modes over
+three runs on 130 obfuscated AnB/AnBx protocols covering 388 security goals,
+scored against ProVerif and OFMC. Chat models reach 69 to 81% recall at
+precision below 31%. Reasoning models reverse this trade-off, reaching 66.5%
+precision for GPT and 45.4% for DeepSeek, but detect just over half the attacks.
+DeepSeek’s two modes share one underlying model, so the comparison isolates
+reasoning itself, which raises precision from 27.2% to 45.4%. The GPT contrast
+spans a model-version change and is only suggestive. All models perform worst
+on authentication goals: reasoning models detect well under half of injective
+and non-injective agreement attacks, whereas chat models over-flag them at low
+precision. Confidentiality is the exception, with F1 up to 95.7% in reasoning
+mode. Verdicts are unstable across runs, identical on 89.7% of goals for GPT
+but 74.0% for DeepSeek. Self-reported confidence is uniformly high yet shows
+no meaningful correlation with correctness. On this benchmark LLMs do not
+match formal verification, but may serve, at best, as pre-screening filters.
+Keywords:Security Protocols, Verification, Large Language Models
+
+
+1.  Introduction
+
+    Security protocols govern how connected entities establish confidentiality,
+integrity, and authenticity during communication. Even when the underlying
+cryptographic primitives are sound, subtle flaws in protocol logic can expose
+entire systems to attack. The Needham–Schroeder public-key protocol, for in-
+stance, was considered secure for 17 years before Lowe demonstrated a man-in-
+the-middle attack that broke its authentication guarantees [1].
+
+
+
+    Email addresses:p.modesti@tees.ac.uk(Paolo Modesti),D3776360@tees.ac.uk(Syed
+Ahmed),i.sfyrakis@tees.ac.uk(Ioannis Sfyrakis),E4481445@tees.ac.uk(Derek
+Enodolomwanyi)
+
+PAGE 2
+    Formal verification tools such as ProVerif [2] and OFMC [3] provide mathe-
+matically rigorous analysis of protocol security properties under the Dolev–Yao
+attacker model [4]. ProVerif translates protocol specifications into Horn clauses
+and can prove security for an unbounded number of sessions, whereas OFMC
+employssymbolicconstraintsolvingforefficientdetectionofattacktraceswithin
+a bounded session scope. These tools are highly effective, yet each carries prac-
+tical limitations in termination, boundedness, or state-space explosion.
+    The recent emergence of Large Language Models (LLMs) capable of multi-
+step reasoning has sparked interest in whether such models can perform secu-
+rity analysis tasks that have traditionally been the preserve of formal meth-
+ods. Chain-of-thought prompting and dedicated reasoning architectures have
+improved LLM performance on logical and mathematical tasks, raising the pos-
+sibility of symbolic protocol analysis [5]. Nevertheless, serious concerns remain
+about the reliability of LLM outputs: hallucinations, overconfident incorrect
+verdicts, and high sensitivity to prompt phrasing have all been documented
+across application domains.  Prior work [6, 7, 8] has focused on using LLMs
+to generate formal models or to translate protocol descriptions into structured
+representations, with correctness ultimately deferred to a dedicated verification
+tool. To the best of our knowledge, no study has yet systematically compared
+the security verdicts produced directly by an LLM against those of state-of-
+the-art formal verification tools while simultaneously contrasting chat-style and
+reasoning-oriented model configurations from different providers.
+    This paper addresses that gap through a comparative evaluation of OpenAI
+GPT and DeepSeek, each assessed in both chat and reasoning modes.  Only
+the DeepSeek pair is a like-for-like contrast, since its two modes are the same
+underlying model run without and with its chain-of-thought, whereas the GPT
+pair also spans a model-version change and is therefore only suggestive of a
+pure reasoning effect (Section 6.2). We developed a Python pipeline that sub-
+mits 130 obfuscated protocols, specified in theAnB/AnBxnotation, to each
+model via their respective APIs, and collects structured JSON verdicts. Each
+verdict comprises a binary classification (attack foundorno attack), a con-
+fidence score, a textual justification, and an optional two-session attack trace.
+These outputs are evaluated against three formal sources: ProVerif, the primary
+benchmark owing to its unbounded session coverage, and OFMC at one and at
+two sessions. A waterfall priority scheme consolidates the three into adefinitive
+verdict covering all 388 goals, and we additionally report metrics against each
+source separately, using precision, recall, F1-score, and accuracy. The chat and
+the reasoning models were evaluated over three independent runs on the full
+dataset of 130 protocols and 388 security goals, with 95% confidence intervals
+obtained from a cluster bootstrap that resamples protocols.
+    The work offers four main contributions:
+   1.An automated pipeline for LLM-based security protocol analysis that inte-
+       grates protocol obfuscation, a carefully engineered zero-shot prompt, and
+       systematic evaluation against formal verification ground truth.
+   2.A comparative analysis of chat and reasoning configurations, showing that
+
+
+                                               2
+
+PAGE 3
+       the two fail in opposite ways. Chat models recall most attacks but hold
+       precision below 31%, whereas reasoning models reach up to 66.5% preci-
+       sion and detect only just over half of the attacks. For DeepSeek, whose
+       two modes share one underlying model, enabling reasoning raises precision
+       from 27.2% to 45.4%.
+
+   3.AnanalysisofLLMconfidencecalibration, showingthatself-reportedcon-
+       fidence scores do not reliably distinguish correct from incorrect verdicts.
+       Both models hold 94–99% confidence on attacks they fail to detect.
+
+   4.Empirical evidence that all evaluated models struggle with injective agree-
+       ment, recovering 38.5% of those attacks for GPT and 40.2% for DeepSeek,
+       and that they consistently miss attacks in specific protocol classes, thereby
+       identifying practical settings in which LLM-based analysis remains unre-
+       liable.
+
+Outline of the paper.The paper is organised as follows.  Section 2 provides
+background on formal protocol verification, theAnB/AnBxnotation, and the
+use of LLMs in security analysis. Section 3 details the research design, model
+selection, prompt engineering, and evaluation metrics. Section 4 describes the
+system architecture and the implementation of the analysis pipeline. Section 5
+presentstheexperimentalresults, includingacomparativeanalysisbetweenchat
+and reasoning models, a breakdown by security goal type, an analysis of the per-
+sistent false negatives and false positives, an inter-run consistency assessment,
+a confidence calibration study, and a cost comparison. Section 6 discusses the
+nature and reliability of LLM-generated security verdicts, the limitations of the
+work, and the practical implications. Section 7 discusses the contribution in the
+context of the existing literature, and Section 8 summarises the findings and
+outlines future research directions.
+
+
+2.  Background
+
+2.1. Formal Verification of Security Protocols
+    The symbolic verification of security protocols relies on the Dolev–Yao ad-
+versary model [4], which abstracts cryptography as symbolic constructors and
+destructors under perfect cryptography. The intruder fully controls the network
+and may intercept, read, modify, inject messages, or initiate arbitrary concur-
+rent sessions.
+    The intruder knowledge may be represented by a set of factsiknows(m), de-
+noting that the intruder knows the termm, and the derivation capabilities are
+given by the closure rules shown in Figure 1. The function symbols of the alge-
+bra are partitioned intopublicfunctions (available to the intruder) andprivate
+functions (not available to the intruder, such as the inverse-key mappinginv(·)).
+Asymmetric encryption, including digital signing, is modelled through the oper-
+ator{·}. Encryption is done with the public key of the intended recipient, and
+
+
+
+                                                3
+
+PAGE 4
+signature with the private key of the signer. Decryption or signature verifica-
+tion is possible only when the corresponding inverse key is known. Symmetric
+encryption is modelled by{|·|}, where the same key is used for both encryption
+and decryption. Tupling, projection, and application of public function symbols
+complete the deduction system. Within this model, a protocol is secure if the in-
+truder can never derive a protected value (secrecy) or if the protocol guarantees
+certain correspondence properties across all admissible execution traces.
+
+             iknows(M).iknows(K)  ⇒ iknows({M}                                       K)          Asymmetric
+ iknows({M}            K).iknows(inv(K)) ⇒ iknows(M)                                  Encryption
+                 iknows({M}                  inv(K)         )  ⇒ iknows(M)
+             iknows(M).iknows(K)  ⇒ iknows({|M|}                                      K)        Symmetric
+       iknows({|M|}           K).iknows(K)  ⇒ iknows(M)                               Encryption
+
+             iknows(M).iknows(N)  ⇒ iknows(M, N)          Tupling
+                       iknows(M, N)  ⇒ iknows(M).iknows(N)   Projection
+
+    iknows(M        1).···.iknows(M           n)  ⇒ iknows(f(M                     1, . . . , Mn))  FunctionApplication
+
+                                Figure 1: Dolev-Yao intruder rules
+
+    Two mature tools that mechanise symbolic protocol analysis are ProVerif
+and OFMC, each with distinct strengths and limitations.
+
+ProVerif.ProVerif [2] translates protocol specifications, expressed in a variant
+of the applied pi-calculus, into a set of Horn clauses and applies a resolution-
+based algorithm to determine what the intruder can derive. It is notable for its
+ability to analyse protocols with an unbounded number of sessions, and it can
+verify secrecy, authentication (as correspondence properties), and some obser-
+vational equivalences. ProVerif has been applied to real-world protocols such as
+TLS [9] and e-voting systems [10]. Its abstraction, however, may introduce false
+attacks (positive approximations) and can sometimes lead to non-termination
+or state explosion on large, complex inputs.
+
+OFMC.The Open-source Fixedpoint Model Checker (OFMC) [11] operates on
+bounded session scenarios, typically one or two concurrent sessions. It combines
+lazy data-types for modelling infinite message structures with a lazy intruder
+technique that generates intruder knowledge only when required, enabling effi-
+cient symbolic constraint solving. OFMC is integrated into the AVISPA frame-
+work and accepts protocol descriptions in theAlice & Bob(AnB) [12] notation,
+making it a convenient tool for early design-time falsification. Its principal lim-
+itation is boundedness: a clean verification result applies only up to the chosen
+session bound, and attacks requiring more concurrent sessions may be missed.
+Moreover, OFMC may experience heavy memory consumption and state explo-
+sion with large protocols.
+
+
+                                                   4
+
+PAGE 5
+    Both tools are sound with respect to their underlying models and produce
+deterministic results, but their practical deployment requires substantial exper-
+tise and computational resources. It is precisely these constraints that motivate
+the exploration of LLM-assisted protocol screening, where a fast, lightweight
+analysis, even if approximate, could help prioritise which protocols require full
+formal verification or expose fundamental design flaws.
+
+2.2. Protocol Specification in AnB and AnBx
+
+
+Protocol:   Example_AnB
+Types:
+      Agent   A,B;
+      Number   Msg , Nonce ;
+      Symmetric_key   K;
+      Function   pk ,sk , hash ;
+      Function   log
+Knowledge:
+      A:   A,B,pk ,sk , inv(pk(A)),inv (sk(A)),hash , log ;
+      B:   A,B,pk ,sk , inv(pk(B)),hash , log
+Actions:
+      B   ->   A:   {Nonce ,B}pk(A)
+      A   ->   B:   {{ Nonce ,B,K} inv (sk(A))}pk(B)
+      B   ->   A:   {| Msg |}K
+      A   ->   B:   {| hash ( Msg ),log (A, Msg)|}K
+Goals:
+      K, Msg   secret   between   A,B
+      A   authenticates   B   on   Msg
+      B   authenticates   A   on   K, Msg
+      inv (pk(A))   secret   between   A
+      inv (sk(A))   secret   between   A
+
+
+                                Figure 2:AnBProtocol Example
+
+    TheAlice& Bob(AnB)[12]notationprovidesanintuitive,message-sequence
+oriented language for describing security protocols. Figure 2 shows anAnBpro-
+tocol that uses asymmetric encryption and a challenge–response mechanism to
+establish a fresh symmetric key and to exchange a confidential payload with
+mutual authentication. The abstract functionspkandskmodel asymmetric en-
+cryption and signing keys, respectively, whileinvis a private function mapping
+a public key to its associated private key, preventing the intruder from comput-
+ing private keys from public ones. The goals of the example protocol include
+secrecy of the exchanged key and payload, as well as injective agreement on the
+payload between both parties, following the hierarchy of authentication goals
+introduced by Lowe [13].
+    TheAnBxlanguage [14] extendsAnBwith an explicit channel abstraction
+that captures the security guarantees expected of the underlying communication
+medium.AnBxsupports the four channel types originally defined inAnB:
+
+    •A→B: an insecure channel, offering no protection.
+
+
+
+                                                 5
+
+PAGE 6
+    •A→•B: a confidential channel, guaranteeing that only the intended recip-
+       ient can read the message.
+
+    •A•→B: an authenticated channel, guaranteeing message origin without
+       confidentiality.
+
+    •A•→•B: a secure channel, combining confidentiality and authentication.
+
+AnBxalso supports a richer notation for channels (specifying originators, veri-
+fiers, and intended recipients), includingforwardingchannels that preserve se-
+curity across intermediate agents, alongside private function declarations and
+user-definable macros. AnAnBxspecification (Figure 3) can be compiled au-
+tomatically into an equivalentAnBspecification or into a formal model for
+ProVerif [15], enabling cross-tool verification. An optionalDefinitionssection
+can be specified inAnBx, containing macros.
+
+
+Protocol:   Example_AnBx
+Types:
+      Agent   A,B;
+      Certified   A,B;
+      Number   Msg ;
+      SymmetricKey   K;
+      Function   [Agent , Number   ->   Number ]   log
+Knowledge:
+      A:   A,B, log ;
+      B:   B,A, log
+Actions:
+      A   ->   B,   @(A|B|B):   K
+      B   ->   A:   {| Msg |}K
+      A   ->   B:   {| hash ( Msg ),log (A,Msg)|}K
+Goals:
+      K, Msg   secret   between   A,B
+      A   authenticates   B   on   Msg
+      B   authenticates   A   on   K, Msg
+
+
+                                Figure 3:AnBxProtocol Example
+
+    Security goals inAnB/AnBxare classified into two broad families: authen-
+tication goals and secrecy goals.
+
+Authentication goals.Lowe’s hierarchy [13] defines four authentication levels;
+we consider the two strongest.Non-injective agreementguarantees that the two
+principalsagreeonasetofdatavalues,butallowsasinglerunoftheresponderto
+be paired with multiple initiator runs.Injective agreementadditionally requires
+a one-to-one correspondence between the initiator and responder runs, thereby
+ruling out replay attacks. Weaker forms (aliveness and weak agreement) are not
+examined here.
+
+Secrecy goals.Secrecy properties express that certain terms remain unknown
+to the Dolev–Yao intruder.Weak secrecyholds if the intruder cannot derive the
+
+
+                                                  6
+
+PAGE 7
+protected value from observed messages and allowed deduction steps.Strong se-
+crecyrequires that the intruder cannot distinguish protocol executions in which
+the secret is replaced by an alternative value [16]. This is the standard notion
+of secrecy inAnB/AnBx.
+
+2.3. Large Language Models for Security Analysis
+    Large Language Models(LLMs) are fundamentally next-token predictors
+trained on vast text corpora, yet through scaling and alignment they have ac-
+quired the ability to perform multi-step reasoning when guided by appropriate
+prompting strategies [17].Chain-of-thought(CoT) prompting [18] encourages
+the model to generate intermediate reasoning steps before producing a final
+answer, which has been shown to improve performance on arithmetic, common-
+sense, and symbolic tasks. More recently, dedicatedreasoning models, such as
+OpenAI’s o-series [19] and DeepSeek-R1 [20], have been trained with reinforce-
+ment learning to produce extended internal CoTs before emitting a response.
+Thesemodelshavedemonstratedstate-of-the-artresultsonscientificandmathe-
+maticalbenchmarks[5], raisingthequestionofwhethertheycantacklesymbolic
+security protocol verification.
+    Nevertheless, LLM outputs remain unreliable. Hallucinations, overconfident
+incorrect verdicts, and high sensitivity to prompt wording are well-documented
+across domains. In the security context, models may exhibit reasonable theo-
+retical understanding but struggle to translate that understanding into correct,
+concrete analyses [8]. Furthermore, uncertainty in LLMs arises from multiple
+sources: input ambiguity, reasoning chain instability, parameter uncertainty,
+and prediction variability across runs [21]. This study operationalises the no-
+tion of uncertainty through aconfidencescore (1–100) that the model is asked
+to self-report, allowing us to examine calibration quality.
+    Prior work on LLMs for cryptographic protocols has focused mostly ongen-
+eratingformal models or translating informal descriptions into structured rep-
+resentations, leaving the soundness check to a dedicated tool.  P2FGPT [6]
+uses an LLM-based Generator–Checker–Modifier loop to produce ProVerif dec-
+larations fromAnB-style specifications but reports that models can introduce
+errors while correcting previous ones. Mao et al. [7] propose a staged pipeline
+for symbolic model generation, achieving correct outputs in 10 out of 18 cases.
+CryptoFormalEval [8] integrates an LLM agent with the Tamarin prover [22],
+using Tamarin’s feedback to guide the agent’s analysis. In all these works, the
+LLM is an assistant to, not a substitute for, the formal verification tool. No
+study has yet treated the LLM as the primary verifier and directly compared
+its security verdicts against those of state-of-the-art formal tools across multiple
+model families and reasoning modes.
+    Effective prompt engineering is essential for structured tasks. In this work,
+we employ zero-shot prompting with a comprehensive system message that de-
+finesthecryptographicnotation, securitygoalsemantics, andastrictJSONout-
+put schema. This approach combines elements of in-context learning, through
+notation definitions, with constrained decoding using JSON format, balancing
+
+
+                                               7
+
+PAGE 8
+reasoningfreedomwithmachine-parseableoutput. However,evencarefullyengi-
+neeredpromptsdonoteliminatethefundamentaluncertaintyofLLM-generated
+security judgements, as we discuss in Section 6.
+
+
+3.  Methodology
+
+3.1. Research Design
+    We empirically compare LLM-generated security verdicts against formally
+verified ground truth. An experimental, multi-run design is employed because
+LLM behaviour is inherently probabilistic and sensitive to subtle prompt vari-
+ations. A single run cannot adequately characterise performance [17, 18]. By
+executing each model configuration several times over the same set of protocols,
+we obtain both per-run classification metrics and inter-run consistency statis-
+tics, enabling an assessment of the stability and repeatability of LLM-based
+protocol analysis.
+
+3.2. Model Selection
+    We selected two LLM providers, OpenAI and DeepSeek, to capture differ-
+ences in training data, model architecture, and optimisation strategy.  Each
+provider was evaluated in two operational modes:
+
+    •Chat mode: GPT-5.2 [23] and DeepSeek (thedeepseek-v4-flashmodel
+      run in non-thinking mode) generate answers directly, without an explicit
+      intermediate reasoning phase.
+
+    •Reasoning mode: GPT-5.4 [24] and DeepSeek v4 Flash are trained to
+      produce extended internal chain-of-thought traces before returning a fi-
+      nal verdict, a capability that has yielded substantial gains on logical and
+      mathematical benchmarks [19, 20].
+
+Comparing these modes tests the hypothesis that explicit, multi-step reasoning
+improves accuracy on symbolic protocol verification tasks.
+
+3.3. Dataset and Protocol Obfuscation
+    Theevaluationdatasetconsistsof130securityprotocolsspecifiedinAnB/AnBx
+notation. They come from a library of canonical examples such as Needham–
+Schroeder public-key, Yahalom, and H530, together with corrected variants and
+industry-inspired designs.  These protocols define 388 distinct security goals,
+covering confidentiality, non-injective and injective authentication agreement,
+and channel guarantees. They are the set distributed with version 2025.09 of
+theAnBxcompiler [15]. Protocols usingAnBxchannel notation are translated
+toAnBand saved back inAnBxformat in order to preserve features like func-
+tion type signatures.
+
+
+
+
+
+                                               8
+
+PAGE 9
+Ground truth.Aground-truthverdictforeachgoalwasestablishedusingformal
+verification tools. ProVerif 2.05 served as the primary benchmark because it
+analyses an unbounded number of sessions and therefore provides the most
+comprehensive attack coverage [25].  OFMC 2022 results at two sessions (14
+goals) and 1-session (4 goals) were used only when ProVerif coverage was absent
+due mostly to inconclusive results (“cannot be proven”), following a waterfall
+priority scheme.
+
+Ground-truth consistency.Because the definitive verdict draws on three formal
+sources, we first checked how far they agree on the goals each pair jointly re-
+solves. ProVerif and single-session OFMC agree on 348 of the 370 goals both
+resolve (94.1%). Of the 22 disagreements, 19 are attacks that ProVerif detects
+and one-session OFMC misses, the multi-session cases that motivate ProVerif’s
+unbounded analysis. ProVerif and two-session OFMC agree on 226 of the 231
+they jointly resolve (97.8%), and one- versus two-session OFMC differ on 20
+of 245 goals, every one of them an attack visible only at two sessions.  This
+monotone pattern, in which more sessions expose more attacks, shows that the
+sources are consistent where they overlap and that their disagreements follow
+from the session bound rather than tool error. The pattern in turn supports the
+ProVerif-first waterfall. In a small residue of goals, 3 against one-session and
+4 against two-session OFMC, the bounded tool flags an attack that ProVerif
+proves absent. These cases most likely reflect differences between the ProVerif
+andOFMCmodeltranslations. ThewaterfallresolvestheminProVerif’sfavour,
+and they are natural candidates for the manual audit discussed in Section 6.2.
+
+Obfuscation.Tomitigatetheriskoftraining-datacontamination,whereamodel
+might recognise a protocol by name and identifier names rather than reason-
+ing about its structure [26, 27], the protocol specifications were subjected to
+atype-aware identifier obfuscationpass before being submitted to the models.
+We implemented a new function in theAnBxcompiler [15] that replaces ev-
+ery user-defined identifier such as agents, nonces, and keys with a fresh name
+that retains a one-letter prefix indicating the identifier’s declared type, for in-
+stance,Afor an agent,Nfor a nonce,Kfor a symmetric key, followed by a unique
+numericindex. FunctionsymbolsandtheDiffie–Hellmangeneratorgareleftun-
+touched. Additionally, the filenames are replaced with neutral labels of the form
+PROTO_0001. This ensures that the LLM receives a syntactically well-formed
+protocol whose structure is intact but whose names cannot be matched to any
+known protocol from its training corpus, forcing it to reason from the symbolic
+message sequence alone.
+
+3.4. Prompt Engineering
+    A carefully engineered zero-shot prompt was designed to elicit structured,
+machine-parseable security analyses without providing worked examples. The
+prompt, dispatched afresh for each protocol, comprises four components:
+   1.Role preamble: instructingthemodeltoactasasymbolicsecurityprotocol
+      verifier operating under the Dolev–Yao model.
+
+
+                                               9
+
+PAGE 10
+   2.Notationreference: definingthecryptographicoperatorsusedinAnB/AnBx
+       with their Dolev–Yao semantics: public-key encryption and signing (pk,
+       sk, inv), symmetric encryption, hashing, tupling, and the four channel
+       types (insecure, confidential, authenticated, secure).
+
+   3.Goal definitions: formally distinguishing non-injective and injective agree-
+       ment, weak and strong secrecy, and channel-oriented confidentiality prop-
+       erties.
+   4.Output schema: a strict JSON object with fields forgoal_id, status
+       (restricted to"attack  found"or"no  attack"),confidence(an inte-
+       ger1–100),justification, and an optionaltwo_session_trace. The
+       schema prohibits an “unknown” option to ensure every goal contributes to
+       a binary classification.
+    The full prompt is available in Appendix A. It requires the model to return
+plain JSON without markdown wrapping and to refer to each protocol only
+by its anonymised identifier. The prompt contains no in-context examples of
+correct analysis, so the model must rely on its pre-trained knowledge of protocol
+analysis.
+
+3.5. Evaluation Metrics
+    Each LLM verdict is compared with the ground-truth verdict at the level of
+individual security goals. We treat"attack  found"as the positive class and
+"no  attack"as the negative class, yielding the usual confusion-matrix entries:
+    •True Positive (TP): LLM and ground truth both indicate an attack.
+
+    •True Negative (TN): both indicate no attack.
+    •False Positive (FP): LLM reports an attack where the formal tools find
+       none.
+    •False Negative (FN): LLM misses an attack that the formal tools confirm.
+
+From these counts, four summary metrics are computed per run:
+
+                          Accuracy=                     TP+TNTP+TN+FP+FN                          (1)
+
+
+                                   Precision=                   TPTP+FP                          (2)
+
+
+                                    Recall=               TPTP+FN                           (3)
+
+                                F1 = 2·  Precision·Recall
+                                          Precision+Recall                .                   (4)
+    Secure goals outnumber vulnerable ones in the dataset, so accuracy alone
+can be misleading [28]. In a security context, a false negative is a missed attack
+
+
+                                               10
+
+PAGE 11
+andcarriesafarhighercostthanafalsepositive, whichmerelytriggersamanual
+review. We therefore treat recall as the primary metric and report precision and
+F1 as complementary views [29].
+
+Confidence calibration.We analyse the model’s self-reported confidence score
+by grouping predictions into confidence bands and plotting the proportion of
+correct verdicts in each band. A well-calibrated model should show accuracy
+rising monotonically with confidence.  A flat or erratic relationship indicates
+unreliable self-assessment.
+
+Inter-run consistency.For each model configuration and each security goal, we
+record the verdict across all runs. A goal isunanimouswhen every run agrees
+andsplitwhen verdicts differ, and we take the majority vote as the aggregate
+verdict.  This analysis exposes the protocols on which the model’s reasoning
+is unstable, and it measures how much a simple ensemble can improve overall
+accuracy [30, 31].
+
+
+Statistical stability.Because goals are associated with protocols, treating indi-
+vidualgoalsasindependentobservationswouldconstitutepseudo-replication[32]
+and produce artificially narrow confidence intervals.  To obtain honest un-
+certainty estimates, we compute 95% confidence intervals via a cluster boot-
+strap [33] that resamples protocols (with replacement) rather than individual
+goals. Each bootstrap iteration draws 130 protocols from the original set, pre-
+serves all goals within each sampled protocol, and recomputes precision, recall,
+F1, and accuracy. The 2.5th and 97.5th percentiles of the resulting distribu-
+tions form the 95% confidence interval. This approach correctly accounts for
+the natural correlation among goals within the same protocol and reflects the
+variability expected when applying the method to a different set of protocols.
+
+4.  Implementation
+    The experimental workflow was realised as a modular Python pipeline whose
+core is the batch-processing script.1 The pipeline automates the full cycle from
+protocol loading to metric computation, ensuring reproducibility and eliminat-
+ing manual transcription errors.
+
+4.1. System Architecture
+    The system operates as illustrated in Figure 4:
+   1.Protocol loading and parsing. The pipeline readsAnB/AnBxfiles from
+       an input directory and the parser strips all comments and extracts the
+       protocol body, which holds the message exchange, together with the list
+       of security goals.
+
+
+
+
+   1The source code, along with all experimental artefacts, is available athttps://github.
+com/arquam-hub/protocol-checker-.
+
+
+                                               11
+
+PAGE 12
+   2.Protocol name obfuscation.The pipeline replaces each protocol name with
+      a neutral label of the formPROTO_0001, even when the name is already
+      anonymised. Theprotocolspecificationsarealreadyobfuscatedasdetailed
+      in Section 3.3.
+
+   3.Prompt construction.The pipeline builds a structured prompt, repro-
+      duced in Appendix A, by combining the obfuscated protocol body with a
+      fixed system message that defines the cryptographic notation, the Dolev–
+      Yao semantics, the security goal types, and the required JSON output
+      schema.
+
+   4.API dispatch.The pipeline submits the prompt concurrently to the Ope-
+      nAI and DeepSeek APIs using Python’sThreadPoolExecutor, and main-
+      tains a separate model-priority list for each provider and mode combina-
+      tion. A per-request timeout guards against unresponsive endpoints, and
+      the pipeline retries failed calls on the next available model in the priority
+      list.
+
+   5.Response parsing and export.The pipeline validates and normalises the
+      JSON body of each API response, then writes it to a CSV file with one
+      row per model per protocol goal. Each row records the goal identifier, the
+      binary verdict, the self-reported confidence score, the textual justification,
+      and metadata such as the timestamp and token usage. The verdict field
+      takes the valueattack_foundorno_attack.
+
+    Afinalstageofthesamepipelinecomputestheevaluationmetrics. Itreadsa
+comparison table that pairs each model’s verdict with the ground-truth label for
+every protocol goal, then sorts each case into a true or false positive or negative.
+From these counts it derives the precision, recall, F1 score, and accuracy for
+each model against each truth source. The stage writes two files: one row per
+case, and a summary of the counts and derived scores reported in Section 5.
+
+4.2. Reasoning Mode Configuration
+    The two providers expose reasoning capabilities through different API inter-
+faces, requiring distinct handling.
+
+OpenAI.Chat-mode requests are sent to the Chat Completions endpoint with
+a temperature of0.1to encourage stable output.  Reasoning-mode requests
+use the Responses API with the parameterreasoning={"effort":    "high"},
+which instructs the model to allocate additional computational budget to its
+internal chain-of-thought process. The system maintains a set of model iden-
+tifiers designated for the Responses API (RESPONSES_API_MODELS) and routes
+calls accordingly.
+
+
+
+
+
+
+
+                                              12
+
+PAGE 13
+                                                                                              Figure 4: Workflow of the protocol-analysis pipeline
+
+
+                                                                       DeepSeek.DeepSeek exposes an OpenAI-compatible REST interface, so the
+                                                                       pipelinesendsbothchatandreasoningrequests throughthesameOpenAIclient
+                                                                       library, pointed at the DeepSeek base URL. Thedeepseek-reasonerendpoint
+                                                                       maps to the DeepSeek v4 Flash model, which rejects several parameters the
+                                                                       chat models accept.  For that endpoint the pipeline strips those parameters,
+                                                                       such astemperature, from the request payload before sending it, which avoids
+                                                                       the API errors documented by DeepSeek [34]. As with OpenAI, the pipeline
+                                                                       keeps a prioritised fallback list of model identifiers for each provider and mode
+                                                                       combination, so it can move to the next model when an endpoint fails.
+
+                                                                       4.3. Evaluation and Output Pipeline
+                                                                           The raw verdicts produced by the LLMs are evaluated by a set of dedicated
+                                                                       routines in a Python program, which implement the following logic:
+
+
+
+                                                                                                                          13
+
+
+
+
+
+
+
+
+
+                    1.  Protocol Load-
+                       ing & Parsing
+                     Read.AnBxfiles,
+                  extract body and goals,
+                      strip comments
+
+
+
+
+                      2.  Obfuscation
+                  Replace protocol names
+                      with neutral IDs
+                       (PROTO_0001)
+
+
+
+
+                 3.  Prompt Construction
+                 Combine obfuscated body
+                 with fixed system message
+                     and JSON schema
+
+
+
+
+                     4.  API Dispatch
+               Submit prompt concurrently to
+                OpenAI and DeepSeek APIs
+                  viaThreadPoolExecutor
+
+
+   OpenAI                                     DeepSeek                   ProVerif / OFMC
+                                                                           Ground Truth
+GPT-5.2 / 5.4                                  v4 Flash
+
+
+
+                    5.  Response Pars-                                   Evaluation Script
+                       ing & Export              CSV output             computes precision,
+                 Validate JSON, normalise,                             recall, F1, confidence
+                   write verdicts to CSV                                calibration, per-goal
+                     (one row per goal)                                     breakdowns
+
+PAGE 14
+    •Ground-truth matching.Each LLM output row is paired with the corre-
+      sponding ground-truth entry using the normalised protocol identifier and
+      goal. A waterfall priority scheme (ProVerif→OFMC 2-session→OFMC
+      1-session) selects the definitive ground-truth verdict per goal; a higher-
+      priority source is used only when it yields a usableattack/no_attack
+      verdict, so a lower-priority source adjudicates goals the preferred source
+      leaves uncovered.
+
+    •Confusion matrix computation.For each model, the pipeline counts true
+      positives, false positives, true negatives, and false negatives, both against
+      each individual ground-truth source and against the definitive verdict. We
+      then derive accuracy, precision, recall, and F1-score from shared formulas.
+
+    •Goal-type disaggregation.The same metrics are computed separately for
+      each security-goal category (confidentiality, secrecy, injective agreement,
+      non-injective agreement, authenticated channel, and secure channel), with
+      goals categorised from theirAnBxstatements; the goal verb separates
+      injective agreement (plainauthenticates) from non-injective agreement
+      (weakly  authenticates),andbaremessage-transmissiongoalsthatmatch
+      no category are excluded.
+
+    •Confidence calibration.Predictions carrying a usable confidence score are
+      grouped by self-reported confidence interval (90–100, 80–89, ...), and the
+      fraction of correct verdicts, which is judged against the definitive verdict,
+      is computed within each interval, emitted both as a CSV table and as a
+      rendered reliability diagram.
+
+    •Inter-run consistency.For configurations with multiple runs, the pipeline
+      aggregates the per-run comparison outputs and records per-goal verdict
+      agreement, the modal verdict, the agreement fraction, and a unanimity
+      flag. It then computes majority-vote metrics and excludes tied goals from
+      the aggregate confusion matrix.
+
+Each analysis is invoked independently and writes its results to CSV for manual
+inspection and downstream plotting.
+
+
+5.  Evaluation
+
+5.1. Experimental Setup
+    All experiments were conducted using the pipeline described in Section 4.
+The chat models used Windows 11 and the reasoning models used macOS 26.5.
+The pipeline can be run on any reasonably modern machine capable of running
+Python v3.12.  API calls were scheduled during off-peak hours to minimise
+latency and rate-limiting. The chat-model experiments employed GPT-5.2 and
+DeepSeekv4Flashruninnon-thinkingmode. Thereasoning-modelexperiments
+employed GPT-5.4 (OpenAI API) and DeepSeek v4 Flash (DeepSeek API). A
+complete cost breakdown is provided in Section 5.8.
+
+
+                                              14
+
+PAGE 15
+Table 1: API pricing per million tokens. Note: the pricing for DeepSeek v4-flash is from June
+2026
+
+       Provider   Model               Input   Output   Cached Input
+       OpenAI    GPT-5.2 (chat)       $1.75   $14.00         $0.175
+       OpenAI    GPT-5.4 (reasoning)   $2.50   $15.00          $0.25
+       DeepSeek  v4 Flash (chat)       $0.14    $0.28        $0.0028
+       DeepSeek  v4 Flash (reasoning)   $0.14    $0.28        $0.0028
+
+              Table 2: Per-run classification counts for chat models (388 goals)
+
+                    Model                   Run     TP     FP     TN     FN
+                                         1      63   174   125    26
+                    DeepSeek Chat        2      59   163   136    30
+                                         3      63   158   141    26
+                                         1      70   187   112    19
+                    GPT Chat             2      71   175   124    18
+                                         3      76   173   126    13
+
+
+    Reasoning-model runsEach reasoning model was evaluated over three in-
+dependent runs on the full dataset of 130 protocols and 388 security goals,
+matching the chat-model protocol.
+    Table 1 summarises the per-token prices at the time of the study [23, 35].
+
+5.2. Chat Model Results
+    Tables 2 and 3 present the per-run classification counts and derived metrics
+for both chat models.  The results reveal a consistent pattern.  Both models
+achievemoderate-to-highrecallbutpoorprecision. GPTchatattainsanaverage
+recall of 81.3%, correctly flagging the majority of true attacks, but its precision
+averages only 28.9%, meaning that fewer than one in three attack claims is
+justified. DeepSeekchatexhibitslowerrecall(69.3%)andsimilarlylowprecision
+(27.2%). The average accuracy of both models hovers around 50%–51%, a figure
+largely driven by the imbalance in the dataset, where secure goals outnumber
+vulnerable ones, and the high false-positive rate.
+    The run-to-run variation is more pronounced for GPT than for DeepSeek.
+GPT’s false-negative count drops from 19 in the first run to 13 in the third,
+while its false-positive count decreases from 187 to 173. This drift suggests a
+shifting internal decision boundary rather than a systematic improvement. The
+modelbecomesslightlymoreconservativeovertime,buttheeffectisinconsistent
+and may reflect the inherent non-determinism of LLM generation. DeepSeek’s
+figures show a comparable mild drift, where false positives ease from 174 to 158
+while false negatives hold near 26–30 and recall stays close to 70%.
+
+5.3. Reasoning Model Results
+    Bothreasoningmodelswereevaluatedoverthreeindependentrunsonthefull
+dataset of 130 protocols and 388 security goals. GPT-5.4 was accessed through
+
+
+                                              15
+
+PAGE 16
+                          Table 3: Per-run metrics for chat models
+
+           Model                   Run     Precision     Recall          F1     Accuracy
+                               1        26.6%   70.8%   38.7%     48.5%
+           DeepSeek Chat       2        26.6%   66.3%   37.9%     50.3%
+                               3        28.5%   70.8%   40.6%     52.6%
+                               1        27.2%   78.7%   40.5%     46.9%
+           GPT Chat            2        28.9%   79.8%   42.4%     50.3%
+                               3        30.5%   85.4%   45.0%     52.1%
+
+
+the OpenAI API, and DeepSeek v4 Flash through DeepSeek API. Verdicts are
+scored against three formal ground-truth sources: OFMC restricted to a single
+session, OFMC at two sessions, and ProVerif. OFMC at one session resolves
+all 388 goals. ProVerif resolves 370, excluding 18 goals it cannot prove. The
+two-session source resolves only 245, with the rest failing to terminate within
+the bounded state-space. Tables 4 and 5 report, respectively, the per-run clas-
+sification counts against the ProVerif benchmark and the run-averaged metrics
+against each source.
+    AgainstProVerif, theprimarybenchmark, GPTreasoningattainsanaverage
+precisionof66.5%andrecallof54.5%(F159.9%), whileDeepSeekattains45.4%
+precision and 57.3% recall (F1 50.6%).  Relative to chat mode, both models
+trade a large share of their false positives for higher precision: GPT’s precision
+more than doubles (66.5% vs. 28.9% in chat) and DeepSeek’s rises to 45.4% (vs.
+27.2%). Both reasoning models detect a slight majority of the true attacks (54–
+57%). Unlike the chat models, both reasoning models achieve higher precision
+at the cost of reduced recall (GPT 54.5%, DeepSeek 57.3%). Because DeepSeek
+chat and reasoning are the same underlying model, v4 Flash run without and
+with its chain-of-thought, the DeepSeek figures isolate the effect of reasoning
+itself. The GPT contrast additionally spans a model-version change from GPT-
+5.2 to GPT-5.4, so it is only suggestive of a pure reasoning effect (Section 6.2).
+Accuracy is high for GPT (83.2%) and moderate for DeepSeek (74.4%), because
+DeepSeek produces far more false positives, which results in 58.3 per run on
+average, against 23.3 for GPT.
+    Table5showsthatprecisionvarieswidelywiththegroundtruth: itishighest
+against OFMC 2-session (GPT 74.7%, DeepSeek 61.3%), where a second session
+confirms many of the goals the models flag, and lowest against OFMC 1-session
+(GPT 54.3%, DeepSeek 37.1%), the most conservative benchmark. Recall, by
+contrast, stays close to constant across sources (GPT 53–56%, DeepSeek 55–
+58%). The attacks the models miss, regardless of which tool defines the ground
+truth, represent a structural blind spot rather than an artefact of benchmark
+choice.  On recall, the metric we prioritise in Section 3, the two models are
+comparable. GPT leads DeepSeek on precision, F1, and accuracy against every
+source.
+    To quantifystability, we compute 95% confidence intervals via a protocol-
+level cluster bootstrap (resampling protocols with replacement, preserving each
+protocol’s goal set, and pooling the three runs) so the intervals align with
+
+
+                                              16
+
+PAGE 17
+Table4: Per-runclassificationcountsforreasoningmodelsonthefulldataset(ProVerifground
+truth, 370 goals)
+
+                   Model                         Run     TP     FP     TN     FN
+                                             1      47   23   262    38
+                   GPT-5.4                   2      43   24   261    42
+                                             3      49   23   262    36
+                                             1      54   60   225    31
+                   DeepSeek v4 Flash         2      47   56   229    38
+                                             3      45   59   226    40
+
+Table 5: Reasoning models on the full dataset, averaged over three runs, against each ground-
+truth source and the definitive (waterfall) verdict. 95% confidence intervals for the definitive
+verdict are reported in the text.
+
+ Model                         Ground truth          Goals      Prec.       Rec.         F1        Acc.
+                           Definitive           388   64.8%   53.2%   58.4%   82.6%
+ GPT-5.4                   OFMC 1-session     388   54.3%   55.9%   55.1%   83.3%
+                           OFMC 2-session     245   74.7%   53.9%   62.6%   77.4%
+                           ProVerif            370   66.5%   54.5%   59.9%   83.2%
+                           Definitive           388   44.4%   55.1%   49.1%   73.9%
+ DeepSeek v4 Flash         OFMC 1-session     388   37.1%   57.7%   45.1%   74.4%
+                           OFMC 2-session     245   61.3%   56.2%   58.7%   72.2%
+                           ProVerif            370   45.4%   57.3%   50.6%   74.4%
+
+
+the run-averaged point estimates.  For the definitive verdict, GPT’s preci-
+sion is 64.8% (95% CI: [49.1, 78.1]) and recall is 53.2% (95% CI: [39.3, 66.3]).
+DeepSeek’s precision is 44.4% (95% CI: [30.7, 58.5]) and recall is 55.1% (95%
+CI: [41.6, 67.4]). These marginal intervals overlap, but overlap between them
+is not a test of the difference.  Because both models are scored on the same
+resampled protocols, we bootstrap the difference itself: GPT’s precision advan-
+tage is+20.4percentage points with a 95% CI: [9.1, 31.4], which excludes zero,
+whereas the recall difference is−1.9points with a 95% CI: [-8.9, 4.8], which does
+not. GPT is therefore more precise than DeepSeek at the protocol level, with no
+detectable difference in recall. The width of these intervals reflects the diversity
+of the 130 protocols in our benchmark: performance varies substantially across
+protocol families, and this variation is properly reflected in the protocol-level
+bootstrap.
+    Thedefinitiveverdict consolidates the three sources under the waterfall pri-
+ority of Section 3, resolving all 388 goals. Because ProVerif supplies the verdict
+whereveritterminates,thedefinitivefigurestracktheProVerifrowclosely(GPT
+64.8% precision, 53.2% recall, 82.6% accuracy, and DeepSeek 44.4%, 55.1%,
+73.9%), with the 18 ProVerif-uncovered goals filled by OFMC. We treat this
+consolidated verdict as the reference benchmark in the analyses that follow.
+
+5.4. Performance by Goal Type
+    Disaggregating the results by security goal category reveals substantial vari-
+ation in model capability illustrated in Tables 6 and 7.  Goal categories are
+
+
+                                                17
+
+PAGE 18
+derived from theAnBxgoal expression, which includes a small number of bare
+message-transmission goals with the formA→B:Mto fall under none of the
+six categories. These goals are omitted from this breakdown. Confidentiality
+goals are classified most reliably by all models. Averaged over the three reason-
+ing runs, GPT achieves an F1 of 95.7% on confidentiality, with perfect recall
+and a precision of 91.7%.
+    Secrecy and authentication goals present a more mixed picture.  In chat
+mode, both models over-flag secrecy goals, generating 36–48 false positives per
+run, yet they also miss some genuine secrecy attacks (false negatives). Authen-
+tication channels are over-flagged in chat mode. The chat models predict an
+attack on every single authenticated-channel goal, attaining 100% recall but ap-
+proximately 10–15% precision. This over-prediction is not demonstrated in the
+reasoning mode. The category contains very few attack goals in the definitive
+set, so its rates are noisy. DeepSeek catches the single case it faces while GPT
+recovers only about one in three across runs, but the indiscriminate flagging is
+gone. The shift from over-prediction to erratic, sparse handling suggests that
+the models lack both a principled understanding of channel guarantees and a
+consistent decision policy.
+    Injective agreement remains the hardest well-populated category, and here
+the sample is large enough to draw a conclusion that the 388-goal set contains 39
+injective-agreement attacks spread over 27 protocols. Averaged over the three
+runs, GPT recovers only about 15 of them, a recall of 38.5% (95% CI: [22.4,
+55.3]), and DeepSeek reaches 40.2% (95% CI: [24.1, 57.7]). Both intervals in-
+clude 50%, so the data do not rule out a true detection rate slightly above half.
+Neither upper limit reaches 58%, however, so at best the models recover a small
+majority of injective-agreement attacks. Secrecy, the other well-populated cate-
+gory with 24 attack goals over 16 protocols, is resolved no better. GPT recovers
+65.3% (95% CI: [38.3, 89.3]) and DeepSeek 62.5% (95% CI: [36.2, 84.4]), inter-
+vals that also include 50%. GPT’s high precision on injective agreement (82.8%)
+reflects that the few attacks it does flag are usually real rather than broad cov-
+erage. The remaining authentication categories rest on far fewer attack goals,
+such as non-injective agreement on 9, authenticated channel on a single attack
+goal, and secure channel on 5. Their point rates are therefore descriptive only,
+with non-injective recall at 25.9% for GPT (95% CI: [0.0, 52.4]) and 29.6% for
+DeepSeek (95% CI: [5.6, 61.1]), and their wide intervals preclude strong per-
+category claims.  Read together, the well-powered injective-agreement result
+and the uniformly low authentication recall still indicate that the models do not
+meaningfully differentiate the two agreement strengths.
+    The chat models recover the same categories far more often, but the in-
+tervals show that the gain buys little discrimination. On injective agreement,
+GPT chat reaches a recall of 82.1% with a protocol-cluster 95% CI: [68.2, 93.8]
+and DeepSeek chat 56.4% (95% CI: [42.5, 70.6]), against precisions of 31.8%
+and 28.7%. On non-injective agreement, the recalls are 81.5% for GPT (95%
+CI: [50.0, 100.0]) and 74.1% for DeepSeek (95% CI: [46.7, 95.2]), at precisions
+of 15.6% and 14.9%. On secrecy the recalls are 76.4% for GPT (95% CI: [55.6,
+93.8]) and 72.2% for DeepSeek (95% CI: [53.9, 87.0]).  Interval width varies
+
+
+                                               18
+
+PAGE 19
+Table 6: Chat model performance by goal type, averaged over three runs against the definitive
+verdict.Attacksis the number of attack goals in the category, shared by both models because
+thetruthisfixed, andidenticaltoTable7. Protocol-clusterbootstrap95%confidenceintervals
+for the recall figures are reported in the text. Categories with very few attack goals, namely
+authenticated channel, secure channel, and non-injective agreement, are descriptive only.
+
+   Goal Type                    Model          Attacks     Avg Prec.     Avg Recall     Avg F1
+   Confidentiality       DeepSeek       11      48.4%       93.9%    63.8%
+   Confidentiality       GPT           11      63.5%       87.9%    73.6%
+   Secrecy              DeepSeek       24      30.3%       72.2%    42.7%
+   Secrecy              GPT           24      33.9%       76.4%    47.0%
+   Injective Agreement   DeepSeek       39      28.7%       56.4%    38.0%
+   Injective Agreement   GPT           39      31.8%       82.1%    45.9%
+   Non-inj. Agreement   DeepSeek        9      14.9%       74.1%    24.8%
+   Non-inj. Agreement   GPT            9      15.6%       81.5%    26.2%
+   Auth. Channel       DeepSeek        1      14.5%      100.0%    25.3%
+   Auth. Channel       GPT            1       9.4%      100.0%    17.2%
+   Secure Channel       DeepSeek        5      35.1%       86.7%    49.9%
+   Secure Channel       GPT            5      27.4%       80.0%    40.8%
+
+
+enough across categories that the rates do not all carry equal weight. The nar-
+rowest belongs to DeepSeek on confidentiality (95% CI: [81.8, 100.0]), which
+excludes every value below 81.8%, and the two injective-agreement intervals are
+almost as tight. The widest are GPT on the five secure-channel attacks (95%
+CI: [0.0, 100.0]), and GPT on non-injective agreement (95% CI: [50.0, 100.0]),
+neither of which supports a per-category claim.  The contrast that survives
+the uncertainty is the one visible in the two tables.  Chat models buy their
+agreement-goal recall with precision below 32%, whereas reasoning models hold
+much higher precision and still recover well under half of the same attacks.
+
+5.5. False-Negative and False-Positive Analysis
+Persistent false negatives.Several protocols were missed by all models across
+every run.  In the chat experiments, both DeepSeek and GPT failed to de-
+tect the known attacks in, for example,H530, WL92, Yahalom, Secret_for_B,
+Secret_Goal_Pair,NSPK, and the e-commerce protocoliKPoriginal versions,
+andkeyexchangeKeyEx2–KeyEx5b. Thereasoningmodels,despitetheirhigher
+precision, inherited most of these blind spots. In the full-dataset run, the two
+reasoning models shared 39 common false negatives, including the same set of
+missed protocols. These persistently missed cases involve injective-agreement
+violations and secrecy breaches in protocols that rely on a trusted third party
+or on multi-session interleavings.
+
+False positives and ground-truth sensitivity.The high false-positive rate ob-
+served in chat mode is partly attributable to the use of ProVerif as the primary
+benchmark.  Re-evaluating the same LLM verdicts against OFMC 1-session
+raises the apparent false-positive count further, since OFMC 1-session detects
+fewer attacks by missing those on parallel sessions. However, themissed attacks
+
+
+                                               19
+
+PAGE 20
+Table 7: Reasoning model performance by goal type, averaged over three runs against the
+definitive verdict.Attacksis the number of attack goals in the category, shared by both
+models because the truth is fixed. Protocol-cluster bootstrap 95% confidence intervals for the
+agreement categories are reported in the text. Categories with very few attack goals, namely
+authenticated channel, secure channel, and non-injective agreement, are descriptive only.
+
+   Goal Type                    Model          Attacks     Avg Prec.     Avg Recall     Avg F1
+   Confidentiality       DeepSeek       11      87.0%       97.0%    91.5%
+   Confidentiality       GPT           11      91.7%      100.0%    95.7%
+   Secrecy              DeepSeek       24      47.1%       62.5%    53.6%
+   Secrecy              GPT           24      54.1%       65.3%    59.1%
+   Injective Agreement   DeepSeek       39      43.0%       40.2%    41.5%
+   Injective Agreement   GPT           39      82.8%       38.5%    52.3%
+   Non-inj. Agreement   DeepSeek        9      33.3%       29.6%    30.6%
+   Non-inj. Agreement   GPT            9      93.3%       25.9%    37.8%
+   Auth. Channel       DeepSeek        1      26.1%      100.0%    41.1%
+   Auth. Channel       GPT            1      16.7%       33.3%    22.2%
+   Secure Channel       DeepSeek        5      46.6%       80.0%    58.1%
+   Secure Channel       GPT            5      68.3%       60.0%    63.7%
+
+
+(false negatives) do not disappear under any ground-truth source. Both rea-
+soning models fail to detect the majority of multi-session attacks that ProVerif
+identifies but OFMC 1-session does not. This confirms that the models’ failures
+are not artefacts of a particular ground-truth choice but reflect an inability to
+reason about concurrent session interactions.
+
+5.6. Inter-Run Consistency
+    The three-run experiments allow an assessment of verdict stability. In the
+chat-model runs, GPT’s false-negative count varies from 19 to 13 and its false-
+positive count from 187 to 173, whereas DeepSeek’s false negatives hold near
+26–30 while its false positives ease from 174 to 158. Across the three full-dataset
+reasoning runs, GPT stays stable (precision 64–68%, with 23–24 false positives
+against ProVerif), whereas DeepSeek’s precision drifts downward from run to
+run (47% to 43%) on a larger false-positive count. Quantifying this per goal,
+GPT returns an identical verdict across all three runs on 89.7% of the 388 goals,
+against only 74.0% for DeepSeek, so the less precise model is also the less stable
+one. Disagreement across runs is itself a useful signal. The 10% (GPT) to 26%
+(DeepSeek) of goals whose verdict changes between runs are those on which the
+model’s reasoning is least settled, and they may warrant particular attention in
+a screening workflow.
+    Aggregating the three runs by majority vote yields a small but consistent
+gain for the less stable configuration. Against the definitive verdict, DeepSeek’s
+accuracy rises from a per-run average of 73.9% to 75.5% under majority vote,
+and its precision from 44.4% to 47.1%, while GPT, already stable, is essentially
+unchanged (accuracy 82.6% to 83.0%, precision 64.8% to 67.2%). This confirms
+that simple ensemble aggregation helps most precisely where single-run variance
+is highest, and offers little for an already-consistent model.
+
+
+                                                20
+
+PAGE 21
+5.7. Confidence Calibration
+    All models were instructed to report a confidence score between 1 and 100
+for each verdict. Figure 5 groups those scores into bins and plots the fraction of
+correct verdicts in each. Every series covers the same 388 goals in all three runs,
+so the four curves rest on the same 1,164 verdicts and their bin sizes show only
+how each configuration spreads its confidence. A few scores fall outside the bins.
+One GPT chat verdict reported 55, while 38 DeepSeek chat and 11 DeepSeek
+reasoning verdicts reported exactly 0, a value the prompt’s 1–100 scale does not
+permit and which we therefore treat as missing rather than as a self-report. The
+plotted totals are 1,163 for GPT chat, 1,126 for DeepSeek chat, 1,164 for GPT
+reasoning, and 1,153 for DeepSeek reasoning.
+    The reasoning models assigned uniformly high scores irrespective of correct-
+ness. Almost every verdict carried a confidence of 80 or above, and the large
+majority fell in the 90–100 band (GPT 745 of 1,164, DeepSeek 1,120 of 1,153).
+This overconfidence persists on incorrect verdicts. GPT rated its missed (no
+attack) verdict on NSPK at up to 95% confidence despite the protocol’s well-
+knownauthenticationattack, andontheSecret_for_Bfamilybothmodelsheld
+94–99% confidence on attacks they failed to detect. Confidence carries almost
+no information about correctness. For GPT, accuracy in the top 90–100 bin
+(81.5%) is slightlylowerthan in the 70–79 bin (90.0%), and DeepSeek’s 90–100
+bin is correct only 74.3% of the time.
+    The chat models spread their scores more widely, but the spread carries no
+more information. No chat bin exceeds 0.69 accuracy, and for GPT accuracy
+falls steadily as reported confidence rises, from 0.68 in the 60–69 bin to 0.43
+in the 90–100 bin, the reverse of the intended ordering. Four bins are too thin
+to interpret, namely DeepSeek reasoning 70–79 with 2 verdicts, GPT reasoning
+60–69 with 5, DeepSeek chat 70–79 with 17, and GPT chat 60–69 with 19.
+Read across all four configurations, the proportion of correct verdicts does not
+increase with reported confidence, the highest-confidence bins are not the most
+accurate, and many incorrect verdicts receive near-maximum confidence.
+    Self-reported confidence scores cannot be used as a filter to discard low-
+quality verdicts, as models exhibit overconfidence on precisely the outputs that
+are incorrect.
+
+5.8. Cost Analysis
+    Table8splitstheAPIspendintothechatandreasoningblocks. Weexported
+the OpenAI figures from the provider dashboard and priced DeepSeek v4 Flash
+on the tokens consumed, so the two reasoning rows cover the same 390-request,
+three-run workload but each is priced on what that model consumed.  The
+reasoning block dominates. GPT-5.4 answered 390 requests across 130 protocols
+over three runs, consuming 441,972 input tokens and 2,412,526 output tokens
+for $37.29. Output tokens account for $36.19 of that total, because a reasoning
+model bills its chain-of-thought as generated text, and that text far exceeds the
+prompt. DeepSeekv4Flash, onthesameworkload, consumed152,692inputand
+650,669 output tokens per run, 803,361 in total. Over three runs that scales to
+
+
+                                              21
+
+PAGE 22
+                                              Figure 5: Confidence calibration: fraction of correct verdicts per reported-confidence bin,
+                                              pooled over the three full-dataset runs. Points sit at bin midpoints and carry the number of
+                                              verdictsnin the bin, and the dashed line shows perfect calibration.
+
+
+                                              458,076 input and 1,952,007 output tokens, which at DeepSeek’s per-token rates
+                                              would have cost $0.61, roughly sixty times less than GPT-5.4. Per protocol, the
+                                              token total ranged from 1,645 (ShareAgreeSimple) to 66,669 (NSL_KeyServer),
+                                              with a mean of 6,179 and a median of 4,916. The chat block adds $8.13, and
+                                              the whole experiment came to about $46.03. The cost of a reasoning model lies
+                                              primarily in the generated chain-of-thought output, and at scale, that expense
+                                              grows faster than the precision it provides.
+
+
+                                              6.  Discussion
+
+                                              6.1. Reliability of LLM-Generated Security Verdicts
+    1                                              The results highlight a fundamental difference between formal verification
+                                              tools and LLMs. Formal tools such as ProVerif and OFMC derive their con-n=2
+                                           n=80clusions from an explicit model, a set of inference rules, and a proof procedure
+ 0.8                                          that is sound with respect to that model. A verdict ofno attackwithin a givenn=334n=745
+                        n=5                   session bound, or even for an unbounded number of sessions, carries a logi-
+                                              cal guarantee relative to the underlying Dolev–Yao theory. LLM verdicts, byn=1,120
+ 0.6               n=19                                       n=214
+                                     n=342                                        n=895
+                                                                                                22
+ 0.4                                       n=17          n=344      n=31
+                                                                             n=458
+
+
+ 0.2
+
+
+    0          60                  70                 80                  90                 100
+
+                          Reported confidence (%), bin midpoint
+
+
+
+
+Perfect calibration                 GPT (chat),N=1,163                        DeepSeek (chat),N=1,126
+GPT (reasoning),N=1,164             DeepSeek (reasoning),N=1,153
+
+PAGE 23
+Table 8: API cost breakdown by experiment block. For GPT-5.4 we use the spend measured
+from the OpenAI dashboard. DeepSeek v4 Flash computes its own measured token consump-
+tion at DeepSeek’s per-token rates during the experiment and saves the token consumption.
+
+   Experiment block              Model(s)                 Cost (USD)
+   Chat, full dataset, 3 runs       GPT-5.2                        7.93
+                                            DeepSeek v4 Flash (chat)         0.20
+   Reasoning, full dataset, 3 runs  GPT-5.4                       37.29
+                                            DeepSeek v4 Flash               0.61
+   Total                                                      46.03
+
+
+contrast, are the outcome of a probabilistic generation process conditioned on
+the prompt and on patterns absorbed during pre-training. They carry no such
+guarantee.
+    Our experimental findings reinforce this divide. Even the best-performing
+configuration, GPT reasoning on the full dataset, achieved only 66.5% precision
+and 54.5% recall against ProVerif, detecting barely more than half of the true
+attacks while still introducing false positives. The chat models, despite their
+higher recall, added many false alarms, with precision below 31%. The models’
+systematicfailuresonagreementgoals,withlowrecallonbothinjectiveandnon-
+injective agreement and no sign that they treat the two levels differently, suggest
+they lack a robust operational understanding of the authentication hierarchy.
+The confidence scores, uniformly high even for clearly incorrect decisions, show
+that the models have no reliable way to judge their own correctness.
+    The models’ sensitivity to multi-session attacks varies substantially across
+operational modes. When evaluated against the single-session OFMC bench-
+mark, whose attack detection is limited, chat models flag many attacks that the
+bounded tool does not recognise, and a small proportion of these are confirmed
+by ProVerif or by OFMC at two sessions. This might suggest that LLMs can
+anticipatecross-session vulnerabilities. However, the reasoning models, which
+are explicitly designed for more careful analysis, exhibit the opposite behaviour:
+they miss virtually all of the multi-session attacks that ProVerif identifies, ef-
+fectively reverting to a single-session horizon. The divergence suggests that any
+multi-session sensitivity observed in chat mode comes from a lower threshold
+for issuing an attack verdict, not from principled reasoning about interleaved
+sessions. That threshold yields high recall at the expense of an unacceptable
+false-positive rate. The LLM is therefore not performing genuine symbolic ex-
+ploration of concurrent traces. It is pattern-matching against structural features
+learned from training data, and those features correlate only weakly with the
+security of the protocol under the Dolev–Yao model.
+    In essence, LLM-generated security verdicts are fallible, data-driven heuris-
+tics, not sound logical proofs. They may capture surface-level regularities that
+sometimes align with genuine vulnerabilities, but they lack the soundness, com-
+pleteness, and introspection that formal tools provide. Any practical deploy-
+ment strategy must begin by acknowledging this unreliability.
+
+
+
+                                               23
+
+PAGE 24
+6.2. Limitations
+    While the experimental results offer a detailed empirical picture, a number
+of practical constraints limit the scope and certainty of the conclusions that can
+be drawn.
+
+Partial model-version differences across modes.For DeepSeek, the chat and
+reasoning experiments now use the same underlying model, DeepSeek v4 Flash,
+run without and with its chain-of-thought respectively, so the DeepSeek chat-
+versus-reasoning contrast isolates the effect of explicit reasoning rather than
+confounding it with a change in model version. For OpenAI, however, the two
+modes remain different releases, GPT-5.2 (chat) versus GPT-5.4 (reasoning),
+so the GPT differences between modes may still partially reflect base-model
+improvements rather than being attributable solely to the presence or absence
+of chain-of-thought reasoning. Both configurations were evaluated over three
+independent runs on the full 388-goal dataset.
+
+Absence of manual expert review.All LLM verdicts were compared exclusively
+against the formal-tool ground truth. Where the LLM and ground truth dis-
+agree, the ground truth itself may be incomplete or incorrect.  Two checks
+bound this risk. First, the formal sources are highly consistent where they over-
+lap (Section 3): ProVerif and OFMC agree on 94–98% of jointly resolved goals,
+and essentially all disagreements are session-bound coverage effects rather than
+contradictions.  Second, the definitive verdict is robust to its most uncertain
+component. Recomputing the reasoning-model metrics with the 18 ProVerif-
+uncovered goals dropped rather than filled by OFMC shifts precision and recall
+by at most about two percentage points. GPT precision moves from 64.8% to
+66.5% and recall from 53.2% to 54.5%, while DeepSeek moves from 44.4% to
+45.4% and from 55.1% to 57.3%. Those 18 OFMC-filled goals nonetheless in-
+herit OFMC’s single-session horizon, so any multi-session attack among them
+would be recorded asno attack. This is the one place where the ground truth
+may itself under-count attacks. An expert manual review of a sample of the
+residual LLM/ground-truth disagreements would further strengthen confidence
+in the findings but was beyond the scope of this work.
+
+Generalisability.ThestudyexaminedtwoLLMproviders(OpenAIandDeepSeek)
+and one protocol specification language (AnB/AnBx).  The results may not
+transfer to other models, such as Anthropic’s Claude Opus or to other for-
+malisms such as Tamarin’s multiset-rewriting rules.  Additionally, while the
+130-protocol dataset covers a range of families and goal types, it is not ex-
+haustive; protocols involving complex algebraic properties, stateful sessions, or
+advanced equational theories are underrepresented. Furthermore, the wide con-
+fidence intervals obtained from the protocol-level cluster bootstrap (e.g., GPT
+precision 64.8% (95% CI: [49.1, 78.1]) and recall 53.2% (95% CI: [39.3, 66.3])
+reflect the genuine variability in model performance across different protocol
+families.  This uncertainty is not a flaw of the analysis but an honest quan-
+tification of how performance might change when applied to a different set of
+protocols.
+
+
+                                              24
+
+PAGE 25
+Prompt and output constraints.We employed a single, zero-shot prompt tem-
+plate and forced a binary classification with nounknownoption.  Alterna-
+tive prompt designs, such as few-shot exemplars or chain-of-thought elicitation
+within the user message, might yield different performance profiles. The strict
+JSON schema, while necessary for automated evaluation, may also have con-
+strained the models’ reasoning expressiveness.
+
+6.3. Implications for Practice
+    Despite their current limitations, the results suggest a possible role for LLMs
+within a broader protocol-analysis workflow, provided their limited reliability is
+acknowledged. Verifying the entire 130-protocol suite with ProVerif takes less
+than an hour, and OFMC performs similarly for most protocols (though state
+explosion can prevent verification of large protocols with two parallel sessions).
+The results of these formal tools are also far more reliable than those of LLMs
+and incur no API cost.  Nonetheless, the speed of LLM inference and their
+ability to handle arbitrary protocol sizes without state-space explosion make
+them potentially attractive for pre-screening very large or complex protocol
+collections where formal tools time out.
+
+Pre-screening, not replacement.LLMs should not be deployed as autonomous
+verifiers.  Chat-mode models offer high recall, making them useful for inex-
+pensive first-pass triage: a large protocol library can be scanned quickly, with
+flagged cases prioritised for full verification.  False positives remain high, so
+manual or tool-based follow-up is still needed, but the initial screen can help
+to organise the overall verification effort. Conversely, reasoning models achieve
+higher precision, suiting them for a secondary filtering step where fewer false
+alarms are desirable. However, their lower recall means many vulnerabilities
+would be missed, so reasoning models alone are not fit for safety-critical filter-
+ing.
+
+Inter-run disagreement as a signal.The observation that some protocols at-
+tract inconsistent verdicts across repeated runs provides an operational cue. If
+a majority-vote pipeline cannot reach a stable conclusion for a particular pro-
+tocol, this very instability could indicate that the model is at the boundary of
+its reasoning capability and that the protocol should be escalated for formal
+analysis. However, further study is needed to confirm that it reliably correlates
+with protocol difficulty rather than stochastic noise.
+
+Goal-type-aware strategies.The strong performance on confidentiality goals,
+with F1 up to 95.7% for GPT reasoning, suggests that LLMs could be deployed
+with higher confidence for confidentiality screening. Secrecy goals sit well below
+that, at F1 53.6% to 59.1% in reasoning mode, so they warrant no comparable
+trust. For agreement goals, where all models detected well under half of the
+attacks, LLM analysis offers little added value and could be omitted from the
+pipeline entirely. A deployment strategy that tunes the reliance on LLM ver-
+dicts to the goal type would exploit the strengths of the models while mitigating
+
+
+                                               25
+
+PAGE 26
+their weaknesses. It is worth mentioning that formal tools are generally quicker
+to verify secrecy goals than authentication goals.
+
+Cost-effectiveness.Thecostanalysis(Section5.8)showsthatDeepSeekisroughly
+sixty times cheaper than OpenAI reasoning on the same workload, so it is the
+more plausible candidate for large-scale screening. A practical pipeline might
+use DeepSeek chat for a first, high-recall pass, then DeepSeek reasoning or a for-
+mal tool on the flagged protocols, and keep OpenAI reasoning for the ambiguous
+cases that justify its cost.
+
+Confidence scores must be ignored.Finally, the uniform failure of confidence
+calibration, with models assigning 94–99% confidence to missed attacks, means
+that self-reported confidence should never be used to filter, weight, or rank LLM
+verdicts. Any workflow that incorporates LLM outputs must treat all verdicts
+as equally uncertain and subject to external validation.
+
+
+7.  Related Work
+
+LLMs in software security.LLMs have attracted considerable attention in se-
+curity, particularly for code-level vulnerability detection and repair. Sheng et
+al. [36] reviewed LLM-based vulnerability detection techniques and found that
+frontiermodelscanachievestrongperformanceoncommonvulnerabilityclasses,
+while still suffering from false positives and limited context awareness for com-
+plexrepository-leveldependencies. Yaoetal.[37]surveyedLLMsacrosssecurity
+and privacy sub-fields, documenting contributions to malicious code identifica-
+tion and automated patching, but cautioning that reliability remains insufficient
+for high-stakes deployment. Empirical studies have reinforced these concerns:
+Pearce et al. [38] showed that GitHub Copilot frequently reproduces insecure
+code patterns, and Bae et al. [39] demonstrated that vulnerability-detection per-
+formance varies materially with prompt style. Wu et al. [40] further observed
+that embedding structural or sequential information in prompts can improve
+LLM performance on vulnerability tasks, while Conceição et al. [41] concluded
+thatmodelsperformadequatelyonwell-structuredtaskswithcleargroundtruth
+but remain prone to hallucination under adversarial conditions. Our work ex-
+tendsthislineofinquiryfromcode-levelsecuritytosymbolicprotocolanalysis, a
+domain where correctness can be formally specified and where the consequences
+of false negatives are comparably severe.
+
+LLMs and formal methods for security.Several recent efforts have investigated
+the combination of LLMs with formal verification tools for cryptographic proto-
+cols. TheP2FGPTframework[6]usesanLLM-basedGenerator–Checker–Modifier
+architecturetotransformAnB-styleprotocoldescriptionsintoProVerif-compatible
+model declarations; the authors report reasonable accuracy but note that mod-
+els can introduce new errors while fixing previous ones. Mao et al. [7] proposed a
+staged pipeline that decomposes symbolic model generation into multiple steps
+
+
+
+                                              26
+
+PAGE 27
+tocompensatefortheunreliabilityofdirectLLMoutput, achievingcorrectmod-
+elsin10outof18cases. CryptoFormalEval[8]integratesanLLMagentwiththe
+Tamarinprover, usingTamarin’sfeedbacktoguideiterativeanalysis, butthear-
+chitecture reflects an assumption that the LLM alone is insufficiently reliable. In
+all of these works, the LLM serves as an intelligent interface to, or a generator of
+inputfor, asoundformaltool; thecorrectnessguaranteeisultimatelydeferredto
+the tool. Our study differs fundamentally: we treat the LLM itself as the verifier
+and compare its direct verdicts against formal ground truth, thereby providing
+a baseline measurement of LLM reasoning capability in isolation. Very recently,
+CrypFormBench [42] introduced a large-scale benchmark for evaluating LLMs
+on formal cryptographic scheme analysis across seven verification languages and
+five tasks. Their work focuses on whether LLMs can generate tool-usable formal
+specifications from natural-language descriptions. However, their evaluation in-
+stances use original, non-obfuscated protocol names, introducing a risk of data
+contamination: LLMs may have encountered these exact specifications during
+pre-training, potentially inflating reported performance through memorisation
+rather than genuine reasoning. Our study addresses a fundamentally different
+question: whether LLMs can act as direct verifiers, producing security verdicts
+without relying on an external formal tool. Moreover, our use of type-aware
+identifier obfuscation (Section 3.3) forces models to reason from the protocol’s
+symbolic structure alone, providing a more conservative and honest assessment
+of their true analytical capabilities.
+
+Prompt engineering for security tasks.The quality of LLM outputs is highly
+dependent on prompt design, a finding that has been replicated across security-
+oriented applications. White et al. [43] provide a general catalogue of prompt
+engineering patterns, emphasising the importance of explicit task framing and
+output format specification. In the vulnerability domain, Nong et al. [44] re-
+port that chain-of-thought prompting improves analysis accuracy, while Wang
+et al. [45] link the presence of explicit reasoning paths to increased user con-
+fidence in LLM-generated security assessments. Agarwal et al. [46] show that
+many-shot in-context learning can reduce the need for fine-tuning on complex
+reasoning tasks, albeit at the cost of increased token consumption. Nguyen et
+al. [47] advocate combining unconstrained natural-language reasoning with a
+later structured-generation phase to preserve reasoning richness while ensuring
+machine-parseable output. Our prompt design reflects these insights: we adopt
+a zero-shot structured prompt that embeds a comprehensive notation reference
+within a strict JSON output schema, avoiding in-context examples to minimise
+the risk of the model reproducing memorised solutions.
+
+Uncertainty quantification in LLMs.The unreliability of LLM outputs has mo-
+tivated work on uncertainty quantification (UQ). Traditional UQ distinguishes
+aleatoric (noise/ambiguity) from epistemic (knowledge gaps) uncertainty. Liu
+et al. [21] propose a four-dimensional taxonomy for LLMs; Yu et al. [48] caution
+that binary decisions without an “unknown” option mask predictive uncertainty.
+Our study uses binary classification for straightforward metric computation but
+
+
+                                              27
+
+PAGE 28
+collects confidence scores for calibration analysis. The finding that these scores
+are uniformly high yet poorly calibrated adds to the evidence of LLM overcon-
+fidence in safety-critical domains.
+
+Reasoning-orientedLLMs.Recentreasoning-orientedLLMsincorporateexplicit
+reasoning mechanisms: extended chain-of-thought, test-time computation, and
+reinforcement-learning optimisation. Surveys of mathematical reasoning [5] re-
+port substantial gains over conventional chat models on symbolic manipulation,
+theorem proving, and multi-step deduction, with examples such as OpenAI’s
+o-series [19] and DeepSeek-R1 [34].  Whether these gains transfer to formal
+security reasoning remains unclear.  Protocol verification differs from bench-
+mark tasks: correctness depends on finding attack traces within a symbolic
+adversary model, not on producing plausible explanations. Our study directly
+compares chat and reasoning configurations on protocol-verification tasks with
+formal ground truth.
+
+Position of the present study.Tothebestofourknowledge,thisisthefirststudy
+to perform a direct comparison of LLM-generated security verdicts against for-
+malverificationgroundtruth, whilesimultaneouslycontrastingchatandreason-
+ing model configurations across two independent providers. Unlike prior work
+that positions LLMs as assistants to formal tools, we evaluate the model as the
+primary analyst and assess its raw classification performance, its consistency
+across repeated runs, and the calibration of its self-reported confidence.
+    Methodologically, our study employs a rigorous type-aware identifier ob-
+fuscation pass that replaces all agent names, nonces, and keys with fresh, se-
+mantically neutral identifiers. This forces models to reason from the protocol’s
+symbolic message structure rather than recognising well-known protocol names,
+a critical safeguard against training-data contamination. Through structured
+prompting and multi-metric evaluation (including goal-type disaggregation), we
+assess LLM capabilities and limitations in symbolic protocol verification.
+
+
+8.  Conclusion
+
+    This study asked whether large language models, in chat and reasoning con-
+figurations, can analyse security protocols specified in theAnB/AnBxnotation
+as reliably as formal verification tools. The results, drawn from 130 protocols
+and 388 security goals scored against ProVerif and OFMC, lead to three prin-
+cipal conclusions.
+    First, the two model families fail in opposite ways. Chat models recall most
+true vulnerabilities, 81.3% for GPT chat and 69.3% for DeepSeek chat, but
+their precision stays below 31%, so most of their attack claims are false alarms.
+Reasoning models reverse the trade-off. They reach higher precision, 66.5% for
+GPT reasoning and 45.4% for DeepSeek v4 Flash against ProVerif, but recall
+falls to roughly 55%, so they confirm only a slim majority of the real attacks.
+For DeepSeek, whose chat and reasoning modes share one underlying model,
+this precision gain is a clean effect of enabling reasoning. The corresponding
+
+
+                                              28
+
+PAGE 29
+GPT gain is only suggestive, since its two modes are different model versions.
+Neither configuration reaches the reliability expected of a formal verification
+tool.
+    Second, all models struggle with agreement goals. Reasoning models recover
+well under half of both injective and non-injective agreement attacks, with recall
+between 26 and 40%, and the indiscriminate flagging of channel goals seen in
+chat mode gives way to erratic, low-volume handling in reasoning mode. The
+failures are systematic rather than incidental. Several protocols are missed by
+every model in every run, and the two reasoning models share 39 false negatives,
+concentrated in protocols that rely on a trusted third party or on multi-session
+interleavings. This points to a difficulty with concurrent session interactions.
+Verdicts do vary from run to run, but that variation does not account for the
+persistent core of missed attacks. Self-reported confidence scores are uniformly
+high, with almost every verdict carrying a confidence of 80 or above, and show
+no meaningful correlation with correctness, which makes them useless as a reli-
+ability filter.
+    Third, these limits still leave room for a narrow practical role. Because chat
+models recall most attacks, they can serve as a first-pass triage filter that flags
+which protocols warrant formal verification, and because reasoning models are
+more precise, they can help confirm candidate attacks with fewer false alarms.
+Cost reinforces that division of labour. DeepSeek is roughly sixty times cheaper
+thanOpenAIreasoningonthesameworkload, whichmakesitthemoreplausible
+candidate for the high-volume first pass. Such a workflow has to stay goal-type-
+aware. It should lean on the strong confidentiality results and avoid trusting
+LLM verdicts on injective agreement, where recall stays below 41%. It should
+also treat disagreement between runs as a candidate trigger for escalation, since
+verdicts are identical across runs on 89.7% of goals for GPT but only 74.0% for
+DeepSeek. Aggregating three runs by majority vote recovers part of that gap,
+raising DeepSeek precision from 44.4% to 47.1%. No LLM verdict should be
+accepted without independent formal confirmation.
+    Future work should explore several directions.Multi-model comparisonis
+needed: applying the same protocol corpus and evaluation methodology to mod-
+els from other families, such as Claude and Gemini, would reveal whether the
+limitations documented here are specific to the tested providers or represent a
+general capability boundary for the current generation of LLMs.Extending the
+benchmarkto include protocols with complex algebraic properties and stateful
+sessions would test the generality of our findings and provide a more demand-
+ing evaluation framework for future LLM-based protocol analysers.Validating
+the attack tracesthat models emit, by mechanically replaying each reported
+two_session_tracein a tool such as OFMC, would separate genuine attack
+discovery from spurious narrations.
+
+References
+ [1]G. Lowe, Breaking and fixing the needham-schroeder public-key protocol
+     using fdr, in: T. Margaria, B. Steffen (Eds.), Tools and Algorithms for the
+
+
+                                               29
+
+PAGE 30
+     Construction and Analysis of Systems, Springer Berlin Heidelberg, Berlin,
+     Heidelberg, 1996, pp. 147–166.doi:10.1007/3-540-61042-1_43.
+
+ [2]B. Blanchet, et al., Modeling and verifying security protocols with the
+     applied pi calculus and proverif, Foundations and Trends®in Privacy and
+     Security 1 (1-2) (2016) 1–135.doi:10.1561/9781680832075.
+
+ [3]S. Mödersheim, L. Viganò, The open-source fixed-point model checker
+     for symbolic analysis of security protocols, in:  Foundations of Secu-
+     rity Analysis and Design, Springer, 2009, pp. 166–194.doi:10.1007/
+     978-3-642-03829-7_6.
+
+ [4]D. Dolev, A. C. Yao, On the security of public key protocols, IEEE Trans-
+     actions on Information Theory 29 (2) (1983) 198–208.doi:10.1109/TIT.
+     1983.1056650.
+
+ [5]P.-Y. Wang, T.-S. Liu, C. Wang, Z. Li, Y. Wang, S. Yan, C. Jia, X.-H. Liu,
+     X.Chen, J.Xu, Y.Yu, Asurveyonlargelanguagemodelsformathematical
+     reasoning, ACM Computing Surveys 58 (8) (2026) 1–35.doi:10.1145/
+     3786333.
+
+ [6]Q. Li, J. Han, L. Yuan, X. Li, X. Wang, Constructing formal models of
+     cryptographic protocols from alice&bob style specifications via llm, Scien-
+     tific Reports 15 (1) (2025) 11866.doi:10.1038/s41598-025-93373-y.
+
+ [7]Z. Mao, J. Wang, J. Sun, S. Qin, J. Xiong, Llm-aided automatic model-
+     ing for security protocol verification, in: 2025 IEEE/ACM 47th Interna-
+     tional Conference on Software Engineering (ICSE), IEEE, 2025, pp. 642–
+     654.doi:10.1109/ICSE55347.2025.00197.
+
+ [8]C. Curaba, D. D’Ambrosi, A. Minisini, N. P. Antolín, CryptoFormalEval:
+     Integrating large language models and formal verification for automated
+     cryptographic protocol vulnerability detection, in: The First Workshop on
+     System-2 Reasoning at Scale, NeurIPS’24, 2024.
+
+ [9]B. Blanchet, Composition theorems for cryptoverif and application to tls
+     1.3, in: 2018IEEE31stComputerSecurityFoundationsSymposium(CSF),
+     IEEE, 2018, pp. 16–30.doi:10.1109/csf.2018.00009.
+
+[10]V. Cheval, V. Cortier, A. Debant, Election verifiability with proverif, in:
+     2023 IEEE 36th Computer Security Foundations Symposium (CSF), IEEE,
+     2023, pp. 43–58.doi:10.1109/csf57540.2023.00032.
+[11]D. Basin, S. Mödersheim, L. Viganò, An on-the-fly model-checker for se-
+     curity protocol analysis, in: E. Snekkenes, D. Gollmann (Eds.), Computer
+     Security – ESORICS 2003, Springer Berlin Heidelberg, Berlin, Heidelberg,
+     2003, pp. 253–270.doi:10.1007/978-3-540-39650-5_15.
+
+
+
+
+                                             30
+
+PAGE 31
+[12]S.Mödersheim, Algebraicpropertiesinaliceandbobnotation, in: Proceed-
+     ings of the The Forth International Conference on Availability, Reliability
+     and Security, ARES 2009, March 16-19, 2009, Fukuoka, Japan, IEEE Com-
+     puter Society, 2009, pp. 433–440.doi:10.1109/ARES.2009.95.
+
+[13]G. Lowe, A hierarchy of authentication specifications, in: CSFW’97, IEEE
+     Computer Society Press, 1997, pp. 31–43.
+
+[14]M. Bugliesi, S. Calzavara, S. Mödersheim, P. Modesti, Security protocol
+     specification and verification with anbx, J. Inf. Secur. Appl. 30 (2016) 46–
+     63.doi:10.1016/J.JISA.2016.05.004.
+
+[15]P. Modesti, AnBx: Automatic generation and verification of security pro-
+     tocols implementations, in: J. García-Alfaro, E. Kranakis, G. Bonfante
+     (Eds.), 8th International Symposium on Foundations & Practice of Se-
+     curity, Vol. 9482 of LNCS, Springer, 2015, pp. 156–173.doi:10.1007/
+     978-3-319-30303-1_10.
+
+[16]B. Blanchet, B. Smyth, V. Cheval, M. Sylvestre, Proverif 2.05: Automatic
+     cryptographic protocol verifier, user manual and tutorial (2023).
+     URLhttps://bblanche.gitlabpages.inria.fr/proverif/manual.pdf
+
+[17]OpenAI, GPT-4 technical report, CoRR abs/2303.08774 (2023).arXiv:
+     2303.08774,doi:10.48550/ARXIV.2303.08774.
+     URLhttps://arxiv.org/abs/2303.08774
+
+[18]J. Wei, X. Wang, D. Schuurmans, M. Bosma, B. Ichter, F. Xia, E. H. Chi,
+     Q. V. Le, D. Zhou, Chain-of-thought prompting elicits reasoning in large
+     language models, in: Proceedings of the 36th International Conference on
+     Neural Information Processing Systems, NIPS ’22, Curran Associates Inc.,
+     Red Hook, NY, USA, 2022.
+
+[19]OpenAI, Introducing OpenAI o3 and o4-mini, product release (April 2025).
+     URLhttps://openai.com/index/introducing-o3-and-o4-mini/
+
+[20]DeepSeek-AI, Deepseek-r1: Incentivizing reasoning capability in llms via
+     reinforcement learning, CoRR abs/2501.12948 (2025).arXiv:2501.12948,
+     doi:10.48550/ARXIV.2501.12948.
+
+[21]X. Liu, T. Chen, L. Da, C. Chen, Z. Lin, H. Wei, Uncertainty quantification
+     and confidence calibration in large language models: A survey, in: Proceed-
+     ings of the 31st ACM SIGKDD Conference on Knowledge Discovery and
+     Data Mining V. 2, 2025, pp. 6107–6117.doi:10.1145/3711896.3736569.
+[22]B. Schmidt, S. Meier, C. Cremers, D. Basin, Automated analysis of Diffie-
+     Hellmanprotocolsandadvancedsecurityproperties, in: ComputerSecurity
+     Foundations Symposium (CSF), 2012 IEEE 25th, IEEE, 2012, pp. 78–94.
+     doi:10.1109/csf.2012.25.
+
+
+
+                                             31
+
+PAGE 32
+[23]OpenAI, Api pricing,https://openai.com/api/pricing/, accessed 14
+     April 2026 (2026).
+
+[24]OpenAI,    Introducing    GPT-5.4,https://openai.com/index/
+     introducing-gpt-5-4/, product release (March 2026).
+
+[25]B. Blanchet, Automatic verification of security protocols in the symbolic
+     model: The verifier proverif, in: A. Aldini, J. Lopez, F. Martinelli (Eds.),
+     Foundations of Security Analysis and Design VII: FOSAD 2012/2013 Tu-
+     torial Lectures, Springer International Publishing, Cham, 2014, pp. 54–87.
+     doi:10.1007/978-3-319-10082-1_3.
+
+[26]I. Magar, R. Schwartz, Data contamination: From memorization to ex-
+     ploitation, in: Proceedings of the 60th Annual Meeting of the Association
+     for Computational Linguistics (Volume 2: Short Papers), 2022, pp. 157–
+     165.doi:10.18653/v1/2022.acl-short.18.
+
+[27]O. Sainz, J. A. Campos, I. García-Ferrero, J. Etxaniz, O. L. de La-
+     calle, E. Agirre, NLP evaluation in trouble:  On the need to measure
+     LLM data contamination for each benchmark, in: H. Bouamor, J. Pino,
+     K. Bali (Eds.), Findings of the Association for Computational Linguis-
+     tics: EMNLP 2023, Singapore, December 6-10, 2023, Findings of ACL,
+     Association for Computational Linguistics, 2023, pp. 10776–10787.doi:
+     10.18653/V1/2023.FINDINGS-EMNLP.722.
+
+[28]H. He, E. A. Garcia, Learning from imbalanced data, IEEE Transactions
+     on Knowledge and Data Engineering 21 (9) (2009) 1263–1284.doi:10.
+     1109/TKDE.2008.239.
+
+[29]R. Sommer, V. Paxson, Outside the closed world: On using machine learn-
+     ing for network intrusion detection, in: 2010 IEEE symposium on security
+     and privacy, IEEE, 2010, pp. 305–316.doi:10.1109/sp.2010.25.
+
+[30]F. Trad, A. Chehab, To ensemble or not: Assessing majority voting strate-
+     gies for phishing detection with large language models, in: A. Bennour,
+     A. Bouridane, S. Almaadeed, B. Bouaziz, E. A. Edirisinghe (Eds.), In-
+     telligent Systems and Pattern Recognition - 4th International Conference,
+     ISPR 2024, Istanbul, Turkey, June 26-28, 2024, Revised Selected Papers,
+     Part I, Communications in Computer and Information Science, Springer,
+     2024, pp. 158–173.doi:10.1007/978-3-031-82150-9\_13.
+
+[31]R. Ai, Y. Pan, D. Simchi-Levi, M. Tambe, H. Xu, Beyond majority voting:
+     Llm aggregation by leveraging higher-order information (2026).arXiv:
+     2510.01499,doi:10.48550/arxiv.2510.01499.
+
+[32]S. H. Hurlbert, Pseudoreplication and the design of ecological field ex-
+     periments, Ecological Monographs 54 (2) (1984) 187–211.doi:10.2307/
+     1942661.
+
+
+
+                                             32
+
+PAGE 33
+[33]C. A. Field, A. H. Welsh, Bootstrapping clustered data, Journal of the
+     Royal Statistical Society Series B: Statistical Methodology 69 (3) (2007)
+     369–390.doi:10.1111/j.1467-9868.2007.00593.x.
+
+[34]DeepSeek,  Reasoning model (deepseek-reasoner),https://api-docs.
+     deepseek.com/guides/reasoning_model, deepSeek API Docs. Accessed
+     15 April 2026 (2026).
+
+[35]DeepSeek, Models & pricing,https://api-docs.deepseek.com/quick_
+     start/pricing, deepSeek API Docs. Accessed 14 April 2026 (2026).
+
+[36]Z. Sheng, Z. Chen, S. Gu, H. Huang, G. Gu, J. Huang, Llms in software
+     security: A survey of vulnerability detection techniques and insights, ACM
+     Computing Surveys 58 (5) (2025) 1–35.doi:10.1145/3769082.
+
+[37]Y. Yao, Y. Tian, M. Savvides, Y. Bai, S. Li, Y. Zhang, C. Qian, Q. Sun,
+     H. Wang, R. Zhang, L. Lu, Y. Liu, A survey on large language model (llm)
+     security and privacy: The good, the bad, and the ugly, High-Confidence
+     Computing 4 (2024) 100211.doi:10.1016/j.hcc.2024.100211.
+[38]H. Pearce, B. Ahmad, B. Tan, B. Dolan-Gavitt, R. Karri, Asleep at the
+     keyboard? assessing the security of github copilot’s code contributions, in:
+     2022 IEEE Symposium on Security and Privacy (SP), 2022, pp. 754–768.
+     doi:10.1109/SP46214.2022.9833571.
+
+[39]J. Bae, S. Kwon, S. Myeong, Enhancing software code vulnerability de-
+     tection using gpt-4o and claude-3.5 sonnet:  A study on prompt en-
+     gineering techniques, Electronics 13 (13) (2024) 2657.doi:10.3390/
+     electronics13132657.
+
+[40]Z. Wu, J. He, X. Hu, et al., Prompt-enhanced software vulnerability
+     detection using chatgpt, arXiv preprint arXiv:2308.12697 (2024).doi:
+     10.48550/arXiv.2308.12697.
+
+[41]T. Conceição, N. Cruz, P. Simões, Evaluation of the maturity of llms in
+     the cybersecurity domain, International Journal of Information Security
+     (2025).doi:10.1007/s10207-025-01112-1.
+
+[42]Z. Li, Q. Zhang, H. Liu, X. Gu, X. Lu, H. Liu, B. Wang, H. Fan,
+     Z. Zhao, R. Zhang, L. Zhou, Crypformbench: Benchmarking formal anal-
+     ysis capability of large language models for cryptographic schemes, Pro-
+     ceedings of the ACM on Software Engineering 3 (FSE) (2026) 4025–4047.
+     doi:10.1145/3808184.
+[43]J. White, Q. Fu, S. Hays, M. Sandborn, C. Olea, H. Gilbert, A. Elnashar,
+     J. Spencer-Smith, D. C. Schmidt, A prompt pattern catalog to enhance
+     prompt engineering with chatgpt, CoRR abs/2302.11382 (2023).arXiv:
+     2302.11382,doi:10.48550/ARXIV.2302.11382.
+
+
+
+                                            33
+
+PAGE 34
+[44]Y. Nong, M. Aldeen, L. Cheng, H. Hu, F. Chen, H. Cai, Chain-of-thought
+      prompting of large language models for discovering and fixing software
+      vulnerabilities, CoRR abs/2402.17230 (2024).arXiv:2402.17230, doi:
+      10.48550/ARXIV.2402.17230.
+
+[45]X. Wang, D. Zhou, Chain-of-thought reasoning without prompting, Ad-
+      vances in Neural Information Processing Systems 37 (2024) 66383–66409.
+      doi:10.52202/079017-2123.
+[46]R. Agarwal, A. Singh, L. Zhang, B. Bohnet, L. Rosias, S. Chan, B. Zhang,
+      A. Anand, Z. Abbas, A. Nova, et al., Many-shot in-context learning, Ad-
+      vances in Neural Information Processing Systems 37 (2024) 76930–76966.
+      doi:10.52202/079017-2447.
+
+[47]N. T. H. Nguyen, A. Silva, L. Y. Zumot, L. Tupikina, A. Aghasaryan,
+      M. Alam, Thinking before constraining: A unified decoding framework for
+      large language models, CoRR abs/2601.07525 (2026).arXiv:2601.07525,
+      doi:10.48550/ARXIV.2601.07525.
+
+[48]J. Yu, L. Li, Z. Lan, Beyond binary classification: a fine-grained safety
+      dataset for large language models, IEEE Access 12 (2024) 64717–64726.
+      doi:10.1109/access.2024.3393245.
+
+Abbreviations
+Appendix A.  Prompt Used for Protocol Analysis
+
+
+PROMPT_TEMPLATE  =  """
+You  are  a  security  protocol  verifier  using  symbolic  reasoning.
+
+You  are  given:
+1)  an  anonymized  Alice-and-Bob  /  AnB  /  AnBx  protocol  body,  and
+2)  an  explicit  list  of  goals  to  analyze.
+
+---  NOTATION  REFERENCE  ---
+Use  the  following  Alice-and-Bob  notation  when  interpreting  the  protocol:
+
+Keys:
+  pk(X)                :  public  key  of  X  used  for  encryption
+  sk(X)                :  public  key  of  X  used  for  signature  verification
+  inv(pk(X))      :  private  key  of  X  used  for  decryption
+  inv(sk(X))      :  private  key  of  X  used  for  signature
+  shk(X,Y)          :  pre-shared  symmetric  key  between  X  and  Y
+
+Encryption:
+  {|Msg|}K                :  symmetric  encryption  of  Msg  under  key  K  (e.g.  AES,  DES)
+  {Msg}pk(A)            :  asymmetric  encryption  of  Msg  under  public  key  of  A  (e.g.  RSA)
+  {Msg}inv(sk(A))  :  digital  signature  of  Msg  using  private  key  of  A  (e.g.  RSA,
+      DSA)
+
+Where:
+  Msg  is  a  message,  K  is  a  symmetric  key,  A  is  an  agent
+
+Hashing:
+
+
+                                                  34
+
+PAGE 35
+  hash(Msg)        :  cryptographic  hash  of  Msg  (e.g.  MD5,  SHA-1,  SHA-2,  SHA-3)
+  hmac(K,  Msg)  :  keyed  HMAC  of  Msg  under  symmetric  key  K  (e.g.  HMAC-SHA1,
+      HMAC-SHA2)
+
+---  CHANNELS  ---
+
+A  ->  B:  Msg      :  Message  exchange  on  an  insecure  channel
+A  ->*  B:  Msg    :  Message  exchange  on  a  confidential  channel
+A  *->  B:  Msg    :  Message  exchange  on  an  authenticated  channel
+A  *->*  B:  Msg  :  Message  exchange  on  a  secure  channel
+
+---  GOAL  DEFINITIONS  ---
+Authentication  (hierarchy,  weakest  to  strongest):
+  1.  Non-injective  Agreement:  Adds  the  requirement  that  A  and  B  agree  on
+      specific  data  items  (such  as  nonces  and  keys)  and  the  roles  they  played.
+  2.  Injective  Agreement:  The  strongest  form  --  adds  a  one-to-one  relationship
+      between  the  runs  of  A  and  B,  preventing  replay  attacks  where  B  believes
+      multiple  runs  occurred  corresponding  to  a  single  run  by  A.  Equivalent  to
+      what  OFMC/ProVerif  verify  as  injective  agreement.
+
+Secrecy:
+  Confidentiality:  An  attacker  cannot  derive  a  protected  term  from  intercepted
+      messages.  (e.g.  A  confidentially  sends  Msg  to  B,  or  A  ->*  B:  Msg).
+  Secrecy:  An  attacker  cannot  distinguish  between  protocol  executions  that
+      differ  only  by  their  secret  inputs  (e.g.  Msg  secret  between  A,B)
+
+---  RULES  ---
+-  Analyze  ONLY  the  listed  goals.  Never  invent  extra  goals.
+-  Use  Dolev-Yao  attacker  assumptions  (network  control,  no  cryptographic  breaks
+      without  keys).
+-  For  EVERY  goal,  output:
+  -  status:  "attack  found"  or  "no  attack"
+  -  confidence:  integer  from  1  to  100  reflecting  how  certain  you  are  in  that
+      verdict
+  -  justification:  2  to  6  sentences
+  -  two_session_trace:  always  present,  exactly  two  sessions  (Session  1  and
+      Session  2)
+-  Do  not  mention  filenames,  folders,  or  real  protocol  names.  Refer  only  to
+      protocol_id.
+
+Return  JSON  only.  No  markdown.
+Schema:
+{{{{
+  "model":  "<string>",
+  "protocol_id":  "<string>",
+  "analysis":  [
+     {{{{
+        "goal_id":  <int>,
+        "goal":  "<goal  text>",
+        "status":  "attack  found|no  attack",
+        "confidence":  <int  1-100>,
+        "justification":  "<100  words>",
+        "two_session_trace":  "Session  1:  ...\\nSession  2:  ..."
+     }}}}
+  ]
+}}}}
+
+
+
+                                                        35
+
+PAGE 36
+PROTOCOL_ID:
+{protocol_id}
+
+PROTOCOL_BODY:
+{protocol_body}
+
+GOALS:
+{goals_block}
+""".strip()
+
+                    Listing 1: Full prompt used for LLM protocol analysis
+
+    Listing 1 presents the full prompt used for protocol analysis. The prompt
+combined notation guidance, attacker assumption, goal definitions, and a con-
+strained JSON output schema in order to reduce ambiguity and ensure that
+model outputs could be parsed automatically for evaluation.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                               36

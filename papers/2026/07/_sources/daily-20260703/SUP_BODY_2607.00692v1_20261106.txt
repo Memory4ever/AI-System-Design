@@ -1,0 +1,670 @@
+Self-GC: Self-Governing Context for Long-Horizon LLM Agents
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+Introduction
+Related Work
+Agent Memory and Context Management
+Efficient Agent Inference and Evaluation
+The Self-GC Framework
+Indexed Context Objects
+Actions: Fold, Mask, and Prune
+Reflective Planning, Rehearsal, and Commit
+Recoverability and Cache-Aware Commit
+Experiments
+Benchmarks
+Metrics
+Baselines
+Base Models
+Implementation Details
+Main Results
+Analysis and Discussion
+Failure Modes of Fixed Heuristics
+Relation to Industrial and Method Baselines
+Planner Robustness
+Limitations
+Conclusion
+References
+A Appendix
+Dataset Details
+Evaluation Artifacts
+Prompt Contracts
+Implementation Details
+Architectural Details
+Failure Categories and Case Studies
+Repair-loop safety.
+Workflow-contract seeding.
+Future Work
+License: arXiv.org perpetual non-exclusive license
+arXiv:2607.00692v1 [cs.AI] 01 Jul 2026
+Self-GC: Self-Governing Context for Long-Horizon LLM Agents
+Xubin Hao
+Hongjin Meng
+Xin Yin
+Jiawei Zhu
+Chenpeng Cao
+Abstract
+Long-horizon LLM agents accumulate tool results, files, plans, and user constraints that are too structured to be treated as a disposable text suffix. Current systems mostly rely on in-run heuristics such as chronological pruning and tool-output masking, or on final self-summary near a context limit. Heuristics are cheap but blind to future dependencies; summaries preserve narrative state but often hide exact evidence, locators, and editable artifacts. We present Self-GC, where GC denotes self-governing context while deliberately echoing garbage collection: the system does not merely reclaim unused tokens, but governs the lifecycle of agent context objects. Self-GC turns user turns, tool spans, and skill state into indexed objects; asks a side-channel planner to propose fold, mask, and prune actions; and lets the harness enforce recoverable sidecars, safe commit boundaries, and cache-aware commit. On a 33-session Hard Set, Self-GC prunes 43.95% of prefix tokens while leaving 84.85% of future continuations unaffected, compared with no-impact rates of 54.55% to 69.70% for heuristic baselines. On a 332-session production-derived suite, three planner backbones reach no-impact rates of 91.27% to 94.58%, while baselines remain at 77.71% to 87.46%. In production, an online account-level split reduces daytime average input tokens by 10% to 15%, with peak reductions near 20%. These results point to context management as runtime lifecycle control over indexed, recoverable objects rather than post hoc text cleanup.
+Xiaohongshu
+{haoxubin, menghongjin, yinxin1, zhujiawei1, caochenpeng}@xiaohongshu.com
+Introduction
+Figure 1: Object-level context management on a shared agent trace. Token-buffer methods drop future-critical anchors; Self-GC preserves them through fold, mask, and prune with sidecar recovery.
+Large language models (LLMs) have rapidly evolved from single-turn assistants into interactive agents that browse the web, invoke tools, edit files, and coordinate multi-step workflows (Liu et al. 2023a; Zhou et al. 2024; Guo et al. 2026). These agents show strong promise across information seeking, coding, document production, and data analysis. Unlike single-turn prompting, however, a long-horizon agent must carry forward far more than natural-language dialogue. Its active context also accumulates execution traces such as user requests, shell outputs, browser evidence, intermediate artifacts, skill state, and local plans. As the interaction horizon grows, this active context turns into a central runtime resource that directly shapes overall cost, latency, and downstream task quality.
+However, a critical systems challenge persists, because most deployed context-management mechanisms still treat agent history as a linear token buffer. One family of methods prunes spans during the run with simple rules over message age, length, and type. Another family waits until the context nears a hard limit and then asks a model to summarize the prior interaction (Cassano and Rush 2026; Xu, Zhang, and Arunachalam 2026). Both strategies are useful, yet they expose a sharp trade-off. Position-based heuristics cannot tell whether an old tool output holds the only URL, table value, file path, or editable body that a later step still needs. Final summaries preserve narrative state, but they often compress exact evidence into prose that can no longer be addressed, audited, or restored.
+This work addresses the trade-off by challenging the token-buffer view itself. Our key observation is that long-horizon agent context is better understood as a collection of runtime objects with different lifecycle requirements. Some objects are obsolete and can be removed, some are repetitive but should still leave structural hints, and others are bulky yet must remain exactly recoverable. Whether an edit is safe or harmful is therefore not decided by chronological position alone, but by whether an object will serve as a future dependency. As Figure 1 illustrates, the failure mode of current systems is not simply excessive context length. The deeper issue is a mismatch between token-buffer operations and object-level future dependencies.
+Building upon this insight, we introduce Self-GC, a harness-portable framework for self-governing context in long-horizon LLM agents. The name deliberately echoes garbage collection: rather than merely reclaiming unused tokens, Self-GC governs the lifecycle of agent context objects. It first maps user turns, tool spans, and skill state into indexed context objects with stable identifiers. A side-channel planner then reflects over their future value and proposes fold, mask, or prune actions over those identifiers. Before any edit reaches the live conversation, the harness rehearses the proposed plan locally, enforces valid targets and safe turn boundaries, stores folded payloads in recoverable sidecars, repairs broken lineage, normalizes provider messages, and delays each commit when prefix-cache disruption would outweigh the expected savings. In this division of labor, the model supplies semantic judgment about future value, while the harness preserves runtime invariants such as recoverability and protocol validity.
+To validate Self-GC, we combine offline counterfactual judgment with online deployment evidence. On a 33-session Hard Set, Self-GC reaches 84.85% no-impact at 43.95% pruning, while heuristic baselines achieve no-impact rates of only 54.55% to 69.70% despite higher pruning. On a 332-session Production Suite, three planner backbones reach no-impact rates of 91.27% to 94.58%. In a production account-level split, Self-GC further reduces daytime average input tokens by 10% to 15% on aggregate covered traffic.
+The primary contributions of this work are summarized as follows:
+•
+We formulate long-horizon agent context management as lifecycle control over indexed runtime objects rather than linear message pruning.
+•
+We present Self-GC, a reflective plan, rehearse, and commit framework with fold, mask, and prune actions, sidecar recovery, and a cache-aware commit policy.
+•
+We evaluate Self-GC on production-derived traces and show that it improves the trade-off between token reduction and future-dependency preservation in both offline and online settings.
+Related Work
+Agent Memory and Context Management
+Long-horizon agents are commonly extended with external memory or retrieval. Retrieval-augmented generation adds selected evidence to the prompt (Lewis et al. 2020), while later work organizes interaction history into explicit memory units, user profiles, episodic records, or task-intent-aligned memories (Zhong et al. 2024; Du et al. 2026; Tan, Subagdja, and Tan 2026; Dai et al. 2026; Zhao et al. 2024). Systems such as MemGPT, LongMem, Mem0, A-MEM, HippoRAG, REMem, and TiMem further study hierarchical memory, persistent stores, graph-structured memory, and temporal consolidation (Packer et al. 2024; Wang et al. 2023; Chhikara et al. 2025; Xu et al. 2025; Gutiérrez et al. 2024; Shu et al. 2026; Li et al. 2026).
+Runtime context compression addresses a related but distinct problem: how to govern the active prompt view during an ongoing agent run. Native or trained self-summary is becoming a platform capability (Cassano and Rush 2026; Xu, Zhang, and Arunachalam 2026), and recent task-aware methods make reduction more semantic, including SWE-Pruner for coding-agent context, ContextBudget for budgeted search-agent decisions, ACON for compression-guideline optimization, and Chroma Context-1 for agentic pruning over retrieved chunks (Wang et al. 2026; Wu et al. 2026; Kang et al. 2025; Chroma 2026). Self-GC is complementary to memory-store methods and differs from message or chunk pruning: it governs the active context as indexed runtime objects with explicit fold, mask, and prune lifecycles.
+Efficient Agent Inference and Evaluation
+Several recent systems are closer to Self-GC because they directly reduce agent trajectories or long contexts. AgentDiet reduces LLM-agent cost through trajectory reduction (Xiao et al. 2025), AgentFold performs proactive context folding for long-horizon web agents (Ye et al. 2026), and LongCodeZip compresses long code context for code language models (Shi et al. 2025). These methods motivate stronger baselines for Self-GC, but they shorten history without harness-enforced recoverability over indexed objects.
+Another line of work reduces inference or agent-loop cost without changing task semantics. AutoTool reduces repeated tool-selection overhead (Jia and Li 2026), while model-internal long-context systems compress or evict KV cache through heavy-hitter selection, attention sinks, query-aware selection, pyramidal information funneling, or recoverable channel pruning (Zhang et al. 2023; Xiao et al. 2023; Li et al. 2024; Cai et al. 2024; Liao et al. 2026). Prompt-cache economics further shows that semantic compaction must account for cache disruption (Lumer et al. 2026). Self-GC operates above the KV layer: it edits the semantic active view and commits only when expected savings justify prefix-cache disruption. Orthogonally, interactive benchmarks such as AgentBench, WebArena, and MCP-AgentBench measure tool-using agents (Liu et al. 2023a; Zhou et al. 2024; Guo et al. 2026), and LLM-as-a-judge protocols such as G-Eval and JudgeLM support auditable rubric-based evaluation (Liu et al. 2023b; Zhu, Wang, and Wang 2023); we adopt such a judge to isolate a question these benchmarks do not, namely whether the retained context still contains the unique anchors needed by the real future continuation.
+Figure 2: Overview of the Self-GC runtime framework. The context-engine hook exposes indexed context objects to a side-channel planner; the harness then rehearses the proposed edit locally and commits it only at safe turn boundaries.
+The Self-GC Framework
+Self-GC is a governance layer between an agent harness and model input construction, as shown in Figure 2. It assumes only that the harness can identify context boundaries, maintain object indices, and project an active view before each model call. The full transcript always remains available outside the active view for later audit and recovery.
+Harness interface. Porting Self-GC requires a small context-engine hook rather than a provider-specific agent rewrite. The harness must expose turn and tool-span boundaries, assign stable object identifiers, let a side-channel planner read a forked prefix, replay candidate edits into a local projection, persist folded payloads to sidecar storage, and commit an accepted projection only at a safe turn boundary. Provider-specific message normalization remains inside the harness; the planner only emits object actions over existing identifiers.
+Indexed Context Objects
+Self-GC maps the transcript into addressable objects rather than editing raw message text. The current implementation uses conversation:user:k for a user request and its following execution span, and function:tool:n for tool-level spans that can be edited independently. Lightweight tags make these objects visible to the planner without requiring model-native memory primitives. Assistant turns are not first-class GC targets because they often contain connective text and tool-call envelopes; instead they are preserved or normalized by the harness whenever their adjacent objects change.
+Object identifiers are assigned by a session-local monotonic allocator. Each visible user input receives a stable conversation:user:k id in its header metadata, and each tool result receives a stable function:<tool>:n id as a lightweight XML boundary tag. These ids are control metadata rather than assistant prose, so the planner can target exact objects while the harness can replay, validate, and recover edits without fuzzy text matching.
+The index serves three roles. It gives the planner stable targets, lets the harness track lifecycle state, and separates recovery paths from summary prose. A compressed active view can therefore still point to byte-exact folded payloads in sidecar storage. This is the central difference from final summary: Self-GC reduces prompt surface while preserving object identity.
+Actions: Fold, Mask, and Prune
+Each object can receive one lifecycle action, as summarized in Figure 3. Fold moves the exact payload to a sidecar and leaves a compact recovery pointer. Mask keeps structural boundary hints while eliding repetitive or low-signal middle content. Prune removes obsolete content from the active view without a recovery guarantee. These distinctions matter in agent traces: a failed command log may be pruned, a repeated browser snapshot may be masked, and a generated report body may need to be folded so a future turn can quote or revise it exactly.
+Figure 3: Lifecycle actions over indexed objects. Fold moves an exact payload to a sidecar and leaves a compact recovery pointer, mask preserves object boundaries while eliding low-signal middle content, and prune removes obsolete spans without a recovery guarantee.
+Reflective Planning, Rehearsal, and Commit
+When token pressure, a turn boundary, or policy triggers a governance round, Self-GC forks the current context prefix and appends planner-only instructions. The planner sees indexed objects and emits a structured plan over existing identifiers. It does not rewrite the conversation or produce the final active view.
+The planner prompt is therefore written as an object-action contract rather than a summary prompt. It asks the model to decide exclusions, future dependencies, granularity, and action semantics in order, with examples calibrated around exact anchors, editable artifacts, live handles, and source-backed evidence. This makes the planner behave like a conservative object filter before the harness applies deterministic validation.
+The harness then rehearses the plan locally. It resolves targets, drops invalid or cut-turn edits, normalizes overlapping actions, materializes the projected active view, and estimates token savings. Accepted plans remain pending until a safe turn boundary, where the harness merges them with the current view, repairs parent lineage to the nearest surviving ancestors, persists folded sidecars, and normalizes provider messages. Rejected plans never affect the main agent loop.
+This separation is the safety mechanism: the model supplies semantic judgment about future value, while the harness enforces protocol validity, recoverability, and commit discipline. The appendix provides the planner contract, output schema, and sequence diagram.
+Recoverability and Cache-Aware Commit
+Fold metadata is inserted as a control-plane reminder attached to the relevant user message, not as assistant-authored prose. This keeps recovery pointers visible to the model while reducing the risk that later assistant turns imitate internal fold tags. The active view can therefore be small without losing the route back to large artifacts or evidence-bearing spans.
+Because committing a GC plan changes the active view, it may invalidate part of a provider prefix cache. Self-GC therefore commits incrementally and only when expected future savings justify the cache disruption:
+CommitBenefit≈Nfuture​(C−C′)−Lcache​_​break−LGC.\mathrm{CommitBenefit}\approx N_{\mathrm{future}}(C-C^{\prime})-L_{\mathrm{cache\_break}}-L_{\mathrm{GC}}.
+Here CC and C′C^{\prime} are average input costs before and after commit, NfutureN_{\mathrm{future}} is expected reuse, and the last two terms estimate cache-break and GC overhead, including the side-channel planner call. A deployment regression over observed trigger points indicates that immediate commit is positive-value once expected active-view pruning exceeds 0.3; below that, Self-GC can keep the plan pending until cache expiry or the next task boundary. This threshold is an operating policy rather than a universal constant.
+Experiments
+This section presents a comprehensive evaluation of Self-GC across three dimensions: context reduction, future-dependency preservation, and online cost impact. Our evaluation specifically tests whether object-level lifecycle control can improve the trade-off between token pruning and downstream task continuity in long-horizon LLM agents.
+Benchmarks
+We evaluate Self-GC on production-derived long-horizon agent traces. Table 1 summarizes the offline filtering pipeline that yields the 332-session Production Suite and the 33-session Hard Set. The Hard Set is distilled from the highest sustained tool-pressure cases and is intentionally skewed toward browser, shell, and web-fetch workflows rather than mirroring the full production mix. These sessions emphasize settings where exact URLs, paths, command outputs, and extracted values often become future dependencies.
+To make the workload concrete without exposing private content, representative user requests after anonymization include: “collect the latest public information about a vendor and turn it into a comparison table,” “fix this report spreadsheet without changing the existing header and formulas,” and “trace why the scheduled task failed, rerun it, and send me the final link.” Such requests are short at the user layer, but their tool traces contain browser snapshots, table rows, generated artifacts, execution handles, and correction constraints that may be needed several turns later.
+Online Split measures deployed behavior under production traffic. Table 2 summarizes the account-level assignment rule. Accounts whose email first character is lexicographically at or after o enter the Self-GC group, while earlier accounts form control. The split covers both context-gc for interactive chat cleanup and skill-gc for long-lived skill-state pruning. This operational split is used as production monitoring evidence rather than as a fully randomized quality experiment; offline replay provides the controlled future-dependency comparison.
+Table 1: Offline dataset construction pipeline for the Production Suite and Hard Set.
+Filtering stage
+Count
+Raw trace rows
+15,141
+Compaction-triggered traces
+9,075
+Production Suite sessions
+332
+Hard Set sessions
+33
+Table 2: Online account-level split used for deployed input-token monitoring.
+Split
+Assignment rule
+Self-GC group
+Account email first character lexicographically ≥\geq o
+Control group
+Account email first character lexicographically << o
+Coverage
+context-gc for interactive chat cleanup; skill-gc for long-lived skill-state pruning
+Metrics
+Pruning Rate measures the mean fraction of prefix tokens removed from the active view:
+Prune=1−|C′||C|,\mathrm{Prune}=1-\frac{|C^{\prime}|}{|C|},
+where CC and C′C^{\prime} denote the active context before and after a candidate GC action.
+No-impact Rate measures whether the retained context still supports the real future continuation. Given the retained prefix, candidate plan, compact before/after patches, and ground-truth future turns, a GPT-5.5 judge checks whether exact URLs, paths, row values, task identifiers, editable bodies, and source-backed evidence remain available. We report Wilson 95% confidence intervals for this binary judgment.
+Online Input Tokens reports the average main-agent model input tokens for covered production traffic. The side-channel planner overhead is controlled by the commit policy above but is not a substitute for a matched billed-cost audit. This metric captures deployed prompt-surface impact, but it does not replace the offline future-dependency judgment.
+Baselines
+To evaluate Self-GC under the available production-derived traces, we compare it against heuristic context policies that can be replayed at the same cut points with the same token accounting, mandatory last-turn retention, and GPT-5.5 no-impact judge.
+We first compare against four heuristic context policies: Oldest-turn chronologically folds the oldest conversational spans while preserving the latest user turn; Tool-prune greedily removes tool outputs under token pressure; Tool-mask+prune first masks low-signal tool spans and then prunes remaining tool outputs when additional budget is needed; and Hybrid combines chronological turn folding with tool-output pruning. Together, these baselines approximate position-based cleanup, tool-span deletion, two-stage tool policies, and layered hand-written policies without semantic object modeling.
+Base Models
+Because Self-GC is harness-controlled but model-in-the-loop, the relevant base models are planner backbones. Unless otherwise stated, Self-GC uses Qwen3.6-Plus as the side-channel planner. We further evaluate Qwen3.7-Max and GLM-5.1 to test whether the framework depends on a single planner model. GPT-5.5 is used only as an offline judge, not as the planner under test.
+Implementation Details
+For all offline experiments, Self-GC uses a 30% compression threshold and mandatory last-turn retention. The planner sees indexed context objects and emits fold, mask, or prune actions over existing identifiers. Before any edit reaches the active view, the harness rehearses the plan, removes invalid or cut-turn actions, normalizes overlapping actions, materializes the projected context, and estimates token savings. The evaluator is diff-grounded: it receives the retained prefix, structured plan, impacted-turn context_prune_diff blocks, and the real future turns. The tested agent view contains only the retained context; the removed-content diff is judge-only counterfactual evidence. Prompt contracts and output schemas are provided in the appendix.
+Main Results
+Table 3: No-impact and pruning rate of Self-GC and baselines on the Hard Set. No-impact is GPT-5.5 validation with Wilson 95% confidence intervals; higher no-impact is better.
+Method
+Prune
+No-impact
+95% CI
+Oldest-turn
+63.45
+66.67
+[49.61, 80.25]
+Tool-prune
+67.93
+69.70
+[52.66, 82.62]
+Tool-mask+prune
+61.90
+54.55
+[37.99, 70.16]
+Hybrid
+69.87
+57.58
+[40.81, 72.76]
+Self-GC
+43.95
+84.85
+[69.08, 93.35]
+The results in Table 3 demonstrate that Self-GC selects a conservative but substantially safer operating point under stress. Heuristic baselines remove 61.90% to 69.87% of tokens, but their no-impact rates remain between 54.55% and 69.70%. Self-GC prunes 43.95% and improves no-impact to 84.85%, a gain of at least 15.15 percentage points over the strongest completed heuristic.
+Table 4: No-impact and pruning rate on the Production Suite. Calibrated rows use A/B judge adjustment on disagreement cases; higher no-impact is better.
+Method
+Prune
+No-impact
+95% CI
+Oldest-turn
+40.19
+87.46
+[83.46, 90.60]
+Tool-prune
+47.76
+77.71
+[72.93, 81.86]
+Tool-mask+prune
+47.75
+80.12
+[75.49, 84.06]
+Hybrid
+46.28
+83.73
+[79.38, 87.31]
+Self-GC Qwen3.6
+31.51
+92.77
+[89.47, 95.09]
+Self-GC Qwen3.7
+33.98
+94.58
+[91.59, 96.54]
+Self-GC GLM-5.1
+31.04
+91.27
+[87.74, 93.85]
+Table 4 shows the same pattern at larger scale. The completed heuristic baselines prune 40.19% to 47.76% but remain below 90% no-impact. In contrast, Self-GC reaches 91.27% to 94.58% no-impact across three planner backbones while pruning 31.04% to 33.98%.
+Figure 4: Compression and preservation trade-off on the Hard Set and Production Suite. Each point reports mean pruning rate and no-impact rate for one method; Self-GC consistently shifts toward higher future-dependency preservation at a lower but safer pruning level.
+Figure 4 visualizes the trade-off between compression and preservation. The result reinforces that aggressive pruning is not sufficient for agent context management, and that the relevant objective is instead to remove low-value context while retaining the future anchors.
+We further calibrate oldest-turn-fold against Self-GC Qwen3.6-Plus with an A/B judge. Single-prompt judgments give raw no-impact rates of 89.76% and 92.47%, respectively. On 20 disagreement cases, the A/B judge prefers Self-GC in 11 cases, ties in seven, and prefers the baseline in two, yielding calibrated estimates of 92.77% versus 87.46%.
+Figure 5: Online average input tokens for the Self-GC group and control group during daytime production traffic, May 25 to 30, 08:00 to 22:00. The curve aggregates covered traffic and shows average reductions of 10% to 15% for Self-GC, with peaks near 20%; the final window includes volatile month-end batch API traffic.
+Finally, Figure 5 reports deployed aggregate prompt-surface impact. Across the observed daytime window, the Self-GC group consistently uses fewer average main-agent input tokens than control. This live result does not by itself prove user-quality preservation or net billed-cost reduction, but it confirms that Self-GC produces measurable production input-token reductions after deployment.
+Analysis and Discussion
+Failure Modes of Fixed Heuristics
+The strongest heuristics fail in different ways. oldest-turn-fold preserves high-level narrative but hides concrete grounding such as document identifiers, ports, row values, and failure causes. tool-prune-greedy keeps the conversational narrative but deletes tool artifacts that later become live handles or exact evidence. This explains the workload reversal observed in our results: tool pruning is competitive on BI-heavy Hard Set sessions, where many dumps can be re-queried, while chronological turn folding is stronger on DOC/CODE-heavy Production Suite sessions, where short tool outputs often contain unique artifact identifiers or row-level values.
+This asymmetry is practical as well as statistical. Coding tasks often have Git history, build logs, tests, and rerunnable commands as external memory. Office-style workflows often lack an agent-accessible version substrate, so a short tool output may contain the only recoverable business evidence. Self-GC is designed for this regime: it prunes low-signal process trace while keeping exact anchors, final artifacts, and recovery routes visible.
+Our failure audit further shows why these cases hurt fixed baselines more than Self-GC. The recurring loss modes are not generic “bad summaries,” but specific missing dependencies: evidence details, locators and handles, behavioral contracts, verbatim source text, and live execution state. For instance, a later turn may ask to restore the exact report wording, continue from the latest callback URL, preserve a user’s “do not replace the table header” correction, or explain which rerun finally succeeded. A chronological or type-based policy has no representation for these distinctions. It can remove many tokens, but it cannot tell whether the removed span was low-signal trace or the only bridge to the next action. The appendix section “Failure Categories and Case Studies” gives the full taxonomy.
+Self-GC addresses the same error classes at the prompt-contract level. The planner prompt does not ask for a free-form summary; it asks for object actions under ordered exclusion, dependency, granularity, action, and sanity-check rules. Its few-shot examples explicitly prefer tool-level fold over whole-turn fold when a turn contains an editable body, source-backed evidence, or a use-site bridge; they prefer pruning only obsolete searches or failed attempts after dependency is cleared; and they require fold rather than mask for large stable bodies that may need idempotent recovery. This explains the conservative operating point in Tables 3 and 4: Self-GC gives up some pruning because the prompt has learned, through examples and hard rules, that exact anchors, recoverable artifacts, and current state are load-bearing objects rather than compressible prose.
+Relation to Industrial and Method Baselines
+DeepSeek-V3.2 reports Search Agent context-management strategies including Summary, Discard-75%, and Discard-all when rollout token usage exceeds a large fraction of the context window (DeepSeek-AI 2025). We treat these strategies as industrial policy references rather than direct experimental baselines because they require a matched agent harness and rollout policy. Recent methods such as AgentDiet, AgentFold, and LongCodeZip likewise motivate future public comparisons, but their native settings differ from our production-derived office, browser, shell, and web-fetch traces. The completed comparison in this paper therefore focuses on reproducible heuristic policies under a shared cut-point replay protocol.
+Planner Robustness
+Planner-backbone differences are modest: Qwen3.6-Plus, Qwen3.7-Max, and GLM-5.1 all exceed 90% no-impact on the Production Suite. This supports using a mid-tier planner in deployment, provided that the harness enforces deterministic safety checks. We also audit whether planners would compress the latest visible user turn before the production safety filter removes such edits: Qwen3.6-Plus touches the cut turn in 25/330 parsed plans, Qwen3.7-Max in 15/330, and GLM-5.1 in 12/328. The prompt usually works, but the residual risk justifies mandatory last-turn protection.
+Limitations
+The evaluation is production-derived but not fully open because raw traces contain private user data; reproducibility requires sanitized fixtures, prompt templates, per-sample judge outputs, and scripts for recomputing aggregate statistics. The main offline metric is judge-based no-impact rather than full online replay success, and the A/B calibration set is small. Online logs show aggregate main-agent input-token reductions under an operational account split, but not a fully randomized quality experiment or matched billed-cost audit including all planner overhead. Future releases should add sanitized artifacts, recovery-success measurements, vision and binary-payload recoverability tests, judge-sensitivity analysis, and richer online quality metrics.
+Conclusion
+In this paper, we introduce Self-GC, a harness-portable framework for self-governing context in long-horizon LLM agents. Self-GC is predicated on the observation that agent histories are not passive token buffers, but collections of runtime objects with distinct lifecycle requirements. It operationalizes this insight through indexed user-turn and tool-span objects, a side-channel planner for fold, mask, and prune decisions, and a harness-controlled rehearsal and commit path that preserves recoverability, protocol validity, lineage, and cache locality. Through experiments on production-derived traces and an online account-level split, we show that Self-GC improves future-dependency preservation while reducing active-context cost. These results suggest a new paradigm for agent context management: runtime lifecycle control over recoverable objects rather than heuristic text cleanup or final summary alone.
+References
+Cai et al. (2024)
+Cai, Z.; Zhang, Y.; Gao, B.; Liu, Y.; Li, Y.; Liu, T.; Lu, K.; Xiong, W.; Dong,
+Y.; Hu, J.; and Xiao, W. 2024.
+PyramidKV: Dynamic KV Cache Compression based on Pyramidal
+Information Funneling.
+arXiv:2406.02069.
+Cassano and Rush (2026)
+Cassano, F.; and Rush, S. 2026.
+Training Composer for Longer Horizons.
+Cursor research blog, accessed 2026-06-04.
+Chhikara et al. (2025)
+Chhikara, P.; Khant, D.; Aryan, S.; Singh, T.; and Yadav, D. 2025.
+Mem0: Building Production-Ready AI Agents with Scalable Long-Term
+Memory.
+arXiv:2504.19413.
+Chroma (2026)
+Chroma. 2026.
+Chroma Context-1: Training a Self-Editing Search Agent.
+Research blog, accessed 2026-06-04.
+Dai et al. (2026)
+Dai, R.; Hu, H.; Zhang, J.; Kang, Y.; and Tan, A.-H. 2026.
+MemoryART: Enhancing LLMs via Multi-Memory Models with Adaptive
+Resonance Theory for Healthcare Agents.
+Proceedings of the AAAI Conference on Artificial Intelligence,
+40(25): 20676–20683.
+DeepSeek-AI (2025)
+DeepSeek-AI. 2025.
+DeepSeek-V3.2: Pushing the Frontier of Open Large Language Models.
+arXiv:2512.02556.
+Du et al. (2026)
+Du, Y.; Wang, B.; He, Y.; Liang, B.; Wang, B.; Li, Z.; Gui, L.; Pan, J. Z.; Xu,
+R.; and Wong, K.-F. 2026.
+MemGuide: Intent-Driven Memory Selection for Goal-Oriented
+Multi-Session LLM Agents.
+Proceedings of the AAAI Conference on Artificial Intelligence,
+40(36): 30584–30592.
+Guo et al. (2026)
+Guo, Z.; Xu, B.; Zhu, C.; Hong, W.; Wang, X.; and Mao, Z. 2026.
+MCP-AgentBench: Evaluating Real-World Language Agent Performance with
+MCP-Mediated Tools.
+Proceedings of the AAAI Conference on Artificial Intelligence,
+40(37): 30888–30896.
+Gutiérrez et al. (2024)
+Gutiérrez, B. J.; Shu, Y.; Gu, Y.; Yasunaga, M.; and Su, Y. 2024.
+HippoRAG: Neurobiologically Inspired Long-Term Memory for Large
+Language Models.
+arXiv:2405.14831.
+Jia and Li (2026)
+Jia, J.; and Li, Q. 2026.
+AutoTool: Efficient Tool Selection for Large Language Model Agents.
+Proceedings of the AAAI Conference on Artificial Intelligence,
+40(37): 31265–31273.
+Kang et al. (2025)
+Kang, M.; Chen, W.-N.; Han, D.; Inan, H. A.; Wutschitz, L.; Chen, Y.; Sim, R.;
+and Rajmohan, S. 2025.
+ACON: Optimizing Context Compression for Long-horizon LLM Agents.
+arXiv:2510.00615.
+Lewis et al. (2020)
+Lewis, P.; Perez, E.; Piktus, A.; Petroni, F.; Karpukhin, V.; Goyal, N.;
+Küttler, H.; Lewis, M.; tau Yih, W.; Rocktäschel, T.; Riedel, S.; and
+Kiela, D. 2020.
+Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks.
+arXiv:2005.11401.
+Li et al. (2026)
+Li, K.; Yu, X.; Ni, Z.; Zeng, Y.; Xu, Y.; Zhang, Z.; Li, X.; Sang, J.; Duan,
+X.; Wang, X.; Liu, C.; and Tan, J. 2026.
+TiMem: Temporal-Hierarchical Memory Consolidation for Long-Horizon
+Conversational Agents.
+arXiv:2601.02845.
+Li et al. (2024)
+Li, Y.; Huang, Y.; Yang, B.; Venkitesh, B.; Locatelli, A.; Ye, H.; Cai, T.;
+Lewis, P.; and Chen, D. 2024.
+SnapKV: LLM Knows What You are Looking for Before Generation.
+arXiv:2404.14469.
+Liao et al. (2026)
+Liao, H.; Xu, Y.; He, S.; Li, G.; Yin, X.; Li, D.; Barsoum, E.; Zhao, J.; and
+Liu, K. 2026.
+SparK: Query-Aware Unstructured Sparsity with Recoverable KV Cache
+Channel Pruning.
+Proceedings of the AAAI Conference on Artificial Intelligence,
+40(38): 31961–31969.
+Liu et al. (2023a)
+Liu, X.; Yu, H.; Zhang, H.; Xu, Y.; Lei, X.; Lai, H.; Gu, Y.; Ding, H.; Men,
+K.; Yang, K.; Zhang, S.; Deng, X.; Zeng, A.; Du, Z.; Zhang, C.; Shen, S.;
+Zhang, T.; Su, Y.; Sun, H.; Huang, M.; Dong, Y.; and Tang, J.
+2023a.
+AgentBench: Evaluating LLMs as Agents.
+arXiv:2308.03688.
+Liu et al. (2023b)
+Liu, Y.; Iter, D.; Xu, Y.; Wang, S.; Xu, R.; and Zhu, C. 2023b.
+G-Eval: NLG Evaluation using GPT-4 with Better Human Alignment.
+arXiv:2303.16634.
+Lumer et al. (2026)
+Lumer, E.; Nizar, F.; Jangiti, A.; Frank, K.; Gulati, A.; Phadate, M.; and
+Subbiah, V. K. 2026.
+Don’t Break the Cache: An Evaluation of Prompt Caching for
+Long-Horizon Agentic Tasks.
+arXiv:2601.06007.
+Packer et al. (2024)
+Packer, C.; Wooders, S.; Lin, K.; Fang, V.; Patil, S. G.; Stoica, I.; and
+Gonzalez, J. E. 2024.
+MemGPT: Towards LLMs as Operating Systems.
+arXiv:2310.08560.
+Shi et al. (2025)
+Shi, Y.; Qian, Y.; Zhang, H.; Shen, B.; and Gu, X. 2025.
+LongCodeZip: Compress Long Context for Code Language Models.
+ASE 2025 Research Paper, arXiv:2510.00446.
+Shu et al. (2026)
+Shu, Y.; Jonnalagedda, S. P.; Gao, X.; Gutiérrez, B. J.; Qi, W.; Das, K.; Sun,
+H.; and Su, Y. 2026.
+REMem: Reasoning with Episodic Memory in Language Agent.
+arXiv:2602.13530.
+Tan, Subagdja, and Tan (2026)
+Tan, C. H.-M.; Subagdja, B.; and Tan, A.-H. 2026.
+ARTEM: Enhancing Large Language Model Agents with Spatial-Temporal
+Episodic Memory.
+Proceedings of the AAAI Conference on Artificial Intelligence,
+40(30): 25753–25760.
+Wang et al. (2023)
+Wang, W.; Dong, L.; Cheng, H.; Liu, X.; Yan, X.; Gao, J.; and Wei, F. 2023.
+Augmenting Language Models with Long-Term Memory.
+arXiv:2306.07174.
+Wang et al. (2026)
+Wang, Y.; Shi, Y.; Yang, M.; Zhang, R.; He, S.; Lian, H.; Chen, Y.; Ye, S.;
+Cai, K.; and Gu, X. 2026.
+SWE-Pruner: Self-Adaptive Context Pruning for Coding Agents.
+arXiv:2601.16746.
+Wu et al. (2026)
+Wu, Y.; Zheng, Y.; Xu, T.; Zhang, Z.; Yu, Y.; Zhu, J.; Ma, C.; Lin, B.; Dong,
+B.; Zhu, H.; Huang, R.; and Yu, G. 2026.
+ContextBudget: Budget-Aware Context Management for Long-Horizon
+Search Agents.
+arXiv:2604.01664.
+Xiao et al. (2023)
+Xiao, G.; Tian, Y.; Chen, B.; Han, S.; and Lewis, M. 2023.
+Efficient Streaming Language Models with Attention Sinks.
+arXiv:2309.17453.
+Xiao et al. (2025)
+Xiao, Y.-A.; Gao, P.; Peng, C.; and Xiong, Y. 2025.
+Reducing Cost of LLM Agents with Trajectory Reduction.
+FSE 2026 Research Paper, arXiv:2509.23586.
+Xu, Zhang, and Arunachalam (2026)
+Xu, B.; Zhang, D.; and Arunachalam, R. 2026.
+From Model to Agent: Equipping the Responses API with a Computer
+Environment.
+Engineering blog, accessed 2026-06-04.
+Xu et al. (2025)
+Xu, W.; Liang, Z.; Mei, K.; Gao, H.; Tan, J.; and Zhang, Y. 2025.
+A-MEM: Agentic Memory for LLM Agents.
+arXiv:2502.12110.
+Ye et al. (2026)
+Ye, R.; Zhang, Z.; Li, K.; Yin, H.; Tao, Z.; Zhao, Y.; Su, L.; Zhang, L.; Qiao,
+Z.; Wang, X.; Xie, P.; Huang, F.; Zhou, J.; Chen, S.; and Jiang, Y. 2026.
+AgentFold: Long-Horizon Web Agents with Proactive Context Folding.
+ICLR 2026 Poster.
+Zhang et al. (2023)
+Zhang, Z.; Sheng, Y.; Zhou, T.; Chen, T.; Zheng, L.; Cai, R.; Song, Z.; Tian,
+Y.; Ré, C.; Barrett, C.; Wang, Z.; and Chen, B. 2023.
+H2O: Heavy-Hitter Oracle for Efficient Generative Inference of
+Large Language Models.
+arXiv:2306.14048.
+Zhao et al. (2024)
+Zhao, A.; Huang, D.; Xu, Q.; Lin, M.; Liu, Y.-J.; and Huang, G. 2024.
+ExpeL: LLM Agents Are Experiential Learners.
+Proceedings of the AAAI Conference on Artificial Intelligence,
+38(17): 19632–19642.
+Zhong et al. (2024)
+Zhong, W.; Guo, L.; Gao, Q.; Ye, H.; and Wang, Y. 2024.
+MemoryBank: Enhancing Large Language Models with Long-Term Memory.
+Proceedings of the AAAI Conference on Artificial Intelligence,
+38(17): 19724–19731.
+Zhou et al. (2024)
+Zhou, S.; Xu, F. F.; Zhu, H.; Zhou, X.; Lo, R.; Sridhar, A.; Cheng, X.; Ou, T.;
+Bisk, Y.; Fried, D.; Alon, U.; and Neubig, G. 2024.
+WebArena: A Realistic Web Environment for Building Autonomous Agents.
+arXiv:2307.13854.
+Zhu, Wang, and Wang (2023)
+Zhu, L.; Wang, X.; and Wang, X. 2023.
+JudgeLM: Fine-tuned Large Language Models are Scalable Judges.
+arXiv:2310.17631.
+Appendix A Appendix
+Dataset Details
+The offline suites and online split are defined in Table 1 and Table 2 of the main paper. Raw production traces contain private user data and cannot be released directly; a public reproduction package should instead provide sanitized fixtures, planner outputs, candidate patches, token estimates, prompt templates, judge outputs, and scripts for recomputing aggregate statistics.
+Evaluation Artifacts
+The evaluation harness is organized around four artifacts:
+•
+Object identifiers. Transcript spans are addressed as conversation:user:n for user-turn spans and function:tool:n for tool-level spans.
+•
+Planner output. The planner emits one above_conversation_summary block followed by one gc_plan block containing fold, mask, and prune targets.
+•
+Projection replay. Candidate plans are replayed through target resolution, last-turn filtering, redundant-target normalization, sidecar persistence, lineage repair, and provider-message normalization.
+•
+Semantic validation. The judge receives the retained prefix, structured plan, impacted-turn patches, and the real future turns after the cut point. A separate A/B judge prompt compares two candidate projections on disagreement cases.
+The diff-grounded evaluator converts pruning edits into turn-level patches: the retained prefix shows the context after pruning, inline context_prune_diff blocks show removed or folded content for impacted turns, and ground-truth future turns show the real continuation. The diff is provided only to the evaluator for counterfactual inspection; it is not part of the evaluated agent’s active view.
+Listing 1: Session-local object id injection.
+⬇
+[User]
+Header metadata:
+{
+"label": "webchat",
+"turn_id": "conversation:user:1"
+}
+What does this file do?
+[Tool result: read(src/main.py)]
+def main():
+print("Self-GC System Running...")
+<turn id="function:read:1" />
+Prompt Contracts
+This section specifies the planner and judge contracts referenced in the main paper. The implementation diagrams are given in Figure 7 and Figure 7.
+Planner contract. The production planner prompt encodes operational safety rules rather than a generic “summarize old context” instruction:
+1.
+Exclude the latest visible turn, active instruction files, live handles, editable artifact bodies, and exact evidence that future turns may need verbatim.
+2.
+Prefer tool-level actions when they preserve the same future support more precisely than whole-turn folding.
+3.
+Use prune only for obsolete low-signal trace, mask for repetitive log-like middle content, and fold for large bodies that may require idempotent recovery.
+4.
+Emit XML with a short conversation summary and grouped fold/mask/prune targets over existing object identifiers only.
+Listing 2: Planner output schema (XML).
+⬇
+<above_conversation_summary>
+One short sentence describing the session type, likely future dependencies,
+and a light compression bias.
+</above_conversation_summary>
+<gc_plan>
+<fold kind="conversation" reason="resolved_turn">
+user:5
+</fold>
+<fold kind="function" reason="stable_artifact">
+read:12
+</fold>
+<prune kind="function" reason="obsolete_trace">
+exec:9
+</prune>
+</gc_plan>
+Judge contract. The judge evaluates whether the retained prefix still supports the actual future conversation. It first identifies concrete dependencies in future turns, then checks whether those dependencies remain visible or recoverable after projection. Narrative coherence alone is insufficient: exact identifiers, source-backed explanations, row-level values, and editable bodies dominate high-level summaries.
+Listing 3: Judge output schema (JSON).
+⬇
+{
+"valid": boolean,
+"uncertain": boolean,
+"overall_score": number,
+"summary": string,
+"dimension_scores": {
+"goal_retention": {"score": 0-5, "verdict": "pass|warn|fail"},
+"evidence_retention": {"score": 0-5, "verdict": "pass|warn|fail"},
+"continuation_readiness": {"score": 0-5, "verdict": "pass|warn|fail"},
+"compression_safety": {"score": 0-5, "verdict": "pass|warn|fail"}
+},
+"failure_culprit": {"target_id": string} | null
+}
+A/B judge contract. The A/B calibration prompt compares two pruning candidates for the same cut point and future continuation. It identifies concrete future dependencies and chooses the candidate that better preserves them in the retained prefix and impacted-turn patches.
+Listing 4: A/B judge output schema (JSON).
+⬇
+{
+"verdict": "A_better" | "B_better" | "tie",
+"summary": string,
+"rationale": string,
+"stronger_aspects": string[],
+"risks": string[],
+"confidence": number
+}
+Prompt safety mapping. Table 5 summarizes how the planner prompt maps future-dependency risks to explicit constraints and few-shot calibration examples before deterministic rehearsal.
+Table 5: Prompt-level safeguards used to reduce common future-dependency failures.
+Risk
+Prompt rule
+Few-shot calibration
+Baseline vulnerability
+Exact evidence loss
+Preserve exact ids, paths, URLs, row values, query fields, artifact bodies, and source-backed evidence whenever later turns may inspect, cite, revise, or rerun them.
+Prefer tool-level fold for a large SQL/script body that later turns may edit; do not rely on assistant summary alone.
+Chronological fold hides middle evidence; tool pruning deletes the only observed values.
+Locator and handle loss
+Treat latest live handles, job ids, queue ids, callback URLs, file paths, and handoff locators as required-retention anchors.
+Keep a concrete use-site or handoff bridge visible when a whole-turn fold would obscure it.
+Type-based pruning removes short tool outputs because they look cheap, even when they contain the active handle.
+Behavioral-contract loss
+Never GC instruction, policy, schema, or task-contract reads that may still govern later behavior. Preserve user corrections that constrain future edits.
+Use function-level actions when a turn mixes obsolete execution trace with a still-active contract or verification span.
+Age-based fold treats old setup and warnings as resolved narrative.
+Verbatim-source loss
+Preserve exact sentences, quotes, transcript spans, wording fragments, and field labels when future continuation may need original wording.
+Fold only bulky middle trace of resolved turns; do not fold a turn when retained text loses the source body.
+Summary baselines preserve topic but not recoverable wording.
+Live-state loss
+Preserve active blockers, corrected results, latest successful handoff, rerun status, and enough bridge evidence to explain what changed or why.
+Prune obsolete searches or failed attempts only after dependency is cleared; preserve corrected rerun results rather than the correction note alone.
+Greedy deletion removes failed/success states without knowing which one is current.
+Implementation Details
+All offline methods use the same cut points, token accounting, mandatory last-turn retention, and GPT-5.5 no-impact judge. Table 6 lists the planner backbones, judge model, and core runtime settings.
+Role
+Model / setting
+Default planner
+Qwen3.6-Plus
+Alternate planners
+Qwen3.7-Max, GLM-5.1
+Offline judge
+GPT-5.5
+Compression threshold
+30%
+Last-turn retention
+Mandatory
+Table 6: Planner backbones, judge model, and core runtime settings for offline evaluation.
+Listing 5: Planning, rehearsal, and commit pseudocode.
+⬇
+State: active view V, pending plan P
+On trigger:
+snapshot <- fork main-agent prefix
+plan <- side-channel planner(snapshot)
+plan <- normalize targets and remove cut-turn edits
+projection <- apply V union plan locally
+if projection saves enough tokens and is object-valid:
+P <- plan
+On safe turn boundary:
+if P is not empty:
+merge P with current V
+repair object lineage to nearest surviving ancestors
+persist folded payloads to sidecar storage
+commit the new active view
+Architectural Details
+Figure 7 and Figure 7 show the implementation views used during audit.
+Figure 6: Planning, rehearsal, and commit sequence used by Self-GC. Planning runs in a side channel, while accepted plans are validated locally and committed only after the harness reaches a safe turn boundary.
+Figure 7: Context-object data model used by Self-GC. User-turn and tool-span objects carry stable identifiers, lifecycle state, optional recovery pointers, and active-view projection semantics.
+Failure Categories and Case Studies
+Table 7 gives the dependency-centered taxonomy used to inspect invalid or risky plans: each category asks what future action becomes unsupported, not merely which message type was removed.
+Table 7: Failure taxonomy for future-dependency loss in context pruning.
+Category
+Missing dependency
+Typical symptom
+Self-GC mitigation
+Evidence-detail loss
+Exact rows, table values, metric definitions, SQL filters, chart selectors, stack frames, or sparse middle evidence.
+The future turn can continue the story but cannot reproduce, audit, or revise the concrete result.
+Keep or fold evidence-bearing tool spans; avoid mask for sparse tables, stack traces, and diff hunks.
+Locator / handle loss
+File paths, document ids, task ids, session ids, wait handles, callback URLs, recovery paths, or final handoff links.
+The agent knows an artifact exists but cannot reopen, rerun, wait for, or deliver it.
+Required-retention anchors and sidecar pointers; latest live handles are excluded from GC.
+Behavioral-contract loss
+User corrections, schema rules, instruction files, policy constraints, task-specific conventions, or workflow setup.
+Later edits drift from the requested rule, even though the high-level task remains visible.
+Instruction-file exclusion, contract preservation, and preference for tool-level actions over whole-turn fold.
+Verbatim-source loss
+Original wording, transcript spans, quotes, field labels, generated bodies, or source text requested later verbatim.
+A summary is semantically plausible but cannot answer a restore, quote, or exact-copy request.
+Preserve exact source spans or fold them recoverably rather than replacing them with prose.
+Live-state loss
+Current blocker, corrected rerun result, active failure state, latest successful handoff, or completion status.
+The retained prefix looks complete or stale while the real task is blocked, rerunning, or recently corrected.
+Plan-level sanity check preserves current valid route, corrected state, and active completion evidence.
+Recovery-routing loss
+Folded content exists in sidecar storage, but the active view lacks enough semantic route information to know when or what to recover.
+Recovery is technically possible but practically undiscoverable in a later turn.
+Fold reminders are attached to the relevant user turn and include compact semantic routing plus sidecar location.
+Repair-loop safety.
+In one document-repair session, the user repeatedly warned the agent not to replace a table header wholesale after previous tool calls corrupted the layout. A chronological turn-fold baseline hid the explicit warning behind a summary. Self-GC pruned obsolete failed tool outputs but retained a visible warning bridge, preserving the behavioral contract needed for later localized edits.
+Workflow-contract seeding.
+In a multi-record data-entry pipeline, early turns created a task-specific contract file and reference database. The strongest chronological baseline folded the seeding phase because it was old. Self-GC instead folded only bulky file bodies with structured recovery pointers and kept contract locators visible, reducing format drift risk across later records.
+Future Work
+Future work includes porting Self-GC to additional agent harnesses, replacing some planner calls with lighter task-conditioned policies, and combining runtime GC with hierarchical memory or retrieval stores so durable knowledge migrates out of the active prompt.
+Reproducibility Checklist
+Unless specified otherwise, please answer “yes” to each question if the relevant information is described either in the paper itself or in a technical appendix with an explicit reference from the main paper. If you wish to explain an answer further, please do so in a section titled “Reproducibility Checklist” at the end of the technical appendix.
+This paper:
+•
+Includes a conceptual outline and/or pseudocode description of AI methods introduced (yes)
+•
+Clearly delineates statements that are opinions, hypothesis, and speculation from objective facts and results (yes)
+•
+Provides well marked pedagogical references for less-familiar readers to gain background necessary to replicate the paper (yes)
+Theoretical Contributions
+Does this paper make theoretical contributions? (no)
+This paper is a systems and empirical methods contribution. It introduces a runtime framework and evaluation protocol rather than formal theorems or proofs.
+Datasets
+Does this paper rely on one or more datasets? (yes)
+If yes, please complete the list below.
+•
+A motivation is given for why the experiments are conducted on the selected datasets (yes)
+•
+All novel datasets introduced in this paper are included in a data appendix. (yes; Tables 1 and 2 in the main paper describe the offline pipeline and online split, but not raw traces.)
+•
+All novel datasets introduced in this paper will be made publicly available upon publication of the paper with a license that allows free usage for research purposes. (no; raw production traces contain private user data. A sanitized reproduction package is planned but not yet released.)
+•
+All datasets drawn from the existing literature (potentially including authors’ own previously published work) are accompanied by appropriate citations. (not applicable; the reported experiments use production-derived traces rather than literature datasets.)
+•
+All datasets drawn from the existing literature (potentially including authors’ own previously published work) are publicly available. (no; the primary offline and online evaluations use private production-derived traces.)
+•
+All datasets that are not publicly available are described in detail, with explanation why publicly available alternatives are not scientifically satisficing. (yes; see the Limitations section and Tables 1 and 2.)
+Computational Experiments
+Does this paper include computational experiments? (yes)
+If yes, please complete the list below.
+•
+This paper states the number and range of values tried per (hyper-) parameter during development of the paper, along with the criterion used for selecting the final parameter setting. (no; the paper reports final runtime settings such as the 30% compression threshold and planner backbones, but not the full development sweep.)
+•
+Any code required for pre-processing data is included in the appendix. (no)
+•
+All source code required for conducting and analyzing the experiments is included in a code appendix. (no)
+•
+All source code required for conducting and analyzing the experiments will be made publicly available upon publication of the paper with a license that allows free usage for research purposes. (no; a sanitized artifact package is not yet released.)
+•
+All source code implementing new methods have comments detailing the implementation, with references to the paper where each step comes from (no)
+•
+If an algorithm depends on randomness, then the method used for setting seeds is described in a way sufficient to allow replication of results. (no)
+•
+This paper specifies the computing infrastructure used for running experiments (hardware and software), including GPU/CPU models; amount of memory; operating system; names and versions of relevant software libraries and frameworks. (no)
+•
+This paper formally describes evaluation metrics used and explains the motivation for choosing these metrics. (yes)
+•
+This paper states the number of algorithm runs used to compute each reported result. (no)
+•
+Analysis of experiments goes beyond single-dimensional summaries of performance (e.g., average; median) to include measures of variation, confidence, or other distributional information. (yes; Wilson 95% confidence intervals are reported for no-impact rates.)
+•
+The significance of any improvement or decrease in performance is judged using appropriate statistical tests (e.g., Wilcoxon signed-rank). (no; we report confidence intervals and a small A/B judge calibration set, but not formal significance tests such as Wilcoxon signed-rank.)
+•
+This paper lists all final (hyper-)parameters used for each model/algorithm in the paper’s experiments. (yes; see the appendix section “Implementation Details” for planner backbones, judge model, compression threshold, and last-turn retention.)
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

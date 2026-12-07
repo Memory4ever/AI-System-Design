@@ -1,0 +1,2377 @@
+[
+  {
+    "tag": "h5",
+    "id": "modal-title",
+    "text": "Report GitHub Issue"
+  },
+  {
+    "tag": "p",
+    "id": "selectedTextModalDescription",
+    "text": "Content selection saved. Describe the issue below:"
+  },
+  {
+    "tag": "h1",
+    "id": null,
+    "text": "Naju: A Native Discrete State-Space Model with Independent Retention and Writing for Long-Sequence Memory"
+  },
+  {
+    "tag": "p",
+    "id": "abstract1.1",
+    "text": "Long-sequence memory tracking places two opposing demands on a recurrent state: near-lossless retention of stored bindings over long horizons, and active overwriting of stale ones. In our diagnostic suite, the strongest efficient baselines tend to solve only one side well. We show that a native discrete state-space model (SSM) can do both at once. Continuous-time-parameterized SSMs such as Mamba obtain their discrete recurrence by zero-order-hold discretization of a continuous-time system; we argue that this detour is unnecessary for memory tracking and parameterize the discrete transition directly. Naju (Native Adaptive Junction Unit) factorizes the recurrent update, schematically x n = f n ⊙ x n − 1 + i n ⊙ ( B n ​ u n ) , into an explicit discrete pole (a learned forget gate f n ), an independent write gain i n , and input-dependent write/read maps. Since the sigmoid pole satisfies 0 < f n < 1 , each frozen local coordinate is Schur-stable by construction, and the full time-varying recurrence satisfies a fading-memory/BIBO bound under uniform boundedness assumptions, with no stability regularizer. We formalize the key structural limitation of coupled designs: any non-expansive complementary single-gate recurrence ties the effective retention r and write gain w through | r | + w ≤ 1 , so near-complete retention forces weak writing; decoupling f n from i n removes this constraint. Empirically, Naju is the only evaluated model that is strong on both axes at 4 × the training length (retention 0.99 ∧ overwrite 0.89 ), while the strongest baselines specialize in one side. Beyond the diagnostic suite, at a matched 1.2 B-token budget on WikiText-103, Naju achieves the lowest perplexity at d model = 256 across context lengths from 1,024 to 4,096 , and remains competitive with the Transformer while outperforming both Mamba generations as the model width scales to 1,024 . It also achieves the highest average among the fully evaluated models in our budget-matched Long Range Arena comparison and, at d model = 256 , outperforms both Mamba generations under matched recurrent-state budgets on multi-query associative recall, while retaining the linear-time, linear-memory scaling of an SSM. Together, these results support a simple principle for long-sequence memory in discrete state spaces: give retention and writing their own gates—one to hold and an independent one to write—so that a single fixed-size recurrent state can both preserve and update its bindings over long sequences."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "1 Introduction"
+  },
+  {
+    "tag": "p",
+    "id": "S1.p1.1",
+    "text": "Transformers dominate modern sequence modeling, but full self-attention scales quadratically with sequence length, limiting its use in long-context settings. State space models (SSMs), most notably Mamba [ 9 ] , provide an alternative with linear-time sequence mixing through input-dependent state transitions implemented by hardware-aware parallel scans. Most SSMs begin from a continuous-time system,"
+  },
+  {
+    "tag": "table",
+    "id": "S1.E1",
+    "text": "| | h ˙ ​ ( τ ) = A ​ h ​ ( τ ) + B ​ u ​ ( τ ) , y ⁡ ( τ ) = C ​ h ​ ( τ ) , | | (1)"
+  },
+  {
+    "tag": "p",
+    "id": "S1.p1.2",
+    "text": "and obtain a discrete recurrence through zero-order-hold (ZOH) discretization. Given a step size Δ n ,"
+  },
+  {
+    "tag": "table",
+    "id": "S1.E2",
+    "text": "| | A ¯ n = exp ⁡ ( Δ n ​ A ) , B ¯ n = ( Δ n ​ A ) − 1 ​ ( exp ⁡ ( Δ n ​ A ) − I ) ​ Δ n ​ B . | | (2)"
+  },
+  {
+    "tag": "p",
+    "id": "S1.p1.3",
+    "text": "Selective SSMs make Δ n , B n , and C n functions of the input. This continuous-time construction provides a principled route to stable and structured dynamics. For the token, event, and state-update sequences ultimately processed by the model, however, the operational object is the discrete recurrence"
+  },
+  {
+    "tag": "table",
+    "id": "S1.E3",
+    "text": "| | x n = A ¯ n ​ x n − 1 + B ¯ n ​ u n . | | (3)"
+  },
+  {
+    "tag": "p",
+    "id": "S1.p1.4",
+    "text": "This raises a basic design question: for discrete sequence memory, should the recurrent transition itself be parameterized directly?"
+  },
+  {
+    "tag": "p",
+    "id": "S1.p2.1",
+    "text": "We study this question in the setting of long-sequence memory tracking : storing many bindings and later recalling, updating, or overwriting them after long intervals. This setting arises in practical workloads rather than only in synthetic recall tasks. Long-session dialogue agents must preserve user facts and instructions while processing many intervening turns; entity-consistent generation and summarization require a binding introduced once to survive until it is queried or revised; repository-level code models encounter identifiers defined once and referenced far later; and streaming analysis of system logs, security events, or industrial telemetry must maintain the latest state of an entity amid large numbers of unrelated updates. These applications share two demands under a fixed state budget: important bindings must be retained with little attenuation, yet stale bindings must be overwritten decisively when their values change."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p3.1",
+    "text": "The first demand is governed by the recurrent pole —the multiplicative factor that controls the temporal decay of the previous state. For a scalar frozen recurrence with retention f , the contribution of a stored value after L steps is proportional to f L . Retaining at least a fraction ρ therefore requires"
+  },
+  {
+    "tag": "table",
+    "id": "S1.E4",
+    "text": "| | f ≥ ρ 1 / L , | | (4)"
+  },
+  {
+    "tag": "p",
+    "id": "S1.p3.2",
+    "text": "or equivalently 1 − f = O ⁡ ( 1 / L ) for a nonvanishing retained contribution over increasing horizons. Long-range memory consequently requires an effective pole extremely close to one. A continuous-time SSM can enter this regime because A ¯ n = exp ⁡ ( Δ n ​ A ) → I as Δ n → 0 . Under ZOH, however, the same step size also affects the discretized input map:"
+  },
+  {
+    "tag": "table",
+    "id": "S1.E5",
+    "text": "| | A ¯ n = I + Δ n ​ A + O ⁡ ( Δ n 2 ) , B ¯ n = Δ n ​ B + O ⁡ ( Δ n 2 ) . | | (5)"
+  },
+  {
+    "tag": "p",
+    "id": "S1.p3.3",
+    "text": "Thus, in the small-step regime, moving the transition toward identity also reduces the immediate write scale unless other parameters compensate for it. The issue is not that a ZOH-based model is incapable of retaining or writing, but that retention and input injection are influenced by the same discretization variable. This creates an optimization geometry in which the two functions are not directly controlled by independent parameters."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p4.1",
+    "text": "A second form of coupling arises when explicit temporal control is added on top of an SSM transition through a complementary gate,"
+  },
+  {
+    "tag": "table",
+    "id": "S1.E6",
+    "text": "| | x n = ( 1 − g n ) ⊙ ( A ¯ n ​ x n − 1 ) + g n ⊙ ( B ¯ n ​ u n ) , g n = σ ⁡ ( ⋅ ) . | | (6)"
+  },
+  {
+    "tag": "p",
+    "id": "S1.p4.2",
+    "text": "Here, the effective recurrent transition is ( 1 − g n ) ⊙ A ¯ n . Because 1 − g n < 1 for finite logits, the gate introduces an additional subunit factor into the retention path. More importantly, the same scalar or channel-wise variable controls two opposing quantities: increasing g n strengthens writing but suppresses retention through 1 − g n , whereas decreasing g n strengthens retention but attenuates the current write. Such a gate can alternate between retaining and updating, but it cannot choose the retention and write gains independently at the same step."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p5.1",
+    "text": "We therefore propose Naju , a native-discrete selective state-space layer in which the recurrent pole and write gain are parameterized separately:"
+  },
+  {
+    "tag": "table",
+    "id": "S1.E7",
+    "text": "| | x n = f n ⊙ x n − 1 + i n ⊙ ( B n ​ h n ) , | | (7)"
+  },
+  {
+    "tag": "p",
+    "id": "S1.p5.2",
+    "text": "where f n = σ ⁡ ( ⋅ ) is the forget gate and i n = σ ⁡ ( ⋅ ) is an independent input gate. There is no continuous-time generator, step size Δ n , matrix exponential, or ZOH map: f n is itself the discrete recurrent pole. The model can therefore represent a near-identity transition with f n → 1 without forcing the write gain i n toward zero. Conversely, it can overwrite stale state by setting f n → 0 and i n → 1 . More generally, it can preserve existing state while adding new information by allowing both gates to be large."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p6.1",
+    "text": "Naju adopts the retain/write separation associated with the LSTM memory cell, but it does not simply insert an LSTM cell into an SSM block. In an LSTM, the gates update a cell state whose contents are exposed through a nonlinear hidden-state transformation. In Naju, the forget gate is the pole of a diagonal selective SSM state, i n ​ B n ​ u n is an input-dependent state write, and C n ⊤ ​ x n is an input-dependent state readout. The retain/write junction is therefore realized as a native-discrete, selective, and associative-scan-compatible state-space recurrence."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p7.1",
+    "text": "Direct discrete-time modeling alone is not unique to Naju. Gated linear recurrences such as HGRN, RetNet, the LRU family, and Griffin’s RG-LRU also avoid a continuous-time discretization step. Their mechanisms, however, differ from the combination studied here. Complementary-gated recurrences directly tie the write coefficient to the retention gate; LRU-style models use a retention-dependent normalization such as 1 − λ n 2 ; and fixed- or structured-decay models do not provide an independent pair of input-dependent retain and write gates acting on a selective state. Naju combines three properties that are not jointly present in these models: the forget gate is the discrete pole itself, the write gain is independently learned, and input-dependent B n and C n selectively write to and read from the state."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p8.1",
+    "text": "This distinction is central to long-sequence memory tracking because retention and overwriting impose different requirements. Holding a binding across a long interval requires f n to remain close to one over the relevant steps. Replacing a stale binding requires the model to suppress the old state and inject the new value, corresponding to f n → 0 and i n → 1 . A complementary gate can move between these modes but imposes a fixed relationship between them. Naju instead learns the two decisions separately and can allocate different channels and time steps to preservation, accumulation, or replacement."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p9.1",
+    "text": "Figure 1 illustrates the resulting empirical distinction. At length 2048 , the strongest tested baselines tend to specialize in one side of the problem: xLSTM attains retention accuracy of 1.00 but overwriting accuracy of 0.73 , whereas GLA attains overwriting accuracy of 0.88 but retention accuracy of only 0.07 . Mamba obtains 0.62 / 0.77 on the two axes. Naju reaches 0.99 / 0.89 , making it the only tested model in the high-retention, high-overwriting region. We use this ability to perform both functions within one recurrent state as the central empirical criterion of the paper."
+  },
+  {
+    "tag": "p",
+    "id": "S1.p10.1",
+    "text": "Our contributions are as follows:"
+  },
+  {
+    "tag": "p",
+    "id": "S1.I1.i1.p1.1",
+    "text": "We characterize two sources of retain–write coupling in efficient recurrent sequence models. In the small-step regime of ZOH-discretized SSMs, the step size that moves the transition toward identity also scales the discretized input map. In complementary temporal gating, the same variable strengthens retention while suppressing writing. We formalize how these parameterizations affect the long-range memory kernel and associative recall."
+  },
+  {
+    "tag": "p",
+    "id": "S1.I1.i2.p1.1",
+    "text": "We introduce Naju, a native-discrete selective state-space layer whose forget gate is the recurrent pole and whose input gate independently controls writing. Naju combines independent retain/write gains with input-dependent state-write and state-read maps B n and C n , generated with short causal local context, while preserving a diagonal recurrence compatible with associative parallel scans."
+  },
+  {
+    "tag": "p",
+    "id": "S1.I1.i3.p1.1",
+    "text": "We analyze Naju as a discrete dynamical system. Under frozen gates, each state coordinate is a first-order discrete IIR filter whose pole is exactly the corresponding forget-gate value. For the time-varying recurrence, we establish a fading-memory and BIBO-stability bound under uniformly bounded gate logits, input drives, and readout parameters, without requiring an additional stability regularizer. We also relate the resulting recurrence to the gated-RNN limit of selective SSMs."
+  },
+  {
+    "tag": "p",
+    "id": "S1.I1.i4.p1.1",
+    "text": "We show empirically that, among the tested models, Naju is uniquely strong at both long-range retention and active overwriting. It achieves nearly distance-uniform associative recall with approximately 1.1 M parameters and occupies the top-right retention–overwriting region at length 2048 . The advantage also transfers beyond diagnostic tasks: under a shared six-layer, d model = 256 language-modeling protocol on WikiText-103, Naju obtains a test perplexity of 26.20 ± 0.17 , compared with 28.31 ± 0.17 for Mamba-2, while retaining linear-time recurrent execution."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "2 Related Work"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "2.1 Structured and Selective State Space Models"
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS1.p1.1",
+    "text": "State space models (SSMs) represent a sequence through a recurrent state update and a state-dependent readout. Modern structured SSMs make this formulation practical for long sequences by imposing diagonal or otherwise structured transition operators that admit efficient convolutional or parallel-scan implementations. H3 [ 8 ] adapts structured SSMs to language modeling and identifies associative recall as a central limitation of time-invariant SSMs. It supplements the recurrent state with a shift operation so that nearby tokens can interact before being written into memory."
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS1.p2.1",
+    "text": "Mamba [ 9 ] introduces input-dependent selectivity into the SSM recurrence and implements it with a hardware-aware scan. Its model is parameterized through continuous-time dynamics and discretized at each token, with the input-dependent step size Δ n jointly affecting the discrete transition A ¯ n and input map B ¯ n , while B n and C n provide additional input-dependent write and read selectivity. Mamba-2 and structured state-space duality [ 5 ] further connect selective SSMs with structured masked attention and reorganize the computation for improved hardware efficiency."
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS1.p3.1",
+    "text": "Naju retains the selective write/read structure of this family but parameterizes the recurrent dynamics directly in discrete time. Its forget gate f n is the discrete recurrent pole rather than a factor derived from exp ⁡ ( Δ n ​ A ) , and its independently parameterized input gate i n controls the magnitude of the selective write. Naju therefore changes the parameterization of the recurrent core rather than replacing selective state maps or scan-based execution."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "2.2 Gated Recurrent and Linear-Time Sequence Models"
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS2.p1.1",
+    "text": "The separation of memory retention and input writing originates in gated recurrent architectures. An LSTM updates its memory cell according to"
+  },
+  {
+    "tag": "table",
+    "id": "S2.E8",
+    "text": "| | c n | = f n ⊙ c n − 1 + i n ⊙ c ~ n , | | (8) | | h n | = o n ⊙ tanh ⁡ ( c n ) , |"
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS2.p1.2",
+    "text": "where the forget and input gates separately control retention and writing. This separation improves memory control compared with a vanilla RNN, whose retention and input processing are entangled in a dense nonlinear hidden-state transition."
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS2.p2.1",
+    "text": "Recent linear-time architectures revisit gated recurrence using simpler or more structured state updates. RetNet [ 21 ] uses multiplicative retention to obtain parallel, recurrent, and chunkwise computation forms. RWKV [ 15 , 16 ] combines recurrent weighted key–value aggregation with token-shift and channel-mixing mechanisms. GLA [ 23 ] introduces data-dependent multiplicative gates into a linear-attention state, whereas HGRN [ 17 ] uses a gated linear recurrence with hierarchically constrained retention. These models demonstrate that explicit control of recurrent decay is important for efficient long-context processing, although their state organizations and write mechanisms differ."
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS2.p3.1",
+    "text": "The LRU [ 14 ] shows that carefully parameterized stable diagonal linear recurrences can perform strongly on long-range benchmarks. Its transition is linear and time invariant, and a retention-dependent normalization is used to balance state propagation and input injection. Griffin’s RG-LRU [ 7 ] , subsequently used in RecurrentGemma [ 4 ] , makes both the recurrence coefficient and an input gate data dependent. A representative scalar form of its update is"
+  },
+  {
+    "tag": "table",
+    "id": "S2.E9",
+    "text": "| | h n = λ n ⊙ h n − 1 + 1 − λ n 2 ⊙ ( i n ⊙ u n ) . | | (9)"
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS2.p3.2",
+    "text": "The input gate i n provides data-dependent write control, but the admissible write amplitude remains modulated by the retention-dependent envelope 1 − λ n 2 . Consequently, as λ n approaches one, the normalized input contribution approaches zero regardless of the value of i n . This is a deliberate normalization and stabilization choice rather than an absence of input gating, but it differs from Naju’s independently parameterized retention and write gains."
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS2.p4.1",
+    "text": "xLSTM [ 3 ] is closest to Naju in its explicit use of distinct forget and input gates. Its sLSTM and mLSTM variants extend the LSTM framework with exponential gating, normalization states, and scalar or matrix-valued memories. These mechanisms enable expressive recurrent memory but introduce a different state structure and stabilization procedure. Naju instead uses a sigmoid-gated diagonal recurrence whose local pole lies in ( 0 , 1 ) for finite logits and whose state update remains affine and compatible with an associative scan."
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS2.p5.1",
+    "text": "Naju can be related to the LSTM principle without being identified with a conventional LSTM cell. Its recurrent core is"
+  },
+  {
+    "tag": "table",
+    "id": "S2.E10",
+    "text": "| | x n | = f n ⊙ x n − 1 + i n ⊙ ( B n ​ h n ) , | | (10) | | y n | = α ​ C n ⊤ ​ x n + D ​ h n . |"
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS2.p5.2",
+    "text": "Here, x n is a diagonal SSM state, B n and C n are input-dependent selective write/read maps, and α is a constant gain on the state-readout path. Thus, the LSTM and Naju recurrences share the principle of separately parameterized retention and writing, but they differ in the memory carrier, readout mechanism, and computation graph. Under frozen parameters, each Naju state coordinate is a first-order discrete IIR filter, and the full time-varying update remains an affine diagonal scan."
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS2.p6.1",
+    "text": "The output modulation in Naju is provided by a GLU/SwiGLU-style branch [ 6 , 19 ] , as commonly used in modern sequence blocks. This branch plays a role analogous to output gating without changing the affine recurrent state update. Naju therefore combines forget-, input-, and output-like control while preserving a selective SSM-style memory carrier and an associative-scan-compatible recurrence."
+  },
+  {
+    "tag": "table",
+    "id": "S2.T1.2",
+    "text": "| Model family | Memory carrier | Retention | Input writing | Key distinction from Naju | LSTM | Nonlinear cell state c n | Independent forget gate f n | Independent input gate applied to a nonlinear candidate | No selective SSM write/read maps; nonlinear hidden-state readout | Mamba | Selective SSM state | A ¯ n = exp ⁡ ( Δ n ​ A ) after discretization | Discretized selective map B ¯ n ​ u n | Δ n participates in both the discrete transition and input map | HGRN and related complementary-gated recurrences | Vector or structured recurrent state | Data-dependent retention gate | Write coefficient coupled to the retention gate, often through a complementary term | Retention and writing are not independently parameterized | LRU / RG-LRU | Diagonal linear recurrent state | Stable diagonal coefficient, optionally data dependent | Input gate with retention-dependent normalization | The write amplitude has a retention-dependent envelope | xLSTM | Scalar or matrix-valued LSTM memory | Independent exponential forget gate | Independent exponential input gate with normalization states | Different memory structure, normalization, and nonlinear output mechanism | Naju | Diagonal selective SSM state | Forget gate f n used directly as the discrete pole | Independent gate i n applied to the selective write B n ​ u n | Native-discrete pole, independent retain/write gains, and selective B n and C n"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "2.3 Hybrid and Long-Context Architectures"
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS3.p1.1",
+    "text": "Hybrid architectures combine recurrent or state-space layers with attention to balance efficient sequence processing and content-based retrieval. Griffin/Hawk [ 7 ] combines RG-LRU blocks with local attention, while Jamba [ 11 ] interleaves Transformer attention and Mamba layers. These architectures show that recurrent sequence mixers can be effective components of larger systems when complemented by local or sparse attention."
+  },
+  {
+    "tag": "p",
+    "id": "S2.SS3.p2.1",
+    "text": "Naju addresses a complementary question. Rather than adding attention around an existing recurrent layer, it modifies the recurrent parameterization itself. The objective is to determine whether a native-discrete selective recurrence with separately parameterized retain and write gains can provide both long-range preservation and decisive state replacement. We therefore evaluate the recurrent core directly on associative recall, state tracking, length extrapolation, language modeling, and throughput, without attributing its memory behavior to an interleaved attention mechanism."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "3 Method: Naju, a Native Discrete SSM"
+  },
+  {
+    "tag": "p",
+    "id": "S3.p1.1",
+    "text": "We index sequence positions by n = 1 , 2 , … , L , where L is the sequence length, and layers by l = 1 , 2 , … , M . Unless otherwise stated, the equations below describe a single layer, and the layer superscript is included only when needed. Naju maintains a diagonal recurrent state for each expanded channel."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "3.1 Discrete SSM Background"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS1.p1.1",
+    "text": "For a single channel, a diagonal state-space layer maintains a recurrent state x n ∈ ℝ d state and applies"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E11",
+    "text": "| | x n = A ¯ n ​ x n − 1 + B ¯ n ​ u n , y n = C n ⊤ ​ x n . | | (11)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS1.p1.2",
+    "text": "Here, A ¯ n is the discrete transition, B ¯ n maps the current input into the state, and C n reads from the state."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS1.p2.1",
+    "text": "In continuous-time-parameterized SSMs such as Mamba, the discrete recurrence is obtained by first defining a continuous-time state-space system and then applying a discretization rule. Under zero-order-hold (ZOH) discretization, the discrete transition is"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E12",
+    "text": "| | A ¯ n = exp ⁡ ( Δ n ​ A ) , | | (12)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS1.p2.2",
+    "text": "and the corresponding input map can be written as"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E13",
+    "text": "| | B ¯ n = ( ∫ 0 Δ n exp ⁡ ( ( Δ n − s ) ​ A ) ​ 𝑑 s ) ​ B n . | | (13)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS1.p2.3",
+    "text": "Mamba introduces selectivity by making Δ n , B n , and C n input dependent. Consequently, the discrete transition and input map vary with the token while retaining the continuous-time-to-discrete construction."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS1.p3.1",
+    "text": "Naju takes a different route. Rather than defining a continuous-time operator and discretizing it at every step, Naju parameterizes the recurrence directly in discrete time. Its memory retention is controlled by a learned forget gate f n , which acts directly as the discrete pole, while state writing is controlled separately by an input gate i n . Thus, Naju uses neither a learned step size Δ n nor a ZOH discretization map."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "3.2 Native Discrete Recurrence and Readout"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS2.p1.1",
+    "text": "The name Naju stands for Native Adaptive Junction Unit . It is native discrete because its recurrence is parameterized directly in discrete time, without introducing a continuous-time transition operator or a zero-order-hold discretization step. It is adaptive because its retention and write strengths vary with the input. The term junction refers to the additive point at which the retained state and newly written content meet."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS2.p2.1",
+    "text": "Naju is defined by two central equations. For layer l , the recurrent state is updated as"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E14",
+    "text": "| | x n ( l ) = f n ( l ) ⊙ x n − 1 ( l ) + i n ( l ) ⊙ ( h n ( l ) ​ ( B n ( l ) ) ⊤ ) , | | (14)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS2.p2.2",
+    "text": "where"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E15",
+    "text": "| | f n ( l ) = σ ⁡ ( a n ( l ) ) , i n ( l ) = σ ⁡ ( b n ( l ) ) . | | (15)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS2.p2.3",
+    "text": "After the recurrent scan, the state is read out as"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E16",
+    "text": "| | y n ( l ) = α ​ x n ( l ) ​ C n ( l ) + D ( l ) ⊙ h n ( l ) . | | (16)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS2.p2.4",
+    "text": "Table 2 summarizes only the quantities that appear directly in Eqs. ( 14 )–( 16 ). We use d inner = E ​ d model , with E = 2 in the main experiments."
+  },
+  {
+    "tag": "table",
+    "id": "S3.T2.2",
+    "text": "| Symbol | Shape | Meaning | h n ( l ) | ℝ d inner | Convolved content drive supplied to the write and feedthrough paths. | x n ( l ) | ℝ d inner × d state | Recurrent memory; each expanded channel maintains a d state -dimensional state. | f n ( l ) , i n ( l ) | ( 0 , 1 ) d inner | Independent retain and write gates, broadcast across the state dimension. | B n ( l ) , C n ( l ) | ℝ d state | Token-dependent state-space write and read directions. | α | ℝ > 0 | Constant gain applied to the recurrent-memory readout. | D ( l ) | ℝ d inner | Learned token-independent feedthrough gain. | y n ( l ) | ℝ d inner | Local output before the block output projection."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS2.p3.1",
+    "text": "Equation ( 14 ) consists of a retain branch and a write branch . The retain branch, f n ( l ) ⊙ x n − 1 ( l ) , propagates the previous state. The forget gate f n ( l ) is therefore the token-dependent discrete pole of the recurrence: values close to one preserve stored information, whereas values close to zero suppress the previous state. The write branch,"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E17",
+    "text": "| | i n ( l ) ⊙ ( h n ( l ) ​ ( B n ( l ) ) ⊤ ) , | | (17)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS2.p3.2",
+    "text": "injects the current content into the state. The drive h n ( l ) contains the local content to be written, while B n ( l ) determines the state-space direction of the write. Their outer product satisfies"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E18",
+    "text": "| | h n ( l ) ​ ( B n ( l ) ) ⊤ ∈ ℝ d inner × d state , | | (18)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS2.p3.3",
+    "text": "matching the shape of the recurrent state. The gate i n ( l ) independently controls the write magnitude for each expanded channel. The independence of f n ( l ) and i n ( l ) permits distinct memory operations. When f n ( l ) is large and i n ( l ) is small, the unit approximately holds its state. When f n ( l ) is small and i n ( l ) is large, it suppresses stale state and writes new content. When both gates are large, it can add new evidence while preserving previously stored information. Retention and writing are therefore separate decisions rather than complementary outcomes of a single gate."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS2.p4.1",
+    "text": "In Eq. ( 16 ), the product C n ( l ) ​ x n ( l ) denotes contraction over the d state dimension:"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E19",
+    "text": "| | x n ( l ) ​ C n ( l ) ∈ ℝ d inner . | | (19)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS2.p4.2",
+    "text": "The token-dependent vector C n ( l ) determines how the current state is queried, while α controls the scale of the resulting recurrent-memory contribution. The feedthrough term"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E20",
+    "text": "| | D ( l ) ⊙ h n ( l ) | | (20)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS2.p4.3",
+    "text": "provides a direct route from the current content drive to the local output. The parameter D ( l ) is learned but token independent and acts diagonally across expanded channels. This path allows local information to be exposed without first storing and retrieving it through the recurrent state."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS2.p5.1",
+    "text": "Neither α nor D ( l ) enters Eq. ( 14 ). They therefore do not alter the recurrent pole or the memory dynamics. The pole is determined by f n ( l ) , whereas α and D ( l ) control the relative scales of the memory-mediated and direct output paths. In a local transfer-function interpretation, f n ( l ) determines the pole, while the direct feedthrough term contributes to the zero structure."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Relation to LSTM."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS2.SSS0.Px1.p1.1",
+    "text": "Equation ( 14 ) shares the abstract retain/write pattern of the LSTM memory update"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E21",
+    "text": "| | c n = f n ⊙ c n − 1 + i n ⊙ c ~ n , | | (21)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS2.SSS0.Px1.p1.2",
+    "text": "but its memory carrier and computation graph are different. Naju maintains a diagonal selective SSM state rather than an LSTM cell exposed through a nonlinear hidden-state transformation. Its write content is the selective outer product h n ​ B n ⊤ rather than a dense nonlinear candidate cell, and its state is queried through the token-dependent read vector C n . Naju should therefore be understood as an SSM-style realization of retain/write decoupling rather than as a conventional LSTM cell."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Native-discrete SSM interpretation."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS2.SSS0.Px2.p1.1",
+    "text": "The roles of the principal quantities are explicit: f n controls temporal retention, i n controls write magnitude, B n determines the state-space write direction, and C n determines the state-space read direction. The scalar α and feedthrough gain D affect the output scale but not the state recurrence. Compared with continuous-time-parameterized selective SSMs, the principal structural difference is that retention is not mediated by exp ⁡ ( Δ n ​ A ) or by another discretization map. Instead, the discrete pole is parameterized directly by f n and varies with the token."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Associative scan."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS2.SSS0.Px3.p1.1",
+    "text": "Despite its input-dependent retain and write terms, the recurrence preserves the affine form required for an associative parallel scan. Define the token-wise affine element"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E22",
+    "text": "| | p n = ( f n , w n ) , w n = i n ⊙ ( h n ​ B n ⊤ ) . | | (22)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS2.SSS0.Px3.p1.2",
+    "text": "Two consecutive recurrence elements compose according to"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E23",
+    "text": "| | ( f b , w b ) ∘ ( f a , w a ) = ( f b ⊙ f a , w b + f b ⊙ w a ) . | | (23)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS2.SSS0.Px3.p1.3",
+    "text": "This operator is associative because elementwise multiplication is associative and distributive over addition. Consequently, the full state sequence can be computed using a parallel prefix scan while producing the same result as the sequential recurrence."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "3.3 Selective Parameterization"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS3.p1.1",
+    "text": "We now specify how the content drive, retain/write gates, and selective write/read vectors are generated from the block input. Each Naju block first projects the residual-stream input into two expanded branches:"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E24",
+    "text": "| | ( u ~ n ( l ) , z n ( l ) ) = split ⁡ ( W in ( l ) ​ u n ( l ) ) . | | (24)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS3.p1.2",
+    "text": "The first branch, u ~ n ( l ) , generates the content drive used by the recurrent update, whereas z n ( l ) is reserved for output modulation in Section 3.4 ."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS3.p2.1",
+    "text": "The content branch is processed by a short depthwise causal convolution and a SiLU nonlinearity:"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E25",
+    "text": "| | h n ( l ) = SiLU ⁡ ( DWConv ( l ) ​ ( u ~ ( l ) ) n ) , | | (25)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS3.p2.2",
+    "text": "where"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E26",
+    "text": "| | SiLU ⁡ ( x ) = x ​ σ ​ ( x ) . | | (26)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS3.p2.3",
+    "text": "Because the convolution is depthwise and causal, each expanded channel incorporates only its own recent history and no future positions. This gives h n ( l ) a short local context before it is used to generate the recurrent write, gates, and selective vectors. Related local-mixing mechanisms have been used in H3 [ 8 ] and Mamba [ 9 ] to expose nearby token interactions before the recurrent update."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS3.p3.2",
+    "text": "The retain and write decisions are generated from the shared content drive:"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E27",
+    "text": "| | a n ( l ) | = W f ( l ) ​ h n ( l ) + DWConv f ( l ) ​ ( h ( l ) ) n + f bias ( l ) , | | (27) | | b n ( l ) | = W i ( l ) ​ h n ( l ) + DWConv i ( l ) ​ ( h ( l ) ) n + i bias ( l ) . |"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS3.p3.3",
+    "text": "The corresponding gates are given in Eq. ( 15 ). The linear terms in Eq. ( 27 ) transform the current content representation, while the bias-free depthwise convolutions provide each gate with an additional short history specific to that expanded channel. The forget gate f n ( l ) determines the token-dependent discrete pole, and the input gate i n ( l ) independently determines the write magnitude."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS3.p4.1",
+    "text": "The selective write and read directions are generated from the same content drive:"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E28",
+    "text": "| | ( B n ( l ) , C n ( l ) ) = split ⁡ ( W B ​ C ( l ) ​ h n ( l ) ) . | | (28)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS3.p4.2",
+    "text": "Here, B n ( l ) determines the state-space direction into which the current content is written, whereas C n ( l ) determines the direction along which the recurrent state is read. Both vectors vary with the token and are shared across expanded channels at that token."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS3.p5.1",
+    "text": "Combining Eqs. ( 25 )–( 28 ) with the state update gives"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E29",
+    "text": "| | x n ( l ) = f n ( l ) ⊙ x n − 1 ( l ) + i n ( l ) ⊙ ( h n ( l ) ​ ( B n ( l ) ) ⊤ ) . | | (29)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS3.p5.2",
+    "text": "Thus, Naju makes four token-dependent decisions from a shared locally informed representation: how much state to retain, how strongly to write, where in the state space to write, and how to read the resulting state. The recurrent update nevertheless remains diagonal and affine, preserving compatibility with an associative scan."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "3.4 Block Output"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS4.p1.1",
+    "text": "The recurrent output from Eq. ( 16 ) is combined with the second branch of the input projection through multiplicative output modulation:"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E30",
+    "text": "| | u n ( l + 1 ) = W o ( l ) ​ ( y n ( l ) ⊙ SiLU ⁡ ( z n ( l ) ) ) + u n ( l ) . | | (30)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS4.p1.2",
+    "text": "The vector z n ( l ) is generated together with the content branch in Eq. ( 24 ). After the SiLU nonlinearity, it modulates the recurrent output elementwise before the output projection W o ( l ) . This follows the GLU/SwiGLU-style multiplicative organization used in modern sequence blocks [ 6 , 19 ] ."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS4.p2.1",
+    "text": "The term SiLU ⁡ ( z n ( l ) ) is more precisely an output-modulation branch than a probabilistic gate: unlike the sigmoid gates f n ( l ) and i n ( l ) , it is not restricted to the interval ( 0 , 1 ) . Its role is to control which expanded-channel features of y n ( l ) are emitted through the output projection, without modifying the recurrent state itself."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS4.p3.1",
+    "text": "The block contains two nonrecurrent routes for current information. The first is the feedthrough term inside the local readout,"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E31",
+    "text": "| | D ( l ) ⊙ h n ( l ) , | | (31)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS4.p3.2",
+    "text": "which is modulated and projected together with the recurrent-memory readout. The second is the outer residual connection in Eq. ( 30 ), which adds the original block input u n ( l ) directly to the projected sequence-mixer output. The feedthrough therefore provides a learnable local route within the sequence mixer, whereas the residual connection preserves a clean identity path across layers."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Complete block computation."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS4.SSS0.Px1.p1.1",
+    "text": "Equations ( 14 )–( 30 ) define the complete Naju block used in the main experiments. Its computation can be summarized as"
+  },
+  {
+    "tag": "table",
+    "id": "S3.E32",
+    "text": "| | u n ( l ) ⟶ ( h n ( l ) , z n ( l ) ) ⟶ ( f n ( l ) , i n ( l ) , B n ( l ) , C n ( l ) ) ⟶ x n ( l ) ⟶ y n ( l ) ⟶ u n ( l + 1 ) . | | (32)"
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS4.SSS0.Px1.p1.2",
+    "text": "The only temporally recurrent quantity is x n ( l ) . The projections, depthwise convolutions, gates, selective vectors, readout, and output modulation are token-wise or short-context feedforward computations around that state."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS4.SSS0.Px1.p2.1",
+    "text": "Functionally, f n ( l ) and i n ( l ) provide retain and write control analogous to the forget and input gates of an LSTM. The SiLU ⁡ ( z n ( l ) ) branch provides gate-like output modulation, but it is not an LSTM output gate and does not alter the recurrent state. Consequently, Naju retains an affine diagonal state-space recurrence while providing separate control over retention, writing, selective reading, and block output."
+  },
+  {
+    "tag": "p",
+    "id": "S3.SS4.SSS0.Px1.p3.1",
+    "text": "Figure 3 shows the complete Naju block and the stacking of M blocks into the full model. Each block consists of the native-discrete Naju junction wrapped by input projection, short depthwise causal convolutions, selective parameter generation, output modulation, output projection, and a residual connection. The complete model otherwise follows a standard sequence architecture with token embeddings, M Naju blocks, RMSNorm, and a final prediction head."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "4 Memory-Kernel and Pole-Gain Analysis"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "4.1 Memory-Kernel View of Retain–Write Decoupling"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.p1.1",
+    "text": "For clarity, we omit the layer index and analyze one expanded channel. The corresponding state update is"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E33",
+    "text": "| | x n = f n ​ x n − 1 + i n ​ B n ​ h n , | | (33)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.p1.2",
+    "text": "where x n , B n , C n ∈ ℝ d state and f n , i n , h n , D ∈ ℝ . The full recurrence applies the same analysis independently to all expanded channels."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Unrolled memory dynamics."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.SSS0.Px1.p1.1",
+    "text": "Unrolling Eq. ( 33 ) gives"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E34",
+    "text": "| | x n = ( ∏ j = 1 n f j ) ​ x 0 + ∑ m = 1 n [ ( ∏ j = m + 1 n f j ) ​ i m ​ B m ​ h m ] , | | (34)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.SSS0.Px1.p1.2",
+    "text": "where an empty product is defined as one. Define the post-write retention factor"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E35",
+    "text": "| | R m → n = ∏ j = m + 1 n f j , R n → n = 1 . | | (35)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.SSS0.Px1.p1.3",
+    "text": "The contribution written at position m and remaining in the state at position n is therefore"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E36",
+    "text": "| | x m → n = R m → n ​ i m ​ B m ​ h m . | | (36)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.SSS0.Px1.p1.4",
+    "text": "This expression separates the roles of the recurrent components. The drive h m supplies the content amplitude, B m determines the state-space direction of the write, i m controls how strongly the content is written, and R m → n determines how much of that write survives until position n ."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Output memory kernel."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.SSS0.Px2.p1.1",
+    "text": "For the same channel, the readout is"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E37",
+    "text": "| | y n = α ​ C n ⊤ ​ x n + D ​ h n . | | (37)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.SSS0.Px2.p1.2",
+    "text": "Substituting Eq. ( 34 ) yields"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E38",
+    "text": "| | y n = α ⁡ ( ∏ j = 1 n f j ) ​ C n ⊤ ​ x 0 + ∑ m = 1 n α ​ R m → n ​ i m ​ C n ⊤ ​ B m ​ h m + D ​ h n . | | (38)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.SSS0.Px2.p1.3",
+    "text": "The causal memory kernel from position m to position n is thus"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E39",
+    "text": "| | K n , m = { α ​ R m → n ​ i m ​ C n ⊤ ​ B m , m ≤ n , 0 , m > n . | | (39)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.SSS0.Px2.p1.4",
+    "text": "Accordingly,"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E40",
+    "text": "| | y n = α ⁡ ( ∏ j = 1 n f j ) ​ C n ⊤ ​ x 0 + ∑ m = 1 n K n , m ​ h m + D ​ h n . | | (40)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.SSS0.Px2.p1.5",
+    "text": "For a past token m < n , its contribution reaches the output only through the recurrent-memory path:"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E41",
+    "text": "| | y m → n = K n , m ​ h m . | | (41)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.SSS0.Px2.p1.6",
+    "text": "For the current token, R n → n = 1 , so the output contains both the state-mediated write and the direct feedthrough:"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E42",
+    "text": "| | y n → n = ( α ​ i n ​ C n ⊤ ​ B n + D ) ​ h n . | | (42)"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Retain–write decoupling."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.SSS0.Px3.p1.1",
+    "text": "The kernel in Eq. ( 39 ) makes the retain–write separation explicit. The token-dependent retention coefficient f j determines the survival product"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E43",
+    "text": "| | R m → n = ∏ j = m + 1 n f j , | | (43)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.SSS0.Px3.p1.2",
+    "text": "whereas i m controls the write amplitude at the moment token m is stored. The vectors B m and C n determine the state-space write and read directions, respectively, and α controls the overall scale of the memory-mediated output. This survival product also connects the kernel view to the local pole interpretation. If the retention coefficients are frozen to a constant f j = f after a write at position m , then"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E44",
+    "text": "| | R m → n = f n − m . | | (44)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.SSS0.Px3.p1.3",
+    "text": "Equivalently, the stored contribution from position m evolves according to"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E45",
+    "text": "| | x m → n = f ​ x m → n − 1 , n > m , | | (45)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.SSS0.Px3.p1.4",
+    "text": "whose transfer denominator is 1 − f ​ z − 1 and whose discrete-time pole is located at z = f . In the full time-varying recurrence, f n can therefore be interpreted as a token-dependent local retention factor, while products of these factors determine how long each stored contribution survives. The direct feedthrough term D ​ h n affects only the instantaneous output and does not alter either the recurrent retention dynamics or the retain–write decomposition."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.SSS0.Px3.p2.1",
+    "text": "The retain–write decomposition acts directly on a selective SSM-style state: f n controls temporal retention, i n ​ B n ​ h n defines the selective write, and C n determines how the stored state is queried. Unlike continuous-time-parameterized selective SSMs, Naju does not obtain its retention factor through exp ⁡ ( Δ n ​ A ) or another discretization map. Instead, the discrete retention coefficient is parameterized directly by f n , while the recurrence remains affine, diagonal, and compatible with an associative scan."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Complementary single-gate coupling."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.SSS0.Px4.p1.1",
+    "text": "The benefit of independent retain and write gates can be seen by considering a complementary single-gate recurrence,"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E46",
+    "text": "| | x n = ( 1 − g n ) ​ λ n ​ x n − 1 + g n ​ v n , 0 < g n < 1 , | | (46)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.SSS0.Px4.p1.2",
+    "text": "where λ n is an underlying transition coefficient and v n is the candidate write. Its effective retention and write coefficients are"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E47",
+    "text": "| | r n = ( 1 − g n ) ​ λ n , w n = g n . | | (47)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.SSS0.Px4.p1.3",
+    "text": "If the underlying transition is non-expansive, | λ n | ≤ 1 , then"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E48",
+    "text": "| | | r n | + w n = ( 1 − g n ) ​ | λ n | + g n ≤ ( 1 − g n ) + g n = 1 . | | (48)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.SSS0.Px4.p1.4",
+    "text": "Consequently,"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E49",
+    "text": "| | | r n | ≥ 1 − ϵ ⟹ w n ≤ ϵ , | | (49)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.SSS0.Px4.p1.5",
+    "text": "and"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E50",
+    "text": "| | w n ≥ 1 − ϵ ⟹ | r n | ≤ ϵ . | | (50)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.SSS0.Px4.p1.6",
+    "text": "Thus, a complementary gate can alternate between retaining and updating, but it cannot choose the two gains independently at the same step."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.SSS0.Px4.p2.1",
+    "text": "Naju removes this structural constraint through x n = f n ​ x n − 1 + i n ​ B n ​ h n , for which r n = f n and w n = i n ."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.SSS0.Px4.p3.1",
+    "text": "Because f n and i n are generated independently, near-unit retention does not impose an upper bound on the write gate."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Relation to the gated-RNN limit of selective SSMs."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.SSS0.Px5.p1.1",
+    "text": "The connection to selective SSMs is formal rather than purely analogical. Theorem 1 of Mamba [ 9 ] shows that, under the scalar specialization"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E51",
+    "text": "| | d state = 1 , A = − 1 , B = 1 , | | (51)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.SSS0.Px5.p1.2",
+    "text": "the ZOH-discretized selective recurrence reduces to"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E52",
+    "text": "| | s n = ( 1 − g n ) ​ s n − 1 + g n ​ u n , g n = σ ⁡ ( Linear ⁡ ( u n ) ) . | | (52)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.SSS0.Px5.p1.3",
+    "text": "In this specialization, the same gate controls the complementary pair"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E53",
+    "text": "| | retention = 1 − g n , write = g n , | | (53)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.SSS0.Px5.p1.4",
+    "text": "which is precisely the coupling characterized in Eqs. ( 48 )–( 50 )."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.SSS0.Px5.p2.1",
+    "text": "Naju starts from a directly parameterized discrete recurrence rather than obtaining the gate through ZOH discretization, and replaces the complementary pair ( 1 − g n , g n ) with the independent pair ( f n , i n ) . The scalar gated-RNN specialization is recovered by setting"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E54",
+    "text": "| | f n = 1 − g n , i n = g n , B n = 1 , h n = u n . | | (54)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.SSS0.Px5.p2.2",
+    "text": "Naju relaxes these constraints while retaining the input-dependent selective write and read directions B n and C n ."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS1.SSS0.Px5.p3.1",
+    "text": "This comparison concerns the gated-RNN specialization of the selective SSM, rather than the full expressive class of Mamba-style models. It identifies the precise point of contact: Naju preserves the selective SSM state and scan-compatible affine structure while replacing complementary retention and writing with independently controlled native-discrete gains."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "4.2 Frozen-Gate Transfer Function"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.p1.1",
+    "text": "The native-discrete form of Naju admits a simple local transfer-function interpretation. Although the complete layer is input dependent and therefore time varying, its behavior can be analyzed locally by freezing the gates and selective parameters over a short region. For one expanded channel and one state coordinate, the locally frozen dynamics reduce to the scalar recurrence"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E55",
+    "text": "| | x ⁡ [ n ] = f ​ x ​ [ n − 1 ] + i ​ B ​ h ​ [ n ] , y ⁡ [ n ] = α ​ C ​ x ​ [ n ] + D ​ h ​ [ n ] , | | (55)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.p1.2",
+    "text": "where f , i , B , C , and D are treated as constants within the local region. The scalar h ⁡ [ n ] denotes the corresponding component of the convolved content drive h n ( l ) . The term D ​ h ​ [ n ] is a direct feedthrough term and does not enter the recurrent state update."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Transfer function."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.SSS0.Px1.p1.1",
+    "text": "Taking the z -transform of Eq. ( 55 ) under zero initial state gives"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E56",
+    "text": "| | X ⁡ ( z ) = f ​ z − 1 ​ X ​ ( z ) + i ​ B ​ H in ​ ( z ) , | | (56)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.SSS0.Px1.p1.2",
+    "text": "where H in ​ ( z ) denotes the transform of h ⁡ [ n ] . Solving for the state gives"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E57",
+    "text": "| | X ⁡ ( z ) = i ​ B 1 − f ​ z − 1 ​ H in ​ ( z ) . | | (57)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.SSS0.Px1.p1.3",
+    "text": "Note that the transform variable z used above is the standard z -domain variable and is unrelated to the output-modulation branch z n ( l ) in Eq. ( 24 ). The local transfer function from the content drive to the readout is therefore"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E58",
+    "text": "| | ℋ ⁡ ( z ) = Y ⁡ ( z ) H in ​ ( z ) = D + α ​ i ​ C ​ B 1 − f ​ z − 1 = D ⁡ ( 1 − f ​ z − 1 ) + α ​ i ​ C ​ B 1 − f ​ z − 1 . | | (58)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.SSS0.Px1.p1.4",
+    "text": "Equivalently, multiplying the numerator and denominator by z gives"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E59",
+    "text": "| | ℋ ⁡ ( z ) = ( D + α ​ i ​ C ​ B ) ​ z − D ​ f z − f . | | (59)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.SSS0.Px1.p1.5",
+    "text": "When the direct feedthrough path is removed, the transfer function reduces to"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E60",
+    "text": "| | ℋ D = 0 ​ ( z ) = α ​ i ​ C ​ B 1 − f ​ z − 1 = α ​ i ​ C ​ B ​ z z − f . | | (60)"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Pole and gain interpretation."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.SSS0.Px2.p1.1",
+    "text": "Equations ( 58 ) and ( 59 ) show that each locally frozen Naju coordinate behaves as a first-order discrete IIR filter with a direct feedthrough path. Its recurrent pole is located at"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E61",
+    "text": "| | z = f . | | (61)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.SSS0.Px2.p1.2",
+    "text": "Thus, the forget gate determines the local memory dynamics. The input gate i controls the write gain, while B and C determine the local write and read gains. The scalar α controls the overall scale of the state-mediated readout."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.SSS0.Px2.p2.1",
+    "text": "The direct term D modifies the numerator and therefore the zero structure of the transfer function. It does not modify the recurrent pole because it does not enter the state recurrence. Except in degenerate cases where the recurrent term vanishes or an exact pole–zero cancellation occurs, the pole remains at z = f ."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Memory time scale."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.SSS0.Px3.p1.1",
+    "text": "Because"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E62",
+    "text": "| | f = σ ⁡ ( a ) ∈ ( 0 , 1 ) | | (62)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.SSS0.Px3.p1.2",
+    "text": "for finite logits, the locally frozen pole lies inside the unit circle. A stored contribution is multiplied by f k after k recurrent steps. When f approaches one, the pole approaches z = 1 , producing a near-integrator regime in which stored information decays slowly over finite horizons. When f is small, the pole approaches the origin and the recurrent state rapidly forgets past content."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.SSS0.Px3.p2.1",
+    "text": "A natural summary of this decay rate is the e-folding memory time constant"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E63",
+    "text": "| | τ e ​ ( f ) = 1 − log ⁡ f ≈ 1 1 − f , f → 1 . | | (63)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.SSS0.Px3.p2.2",
+    "text": "After approximately τ e ​ ( f ) steps, the magnitude of a stored contribution has decayed to e − 1 ≈ 0.37 of its original value. For example, if f = 0.999 , then τ e ≈ 999.5 steps. A stored contribution retains approximately 36.8 % of its original magnitude after 1,000 steps and 13.5 % after 2,000 steps."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS2.SSS0.Px3.p3.1",
+    "text": "Thus, a pole close to one supports long but gradually decaying memory; the time constant is not a finite horizon at which the stored contribution abruptly vanishes. This example describes the locally frozen dynamics, while the full Naju model uses token-dependent values of f n whose products determine the actual retention over a sequence."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "4.3 Stability as a Consequence"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS3.p1.1",
+    "text": "The pole and memory-kernel views make stability a direct consequence of the Naju parameterization. Under the locally frozen analysis of Section 4.2 , the only recurrent pole of each scalar coordinate is z = f . Because the forget gate is parameterized as"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E64",
+    "text": "| | f = σ ⁡ ( a ) ∈ ( 0 , 1 ) | | (64)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS3.p1.2",
+    "text": "for every finite logit a , each locally frozen coordinate is Schur stable: its recurrent pole lies strictly inside the unit circle. The direct feedthrough term D ​ h ​ [ n ] affects only the instantaneous readout and the numerator of the transfer function. Since it does not enter the state recurrence, it cannot move the recurrent pole or alter recurrent stability."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS3.p2.1",
+    "text": "For the full time-varying recurrence, consider one scalar state coordinate,"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E65",
+    "text": "| | x n = f n ​ x n − 1 + v n , v n = i n ​ B n ​ h n . | | (65)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS3.p2.2",
+    "text": "Pointwise finiteness of the forget logits is not sufficient to guarantee a uniform stability bound, because the logits could remain finite at each step while approaching infinity along the sequence. We therefore assume that the forget logits are uniformly upper bounded:"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E66",
+    "text": "| | a n ≤ A max < ∞ for all ​ n . | | (66)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS3.p2.3",
+    "text": "This gives 0 < f n = σ ⁡ ( a n ) ≤ ρ := σ ⁡ ( A max ) < 1 . The retention product in Eq. ( 35 ) then satisfies"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E67",
+    "text": "| | R m → n = ∏ j = m + 1 n f j ≤ ρ n − m . | | (67)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS3.p2.4",
+    "text": "Thus, the influence of a write at position m decays geometrically with its distance from position n . If the write drive and readout quantities are also uniformly bounded, the recurrent state and output remain bounded."
+  },
+  {
+    "tag": "p",
+    "id": "Thmtheorem1.p1.1",
+    "text": "Consider one scalar coordinate of the Naju recurrence x n = f n ​ x n − 1 + v n with f n = σ ⁡ ( a n ) and v n = i n ​ ( B n ​ h n ) . Suppose there exist finite constants A max , M v , M C , M D , and M h such that a n ≤ A max , | v n | ≤ M v , | C n | ≤ M C , | D | ≤ M D , and | h n | ≤ M h for all n . Then, with ρ = σ ⁡ ( A max ) < 1 and the constant readout gain α > 0 ,"
+  },
+  {
+    "tag": "table",
+    "id": "S4.Ex1",
+    "text": "| | | x n | ≤ ρ n ​ | x 0 | + M v 1 − ρ , | y n | ≤ α ​ M C ​ ( ρ n ​ | x 0 | + M v 1 − ρ ) + M D ​ M h , |"
+  },
+  {
+    "tag": "p",
+    "id": "Thmtheorem1.p1.2",
+    "text": "so the coordinate satisfies a fading-memory/BIBO bound with no stability regularizer; the diagonal vector case follows coordinatewise."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS3.p3.1",
+    "text": "This property does not require an additional stability regularizer. It follows from using the sigmoid forget gate directly as the discrete retention coefficient. The pole can approach the unit circle arbitrarily closely, supporting near-lossless retention over a finite horizon, but it cannot equal or exceed one for finite logits. Naju is therefore stable without being restricted to an exact lossless integrator. A proof of Theorem 1 is provided in Appendix A ."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Readout gain and dimension correction."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS3.SSS0.Px1.p1.1",
+    "text": "Theorem 1 also clarifies the role of the readout gain α . Because α appears only in the output equation, it does not affect the recurrent pole, the state trajectory, or recurrent stability. Instead, it controls the scale and optimization sensitivity of the state-readout pathway."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS3.SSS0.Px1.p2.1",
+    "text": "For one expanded channel, the recurrent contribution is"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E68",
+    "text": "| | r n = C n ⊤ ​ x n = ∑ k = 1 d state C n , k ​ x n , k . | | (68)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS3.SSS0.Px1.p2.2",
+    "text": "Under the standard initialization assumption that the coordinate-wise terms have comparable scale and are approximately uncorrelated, the root-mean-square magnitude of this sum grows as"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E69",
+    "text": "| | RMS ⁡ ( C n ⊤ ​ x n ) = 𝒪 ⁡ ( d state ) . | | (69)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS3.SSS0.Px1.p2.3",
+    "text": "Without correction, increasing d state can therefore enlarge the state-mediated output and its corresponding gradients even though the recurrent dynamics themselves remain unchanged."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS3.SSS0.Px1.p3.1",
+    "text": "We compensate for this width-dependent readout scale by using"
+  },
+  {
+    "tag": "table",
+    "id": "S4.E70",
+    "text": "| | α = 1 d state . | | (70)"
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS3.SSS0.Px1.p3.2",
+    "text": "This parameter-free normalization cancels the leading d state dependence and keeps the state-readout pathway on a comparable scale as the state dimension changes. Unlike a global learning-rate adjustment, α specifically rescales the recurrent readout relative to the direct and residual pathways."
+  },
+  {
+    "tag": "p",
+    "id": "S4.SS3.SSS0.Px1.p4.1",
+    "text": "Unless otherwise stated, Eq. ( 70 ) is used as the dimension-corrected readout gain in the main experiments. This choice is an optimization and scale-normalization convention rather than a stability requirement: Theorem 1 holds for any fixed α > 0 ."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "5 Experiments"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "5.1 Diagnostic Suite for Retention–Overwrite Trade-offs"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS1.p1.1",
+    "text": "We evaluate Naju with a controlled diagnostic suite designed to expose a central tension in long-sequence state models: the same recurrent state must sometimes preserve old information over long distances, but at other times must overwrite stale information with newer content. The core suite consists of four synthetic long-sequence tasks, labeled T1 – T4 . These tasks cover associative recall, length extrapolation, and state tracking: T1 and T2 are key-value recall probes in the spirit of associative recall / multi-query recall benchmarks for efficient sequence models [ 1 , 2 ] ; and T3 and T4 evaluate current-state tracking, following the motivation that sequence models should maintain and update latent states rather than only retrieve fixed facts [ 12 ] ."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS1.p2.1",
+    "text": "The four tasks are deliberately organized into two groups. T1 and T2 measure retention : facts are written once and never updated, so the model is rewarded for preserving bindings over increasingly long distances. T3 and T4 measure overwriting : an entity receives repeated updates, and only the latest value is correct, so the model must suppress stale answers and replace old content with new content. Thus, the task suite probes whether a model can balance long-range preservation with selective replacement, rather than optimizing only one side of the trade-off."
+  },
+  {
+    "tag": "p",
+    "id": "S5.I1.ix1.p1.1",
+    "text": "Key-value retrieval. A sequence contains several facts of the form (KEY entity IS value SEP) , followed by a query (QUES KEY entity EOS) . The label is the queried entity’s value, and the queried fact is placed in an early, middle, or late region of the sequence for distance-resolved evaluation for distance-resolved accuracy. This task probes basic associative recall. Example:"
+  },
+  {
+    "tag": "table",
+    "id": "S5.Ex2",
+    "text": "| | KEY a IS 3 SEP KEY b IS 7 SEP QUES KEY a EOS → 3 . |"
+  },
+  {
+    "tag": "p",
+    "id": "S5.I1.ix2.p1.1",
+    "text": "Scattered key-value retrieval. This task has the same semantic structure as T1, but facts are scattered across the sequence behind padding gaps. As the sequence length increases, the query-to-fact distance also increases. The model is trained on short sequences and evaluated on longer sequences, making T2 the primary length-extrapolation probe for retention. Example:"
+  },
+  {
+    "tag": "table",
+    "id": "S5.Ex3",
+    "text": "| | KEY a IS 3 SEP ​ ⟨ pad × k ⟩ ​ KEY b IS 7 SEP ​ ⟨ pad × k ⟩ ​ QUES KEY a EOS → 3 , |"
+  },
+  {
+    "tag": "p",
+    "id": "S5.I1.ix2.p1.2",
+    "text": "where the gap k , and therefore the distance from the queried fact to the query, grows at test time."
+  },
+  {
+    "tag": "p",
+    "id": "S5.I1.ix3.p1.1",
+    "text": "Current-state tracking. An entity receives several updates among distractors, and the model must report the latest valid value. Each update has the form (CONN entity LIKES value SEP) , where the connective CONN is INIT , LATER , or FINAL for the target entity’s first, middle, or last update. The query is (QUES entity NOW EOS) . This task measures stale-answer suppression and basic overwriting. Example:"
+  },
+  {
+    "tag": "table",
+    "id": "S5.Ex4",
+    "text": "| | INIT x LIKES 3 SEP ​ … ​ LATER x LIKES 5 SEP ​ … ​ FINAL x LIKES 8 SEP ​ … ​ QUES x NOW EOS → 8 . |"
+  },
+  {
+    "tag": "p",
+    "id": "S5.I1.ix3.p1.2",
+    "text": "Here 3 and 5 are stale values, and the model must return the value associated with the latest valid update."
+  },
+  {
+    "tag": "p",
+    "id": "S5.I1.ix4.p1.1",
+    "text": "Recency-only current-state tracking. This task hardens T3 along several axes. First, the final-update marker is removed: every target update uses the same LATER connective, so the latest value must be identified by recency rather than by pattern-matching a FINAL token. Second, the target’s updates are scattered across the sequence, so the distance from the latest update to the query grows. Third, the value pool is enlarged, increasing the output space. Finally, the model is trained on short sequences and evaluated on longer sequences. T4 is therefore the strongest stress test for overwriting under length extrapolation. Example:"
+  },
+  {
+    "tag": "table",
+    "id": "S5.Ex5",
+    "text": "| | LATER x LIKES 3 SEP ​ … ​ LATER x LIKES 5 SEP ​ … ​ LATER x LIKES 8 SEP ​ … ​ QUES x NOW EOS → 8 , |"
+  },
+  {
+    "tag": "p",
+    "id": "S5.I1.ix4.p1.2",
+    "text": "where 8 must be identified as the most recent write by recency alone, at test-time distances beyond those seen during training."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS1.p4.1",
+    "text": "All four tasks are evaluated as single-answer classification rather than autoregressive generation. The model reads the full sequence, and a linear head applied to the final EOS position predicts one value from the value vocabulary. A prediction is counted as correct when it matches the sampled label. Accuracy is measured over freshly sampled held-out sequences with unseen entity–value bindings and is also reported by distance bucket when applicable. For length-extrapolation results, the model is trained at length 512 and tested at longer lengths such as 1024 and 2048 , so the relevant fact or latest update lies farther from the query than any dependency observed during training."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS1.p5.1",
+    "text": "Together, the four tasks make the retention–overwrite trade-off explicit: a strong preservation bias is expected to favor T1/T2 but may retain stale values in T3/T4, whereas an aggressive update bias may produce the opposite trade-off—the tension that motivates the decoupled Naju junction, where f n controls retention through the memory kernel and i n the strength of new writes. The following experiments therefore evaluate not only whether a model can remember, but whether it can balance remembering with selective overwriting."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "5.2 Compared Models and Training Setup"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS2.p1.1",
+    "text": "We compare Naju against a Transformer encoder, standard Mamba with the official selective-scan implementation, Mamba-2, GLA, RetNet, xLSTM, RWKV, and HGRN. Unless otherwise noted, models use d model = 128 , 4 layers, and expansion factor 2 . The standard Mamba baseline uses d model = 256 and d state = 16 , following the configuration used in the reference implementation for this benchmark. Because this gives Mamba a different model width from the other baselines, we report parameter counts alongside all main results. For SSM-style models with selective state maps, the write and read parameters are input-dependent where applicable."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS2.p2.1",
+    "text": "The Naju configuration uses d model = 128 , 4 layers, expansion factor 2 , and d state = 64 , with the readout exactly as in Section 3.2 : the feedthrough D is a learned per-channel constant, initialized to the small value D init = 0.01 so that the direct route starts nearly silent and the recurrent memory path dominates early training, and the readout gain is fixed at the parameter-free α = 1 / d state (Eq. ( 70 )), which compensates for the leading d state growth of the state-readout scale under the initialization assumptions of Section 4.3 ."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS2.p3.1",
+    "text": "For the Naju gates, we use a preserve-first initialization. Specifically, the per-channel gate biases f bias ( l ) and i bias ( l ) of Eq. ( 27 ) are initialized to the constants b f and b i (the two knobs swept in Section 6 ),"
+  },
+  {
+    "tag": "table",
+    "id": "S5.Ex6",
+    "text": "| | b f = + 5 , b i = − 2 , |"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS2.p3.2",
+    "text": "so that initially σ ⁡ ( b f ) ≈ 0.993 and σ ⁡ ( b i ) ≈ 0.12 . Thus, before learning input-specific deviations, Naju is strongly biased toward retaining existing memory and writing conservatively. This initialization encourages long-range retention at the start of training while leaving both gates free to learn token-dependent retain and write behavior. The same initialization is used across all tasks."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Training protocol."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS2.SSS0.Px1.p1.1",
+    "text": "All compared models use the shared optimization protocol summarized in Table 3 ; architecture-specific settings are stated explicitly. No stability regularizer, auxiliary loss, or task-specific regularizer is added. Each model is trained with the task loss only. Headline results are reported as mean ± std over 5 seeds at a matched training budget; remaining numbers are single-seed results where noted."
+  },
+  {
+    "tag": "table",
+    "id": "S5.T3.2",
+    "text": "| Setting | Value | Optimizer | AdamW | Learning rate | 3 × 10 − 4 | Weight decay | 10 − 4 | Batch size | 32 | LR schedule | cosine with linear warmup | Warmup ratio | 0.05 of total steps | Epochs | 50 | Gradient clipping | 1.0 | Train sequence length | 512"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Compute environment."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS2.SSS0.Px2.p1.1",
+    "text": "Experiments are run on a single NVIDIA RTX 5090 (32 GB) using PyTorch 2.7.1 with bfloat16 autocast. The PyTorch build uses CUDA 12.6, while the installed driver supports CUDA 12.8. Unless otherwise stated, runtime and memory measurements are collected on an otherwise idle GPU after warm-up and are reported over repeated runs using the same model configurations as the corresponding result tables. All completed runs use a single GPU; configurations that exceed the available memory are reported explicitly as OOM."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "5.3 Retention versus Overwriting"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS3.p1.1",
+    "text": "The four diagnostic tasks separate into two saturated axes and two contested ones. On associative recall (T1) and current-state tracking (T3) at the training length , every capable model reaches ≈ 100 % , so these tasks do not discriminate among the strong models. The discrimination comes from length extrapolation on the two opposing demands a memory places on the state: T2 (scattered key-value) isolates near-lossless retention —bindings never change, so holding everything is optimal—while T4 (recency-only current-state tracking) isolates active overwriting —an entity is rewritten repeatedly and only the latest value counts, so stale state must be forgotten. Table 4 reports all four tasks at the longest evaluated length ( 2048 , 4 × the training distance); the per-length breakdowns and per-model analysis are in Appendix B ."
+  },
+  {
+    "tag": "table",
+    "id": "S5.T4.2",
+    "text": "| Model | Config. | Memory | Params | State § | T1 | T2 ‡ | T3 | T4 ‡ | Transformer | d ​ 256 , h ​ 4 | KV cache | 4.29M | 𝒪 ⁡ ( L ) | 0.11 | 0.12 | 0.06 | 0.07 | ↪ train / val @512 | | | | | 0.72 / 0.13 | 0.99 / 0.13 | 0.73 / 0.72 | 0.71 / 0.12 | Transformer ( 150 ep.) | d ​ 256 , h ​ 4 | KV cache | 4.29M | 𝒪 ⁡ ( L ) | 0.11 | 0.11 | 0.06 | 0.06 | ↪ train / val @512 | | | | | 0.98 / 0.14 | 1.00 / 0.13 | 0.93 / 0.92 | 1.00 / 0.13 | HGRN | d ​ 128 | scalar | 0.29M | 128 | 0.11 | 0.06 | 1.00 | 0.08 | GLA | d ​ 128 , h ​ 4 | matrix | 0.31M | 2,048 | 1.00 | 0.07 | 1.00 | 0.88 | RWKV | d ​ 128 , h ​ 4 | matrix | 0.51M | 2,048 | 0.10 | 0.06 | 0.95 | 0.08 | RetNet | d ​ 128 , h ​ 4 | matrix | 0.56M | 8,192 | 1.00 | 0.30 | 0.74 | 0.50 | xLSTM | d ​ 128 , h ​ 4 | matrix | 0.46M | 16,384 | 1.00 | 1.00 | 0.95 | 0.73 | Mamba | d ​ 256 , N ​ 16 | vector | 1.84M | 8,192 | 1.00 | 0.62 | 1.00 | 0.77 | Mamba-2 | d ​ 128 , N ​ 64 | vector | 0.50M | 16,384 | 1.00 | 0.33 | 0.99 | 0.68 | Naju (ours) | d ​ 128 , N ​ 64 | vector | 1.09M | 16,384 | 1.00 | 0.99 | 0.94 | 0.89"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "The two axes split the baselines."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS3.SSS0.Px1.p1.1",
+    "text": "On retention-oriented T2, Naju ( 0.99 ) and xLSTM ( 1.00 ) remain near perfect at length 2048 . In contrast, the Mamba baselines degrade as the padded retrieval distance increases (Mamba 0.62 ; Mamba-2 0.33 ), while GLA, RWKV, and HGRN fall near chance despite stronger performance on the contiguous T1 task. On overwrite-oriented T4, the ranking changes substantially: Naju ( 0.89 ), GLA ( 0.88 ), Mamba ( 0.77 ), and xLSTM ( 0.73 ) perform best."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS3.SSS0.Px1.p2.1",
+    "text": "The contrast across the two axes is informative. xLSTM provides nearly perfect retention but weaker overwriting ( 1.00 / 0.73 ), whereas GLA performs strongly on overwriting but fails to retain information across long padded distances ( 0.07 / 0.88 ). Naju remains strong on both axes ( 0.99 / 0.89 ) and achieves the highest worst-axis accuracy, min ⁡ ( T2 , T4 ) = 0.89 , among the compared models. This result is consistent with the intended role of Naju’s decoupled forget and input gates: retention and writing can be adjusted independently rather than being forced into a complementary trade-off."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS3.SSS0.Px1.p3.1",
+    "text": "The ranking is not explained by recurrent-state size alone. Mamba-2 matches Naju’s per-layer state size ( 16,384 ) but obtains 0.33 on T2, and increasing Mamba’s state size does not improve performance in the matched factorial experiment under the evaluated settings (Table 5 ). Naju also uses approximately 1.09 M parameters, compared with 1.84 M for Mamba."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Diagnosing the Transformer results."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS3.SSS0.Px2.p1.1",
+    "text": "The unusually low Transformer scores at length 2048 are not explained by a single optimization failure. The training-length diagnostics reveal two distinct failure modes. On T1, T2, and T4, extending training from 50 to 150 epochs raises training accuracy to 0.98 – 1.00 , while validation accuracy at length 512 remains near chance ( 0.13 – 0.14 ). Thus, the model can memorize the finite training set but does not learn the underlying entity–value rule, and tripling the training budget does not close this generalization gap. On T3, by contrast, training and validation accuracy rise together to 0.93 and 0.92 , respectively, showing that the Transformer can fit and generalize within the training-length distribution. Its accuracy nevertheless falls to 0.06 at length 2048 , indicating a separate failure of length extrapolation. These diagnostics support interpreting the low Transformer results as task-dependent generalization and extrapolation failures rather than insufficient convergence alone."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "5.4 Robustness of the Comparison: Mamba Width and State"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS4.p1.1",
+    "text": "The main comparison evaluates Mamba using its reference configuration, d model = 256 and d state = 16 , which has roughly twice as many parameters as the default Naju model. A natural concern is that Mamba’s weaker performance on retention-oriented T2 and overwrite-oriented T4 may be specific to this width and state-size choice. To test this possibility, we evaluate the full factorial combination"
+  },
+  {
+    "tag": "table",
+    "id": "S5.Ex7",
+    "text": "| | d model ∈ { 128,256 } , d state ∈ { 16 , 32 , 64 } , |"
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS4.p1.2",
+    "text": "on the two contested tasks. Table 5 reports length- 2048 extrapolation accuracy over five seeds for T2 scattered key–value retrieval and T4 recency-only current-state tracking. We additionally include Naju configurations at the corresponding model widths and state sizes. T1 and T3 are omitted because the Mamba configurations evaluated in this sweep saturate those tasks at 1.00 and therefore provide little discrimination."
+  },
+  {
+    "tag": "table",
+    "id": "S5.T5.2",
+    "text": "| Config | Params | T2 @2048 | T4 @2048 | Mamba ( exp ⁡ ( Δ n ​ A ) transition) | d ​ 128 / N ​ 16 | 0.55 M | 0.47 ± 0.16 (min 0.31 ) | 0.90 ± 0.11 (min 0.69 ) | d ​ 128 / N ​ 32 | 0.60 M | 0.55 ± 0.09 (min 0.48 ) | 0.68 ± 0.20 (min 0.42 ) | d ​ 128 / N ​ 64 | 0.70 M | 0.68 ± 0.21 (min 0.40 ) | 0.76 ± 0.34 (min 0.10 ) | d ​ 256 / N ​ 16 ⋆ | 1.96 M | 0.62 ± 0.30 (min 0.07 ) | 0.77 ± 0.27 (min 0.29 ) | d ​ 256 / N ​ 32 | 2.06 M | 0.67 ± 0.24 (min 0.33 ) | 0.84 ± 0.27 (min 0.31 ) | d ​ 256 / N ​ 64 | 2.26 M | 0.73 ± 0.33 (min 0.07 ) | 0.68 ± 0.38 (min 0.10 ) | Naju (ours) | d ​ 128 / N ​ 32 | 1.09 M | 0.99 ± 0.00 (min 0.98 ) | 0.83 ± 0.13 (min 0.70 ) | d ​ 128 / N ​ 64 (default) | 1.15 M | 0.99 ± 0.00 (min 0.99 ) | 0.89 ± 0.06 (min 0.80 ) | d ​ 256 / N ​ 32 | 4.04 M | 1.00 ± 0.00 (min 1.00 ) | 0.78 ± 0.23 (min 0.52 ) | d ​ 256 / N ​ 64 | 4.18 M | 1.00 ± 0.00 (min 0.99 ) | 0.80 ± 0.24 (min 0.52 )"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Width–state robustness."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS4.SSS0.Px1.p1.1",
+    "text": "Three observations emerge from the factorial comparison. First, Mamba’s T2 performance varies only moderately across the evaluated width and state configurations, ranging from 0.47 to 0.73 , whereas all Naju configurations remain near perfect at 0.99 – 1.00 . Thus, the retention gap in the main comparison is not attributable to a single unfavorable Mamba configuration. Second, the configuration that performs best on one contested axis does not necessarily perform best on the other. For example, Mamba d ​ 128 / N ​ 16 achieves strong mean T4 accuracy ( 0.90 ) but lower T2 accuracy ( 0.47 ), while larger-state configurations improve T2 only partially and show greater seed variability on T4. None of the evaluated Mamba configurations simultaneously matches default Naju on both axes. Third, Naju remains strong across the tested state sizes. At d model = 128 , increasing d state from 32 to 64 preserves near-perfect T2 accuracy and raises mean T4 accuracy from 0.83 to 0.89 . The default configuration therefore provides the best observed balance between retention and overwriting, achieving 0.99 on T2 and 0.89 on T4."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS4.SSS0.Px1.p2.1",
+    "text": "Overall, the factorial sweep confirms that Naju’s joint retention–overwrite performance is robust to the width and state-size choices used in the comparison. The result supports the intended role of independently parameterized retain and write gates without requiring a detailed architecture-specific explanation of Mamba’s behavior."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "5.5 Efficiency: Compute and Memory"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Throughput and memory."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS5.SSS0.Px1.p1.1",
+    "text": "We benchmark forward latency and peak memory at a matched width ( d model = 256 , 4 layers, batch size 8 ) over sequence lengths 512 – 32768 (Table 6 ). The Transformer is evaluated using both standard math attention and flash/SDPA attention. The evaluated recurrent and SSM implementations, excluding the parallel xLSTM implementation described below, exhibit approximately linear latency growth with sequence length, whereas attention retains quadratic compute complexity. Flash attention avoids materializing the full L × L attention matrix, but its latency becomes comparable to matched-width Naju at length 4096 ( 22.0 vs. 21.5 ms) and reaches 1,038 ms at length 32768 , compared with 173.3 ms for Naju. Standard math attention and the evaluated xLSTM implementation run out of memory at length 8192 . At length 4096 , xLSTM uses 20,384 MB, compared with 806 MB for matched-width Naju."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS5.SSS0.Px1.p2.1",
+    "text": "Within the linear-scaling group, HGRN and GLA achieve the lowest measured forward latency, while Mamba and Mamba-2 remain faster than the current matched-width Naju implementation. Naju uses the native CUDA scan described in Appendix E and maintains linear latency scaling, requiring 173.3 ms at length 32768 , compared with 78.9 ms for Mamba and 52.9 ms for Mamba-2. Thus, matched-width Naju is approximately 2.2 × slower than Mamba and 3.3 × slower than Mamba-2 at the longest measured length. Its peak memory at the same length is 6,092 MB, compared with 4,968 MB for Mamba and 3,988 MB for Mamba-2. The additional memory is consistent with Naju’s independent gate activations and larger recurrent state, although the benchmark does not isolate the contribution of each component."
+  },
+  {
+    "tag": "p",
+    "id": "S5.SS5.SSS0.Px1.p3.1",
+    "text": "The larger parameter count of matched-width Naju is primarily attributable to its independent retain and write parameterizations. In the current implementation, the f - and i -gate branches each use a full d inner × d inner projection, whereas Mamba uses a lower-rank parameterization for its step-size branch. The rank- 32 gate ablation reduces Naju latency only modestly (Section 7.3 ), suggesting that the scan execution path, rather than the full-rank gate projections alone, accounts for most of the remaining latency gap. This is an implementation-level difference rather than an asymptotic one."
+  },
+  {
+    "tag": "p",
+    "id": "S5.T6.2",
+    "text": "(a) Forward latency (ms / batch) Model Params Scaling 512 1024 2048 4096 8192 16k 32k Transformer (math attn.) 11.81M 𝒪 ⁡ ( L 2 ) 1.3 3.3 14.9 54.1 — — — Transformer (flash attn.) 11.81M 𝒪 ⁡ ( L 2 ) 1.2 2.7 7.1 22.0 75.7 274.8 1,038 HGRN 1.32M 𝒪 ⁡ ( L ) 1.7 1.7 1.7 3.1 7.6 17.2 34.0 GLA 1.34M 𝒪 ⁡ ( L ) 2.7 2.6 2.6 3.3 7.6 16.9 34.2 RWKV 1.75M 𝒪 ⁡ ( L ) 2.5 2.5 3.4 7.5 17.2 37.9 76.0 RetNet 2.38M 𝒪 ⁡ ( L ) 2.8 2.8 2.9 5.8 12.1 24.7 49.0 xLSTM 1.92M 𝒪 ⁡ ( L 2 ) 3.6 11.9 41.0 151.9 — — — Mamba 2.01M 𝒪 ⁡ ( L ) 1.3 2.3 4.3 8.6 18.5 39.0 78.9 Mamba-2 2.00M 𝒪 ⁡ ( L ) 1.8 1.8 2.3 4.9 10.5 25.6 52.9 Naju (ours, N ​ 64 ) 4.23M 𝒪 ⁡ ( L ) 2.9 5.3 10.4 21.5 44.0 87.1 173.3 Naju (ours, d ​ 128 , N ​ 64 ) 1.18M 𝒪 ⁡ ( L ) 1.7 2.6 4.7 9.4 19.7 39.9 80.0 (b) Peak memory (MB) Model Params Scaling 512 1024 2048 4096 8192 16k 32k Transformer (math attn.) 11.81M 𝒪 ⁡ ( L 2 ) 173 400 2,329 8,873 oom oom oom Transformer (flash attn.) 11.81M 𝒪 ⁡ ( L 2 ) 144 207 333 584 1,088 2,095 4,110 HGRN 1.32M 𝒪 ⁡ ( L ) 68 98 156 274 509 1,248 2,189 GLA 1.34M 𝒪 ⁡ ( L ) 70 102 165 291 544 1,317 2,327 RWKV 1.75M 𝒪 ⁡ ( L ) 106 171 301 561 1,081 2,126 4,203 RetNet 2.38M 𝒪 ⁡ ( L ) 94 145 247 451 858 1,936 3,560 xLSTM 1.92M 𝒪 ⁡ ( L 2 ) 529 1,554 5,417 20,384 oom oom oom Mamba 2.01M 𝒪 ⁡ ( L ) 119 196 350 657 1,273 2,505 4,968 Mamba-2 2.00M 𝒪 ⁡ ( L ) 104 166 289 536 1,029 2,015 3,988 Naju (ours, N ​ 64 ) 4.23M 𝒪 ⁡ ( L ) 145 239 428 806 1,561 3,071 6,092 Naju (ours, d ​ 128 , N ​ 64 ) 1.18M 𝒪 ⁡ ( L ) 87 135 231 424 811 1,583 3,127"
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "6 Sensitivity and Ablation Studies"
+  },
+  {
+    "tag": "p",
+    "id": "S6.p1.1",
+    "text": "Because retention in Naju is controlled by the per-channel forget gate f n = σ ⁡ ( a n ) with a learnable bias, its initial memory behavior depends strongly on the two gate-bias initializations and on the dimension and scaling of the recurrent state. This section studies those choices. The experiments vary one primary design choice at a time, with selected state-size comparisons included to test whether the observed trends persist at the enlarged default state (all runs use Naju at d model = 128 , train at length 512 , and report length-extrapolated accuracy; except for the knob under study, the base fixes b f = 5 , b i = − 2 , d state = 64 with the parameter-free 1 / d state readout normalization of Eq. ( 70 ) and the diagonal feedthrough D initialized at 0.01 ). The summary is twofold: the preserve-first decoupled gate is robust, with each bias playing a distinct role (Section 6.1 ); and the readout normalization substantially improves the reliability and worst-seed performance of the enlarged default state (Section 6.2 )."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "6.1 Sensitivity to Gate-Bias Initialization"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Forget-bias b f sweep at fixed b i ."
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS1.SSS0.Px1.p1.1",
+    "text": "We systematically sweep b f ∈ { 4 , 5 , 6 } at fixed b i = − 2 and d state ∈ { 32 , 64 } over five seeds using the final default base, including normalized readout and feedthrough D initialized to 0.01 (Table 7 )."
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS1.SSS0.Px1.p2.1",
+    "text": "At d state = 64 , b f = 5 provides the best overall balance of mean T4 extrapolation accuracy, worst-seed performance, and training reliability, achieving 0.89 ± 0.05 at length 2048 , with all five seeds reaching the training-length validation threshold. The smaller bias b f = 4 remains stable at length 512 , but its mean T4 accuracy decreases to 0.80 at length 2048 . The larger bias b f = 6 exhibits substantially greater seed sensitivity, with only three of five seeds reaching the validation threshold and a worst-seed T4 accuracy of 0.15 ."
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS1.SSS0.Px1.p3.1",
+    "text": "This degradation coincides with the longer initial e-folding time constant of b f = 6 : Eq. ( 63 ) gives approximately 404 steps, compared with approximately 149 steps for b f = 5 . This suggests that an excessively near-lossless initialization can make early optimization less robust. At d state = 32 , all three biases train reliably and obtain similar mean T4 performance, indicating that the sensitivity becomes more pronounced at the enlarged state size. We therefore select b f = 5 as the default because it provides the strongest and most reliable retention–overwrite balance at d state = 64 ."
+  },
+  {
+    "tag": "table",
+    "id": "S6.T7.2",
+    "text": "| d state | b f | T2 @2048 | T4 @512 | T4 @2048 | worst | successful seeds | 32 | 4 | 0.99 ± 0.00 | 0.98 ± 0.01 | 0.87 ± 0.08 | 0.75 | 5 / 5 | | 5 | 0.99 ± 0.00 | 0.98 ± 0.01 | 0.83 ± 0.11 | 0.70 | 5 / 5 | | 6 | 0.99 ± 0.00 | 0.99 ± 0.00 | 0.88 ± 0.09 | 0.72 | 5 / 5 | 64 | 4 | 0.99 ± 0.01 | 0.99 ± 0.01 | 0.80 ± 0.14 | 0.55 | 5 / 5 | | 5 | 0.99 ± 0.00 | 0.99 ± 0.00 | 0.89 ± 0.05 | 0.80 | 𝟓 / 𝟓 | | 6 | 0.99 ± 0.01 | 0.81 ± 0.27 | 0.60 ± 0.27 | 0.15 | 3 / 5"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Input-bias b i sweep at fixed b f ."
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS1.SSS0.Px2.p1.1",
+    "text": "We isolate the input-gate bias by sweeping b i ∈ { − 1 , − 2 , − 3 , − 4 } at fixed b f = 5 and d state = 64 over five seeds using the default base, including normalized readout and feedthrough D initialized to 0.01 (Table 8 )."
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS1.SSS0.Px2.p2.1",
+    "text": "Retention is largely insensitive to the input-bias initialization: T2 accuracy remains between 0.99 and 1.00 across the sweep. In contrast, T4 exhibits the best overall performance at b i = − 2 , which achieves 0.89 ± 0.05 at length 2048 and a worst-seed accuracy of 0.80 . The stronger initial write bias b i = − 1 produces greater training and extrapolation variability, with only four of five seeds reaching the training-length validation threshold. Weaker write biases remain reliable at the training length but gradually reduce extrapolation performance, reaching 0.86 at b i = − 3 and 0.81 at b i = − 4 ."
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS1.SSS0.Px2.p3.1",
+    "text": "Together with the forget-bias sweep in Table 7 , these results support distinct initialization roles for the two gates. The forget bias primarily sets the initial retention time scale, whereas the input bias controls the initial strength of new writes. We therefore use b i = − 2 as the default because it provides the strongest and most reliable overwrite performance while preserving near-perfect retention."
+  },
+  {
+    "tag": "table",
+    "id": "S6.T8.2",
+    "text": "| b i | σ ⁡ ( b i ) | T2 @2048 | T4 @512 | T4 @2048 | worst | successful seeds | − 1 | 0.27 | 1.00 ± 0.00 | 0.93 ± 0.10 | 0.78 ± 0.17 | 0.46 | 4 / 5 | − 2 | 0.12 | 0.99 ± 0.00 | 0.99 ± 0.00 | 0.89 ± 0.05 | 0.80 | 𝟓 / 𝟓 | − 3 | 0.05 | 0.99 ± 0.01 | 0.98 ± 0.02 | 0.86 ± 0.11 | 0.73 | 5 / 5 | − 4 | 0.02 | 1.00 ± 0.00 | 0.99 ± 0.01 | 0.81 ± 0.11 | 0.66 | 5 / 5"
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "6.2 Readout Normalization versus State Size"
+  },
+  {
+    "tag": "table",
+    "id": "S6.T9.2",
+    "text": "| d state | Readout gain | T2 @2048 | T4 @512 | T4 @2048 | worst | successful seeds | b f = 5 ( σ ⁡ ( b f ) ≈ 0.993 , τ e ≈ 149 ) | 32 | α = 1 / d state | 0.99 ± 0.00 | 0.98 ± 0.01 | 0.83 ± 0.11 | 0.70 | 5 / 5 | | α = 1 | 0.99 ± 0.00 | 0.99 ± 0.01 | 0.88 ± 0.11 | 0.67 | 5 / 5 | 64 | α = 1 / d state (default) | 0.99 ± 0.00 | 0.99 ± 0.00 | 0.89 ± 0.05 | 0.80 | 𝟓 / 𝟓 | | α = 1 | 0.99 ± 0.00 | 0.95 ± 0.09 | 0.80 ± 0.17 | 0.48 | 4 / 5 | b f = 6 ( σ ⁡ ( b f ) ≈ 0.998 , τ e ≈ 404 ) | 32 | α = 1 / d state | 0.99 ± 0.00 | 0.99 ± 0.00 | 0.88 ± 0.09 | 0.72 | 5 / 5 | | α = 1 | 1.00 ± 0.00 | 0.99 ± 0.00 | 0.87 ± 0.10 | 0.68 | 5 / 5 | 64 | α = 1 / d state | 0.99 ± 0.01 | 0.81 ± 0.27 | 0.60 ± 0.27 | 0.15 | 3 / 5 | | α = 1 | 0.98 ± 0.01 | 0.92 ± 0.09 | 0.73 ± 0.19 | 0.49 | 3 / 5"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Joint state-size and readout-gain comparison."
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS2.SSS0.Px1.p1.1",
+    "text": "We cross the state size d state ∈ { 32 , 64 } with the dimension-corrected readout gain α = 1 / d state and the unnormalized alternative α = 1 at forget biases b f ∈ { 5 , 6 } . All configurations use b i = − 2 , feedthrough D initialized to 0.01 , and five random seeds (Table 9 ). Because T2 remains near saturated ( 0.98 – 1.00 ) throughout the sweep, the main discrimination comes from T4, which tests overwriting under length extrapolation."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Normalization improves the enlarged state at b f = 5 ."
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS2.SSS0.Px2.p1.1",
+    "text": "At d state = 32 , the two readout gains perform similarly: α = 1 / d state obtains 0.83 ± 0.11 on T4 at length 2048 , compared with 0.88 ± 0.11 for α = 1 . At the enlarged d state = 64 state, however, the dimension-corrected gain improves both mean performance and seed robustness. It raises T4 accuracy from 0.80 ± 0.17 to 0.89 ± 0.05 , improves the worst seed from 0.48 to 0.80 , and increases the number of successful runs from 4 / 5 to 5 / 5 ."
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS2.SSS0.Px2.p2.1",
+    "text": "This result is consistent with the readout-scale argument of Section 4.3 : under the initialization assumptions used there, the unnormalized state readout grows with d state , whereas α = 1 / d state compensates for this leading dimension-dependent factor. The gain does not change the recurrent pole or the BIBO stability result; it specifically rescales the state-readout pathway relative to the direct and residual pathways."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Interaction with the forget bias."
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS2.SSS0.Px3.p1.1",
+    "text": "The normalization is a targeted correction rather than a universal improvement. At b f = 6 and d state = 32 , the two gains produce nearly identical T4 results ( 0.88 ± 0.09 versus 0.87 ± 0.10 ). At d state = 64 , neither gain yields reliable training: both configurations have only 3 / 5 successful seeds, and the unnormalized variant obtains a higher mean T4 accuracy than the normalized one ( 0.73 ± 0.19 versus 0.60 ± 0.27 ). Thus, readout rescaling alone does not resolve the sensitivity associated with the more near-unit initialization b f = 6 , whose initial e-folding time constant is approximately 404 steps, compared with approximately 149 steps for b f = 5 ."
+  },
+  {
+    "tag": "p",
+    "id": "S6.SS2.SSS0.Px3.p2.1",
+    "text": "Overall, the sweep identifies b f = 5 , b i = − 2 , d state = 64 , and α = 1 / d state as the most reliable joint setting for the contested retention and overwriting tasks. This configuration preserves near-perfect T2 performance while obtaining the strongest mean and worst-seed T4 results in the sweep. We therefore use it as the default in the main experiments. The comparison with α = 1 should be interpreted as an optimization-robustness ablation rather than a recurrent-stability ablation."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "7 Beyond the Diagnostic Suite"
+  },
+  {
+    "tag": "p",
+    "id": "S7.p1.1",
+    "text": "The diagnostic suite isolates two gate-level demands—retention and overwriting—under controlled, sparsely supervised conditions. We next examine whether the resulting behavior extends beyond these synthetic diagnostics to three external evaluations: multi-query associative recall (MQAR), which probes associative-recall capacity and width–state scaling; the Long Range Arena (LRA), which evaluates long-range sequence modeling across multiple task domains; and WikiText-103 language modeling, which tests whether the retain–write separation transfers to natural-language prediction under a shared causal language-modeling protocol."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "7.1 Multi-Query Associative Recall"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Protocol."
+  },
+  {
+    "tag": "p",
+    "id": "S7.SS1.SSS0.Px1.p1.1",
+    "text": "Multi-query associative recall (MQAR) is an established benchmark of associative-recall capacity. A sequence presents key–value pairs from a vocabulary of 8,192 tokens, with each key written once, and the model must return the corresponding value at subsequent query positions. In the taxonomy of Section 5.1 , MQAR primarily evaluates retention: bindings are not updated, and therefore the selective-overwriting demand of T4 is absent. Unlike T2, however, MQAR provides dense supervision at multiple query positions and explicitly varies the number of simultaneously stored bindings."
+  },
+  {
+    "tag": "p",
+    "id": "S7.SS1.SSS0.Px1.p2.1",
+    "text": "We use the canonical Zoology protocol: training mixes sequence lengths 64 – 256 and 4 – 64 key–value pairs, whereas evaluation includes extrapolation to length 1024 with 256 pairs. All models are evaluated in the same two-layer harness. Each configuration is run with four learning rates, and the best single-seed result is reported. Across the standard Naju rows, the gate biases, readout normalization, and feedthrough configuration remain fixed: b f = 5 , b i = − 2 , α = 1 / d state , and a learned diagonal D initialized to 0.01 . Model width and state size N vary as shown in Table 10 ."
+  },
+  {
+    "tag": "table",
+    "id": "S7.T10.2",
+    "text": "| Model | N | State/layer @ d ​ 256 | d ​ 64 | d ​ 128 | d ​ 256 | d ​ 512 | kv 256 @ d ​ 512 | Attention | — | 512 ​ L | 1.000 | 1.000 | — | — | — | xLSTM | — | 65,536 | 0.716 | 0.898 | 0.990 | 0.992 | 0.946 | Mamba | 16 | 8,192 | 0.501 | 0.707 | 0.828 | 0.879 | 0.345 | Mamba-2 | 16 | 8,192 | 0.669 | 0.816 | 0.800 | 0.837 | 0.243 | Naju (ours) | 16 | 8,192 | 0.649 | 0.724 | 0.871 | 0.877 | 0.345 | + optimizer-matched gate reparam. | | | 0.757 | 0.844 | 0.866 | 0.877 | 0.346 | Mamba | 64 | 32,768 | 0.698 | 0.633 | 0.798 | 0.828 | 0.210 | Mamba-2 | 64 | 32,768 | 0.853 | 0.896 | 0.909 | 0.922 | 0.523 | Naju (ours) | 64 | 32,768 | 0.786 | 0.831 | 0.947 | 0.887 | 0.384 | + optimizer-matched gate reparam. | | | 0.790 | 0.863 | 0.936 | 0.962 | 0.753"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Results."
+  },
+  {
+    "tag": "p",
+    "id": "S7.SS1.SSS0.Px2.p1.1",
+    "text": "Three observations emerge from Table 10 . First, Naju generally improves over the state-matched Mamba baseline. At N = 16 , default Naju exceeds Mamba at widths 64 , 128 , and 256 , while the two models are effectively tied at d = 512 ( 0.877 versus 0.879 ). At N = 64 , default Naju exceeds Mamba at all four evaluated widths, with a substantial advantage at d = 256 ( 0.947 versus 0.798 )."
+  },
+  {
+    "tag": "p",
+    "id": "S7.SS1.SSS0.Px2.p2.1",
+    "text": "Second, Mamba-2 is the stronger baseline at small widths. At N = 64 , it leads default Naju at d = 64 and d = 128 , whereas Naju overtakes it at d = 256 ( 0.947 versus 0.909 ). At d = 512 , however, default Naju decreases to 0.887 , suggesting that the gate parameterization becomes harder to optimize as the model width increases."
+  },
+  {
+    "tag": "p",
+    "id": "S7.SS1.SSS0.Px2.p3.1",
+    "text": "Third, increasing the state size from N = 16 to N = 64 improves Naju at every evaluated width. At the matched state budget of 32,768 elements and d = 256 , Naju achieves the strongest result among the three SSM models: 0.947 , compared with 0.909 for Mamba-2 and 0.798 for Mamba."
+  },
+  {
+    "tag": "p",
+    "id": "S7.SS1.SSS0.Px2.p4.1",
+    "text": "The matrix-memory xLSTM remains the strongest recurrent model at the larger widths, obtaining 0.990 at d = 256 and 0.992 at d = 512 . Attention achieves perfect accuracy in the reported small-width settings using a sequence-dependent KV cache."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Optimizer-matched gate reparameterization."
+  },
+  {
+    "tag": "p",
+    "id": "S7.SS1.SSS0.Px3.p1.1",
+    "text": "The decrease of default Naju from 0.947 at d = 256 to 0.887 at d = 512 motivates a width-aware treatment of the gate parameterization. Naju’s full-width gate projections read the d inner -dimensional content branch, so their optimization scale changes as the width increases."
+  },
+  {
+    "tag": "p",
+    "id": "S7.SS1.SSS0.Px3.p2.1",
+    "text": "In the reparameterized rows, the gate logits are divided by d inner , while the corresponding weights are initialized d inner larger so that the initial function is unchanged. To compensate for this parameterization change, the learning rate of the gate parameter group is multiplied by d inner , whereas its weight decay and Adam ε are divided by d inner . The architecture and recurrent equations remain unchanged."
+  },
+  {
+    "tag": "p",
+    "id": "S7.SS1.SSS0.Px3.p3.1",
+    "text": "This correction has little effect where the default parameterization already trains well, but substantially improves the widest N = 64 model. At d = 512 , accuracy rises from 0.887 to 0.962 , and accuracy on the hardest kv 256 slice rises from 0.384 to 0.753 . The improvement indicates that the default model’s degradation at large width is primarily an optimization-scaling issue rather than a limitation of the recurrence or state capacity."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "What MQAR does and does not show."
+  },
+  {
+    "tag": "p",
+    "id": "S7.SS1.SSS0.Px4.p1.1",
+    "text": "MQAR evaluates retention and associative capacity, but it does not test whether stale bindings can be selectively replaced. The benchmark is therefore complementary to the diagnostic suite rather than a substitute for it. For example, xLSTM performs strongly on MQAR but obtains lower T4 overwrite accuracy in Table 4 . Conversely, the relative rankings of Naju and Mamba-2 change across MQAR, scattered long-range retention, and recency-based overwriting."
+  },
+  {
+    "tag": "p",
+    "id": "S7.SS1.SSS0.Px4.p2.1",
+    "text": "Accordingly, the MQAR results support a narrower conclusion: Naju is competitive in associative recall at a fixed recurrent-state budget, benefits consistently from increasing N , and scales to the strongest SSM result at d = 256 . The diagnostic suite supplies the separate evidence that this retention capacity can coexist with selective overwriting."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "7.2 Long Range Arena"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Protocol."
+  },
+  {
+    "tag": "p",
+    "id": "S7.SS2.SSS0.Px1.p1.1",
+    "text": "We evaluate the five core Long Range Arena tasks [ 22 ] at their full sequence lengths: ListOps ( L = 2,000 ), byte-level text classification (Text, L = 4,000 ), byte-level document matching (Retrieval, two documents of 4,000 bytes), sequential CIFAR (Image, L = 1,024 ), and Pathfinder ( L = 1,024 )."
+  },
+  {
+    "tag": "p",
+    "id": "S7.SS2.SSS0.Px1.p2.1",
+    "text": "The goal is a controlled comparison of sequence mixers rather than a leaderboard claim. Naju, Mamba ( N = 64 ), Mamba-2 ( N = 64 ), and xLSTM use the same six-layer bidirectional backbone with d model = 128 , batch size 32 , and AdamW with learning rate 3 × 10 − 4 and 10 % warmup. Models are trained for 50 epochs, except Retrieval, which uses 30 epochs. We use no early stopping or data augmentation. Naju, Mamba, and Mamba-2 are evaluated over three seeds; xLSTM uses one seed because its per-epoch wall-clock cost is substantially higher."
+  },
+  {
+    "tag": "p",
+    "id": "S7.SS2.SSS0.Px1.p3.1",
+    "text": "The evaluated parallel xLSTM implementation materializes quadratic intermediate tensors and exceeds the available GPU memory on ListOps, Text, and Retrieval. It is therefore evaluated only on Image and Pathfinder, whose sequence length is 1,024 . Naju uses block-level gradient checkpointing on Retrieval; this changes memory use through recomputation but does not change the forward computation. Published Transformer and S4 results are included only as contextual reference points because they use different model configurations and training recipes."
+  },
+  {
+    "tag": "table",
+    "id": "S7.T11.2",
+    "text": "| Model | ListOps | Text | Retrieval | Image | Pathf. | Avg | | 2,000 | 4,000 | 2 × 4,000 | 1,024 | 1,024 | | xLSTM | oom | oom | oom | 0.461 | 0.738 | — | Mamba ( N ​ 64 ) | 0.464 ± .010 | 0.885 ± .001 | 0.907 ± .003 | 0.513 ± .002 | 0.711 ± .032 | 0.696 | Mamba-2 ( N ​ 64 ) | 0.473 ± .008 | 0.887 ± .004 | 0.909 ± .001 | 0.468 ± .010 | 0.719 ± .004 | 0.691 | Naju (ours) | 0.554 ± .012 | 0.868 ± .003 | 0.911 ± .002 | 0.561 ± .005 | 0.730 ± .028 | 0.725 | Published reference results (different configurations and training recipes) | Transformer [ 22 ] | 0.364 | 0.643 | 0.575 | 0.424 | 0.714 | 0.544 | S4 [ 10 ] | 0.596 | 0.868 | 0.909 | 0.887 | 0.942 | 0.840"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Results."
+  },
+  {
+    "tag": "p",
+    "id": "S7.SS2.SSS0.Px2.p1.1",
+    "text": "Naju achieves the highest average accuracy among the models evaluated under the shared training recipe, with an average of 0.725 , compared with 0.696 for Mamba and 0.691 for Mamba-2. The gains are concentrated on ListOps and sequential CIFAR. On ListOps, Naju reaches 0.554 , compared with 0.464 for Mamba and 0.473 for Mamba-2. On Image, it reaches 0.561 , compared with 0.513 and 0.468 , respectively."
+  },
+  {
+    "tag": "p",
+    "id": "S7.SS2.SSS0.Px2.p2.1",
+    "text": "The three scan-based models perform similarly on Text and Retrieval. Mamba-2 obtains the highest Text accuracy at 0.887 , while Naju achieves the highest Retrieval accuracy at 0.911 ; both differences are small. Pathfinder also shows comparable performance across the recurrent models, with xLSTM, Naju, Mamba-2, and Mamba obtaining 0.738 , 0.730 , 0.719 , and 0.711 , respectively."
+  },
+  {
+    "tag": "p",
+    "id": "S7.SS2.SSS0.Px2.p3.1",
+    "text": "ListOps provides the clearest connection to the diagnostic suite. Solving nested expressions requires a model to maintain intermediate results, update them as subexpressions close, and prevent obsolete partial computations from dominating the final representation. This is related to, but not identical to, the stale-state suppression tested by T4. Naju’s ListOps improvement is therefore consistent with its strong state-update behavior in the diagnostic suite, although LRA does not isolate retention and overwriting as cleanly as the synthetic tasks."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Scope."
+  },
+  {
+    "tag": "p",
+    "id": "S7.SS2.SSS0.Px3.p1.1",
+    "text": "The published S4 results are higher on several tasks, particularly Image and Pathfinder, but they were obtained under a different model configuration and training recipe. We therefore interpret Table 11 as evidence that Naju remains competitive beyond the controlled diagnostic suite under one shared experimental protocol, rather than as a state-of-the-art claim on the LRA leaderboard."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "7.3 Subword Language Modeling on WikiText-103"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Protocol."
+  },
+  {
+    "tag": "p",
+    "id": "S7.SS3.SSS0.Px1.p1.1",
+    "text": "To test whether retain–write decoupling carries over from diagnostics and long-range classification to real natural language, we train causal language models on WikiText-103 [ 13 ] using the raw corpus with GPT-2 BPE [ 18 ] , a vocabulary of 50,257 , and one end-of-text token per article. The resulting training set contains 117.9 M tokens."
+  },
+  {
+    "tag": "p",
+    "id": "S7.SS3.SSS0.Px1.p2.1",
+    "text": "All models share the same language-modeling shell: tied input and output embeddings, six pre-norm residual blocks, and d model = 256 . They differ in the sequence mixer: Naju, Mamba, Mamba-2, or a Transformer using rotary attention [ 20 ] and a 4 × feed-forward expansion. The recurrent mixers use no explicit positional encoding, whereas the Transformer uses RoPE."
+  },
+  {
+    "tag": "p",
+    "id": "S7.SS3.SSS0.Px1.p3.1",
+    "text": "The primary experiments use context length 1024 . We additionally train separate runs at context lengths 2048 and 4096 using the same model configurations and token budget. Training is matched by tokens rather than optimizer steps: every run processes 32,768 target tokens per update and 1.2 B tokens in total using AdamW, BF16, a cosine schedule, and 5 % linear warmup. For each model, the learning rate is selected by validation perplexity from a shared four-point grid using a 250 M-token pilot (Appendix D ). The selected L = 1024 learning rate is reused without retuning for the L = 2048 and L = 4096 experiments. Checkpoints are selected using validation perplexity, and the test set is evaluated once after model selection. We report mean ± std over three seeds; models with the same seed receive identical batch sequences."
+  },
+  {
+    "tag": "table",
+    "id": "S7.T12.2",
+    "text": "| L | Model | Params (mixer) | LR | Val PPL ↓ | Test PPL ↓ | 1024 | Transformer (RoPE) | 17.6 M ( 4.7 M) | 2 × 10 − 3 | 26.45 ± .12 | 26.53 ± .12 | | Mamba ( N ​ 16 ) | 15.5 M ( 2.6 M) | 4 × 10 − 3 | 28.28 ± .12 | 28.38 ± .10 | | Mamba ( N ​ 64 ) | 15.9 M ( 3.1 M) | 4 × 10 − 3 | 27.23 ± .18 | 27.37 ± .15 | | Mamba-2 ( N ​ 64 ) | 15.5 M ( 2.6 M) | 4 × 10 − 3 | 28.15 ± .14 | 28.31 ± .17 | | Naju (ours) | 18.8 M ( 6.0 M) | 4 × 10 − 3 | 26.06 ± .10 | 26.20 ± .17 | 2048 | Transformer (RoPE) | 17.6 M ( 4.7 M) | 2 × 10 − 3 | 25.72 ± .04 | 25.69 ± .06 | | Mamba ( N ​ 16 ) | 15.5 M ( 2.6 M) | 4 × 10 − 3 | 27.67 ± .06 | 27.79 ± .12 | | Mamba ( N ​ 64 ) | 15.9 M ( 3.1 M) | 4 × 10 − 3 | 26.50 ± .04 | 26.61 ± .06 | | Mamba-2 ( N ​ 64 ) | 15.5 M ( 2.6 M) | 4 × 10 − 3 | 27.46 ± .10 | 27.56 ± .10 | | Naju (ours) | 18.8 M ( 6.0 M) | 4 × 10 − 3 | 25.38 ± .20 | 25.53 ± .19 | 4096 | Transformer (RoPE) | 17.6 M ( 4.7 M) | 2 × 10 − 3 | 25.34 ± .12 | 25.40 ± .11 | | Mamba ( N ​ 16 ) | 15.5 M ( 2.6 M) | 4 × 10 − 3 | 27.36 ± .07 | 27.55 ± .05 | | Mamba ( N ​ 64 ) | 15.9 M ( 3.1 M) | 4 × 10 − 3 | 26.17 ± .24 | 26.29 ± .25 | | Mamba-2 ( N ​ 64 ) | 15.5 M ( 2.6 M) | 4 × 10 − 3 | 27.16 ± .05 | 27.23 ± .12 | | Naju (ours) | 18.8 M ( 6.0 M) | 4 × 10 − 3 | 25.08 ± .05 | 25.18 ± .07"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Results."
+  },
+  {
+    "tag": "p",
+    "id": "S7.SS3.SSS0.Px2.p1.1",
+    "text": "Naju obtains the lowest validation and test perplexity among the evaluated models at all three context lengths. At L = 1024 , its test perplexity is 26.20 ± 0.17 , compared with 26.53 ± 0.12 for the Transformer, 27.37 ± 0.15 for state-matched Mamba with N = 64 , and 28.31 ± 0.17 for Mamba-2. The corresponding margins are 0.33 , 1.17 , and 2.11 PPL, respectively, and are larger than the reported seed-level standard deviations."
+  },
+  {
+    "tag": "p",
+    "id": "S7.SS3.SSS0.Px2.p2.1",
+    "text": "Increasing Mamba’s state size from N = 16 to N = 64 improves its test perplexity from 28.38 to 27.37 , but a 1.17 -PPL gap to Naju remains at the same state size. Mamba-2 provides the highest throughput among these state-space baselines but obtains higher perplexity than state-matched Mamba in this experiment. These comparisons indicate that Naju’s result is not explained by recurrent-state size alone. They should not, however, be read as a parameter-matched comparison: Naju contains 18.8 M total parameters, compared with 17.6 M for the Transformer and 15.5 – 15.9 M for the Mamba variants."
+  },
+  {
+    "tag": "p",
+    "id": "S7.SS3.SSS0.Px2.p3.1",
+    "text": "Longer-context training improves every model while preserving the overall ordering. At L = 2048 , Naju reaches a test perplexity of 25.53 , compared with 25.69 for the Transformer and 26.61 for the strongest Mamba configuration. At L = 4096 , Naju obtains 25.18 , compared with 25.40 and 26.29 , respectively. The Naju–Transformer margin therefore changes from 0.33 PPL at L = 1024 to 0.16 at L = 2048 and 0.22 at L = 4096 , while the margin over state-matched Mamba remains approximately 1.1 PPL."
+  },
+  {
+    "tag": "p",
+    "id": "S7.SS3.SSS0.Px2.p4.1",
+    "text": "Overall, the WikiText-103 results show that the benefit of the Naju recurrence extends beyond controlled recall and state-tracking tasks. At matched width, training-token budget, and language-modeling shell, Naju provides the lowest perplexity among the evaluated sequence mixers at this model and data scale, although it also uses a larger mixer parameterization."
+  },
+  {
+    "tag": "table",
+    "id": "S7.T13.2",
+    "text": "| d | Model | Params (mixer) | LR | Val PPL ↓ | Test PPL ↓ | 256 | Transformer (RoPE) | 17.6 M ( 4.7 M) | 2 × 10 − 3 | 26.45 ± .12 | 26.53 ± .12 | | Mamba ( N ​ 64 ) | 15.9 M ( 3.1 M) | 4 × 10 − 3 | 27.23 ± .18 | 27.37 ± .15 | | Mamba-2 ( N ​ 64 ) | 15.5 M ( 2.6 M) | 4 × 10 − 3 | 28.15 ± .14 | 28.31 ± .17 | | Naju (ours) | 18.8 M ( 6.0 M) | 4 × 10 − 3 | 26.06 ± .10 | 26.20 ± .17 | 512 | Transformer (RoPE) | 44.6 M ( 18.9 M) | 2 × 10 − 3 | 20.15 ± .05 | 20.41 ± .01 | | Mamba ( N ​ 64 ) | 36.8 M ( 11.1 M) | 4 × 10 − 3 | 20.71 ± .12 | 21.00 ± .11 | | Mamba-2 ( N ​ 64 ) | 35.7 M ( 9.9 M) | 4 × 10 − 3 | 21.29 ± .06 | 21.62 ± .13 | | Naju (ours) | 48.6 M ( 22.9 M) | 4 × 10 − 3 | 20.21 ± .04 | 20.49 ± .07 | 1024 | Transformer (RoPE) | 127.0 M ( 75.5 M) | 2 × 10 − 3 | 17.12 ± .08 | 17.50 ± .09 | | Mamba ( N ​ 64 ) | 93.2 M ( 41.8 M) | 4 × 10 − 3 | 21.24 ± .66 | 21.69 ± .61 | | Mamba-2 ( N ​ 64 ) | 90.3 M ( 38.8 M) | 4 × 10 − 3 | 17.99 ± .10 | 18.34 ± .09 | | Naju (ours) | 141.3 M ( 89.9 M) | 4 × 10 − 3 | 17.45 ± .03 | 17.82 ± .07"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Width scaling."
+  },
+  {
+    "tag": "p",
+    "id": "S7.SS3.SSS0.Px3.p1.1",
+    "text": "Table 13 examines width scaling from d = 256 to 512 and 1024 at fixed context length L = 1024 , state size N = 64 , and a matched training budget of 1.2 B tokens. The wider models reuse the learning rate selected at d = 256 , so the results characterize scaling under a fixed optimization recipe rather than independently tuned performance at each width."
+  },
+  {
+    "tag": "p",
+    "id": "S7.SS3.SSS0.Px3.p2.1",
+    "text": "At d = 256 , Naju obtains the lowest test perplexity, reaching 26.20 compared with 26.53 for the Transformer, 27.37 for Mamba, and 28.31 for Mamba-2. At d = 512 , Naju and the Transformer become nearly tied ( 20.49 versus 20.41 ), while both remain ahead of Mamba ( 21.00 ) and Mamba-2 ( 21.62 ). At d = 1024 , the Transformer achieves the best result ( 17.50 ), followed by Naju ( 17.82 ) and Mamba-2 ( 18.34 ). Thus, Naju’s advantage at d = 256 does not widen as model width increases: the Transformer benefits more strongly from width scaling in this experiment, Naju remains the strongest recurrent model at all three evaluated widths, although the Transformer becomes best overall at d=1024. Mamba-2 also improves consistently with width, whereas Mamba improves at d = 512 but degrades at d = 1024 with substantially larger seed variation."
+  },
+  {
+    "tag": "p",
+    "id": "S7.SS3.SSS0.Px3.p3.1",
+    "text": "This table fixes the recurrent state size at N = 64 and therefore isolates the width axis only. It does not determine whether increasing N could provide additional gains for Naju or the Mamba variants. In particular, the relative ordering at larger widths may depend jointly on model width, state size, and width-specific optimization, which motivates treating width and state scaling as complementary rather than interchangeable sources of capacity."
+  },
+  {
+    "tag": "p",
+    "id": "S7.SS3.SSS0.Px3.p4.1",
+    "text": "Finally, the comparison is matched in width, context, and training-token budget, but not in parameter count. Naju has the largest mixer parameterization at each width, whereas Mamba and Mamba-2 use fewer total and mixer parameters."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Training throughput."
+  },
+  {
+    "tag": "p",
+    "id": "S7.SS3.SSS0.Px4.p1.1",
+    "text": "The quality gains in Table 12 come with a higher training cost. Table 14 reports training throughput and peak memory under the corresponding WikiText-103 configurations. Measurements are collected on one otherwise idle RTX 5090 after 50 warm-up steps; each reported value is the mean over the following 200 training steps, with timing variation across measurement windows below 0.2 % . The Naju measurements in Table 14 use the fused chunk-parallel backend described in Appendix E , for which only the carry between chunk boundaries remains sequential. The remaining efficiency gap therefore reflects inter-chunk carry propagation, recurrent readout overhead, and incomplete fusion with the surrounding mixer operations."
+  },
+  {
+    "tag": "p",
+    "id": "S7.SS3.SSS0.Px4.p2.1",
+    "text": "At L = 1024 , increasing Mamba’s state size from N = 16 to N = 64 reduces throughput from 389.3 K to 315.3 K tokens/s. At the matched state size N = 64 , eager-mode Naju reaches 258.3 K tokens/s, corresponding to 0.82 × the throughput of Mamba and 0.56 × that of Mamba-2. Mamba-2 remains the fastest recurrent mixer throughout the evaluated context lengths."
+  },
+  {
+    "tag": "p",
+    "id": "S7.SS3.SSS0.Px4.p3.1",
+    "text": "Compilation recovers a substantial portion of Naju’s eager-mode overhead. At L = 1024 , torch.compile raises Naju throughput from 258.3 K to 321.3 K tokens/s, an improvement of approximately 24 % , while state-matched Mamba improves from 315.3 K to 348.6 K tokens/s, approximately 11 % . The Mamba–Naju throughput ratio therefore narrows from 1.22 × in eager mode to 1.08 × after compilation."
+  },
+  {
+    "tag": "p",
+    "id": "S7.SS3.SSS0.Px4.p4.1",
+    "text": "Compiled Naju remains nearly constant as context length increases, reaching 318.4 K and 314.8 K tokens/s at L = 2048 and 4096 , respectively. Compiled Mamba reaches 321.7 K and 312.3 K tokens/s at the same lengths. Thus, at L = 4096 , compiled Naju matches and slightly exceeds the state-matched Mamba implementation, although the difference is small. These results indicate that a meaningful part of Naju’s eager-mode cost comes from implementation and kernel-fusion overhead rather than from its asymptotic sequence complexity."
+  },
+  {
+    "tag": "table",
+    "id": "S7.T14.2",
+    "text": "| L | Model | Train tokens/s | ms / micro-step | Peak mem (MB) | 1024 | Transformer (math attn.) | 242.5 K | 33.8 | 7,818 | | Transformer (flash attn.) | 411.6 K | 19.9 | 6,004 | | Mamba ( N ​ 16 ) | 389.3 K | 21.0 | 5,912 | | Mamba ( N ​ 64 ) | 315.3 K | 26.0 | 5,950 | | + torch.compile | 348.6 K | 23.5 | 5,891 | | Mamba-2 ( N ​ 64 ) | 465.6 K | 17.6 | 5,619 | | + torch.compile | 479.9 K | 17.1 | 5,558 | | Naju (ours, N ​ 64 ) | 258.3 K | 31.7 | 6,276 | | + torch.compile | 321.3 K | 25.5 | 6,177 | 2048 | Transformer (math attn.) | 168.8 K | 48.5 | 9,627 | | Transformer (flash attn.) | 396.4 K | 20.7 | 6,004 | | Mamba ( N ​ 16 ) | 379.9 K | 21.6 | 5,909 | | Mamba ( N ​ 64 ) | 293.7 K | 27.9 | 5,941 | | + torch.compile | 321.7 K | 25.5 | 5,884 | | Mamba-2 ( N ​ 64 ) | 466.1 K | 17.6 | 5,610 | | + torch.compile | 479.2 K | 17.1 | 5,557 | | Naju (ours, N ​ 64 ) | 258.5 K | 31.7 | 6,276 | | + torch.compile | 318.4 K | 25.7 | 6,177 | 4096 | Transformer (math attn.) | 102.7 K | 79.8 | 13,254 | | Transformer (flash attn.) | 366.6 K | 22.3 | 6,007 | | Mamba ( N ​ 16 ) | 374.2 K | 21.9 | 5,909 | | Mamba ( N ​ 64 ) | 286.0 K | 28.6 | 5,941 | | + torch.compile | 312.3 K | 26.2 | 5,884 | | Mamba-2 ( N ​ 64 ) | 463.6 K | 17.7 | 5,610 | | + torch.compile | 477.8 K | 17.1 | 5,557 | | Naju (ours, N ​ 64 ) | 257.2 K | 31.8 | 6,276 | | + torch.compile | 314.8 K | 26.0 | 6,177"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Gate-rank ablation."
+  },
+  {
+    "tag": "p",
+    "id": "S7.SS3.SSS0.Px5.p1.1",
+    "text": "Naju has linear sequence-length scaling, but its eager-mode implementation has a larger execution constant than the optimized Mamba kernels. To distinguish the cost of the gate projections from that of recurrent execution, we factorize the two full-width gate projections to ranks 64 and 32 (Table 15 ). The rank- 32 variant removes approximately 87 % of the gate-projection FLOPs and reduces the mixer-only parameter count from 6.0 M to 3.2 M. Nevertheless, training throughput changes by less than 1 % , while forward latency improves by at most approximately 10 % over sequence lengths 2,048 – 32,768 ."
+  },
+  {
+    "tag": "p",
+    "id": "S7.SS3.SSS0.Px5.p2.1",
+    "text": "These results indicate that the gate projections are not the dominant runtime cost at the evaluated width d model = 256 . Their capacity is nonetheless important: the rank- 64 and rank- 32 variants increase test perplexity by 0.6 and 0.8 , respectively. Thus, the full-width retain and write gates perform quality-bearing computation that cannot be removed without degrading language-modeling accuracy. Because gate-projection cost grows quadratically with width, however, this runtime conclusion is specific to the evaluated configuration."
+  },
+  {
+    "tag": "table",
+    "id": "S7.T15.2",
+    "text": "| Model | Params (mixer) | LR | Val PPL ↓ | Test PPL ↓ | Tok/s | ms/ μ step | Mem (MB) | Naju (full-rank) | 18.8 M ( 6.0 M) | 4 × 10 − 3 | 26.06 ± .10 | 26.20 ± .17 | 258.3 K | 31.7 | 6,276 | Naju (rank- 64 ) | 16.5 M ( 3.6 M) | 4 × 10 − 3 | 26.63 ± .08 | 26.80 ± .13 | 260.8 K | 31.4 | 6,246 | Naju (rank- 32 ) | 16.1 M ( 3.2 M) | 4 × 10 − 3 | 26.92 ± .11 | 27.00 ± .12 | 260.7 K | 31.4 | 6,233"
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "8 Conclusion"
+  },
+  {
+    "tag": "p",
+    "id": "S8.p1.1",
+    "text": "We presented Naju, a native discrete selective state space model that decouples retention from writing. In Naju, the learned forget gate directly parameterizes the discrete recurrent pole, while an independent input gate controls the write gain. This removes the structural constraint of complementary single-gate updates, in which stronger writing necessarily reduces retention. At four times the training length, Naju achieves 0.99 accuracy on the retention-intensive T2 task and 0.89 on the overwrite-intensive T4 task, providing the strongest joint balance between the two axes among the evaluated models."
+  },
+  {
+    "tag": "p",
+    "id": "S8.p2.1",
+    "text": "The frozen-gate analysis gives the recurrence a direct first-order discrete-filter interpretation: the forget gate determines the pole and the input gate determines the write gain. Because the sigmoid-parameterized pole lies in ( 0 , 1 ) , each frozen local system is Schur stable by construction. Under uniformly bounded gate logits and bounded inputs and readouts, the time-varying recurrence additionally satisfies a fading-memory and BIBO bound without requiring an explicit stability regularizer."
+  },
+  {
+    "tag": "p",
+    "id": "S8.p3.1",
+    "text": "The empirical benefits extend beyond the controlled diagnostic suite. At d model = 256 and a matched 1.2 B-token training budget on WikiText-103, Naju obtains the lowest perplexity among the evaluated Transformer, Mamba, and Mamba-2 mixers across training contexts L ∈ { 1024 , 2048 , 4096 } . The width-scaling experiments provide a more qualified picture: Naju leads at d = 256 , remains close to the Transformer at d = 512 , and is surpassed by the Transformer at d = 1024 . Thus, the observed advantage does not increase uniformly with model scale, and the relative ordering depends on context length, model width, state size, and optimization. The comparison is also width- and token-budget-matched rather than parameter-matched, because Naju uses a larger mixer parameterization."
+  },
+  {
+    "tag": "p",
+    "id": "S8.p4.1",
+    "text": "On the systems side, Naju retains linear time and memory complexity in sequence length. Its affine recurrence admits an exact chunk-parallel decomposition in which intra-chunk computation is evaluated in parallel and only the carry between chunks remains recurrent. The fused chunk backend substantially reduces scan time while preserving pilot validation perplexity, demonstrating implementation headroom without changing the recurrence itself. The gate-rank ablation further shows that reducing the gate-projection FLOPs has little effect on runtime at d model = 256 but degrades language modeling quality. This indicates that the full-width retain and write gates perform quality-bearing computation, while a substantial portion of the measured execution overhead arises from the recurrent scan and its surrounding operations rather than from gate arithmetic alone."
+  },
+  {
+    "tag": "p",
+    "id": "S8.p5.1",
+    "text": "Naju still compresses the entire history into a fixed-size recurrent state and therefore does not provide unbounded exact recall. Its contribution is instead to make fixed-state memory more effective by supporting long retention and selective overwriting within the same recurrence. For applications that also require direct access to an unbounded set of past tokens, hybrid architectures that combine recurrent and attention layers, such as Jamba [ 11 ] and Griffin [ 7 ] , provide a natural extension. Further directions include content-addressed erasure for more precise far-distance overwriting, state- and width-aware optimization, and lower-rank or structured gate parameterizations that improve efficiency at larger widths while preserving the quality contribution of decoupled gating."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "References"
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Appendix A Proof of the Fading-Memory and BIBO Bounds"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p1.1",
+    "text": "We prove the bound for one expanded channel with a d state -dimensional state vector. Consider"
+  },
+  {
+    "tag": "table",
+    "id": "A1.Ex8",
+    "text": "| | x n = f n ⊙ x n − 1 + v n , f n = σ ⁡ ( a n ) , |"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p1.2",
+    "text": "where x n , f n , a n , v n ∈ ℝ d state . Assume that the forget logits are uniformly upper-bounded coordinatewise: there exists A max < ∞ such that"
+  },
+  {
+    "tag": "table",
+    "id": "A1.Ex9",
+    "text": "| | a n , k ≤ A max for all ​ n ​ and ​ k . |"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p1.3",
+    "text": "Then"
+  },
+  {
+    "tag": "table",
+    "id": "A1.Ex10",
+    "text": "| | 0 < f n , k ≤ ρ := σ ⁡ ( A max ) < 1 for all ​ n ​ and ​ k . |"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p1.4",
+    "text": "Assume also that"
+  },
+  {
+    "tag": "table",
+    "id": "A1.Ex11",
+    "text": "| | ‖ v n ‖ 2 ≤ M v for all ​ n . |"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p2.1",
+    "text": "Unrolling the recurrence gives"
+  },
+  {
+    "tag": "table",
+    "id": "A1.Ex12",
+    "text": "| | x n = ( ⨀ j = 1 n f j ) ⊙ x 0 + ∑ m = 1 n ( ⨀ j = m + 1 n f j ) ⊙ v m , |"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p2.2",
+    "text": "where the empty Hadamard product is the all-ones vector. Since every coordinate of f j is at most ρ ,"
+  },
+  {
+    "tag": "table",
+    "id": "A1.EGx1",
+    "text": "| | ‖ x n ‖ 2 | ≤ ρ n ​ ‖ x 0 ‖ 2 + ∑ m = 1 n ρ n − m ​ ‖ v m ‖ 2 | | | | ≤ ρ n ​ ‖ x 0 ‖ 2 + M v ​ ∑ m = 1 n ρ n − m | | | | ≤ ρ n ​ ‖ x 0 ‖ 2 + M v 1 − ρ . |"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p2.3",
+    "text": "Thus, the state is uniformly bounded for every bounded initial state and uniformly bounded write sequence."
+  },
+  {
+    "tag": "p",
+    "id": "A1.p3.1",
+    "text": "Moreover, the contribution of the write at time m to the state at time n is"
+  },
+  {
+    "tag": "table",
+    "id": "A1.Ex16",
+    "text": "| | ( ⨀ j = m + 1 n f j ) ⊙ v m , |"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p3.2",
+    "text": "and satisfies"
+  },
+  {
+    "tag": "table",
+    "id": "A1.Ex17",
+    "text": "| | ‖ ( ⨀ j = m + 1 n f j ) ⊙ v m ‖ 2 ≤ ρ n − m ​ ‖ v m ‖ 2 . |"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p3.3",
+    "text": "Hence, the influence of a past write decays geometrically with its temporal distance. This establishes the fading-memory bound."
+  },
+  {
+    "tag": "p",
+    "id": "A1.p4.1",
+    "text": "For the corresponding single-channel readout,"
+  },
+  {
+    "tag": "table",
+    "id": "A1.Ex18",
+    "text": "| | y n = α ​ C n ⊤ ​ x n + D ​ h n , |"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p4.2",
+    "text": "assume that"
+  },
+  {
+    "tag": "table",
+    "id": "A1.Ex19",
+    "text": "| | ‖ C n ‖ 2 ≤ M C , | D | ≤ M D , | h n | ≤ M h . |"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p4.3",
+    "text": "Then, by the Cauchy–Schwarz inequality,"
+  },
+  {
+    "tag": "table",
+    "id": "A1.EGx2",
+    "text": "| | | y n | | = | α ​ C n ⊤ ​ x n + D ​ h n | | | | | ≤ α ​ ‖ C n ‖ 2 ​ ‖ x n ‖ 2 + | D | ​ | h n | | | | | ≤ α ​ M C ​ ( ρ n ​ ‖ x 0 ‖ 2 + M v 1 − ρ ) + M D ​ M h . |"
+  },
+  {
+    "tag": "p",
+    "id": "A1.p4.4",
+    "text": "Therefore, the output is uniformly bounded for every bounded initial state and uniformly bounded write and readout sequences. In particular, for x 0 = 0 , every uniformly bounded input sequence produces a uniformly bounded output sequence, establishing BIBO stability."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Appendix B Per-Task Results with Length Extrapolation"
+  },
+  {
+    "tag": "p",
+    "id": "A2.p1.1",
+    "text": "This appendix expands the summary of Table 4 into full per-task results. For each diagnostic task, we report accuracy at lengths 512 , 1024 , and 2048 as mean ± std over five seeds. The organization proceeds from associative recall (T1 and T2) to current-state tracking (T3 and T4)."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "B.1 Associative Recall"
+  },
+  {
+    "tag": "table",
+    "id": "A2.T16.2",
+    "text": "| Model | Params | 512 | 1024 | 2048 | Transformer | 4.29M | 0.13 ± 0.01 | 0.12 ± 0.00 | 0.11 ± 0.01 | ↪ train / best-val @512 | | 0.72 / 0.13 | | | Transformer ( 150 ep.) | 4.29M | 0.13 ± 0.01 | 0.11 ± 0.02 | 0.11 ± 0.01 | ↪ train / best-val @512 | | 0.98 / 0.14 | | | Mamba | 1.84M | 1.00 ± 0.00 | 1.00 ± 0.00 | 1.00 ± 0.00 | Mamba-2 | 0.50M | 1.00 ± 0.00 | 1.00 ± 0.00 | 1.00 ± 0.00 | HGRN | 0.29M | 0.11 ± 0.01 | 0.12 ± 0.00 | 0.11 ± 0.01 | GLA | 0.31M | 1.00 ± 0.00 | 1.00 ± 0.00 | 1.00 ± 0.00 | RWKV | 0.51M | 0.10 ± 0.04 | 0.11 ± 0.03 | 0.10 ± 0.03 | RetNet | 0.56M | 1.00 ± 0.00 | 1.00 ± 0.00 | 1.00 ± 0.00 | xLSTM | 0.46M | 1.00 ± 0.00 | 1.00 ± 0.00 | 1.00 ± 0.00 | Naju (ours) | 1.09M | 1.00 ± 0.00 | 1.00 ± 0.00 | 1.00 ± 0.00"
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS1.p1.1",
+    "text": "Table 16 reports key-value retrieval accuracy on T1. Naju, Mamba, Mamba-2, GLA, RetNet, and xLSTM maintain near-perfect accuracy through length 2048 , whereas the Transformer, HGRN, and RWKV remain near chance under the matched training budget. T1 therefore confirms that several recurrent mechanisms can solve the contiguous retrieval setting; the scattered T2 task below is needed to distinguish their retention under substantially longer query-to-fact distances."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "B.2 Long-Range Retention via Length Extrapolation"
+  },
+  {
+    "tag": "table",
+    "id": "A2.T17.2",
+    "text": "| Model (train @ 512) | 512 | 1024 | 2048 | Transformer | 0.12 ± 0.00 | 0.13 ± 0.01 | 0.12 ± 0.01 | ↪ train / best-val @512 | 0.99 / 0.13 | | | Transformer ( 150 ep.) | 0.13 ± 0.01 | 0.11 ± 0.02 | 0.11 ± 0.01 | ↪ train / best-val @512 | 1.00 / 0.13 | | | Mamba | 0.67 ± 0.33 | 0.67 ± 0.33 | 0.62 ± 0.30 | Mamba-2 | 0.63 ± 0.35 | 0.56 ± 0.33 | 0.33 ± 0.17 | HGRN | 0.06 ± 0.00 | 0.07 ± 0.00 | 0.06 ± 0.00 | GLA | 0.08 ± 0.00 | 0.08 ± 0.00 | 0.07 ± 0.00 | RWKV | 0.06 ± 0.00 | 0.06 ± 0.00 | 0.06 ± 0.00 | RetNet | 0.91 ± 0.08 | 0.51 ± 0.06 | 0.30 ± 0.03 | xLSTM | 1.00 ± 0.00 | 1.00 ± 0.00 | 1.00 ± 0.00 | Naju (ours) | 1.00 ± 0.00 | 1.00 ± 0.00 | 0.99 ± 0.00"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Scattered associative recall (T2)."
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS2.SSS0.Px1.p1.1",
+    "text": "The contiguous task above saturates near the ceiling for several models, so it does not clearly separate their long-range retention behavior. We therefore use the scattered key-value task T2, in which 32 facts are distributed throughout the sequence with padding gaps and queried at the end. Models are trained at length 512 and evaluated without retraining at lengths 512 , 1024 , and 2048 ."
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS2.SSS0.Px1.p2.1",
+    "text": "Table 17 shows a clear separation. Naju and xLSTM remain near perfect at length 2048 , whereas Mamba, Mamba-2, and RetNet degrade as the query-to-fact distance increases. GLA, HGRN, RWKV, and the Transformer remain near chance on T2. In particular, GLA solves the contiguous T1 task but fails when the facts are scattered over longer distances. These results are consistent with insufficient retention across the intervening gaps, although the experiment does not by itself isolate the architecture-specific cause of the degradation. Naju retains the scattered bindings with essentially no loss through four times the training length."
+  },
+  {
+    "tag": "h3",
+    "id": null,
+    "text": "B.3 Current-State Tracking and Overwriting"
+  },
+  {
+    "tag": "table",
+    "id": "A2.T18.2",
+    "text": "| Model (train @ 512) | 512 | 1024 | 2048 | Transformer | 0.71 ± 0.35 | 0.07 ± 0.00 | 0.07 ± 0.00 | ↪ train / best-val @512 | 0.73 / 0.72 | | | Transformer ( 150 ep.) | 0.92 ± 0.08 | 0.07 ± 0.01 | 0.06 ± 0.01 | ↪ train / best-val @512 | 0.93 / 0.92 | | | Mamba | 1.00 ± 0.00 | 1.00 ± 0.00 | 1.00 ± 0.00 | Mamba-2 | 1.00 ± 0.00 | 1.00 ± 0.00 | 0.99 ± 0.01 | HGRN | 1.00 ± 0.00 | 1.00 ± 0.00 | 1.00 ± 0.00 | GLA | 1.00 ± 0.00 | 1.00 ± 0.00 | 1.00 ± 0.00 | RWKV | 0.97 ± 0.05 | 0.96 ± 0.08 | 0.95 ± 0.10 | RetNet | 1.00 ± 0.00 | 0.92 ± 0.02 | 0.74 ± 0.03 | xLSTM | 1.00 ± 0.00 | 1.00 ± 0.00 | 0.95 ± 0.02 | Naju (ours) | 1.00 ± 0.00 | 1.00 ± 0.00 | 0.94 ± 0.01"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Marked current-state tracking (T3)."
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS3.SSS0.Px1.p1.1",
+    "text": "T3 evaluates whether a model can maintain the current value of an entity when the answer-determining update is explicitly marked. Table 18 shows that most recurrent models solve this easier setting and extrapolate well beyond the training length. Mamba, Mamba-2, HGRN, and GLA remain near perfect through length 2048 , while RWKV, xLSTM, and Naju retain accuracies of 0.95 , 0.95 , and 0.94 , respectively. RetNet degrades more substantially, from 1.00 at length 512 to 0.74 at length 2048 ."
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS3.SSS0.Px1.p2.1",
+    "text": "The Transformer shows a different failure mode. Under the matched 50 -epoch budget, its training-length performance is highly seed-variable. Extending training to 150 epochs raises both training and validation accuracy at length 512 , showing that the training-length task can eventually be learned. However, its accuracy remains near chance at lengths 1024 and 2048 . The remaining failure is therefore one of length extrapolation rather than merely slow optimization. Overall, T3 shows that when the relevant update is explicitly identified, many recurrent architectures can preserve the current value over long distances."
+  },
+  {
+    "tag": "table",
+    "id": "A2.T19.2",
+    "text": "| Model (train @ 512) | 512 | 1024 | 2048 | Transformer | 0.11 ± 0.01 | 0.06 ± 0.00 | 0.07 ± 0.00 | ↪ train / best-val @512 | 0.71 / 0.12 | | | Transformer ( 150 ep.) | 0.12 ± 0.00 | 0.07 ± 0.00 | 0.06 ± 0.01 | ↪ train / best-val @512 | 1.00 / 0.13 | | | Mamba | 0.84 ± 0.21 | 0.82 ± 0.25 | 0.77 ± 0.27 | Mamba-2 | 0.91 ± 0.08 | 0.85 ± 0.12 | 0.68 ± 0.15 | HGRN | 0.13 ± 0.02 | 0.11 ± 0.02 | 0.08 ± 0.01 | GLA | 0.98 ± 0.01 | 0.96 ± 0.02 | 0.88 ± 0.03 | RWKV | 0.12 ± 0.02 | 0.10 ± 0.02 | 0.08 ± 0.02 | RetNet | 0.84 ± 0.02 | 0.70 ± 0.03 | 0.50 ± 0.04 | xLSTM | 0.94 ± 0.07 | 0.88 ± 0.11 | 0.73 ± 0.15 | Naju (ours) | 0.99 ± 0.00 | 0.98 ± 0.02 | 0.89 ± 0.05"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Recency-only current-state tracking (T4)."
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS3.SSS0.Px2.p1.1",
+    "text": "T4 removes the explicit marker and repeatedly updates an entity, so the model must infer which relevant update is the most recent and suppress stale values. Events are scattered throughout the sequence, making the task jointly require selective overwriting and subsequent retention of the updated value."
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS3.SSS0.Px2.p2.1",
+    "text": "At length 2048 , Naju and GLA obtain comparable mean accuracies of 0.89 and 0.88 , followed by Mamba at 0.77 and xLSTM at 0.73 . Mamba also shows substantial seed variability ( ± 0.27 ). The ranking therefore differs markedly from T2: GLA performs strongly on overwriting but poorly on retention, whereas xLSTM performs strongly on retention but less strongly on overwriting. Taken together, Naju provides the strongest observed balance, with a worst-axis accuracy of"
+  },
+  {
+    "tag": "table",
+    "id": "A2.Ex23",
+    "text": "| | min ⁡ ( T2 , T4 ) = min ⁡ ( 0.99 , 0.89 ) = 0.89 |"
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS3.SSS0.Px2.p2.2",
+    "text": "at length 2048 . This joint comparison is summarized in Section 5.3 and Figure 1 ."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Residual difficulty at long overwrite distances."
+  },
+  {
+    "tag": "p",
+    "id": "A2.SS3.SSS0.Px3.p1.1",
+    "text": "Bucketing the T4 examples by the distance from the answer-determining update to the query shows that the most difficult regime is the far bucket. The model must suppress earlier values and then retain the latest value across many intervening distractor events. This contrasts with T2, where bindings are written once and never replaced. The remaining T4 error therefore identifies headroom in combining precise overwriting with long-distance retention, rather than in retention alone."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Appendix C Recurrent State Sizes of the Compared Models"
+  },
+  {
+    "tag": "p",
+    "id": "A3.p1.1",
+    "text": "This appendix derives the State column of Table 4 . We count the principal recurrent memory carried per layer during sequential operation. This quantity excludes short convolution buffers and small architecture-specific auxiliary states, and should not be confused with the peak training memory in Table 6 , which is dominated by activations and backend-specific intermediates."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Formulas by architecture family."
+  },
+  {
+    "tag": "p",
+    "id": "A3.I1.i1.p1.1",
+    "text": "Vector SSMs (Mamba, Mamba-2, Naju): each of the d inner = E ​ d model channels carries a d state -dimensional state,"
+  },
+  {
+    "tag": "table",
+    "id": "A3.Ex24",
+    "text": "| | S = d inner ​ d state = E ​ d model ​ d state , |"
+  },
+  {
+    "tag": "p",
+    "id": "A3.I1.i1.p1.2",
+    "text": "with expansion E = 2 throughout."
+  },
+  {
+    "tag": "p",
+    "id": "A3.I1.i2.p1.1",
+    "text": "Matrix-valued recurrent memories (GLA, RWKV, RetNet, xLSTM): each of h heads carries a ( d k / h ) × ( d v / h ) matrix state,"
+  },
+  {
+    "tag": "table",
+    "id": "A3.Ex25",
+    "text": "| | S = h ⋅ d k h ⋅ d v h = d k ​ d v h , |"
+  },
+  {
+    "tag": "p",
+    "id": "A3.I1.i2.p1.2",
+    "text": "where d k = κ k ​ d model and d v = κ v ​ d model are the key and value widths used by the evaluated implementations."
+  },
+  {
+    "tag": "p",
+    "id": "A3.I1.i3.p1.1",
+    "text": "Element-wise recurrences (HGRN): one scalar recurrent state per channel,"
+  },
+  {
+    "tag": "table",
+    "id": "A3.Ex26",
+    "text": "| | S = d model . |"
+  },
+  {
+    "tag": "p",
+    "id": "A3.I1.i4.p1.1",
+    "text": "Softmax attention (Transformer): no fixed-size recurrent memory exists. During autoregressive inference, the KV cache stores the keys and values of all preceding tokens,"
+  },
+  {
+    "tag": "table",
+    "id": "A3.Ex27",
+    "text": "| | S ⁡ ( L ) = 2 ​ L ​ d model |"
+  },
+  {
+    "tag": "p",
+    "id": "A3.I1.i4.p1.2",
+    "text": "per layer, and therefore grows as 𝒪 ⁡ ( L ) . At L = 2048 and d model = 256 , this corresponds to 1,048,576 floats, which is 64 × the principal recurrent state of Naju in the evaluated configuration."
+  },
+  {
+    "tag": "table",
+    "id": "A3.T20.2",
+    "text": "| Model | Configuration | Computation | State/layer | Transformer | d model = 256 , h = 4 | 2 ​ L ⋅ 256 | 𝒪 ⁡ ( L ) | Mamba | d model = 256 , d state = 16 | 512 × 16 | 8,192 | Mamba-2 | d model = 128 , d state = 64 | 256 × 64 | 16,384 | HGRN | d model = 128 , expand 1 | 128 × 1 | 128 | GLA | d model = 128 , h = 4 , κ k = 0.5 , κ v = 1 | 4 × 16 × 32 | 2,048 | RWKV | d model = 128 , h = 4 , κ k = 0.5 , κ v = 1 | 4 × 16 × 32 | 2,048 | RetNet | d model = 128 , h = 4 , κ k = 1 , κ v = 2 | 4 × 32 × 64 | 8,192 | xLSTM | d model = 128 , h = 4 , proj. 2 | 4 × 64 × 64 | 16,384 | Naju (ours) | d model = 128 , d state = 64 | 256 × 64 | 16,384"
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "State size alone does not explain the suite ranking."
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS0.SSS0.Px2.p1.1",
+    "text": "Mamba-2, xLSTM, and Naju each have a principal recurrent state of 16,384 values per layer in the evaluated configurations, but exhibit substantially different T2 and T4 behavior. At length 2048 , Mamba-2 obtains 0.33 on T2, xLSTM obtains 1.00 on T2 and 0.73 on T4, and Naju obtains 0.99 and 0.89 , respectively. Conversely, GLA uses a smaller matrix state but achieves 0.88 on T4. Thus, state size alone does not determine the retention–overwrite ranking; the state-update and gating mechanisms also play an important role. State size can still affect associative-recall capacity, so capacity-oriented benchmarks such as MQAR complement the mechanism-oriented diagnostic suite."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "State memory versus training memory."
+  },
+  {
+    "tag": "p",
+    "id": "A3.SS0.SSS0.Px3.p1.1",
+    "text": "The figures above describe the principal memory carried during sequential inference. Peak training memory in Table 6 is instead determined largely by activations and backend-specific parallel intermediates. The evaluated parallel xLSTM implementation materializes L × L decay and query–key intermediates and runs out of memory at L = 8192 , despite having a principal recurrent-state size comparable to Naju’s. This is an implementation-specific training-memory result rather than a limitation implied by the recurrent mLSTM state itself. In contrast, the evaluated scan-based SSM implementations avoid materializing an L × L intermediate and exhibit linear memory scaling with sequence length."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Appendix D WikiText-103 Learning-Rate Selection"
+  },
+  {
+    "tag": "p",
+    "id": "A4.p1.1",
+    "text": "We select learning rates using a 250 M-token pilot run with seed 1 under the protocol of Section 7.3 . The primary candidate grid is"
+  },
+  {
+    "tag": "table",
+    "id": "A4.Ex28",
+    "text": "| | { 10 − 3 , 2 × 10 − 3 , 3 × 10 − 3 , 4 × 10 − 3 } . |"
+  },
+  {
+    "tag": "p",
+    "id": "A4.p1.2",
+    "text": "Additional higher rates are evaluated for the recurrent models when the pilot curve is still improving near the upper end of the primary grid. Blank entries in Table 21 indicate learning rates that were not evaluated. Model selection uses validation perplexity only; test perplexity is never used to select a learning rate."
+  },
+  {
+    "tag": "table",
+    "id": "A4.T21.2",
+    "text": "| Model | 10 − 3 | 2 × 10 − 3 | 3 × 10 − 3 | 4 × 10 − 3 | 5 × 10 − 3 | 6 × 10 − 3 | 7 × 10 − 3 | 8 × 10 − 3 | Transformer | 33.59 | 31.27 ¯ | 31.37 | – | – | – | – | – | Mamba ( N ​ 16 ) | 38.41 | 34.02 | 32.44 | 31.76 ¯ | 32.88 | – | – | – | Mamba ( N ​ 64 ) | – | – | 33.24 | 32.31 | 31.90 | 31.47 | 31.36 | 31.27 ¯ | Mamba-2 ( N ​ 64 ) | 36.34 | 32.92 | 31.97 | 31.50 ¯ | 33.19 | – | – | – | Naju ( N ​ 64 ) | 35.84 | 32.36 | 31.10 | 30.83 ¯ | 31.56 | – | – | –"
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Appendix E The Native CUDA Scan"
+  },
+  {
+    "tag": "p",
+    "id": "A5.p1.1",
+    "text": "This appendix describes three Naju scan implementations: a Triton reference backend, a Blackwell-optimized sequential CUDA backend ( blackwell_seq ) used for the forward-latency measurements in Table 6 , and a fused chunk-parallel backend used for the training-efficiency measurements in Table 14 . The sequential CUDA implementation also serves as a numerical reference and fallback for the chunk-parallel backend. The three backends implement the same diagonal affine scan core,"
+  },
+  {
+    "tag": "table",
+    "id": "A5.Ex29",
+    "text": "| | x n = f n ⊙ x n − 1 + i n ⊙ ( h n ​ B n ⊤ ) . |"
+  },
+  {
+    "tag": "p",
+    "id": "A5.p1.2",
+    "text": "The corresponding recurrent-memory readout is y n mem = α ​ x n ​ C n , while the feedthrough term D ⊙ h n and the surrounding output modulation and projection are applied consistently across backends."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Triton reference backend."
+  },
+  {
+    "tag": "p",
+    "id": "A5.SS0.SSS0.Px1.p1.1",
+    "text": "The Triton implementation evaluates the recurrence sequentially and stores the state trajectory in HBM for use during backward propagation. Its simple implementation serves as the numerical reference, but the materialized state history incurs substantial memory traffic."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Blackwell-optimized sequential CUDA backend."
+  },
+  {
+    "tag": "p",
+    "id": "A5.SS0.SSS0.Px2.p1.1",
+    "text": "The blackwell_seq backend evaluates the recurrence one position at a time in a fused CUDA kernel. The running state is kept in registers, and the backward pass reconstructs intermediate states from sparse checkpoints rather than storing the complete trajectory. This backend is optimized for forward-only execution and is used in Table 6 ."
+  },
+  {
+    "tag": "h4",
+    "id": null,
+    "text": "Fused chunk-parallel backend."
+  },
+  {
+    "tag": "p",
+    "id": "A5.SS0.SSS0.Px3.p1.1",
+    "text": "The chunk-parallel backend partitions the sequence into chunks of length Q = 64 . Within each chunk, affine state propagation and output computation are evaluated using parallel matrix operations; only the carry between chunk boundaries remains sequential. The backward pass applies the corresponding reverse-time affine recurrence analytically. This backend is used for the training-efficiency measurements in Table 14 ."
+  },
+  {
+    "tag": "p",
+    "id": "A5.SS0.SSS0.Px3.p2.1",
+    "text": "All three implementations preserve the same Naju recurrence and agree with the reference outputs and gradients within the evaluated floating-point tolerance."
+  },
+  {
+    "tag": "h2",
+    "id": null,
+    "text": "Instructions for reporting errors"
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the methods listed below:"
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "Tip: You can select the relevant text first, to include it in your report."
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "Our team has already identified the following issues . We appreciate your time reviewing and reporting rendering errors we may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability should not be a barrier to accessing research. Thank you for your continued support in championing open access for all."
+  },
+  {
+    "tag": "p",
+    "id": null,
+    "text": "Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion , and welcome developer contributions ."
+  }
+]

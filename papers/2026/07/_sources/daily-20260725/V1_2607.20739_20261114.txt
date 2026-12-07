@@ -1,0 +1,7161 @@
+Pipelined Gradient Coding
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+I
+Introduction
+II
+Related Work
+III
+Preliminary and Motivation
+IV
+Pipelined Gradient Coding with
+Fractional Repetition
+IV-A
+Coding Scheme
+IV-B
+Convergence Analysis
+V
+Pipelined Gradient Coding with
+Cyclic Repetition
+V-A
+Motivation
+V-B
+Coding Scheme
+V-C
+Convergence Analysis
+VI
+Evaluation
+VI-A
+Implementation
+VI-B
+Simulation
+VI-C
+Experiments in the Cloud
+VII
+Conclusion
+References
+A
+Proof of Lemma
+B
+Proof of Lemma
+C
+Proof of Theorem
+D
+Proof of Lemma
+E
+Proof of Lemma
+F
+Proof of Theorem
+License: CC BY 4.0
+arXiv:2607.20739v1 [cs.IT] 22 Jul 2026
+Pipelined Gradient Coding
+Xian Su
+Affiliation:
+Department of Computer Science
+Florida International University
+Miami, FL, USA
+Email: xsu@fiu.edu
+Jun Li
+Affiliation:
+Queens College and The Graduate Center
+City University of New York
+New York, NY, USA
+Email: jun.li@qc.cuny.edu
+Abstract
+In large-scale machine learning, distributed training commonly involves multiple workers evaluating the gradients of the model on different dataset partitions. A common challenge is the presence of straggling workers, which may significantly slow down training. Traditional gradient coding (GC) addresses this by duplicating dataset partitions across workers, allowing for the replacement of missing gradients from stragglers. However, GC requires workers to evaluate gradients on multiple dataset partitions in each step, potentially increasing overall training time. In this paper, we propose to pipeline GC, such that gradient evaluation is segmented across multiple steps and each worker evaluates gradients on just a single dataset partition per step. We develop the pipelined version for fractional repetition (FR) and cyclic repetition (CR), two representative dataset placement schemes in GC, and prove convergence guarantees for both. Through extensive simulations and experiments on cloud infrastructure, our schemes not only significantly reduce training time but also accelerate convergence compared to GC and other baselines.
+I
+Introduction
+The training of machine-learning models is typically based on solving an optimization problem, where the model is iteratively improved by updating its parameters based on the gradients evaluated over samples from a dataset. With the rapid expansion in the size of modern models, the datasets used in the training also become larger and larger. Hence, it has become a common practice to train the model in parallel on multiple
+workers
+, where each worker evaluates the gradients over just a single dataset partition, and the gradients evaluated on different workers are aggregated on a
+master
+to update the model
+[
+1
+,
+2
+,
+3
+,
+4
+,
+5
+,
+6
+]
+.
+Fig.
+1
+a illustrates an example of distributed gradient descent (DGD), where the dataset
+D
+D
+is partitioned into
+D
+0
+,
+…
+,
+D
+3
+D_{0},\ldots,D_{3}
+, and the gradients are evaluated on these four partitions as
+g
+0
+,
+…
+,
+g
+3
+g_{0},\ldots,g_{3}
+, respectively. The master then can aggregate them into
+∑
+i
+=
+0
+3
+g
+i
+\sum_{i=0}^{3}g_{i}
+to update the model for the next step.
+Fig. 1:
+A comparison between distributed gradient descent and gradient coding.
+During the distributed training over a large number of workers, it is common or even inevitable to have some worker(s) performing worse than others, even if they have homogeneous configurations
+[
+7
+]
+. Such workers are typically known as
+stragglers
+, which can be a major bottleneck for the master to obtain the aggregated gradients and significantly delay the overall progress of the training, as each step in training requires the aggregation of gradients from
+all
+dataset partitions
+[
+8
+,
+6
+,
+9
+,
+5
+,
+7
+]
+.
+As gradients evaluated on some dataset partitions may be delayed by corresponding stragglers, we can mitigate stragglers by duplicating dataset partitions on multiple workers, such that missing gradients from one dataset partition on one straggling worker can be replaced by those evaluated on another worker.
+Therefore, gradient coding (GC)
+[
+6
+]
+was proposed to tolerate up to
+s
+s
+stragglers by assigning
+c
+=
+s
++
+1
+c=s+1
+dataset partitions on each worker such that each dataset partition has
+c
+c
+replicas on different workers. As shown in Fig.
+1
+b, each worker evaluates gradients over
+c
+=
+2
+c=2
+dataset partitions and uploads a linear combination of such gradients to the master. The master can then recover the aggregated gradients without coded gradients from
+c
+−
+1
+=
+s
+c-1=s
+workers.
+Although GC can recover the aggregated gradients from a subset of all workers, workers are also required to evaluate gradients on multiple dataset partitions
+[
+6
+]
+. It may take
+c
+c
+times more time to evaluate the gradients on all
+c
+c
+dataset partitions on each worker
+[
+10
+]
+. If the delay incurred by the straggler is lower than the additional time incurred by the
+c
+c
+dataset partitions, the overall time needed may be even higher. In Sec.
+III
+, we will demonstrate empirical results showing that GC can often lead to even higher completion time.
+In this paper, we propose pipelined gradient coding (PGC)
+1
+1
+1
+This work also appears in the first author’s Ph.D. dissertation
+[
+11
+]
+.
+, which mitigates stragglers without incurring the additional computational workload that GC does. As evaluating gradients on multiple dataset partitions makes GC slow, PGC breaks such computation into multiple steps in a pipelined fashion, such that each worker needs to evaluate gradients on just one of its dataset partitions in each step. Meanwhile, gradients on different dataset partitions are evaluated in sequential steps, and coded gradients can then be encoded from gradients evaluated in current and previous steps on different dataset partitions. In this way, PGC can achieve the same computational overhead as DGD while efficiently mitigating stragglers as GC.
+We design PGC for two representative schemes of dataset placement in GC,
+i.e.
+, fractional repetition and cyclic repetition, and prove their convergence properties. Through extensive simulations and experiments, we demonstrate that PGC can significantly save the training time and also speed up the convergence.
+2
+2
+2
+This is the extended version of the paper accepted at the IEEE Information Theory Workshop (ITW) 2026.
+II
+Related Work
+Since stragglers can significantly increase tail latency in distributed training, mitigating them is critical
+[
+7
+]
+. Replication-based methods, in which the master assigns the same task to multiple workers, offer a straightforward solution
+[
+7
+,
+12
+,
+13
+,
+14
+,
+15
+]
+, but require prohibitive extra resources to tolerate even a limited number of stragglers. Coding-based methods instead partition and encode the dataset into unique coded tasks per worker, so the master can recover the full result by decoding coded results from a subset of workers
+[
+5
+,
+4
+,
+16
+,
+17
+,
+18
+,
+19
+,
+20
+,
+21
+,
+22
+,
+23
+]
+. However, as these are designed for matrix multiplication, they apply only to linear operations.
+GC applies coding directly to gradients, so it extends to any model that is updated iteratively from gradients
+[
+6
+]
+; the cost is added per-worker computation that can lengthen training. Beyond the original construction, a deterministic Reed-Solomon-based construction minimizes the expected computation time by optimally choosing the scheme parameters
+[
+24
+]
+, and Ye and Abbe proposed a communication-computation efficient GC achieving a tradeoff between computation and communication
+[
+25
+]
+. A series of methods encode gradients into multiple vectors rather than a single one to exploit stragglers’ partial results
+[
+26
+,
+27
+,
+22
+,
+28
+]
+. All of these, however, still require each worker to evaluate gradients on multiple partitions per step
+[
+10
+]
+. Most closely related, Sequential GC
+[
+29
+]
+also exploits the temporal dimension, but through multi-round scheduling with relaxed per-task deadlines and adaptive reattempts across rounds, while each worker still evaluates
+c
+c
+partitions per task. In contrast, PGC pipelines the per-partition computation
+within a single
+training process, so that each worker evaluates only one partition per step.
+Another line of work mitigates stragglers by approximately recovering the aggregated gradients. Ignore-straggler SGD (IS-SGD) simply disregards gradients on stragglers, as the model can still converge with partially aggregated gradients
+[
+30
+,
+31
+,
+32
+,
+33
+]
+. Approximate GC (AGC) and stochastic GC (SGC) recover more gradients than IS-SGD for the same number of stragglers and reduce per-worker overhead
+[
+34
+,
+35
+,
+36
+,
+22
+,
+37
+,
+38
+]
+, but their code constructions sacrifice accuracy and are limited to specific combinations of parameters and straggler counts. Ignore-straggler GC (IS-GC) improves flexibility by maximizing the recovered gradients in GC for an arbitrary number of stragglers
+[
+39
+]
+. These straggler-ignoring techniques reduce GC’s training time but only partially recover the aggregated gradients, so the model converges more slowly than with fully aggregated gradients
+[
+6
+]
+; moreover, all except IS-SGD still incur the additional per-worker workload. In contrast, PGC approximately recovers the fully aggregated gradients while reducing per-worker computation to the same level as DGD.
+III
+Preliminary and Motivation
+Consider a dataset
+D
+D
+with
+d
+d
+samples and
+p
+p
+features. We aim to find optimal parameters via
+β
+∗
+=
+arg
+​
+min
+β
+∈
+ℝ
+p
+⁡
+F
+​
+(
+β
+,
+D
+)
+=
+arg
+​
+min
+β
+∈
+ℝ
+p
+⁡
+1
+d
+​
+∑
+i
+=
+0
+d
+−
+1
+f
+⁡
+(
+β
+,
+x
+i
+,
+y
+i
+)
+\beta^{*}=\argmin_{\beta\in\mathbb{R}^{p}}F(\beta;D)=\argmin_{\beta\in\mathbb{R}^{p}}\frac{1}{d}\sum_{i=0}^{d-1}f(\beta;x_{i},y_{i})
+. In the
+t
+t
+-th step,
+β
+(
+t
++
+1
+)
+=
+β
+(
+t
+)
+−
+η
+​
+g
+(
+t
+)
+\beta^{(t+1)}=\beta^{(t)}-\eta g^{(t)}
+, where
+η
+\eta
+is the learning rate. For distributed gradient descent (DGD) with
+n
+n
+workers,
+g
+(
+t
+)
+=
+1
+n
+​
+∑
+i
+=
+0
+n
+−
+1
+g
+i
+(
+t
+)
+g^{(t)}=\frac{1}{n}\sum_{i=0}^{n-1}g_{i}^{(t)}
+, where
+g
+i
+(
+t
+)
+g_{i}^{(t)}
+denotes the gradients on partition
+D
+i
+D_{i}
+at step
+t
+t
+.
+GC recovers
+∑
+i
+=
+0
+n
+−
+1
+g
+i
+(
+t
+)
+\sum_{i=0}^{n-1}g_{i}^{(t)}
+from any
+n
+−
+s
+n-s
+workers by assigning each worker
+c
+=
+s
++
+1
+c=s+1
+dataset partitions. Two representative placement schemes are fractional repetition (FR) and cyclic repetition (CR), illustrated in Fig.
+2
+.
+Fig. 2:
+Illustrative examples of FR and CR, both with
+n
+=
+4
+n=4
+and
+c
+=
+2
+c=2
+.
+FR requires
+c
+|
+n
+c|n
+, dividing
+n
+n
+workers into
+n
+c
+\frac{n}{c}
+groups in which all workers share the same placement. Worker
+W
+i
+W_{i}
+holds partitions
+D
+j
+​
+c
+,
+…
+,
+D
+j
+​
+c
++
+(
+c
+−
+1
+)
+D_{jc},\ldots,D_{jc+(c-1)}
+, where
+j
+=
+⌊
+i
+c
+⌋
+j=\lfloor\frac{i}{c}\rfloor
+; for example, with
+n
+=
+4
+n=4
+and
+c
+=
+2
+c=2
+(Fig.
+2
+a),
+W
+0
+,
+W
+1
+W_{0},W_{1}
+store
+D
+0
+,
+D
+1
+D_{0},D_{1}
+and
+W
+2
+,
+W
+3
+W_{2},W_{3}
+store
+D
+2
+,
+D
+3
+D_{2},D_{3}
+. Each worker uploads the sum of its gradients; since workers in the same group send identical coded gradients, any one worker per group suffices, tolerating up to
+s
+=
+c
+−
+1
+s=c-1
+stragglers.
+CR does not require
+c
+|
+n
+c|n
+, placing partitions cyclically:
+W
+i
+W_{i}
+holds
+{
+D
+j
+mod
+n
+|
+j
+=
+i
+,
+…
+,
+i
++
+c
+−
+1
+}
+\{D_{j\bmod n}|j=i,\ldots,i+c-1\}
+. Each worker uploads a linear combination of its
+c
+c
+partition gradients; the master applies straggler-pattern-dependent decoding coefficients to the
+n
+−
+s
+n-s
+received coded gradients to recover
+∑
+i
+g
+i
+(
+t
+)
+\sum_{i}g_{i}^{(t)}
+exactly
+[
+6
+]
+. This offers greater flexibility than FR at the cost of a more involved coding construction.
+However, GC requires each worker to evaluate gradients on its
+c
+=
+s
++
+1
+c=s+1
+partitions per step, multiplying per-step computation by
+c
+c
+. To validate this empirically, we train a ResNet-18 model
+[
+40
+]
+on CIFAR-10
+[
+41
+]
+for one epoch on
+n
+=
+12
+n=12
+Google Cloud virtual machines, comparing DGD against GC with both FR and CR. As Fig.
+3
+shows, although all methods achieve the same loss per step (both recover the full gradient), GC’s extra computation makes it consistently slower per step than DGD (
+>
+100
+%
+>100\%
+); GC-FR is faster than GC-CR owing to its lower coding complexity, but both lag behind DGD, and the gap widens as
+s
+s
+grows. This exposes a paradox: unless stragglers are sufficiently frequent and slow, a mechanism meant to accelerate training by mitigating stragglers actually prolongs it, leaving total training time no better, or even worse, than DGD.
+Fig. 3:
+Training time per step normalized by DGD when training ResNet-18 on CIFAR-10 with
+n
+=
+12
+n=12
+workers on Google Cloud, showing that GC consistently requires more time than DGD due to its
+c
+c
+-fold computational overhead.
+Fig. 4:
+A comparison between gradient coding and pipelined gradient coding.
+Fig.
+4
+illustrates how PGC addresses this. Rather than evaluating
+c
+c
+partitions in one step, each worker rotates through its assigned partitions one per step, retaining the most recent gradient from each. At each step, it assembles a coded gradient by combining the fresh gradient with
+c
+−
+1
+c-1
+retained stale values, replicating the GC coded gradient structure; the master then collects responses from the
+n
+−
+s
+n-s
+fastest workers and decodes as in GC. Each worker still uploads exactly one coded gradient per step, so PGC’s per-step communication is identical to GC and DGD and incurs no additional communication overhead, with only the local computation pipelined. The cost is that
+c
+−
+1
+c-1
+component gradients are stale, introducing a bounded approximation error that diminishes with the learning rate. Sections
+IV
+and
+V
+detail the pipelined encoding and decoding of PGC for FR and CR, respectively, and analyze their convergence, establishing that PGC converges geometrically under standard assumptions, matching GC’s convergence structure while reducing per-step computation to that of DGD.
+IV
+Pipelined Gradient Coding with
+Fractional Repetition
+In this section, we present the design of PGC for FR. The design for CR is presented in Section
+V
+.
+IV-A
+Coding Scheme
+With FR, the
+n
+n
+dataset partitions are distributed so that worker
+W
+i
+W_{i}
+holds the
+c
+c
+partitions
+{
+D
+j
+​
+c
+,
+…
+,
+D
+j
+​
+c
++
+(
+c
+−
+1
+)
+}
+\{D_{jc},\ldots,D_{jc+(c-1)}\}
+, where
+j
+=
+⌊
+i
+c
+⌋
+j=\lfloor\frac{i}{c}\rfloor
+. In GC, at each step every worker receives the current model parameters from the master, evaluates the gradients on
+all
+c
+c
+of its partitions, and uploads their sum as the coded gradient
+∑
+l
+=
+0
+c
+−
+1
+g
+j
+​
+c
++
+l
+(
+t
+)
+\sum_{l=0}^{c-1}g^{(t)}_{jc+l}
+. As long as at least one worker per group is non-straggling, the master can aggregate the full gradient and update the model, tolerating up to
+s
+=
+c
+−
+1
+s=c-1
+stragglers, at the cost of evaluating
+c
+c
+partitions per worker at every step.
+PGC-FR reduces this to one partition per step. Each worker still receives the model parameters at every step, but evaluates the gradients on only one of its
+c
+c
+partitions, rotating through them cyclically: at step
+t
+t
+, worker
+W
+i
+W_{i}
+evaluates
+D
+j
+​
+c
++
+(
+(
+t
+−
+1
+)
+mod
+c
+)
+D_{jc+((t-1)\bmod c)}
+. Its other
+c
+−
+1
+c-1
+partitions are therefore not evaluated at step
+t
+t
+; to still form a coded gradient, PGC replaces the missing gradients by the most recent
+stale
+gradients evaluated within the previous
+c
+−
+1
+c-1
+steps, assuming they do not differ much from those that would be evaluated now. The resulting coded gradient
+g
+^
+i
+(
+t
+)
+=
+∑
+l
+=
+0
+c
+−
+1
+g
+j
+​
+c
++
+(
+(
+t
+−
+1
+−
+l
+)
+mod
+c
+)
+(
+t
+−
+l
+)
+\hat{g}_{i}^{(t)}=\sum_{l=0}^{c-1}g^{(t-l)}_{jc+((t-1-l)\bmod c)}
+coincides with the GC coded gradient
+∑
+l
+=
+0
+c
+−
+1
+g
+j
+​
+c
++
+l
+(
+t
+)
+\sum_{l=0}^{c-1}g^{(t)}_{jc+l}
+when all evaluations are current, and approximates it when the staleness is small.
+Once the master has received coded gradients from at least
+n
+−
+s
+n-s
+workers, it recovers the (approximate) aggregated gradient exactly as in GC by ignoring the staleness: it selects one coded gradient per group and sums them across groups. Since there are not enough evaluated partitions before step
+c
+c
+, we add an initial step
+t
+=
+0
+t=0
+at which each worker evaluates all
+c
+c
+of its partitions on the initial parameters to warm up the pipeline; because partitions are placed exactly as in GC, GC itself can be applied at this step if stragglers must be tolerated.
+IV-B
+Convergence Analysis
+We now analyze the convergence of PGC-FR. Let
+s
+⁡
+(
+t
+,
+i
+)
+∈
+[
+t
+−
+c
++
+1
+,
+t
+]
+s(t,i)\in[t-c+1,t]
+denote the step at which dataset partition
+D
+i
+D_{i}
+’s gradient contributing to the update at step
+t
+t
+was evaluated. The update rule is
+β
+(
+t
++
+1
+)
+=
+β
+(
+t
+)
+−
+η
+​
+g
+^
+(
+t
+)
+\beta^{(t+1)}=\beta^{(t)}-\eta\hat{g}^{(t)}
+, where
+g
+^
+(
+t
+)
+=
+1
+n
+​
+∑
+i
+=
+0
+n
+−
+1
+g
+i
+(
+s
+⁡
+(
+t
+,
+i
+)
+)
+\hat{g}^{(t)}=\frac{1}{n}\sum_{i=0}^{n-1}g_{i}^{(s(t,i))}
+. We establish convergence through two lemmas and Theorem
+1
+.
+Lemma 1
+Assume
+𝔼
+⁡
+[
+g
+i
+(
+t
+)
+]
+=
+∇
+F
+​
+(
+β
+(
+t
+)
+)
+\mathbb{E}[g^{(t)}_{i}]=\nabla F(\beta^{(t)})
+for all
+i
+i
+. Then:
+𝔼
+⁡
+[
+‖
+∇
+F
+​
+(
+β
+(
+t
+)
+)
+−
+g
+^
+(
+t
+)
+‖
+2
+2
+]
+\displaystyle\mathbb{E}[||\nabla F(\beta^{(t)})-\hat{g}^{(t)}||^{2}_{2}]
+=
+𝔼
+⁡
+[
+‖
+∇
+F
+​
+(
+β
+(
+t
+)
+)
+−
+∇
+F
+​
+(
+β
+(
+s
+⁡
+(
+t
+,
+i
+)
+)
+)
+‖
+2
+2
+]
+\displaystyle\quad=\mathbb{E}[||\nabla F(\beta^{(t)})-\nabla F(\beta^{(s(t,i))})||^{2}_{2}]
+−
+𝔼
+⁡
+[
+‖
+∇
+F
+​
+(
+β
+(
+s
+⁡
+(
+t
+,
+i
+)
+)
+)
+‖
+2
+2
+]
++
+𝔼
+⁡
+[
+‖
+g
+^
+(
+t
+)
+‖
+2
+2
+]
+.
+\displaystyle\qquad-\mathbb{E}[||\nabla F(\beta^{(s(t,i))})||^{2}_{2}]+\mathbb{E}[||\hat{g}^{(t)}||^{2}_{2}].
+Lemma
+1
+decomposes the gradient estimation error into a staleness term (controlled by
+γ
+\gamma
+) and a second-moment term (controlled by
+ξ
+\xi
+). It measures the difference between the true gradient
+∇
+F
+​
+(
+β
+(
+t
+)
+)
+\nabla F(\beta^{(t)})
+and the coded estimate
+g
+^
+(
+t
+)
+\hat{g}^{(t)}
+.
+Lemma 2
+Assume
+𝔼
+⁡
+[
+‖
+g
+i
+(
+s
+⁡
+(
+t
+,
+i
+)
+)
+−
+∇
+F
+​
+(
+β
+(
+s
+⁡
+(
+t
+,
+i
+)
+)
+)
+‖
+2
+2
+]
+≤
+ξ
+​
+𝔼
+​
+[
+‖
+∇
+F
+​
+(
+β
+(
+s
+⁡
+(
+t
+,
+i
+)
+)
+)
+‖
+2
+2
+]
+\mathbb{E}[||g_{i}^{(s(t,i))}-\nabla F(\beta^{(s(t,i))})||^{2}_{2}]\leq\xi\mathbb{E}[||\nabla F(\beta^{(s(t,i))})||^{2}_{2}]
+for some
+ξ
+∈
+[
+0
+,
+1
+)
+\xi\in[0,1)
+. Then:
+𝔼
+⁡
+[
+|
+|
+∑
+i
+=
+0
+n
+−
+1
+g
+i
+(
+s
+⁡
+(
+t
+,
+i
+)
+)
+|
+|
+2
+2
+]
+≤
+(
+n
++
+ξ
+)
+​
+∑
+i
+=
+0
+n
+−
+1
+𝔼
+⁡
+[
+‖
+∇
+F
+​
+(
+β
+(
+s
+⁡
+(
+t
+,
+i
+)
+)
+)
+‖
+2
+2
+]
+.
+\mathbb{E}\!\left[\left|\left|\textstyle\sum_{i=0}^{n-1}g_{i}^{(s(t,i))}\right|\right|^{2}_{2}\right]\leq(n+\xi)\textstyle\sum_{i=0}^{n-1}\mathbb{E}[||\nabla F(\beta^{(s(t,i))})||^{2}_{2}].
+Lemma
+2
+bounds the squared norm of the aggregated gradient by
+(
+n
++
+ξ
+)
+(n+\xi)
+times the sum of individual squared norms; the factor
+n
+n
+arises because cross terms between distinct unbiased gradient evaluations vanish, and
+ξ
+\xi
+captures the stochastic gradient noise.
+Theorem 1
+Assume that
+F
+⁡
+(
+β
+)
+F(\beta)
+is
+λ
+\lambda
+-strongly convex and
+∇
+F
+​
+(
+β
+)
+\nabla F(\beta)
+is
+L
+L
+-Lipschitz continuous. Assume the gradient variance is bounded:
+𝔼
+⁡
+[
+‖
+g
+i
+(
+s
+⁡
+(
+t
+,
+i
+)
+)
+−
+∇
+F
+​
+(
+β
+(
+s
+⁡
+(
+t
+,
+i
+)
+)
+)
+‖
+2
+2
+]
+≤
+ξ
+​
+𝔼
+​
+[
+‖
+∇
+F
+​
+(
+β
+(
+s
+⁡
+(
+t
+,
+i
+)
+)
+)
+‖
+2
+2
+]
+\mathbb{E}[||g_{i}^{(s(t,i))}-\nabla F(\beta^{(s(t,i))})||^{2}_{2}]\leq\xi\mathbb{E}[||\nabla F(\beta^{(s(t,i))})||^{2}_{2}]
+for some
+ξ
+∈
+[
+0
+,
+1
+)
+\xi\in[0,1)
+. Assume staleness is bounded:
+𝔼
+⁡
+[
+‖
+∇
+F
+​
+(
+β
+(
+t
+)
+)
+−
+∇
+F
+​
+(
+β
+(
+s
+⁡
+(
+t
+,
+i
+)
+)
+)
+‖
+2
+2
+]
+≤
+γ
+​
+𝔼
+​
+[
+‖
+∇
+F
+​
+(
+β
+(
+t
+)
+)
+‖
+2
+2
+]
+\mathbb{E}[||\nabla F(\beta^{(t)})-\nabla F(\beta^{(s(t,i))})||^{2}_{2}]\leq\gamma\mathbb{E}[||\nabla F(\beta^{(t)})||^{2}_{2}]
+for some
+γ
+∈
+[
+0
+,
+1
+)
+\gamma\in[0,1)
+. Then with learning rate
+η
+≤
+1
+n
+​
+L
+​
+(
+n
++
+ξ
+)
+\eta\leq\frac{1}{nL(n+\xi)}
+:
+𝔼
+⁡
+[
+F
+⁡
+(
+β
+(
+t
+)
+)
+]
+−
+F
+⁡
+(
+β
+∗
+)
+≤
+(
+1
+−
+λ
+⁡
+(
+1
+−
+γ
+)
+n
+​
+L
+​
+(
+n
++
+ξ
+)
+)
+t
+​
+(
+F
+⁡
+(
+β
+(
+0
+)
+)
+−
+F
+⁡
+(
+β
+∗
+)
+)
+.
+\mathbb{E}[F(\beta^{(t)})]-F(\beta^{*})\leq\left(1-\frac{\lambda(1-\gamma)}{nL(n+\xi)}\right)^{t}\!\!(F(\beta^{(0)})-F(\beta^{*})).
+Theorem
+1
+guarantees geometric convergence under standard assumptions. The staleness is inherently bounded by the pipeline depth (
+s
+⁡
+(
+t
+,
+i
+)
+∈
+[
+t
+−
+c
++
+1
+,
+t
+]
+s(t,i)\in[t-c+1,t]
+), so
+γ
+\gamma
+is governed by
+c
+c
+and the learning rate
+η
+\eta
+, vanishing as
+η
+→
+0
+\eta\to 0
+. The complete proofs of Lemmas
+1
+and
+2
+and Theorem
+1
+are given in Appendices
+A
+,
+B
+, and
+C
+, respectively.
+V
+Pipelined Gradient Coding with
+Cyclic Repetition
+V-A
+Motivation
+Similar to PGC-FR, our initial attempt to build PGC-CR was to directly apply the pipelining principle to CR using the coding scheme from GC. This attempt, however, failed. As shown in Fig.
+6
+, this naïve design does not converge, while PGC-FR under the same training configuration converges stably.
+The failure stems from how GC-CR decodes. In GC-CR, each worker
+W
+j
+W_{j}
+uploads a
+weighted
+sum of its
+c
+c
+partition gradients,
+g
+^
+j
+(
+t
+)
+=
+∑
+l
+=
+0
+c
+−
+1
+c
+j
+,
+l
+​
+g
+(
+j
++
+l
+)
+mod
+n
+(
+t
+)
+\hat{g}_{j}^{(t)}=\sum_{l=0}^{c-1}c_{j,l}\,g^{(t)}_{(j+l)\bmod n}
+, with fixed encoding coefficients
+c
+j
+,
+l
+c_{j,l}
+(for GC-FR, all
+c
+j
+,
+l
+=
+1
+c_{j,l}=1
+). To recover
+∑
+i
+g
+i
+(
+t
+)
+\sum_{i}g_{i}^{(t)}
+from the
+n
+−
+s
+n-s
+non-straggling workers
+J
+(
+t
+)
+=
+{
+j
+0
+,
+…
+,
+j
+n
+−
+s
+−
+1
+}
+J^{(t)}=\{j_{0},\ldots,j_{n-s-1}\}
+, the master solves a linear system for straggler-pattern-dependent decode weights
+d
+m
+​
+(
+J
+(
+t
+)
+)
+d_{m}(J^{(t)})
+and computes
+∑
+m
+=
+0
+n
+−
+s
+−
+1
+d
+m
+​
+(
+J
+(
+t
+)
+)
+​
+g
+^
+j
+m
+(
+t
+)
+\displaystyle\sum_{m=0}^{n-s-1}d_{m}(J^{(t)})\,\hat{g}_{j_{m}}^{(t)}
+=
+∑
+m
+=
+0
+n
+−
+s
+−
+1
+d
+m
+​
+(
+J
+(
+t
+)
+)
+​
+∑
+l
+=
+0
+c
+−
+1
+c
+j
+m
+,
+l
+​
+g
+(
+j
+m
++
+l
+)
+mod
+n
+(
+t
+)
+\displaystyle=\sum_{m=0}^{n-s-1}d_{m}(J^{(t)})\sum_{l=0}^{c-1}c_{j_{m},l}\,g^{(t)}_{(j_{m}+l)\bmod n}
+=
+∑
+k
+=
+0
+n
+−
+1
+g
+k
+(
+t
+)
+.
+\displaystyle=\sum_{k=0}^{n-1}g_{k}^{(t)}.
+The effective weight applied to partition
+k
+k
+’s gradient contributed by worker
+m
+m
+is thus the
+decoding coefficient
+α
+m
+,
+k
+=
+d
+m
+​
+(
+J
+(
+t
+)
+)
+​
+c
+j
+m
+,
+l
+\alpha_{m,k}=d_{m}(J^{(t)})\,c_{j_{m},l}
+with
+(
+j
+m
++
+l
+)
+mod
+n
+=
+k
+(j_{m}+l)\bmod n=k
+. Exact recovery requires
+∑
+m
+α
+m
+,
+k
+=
+1
+\sum_{m}\alpha_{m,k}=1
+for each
+k
+k
+, but the individual
+α
+m
+,
+k
+\alpha_{m,k}
+are unconstrained in magnitude: for poorly conditioned straggler patterns they reach the thousands, up to
+±
+7500
+\pm 7500
+for
+n
+=
+12
+n=12
+,
+c
+=
+6
+c=6
+. In GC-FR, by contrast, each partition is contributed by exactly one worker with coefficient
+1
+1
+.
+Fig. 5:
+The naïve PGC-CR construction for
+n
+=
+4
+n=4
+,
+c
+=
+2
+c=2
+.
+Fig.
+5
+illustrates the naïve PGC-CR construction for
+n
+=
+4
+n=4
+,
+c
+=
+2
+c=2
+: at step
+t
+t
+each worker evaluates its second partition and reuses the first, evaluated at step
+t
+−
+1
+t-1
+. Decoding recovers, for instance, partition
+D
+1
+D_{1}
+’s gradient as
+−
+g
+1
+(
+t
+−
+1
+)
++
+2
+​
+g
+1
+(
+t
+)
+-g_{1}^{(t-1)}+2g_{1}^{(t)}
+,
+i.e.
+, with decoding coefficients
+{
+−
+1
+,
+2
+}
+\{-1,2\}
+that sum to
+1
+1
+. When both copies are current this yields
+−
+g
+1
+(
+t
+)
++
+2
+​
+g
+1
+(
+t
+)
+=
+g
+1
+(
+t
+)
+-g_{1}^{(t)}+2g_{1}^{(t)}=g_{1}^{(t)}
+exactly; with staleness, however, the stale copy
+g
+1
+(
+t
+−
+1
+)
+g_{1}^{(t-1)}
+is weighted by
+−
+1
+-1
+, so its staleness error is magnified rather than averaged out. Even in this small example a decoding coefficient already reaches magnitude
+2
+2
+, and for larger
+n
+n
+and
+c
+c
+it can grow without bound.
+With PGC’s stale gradients, each contribution to partition
+k
+k
+carries a staleness error
+δ
+m
+,
+k
+\delta_{m,k}
+. In PGC-FR this error enters with coefficient
+1
+1
+and stays small; in naïve PGC-CR each
+δ
+m
+,
+k
+\delta_{m,k}
+is scaled by
+|
+α
+m
+,
+k
+|
+|\alpha_{m,k}|
+, and since contributions come from different prior steps the errors do not cancel despite
+∑
+m
+α
+m
+,
+k
+=
+1
+\sum_{m}\alpha_{m,k}=1
+. The net error is amplified by up to
+7500
+×
+7500\times
+. Fig.
+6
+plots the maximum and minimum decoding coefficients
+α
+m
+,
+k
+\alpha_{m,k}
+at each step alongside the training loss: the naïve PGC-CR loss spikes precisely when these decoding coefficients spike.
+V-B
+Coding Scheme
+We therefore design PGC-CR to avoid large decoding coefficients. Rather than requiring exact recovery of the full gradient sum, we relax to a
+weighted
+sum whose expected coefficient for each partition equals
+1
+1
+,
+i.e.
+,
+𝔼
+⁡
+[
+1
+μ
+​
+|
+N
+k
+(
+t
+)
+|
+]
+=
+1
+\mathbb{E}\!\left[\frac{1}{\mu}\left|N_{k}^{(t)}\right|\right]=1
+, where
+μ
+=
+(
+n
+−
+s
+)
+​
+c
+n
+\mu=\frac{(n-s)c}{n}
+and
+|
+N
+k
+(
+t
+)
+|
+|N_{k}^{(t)}|
+is the total number of times a gradient on partition
+D
+k
+D_{k}
+appears across the
+n
+−
+s
+n-s
+received coded gradients at step
+t
+t
+. This target is achievable: since
+∑
+k
+=
+0
+n
+−
+1
+|
+N
+k
+(
+t
+)
+|
+=
+(
+n
+−
+s
+)
+​
+c
+\sum_{k=0}^{n-1}|N_{k}^{(t)}|=(n-s)c
+and each worker is equally likely to straggle,
+𝔼
+⁡
+[
+|
+N
+k
+(
+t
+)
+|
+]
+=
+(
+n
+−
+s
+)
+​
+c
+n
+=
+μ
+\mathbb{E}[|N_{k}^{(t)}|]=\frac{(n-s)c}{n}=\mu
+, so
+𝔼
+⁡
+[
+1
+μ
+​
+|
+N
+k
+(
+t
+)
+|
+]
+=
+1
+\mathbb{E}[\frac{1}{\mu}|N_{k}^{(t)}|]=1
+.
+With
+D
+(
+j
++
+l
+)
+mod
+n
+D_{(j+l)\bmod n}
+on
+W
+j
+W_{j}
+,
+l
+=
+0
+,
+…
+,
+c
+−
+1
+l=0,\ldots,c-1
+, worker
+W
+j
+W_{j}
+evaluates
+D
+(
+j
++
+(
+t
+−
+1
+)
+mod
+c
+)
+mod
+n
+D_{(j+(t-1)\bmod c)\bmod n}
+at step
+t
+t
+and forms the coded gradient
+g
+^
+j
+(
+t
+)
+=
+∑
+l
+=
+0
+c
+−
+1
+g
+(
+j
++
+(
+t
+−
+1
+−
+l
+)
+mod
+c
+)
+mod
+n
+(
+t
+−
+l
+)
+\hat{g}_{j}^{(t)}=\sum_{l=0}^{c-1}g^{(t-l)}_{(j+(t-1-l)\bmod c)\bmod n}
+from the most recent
+c
+c
+evaluations, all with coefficient
+1
+1
+. The master collects coded gradients from the
+n
+−
+s
+n-s
+fastest workers and computes
+g
+^
+(
+t
+)
+=
+1
+n
+​
+μ
+​
+∑
+m
+=
+0
+n
+−
+s
+−
+1
+g
+^
+j
+m
+(
+t
+)
+\hat{g}^{(t)}=\frac{1}{n\mu}\sum_{m=0}^{n-s-1}\hat{g}_{j_{m}}^{(t)}
+, where the additional factor
+1
+n
+\frac{1}{n}
+rescales the recovered weighted sum to match DGD’s averaged gradient.
+Let
+s
+⁡
+(
+t
+,
+i
+,
+j
+)
+∈
+[
+t
+−
+c
++
+1
+,
+t
+]
+s(t,i,j)\in[t-c+1,t]
+denote the step at which the copy of partition
+D
+i
+D_{i}
+’s gradient held by its
+j
+j
+-th holder (
+0
+≤
+j
+≤
+c
+−
+1
+0\leq j\leq c-1
+) and used at step
+t
+t
+was evaluated;
+s
+⁡
+(
+t
+,
+i
+,
+j
+)
+<
+t
+s(t,i,j)<t
+when that copy is stale. We now show that this estimator is unbiased, over the straggler pattern, for the averaged stale-gradient sum
+g
+¯
+(
+t
+)
+=
+1
+n
+​
+c
+​
+∑
+i
+=
+0
+n
+−
+1
+∑
+j
+=
+0
+c
+−
+1
+g
+i
+(
+s
+⁡
+(
+t
+,
+i
+,
+j
+)
+)
+\bar{g}^{(t)}=\frac{1}{nc}\sum_{i=0}^{n-1}\sum_{j=0}^{c-1}g^{(s(t,i,j))}_{i}
+. Since each of the
+n
+n
+partitions is placed on exactly
+c
+c
+workers, summing the coded gradients of
+all
+n
+n
+workers reproduces each partition’s gradient once per holder,
+∑
+j
+=
+0
+n
+−
+1
+g
+^
+j
+(
+t
+)
+=
+∑
+i
+=
+0
+n
+−
+1
+∑
+j
+=
+0
+c
+−
+1
+g
+i
+(
+s
+⁡
+(
+t
+,
+i
+,
+j
+)
+)
+,
+\textstyle\sum_{j=0}^{n-1}\hat{g}_{j}^{(t)}=\sum_{i=0}^{n-1}\sum_{j=0}^{c-1}g^{(s(t,i,j))}_{i},
+(1)
+which is independent of the straggler pattern, as each worker still evaluates and stores its own gradients regardless of whether it straggles. As each worker is equally likely to straggle, it is among the received
+n
+−
+s
+n-s
+with probability
+n
+−
+s
+n
+\frac{n-s}{n}
+, so
+𝔼
+⁡
+[
+∑
+m
+=
+0
+n
+−
+s
+−
+1
+g
+^
+j
+m
+(
+t
+)
+]
+=
+n
+−
+s
+n
+​
+∑
+j
+=
+0
+n
+−
+1
+g
+^
+j
+(
+t
+)
+\mathbb{E}[\sum_{m=0}^{n-s-1}\hat{g}_{j_{m}}^{(t)}]=\frac{n-s}{n}\sum_{j=0}^{n-1}\hat{g}_{j}^{(t)}
+. Combining with (
+1
+) and using
+1
+n
+​
+μ
+=
+1
+(
+n
+−
+s
+)
+​
+c
+\frac{1}{n\mu}=\frac{1}{(n-s)c}
+,
+𝔼
+[
+g
+^
+(
+t
+)
+]
+=
+1
+n
+​
+μ
+⋅
+n
+−
+s
+n
+∑
+i
+,
+j
+g
+i
+(
+s
+⁡
+(
+t
+,
+i
+,
+j
+)
+)
+=
+1
+n
+​
+c
+∑
+i
+,
+j
+g
+i
+(
+s
+⁡
+(
+t
+,
+i
+,
+j
+)
+)
+=
+g
+¯
+(
+t
+)
+,
+\mathbb{E}[\hat{g}^{(t)}]=\frac{1}{n\mu}\cdot\frac{n-s}{n}\sum_{i,j}g^{(s(t,i,j))}_{i}=\frac{1}{nc}\sum_{i,j}g^{(s(t,i,j))}_{i}=\bar{g}^{(t)},
+(2)
+consistent with the estimator analyzed in Theorem
+2
+. This design also ensures
+0
+≤
+1
+μ
+​
+|
+N
+k
+(
+t
+)
+|
+<
+2
+0\leq\frac{1}{\mu}|N_{k}^{(t)}|<2
+. The lower bound is immediate. For the upper bound,
+|
+N
+k
+(
+t
+)
+|
+≤
+min
+⁡
+{
+c
+,
+n
+−
+s
+}
+|N_{k}^{(t)}|\leq\min\{c,\,n-s\}
+, since each worker holds at most
+c
+c
+partitions and only
+n
+−
+s
+n-s
+coded gradients are received. As
+c
+=
+s
++
+1
+c=s+1
+: when
+s
+≤
+n
+−
+1
+2
+s\leq\frac{n-1}{2}
+,
+c
+≤
+n
+−
+s
+c\leq n-s
+and
+1
+μ
+​
+|
+N
+k
+(
+t
+)
+|
+≤
+c
+μ
+=
+n
+n
+−
+s
+<
+2
+\frac{1}{\mu}|N_{k}^{(t)}|\leq\frac{c}{\mu}=\frac{n}{n-s}<2
+; when
+s
+>
+n
+−
+1
+2
+s>\frac{n-1}{2}
+,
+1
+μ
+​
+|
+N
+k
+(
+t
+)
+|
+≤
+n
+−
+s
+μ
+=
+n
+s
++
+1
+<
+2
+\frac{1}{\mu}|N_{k}^{(t)}|\leq\frac{n-s}{\mu}=\frac{n}{s+1}<2
+. Hence no partition contributes more than twice its intended weight in any step, so the amplification of stale-gradient errors stays bounded, in stark contrast to the up-to-
+7500
+×
+7500\times
+amplification of the naïve design.
+Fig. 6:
+Training with PGC-FR and PGC-CR for
+n
+=
+12
+n=12
+,
+c
+=
+6
+c=6
+. The right axis shows the maximum and minimum decoding coefficients
+α
+m
+,
+k
+\alpha_{m,k}
+of the naïve PGC-CR design.
+V-C
+Convergence Analysis
+We now analyze the convergence of PGC-CR. Recall from (
+2
+) that, over the straggler pattern,
+g
+^
+(
+t
+)
+\hat{g}^{(t)}
+is unbiased for
+g
+¯
+(
+t
+)
+=
+1
+n
+​
+c
+​
+∑
+i
+=
+0
+n
+−
+1
+∑
+j
+=
+0
+c
+−
+1
+g
+i
+(
+s
+⁡
+(
+t
+,
+i
+,
+j
+)
+)
+\bar{g}^{(t)}=\frac{1}{nc}\sum_{i=0}^{n-1}\sum_{j=0}^{c-1}g^{(s(t,i,j))}_{i}
+. Let
+∇
+¯
+(
+t
+)
+=
+1
+n
+​
+c
+​
+∑
+i
+=
+0
+n
+−
+1
+∑
+j
+=
+0
+c
+−
+1
+∇
+F
+​
+(
+β
+(
+s
+⁡
+(
+t
+,
+i
+,
+j
+)
+)
+)
+\bar{\nabla}^{(t)}=\frac{1}{nc}\sum_{i=0}^{n-1}\sum_{j=0}^{c-1}\nabla F(\beta^{(s(t,i,j))})
+be the corresponding averaged full gradient. The proof of Theorem
+2
+rests on two lemmas.
+Lemma 3
+Assume
+𝔼
+⁡
+[
+g
+i
+(
+t
+)
+]
+=
+∇
+F
+​
+(
+β
+(
+t
+)
+)
+\mathbb{E}[g^{(t)}_{i}]=\nabla F(\beta^{(t)})
+for all
+i
+i
+. Then:
+𝔼
+⁡
+[
+‖
+∇
+F
+​
+(
+β
+(
+t
+)
+)
+−
+g
+^
+(
+t
+)
+‖
+2
+2
+]
+\displaystyle\mathbb{E}[||\nabla F(\beta^{(t)})-\hat{g}^{(t)}||^{2}_{2}]
+=
+𝔼
+⁡
+[
+‖
+∇
+F
+​
+(
+β
+(
+t
+)
+)
+−
+∇
+¯
+(
+t
+)
+‖
+2
+2
+]
+\displaystyle=\mathbb{E}[||\nabla F(\beta^{(t)})-\bar{\nabla}^{(t)}||^{2}_{2}]
+−
+𝔼
+⁡
+[
+‖
+∇
+¯
+(
+t
+)
+‖
+2
+2
+]
++
+𝔼
+⁡
+[
+‖
+g
+¯
+(
+t
+)
+‖
+2
+2
+]
+.
+\displaystyle\quad-\mathbb{E}[||\bar{\nabla}^{(t)}||^{2}_{2}]+\mathbb{E}[||\bar{g}^{(t)}||^{2}_{2}].
+Lemma
+3
+decomposes the gradient estimation error into a staleness bias term (
+𝔼
+⁡
+[
+‖
+∇
+F
+​
+(
+β
+(
+t
+)
+)
+−
+∇
+¯
+(
+t
+)
+‖
+2
+2
+]
+\mathbb{E}[||\nabla F(\beta^{(t)})-\bar{\nabla}^{(t)}||^{2}_{2}]
+, controlled by
+γ
+\gamma
+) and a stochastic variance term (
+𝔼
+⁡
+[
+‖
+g
+¯
+(
+t
+)
+‖
+2
+2
+]
+\mathbb{E}[||\bar{g}^{(t)}||^{2}_{2}]
+, controlled by
+ξ
+\xi
+), with a negative cross term that tightens the bound. The proof adds and subtracts
+∇
+¯
+(
+t
+)
+\bar{\nabla}^{(t)}
+and uses unbiasedness to cancel cross terms.
+Lemma 4
+Assume
+𝔼
+⁡
+[
+‖
+g
+i
+(
+s
+⁡
+(
+t
+,
+i
+,
+j
+)
+)
+−
+∇
+F
+​
+(
+β
+(
+s
+⁡
+(
+t
+,
+i
+,
+j
+)
+)
+)
+‖
+2
+2
+]
+≤
+ξ
+​
+𝔼
+​
+[
+‖
+∇
+F
+​
+(
+β
+(
+s
+⁡
+(
+t
+,
+i
+,
+j
+)
+)
+)
+‖
+2
+2
+]
+\mathbb{E}[||g^{(s(t,i,j))}_{i}-\nabla F(\beta^{(s(t,i,j))})||^{2}_{2}]\leq\xi\mathbb{E}[||\nabla F(\beta^{(s(t,i,j))})||^{2}_{2}]
+for some
+ξ
+∈
+[
+0
+,
+1
+)
+\xi\in[0,1)
+. Then:
+𝔼
+⁡
+[
+‖
+∑
+i
+=
+0
+n
+−
+1
+∑
+j
+=
+0
+c
+−
+1
+g
+i
+(
+s
+⁡
+(
+t
+,
+i
+,
+j
+)
+)
+‖
+2
+2
+]
+\displaystyle\mathbb{E}\!\left[\!\left|\!\left|\textstyle\sum_{i=0}^{n-1}\sum_{j=0}^{c-1}g^{(s(t,i,j))}_{i}\right|\!\right|^{2}_{2}\right]
+≤
+(
+n
+​
+c
++
+ξ
+)
+​
+∑
+i
+=
+0
+n
+−
+1
+∑
+j
+=
+0
+c
+−
+1
+𝔼
+⁡
+[
+‖
+∇
+F
+​
+(
+β
+(
+s
+⁡
+(
+t
+,
+i
+,
+j
+)
+)
+)
+‖
+2
+2
+]
+.
+\displaystyle\quad\leq(nc+\xi)\textstyle\sum_{i=0}^{n-1}\sum_{j=0}^{c-1}\mathbb{E}\!\left[\!\left|\!\left|\nabla F(\beta^{(s(t,i,j))})\right|\!\right|^{2}_{2}\right].
+Lemma
+4
+bounds the squared norm of the total gradient sum by
+(
+n
+​
+c
++
+ξ
+)
+(nc+\xi)
+times the sum of squared individual norms. The factor
+n
+​
+c
+nc
+arises because, for any two distinct evaluations
+(
+i
+1
+,
+j
+1
+)
+≠
+(
+i
+2
+,
+j
+2
+)
+(i_{1},j_{1})\neq(i_{2},j_{2})
+, the cross term
+𝔼
+⁡
+[
+(
+g
+i
+1
+(
+s
+)
+−
+∇
+F
+​
+(
+β
+(
+s
+)
+)
+)
+⊤
+​
+(
+g
+i
+2
+(
+s
+)
+−
+∇
+F
+​
+(
+β
+(
+s
+)
+)
+)
+]
+\mathbb{E}[(g^{(s)}_{i_{1}}-\nabla F(\beta^{(s)}))^{\!\top}\!(g^{(s)}_{i_{2}}-\nabla F(\beta^{(s)}))]
+vanishes: each stochastic gradient is an unbiased, conditionally independent estimate given its evaluation point, so the expectation factorizes to zero. Only the
+n
+​
+c
+nc
+diagonal terms survive, and the variance bound
+ξ
+\xi
+controls each residual. The complete derivation is given in Appendix
+E
+.
+Theorem 2
+Assume that
+F
+⁡
+(
+β
+)
+F(\beta)
+is
+λ
+\lambda
+-strongly convex and
+∇
+F
+​
+(
+β
+)
+\nabla F(\beta)
+is
+L
+L
+-Lipschitz continuous. Assume that for some
+ξ
+∈
+[
+0
+,
+1
+)
+\xi\in[0,1)
+,
+𝔼
+⁡
+[
+‖
+g
+i
+(
+s
+⁡
+(
+t
+,
+i
+,
+j
+)
+)
+−
+∇
+F
+​
+(
+β
+(
+s
+⁡
+(
+t
+,
+i
+,
+j
+)
+)
+)
+‖
+2
+2
+]
+≤
+ξ
+​
+𝔼
+​
+[
+‖
+∇
+F
+​
+(
+β
+(
+s
+⁡
+(
+t
+,
+i
+,
+j
+)
+)
+)
+‖
+2
+2
+]
+\mathbb{E}[||g^{(s(t,i,j))}_{i}-\nabla F(\beta^{(s(t,i,j))})||^{2}_{2}]\leq\xi\mathbb{E}[||\nabla F(\beta^{(s(t,i,j))})||^{2}_{2}]
+. Define
+∇
+¯
+(
+t
+)
+=
+1
+n
+​
+c
+​
+∑
+i
+=
+0
+n
+−
+1
+∑
+j
+=
+0
+c
+−
+1
+∇
+F
+​
+(
+β
+(
+s
+⁡
+(
+t
+,
+i
+,
+j
+)
+)
+)
+\bar{\nabla}^{(t)}=\frac{1}{nc}\sum_{i=0}^{n-1}\sum_{j=0}^{c-1}\nabla F(\beta^{(s(t,i,j))})
+. Assume that for some
+γ
+∈
+[
+0
+,
+1
+)
+\gamma\in[0,1)
+:
+𝔼
+⁡
+[
+|
+|
+∇
+F
+​
+(
+β
+(
+t
+)
+)
+−
+∇
+¯
+(
+t
+)
+|
+|
+2
+2
+]
+≤
+γ
+​
+𝔼
+​
+[
+‖
+∇
+F
+​
+(
+β
+(
+t
+)
+)
+‖
+2
+2
+]
+\mathbb{E}\!\left[\left|\left|\nabla F(\beta^{(t)})-\bar{\nabla}^{(t)}\right|\right|^{2}_{2}\right]\leq\gamma\mathbb{E}[||\nabla F(\beta^{(t)})||^{2}_{2}]
+.
+Then with learning rate
+η
+≤
+1
+L
+⁡
+(
+n
+​
+c
++
+ξ
+)
+\eta\leq\frac{1}{L(nc+\xi)}
+:
+𝔼
+⁡
+[
+F
+⁡
+(
+β
+(
+t
+)
+)
+]
+−
+F
+⁡
+(
+β
+∗
+)
+≤
+(
+1
+−
+λ
+⁡
+(
+1
+−
+γ
+)
+L
+⁡
+(
+n
+​
+c
++
+ξ
+)
+)
+t
+​
+(
+F
+⁡
+(
+β
+(
+0
+)
+)
+−
+F
+⁡
+(
+β
+∗
+)
+)
+.
+\mathbb{E}[F(\beta^{(t)})]-F(\beta^{*})\leq\left(1-\frac{\lambda(1-\gamma)}{L(nc+\xi)}\right)^{t}\!\!(F(\beta^{(0)})-F(\beta^{*})).
+Theorem
+2
+guarantees geometric convergence for PGC-CR. The complete proofs of Lemmas
+3
+and
+4
+and Theorem
+2
+are given in Appendices
+D
+,
+E
+, and
+F
+, respectively.
+Unlike PGC-FR, where each partition’s gradient comes from one worker, PGC-CR averages gradients from different workers with varying staleness; this mixing reduces the adverse effect of staleness and speeds up convergence in practice.
+VI
+Evaluation
+VI-A
+Implementation
+We implement PGC using
+Ray
+[
+42
+]
+for distributed computing and
+PyTorch
+for training. Each worker evaluates gradients on one dataset partition per step and keeps the gradients evaluated in the previous
+c
+−
+1
+c-1
+steps; it then encodes the latest gradient together with these stale gradients into a coded gradient and sends it to the master. The master collects coded gradients from the
+n
+−
+s
+n-s
+fastest workers using
+Ray.wait()
+, treats the remaining
+s
+s
+workers as stragglers, decodes using the respective FR or CR scheme, updates the model, and broadcasts the new parameters for the next step. The optimizer is
+torch.optim.SGD
+so that gradients can be extracted and updated directly; DGD is the special case with
+c
+=
+1
+c=1
+and
+s
+=
+0
+s=0
+.
+We compare PGC against DGD, GC (with FR and CR), IS-SGD, and IS-GC
+[
+39
+]
+. In IS-SGD, each worker evaluates one dataset partition and uploads its gradient, and the master aggregates the
+n
+−
+s
+n-s
+fastest (equivalent to DGD when
+s
+=
+0
+s=0
+). With GC, each worker evaluates its
+c
+c
+partitions per step and encodes them before uploading. IS-GC combines GC with straggler ignoring so that it needs a smaller
+c
+c
+to tolerate the same number of stragglers. To ensure a fair comparison, we control all random seeds so that gradients evaluated on the same dataset partition are identical across schemes and all models start from the same initial parameters.
+VI-B
+Simulation
+We first evaluate through simulations on a local high-performance computing (HPC) cluster with
+n
+=
+12
+n=12
+workers, training ResNet-18 on ImageNet
+[
+43
+]
+. To simulate stragglers, we add independent random delays on each worker following exponential distributions with means of
+1
+1
+and
+2
+2
+seconds, respectively. Results are averaged over
+5
+5
+runs; training runs for
+25
+25
+epochs.
+Fig. 7:
+Time per step when training ResNet-18 on ImageNet, normalized by DGD (
+100
+%
+100\%
+). PGC achieves stable near-DGD per-step time regardless of
+s
+s
+.
+Time per step.
+We vary
+s
+s
+from
+1
+1
+to
+3
+3
+, so GC and PGC use
+c
+=
+s
++
+1
+∈
+{
+2
+,
+3
+,
+4
+}
+c=s+1\in\{2,3,4\}
+, while DGD and IS-SGD use
+c
+=
+1
+c=1
+and IS-GC fixes
+c
+=
+2
+c=2
+(its lowest possible value). Unlike DGD, which cannot tolerate stragglers and is therefore delayed by the slowest worker, every other scheme completes a step once the master receives (coded) gradients from the
+n
+−
+s
+n-s
+fastest workers. Fig.
+7
+normalizes per-step time against DGD (
+100
+%
+100\%
+). GC (FR and CR) exceeds
+100
+%
+100\%
+because each worker computes on
+c
+=
+s
++
+1
+c=s+1
+partitions; a larger
+c
+c
+adds more computational overhead, which eventually outweighs the time saved from stragglers. IS-GC lowers per-step time at
+s
+=
+2
+,
+3
+s=2,3
+thanks to its smaller
+c
+c
+. In contrast, PGC stays stable and near-DGD regardless of
+s
+s
+, since each worker always evaluates exactly one partition per step while still tolerating up to
+s
+s
+stragglers.
+Fig. 8:
+Training loss over steps for ResNet-18 on ImageNet with
+s
+=
+1
+,
+2
+,
+3
+s=1,2,3
+. GC/DGD curves coincide; PGC converges faster with the advantage growing for larger
+s
+s
+.
+Convergence.
+Fig.
+8
+shows training loss over
+25
+25
+epochs (
+38,150
+38{,}150
+steps). GC coincides with DGD since both recover the same aggregated gradient, and IS-SGD, IS-GC, DGD, and GC all converge at very similar rates: IS-SGD discards straggler gradients, reducing the effective batch size, while IS-GC avoids this bias but its
+c
+c
+-fold per-step computation offsets the straggler-tolerance benefit. PGC converges noticeably faster, and the advantage grows with
+s
+s
+. This shows that stale gradients approximate current-step gradients well; in fact, mild staleness can even accelerate convergence, consistent with observations in asynchronous learning
+[
+31
+]
+. It is somewhat surprising that PGC-CR consistently outperforms PGC-FR for every
+s
+s
+. We attribute this to CR’s “mixed” staleness: in PGC-FR each partition’s gradient comes from a single worker and thus carries a single staleness, whereas PGC-CR averages coded gradients across workers, so gradients on the same partition arrive with different staleness. Since staler gradients tend to deviate more from the correct descent direction, mixing them dilutes this adverse effect (further quantified in Sec.
+VI-C
+).
+VI-C
+Experiments in the Cloud
+We train ResNet-18
+[
+40
+]
+on CIFAR-10
+[
+41
+]
+on a Google Cloud cluster of
+n
+=
+12
+n=12
+workers (
+n2-highmem-2
+) and one master (
+e2-highmem-2
+), with
+s
+∈
+{
+1
+,
+2
+,
+3
+}
+s\in\{1,2,3\}
+. No artificial delays are added; natural stragglers arise from the cloud environment. Training runs until loss reaches
+0.5
+0.5
+; each scheme is run
+10
+10
+times. Batch size is
+256
+256
+and learning rate is
+0.01
+0.01
+.
+Fig. 9:
+Loss reduction over time when training ResNet-18 on CIFAR-10 using DGD, GC, IS-GC, IS-SGD, and PGC for
+s
+=
+1
+,
+2
+,
+3
+s=1,2,3
+.
+Fig. 10:
+Time consumption training ResNet-18 on CIFAR-10, normalized by DGD (
+100
+%
+100\%
+).
+Training time.
+Fig.
+9
+shows how the loss decreases over training time. As in the simulations, GC (FR and CR) takes the longest for each
+s
+s
+due to its higher computational overhead. IS-GC beats DGD only at
+s
+=
+3
+s=3
+, where it tolerates more stragglers at a relatively low
+c
+c
+; IS-SGD is slightly better than DGD at
+s
+=
+1
+s=1
+and saves more as
+s
+s
+grows. Regardless of
+s
+s
+, PGC reaches the loss threshold in the least time, with PGC-CR faster than PGC-FR in all cases, owing to its better convergence rate, as the simulations suggest. To explain this, we analyze the average time per step and the number of steps separately below.
+Time per step.
+Fig.
+10
+a compares average time per step, normalized to DGD (
+100
+%
+100\%
+). GC consumes more time than DGD due to its computational overhead, while IS-GC costs less at higher
+s
+s
+. Since PGC evaluates only one partition per step, it achieves almost the same time per step as IS-SGD.
+Convergence.
+Fig.
+10
+b shows steps to reach the loss threshold. We still use DGD as the baseline (
+100
+%
+100\%
+). GC always matches DGD as it recovers the same aggregated gradients. PGC achieves significantly fewer steps, up to
+54.85
+%
+54.85\%
+fewer than DGD.
+For IS-GC, we fix
+c
+=
+2
+c=2
+for all
+s
+s
+, the minimum for straggler ignoring, so its per-step computation is twice DGD’s; despite this, IS-GC beats DGD only at
+s
+=
+3
+s=3
+, since the tolerated-straggler fraction must exceed the extra-computation fraction to yield a gain. IS-SGD instead discards straggler gradients, avoiding the overhead but degrading convergence through a downward bias on the effective batch size. PGC uses one partition per step (like IS-SGD) while recovering coded gradients that approximate the full aggregated gradient (like GC), attaining the best of both.
+As in simulations, PGC-CR converges faster than PGC-FR, mirroring our analysis: the contraction factor
+(
+1
+−
+λ
+⁡
+(
+1
+−
+γ
+)
+L
+⁡
+(
+n
+​
+c
++
+ξ
+)
+)
+\left(1-\frac{\lambda(1-\gamma)}{L(nc+\xi)}\right)
+in Theorem
+2
+is smaller than
+(
+1
+−
+λ
+⁡
+(
+1
+−
+γ
+)
+n
+​
+L
+​
+(
+n
++
+ξ
+)
+)
+\left(1-\frac{\lambda(1-\gamma)}{nL(n+\xi)}\right)
+in Theorem
+1
+whenever
+c
+≤
+n
+c\leq n
+. Intuitively, CR’s “mixed” staleness,
+i.e.
+, gradients on the same partition coming from different workers with different delays, averages out the adverse effect of stale gradients, akin to variance reduction in asynchronous optimization
+[
+31
+]
+. Combining better per-step time and faster convergence, PGC substantially reduces total training time.
+VII
+Conclusion
+We proposed pipelined gradient coding (PGC), which overcomes the
+c
+c
+-fold computation overhead of gradient coding by pipelining: each worker evaluates only one partition per step and reuses stale gradients to form coded gradients. We proved convergence for both FR and CR variants and showed that PGC matches DGD’s efficiency while outperforming prior schemes in training time.
+References
+[1]
+J. Dean, G. Corrado, R. Monga, K. Chen, M. Devin, M. Mao, M. Ranzato,
+A. Senior, P. Tucker, K. Yang
+et al.
+, “Large scale distributed deep
+networks,”
+Advances in neural information processing systems
+,
+vol. 25, 2012.
+[2]
+O. Dekel, R. Gilad-Bachrach, O. Shamir, and L. Xiao, “Optimal Distributed
+Online Prediction Using Mini-Batches,”
+Journal of Machine Learning
+Research
+, vol. 13, no. 1, 2012.
+[3]
+M. Zinkevich, M. Weimer, L. Li, and A. Smola, “Parallelized stochastic
+gradient descent,”
+Advances in neural information processing systems
+,
+vol. 23, 2010.
+[4]
+Q. Yu, M. A. Maddah-Ali, and A. S. Avestimehr, “Polynomial Codes: an Optimal
+Design for High-Dimensional Coded Matrix Multiplication,”
+Proceedings
+of the 31st International Conference on Neural Information Processing Systems
+(NIPS)
+, 2017.
+[5]
+K. Lee, M. Lam, R. Pedarsani, D. Papailiopoulos, and K. Ramchandran,
+“Speeding Up Distributed Machine Learning Using Codes,” in
+IEEE
+Transactions on Information Theory
+, vol. 64, no. 3, 2018, pp. 1514–1529.
+[6]
+R. Tandon, Q. Lei, A. G. Dimakis, and N. Karampatziakis, “Gradient Coding:
+Avoiding Stragglers in Distributed Learning,” in
+Proceedings of
+International Conference on Machine Learning (ICML)
+, vol. 70, 2017, pp.
+3368–3376.
+[7]
+J. Dean and S. Ghemawat, “MapReduce: Simplified Data Processing on Large
+Clusters,”
+Communications of the ACM
+, vol. 51, no. 1, pp. 107–113,
+2008.
+[8]
+J. Dean and L. A. Barroso, “The Tail at Scale,”
+Communications of the
+ACM
+, vol. 56, no. 2, pp. 74–80, 2013.
+[9]
+M. Li, D. G. Andersen, A. J. Smola, and K. Yu, “Communication efficient
+distributed machine learning with the parameter server,”
+Advances in
+Neural Information Processing Systems
+, vol. 27, 2014.
+[10]
+E. Ozfatura, S. Ulukus, and D. Gündüz, “Straggler-aware Distributed
+Learningw Communication–computation Latency Trade-off,”
+Entropy
+,
+vol. 22, no. 5, p. 544, 2020.
+[11]
+X. Su, “Speeding Up Coded Distributed Machine Learning,” Ph.D.
+dissertation, The Graduate Center, City University of New York, 2024.
+[12]
+D. Wang, G. Joshi, and G. Wornell, “Using straggler replication to reduce
+latency in large-scale parallel computing,”
+ACM SIGMETRICS Performance
+Evaluation Review
+, vol. 43, no. 3, pp. 7–11, 2015.
+[13]
+D. Wang, G. Joshi, and G. W. Wornell, “Efficient Straggler Replication in
+Large-scale Parallel Computing,”
+ACM Transactions on Modeling and
+Performance Evaluation of Computing Systems (TOMPECS)
+, vol. 4, no. 2, pp.
+1–23, 2019.
+[14]
+D. Wang, G. Joshi, and G. Wornell, “Using Straggler Replication to Reduce
+Latency in Large-scale Parallel Computing,”
+ACM SIGMETRICS
+Performance Evaluation Review
+, vol. 43, no. 3, pp. 7–11, nov 2015.
+[15]
+G. D. Ghare and S. T. Leutenegger, “Improving speedup and response times by
+replicating parallel programs on a snow,” in
+Workshop on Job
+Scheduling Strategies for Parallel Processing
+. Springer, 2004, pp. 264–287.
+[16]
+Q. Yu, M. A. Maddah-Ali, and A. S. Avestimehr, “Straggler Mitigation in
+Distributed Matrix Multiplication: Fundamental Limits and Optimal Coding,”
+IEEE Transactions on Information Theory
+, vol. 66, no. 3, pp.
+1920–1933, 2020.
+[17]
+S. Dutta, V. Cadambe, and P. Grover, “‘Short-Dot’: Computing Large Linear
+Transforms Distributedly Using Coded Short Dot Products,”
+IEEE
+Transactions on Information Theory
+, vol. 65, no. 10, pp. 6171–6193, 2019.
+[18]
+P. Soto, J. Li, and X. Fan, “Dual Entangled Polynomial Code:
+Three-Dimensional Coding for Distributed Matrix Multiplication,” in
+Proceedings of the 36th International Conference on Machine Learning
+,
+2019, pp. 5937–5945.
+[19]
+X. Su, J. Parker, X. Zhong, X. Fan, and J. Li, “Local re-encoding for coded
+matrix multiplication,”
+IEEE Open Journal of the Communications
+Society
+, vol. 3, pp. 1265–1279, 2022.
+[20]
+N. S. Ferdinand and S. C. Draper, “Anytime coding for distributed
+computation,” in
+2016 54th Annual Allerton Conference on
+Communication, Control, and Computing (Allerton)
+. IEEE, 2016, pp. 954–960.
+[21]
+Y. Yang, P. Grover, and S. Kar, “Coded distributed computing for inverse
+problems,”
+Advances in Neural Information Processing Systems
+,
+vol. 30, 2017.
+[22]
+E. Ozfatura, S. Ulukus, and D. Gündüz, “Coded Distributed Computing
+with Partial Recovery,”
+IEEE Transactions on Information Theory
+,
+vol. 68, no. 3, pp. 1945–1959, 2021.
+[23]
+A. Mallick, M. Chaudhari, U. Sheth, G. Palanikumar, and G. Joshi, “Rateless
+codes for near-perfect load balancing in distributed matrix-vector
+multiplication,” in
+Abstracts of the 2020 SIGMETRICS/Performance Joint
+International Conference on Measurement and Modeling of Computer Systems
+,
+2020, pp. 95–96.
+[24]
+W. Halbawi, N. Azizan, F. Salehi, and B. Hassibi, “Improving Distributed
+Gradient Descent Using Reed-Solomon Codes,” in
+Proceedings of IEEE
+International Symposium on Information Theory (ISIT)
+. Institute of Electrical and Electronics Engineers Inc.,
+2018, pp. 2027–2031.
+[25]
+M. Ye and E. Abbe, “Communication-computation Efficient Gradient Coding,”
+in
+Proceedings of 35th International Conference on Machine Learning
+(ICML)
+, 2018, pp. 5610–5619.
+[26]
+E. Ozfatura, D. Gündüz, and S. Ulukus, “Speeding up distributed
+gradient descent by utilizing non-persistent stragglers,” in
+2019 IEEE
+International Symposium on Information Theory (ISIT)
+. IEEE, 2019, pp. 2729–2733.
+[27]
+E. Ozfatura, S. Ulukus, and D. Gunduz, “Distributed Gradient Descent with
+Coded Partial Gradient Computations,” in
+Proceedings of IEEE
+International Conference on Acoustics, Speech and Signal Processing
+(ICASSP)
+, vol. 2019-May. Institute of
+Electrical and Electronics Engineers Inc., 2018, pp. 3492–3496.
+[28]
+H. Wang, S. Guo, B. Tang, R. Li, Y. Yang, Z. Qu, and Y. Wang,
+“Heterogeneity-aware Gradient Coding for Tolerating and Leveraging
+Stragglers,”
+IEEE Transactions on Computers
+, 2021.
+[29]
+M. N. Krishnan, M. Ebrahimi, and A. Khisti, “Sequential Gradient Coding for
+Straggler Mitigation,”
+arXiv preprint arXiv:2211.13802
+, 2022.
+[30]
+E. Ozfatura, S. Ulukus, and D. Gündüz, “Distributed gradient descent
+with coded partial gradient computations,” in
+ICASSP 2019-2019 IEEE
+International Conference on Acoustics, Speech and Signal Processing
+(ICASSP)
+. IEEE, 2019, pp. 3492–3496.
+[31]
+S. Dutta, G. Joshi, S. Ghosh, P. Dube, and P. Nagpurkar, “Slow and stale
+gradients can win the race: Error-runtime trade-offs in distributed sgd,” in
+International conference on artificial intelligence and
+statistics
+. PMLR, 2018, pp. 803–812.
+[32]
+S. K. Hanna, R. Bitar, P. Parag, V. Dasari, and S. El Rouayheb, “Adaptive
+distributed stochastic gradient descent for minimizing delay in the presence
+of stragglers,” in
+ICASSP 2020-2020 IEEE International Conference on
+Acoustics, Speech and Signal Processing (ICASSP)
+. IEEE, 2020, pp. 4262–4266.
+[33]
+J. Chen, X. Pan, R. Monga, S. Bengio, and R. Jozefowicz, “Revisiting
+distributed synchronous sgd,”
+arXiv preprint arXiv:1604.00981
+, 2016.
+[34]
+S. Wang, J. Liu, and N. Shroff, “Fundamental Limits of Approximate Gradient
+Coding,”
+Proceedings of the ACM on Measurement and Analysis of
+Computing Systems
+, vol. 3, no. 3, pp. 1–22, 2019.
+[35]
+Z. Charles, D. Papailiopoulos, and J. Ellenberg, “Approximate gradient coding
+via sparse random graphs,”
+arXiv preprint arXiv:1711.06771
+, 2017.
+[36]
+H. Wang, Z. Charles, and D. Papailiopoulos, “Erasurehead: Distributed gradient
+descent without delays using approximate gradient coding,”
+arXiv
+preprint arXiv:1901.09671
+, 2019.
+[37]
+R. Bitar, M. Wootters, and S. E. Rouayheb, “Stochastic Gradient Coding for
+Straggler Mitigation in Distributed Learning,”
+IEEE Journal on
+Selected Areas in Information Theory
+, vol. 1, no. 1, pp. 277–291, 2020.
+[38]
+N. Raviv, I. Tamo, R. Tandon, and A. G. Dimakis, “Gradient Coding from Cyclic
+MDS Codes and Expander Graphs,”
+IEEE Transactions on Information
+Theory
+, vol. 66, no. 12, pp. 7475–7489, 2020.
+[39]
+X. Su, B. Sukhnandan, and J. Li, “On Arbitrary Ignorance of Stragglers with
+Gradient Coding,” in
+2023 IEEE 43rd International Conference on
+Distributed Computing Systems (ICDCS)
+, 2023.
+[40]
+K. He, X. Zhang, S. Ren, and J. Sun, “Deep residual learning for image
+recognition,” in
+Proceedings of the IEEE conference on computer vision
+and pattern recognition
+, 2016, pp. 770–778.
+[41]
+A. Krizhevsky, “Learning multiple layers of features from tiny images,” 2009.
+[Online]. Available:
+https://www.cs.toronto.edu/~kriz/learning-features-2009-TR.pdf
+[42]
+“Anyscale - Ray Distributed Computing - Anyscale.” [Online]. Available:
+https://www.anyscale.com/ray-open-source
+[43]
+P. Chrabaszcz, I. Loshchilov, and F. Hutter, “A downsampled variant of
+imagenet as an alternative to the cifar datasets,”
+arXiv preprint
+arXiv:1707.08819
+, 2017.
+Appendix A
+Proof of Lemma
+1
+Completing the square in
+𝔼
+⁡
+[
+‖
+∇
+F
+​
+(
+β
+(
+t
+)
+)
+−
+g
+^
+(
+t
+)
+‖
+2
+2
+]
+\mathbb{E}[||\nabla F(\beta^{(t)})-\hat{g}^{(t)}||^{2}_{2}]
+by adding and subtracting
+∇
+F
+​
+(
+β
+(
+s
+⁡
+(
+t
+,
+i
+)
+)
+)
+\nabla F(\beta^{(s(t,i))})
+,
+𝔼
+⁡
+[
+‖
+∇
+F
+​
+(
+β
+(
+t
+)
+)
+−
+g
+^
+(
+t
+)
+‖
+2
+2
+]
+\displaystyle\mathbb{E}[||\nabla F(\beta^{(t)})-\hat{g}^{(t)}||^{2}_{2}]
+=
+𝔼
+⁡
+[
+‖
+∇
+F
+​
+(
+β
+(
+t
+)
+)
+−
+∇
+F
+​
+(
+β
+(
+s
+⁡
+(
+t
+,
+i
+)
+)
+)
+‖
+2
+2
+]
+\displaystyle=\mathbb{E}[||\nabla F(\beta^{(t)})-\nabla F(\beta^{(s(t,i))})||^{2}_{2}]
++
+𝔼
+⁡
+[
+‖
+g
+^
+(
+t
+)
+−
+∇
+F
+​
+(
+β
+(
+s
+⁡
+(
+t
+,
+i
+)
+)
+)
+‖
+2
+2
+]
+\displaystyle\quad+\mathbb{E}[||\hat{g}^{(t)}-\nabla F(\beta^{(s(t,i))})||^{2}_{2}]
+−
+2
+𝔼
+[
+(
+∇
+F
+(
+β
+(
+t
+)
+)
+−
+∇
+F
+(
+β
+(
+s
+⁡
+(
+t
+,
+i
+)
+)
+)
+)
+⊤
+\displaystyle\quad-2\mathbb{E}[(\nabla F(\beta^{(t)})-\nabla F(\beta^{(s(t,i))}))^{\!\top}
+(
+g
+^
+(
+t
+)
+−
+∇
+F
+(
+β
+(
+s
+⁡
+(
+t
+,
+i
+)
+)
+)
+)
+]
+.
+\displaystyle\qquad\quad(\hat{g}^{(t)}-\nabla F(\beta^{(s(t,i))}))].
+Because
+𝔼
+⁡
+[
+g
+i
+(
+s
+⁡
+(
+t
+,
+i
+)
+)
+]
+=
+∇
+F
+​
+(
+β
+(
+s
+⁡
+(
+t
+,
+i
+)
+)
+)
+\mathbb{E}[g_{i}^{(s(t,i))}]=\nabla F(\beta^{(s(t,i))})
+, we have
+𝔼
+⁡
+[
+g
+^
+(
+t
+)
+−
+∇
+F
+​
+(
+β
+(
+s
+⁡
+(
+t
+,
+i
+)
+)
+)
+]
+=
+0
+\mathbb{E}[\hat{g}^{(t)}-\nabla F(\beta^{(s(t,i))})]=0
+, so the last term vanishes; moreover
+𝔼
+⁡
+[
+‖
+g
+^
+(
+t
+)
+−
+∇
+F
+​
+(
+β
+(
+s
+⁡
+(
+t
+,
+i
+)
+)
+)
+‖
+2
+2
+]
+=
+𝔼
+⁡
+[
+‖
+g
+^
+(
+t
+)
+‖
+2
+2
+]
+−
+𝔼
+⁡
+[
+‖
+∇
+F
+​
+(
+β
+(
+s
+⁡
+(
+t
+,
+i
+)
+)
+)
+‖
+2
+2
+]
+\mathbb{E}[||\hat{g}^{(t)}-\nabla F(\beta^{(s(t,i))})||^{2}_{2}]=\mathbb{E}[||\hat{g}^{(t)}||^{2}_{2}]-\mathbb{E}[||\nabla F(\beta^{(s(t,i))})||^{2}_{2}]
+. Substituting yields the claim.
+■
+\blacksquare
+Appendix B
+Proof of Lemma
+2
+Expanding
+𝔼
+⁡
+[
+‖
+∑
+i
+(
+g
+i
+(
+s
+⁡
+(
+t
+,
+i
+)
+)
+−
+∇
+F
+​
+(
+β
+(
+s
+⁡
+(
+t
+,
+i
+)
+)
+)
+)
+‖
+2
+2
+]
+\mathbb{E}[||\sum_{i}(g^{(s(t,i))}_{i}-\nabla F(\beta^{(s(t,i))}))||^{2}_{2}]
+, every cross term
+𝔼
+⁡
+[
+(
+g
+i
+1
+(
+s
+⁡
+(
+t
+,
+i
+1
+)
+)
+−
+∇
+F
+​
+(
+β
+(
+s
+⁡
+(
+t
+,
+i
+1
+)
+)
+)
+)
+⊤
+​
+(
+g
+i
+2
+(
+s
+⁡
+(
+t
+,
+i
+2
+)
+)
+−
+∇
+F
+​
+(
+β
+(
+s
+⁡
+(
+t
+,
+i
+2
+)
+)
+)
+)
+]
+\mathbb{E}[(g^{(s(t,i_{1}))}_{i_{1}}-\nabla F(\beta^{(s(t,i_{1}))}))^{\!\top}(g^{(s(t,i_{2}))}_{i_{2}}-\nabla F(\beta^{(s(t,i_{2}))}))]
+with
+i
+1
+≠
+i
+2
+i_{1}\neq i_{2}
+vanishes, since the two factors are independent and each has zero mean. Hence
+𝔼
+⁡
+[
+‖
+∑
+i
+(
+g
+i
+(
+s
+⁡
+(
+t
+,
+i
+)
+)
+−
+∇
+F
+​
+(
+β
+(
+s
+⁡
+(
+t
+,
+i
+)
+)
+)
+)
+‖
+2
+2
+]
+=
+∑
+i
+𝔼
+⁡
+[
+‖
+g
+i
+(
+s
+⁡
+(
+t
+,
+i
+)
+)
+−
+∇
+F
+​
+(
+β
+(
+s
+⁡
+(
+t
+,
+i
+)
+)
+)
+‖
+2
+2
+]
+≤
+ξ
+​
+∑
+i
+𝔼
+⁡
+[
+‖
+∇
+F
+​
+(
+β
+(
+s
+⁡
+(
+t
+,
+i
+)
+)
+)
+‖
+2
+2
+]
+\mathbb{E}[||\sum_{i}(g^{(s(t,i))}_{i}-\nabla F(\beta^{(s(t,i))}))||^{2}_{2}]=\sum_{i}\mathbb{E}[||g^{(s(t,i))}_{i}-\nabla F(\beta^{(s(t,i))})||^{2}_{2}]\leq\xi\sum_{i}\mathbb{E}[||\nabla F(\beta^{(s(t,i))})||^{2}_{2}]
+.
+On the other hand, using unbiasedness the same quantity equals
+𝔼
+⁡
+[
+‖
+∑
+i
+g
+i
+(
+s
+⁡
+(
+t
+,
+i
+)
+)
+‖
+2
+2
+]
+−
+𝔼
+⁡
+[
+‖
+∑
+i
+∇
+F
+​
+(
+β
+(
+s
+⁡
+(
+t
+,
+i
+)
+)
+)
+‖
+2
+2
+]
+\mathbb{E}[||\sum_{i}g^{(s(t,i))}_{i}||^{2}_{2}]-\mathbb{E}[||\sum_{i}\nabla F(\beta^{(s(t,i))})||^{2}_{2}]
+. Combining the two and bounding
+𝔼
+⁡
+[
+‖
+∑
+i
+∇
+F
+​
+(
+β
+(
+s
+⁡
+(
+t
+,
+i
+)
+)
+)
+‖
+2
+2
+]
+≤
+n
+​
+∑
+i
+𝔼
+⁡
+[
+‖
+∇
+F
+​
+(
+β
+(
+s
+⁡
+(
+t
+,
+i
+)
+)
+)
+‖
+2
+2
+]
+\mathbb{E}[||\sum_{i}\nabla F(\beta^{(s(t,i))})||^{2}_{2}]\leq n\sum_{i}\mathbb{E}[||\nabla F(\beta^{(s(t,i))})||^{2}_{2}]
+gives the claim.
+■
+\blacksquare
+Appendix C
+Proof of Theorem
+1
+Recall that for PGC-FR the update is
+β
+(
+t
++
+1
+)
+=
+β
+(
+t
+)
+−
+η
+​
+g
+^
+(
+t
+)
+\beta^{(t+1)}=\beta^{(t)}-\eta\hat{g}^{(t)}
+with
+g
+^
+(
+t
+)
+=
+1
+n
+​
+∑
+i
+=
+0
+n
+−
+1
+g
+i
+(
+s
+⁡
+(
+t
+,
+i
+)
+)
+\hat{g}^{(t)}=\frac{1}{n}\sum_{i=0}^{n-1}g^{(s(t,i))}_{i}
+. By
+L
+L
+-Lipschitz continuity of
+∇
+F
+\nabla F
+,
+F
+(
+β
+(
+t
++
+1
+)
+)
+≤
+F
+(
+β
+(
+t
+)
+)
++
+∇
+F
+(
+β
+(
+t
+)
+)
+⊤
+(
+β
+(
+t
++
+1
+)
+−
+β
+(
+t
+)
+)
++
+L
+2
+|
+|
+β
+(
+t
++
+1
+)
+−
+β
+(
+t
+)
+|
+|
+2
+2
+F(\beta^{(t+1)})\leq F(\beta^{(t)})+\nabla F(\beta^{(t)})^{\!\top}(\beta^{(t+1)}-\beta^{(t)})+\frac{L}{2}||\beta^{(t+1)}-\beta^{(t)}||^{2}_{2}
+.
+Substituting
+β
+(
+t
++
+1
+)
+=
+β
+(
+t
+)
+−
+η
+​
+g
+^
+(
+t
+)
+\beta^{(t+1)}=\beta^{(t)}-\eta\hat{g}^{(t)}
+, applying the polarization identity, and taking expectations,
+𝔼
+⁡
+[
+F
+⁡
+(
+β
+(
+t
++
+1
+)
+)
+]
+\displaystyle\mathbb{E}[F(\beta^{(t+1)})]
+≤
+𝔼
+⁡
+[
+F
+⁡
+(
+β
+(
+t
+)
+)
+]
+−
+η
+2
+​
+𝔼
+​
+[
+‖
+∇
+F
+​
+(
+β
+(
+t
+)
+)
+‖
+2
+2
+]
+\displaystyle\leq\mathbb{E}[F(\beta^{(t)})]-\tfrac{\eta}{2}\mathbb{E}[||\nabla F(\beta^{(t)})||^{2}_{2}]
+−
+η
+2
+​
+n
+∑
+i
+𝔼
+[
+|
+|
+g
+i
+(
+s
+⁡
+(
+t
+,
+i
+)
+)
+|
+|
+2
+2
+]
+\displaystyle\quad-\tfrac{\eta}{2n}\textstyle\sum_{i}\mathbb{E}[||g^{(s(t,i))}_{i}||^{2}_{2}]
++
+η
+2
+​
+n
+∑
+i
+𝔼
+[
+|
+|
+g
+i
+(
+s
+⁡
+(
+t
+,
+i
+)
+)
+−
+∇
+F
+(
+β
+(
+t
+)
+)
+|
+|
+2
+2
+]
+\displaystyle\quad+\tfrac{\eta}{2n}\textstyle\sum_{i}\mathbb{E}[||g^{(s(t,i))}_{i}-\nabla F(\beta^{(t)})||^{2}_{2}]
++
+L
+​
+η
+2
+2
+​
+𝔼
+​
+[
+‖
+g
+^
+(
+t
+)
+‖
+2
+2
+]
+.
+\displaystyle\quad+\tfrac{L\eta^{2}}{2}\mathbb{E}[||\hat{g}^{(t)}||^{2}_{2}].
+Applying Lemma
+1
+, the staleness bound
+𝔼
+⁡
+[
+‖
+∇
+F
+​
+(
+β
+(
+t
+)
+)
+−
+∇
+F
+​
+(
+β
+(
+s
+⁡
+(
+t
+,
+i
+)
+)
+)
+‖
+2
+2
+]
+≤
+γ
+​
+𝔼
+​
+[
+‖
+∇
+F
+​
+(
+β
+(
+t
+)
+)
+‖
+2
+2
+]
+\mathbb{E}[||\nabla F(\beta^{(t)})-\nabla F(\beta^{(s(t,i))})||^{2}_{2}]\leq\gamma\mathbb{E}[||\nabla F(\beta^{(t)})||^{2}_{2}]
+, and Lemma
+2
+,
+𝔼
+⁡
+[
+F
+⁡
+(
+β
+(
+t
++
+1
+)
+)
+]
+\displaystyle\mathbb{E}[F(\beta^{(t+1)})]
+≤
+𝔼
+⁡
+[
+F
+⁡
+(
+β
+(
+t
+)
+)
+]
+−
+η
+⁡
+(
+1
+−
+γ
+)
+2
+​
+𝔼
+​
+[
+‖
+∇
+F
+​
+(
+β
+(
+t
+)
+)
+‖
+2
+2
+]
+\displaystyle\leq\mathbb{E}[F(\beta^{(t)})]-\tfrac{\eta(1-\gamma)}{2}\mathbb{E}[||\nabla F(\beta^{(t)})||^{2}_{2}]
+−
+η
+2
+​
+n
+(
+1
+−
+L
+​
+η
+​
+(
+n
++
+ξ
+)
+n
+)
+∑
+i
+𝔼
+[
+|
+|
+∇
+F
+(
+β
+(
+s
+⁡
+(
+t
+,
+i
+)
+)
+)
+|
+|
+2
+2
+]
+.
+\displaystyle\quad-\tfrac{\eta}{2n}\!\left(1-\tfrac{L\eta(n+\xi)}{n}\right)\!\textstyle\sum_{i}\mathbb{E}[||\nabla F(\beta^{(s(t,i))})||^{2}_{2}].
+Since
+η
+≤
+1
+n
+​
+L
+​
+(
+n
++
+ξ
+)
+\eta\leq\frac{1}{nL(n+\xi)}
+, the last term is non-positive, so
+𝔼
+⁡
+[
+F
+⁡
+(
+β
+(
+t
++
+1
+)
+)
+]
+≤
+𝔼
+⁡
+[
+F
+⁡
+(
+β
+(
+t
+)
+)
+]
+−
+1
+−
+γ
+2
+​
+n
+​
+L
+​
+(
+n
++
+ξ
+)
+​
+𝔼
+​
+[
+‖
+∇
+F
+​
+(
+β
+(
+t
+)
+)
+‖
+2
+2
+]
+\mathbb{E}[F(\beta^{(t+1)})]\leq\mathbb{E}[F(\beta^{(t)})]-\frac{1-\gamma}{2nL(n+\xi)}\mathbb{E}[||\nabla F(\beta^{(t)})||^{2}_{2}]
+.
+By
+λ
+\lambda
+-strong convexity,
+‖
+∇
+F
+​
+(
+β
+)
+‖
+2
+2
+≥
+2
+​
+λ
+​
+(
+F
+⁡
+(
+β
+)
+−
+F
+⁡
+(
+β
+∗
+)
+)
+||\nabla F(\beta)||^{2}_{2}\geq 2\lambda(F(\beta)-F(\beta^{*}))
+, hence
+𝔼
+⁡
+[
+F
+⁡
+(
+β
+(
+t
++
+1
+)
+)
+]
+−
+F
+⁡
+(
+β
+∗
+)
+≤
+(
+1
+−
+λ
+⁡
+(
+1
+−
+γ
+)
+n
+​
+L
+​
+(
+n
++
+ξ
+)
+)
+​
+(
+𝔼
+⁡
+[
+F
+⁡
+(
+β
+(
+t
+)
+)
+]
+−
+F
+⁡
+(
+β
+∗
+)
+)
+\mathbb{E}[F(\beta^{(t+1)})]-F(\beta^{*})\leq(1-\frac{\lambda(1-\gamma)}{nL(n+\xi)})(\mathbb{E}[F(\beta^{(t)})]-F(\beta^{*}))
+.
+Applying this contraction recursively from step
+0
+0
+,
+𝔼
+⁡
+[
+F
+⁡
+(
+β
+(
+t
+)
+)
+]
+−
+F
+⁡
+(
+β
+∗
+)
+≤
+(
+1
+−
+λ
+⁡
+(
+1
+−
+γ
+)
+n
+​
+L
+​
+(
+n
++
+ξ
+)
+)
+t
+​
+(
+F
+⁡
+(
+β
+(
+0
+)
+)
+−
+F
+⁡
+(
+β
+∗
+)
+)
+,
+\mathbb{E}[F(\beta^{(t)})]-F(\beta^{*})\leq\left(1-\tfrac{\lambda(1-\gamma)}{nL(n+\xi)}\right)^{t}\!(F(\beta^{(0)})-F(\beta^{*})),
+which is the stated bound.
+■
+\blacksquare
+Appendix D
+Proof of Lemma
+3
+Recall from (
+2
+) in Sec.
+V
+that, in expectation over the straggler pattern,
+𝔼
+⁡
+[
+g
+^
+(
+t
+)
+]
+=
+g
+¯
+(
+t
+)
+=
+1
+n
+​
+c
+​
+∑
+i
+=
+0
+n
+−
+1
+∑
+j
+=
+0
+c
+−
+1
+g
+i
+(
+s
+⁡
+(
+t
+,
+i
+,
+j
+)
+)
+\mathbb{E}[\hat{g}^{(t)}]=\bar{g}^{(t)}=\frac{1}{nc}\sum_{i=0}^{n-1}\sum_{j=0}^{c-1}g^{(s(t,i,j))}_{i}
+.
+Following the reasoning of Appendix
+A
+, expand
+𝔼
+⁡
+[
+‖
+∇
+F
+​
+(
+β
+(
+t
+)
+)
+−
+g
+^
+(
+t
+)
+‖
+2
+2
+]
+\mathbb{E}[||\nabla F(\beta^{(t)})-\hat{g}^{(t)}||^{2}_{2}]
+by adding and subtracting
+∇
+¯
+(
+t
+)
+=
+1
+n
+​
+c
+​
+∑
+i
+,
+j
+∇
+F
+​
+(
+β
+(
+s
+⁡
+(
+t
+,
+i
+,
+j
+)
+)
+)
+\bar{\nabla}^{(t)}=\frac{1}{nc}\sum_{i,j}\nabla F(\beta^{(s(t,i,j))})
+. Since
+𝔼
+⁡
+[
+g
+^
+(
+t
+)
+]
+=
+g
+¯
+(
+t
+)
+\mathbb{E}[\hat{g}^{(t)}]=\bar{g}^{(t)}
+has mean
+∇
+¯
+(
+t
+)
+\bar{\nabla}^{(t)}
+under the unbiasedness assumption, the cross term vanishes, giving
+𝔼
+⁡
+[
+‖
+∇
+F
+​
+(
+β
+(
+t
+)
+)
+−
+g
+^
+(
+t
+)
+‖
+2
+2
+]
+\displaystyle\mathbb{E}[||\nabla F(\beta^{(t)})-\hat{g}^{(t)}||^{2}_{2}]
+=
+𝔼
+⁡
+[
+‖
+∇
+F
+​
+(
+β
+(
+t
+)
+)
+−
+∇
+¯
+(
+t
+)
+‖
+2
+2
+]
+\displaystyle=\mathbb{E}[||\nabla F(\beta^{(t)})-\bar{\nabla}^{(t)}||^{2}_{2}]
++
+𝔼
+⁡
+[
+‖
+∇
+¯
+(
+t
+)
+−
+g
+^
+(
+t
+)
+‖
+2
+2
+]
+.
+\displaystyle\quad+\mathbb{E}[||\bar{\nabla}^{(t)}-\hat{g}^{(t)}||^{2}_{2}].
+Expanding the second term and using
+𝔼
+⁡
+[
+g
+^
+(
+t
+)
+]
+=
+g
+¯
+(
+t
+)
+\mathbb{E}[\hat{g}^{(t)}]=\bar{g}^{(t)}
+,
+𝔼
+⁡
+[
+‖
+∇
+¯
+(
+t
+)
+−
+g
+^
+(
+t
+)
+‖
+2
+2
+]
+=
+𝔼
+⁡
+[
+‖
+g
+¯
+(
+t
+)
+‖
+2
+2
+]
+−
+𝔼
+⁡
+[
+‖
+∇
+¯
+(
+t
+)
+‖
+2
+2
+]
+\mathbb{E}[||\bar{\nabla}^{(t)}-\hat{g}^{(t)}||^{2}_{2}]=\mathbb{E}[||\bar{g}^{(t)}||^{2}_{2}]-\mathbb{E}[||\bar{\nabla}^{(t)}||^{2}_{2}]
+.
+Substituting completes the proof:
+𝔼
+⁡
+[
+‖
+∇
+F
+​
+(
+β
+(
+t
+)
+)
+−
+g
+^
+(
+t
+)
+‖
+2
+2
+]
+\displaystyle\mathbb{E}[||\nabla F(\beta^{(t)})-\hat{g}^{(t)}||^{2}_{2}]
+=
+𝔼
+⁡
+[
+‖
+∇
+F
+​
+(
+β
+(
+t
+)
+)
+−
+∇
+¯
+(
+t
+)
+‖
+2
+2
+]
+\displaystyle=\mathbb{E}[||\nabla F(\beta^{(t)})-\bar{\nabla}^{(t)}||^{2}_{2}]
+−
+𝔼
+⁡
+[
+‖
+∇
+¯
+(
+t
+)
+‖
+2
+2
+]
++
+𝔼
+⁡
+[
+‖
+g
+¯
+(
+t
+)
+‖
+2
+2
+]
+.
+\displaystyle\quad-\mathbb{E}[||\bar{\nabla}^{(t)}||^{2}_{2}]+\mathbb{E}[||\bar{g}^{(t)}||^{2}_{2}].
+■
+\blacksquare
+Appendix E
+Proof of Lemma
+4
+Expand
+𝔼
+⁡
+[
+‖
+∑
+i
+=
+0
+n
+−
+1
+∑
+j
+=
+0
+c
+−
+1
+(
+g
+i
+(
+s
+⁡
+(
+t
+,
+i
+,
+j
+)
+)
+−
+∇
+F
+​
+(
+β
+(
+s
+⁡
+(
+t
+,
+i
+,
+j
+)
+)
+)
+)
+‖
+2
+2
+]
+\mathbb{E}[||\sum_{i=0}^{n-1}\sum^{c-1}_{j=0}(g^{(s(t,i,j))}_{i}-\nabla F(\beta^{(s(t,i,j))}))||^{2}_{2}]
+. Each of the cross terms
+𝔼
+⁡
+[
+(
+g
+i
+1
+(
+s
+⁡
+(
+t
+,
+i
+1
+,
+j
+1
+)
+)
+−
+∇
+F
+​
+(
+β
+(
+s
+⁡
+(
+t
+,
+i
+1
+,
+j
+1
+)
+)
+)
+)
+⊤
+​
+(
+g
+i
+2
+(
+s
+⁡
+(
+t
+,
+i
+2
+,
+j
+2
+)
+)
+−
+∇
+F
+​
+(
+β
+(
+s
+⁡
+(
+t
+,
+i
+2
+,
+j
+2
+)
+)
+)
+)
+]
+\mathbb{E}[(g^{(s(t,i_{1},j_{1}))}_{i_{1}}-\nabla F(\beta^{(s(t,i_{1},j_{1}))}))^{\!\top}(g^{(s(t,i_{2},j_{2}))}_{i_{2}}-\nabla F(\beta^{(s(t,i_{2},j_{2}))}))]
+with
+(
+i
+1
+,
+j
+1
+)
+≠
+(
+i
+2
+,
+j
+2
+)
+(i_{1},j_{1})\neq(i_{2},j_{2})
+vanishes: each factor has zero conditional mean by unbiasedness, and distinct evaluations are independent, so the expectation factorizes to
+0
+0
+. Therefore
+𝔼
+⁡
+[
+|
+|
+∑
+i
+,
+j
+(
+g
+i
+(
+s
+⁡
+(
+t
+,
+i
+,
+j
+)
+)
+−
+∇
+F
+​
+(
+β
+(
+s
+⁡
+(
+t
+,
+i
+,
+j
+)
+)
+)
+)
+|
+|
+2
+2
+]
+\displaystyle\mathbb{E}\!\left[\left|\left|\textstyle\sum_{i,j}(g^{(s(t,i,j))}_{i}-\nabla F(\beta^{(s(t,i,j))}))\right|\right|^{2}_{2}\right]
+=
+∑
+i
+,
+j
+𝔼
+⁡
+[
+‖
+g
+i
+(
+s
+⁡
+(
+t
+,
+i
+,
+j
+)
+)
+−
+∇
+F
+​
+(
+β
+(
+s
+⁡
+(
+t
+,
+i
+,
+j
+)
+)
+)
+‖
+2
+2
+]
+.
+\displaystyle\quad=\textstyle\sum_{i,j}\mathbb{E}[||g^{(s(t,i,j))}_{i}-\nabla F(\beta^{(s(t,i,j))})||^{2}_{2}].
+Using unbiasedness, the same quantity equals
+𝔼
+⁡
+[
+‖
+∑
+i
+,
+j
+g
+i
+(
+s
+⁡
+(
+t
+,
+i
+,
+j
+)
+)
+‖
+2
+2
+]
+−
+𝔼
+⁡
+[
+‖
+∑
+i
+,
+j
+∇
+F
+​
+(
+β
+(
+s
+⁡
+(
+t
+,
+i
+,
+j
+)
+)
+)
+‖
+2
+2
+]
+\mathbb{E}[||\sum_{i,j}g^{(s(t,i,j))}_{i}||^{2}_{2}]-\mathbb{E}[||\sum_{i,j}\nabla F(\beta^{(s(t,i,j))})||^{2}_{2}]
+. Combining the two expressions, applying the variance bound
+ξ
+\xi
+, and bounding
+𝔼
+⁡
+[
+‖
+∑
+i
+,
+j
+∇
+F
+​
+(
+β
+(
+s
+⁡
+(
+t
+,
+i
+,
+j
+)
+)
+)
+‖
+2
+2
+]
+≤
+n
+​
+c
+​
+∑
+i
+,
+j
+𝔼
+⁡
+[
+‖
+∇
+F
+​
+(
+β
+(
+s
+⁡
+(
+t
+,
+i
+,
+j
+)
+)
+)
+‖
+2
+2
+]
+\mathbb{E}[||\sum_{i,j}\nabla F(\beta^{(s(t,i,j))})||^{2}_{2}]\leq nc\sum_{i,j}\mathbb{E}[||\nabla F(\beta^{(s(t,i,j))})||^{2}_{2}]
+yields
+𝔼
+⁡
+[
+|
+|
+∑
+i
+,
+j
+g
+i
+(
+s
+⁡
+(
+t
+,
+i
+,
+j
+)
+)
+|
+|
+2
+2
+]
+≤
+(
+n
+​
+c
++
+ξ
+)
+​
+∑
+i
+,
+j
+𝔼
+⁡
+[
+‖
+∇
+F
+​
+(
+β
+(
+s
+⁡
+(
+t
+,
+i
+,
+j
+)
+)
+)
+‖
+2
+2
+]
+.
+\mathbb{E}\!\left[\left|\left|\textstyle\sum_{i,j}g^{(s(t,i,j))}_{i}\right|\right|^{2}_{2}\right]\leq(nc+\xi)\textstyle\sum_{i,j}\mathbb{E}[||\nabla F(\beta^{(s(t,i,j))})||^{2}_{2}].
+■
+\blacksquare
+Appendix F
+Proof of Theorem
+2
+By
+L
+L
+-Lipschitz continuity, as in Appendix
+C
+,
+F
+(
+β
+(
+t
++
+1
+)
+)
+≤
+F
+(
+β
+(
+t
+)
+)
++
+∇
+F
+(
+β
+(
+t
+)
+)
+⊤
+(
+β
+(
+t
++
+1
+)
+−
+β
+(
+t
+)
+)
++
+L
+2
+|
+|
+β
+(
+t
++
+1
+)
+−
+β
+(
+t
+)
+|
+|
+2
+2
+F(\beta^{(t+1)})\leq F(\beta^{(t)})+\nabla F(\beta^{(t)})^{\!\top}(\beta^{(t+1)}-\beta^{(t)})+\frac{L}{2}||\beta^{(t+1)}-\beta^{(t)}||^{2}_{2}
+.
+Substituting
+β
+(
+t
++
+1
+)
+=
+β
+(
+t
+)
+−
+η
+​
+g
+^
+(
+t
+)
+\beta^{(t+1)}=\beta^{(t)}-\eta\hat{g}^{(t)}
+, applying the polarization identity, and taking expectations,
+𝔼
+⁡
+[
+F
+⁡
+(
+β
+(
+t
++
+1
+)
+)
+]
+\displaystyle\mathbb{E}[F(\beta^{(t+1)})]
+≤
+𝔼
+⁡
+[
+F
+⁡
+(
+β
+(
+t
+)
+)
+]
+−
+η
+2
+​
+𝔼
+​
+[
+‖
+∇
+F
+​
+(
+β
+(
+t
+)
+)
+‖
+2
+2
+]
+\displaystyle\leq\mathbb{E}[F(\beta^{(t)})]-\tfrac{\eta}{2}\mathbb{E}[||\nabla F(\beta^{(t)})||^{2}_{2}]
+−
+η
+2
+​
+𝔼
+​
+[
+‖
+g
+^
+(
+t
+)
+‖
+2
+2
+]
++
+η
+2
+​
+𝔼
+​
+[
+‖
+g
+^
+(
+t
+)
+−
+∇
+F
+​
+(
+β
+(
+t
+)
+)
+‖
+2
+2
+]
+\displaystyle\quad-\tfrac{\eta}{2}\mathbb{E}[||\hat{g}^{(t)}||^{2}_{2}]+\tfrac{\eta}{2}\mathbb{E}[||\hat{g}^{(t)}-\nabla F(\beta^{(t)})||^{2}_{2}]
++
+L
+​
+η
+2
+2
+​
+𝔼
+​
+[
+‖
+g
+^
+(
+t
+)
+‖
+2
+2
+]
+.
+\displaystyle\quad+\tfrac{L\eta^{2}}{2}\mathbb{E}[||\hat{g}^{(t)}||^{2}_{2}].
+Applying Lemma
+3
+and the staleness bound
+𝔼
+⁡
+[
+‖
+∇
+F
+​
+(
+β
+(
+t
+)
+)
+−
+∇
+¯
+(
+t
+)
+‖
+2
+2
+]
+≤
+γ
+​
+𝔼
+​
+[
+‖
+∇
+F
+​
+(
+β
+(
+t
+)
+)
+‖
+2
+2
+]
+\mathbb{E}[||\nabla F(\beta^{(t)})-\bar{\nabla}^{(t)}||^{2}_{2}]\leq\gamma\mathbb{E}[||\nabla F(\beta^{(t)})||^{2}_{2}]
+,
+𝔼
+⁡
+[
+F
+⁡
+(
+β
+(
+t
++
+1
+)
+)
+]
+\displaystyle\mathbb{E}[F(\beta^{(t+1)})]
+≤
+𝔼
+⁡
+[
+F
+⁡
+(
+β
+(
+t
+)
+)
+]
+−
+η
+⁡
+(
+1
+−
+γ
+)
+2
+​
+𝔼
+​
+[
+‖
+∇
+F
+​
+(
+β
+(
+t
+)
+)
+‖
+2
+2
+]
+\displaystyle\leq\mathbb{E}[F(\beta^{(t)})]-\tfrac{\eta(1-\gamma)}{2}\mathbb{E}[||\nabla F(\beta^{(t)})||^{2}_{2}]
+−
+η
+2
+​
+𝔼
+​
+[
+‖
+∇
+¯
+(
+t
+)
+‖
+2
+2
+]
++
+L
+​
+η
+2
+2
+​
+𝔼
+​
+[
+‖
+g
+^
+(
+t
+)
+‖
+2
+2
+]
+.
+\displaystyle\quad-\tfrac{\eta}{2}\mathbb{E}[||\bar{\nabla}^{(t)}||^{2}_{2}]+\tfrac{L\eta^{2}}{2}\mathbb{E}[||\hat{g}^{(t)}||^{2}_{2}].
+Since
+𝔼
+⁡
+[
+‖
+g
+^
+(
+t
+)
+‖
+2
+2
+]
+=
+1
+n
+2
+​
+c
+2
+​
+𝔼
+​
+[
+‖
+∑
+i
+,
+j
+g
+i
+(
+s
+⁡
+(
+t
+,
+i
+,
+j
+)
+)
+‖
+2
+2
+]
+\mathbb{E}[||\hat{g}^{(t)}||^{2}_{2}]=\frac{1}{n^{2}c^{2}}\mathbb{E}[||\sum_{i,j}g^{(s(t,i,j))}_{i}||^{2}_{2}]
+, Lemma
+4
+gives
+𝔼
+⁡
+[
+‖
+g
+^
+(
+t
+)
+‖
+2
+2
+]
+≤
+n
+​
+c
++
+ξ
+n
+2
+​
+c
+2
+​
+∑
+i
+,
+j
+𝔼
+⁡
+[
+‖
+∇
+F
+​
+(
+β
+(
+s
+⁡
+(
+t
+,
+i
+,
+j
+)
+)
+)
+‖
+2
+2
+]
+\mathbb{E}[||\hat{g}^{(t)}||^{2}_{2}]\leq\frac{nc+\xi}{n^{2}c^{2}}\sum_{i,j}\mathbb{E}[||\nabla F(\beta^{(s(t,i,j))})||^{2}_{2}]
+. Hence
+𝔼
+⁡
+[
+F
+⁡
+(
+β
+(
+t
++
+1
+)
+)
+]
+\displaystyle\mathbb{E}[F(\beta^{(t+1)})]
+≤
+𝔼
+⁡
+[
+F
+⁡
+(
+β
+(
+t
+)
+)
+]
+−
+η
+⁡
+(
+1
+−
+γ
+)
+2
+​
+𝔼
+​
+[
+‖
+∇
+F
+​
+(
+β
+(
+t
+)
+)
+‖
+2
+2
+]
+\displaystyle\leq\mathbb{E}[F(\beta^{(t)})]-\tfrac{\eta(1-\gamma)}{2}\mathbb{E}[||\nabla F(\beta^{(t)})||^{2}_{2}]
+−
+η
+2
+​
+n
+2
+​
+c
+2
+​
+(
+1
+−
+L
+​
+η
+​
+(
+n
+​
+c
++
+ξ
+)
+)
+\displaystyle\quad-\tfrac{\eta}{2n^{2}c^{2}}\!\left(1-L\eta(nc+\xi)\right)
+⋅
+∑
+i
+,
+j
+𝔼
+⁡
+[
+‖
+∇
+F
+​
+(
+β
+(
+s
+⁡
+(
+t
+,
+i
+,
+j
+)
+)
+)
+‖
+2
+2
+]
+,
+\displaystyle\qquad\quad\cdot\textstyle\sum_{i,j}\mathbb{E}[||\nabla F(\beta^{(s(t,i,j))})||^{2}_{2}],
+where we used
+𝔼
+⁡
+[
+‖
+∇
+¯
+(
+t
+)
+‖
+2
+2
+]
+≤
+1
+n
+​
+c
+​
+∑
+i
+,
+j
+𝔼
+⁡
+[
+‖
+∇
+F
+​
+(
+β
+(
+s
+⁡
+(
+t
+,
+i
+,
+j
+)
+)
+)
+‖
+2
+2
+]
+\mathbb{E}[||\bar{\nabla}^{(t)}||^{2}_{2}]\leq\frac{1}{nc}\sum_{i,j}\mathbb{E}[||\nabla F(\beta^{(s(t,i,j))})||^{2}_{2}]
+. With
+η
+≤
+1
+L
+⁡
+(
+n
+​
+c
++
+ξ
+)
+\eta\leq\frac{1}{L(nc+\xi)}
+the last term is non-positive, so
+𝔼
+⁡
+[
+F
+⁡
+(
+β
+(
+t
++
+1
+)
+)
+]
+≤
+𝔼
+⁡
+[
+F
+⁡
+(
+β
+(
+t
+)
+)
+]
+−
+1
+−
+γ
+2
+​
+L
+​
+(
+n
+​
+c
++
+ξ
+)
+​
+𝔼
+​
+[
+‖
+∇
+F
+​
+(
+β
+(
+t
+)
+)
+‖
+2
+2
+]
+\mathbb{E}[F(\beta^{(t+1)})]\leq\mathbb{E}[F(\beta^{(t)})]-\frac{1-\gamma}{2L(nc+\xi)}\mathbb{E}[||\nabla F(\beta^{(t)})||^{2}_{2}]
+.
+Applying
+λ
+\lambda
+-strong convexity and unrolling the recursion yields
+𝔼
+⁡
+[
+F
+⁡
+(
+β
+(
+t
+)
+)
+]
+−
+F
+⁡
+(
+β
+∗
+)
+≤
+(
+1
+−
+λ
+⁡
+(
+1
+−
+γ
+)
+L
+⁡
+(
+n
+​
+c
++
+ξ
+)
+)
+t
+​
+(
+F
+⁡
+(
+β
+(
+0
+)
+)
+−
+F
+⁡
+(
+β
+∗
+)
+)
+\mathbb{E}[F(\beta^{(t)})]-F(\beta^{*})\leq(1-\frac{\lambda(1-\gamma)}{L(nc+\xi)})^{t}(F(\beta^{(0)})-F(\beta^{*}))
+.
+■
+\blacksquare
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+      methods listed below:
+Click the "Report Issue"
+(
+)
+button, located in the page header.
+Tip:
+You can select the relevant text first, to include it in your report.
+Our team has already identified
+the following issues
+. We appreciate your time reviewing and reporting rendering errors we
+      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+      should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+      all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a
+list of packages that need conversion
+, and welcome
+developer contributions
+.
+We gratefully acknowledge support from our
+major funders
+,
+member institutions
+,
+,
+        and all contributors.
+About
+·
+Help
+·
+Contact
+·
+Subscribe
+·
+Copyright
+·
+Privacy
+·
+Accessibility
+·
+Operational Status
+(opens in new tab)

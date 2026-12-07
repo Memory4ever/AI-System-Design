@@ -1,0 +1,3419 @@
+PC-Edit: Prompt-Contrastive Region Discovery and Region-Guided Editing
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+Introduction
+Related Work
+Training-free image editing.
+Automatic region discovery and region-guided editing.
+Methodology
+Motivation
+Disentangling prompt contrast from state mismatch.
+Reading prompt contrast from attention outputs.
+Separating source erasure from target emergence.
+PC-Edit
+Prompt-contrastive localization signal.
+Source-erasure footprint during inversion.
+Target-emergence tracking during denoising.
+Same-step region-guided K/V injection.
+Experiments
+Implementation
+Datasets
+Baselines
+Metrics
+Quantitative Results
+Edit-region localization.
+Editing quality.
+Qualitative Results
+Ablation Study
+Block and inversion-step selection.
+Component ablation.
+Conclusion
+References
+Inference Procedure and Configuration
+EditRegion-Bench Details
+Metric Definition
+Localization Metrics
+Average precision (AP).
+Foreground–background contrast (FBC).
+Background 99th percentile (
+bg
+p
+​
+99
+\mathrm{bg}_{p99}
+) and PeakHit.
+Mask IoU (mIoU).
+Editing Metrics
+Aesthetic score (AS).
+CLIP score (
+CLIP
+sim
+\text{CLIP}_{\text{sim}}
+).
+Background fidelity.
+Qwen-based source-erasure evaluation.
+Source Residue Rate (SRR).
+Regional Edit Failure Rate (REFR).
+Effective Source-Erasure Rate (ESER).
+Automatic Source-Erasure Evaluation with Qwen2.5-VL
+Results.
+More Qualitative Results
+Complete Qwen2.5-VL Evaluation Prompts
+Stage A: Edit-Specification Extraction
+Stage B: Source Residue Classification
+Stage C: Regional-Change Classification
+License: CC BY 4.0
+arXiv:2607.21318v1 [cs.CV] 23 Jul 2026
+PC-Edit: Prompt-Contrastive Region Discovery and Region-Guided Editing
+Jian Zhang
+Zhijun Zhang
+Abstract
+Replacing an object with one that differs in category or shape requires complete source removal, natural target formation unconstrained by the source silhouette, and preservation of unrelated content. Existing training-free editors either localize edits from terminal predictions under source and target prompts or preserve unrelated content through spatially unselective source-feature reuse without explicit region discovery. Before reaching the terminal predictions, prompt-induced semantic differences undergo additional network transformations that may obscure their spatial localization, reducing localization precision. Spatially unselective feature reuse forces a trade-off between edit completeness and background preservation. Therefore, we propose PC-Edit, a prompt-contrastive framework for training-free MM-DiT editing. PC-Edit contrasts the image-token attention outputs under the source and target prompts, capturing prompt-induced semantic differences directly where text-conditioned information is delivered to image tokens. The same contrast identifies a source-erasure region during inversion and a target-emergence region during denoising. Their union suppresses source remnants while allowing the target object to form naturally. PC-Edit further couples region discovery and background preservation within each sampling step by estimating the current edit region from preceding attention blocks and immediately injecting cached source K/V features outside it in subsequent blocks, thereby protecting unrelated content before the latent update. Experiments on PIE-Bench and our EditRegion-Bench, with human-verified edit-region annotations for single- and multi-object addition and replacement, show that PC-Edit achieves the best editing quality and background preservation among methods without user-specified edit regions.
+1
+School of Electronic and Information Engineering,
+South China University of Technology, Guangzhou, China
+202411084134@mail.scut.edu.cn,
+auzjzhang@scut.edu.cn
+Project page:
+https://jianzhang-chick.github.io/PC-Edit/
+Introduction
+Text-to-image generation has rapidly shifted from UNet-based latent diffusion
+(
+Rombach et al. 2022
+)
+to transformer backbones
+(
+Peebles and Xie 2023
+)
+trained with flow matching
+(
+Lipman et al. 2023
+;
+Liu et al. 2023
+)
+, such as SD3
+(
+Esser et al. 2024
+)
+and FLUX
+(
+Black Forest Labs 2024
+)
+. Building on these models, training-free text-guided editing enables diverse local and global modifications through improved inversion
+(
+Mokady et al. 2023
+;
+Ju et al. 2024
+;
+Rout et al. 2025
+;
+Wang et al. 2025
+)
+and internal-feature manipulation
+(
+Hertz et al. 2022
+;
+Cao et al. 2023
+;
+Tumanyan et al. 2023
+;
+Avrahami et al. 2025
+)
+. Yet object replacement remains difficult when the source and target objects differ substantially in category, silhouette, and spatial extent. Successful replacement must fully remove the source object, allow the target to form in its own shape, and preserve unrelated content.
+Without user-provided edit region masks, the central challenge of replacement tasks is automatic region discovery. Mask-conditioned methods such as FLUX.1-Fill
+(
+Black Forest Labs 2024
+)
+and KV-Edit
+(
+Zhu et al. 2025
+)
+can preserve the background well, but shift the burden of localization to the user and constrain the target object to a prescribed region. Automatic methods instead derive edit regions from prompt-conditioned terminal predictions. DiffEdit
+(
+Couairon et al. 2023
+)
+compares noise predictions under two prompts, while Follow-Your-Shape (FYS)
+(
+Long et al. 2026
+)
+compares token-wise velocity differences across the source inversion and target editing trajectories. However, by the time terminal predictions are produced, subsequent network transformations may have obscured the spatial response of prompt-induced semantic differences. The cross-trajectory comparison in FYS additionally changes the latent state, introducing interference from trajectory mismatch and solver error. These factors reduce spatial localization precision.
+Figure 1:
+Visual results of PC-Edit.
+Each example pairs an edited image (left) with its automatically discovered edit region (right), covering single- and multi-object addition and replacement.
+To address these issues, we propose PC-Edit, a prompt-contrastive framework for training-free MM-DiT editing. As illustrated in Fig.
+1
+, PC-Edit supports single- and multi-object addition and replacement without user-provided masks while automatically discovering edit regions. At the same latent state and timestep, PC-Edit contrasts the image-token attention outputs under the source and target prompts. Since these outputs carry text-conditioned information written into image tokens through joint attention, their difference directly reveals which image locations respond to the prompt change, providing a more direct and accurate localization signal than terminal predictions. However, accurate localization alone is insufficient for large-shape replacement because the source-erasure and target-emergence footprints need not coincide. A mask that only follows the emerging target can leave source-object remnants, whereas a mask restricted to the source footprint can suppress the target’s natural shape. PC-Edit applies the same contrast during inversion to identify a source-erasure region and during denoising to track a target-emergence region. Their union suppresses source-object remnants while allowing the target to extend beyond the source silhouette.
+PC-Edit further couples region discovery and preservation within each sampling step. It estimates the current edit region from preceding attention blocks and immediately injects cached source K/V features outside it in subsequent blocks. This same-step design uses the latest region estimate to guide each latent update, thereby reducing background drift. To evaluate automatic region discovery and editing quality, we introduce EditRegion-Bench, a 484-case benchmark for single- and multi-object addition
+and replacement, with manually annotated edit regions. Extensive experiments on EditRegion-Bench and PIE-Bench validate the effectiveness of the proposed localization and editing mechanisms.
+Our main contributions are as follows:
+•
+We identify differences between MM-DiT image-token attention outputs under source and target prompts as an effective edit-region localization signal and develop a corresponding prompt-contrastive localization method.
+•
+We develop an editing mechanism that separately models source-erasure and target-emergence regions and injects source K/V features outside their union within the same sampling step, allowing the target to form without being constrained by the source silhouette while suppressing source remnants and preserving unrelated content.
+•
+We introduce EditRegion-Bench, a 484-case benchmark with manually annotated edit regions for single- and multi-object editing, enabling evaluation of edit-region localization, background fidelity, and visual quality.
+•
+Experiments on EditRegion-Bench and PIE-Bench demonstrate that PC-Edit achieves the best editing quality and background preservation among methods without user-specified edit regions.
+Figure 2:
+Overview of PC-Edit.
+Inversion caches source K/V features and estimates the source-erasure mask
+M
+src
+M_{\mathrm{src}}
+. Denoising tracks the target-emergence mask, combines it with
+M
+src
+M_{\mathrm{src}}
+, and injects source K/V outside the resulting region within the same sampling step to preserve unrelated content.
+Related Work
+Training-free image editing.
+Training-free editing modifies images using a frozen pretrained text-to-image model, typically through source-image inversion and internal-feature manipulation. On UNet-based diffusion models, Prompt-to-Prompt
+(
+Hertz et al. 2022
+)
+controls cross-attention, Null-text Inversion
+(
+Mokady et al. 2023
+)
+and Direct Inversion
+(
+Ju et al. 2024
+)
+improve reconstruction, and MasaCtrl
+(
+Cao et al. 2023
+)
+and Plug-and-Play
+(
+Tumanyan et al. 2023
+)
+reuse internal features to preserve structure. Recent methods extend these ideas to diffusion transformers and rectified-flow models. DiT4Edit
+(
+Feng et al. 2025
+)
+, RF-Inversion
+(
+Rout et al. 2025
+)
+, and RF-Edit
+(
+Wang et al. 2025
+)
+improve inversion or trajectory recovery, while FlowEdit
+(
+Kulikov et al. 2025
+)
+constructs a direct source-to-target transport path. Stable Flow
+(
+Avrahami et al. 2025
+)
+preserves source structure through feature injection. However, these methods focus on improving inversion fidelity, source-to-target transport, or content preservation through attention and feature control, without explicit edit-region localization.
+Automatic region discovery and region-guided editing.
+Mask-conditioned methods such as FLUX.1-Fill
+(
+Black Forest Labs 2024
+)
+and KV-Edit
+(
+Zhu et al. 2025
+)
+achieve strong background preservation, but require a user-provided region and constrain the target object to that region. Mask-free methods instead infer the edit region from prompt-conditioned predictions. DiffEdit
+(
+Couairon et al. 2023
+)
+compares noise predictions conditioned on the source and target prompts, while FYS
+(
+Long et al. 2026
+)
+compares velocity predictions along source inversion and target denoising trajectories. However, because these signals are read from terminal predictions, subsequent network transformations may have obscured the spatial response of prompt-induced semantic differences. The cross-trajectory comparison in FYS also changes the latent state, which may introduce trajectory mismatch and solver error. Moreover, a single edit region does not explicitly distinguish the source-erasure region from the target-emergence region. PC-Edit instead reads prompt contrast from image-token attention outputs
+(
+Vaswani et al. 2017
+)
+at the same latent state and timestep, models source erasure and target emergence separately, and applies region-guided source K/V injection within the same sampling step.
+Methodology
+Given a source image
+I
+src
+I_{\mathrm{src}}
+and source and target prompts
+(
+𝒄
+src
+,
+𝒄
+tgt
+)
+(\bm{c}_{\mathrm{src}},\bm{c}_{\mathrm{tgt}})
+, PC-Edit performs the requested object addition or replacement while preserving unrelated content. As illustrated in Fig.
+2
+, the method consists of source inversion and target denoising. During inversion, we map the source latent
+𝒙
+0
+\bm{x}_{0}
+to
+𝒙
+T
+\bm{x}_{T}
+, cache source K/V features, and estimate a source-erasure region. Starting from
+𝒛
+T
+=
+𝒙
+T
+\bm{z}_{T}=\bm{x}_{T}
+, denoising dynamically tracks the target-emergence region and uses the resulting edit region to guide same-step source K/V injection.
+Motivation
+Disentangling prompt contrast from state mismatch.
+The trajectory-divergence method
+(
+Long et al. 2026
+)
+compares the source inversion trajectory
+{
+𝒙
+t
+}
+\{\bm{x}_{t}\}
+under
+𝒄
+src
+\bm{c}_{\mathrm{src}}
+with the target denoising trajectory
+{
+𝒛
+t
+}
+\{\bm{z}_{t}\}
+under
+𝒄
+tgt
+\bm{c}_{\mathrm{tgt}}
+. Its velocity difference changes both the prompt and the latent state and can be decomposed as
+𝒗
+θ
+​
+(
+𝒛
+t
+,
+𝒄
+tgt
+)
+−
+𝒗
+θ
+​
+(
+𝒙
+t
+,
+𝒄
+src
+)
+=
+\displaystyle\bm{v}_{\theta}(\bm{z}_{t},\bm{c}_{\mathrm{tgt}})-\bm{v}_{\theta}(\bm{x}_{t},\bm{c}_{\mathrm{src}})=
+𝒗
+θ
+​
+(
+𝒙
+t
+,
+𝒄
+tgt
+)
+−
+𝒗
+θ
+​
+(
+𝒙
+t
+,
+𝒄
+src
+)
+⏟
+prompt contrast, shared state
+\displaystyle\underbrace{\bm{v}_{\theta}(\bm{x}_{t},\bm{c}_{\mathrm{tgt}})-\bm{v}_{\theta}(\bm{x}_{t},\bm{c}_{\mathrm{src}})}_{\text{prompt contrast, shared state}}
+(1)
++
+\displaystyle+
+𝒗
+θ
+​
+(
+𝒛
+t
+,
+𝒄
+tgt
+)
+−
+𝒗
+θ
+​
+(
+𝒙
+t
+,
+𝒄
+tgt
+)
+⏟
+state mismatch, shared prompt
+.
+\displaystyle\underbrace{\bm{v}_{\theta}(\bm{z}_{t},\bm{c}_{\mathrm{tgt}})-\bm{v}_{\theta}(\bm{x}_{t},\bm{c}_{\mathrm{tgt}})}_{\text{state mismatch, shared prompt}}.
+The first term measures the prompt-conditioned change at a shared latent state, whereas the second reflects differences between the inversion and denoising states, including trajectory mismatch and solver error. To avoid this state-dependent interference, PC-Edit varies only the text condition while holding the latent state and timestep fixed.
+Reading prompt contrast from attention outputs.
+State matching determines how the source and target prompts should be compared, but still leaves the question of where their difference should be obtained. Existing prediction-difference methods read prompt contrast from terminal noise or velocity predictions
+(
+Couairon et al. 2023
+;
+Long et al. 2026
+)
+. Before reaching these predictions, the prompt-conditioned response produced by text–image interaction undergoes further network processing. These later transformations may dilute the prompt-induced semantic contrast and make it less spatially localized. Therefore, we seek an internal readout closer to where text conditioning modulates image tokens. In MM-DiT backbones, text and image tokens interact through joint attention. For each image token, joint attention incorporates text-derived value content into an image-side attention output
+AttnOut
+\mathrm{AttnOut}
+, which carries the text-conditioned modulation of the image representation. Therefore, its source–target difference provides a more direct signal for locating the spatial response induced by a prompt change.
+Separating source erasure from target emergence.
+Prediction-difference methods such as DiffEdit
+(
+Couairon et al. 2023
+)
+and FYS
+(
+Long et al. 2026
+)
+derive an edit region, but do not explicitly distinguish the source footprint that must be erased from the region in which the target object should emerge. This distinction becomes critical when the source and target differ substantially in shape or spatial extent. Meanwhile, feature-reuse methods such as Plug-and-Play
+(
+Tumanyan et al. 2023
+)
+, MasaCtrl
+(
+Cao et al. 2023
+)
+, and Stable Flow
+(
+Avrahami et al. 2025
+)
+do not explicitly distinguish regions that should retain source features from those that should remain target-driven. Reusing source features in regions that must change can leave source remnants or hinder target formation, whereas weakening reuse reduces the protection of unrelated content. PC-Edit addresses this preservation–editability trade-off by separately modeling source-erasure and target-emergence regions and injecting source K/V features only outside their union.
+PC-Edit
+We introduce PC-Edit, a prompt-contrastive framework that automatically discovers source-erasure and target-emergence regions during inversion and denoising, respectively, and injects source K/V features outside their union within each region-guided sampling step.
+Prompt-contrastive localization signal.
+Let
+ℬ
+loc
+\mathcal{B}_{\mathrm{loc}}
+denote the set of attention blocks used for region localization. At timestep
+t
+t
+, PC-Edit runs two forward passes on the same latent, conditioned on
+𝒄
+src
+\bm{c}_{\mathrm{src}}
+and
+𝒄
+tgt
+\bm{c}_{\mathrm{tgt}}
+, respectively, and computes
+Δ
+​
+AttnOut
+t
+=
+1
+|
+ℬ
+loc
+|
+​
+∑
+b
+∈
+ℬ
+loc
+‖
+AttnOut
+t
+,
+b
+tgt
+−
+AttnOut
+t
+,
+b
+src
+‖
+,
+\Delta\mathrm{AttnOut}_{t}=\frac{1}{|\mathcal{B}_{\mathrm{loc}}|}\sum_{b\in\mathcal{B}_{\mathrm{loc}}}\left\|\mathrm{AttnOut}^{\mathrm{tgt}}_{t,b}-\mathrm{AttnOut}^{\mathrm{src}}_{t,b}\right\|,
+(2)
+where the norm over feature channels produces a token-wise heatmap. The latent is
+𝒙
+t
+\bm{x}_{t}
+during inversion and
+𝒛
+t
+\bm{z}_{t}
+during denoising, so the two forward passes differ only in their text conditions.
+Source-erasure footprint during inversion.
+Along the source inversion trajectory, we cache the key and value features of the injection blocks
+ℬ
+inj
+\mathcal{B}_{\mathrm{inj}}
+at every timestep, denoted by
+{
+K
+t
+,
+b
+src
+,
+V
+t
+,
+b
+src
+}
+b
+∈
+ℬ
+inj
+\{K^{\mathrm{src}}_{t,b},V^{\mathrm{src}}_{t,b}\}_{b\in\mathcal{B}_{\mathrm{inj}}}
+. These cached features are later reused to anchor regions that should remain unchanged.
+For object replacement, we estimate the source-erasure footprint during inversion. Specifically, at each selected timestep
+t
+t
+, we perform an additional target-conditioned forward pass at the same inversion latent
+𝒙
+t
+\bm{x}_{t}
+to compute
+Δ
+​
+AttnOut
+t
+\Delta\mathrm{AttnOut}_{t}
+. Responses near the clean endpoint tend to be weak, whereas those near the noise endpoint become spatially diffuse. Since intermediate states retain recognizable source structure while providing clear source–target contrast, we select an intermediate timestep window
+𝒯
+probe
+\mathcal{T}_{\mathrm{probe}}
+, average the resulting heatmaps, and apply Otsu’s threshold
+(
+Otsu 1975
+)
+:
+H
+src
+\displaystyle H_{\mathrm{src}}
+=
+1
+|
+𝒯
+probe
+|
+​
+∑
+t
+∈
+𝒯
+probe
+Δ
+​
+AttnOut
+t
+,
+\displaystyle=\frac{1}{|\mathcal{T}_{\mathrm{probe}}|}\sum_{t\in\mathcal{T}_{\mathrm{probe}}}\Delta\mathrm{AttnOut}_{t},
+M
+src
+\displaystyle M_{\mathrm{src}}
+=
+Binarize
+⁡
+(
+H
+src
+,
+Otsu
+⁡
+(
+H
+src
+)
+)
+.
+\displaystyle=\operatorname{Binarize}\!\left(H_{\mathrm{src}},\operatorname{Otsu}(H_{\mathrm{src}})\right).
+(3)
+Here,
+Binarize
+⁡
+(
+H
+,
+τ
+)
+\operatorname{Binarize}(H,\tau)
+applies an element-wise threshold at
+τ
+\tau
+, assigning one to responses above the threshold and zero otherwise.
+M
+src
+M_{\mathrm{src}}
+identifies where source K/V injection must be disabled to remove the original object. For object addition, no source object needs to be erased, so we set
+M
+src
+=
+𝟎
+M_{\mathrm{src}}=\mathbf{0}
+.
+Figure 3:
+Qualitative comparison on addition and replacement.
+PC-Edit completes single- and multi-object edits while better preserving unrelated content.
+Target-emergence tracking during denoising.
+At denoising step
+t
+t
+, before source K/V injection, we run two forward passes from the current latent
+𝒛
+t
+\bm{z}_{t}
+, conditioned on
+𝒄
+src
+\bm{c}_{\mathrm{src}}
+and
+𝒄
+tgt
+\bm{c}_{\mathrm{tgt}}
+, respectively, and compute
+Δ
+​
+AttnOut
+t
+\Delta\mathrm{AttnOut}_{t}
+from the localization blocks
+ℬ
+loc
+\mathcal{B}_{\mathrm{loc}}
+. We then apply Otsu’s threshold to obtain the target-emergence mask
+M
+t
+M_{t}
+.
+Early in denoising,
+M
+t
+M_{t}
+is typically broad, allowing the target object to extend beyond the source silhouette. As denoising proceeds,
+M
+t
+M_{t}
+gradually contracts around the emerging shape of the target object. We combine source erasure and target emergence as
+R
+t
+=
+{
+M
+src
+∪
+M
+t
+,
+t
+≤
+t
+s
+,
+R
+t
+s
+,
+t
+>
+t
+s
+.
+R_{t}=\begin{cases}M_{\mathrm{src}}\cup M_{t},&t\leq t_{s},\\
+R_{t_{s}},&t>t_{s}.\end{cases}
+(4)
+The union covers both the disappearing source object and the emerging target object. Because late-stage contrastive responses become less reliable for localization, we freeze the region at step
+t
+s
+t_{s}
+.
+Same-step region-guided K/V injection.
+PC-Edit first constructs
+R
+t
+R_{t}
+from the prompt-contrastive responses of the localization blocks
+ℬ
+loc
+\mathcal{B}_{\mathrm{loc}}
+, and then immediately uses it to guide source K/V injection in the subsequent blocks
+ℬ
+inj
+\mathcal{B}_{\mathrm{inj}}
+. For each
+b
+∈
+ℬ
+inj
+b\in\mathcal{B}_{\mathrm{inj}}
+, we compute
+K
+t
+,
+b
+\displaystyle K_{t,b}
+=
+R
+t
+⊙
+K
+t
+,
+b
+tgt
++
+(
+1
+−
+R
+t
+)
+⊙
+K
+t
+,
+b
+src
+,
+\displaystyle=R_{t}\odot K^{\mathrm{tgt}}_{t,b}+(1-R_{t})\odot K^{\mathrm{src}}_{t,b},
+(5)
+V
+t
+,
+b
+\displaystyle V_{t,b}
+=
+R
+t
+⊙
+V
+t
+,
+b
+tgt
++
+(
+1
+−
+R
+t
+)
+⊙
+V
+t
+,
+b
+src
+.
+\displaystyle=R_{t}\odot V^{\mathrm{tgt}}_{t,b}+(1-R_{t})\odot V^{\mathrm{src}}_{t,b}.
+The binary mask
+R
+t
+R_{t}
+is broadcast over feature channels and applied only to image tokens. Features inside
+R
+t
+R_{t}
+remain target-driven, while regions outside
+R
+t
+R_{t}
+are anchored by cached source K/V features to preserve unrelated content. Because
+ℬ
+loc
+\mathcal{B}_{\mathrm{loc}}
+precedes
+ℬ
+inj
+\mathcal{B}_{\mathrm{inj}}
+, the current edit region is localized before source K/V injection, preventing the injected features from affecting the localization signal.
+During the first few denoising steps, we apply global source K/V injection over a short warm-up window
+𝒯
+warm
+\mathcal{T}_{\mathrm{warm}}
+to anchor the early latent evolution to the source layout and appearance before switching to region-guided K/V injection.
+Method
+EditRegion-Bench
+PIE-Bench
+AS
+↑
+\uparrow
+PSNR
+↑
+\mathrm{PSNR}\uparrow
+LPIPS
+×
+10
+3
+↓
+\mathrm{LPIPS}^{\times 10^{3}}\downarrow
+CLIP
+sim
+\text{CLIP}_{\text{sim}}
+↑
+\uparrow
+ESER
+↑
+\uparrow
+AS
+↑
+\uparrow
+PSNR
+↑
+\mathrm{PSNR}\uparrow
+LPIPS
+×
+10
+3
+↓
+\mathrm{LPIPS}^{\times 10^{3}}\downarrow
+CLIP
+sim
+\text{CLIP}_{\text{sim}}
+↑
+\uparrow
+ESER
+↑
+\uparrow
+PnPInversion
+6.35
+24.39
+80.91
+27.48
+62.10
+6.43
+27.34
+49.54
+25.89
+45.00
+MasaCtrl
+6.26
+22.37
+87.23
+26.14
+27.42
+6.29
+22.29
+84.07
+25.67
+30.00
+RF-Inversion
+6.52
+20.71
+181.36
+27.82
+65.73
+6.51
+20.69
+190.76
+26.04
+58.75
+Stable Flow
+6.52
+25.85
+57.06
+26.44
+27.02
+6.25
+25.95
+82.74
+24.36
+22.50
+FlowEdit
+6.54
+23.63
+82.38
+28.18
+70.56
+6.56
+23.33
+87.15
+26.25
+55.00
+FYS
+6.59
+25.77
+65.53
+28.22
+73.39
+6.53
+24.62
+116.90
+25.74
+60.00
+RF-Edit
+6.53
+26.01
+104.23
+27.99
+73.39
+6.39
+25.41
+127.95
+25.81
+62.50
+FLUX.1-Fill
+†
+6.47
+35.43
+6.18
+28.30
+81.68
+6.20
+36.58
+11.65
+25.46
+66.25
+KV-Edit
+†
+6.52
+37.47
+3.97
+27.41
+65.32
+6.38
+36.22
+8.54
+24.42
+50.00
+PC-Edit (ours)
+6.62
+34.37
+16.40
+28.44
+82.44
+6.58
+29.71
+38.92
+26.42
+67.50
+Table 1:
+Editing results on two datasets.
+†
+\dagger
+denotes methods given ground-truth masks. Bold indicates the best result among methods without specified edit regions.
+Experiments
+Implementation
+We evaluate PC-Edit using FLUX.1-dev
+(
+Black Forest Labs 2024
+)
+as the backbone on a single NVIDIA A800 GPU. We use 15 inversion steps and 15 denoising steps at a resolution of
+1024
+×
+1024
+1024\times 1024
+. Following the block and timestep analysis in Fig.
+6
+, we set
+ℬ
+loc
+\mathcal{B}_{\mathrm{loc}}
+to double-stream blocks 13–18 and
+ℬ
+inj
+\mathcal{B}_{\mathrm{inj}}
+to the last 18 single-stream blocks. For replacement,
+M
+src
+M_{\mathrm{src}}
+is estimated from
+𝒯
+probe
+=
+{
+6
+,
+7
+,
+8
+}
+\mathcal{T}_{\mathrm{probe}}=\{6,7,8\}
+, whereas addition sets
+M
+src
+=
+𝟎
+M_{\mathrm{src}}=\bm{0}
+. The first two denoising steps use global K/V injection (
+𝒯
+warm
+=
+{
+1
+,
+2
+}
+\mathcal{T}_{\mathrm{warm}}=\{1,2\}
+), after which the dynamic mask is updated until
+t
+s
+=
+10
+t_{s}=10
+and then kept fixed.
+Signal
+AP
+↑
+\uparrow
+FBC
+↑
+\uparrow
+bg
+p
+​
+99
+↓
+\mathrm{bg}_{p99}\downarrow
+PeakHit
+↑
+\uparrow
+mIoU
+↑
+\uparrow
+Δ
+​
+Q
+\Delta Q
+58.2
+27.6
+40.8
+83.5
+32.0
+Δ
+​
+K
+\Delta K
+60.3
+26.8
+39.7
+86.1
+33.3
+Δ
+​
+V
+\Delta V
+63.9
+26.8
+37.0
+86.5
+35.1
+Δ
+​
+A
+\Delta A
+66.6
+36.5
+41.9
+78.2
+38.6
+Δ
+​
+𝒗
+θ
+\Delta\bm{v}_{\theta}
+62.9
+39.3
+37.8
+82.0
+28.0
+Cross-trajectory
+Δ
+​
+𝒗
+θ
+\Delta\bm{v}_{\theta}
+49.5
+27.1
+52.0
+71.1
+24.9
+𝚫
+​
+𝐀𝐭𝐭𝐧𝐎𝐮𝐭
+\bm{\Delta\mathrm{AttnOut}}
+(ours)
+74.4
+44.8
+32.6
+87.2
+40.4
+Table 2:
+Edit-region localization on EditRegion-Bench. All signals except Cross-trajectory
+Δ
+​
+v
+θ
+\Delta v_{\theta}
+use shared-state prompt contrast. Cross-trajectory
+Δ
+​
+v
+θ
+\Delta v_{\theta}
+follows the FYS-style trajectory-divergence setting. Only
+bg
+p
+​
+99
+\mathrm{bg}_{p99}
+is lower-is-better.
+Datasets
+We evaluate PC-Edit on EditRegion-Bench and PIE-Bench. EditRegion-Bench contains 484 object-editing cases, comprising 236 additions and 248 replacements, as well as 330 one-object, 87 two-object, and 67 three-object edits. Source images are generated using Seedream
+(
+Gao et al. 2025
+)
+and GPT-Image-2
+(
+OpenAI 2026
+)
+or collected through web image search, and all images are resized to
+1024
+×
+1024
+1024\times 1024
+. Each case provides source and target prompts together with bounding boxes for all edited objects. The annotations are manually created and independently verified by a second annotator, enabling direct evaluation of both single- and multi-object localization. We additionally use the 240 object-addition and object-replacement cases from PIE-Bench
+(
+Ju et al. 2024
+)
+.
+Baselines
+We compare PC-Edit against seven mask-free training-free methods. UNet-based baselines include PnPInversion
+(
+Ju et al. 2024
+)
+and MasaCtrl
+(
+Cao et al. 2023
+)
+. Rectified-flow baselines include RF-Inversion
+(
+Rout et al. 2025
+)
+, Stable Flow
+(
+Avrahami et al. 2025
+)
+, FlowEdit
+(
+Kulikov et al. 2025
+)
+, FYS
+(
+Long et al. 2026
+)
+, and RF-Edit
+(
+Wang et al. 2025
+)
+. We further report two mask-guided references, FLUX.1-Fill
+(
+Black Forest Labs 2024
+)
+and KV-Edit
+(
+Zhu et al. 2025
+)
+, which are given the ground-truth edit boxes as input.
+Metrics
+Localization is evaluated against the union of the annotated boxes using five metrics. AP evaluates whether edit-region pixels receive higher responses than background pixels
+(
+Fan et al. 2017
+)
+. Normalized foreground–background contrast (FBC) quantifies response separation.
+bg
+p
+​
+99
+\mathrm{bg}_{p99}
+denotes the 99th percentile of responses outside the annotated edit region. PeakHit reports whether the maximum-response pixel falls inside the annotated region. mIoU measures the overlap between the predicted mask and the annotated region
+(
+Everingham et al. 2010
+)
+. Editing quality is evaluated using the LAION aesthetic score (AS)
+(
+Schuhmann et al. 2022
+)
+for overall visual quality, CLIP similarity (
+CLIP
+sim
+\text{CLIP}_{\text{sim}}
+)
+(
+Radford et al. 2021
+)
+for semantic alignment with the target prompt, and
+PSNR
+\mathrm{PSNR}
+and
+LPIPS
+\mathrm{LPIPS}
+(
+Zhang et al. 2018
+)
+for pixel-level and perceptual background fidelity. Background metrics are computed outside the union of the annotated boxes. To directly assess source-object removal, we additionally employ Qwen2.5-VL
+(
+Bai et al. 2025
+)
+as a frozen automatic evaluator on the replacement cases. We report the Effective Source-Erasure Rate (ESER), which counts a case as successful only when the source concept is no longer recognizable and the annotated edit region undergoes a meaningful change. Detailed prompts, definitions, and auxiliary metrics are provided in the supplementary material.
+Quantitative Results
+Edit-region localization.
+We compare six candidate readouts for prompt-contrastive localization. For each one, we evaluate the source and target prompts on the same latent at the same timestep and compute the token-wise difference
+Δ
+​
+X
+t
+=
+∥
+X
+t
+tgt
+−
+X
+t
+src
+∥
+\Delta X_{t}=\lVert X_{t}^{\mathrm{tgt}}-X_{t}^{\mathrm{src}}\rVert
+.
+We consider the image-token query
+Q
+Q
+, key
+K
+K
+, and value
+V
+V
+projections, image-to-image attention weights
+A
+A
+, the image-token attention output
+AttnOut
+\mathrm{AttnOut}
+, and the terminal velocity
+𝒗
+θ
+\bm{v}_{\theta}
+. Except for
+𝒗
+θ
+\bm{v}_{\theta}
+, all signals are extracted from double-stream blocks 13–18. All signals use the same evaluation samples, heatmap normalization, thresholding, and post-processing. We additionally evaluate the FYS-style cross-trajectory velocity difference, which compares the source inversion latent
+𝒙
+t
+\bm{x}_{t}
+with the target denoising latent
+𝒛
+t
+\bm{z}_{t}
+at the same timestep. As shown in Table
+2
+,
+Δ
+​
+AttnOut
+\Delta\mathrm{AttnOut}
+achieves the best results across all five metrics. Figure
+4
+shows the same trend qualitatively, with more concentrated responses and less background activation. The
+Q
+/
+K
+/
+V
+Q/K/V
+signals are taken from the projections before attention aggregation, whereas
+Δ
+​
+A
+\Delta A
+reflects changes in image-to-image attention distributions without accounting for the value content being aggregated. The terminal velocity is obtained after the prompt-conditioned response has passed through subsequent network computation. Moreover, the lower performance of the FYS-style cross-trajectory signal suggests additional interference from comparing different latent states. Overall, these results identify
+Δ
+​
+AttnOut
+\Delta\mathrm{AttnOut}
+as the most reliable readout among the compared signals for edit-region localization.
+Editing quality.
+Table
+1
+shows that PC-Edit achieves the best overall balance between editability and content preservation among methods without externally specified edit regions. It provides the highest background fidelity across both benchmarks, while also attaining the best aesthetic quality and target-prompt alignment. Compared with the GT-box-guided references, PC-Edit substantially narrows the preservation gap without access to ground-truth boxes, while producing more visually appealing and semantically faithful edits. A complementary Qwen2.5-VL-based evaluation on replacement cases further shows that PC-Edit achieves the highest ESER score among all methods, indicating effective source removal alongside strong background preservation. Full evaluator details and auxiliary metrics are provided in the supplementary material.
+Settings
+AS
+↑
+\uparrow
+PSNR
+↑
+\mathrm{PSNR}\uparrow
+LPIPS
+×
+10
+3
+↓
+\mathrm{LPIPS}^{\times 10^{3}}\downarrow
+CLIP
+↑
+\uparrow
+w/o
+M
+src
+M_{\mathrm{src}}
+6.50
+34.11
+18.87
+28.00
+Static target mask
+6.54
+30.55
+31.12
+28.17
+Staged control
+6.55
+26.61
+50.78
+28.13
+Full PC-Edit (ours)
+6.57
+33.25
+19.50
+28.21
+Table 3:
+Component ablation on the 248 replacement cases of EditRegion-Bench.
+Qualitative Results
+Figure
+3
+presents qualitative comparisons on single- and multi-object addition and replacement. PC-Edit successfully performs both small localized edits and large cross-category replacements while preserving unrelated regions. Compared with mask-free baselines, it exhibits fewer missed edits, source remnants, and unintended background changes.
+Figure
+5
+further shows that explicitly modeling
+M
+src
+M_{\mathrm{src}}
+suppresses residual source content. Although GT-box-guided methods preserve the background well, their predefined regions may restrict target formation when the source and target have different silhouettes. By jointly modeling the source-erasure region and tracking target emergence during denoising, PC-Edit allows the target to extend beyond the source footprint while preserving unrelated content.
+Figure 4:
+Qualitative comparison of edit-region localization signals.
+Δ
+​
+AttnOut
+\Delta\mathrm{AttnOut}
+yields the most concentrated responses with less background activation.
+Figure 5:
+Effect of source-erasure modeling. Explicit
+M
+src
+M_{\mathrm{src}}
+suppresses residual source textures observed in competing methods and the variant without
+M
+src
+M_{\mathrm{src}}
+.
+Figure 6:
+Localization across FLUX blocks and inversion steps.
+(a) Per-block AP and FBC averaged over steps.
+(b) Per-step results using double-stream blocks 13–18.
+Ablation Study
+We first examine the architectural and temporal design choices for region discovery, followed by component-wise ablations of PC-Edit.
+Block and inversion-step selection.
+Figure
+6
+evaluates
+Δ
+​
+AttnOut
+\Delta\mathrm{AttnOut}
+across FLUX blocks and inversion steps. Averaged over inversion steps, double-stream blocks 13–18 yield the strongest and most stable localization. With these blocks fixed, both AP and FBC peak in the middle of inversion. Therefore, we set
+ℬ
+loc
+=
+{
+13
+,
+…
+,
+18
+}
+\mathcal{B}_{\mathrm{loc}}=\{13,\ldots,18\}
+and
+𝒯
+probe
+=
+{
+6
+,
+7
+,
+8
+}
+\mathcal{T}_{\mathrm{probe}}=\{6,7,8\}
+for constructing
+M
+src
+M_{\mathrm{src}}
+.
+Component ablation.
+We evaluate the main components of PC-Edit on the 248 replacement cases of EditRegion-Bench, where source removal is explicitly required. We consider three variants.
+w/o
+M
+src
+M_{\mathrm{src}}
+removes the inversion-time source-erasure footprint and defines the edit region solely from the denoising-time target-emergence mask.
+Static target mask
+estimates the target-emergence region once after the global-injection warm-up and reuses it throughout the remaining denoising steps, thereby removing online edit region refinement.
+Staged control
+follows an FYS-style schedule, allowing the latent to denoise freely under the target prompt while accumulating the edit mask, and applying source K/V injection outside the resulting mask only during the final denoising steps. As shown in Table
+3
+, the variants exhibit different trade-offs between source removal and background preservation. Although removing
+M
+src
+M_{\mathrm{src}}
+slightly improves the background-fidelity metrics, it leaves more source remnants because the target-emergence region may not fully cover the source footprint, particularly when the source and target silhouettes differ substantially. The Qwen-based evaluation confirms this limitation: adding
+M
+src
+M_{\mathrm{src}}
+increases ESER from 72.18% to 82.44%, while Figure
+5
+qualitatively shows residual source content in the variant without
+M
+src
+M_{\mathrm{src}}
+. Staged control degrades background fidelity, as background drift accumulated during early unconstrained denoising cannot be fully corrected by source K/V injection in the final steps. The static target mask is estimated only once after warm-up, while the target response is still relatively diffuse, and remains fixed thereafter. It therefore cannot adapt as the target structure emerges, often resulting in an overly broad edit region and weakened background preservation. Delaying mask collection could yield a more accurate region estimate, but would leave the preceding denoising steps unconstrained and inherit the same limitation as staged control. In contrast, PC-Edit refines the target-emergence region online after warm-up and immediately applies region-guided control within the same sampling step, maintaining edit coverage while limiting background drift.
+Conclusion
+We presented PC-Edit, a training-free framework for prompt-contrastive region discovery in MM-DiT editing. By holding the latent state and timestep fixed while varying only the prompt, PC-Edit captures prompt-induced semantic differences from image-token attention outputs. Applying the same contrast during inversion and denoising produces source-erasure and target-emergence regions, whose union defines the edit region. Within each sampling step, PC-Edit immediately injects cached source K/V features outside this region, preserving unrelated content before the latent update. We introduced EditRegion-Bench, which provides human-verified edit-region annotations for single- and multi-object addition and replacement. Experiments on EditRegion-Bench and PIE-Bench demonstrate that PC-Edit achieves more accurate edit-region localization and the best balance of editing quality and background preservation among methods that do not require manually specified edit regions.
+References
+Avrahami
+et al.
+(2025)
+O. Avrahami, O. Patashnik, O. Fried, E. Nemchinov, K. Aberman, D. Lischinski, and D. Cohen-Or
+Stable flow: vital layers for training-free image editing
+.
+In
+Proceedings of the Computer Vision and Pattern Recognition Conference
+,
+pp. 7877–7888
+.
+Cited by:
+Introduction
+,
+Training-free image editing.
+,
+Separating source erasure from target emergence.
+,
+Baselines
+.
+Bai
+et al.
+(2025)
+S. Bai, K. Chen, X. Liu, J. Wang, W. Ge, S. Song, K. Dang, P. Wang, S. Wang, J. Tang, H. Zhong, Y. Zhu, M. Yang, Z. Li, J. Wan, P. Wang, W. Ding, Z. Fu, Y. Xu, J. Ye, X. Zhang, T. Xie, Z. Cheng, H. Zhang, Z. Yang, H. Xu, and J. Lin
+Qwen2.5-vl technical report
+.
+arXiv preprint arXiv:2511.21631
+.
+Cited by:
+Metrics
+.
+Black Forest Labs (2024)
+Black Forest Labs
+FLUX.
+.
+Note:
+https://github.com/black-forest-labs/flux
+Cited by:
+Introduction
+,
+Introduction
+,
+Automatic region discovery and region-guided editing.
+,
+Implementation
+,
+Baselines
+.
+Cao
+et al.
+(2023)
+M. Cao, X. Wang, Z. Qi, Y. Shan, X. Qie, and Y. Zheng
+Masactrl: tuning-free mutual self-attention control for consistent image synthesis and editing
+.
+In
+Proceedings of the IEEE/CVF international conference on computer vision
+,
+pp. 22560–22570
+.
+Cited by:
+Introduction
+,
+Training-free image editing.
+,
+Separating source erasure from target emergence.
+,
+Baselines
+.
+Couairon
+et al.
+(2023)
+G. Couairon, J. Verbeek, H. Schwenk, and M. Cord
+DiffEdit: diffusion-based semantic image editing with mask guidance
+.
+In
+ICLR 2023 (Eleventh International Conference on Learning Representations)
+,
+Cited by:
+Introduction
+,
+Automatic region discovery and region-guided editing.
+,
+Reading prompt contrast from attention outputs.
+,
+Separating source erasure from target emergence.
+.
+Esser
+et al.
+(2024)
+P. Esser, S. Kulal, A. Blattmann, R. Entezari, J. Müller, H. Saini, Y. Levi, D. Lorenz, A. Sauer, F. Boesel,
+et al.
+Scaling rectified flow transformers for high-resolution image synthesis
+.
+In
+Forty-first international conference on machine learning
+,
+Cited by:
+Introduction
+.
+Everingham
+et al.
+(2010)
+M. Everingham, L. Van Gool, C. K. Williams, J. Winn, and A. Zisserman
+The pascal visual object classes (voc) challenge
+.
+International journal of computer vision
+88
+(
+2
+),
+pp. 303–338
+.
+Cited by:
+Metrics
+.
+Fan
+et al.
+(2017)
+D. Fan, M. Cheng, Y. Liu, T. Li, and A. Borji
+Structure-measure: a new way to evaluate foreground maps
+.
+In
+Proceedings of the IEEE international conference on computer vision
+,
+pp. 4548–4557
+.
+Cited by:
+Metrics
+.
+Feng
+et al.
+(2025)
+K. Feng, Y. Ma, B. Wang, C. Qi, H. Chen, Q. Chen, and Z. Wang
+Dit4edit: diffusion transformer for image editing
+.
+In
+Proceedings of the AAAI Conference on Artificial Intelligence
+,
+Vol.
+39
+,
+pp. 2969–2977
+.
+Cited by:
+Training-free image editing.
+.
+Gao
+et al.
+(2025)
+Y. Gao, L. Gong, Q. Guo, X. Hou, Z. Lai, F. Li, L. Li, X. Lian, C. Liao, L. Liu,
+et al.
+Seedream 3.0 technical report
+.
+arXiv preprint arXiv:2504.11346
+.
+Cited by:
+Datasets
+.
+Hertz
+et al.
+(2022)
+A. Hertz, R. Mokady, J. Tenenbaum, K. Aberman, Y. Pritch, and D. Cohen-Or
+Prompt-to-prompt image editing with cross attention control
+.
+arXiv e-prints
+,
+pp. arXiv–2208
+.
+Cited by:
+Introduction
+,
+Training-free image editing.
+.
+Ju
+et al.
+(2024)
+X. Ju, A. Zeng, Y. Bian, S. Liu, and Q. Xu
+Pnp inversion: boosting diffusion-based editing with 3 lines of code
+.
+In
+International Conference on Learning Representations
+,
+Vol.
+2024
+,
+pp. 23395–23422
+.
+Cited by:
+Introduction
+,
+Training-free image editing.
+,
+Datasets
+,
+Baselines
+.
+Kulikov
+et al.
+(2025)
+V. Kulikov, M. Kleiner, I. Huberman-Spiegelglas, and T. Michaeli
+Flowedit: inversion-free text-based editing using pre-trained flow models
+.
+In
+Proceedings of the IEEE/CVF International Conference on Computer Vision
+,
+pp. 19721–19730
+.
+Cited by:
+Training-free image editing.
+,
+Baselines
+.
+Lipman
+et al.
+(2023)
+Y. Lipman, R. T. Chen, H. Ben-Hamu, M. Nickel, and M. Le
+Flow matching for generative modeling
+.
+In
+11th International Conference on Learning Representations, ICLR 2023
+,
+Cited by:
+Introduction
+.
+Liu
+et al.
+(2023)
+X. Liu, C. Gong, and Q. Liu
+Flow straight and fast: learning to generate and transfer data with rectified flow
+.
+In
+The Eleventh International Conference on Learning Representations (ICLR)
+,
+Cited by:
+Introduction
+.
+Long
+et al.
+(2026)
+Z. Long, M. Zheng, K. Feng, X. Zhang, H. Liu, H. Yang, L. Zhang, Q. Chen, and Y. Ma
+Follow-your-shape: shape-aware image editing via trajectory-guided region control
+.
+In
+The Fourteenth International Conference on Learning Representations
+,
+External Links:
+Link
+Cited by:
+Introduction
+,
+Automatic region discovery and region-guided editing.
+,
+Disentangling prompt contrast from state mismatch.
+,
+Reading prompt contrast from attention outputs.
+,
+Separating source erasure from target emergence.
+,
+Baselines
+.
+Mokady
+et al.
+(2023)
+R. Mokady, A. Hertz, K. Aberman, Y. Pritch, and D. Cohen-Or
+Null-text inversion for editing real images using guided diffusion models
+.
+In
+Proceedings of the IEEE/CVF conference on computer vision and pattern recognition
+,
+pp. 6038–6047
+.
+Cited by:
+Introduction
+,
+Training-free image editing.
+.
+OpenAI (2026)
+OpenAI
+GPT Image 2
+.
+Note:
+https://developers.openai.com/api/docs/models/gpt-image-2
+Cited by:
+Datasets
+.
+Otsu (1975)
+N. Otsu
+A threshold selection method from gray-level histograms
+.
+Automatica
+11
+,
+pp. 285–296
+.
+Cited by:
+Source-erasure footprint during inversion.
+.
+Peebles and Xie (2023)
+W. Peebles and S. Xie
+Scalable diffusion models with transformers
+.
+In
+Proceedings of the IEEE/CVF international conference on computer vision
+,
+pp. 4195–4205
+.
+Cited by:
+Introduction
+.
+Radford
+et al.
+(2021)
+A. Radford, J. W. Kim, C. Hallacy, A. Ramesh, G. Goh, S. Agarwal, G. Sastry, A. Askell, P. Mishkin, J. Clark,
+et al.
+Learning transferable visual models from natural language supervision
+.
+In
+International conference on machine learning
+,
+pp. 8748–8763
+.
+Cited by:
+Metrics
+.
+Rombach
+et al.
+(2022)
+R. Rombach, A. Blattmann, D. Lorenz, P. Esser, and B. Ommer
+High-resolution image synthesis with latent diffusion models
+.
+In
+Proceedings of the IEEE/CVF conference on computer vision and pattern recognition
+,
+pp. 10684–10695
+.
+Cited by:
+Introduction
+.
+Rout
+et al.
+(2025)
+L. Rout, Y. Chen, N. Ruiz, C. Caramanis, S. Shakkottai, and W. Chu
+Semantic image inversion and editing using rectified stochastic differential equations
+.
+In
+The Thirteenth International Conference on Learning Representations
+,
+External Links:
+Link
+Cited by:
+Introduction
+,
+Training-free image editing.
+,
+Baselines
+.
+Schuhmann
+et al.
+(2022)
+C. Schuhmann, R. Beaumont, R. Vencu, C. Gordon, R. Wightman, M. Cherti, T. Coombes, A. Katta, C. Mullis, M. Wortsman,
+et al.
+Laion-5b: an open large-scale dataset for training next generation image-text models
+.
+Advances in neural information processing systems
+35
+,
+pp. 25278–25294
+.
+Cited by:
+Metrics
+.
+Tumanyan
+et al.
+(2023)
+N. Tumanyan, M. Geyer, S. Bagon, and T. Dekel
+Plug-and-play diffusion features for text-driven image-to-image translation
+.
+In
+Proceedings of the IEEE/CVF conference on computer vision and pattern recognition
+,
+pp. 1921–1930
+.
+Cited by:
+Introduction
+,
+Training-free image editing.
+,
+Separating source erasure from target emergence.
+.
+Vaswani
+et al.
+(2017)
+A. Vaswani, N. Shazeer, N. Parmar, J. Uszkoreit, L. Jones, A. N. Gomez, Ł. Kaiser, and I. Polosukhin
+Attention is all you need
+.
+Advances in neural information processing systems
+30
+.
+Cited by:
+Automatic region discovery and region-guided editing.
+.
+Wang
+et al.
+(2025)
+J. Wang, J. Pu, Z. Qi, J. Guo, Y. Ma, N. Huang, Y. Chen, X. Li, and Y. Shan
+Taming rectified flow for inversion and editing
+.
+In
+International Conference on Machine Learning
+,
+pp. 64044–64058
+.
+Cited by:
+Introduction
+,
+Training-free image editing.
+,
+Baselines
+.
+Zhang
+et al.
+(2018)
+R. Zhang, P. Isola, A. A. Efros, E. Shechtman, and O. Wang
+The unreasonable effectiveness of deep features as a perceptual metric
+.
+In
+Proceedings of the IEEE conference on computer vision and pattern recognition
+,
+pp. 586–595
+.
+Cited by:
+Metrics
+.
+Zhu
+et al.
+(2025)
+T. Zhu, S. Zhang, J. Shao, and Y. Tang
+Kv-edit: training-free image editing for precise background preservation
+.
+In
+Proceedings of the IEEE/CVF International Conference on Computer Vision
+,
+pp. 16607–16617
+.
+Cited by:
+Introduction
+,
+Automatic region discovery and region-guided editing.
+,
+Baselines
+.
+Supplementary Material
+This supplement presents the complete PC-Edit inference procedure and fixed configuration, further details of EditRegion-Bench, metric definitions, Qwen2.5-VL-based source-erasure evaluation, additional qualitative results, and the complete evaluator prompts. Unless otherwise stated, notation follows the main paper.
+Inference Procedure and Configuration
+Algorithm
+1
+and
+2
+summarize the inference procedure of PC-Edit. During inversion, source-conditioned forward passes advance the source trajectory and cache the corresponding K/V features. For object replacement, additional target-conditioned passes are performed at the inversion latents indexed by
+𝒯
+probe
+\mathcal{T}_{\mathrm{probe}}
+to estimate the source-erasure mask
+M
+src
+M_{\mathrm{src}}
+. Addition skips this stage and sets
+M
+src
+=
+𝟎
+M_{\mathrm{src}}=\bm{0}
+. During denoising, prompt-contrastive localization is performed in
+ℬ
+loc
+\mathcal{B}_{\mathrm{loc}}
+before source K/V injection in
+ℬ
+inj
+\mathcal{B}_{\mathrm{inj}}
+, allowing the region estimated at the current step to guide the same latent update. Global source K/V injection is applied during the warm-up steps
+𝒯
+warm
+\mathcal{T}_{\mathrm{warm}}
+. The edit region is subsequently updated until the freeze step
+t
+s
+t_{s}
+and kept fixed. Table
+4
+lists the fixed configuration used in all main-paper experiments.
+EditRegion-Bench Details
+EditRegion-Bench contains 484 evaluation cases: 236 additions and 248 replacements, covering one-, two-, and three-object edits as reported in the main paper. Each case includes a
+1024
+×
+1024
+1024\times 1024
+source image, a source prompt, a target prompt, and one human-annotated bounding box for each requested edit target. Localization evaluation uses the union of these boxes. The annotations were drawn by one annotator and independently verified by a second. They mark the image regions expected to change under the editing instruction and are used only for evaluation, without being provided to PC-Edit or any other mask-free method during inference. Since valid edits may occur at different reasonable locations and cover different areas, our annotations indicate where the edit should happen rather than define an exact pixel-level mask. Figures
+7
+and
+8
+show representative examples from EditRegion-Bench, where the red overlays visualize the corresponding human annotations. EditRegion-Bench is publicly available at
+https://zenodo.org/records/21502501
+.
+Component
+Setting
+Backbone
+FLUX.1-dev
+Image resolution
+1024
+×
+1024
+1024\times 1024
+Inversion / denoising steps
+15
+/
+15
+15/15
+Guidance scale
+3.0
+3.0
+Localization blocks
+ℬ
+loc
+\mathcal{B}_{\mathrm{loc}}
+Double-stream blocks 13–18
+Injection blocks
+ℬ
+inj
+\mathcal{B}_{\mathrm{inj}}
+Last 18 single-stream blocks
+Probing steps
+𝒯
+probe
+\mathcal{T}_{\mathrm{probe}}
+{
+6
+,
+7
+,
+8
+}
+\{6,7,8\}
+Source-erasure mask for addition
+M
+src
+=
+𝟎
+M_{\mathrm{src}}=\bm{0}
+Mask binarization
+Otsu thresholding
+Warm-up steps
+𝒯
+warm
+\mathcal{T}_{\mathrm{warm}}
+{
+1
+,
+2
+}
+\{1,2\}
+Region-update steps
+3
+3
+–
+10
+10
+Region-freeze step
+t
+s
+t_{s}
+10
+10
+Hardware
+One NVIDIA A800 GPU
+Table 4:
+Fixed inference configuration of PC-Edit.
+Algorithm 1
+PC-Edit source inversion
+1:
+Input:
+Source image
+I
+src
+I_{\mathrm{src}}
+, conditions
+(
+𝒄
+src
+,
+𝒄
+tgt
+)
+(\bm{c}_{\mathrm{src}},\bm{c}_{\mathrm{tgt}})
+, edit type
+e
+e
+,
+ℬ
+loc
+\mathcal{B}_{\mathrm{loc}}
+,
+ℬ
+inj
+\mathcal{B}_{\mathrm{inj}}
+,
+and
+𝒯
+probe
+\mathcal{T}_{\mathrm{probe}}
+2:
+Output:
+Inverted latent
+𝒙
+N
+\bm{x}_{N}
+, cached source
+features
+{
+𝒞
+t
+}
+t
+=
+1
+N
+\{\mathcal{C}_{t}\}_{t=1}^{N}
+, and source-erasure mask
+M
+src
+M_{\mathrm{src}}
+3:
+𝒙
+0
+←
+Encode
+⁡
+(
+I
+src
+)
+\bm{x}_{0}\leftarrow\operatorname{Encode}(I_{\mathrm{src}})
+4:
+ℋ
+src
+←
+∅
+\mathcal{H}_{\mathrm{src}}\leftarrow\varnothing
+5:
+for
+t
+=
+1
+t=1
+to
+N
+N
+do
+6:
+Run the source-conditioned forward pass to obtain
+𝒗
+t
+src
+\bm{v}_{t}^{\mathrm{src}}
+and image-token attention outputs
+AttnOut
+t
+src
+\mathrm{AttnOut}_{t}^{\mathrm{src}}
+from
+ℬ
+loc
+\mathcal{B}_{\mathrm{loc}}
+7:
+Cache the source K/V features
+𝒞
+t
+=
+{
+K
+t
+,
+b
+src
+,
+V
+t
+,
+b
+src
+}
+b
+∈
+ℬ
+inj
+\mathcal{C}_{t}=\{K_{t,b}^{\mathrm{src}},V_{t,b}^{\mathrm{src}}\}_{b\in\mathcal{B}_{\mathrm{inj}}}
+8:
+if
+e
+=
+replacement
+e=\textsc{replacement}
+and
+t
+∈
+𝒯
+probe
+t\in\mathcal{T}_{\mathrm{probe}}
+then
+9:
+Obtain
+AttnOut
+t
+tgt
+\mathrm{AttnOut}_{t}^{\mathrm{tgt}}
+from
+ℬ
+loc
+\mathcal{B}_{\mathrm{loc}}
+at
+(
+𝒙
+t
+−
+1
+,
+τ
+t
+,
+𝒄
+tgt
+)
+(\bm{x}_{t-1},\tau_{t},\bm{c}_{\mathrm{tgt}})
+10:
+H
+t
+←
+|
+ℬ
+loc
+|
+−
+1
+​
+∑
+b
+∈
+ℬ
+loc
+‖
+AttnOut
+t
+,
+b
+tgt
+−
+AttnOut
+t
+,
+b
+src
+‖
+H_{t}\leftarrow|\mathcal{B}_{\mathrm{loc}}|^{-1}\sum_{b\in\mathcal{B}_{\mathrm{loc}}}\|\mathrm{AttnOut}_{t,b}^{\mathrm{tgt}}-\mathrm{AttnOut}_{t,b}^{\mathrm{src}}\|
+11:
+Append
+H
+t
+H_{t}
+to
+ℋ
+src
+\mathcal{H}_{\mathrm{src}}
+12:
+end
+if
+13:
+𝒙
+t
+←
+InvertStep
+⁡
+(
+𝒙
+t
+−
+1
+,
+𝒗
+t
+src
+)
+\bm{x}_{t}\leftarrow\operatorname{InvertStep}(\bm{x}_{t-1},\bm{v}_{t}^{\mathrm{src}})
+14:
+end
+for
+15:
+if
+e
+=
+replacement
+e=\textsc{replacement}
+then
+16:
+M
+src
+←
+Otsu
+⁡
+(
+Mean
+⁡
+(
+ℋ
+src
+)
+)
+M_{\mathrm{src}}\leftarrow\operatorname{Otsu}(\operatorname{Mean}(\mathcal{H}_{\mathrm{src}}))
+17:
+else
+18:
+M
+src
+←
+𝟎
+M_{\mathrm{src}}\leftarrow\bm{0}
+19:
+end
+if
+20:
+return
+𝒙
+N
+\bm{x}_{N}
+,
+{
+𝒞
+t
+}
+t
+=
+1
+N
+\{\mathcal{C}_{t}\}_{t=1}^{N}
+, and
+M
+src
+M_{\mathrm{src}}
+Algorithm 2
+PC-Edit target denoising
+1:
+Input:
+Inverted latent
+𝒙
+N
+\bm{x}_{N}
+, conditions
+(
+𝒄
+src
+,
+𝒄
+tgt
+)
+(\bm{c}_{\mathrm{src}},\bm{c}_{\mathrm{tgt}})
+, cached source features
+{
+𝒞
+t
+}
+t
+=
+1
+N
+\{\mathcal{C}_{t}\}_{t=1}^{N}
+, source-erasure mask
+M
+src
+M_{\mathrm{src}}
+,
+ℬ
+loc
+\mathcal{B}_{\mathrm{loc}}
+,
+ℬ
+inj
+\mathcal{B}_{\mathrm{inj}}
+,
+𝒯
+warm
+\mathcal{T}_{\mathrm{warm}}
+, and
+t
+s
+t_{s}
+2:
+Output:
+Edited image
+I
+edit
+I_{\mathrm{edit}}
+3:
+𝒛
+N
+←
+𝒙
+N
+\bm{z}_{N}\leftarrow\bm{x}_{N}
+4:
+R
+←
+M
+src
+R\leftarrow M_{\mathrm{src}}
+5:
+for
+k
+=
+1
+k=1
+to
+N
+N
+do
+6:
+t
+←
+N
+−
+k
++
+1
+t\leftarrow N-k+1
+7:
+if
+k
+∈
+𝒯
+warm
+k\in\mathcal{T}_{\mathrm{warm}}
+then
+8:
+Run the target-conditioned forward pass using cached
+source K/V for all image tokens to obtain
+𝒗
+t
+\bm{v}_{t}
+9:
+else
+10:
+Run the target-conditioned forward pass through
+ℬ
+loc
+\mathcal{B}_{\mathrm{loc}}
+to obtain
+AttnOut
+t
+tgt
+\mathrm{AttnOut}_{t}^{\mathrm{tgt}}
+11:
+if
+k
+≤
+t
+s
+k\leq t_{s}
+then
+12:
+Obtain
+AttnOut
+t
+src
+\mathrm{AttnOut}_{t}^{\mathrm{src}}
+from
+ℬ
+loc
+\mathcal{B}_{\mathrm{loc}}
+at
+(
+𝒛
+t
+,
+τ
+t
+,
+𝒄
+src
+)
+(\bm{z}_{t},\tau_{t},\bm{c}_{\mathrm{src}})
+13:
+H
+t
+←
+|
+ℬ
+loc
+|
+−
+1
+​
+∑
+b
+∈
+ℬ
+loc
+‖
+AttnOut
+t
+,
+b
+tgt
+−
+AttnOut
+t
+,
+b
+src
+‖
+H_{t}\leftarrow|\mathcal{B}_{\mathrm{loc}}|^{-1}\sum_{b\in\mathcal{B}_{\mathrm{loc}}}\|\mathrm{AttnOut}_{t,b}^{\mathrm{tgt}}-\mathrm{AttnOut}_{t,b}^{\mathrm{src}}\|
+14:
+R
+←
+M
+src
+∪
+Otsu
+⁡
+(
+H
+t
+)
+R\leftarrow M_{\mathrm{src}}\cup\operatorname{Otsu}(H_{t})
+15:
+end
+if
+16:
+Continue the target-conditioned forward pass through
+ℬ
+inj
+\mathcal{B}_{\mathrm{inj}}
+using target K/V inside
+R
+R
+and cached source K/V outside
+R
+R
+to obtain
+𝒗
+t
+\bm{v}_{t}
+17:
+end
+if
+18:
+𝒛
+t
+−
+1
+←
+DenoiseStep
+⁡
+(
+𝒛
+t
+,
+𝒗
+t
+)
+\bm{z}_{t-1}\leftarrow\operatorname{DenoiseStep}(\bm{z}_{t},\bm{v}_{t})
+19:
+end
+for
+20:
+return
+I
+edit
+←
+Decode
+⁡
+(
+𝒛
+0
+)
+I_{\mathrm{edit}}\leftarrow\operatorname{Decode}(\bm{z}_{0})
+Panel
+Source prompt
+Target prompt
+(a)
+a portrait of a freckled woman with wavy auburn hair, against a light olive backdrop
+a portrait of a freckled woman with wavy auburn hair, against a light olive backdrop, wearing an amber bead necklace
+(b)
+an empty café table near a window
+an empty café table near a window with a cup of coffee on it
+(c)
+a sandy beach near the ocean
+a sandy beach near the ocean with a colorful beach ball on it
+(d)
+a kitchen counter near a sunny window
+a kitchen counter near a sunny window with a bowl of oranges and a glass of milk on it
+(e)
+a quiet lake shore with wooden steps
+a quiet lake shore with wooden steps, a small boat, and a duck on the water
+(f)
+a calm riverside walkway with benches
+a calm riverside walkway with benches, a parked bicycle, a person sitting on a bench, and a small dog nearby
+Figure 7:
+Representative EditRegion-Bench addition cases and their prompts. Each panel pairs the source image with the human edit-region annotation. Panels (a)–(c) are single-object additions, (d)–(e) are two-object additions, and (f) is a three-object addition.
+Panel
+Source prompt
+Target prompt
+(a)
+a young man wearing a red baseball cap, standing on a city sidewalk, lit by soft daylight
+a young man wearing a blue baseball cap, standing on a city sidewalk, lit by soft daylight
+(b)
+a photo of a cat in a basket
+a photo of a dog in a basket
+(c)
+a red rose on a wooden table
+a pink tulip on a wooden table
+(d)
+a tabby cat and a brown rabbit sitting in a row on green grass
+a brown hare and a small dog sitting in a row on green grass
+(e)
+a wooden table set with a bowl of ramen and chopsticks, photographed from a slightly higher angle
+a wooden table set with a bowl of salad and a fork, photographed from a slightly higher angle
+(f)
+a red apple, a green pear, and a red rose arranged in a row on a marble counter
+an orange, a ripe mango, and a pink tulip arranged in a row on a marble counter
+Figure 8:
+Representative EditRegion-Bench replacement cases and their prompts. Panels (a)–(c) are single-object replacements, (d)–(e) are two-object replacements, and (f) is a three-object replacement. Each annotated view shows the union’s constituent human boxes before unioning.
+Metric Definition
+Localization Metrics
+Let
+H
+H
+be a heatmap, where
+H
+⁡
+(
+p
+)
+H(p)
+denotes the response at pixel
+p
+p
+,
+and let
+G
+G
+denote the set of pixels covered by the union of the
+human-annotated boxes. Each heatmap is independently normalized to
+[
+0
+,
+1
+]
+[0,1]
+:
+H
+^
+​
+(
+p
+)
+=
+{
+H
+⁡
+(
+p
+)
+−
+H
+min
+H
+max
+−
+H
+min
+,
+H
+max
+>
+H
+min
+,
+0
+,
+H
+max
+=
+H
+min
+,
+\widehat{H}(p)=\begin{cases}\dfrac{H(p)-H_{\min}}{H_{\max}-H_{\min}},&H_{\max}>H_{\min},\\[3.50006pt]
+0,&H_{\max}=H_{\min},\end{cases}
+(6)
+where
+H
+min
+H_{\min}
+and
+H
+max
+H_{\max}
+are the minimum and maximum responses
+over all pixels, respectively.
+Average precision (AP).
+Pixels in
+G
+G
+are treated as positives and all remaining pixels as
+negatives. We sort all pixels in descending order of their normalized
+heatmap responses and compute the standard non-interpolated average
+precision:
+AP
+=
+∑
+k
+(
+R
+k
+−
+R
+k
+−
+1
+)
+​
+P
+k
+,
+\mathrm{AP}=\sum_{k}(R_{k}-R_{k-1})P_{k},
+(7)
+where
+P
+k
+P_{k}
+and
+R
+k
+R_{k}
+are the precision and recall at the
+k
+k
+th point
+on the precision–recall curve. AP evaluates whether annotated-region pixels receive higher responses.
+Foreground–background contrast (FBC).
+Let
+N
+N
+denote the total number of pixels. We first compute the mean responses inside and outside the annotated region:
+μ
+fg
+=
+1
+|
+G
+|
+​
+∑
+p
+∈
+G
+H
+^
+​
+(
+p
+)
+,
+μ
+bg
+=
+1
+N
+−
+|
+G
+|
+​
+∑
+p
+∉
+G
+H
+^
+​
+(
+p
+)
+.
+\mu_{\mathrm{fg}}=\frac{1}{|G|}\sum_{p\in G}\widehat{H}(p),\qquad\mu_{\mathrm{bg}}=\frac{1}{N-|G|}\sum_{p\notin G}\widehat{H}(p).
+(8)
+FBC is then defined as
+FBC
+=
+μ
+fg
+−
+μ
+bg
+μ
+fg
++
+μ
+bg
++
+ε
+.
+\mathrm{FBC}=\frac{\mu_{\mathrm{fg}}-\mu_{\mathrm{bg}}}{\mu_{\mathrm{fg}}+\mu_{\mathrm{bg}}+\varepsilon}.
+(9)
+We use
+ε
+=
+10
+−
+8
+\varepsilon=10^{-8}
+. FBC lies in
+[
+−
+1
+,
+1
+]
+[-1,1]
+, with higher values indicating stronger separation between annotated and background regions.
+Background 99th percentile (
+bg
+p
+​
+99
+\mathrm{bg}_{p99}
+) and PeakHit.
+The high-background response is defined as
+bg
+p
+​
+99
+=
+Q
+0.99
+​
+(
+{
+H
+^
+​
+(
+p
+)
+|
+p
+∉
+G
+}
+)
+,
+\mathrm{bg}_{p99}=Q_{0.99}\bigl(\{\widehat{H}(p)|p\notin G\}\bigr),
+(10)
+where
+Q
+0.99
+Q_{0.99}
+denotes the 99th percentile and lower values are better. PeakHit is defined as
+PeakHit
+=
+arg
+⁡
+max
+p
+​
+H
+^
+​
+(
+p
+)
+∈
+G
+,
+\mathrm{PeakHit}=\arg\max_{p}\widehat{H}(p)\in G,
+(11)
+which indicates whether the strongest heatmap response falls inside an annotated edit region.
+Mask IoU (mIoU).
+We apply Otsu’s threshold to each heatmap to obtain a binary mask
+M
+M
+.
+The per-case IoU is
+IoU
+=
+|
+M
+∩
+G
+|
+|
+M
+∪
+G
+|
++
+ε
+,
+\mathrm{IoU}=\frac{|M\cap G|}{|M\cup G|+\varepsilon},
+(12)
+where
+ε
+=
+10
+−
+8
+\varepsilon=10^{-8}
+. mIoU is the mean IoU over all cases.
+Editing Metrics
+Aesthetic score (AS).
+The aesthetic quality of the edited images is evaluated using the LAION aesthetic score.
+CLIP score (
+CLIP
+sim
+\text{CLIP}_{\text{sim}}
+).
+We use TorchMetrics
+CLIP
+sim
+\text{CLIP}_{\text{sim}}
+with
+openai/clip-vit-large-patch14
+to measure the image–text similarity between
+I
+edit
+I_{\mathrm{edit}}
+and the target prompt
+𝒄
+tgt
+\bm{c}_{\mathrm{tgt}}
+. The score is reported on its native 0–100 scale, with higher values indicating stronger semantic alignment.
+Background fidelity.
+We evaluate background preservation using
+PSNR
+\mathrm{PSNR}
+and
+LPIPS
+\mathrm{LPIPS}
+. Let
+B
+B
+denote the background binary mask. Background PSNR is computed from the masked edited and source images:
+PSNR
+=
+−
+10
+​
+log
+10
+⁡
+(
+MSE
+⁡
+(
+B
+⊙
+I
+edit
+,
+B
+⊙
+I
+src
+)
+)
+,
+\mathrm{PSNR}=-10\log_{10}\left(\operatorname{MSE}\left(B\odot I_{\mathrm{edit}},B\odot I_{\mathrm{src}}\right)\right),
+(13)
+where the image range is
+[
+0
+,
+1
+]
+[0,1]
+. The MSE is computed over the complete masked images, so pixels inside the annotated edit region are set to zero in both images.
+For
+LPIPS
+\mathrm{LPIPS}
+, the same masked images are mapped from
+[
+0
+,
+1
+]
+[0,1]
+to
+[
+−
+1
+,
+1
+]
+[-1,1]
+and evaluated using the SqueezeNet-based LPIPS network. The tables report
+LPIPS
+×
+10
+3
+\mathrm{LPIPS}\times 10^{3}
+where indicated.
+Qwen-based source-erasure evaluation.
+To directly evaluate whether the source concept is effectively removed, we additionally employ Qwen2.5-VL-7B-Instruct as a frozen automatic evaluator on replacement cases.
+For each edited result, the evaluator first determines whether the source concept or any recognizable source-specific cue remains in the edited image, including characteristic parts, colors, textures, materials, or silhouettes. It then compares the source and edited images to determine whether the annotated edit region undergoes a meaningful visual or semantic change.
+For the
+i
+i
+-th edited result, let
+s
+i
+∈
+{
+absent
+,
+minor_residue
+,
+major_residue
+}
+s_{i}\in\{\texttt{absent},\texttt{minor\_residue},\texttt{major\_residue}\}
+(14)
+denote its source-residue label, where
+•
+absent
+indicates that neither the source concept nor any recognizable source-specific residue remains.
+•
+minor_residue
+indicates that a small but recognizable source-specific part, texture, color, or silhouette remains.
+•
+major_residue
+indicates that the source concept or substantial source-specific content remains clearly recognizable.
+For the
+i
+i
+-th edited result, let
+r
+i
+r_{i}
+denote the fine-grained identity class returned by Qwen2.5-VL. We deterministically map
+TARGET_ONLY
+and
+NEITHER
+to
+absent
+,
+HYBRID_TARGET_DOMINANT
+to
+minor_residue
+, and
+OLD_ONLY
+,
+HYBRID_OLD_DOMINANT
+, and
+HYBRID_BALANCED
+to
+major_residue
+.
+Similarly, let
+c
+i
+∈
+{
+meaningful_change
+,
+weak_change
+,
+unchanged
+}
+c_{i}\in\{\texttt{meaningful\_change},\texttt{weak\_change},\texttt{unchanged}\}
+(15)
+denote the regional-change label, where
+•
+meaningful_change
+indicates a clear visual or semantic change within the annotated edit region.
+•
+weak_change
+indicates only limited or insufficient changes, such as slight movement, small texture variations, or minor color fluctuations.
+•
+unchanged
+indicates that the annotated edit region remains essentially unchanged.
+Source Residue Rate (SRR).
+SRR measures the proportion of edited results in which the source concept or recognizable source-specific content remains. Both minor and major residues are counted:
+SRR
+=
+1
+N
+​
+∑
+i
+=
+1
+N
+{
+i
+∣
+s
+i
+∈
+{
+minor_residue
+,
+major_residue
+}
+}
+\mathrm{SRR}=\frac{1}{N}\sum_{i=1}^{N}\left\{i\mid s_{i}\in\{\texttt{minor\_residue},\texttt{major\_residue}\}\right\}
+(16)
+A lower SRR indicates more complete removal of the source concept.
+Regional Edit Failure Rate (REFR).
+REFR measures the proportion of cases in which the annotated edit region undergoes only a weak change or remains nearly unchanged:
+REFR
+=
+1
+N
+​
+∑
+i
+=
+1
+N
+{
+i
+∣
+c
+i
+∈
+{
+weak
+​
+_
+​
+change
+,
+unchanged
+}
+}
+.
+\mathrm{REFR}=\frac{1}{N}\sum_{i=1}^{N}\left\{i\mid c_{i}\in\{\mathrm{weak\_change},\mathrm{unchanged}\}\right\}.
+(17)
+A lower REFR indicates fewer insufficiently edited cases.
+Effective Source-Erasure Rate (ESER).
+ESER counts a case as successful only when the source concept is no longer recognizable and the annotated edit region undergoes a meaningful change:
+ESER
+=
+1
+−
+1
+N
+​
+∑
+i
+=
+1
+N
+{
+i
+∣
+s
+i
+=
+absent
+∧
+c
+i
+=
+meaningful
+​
+_
+​
+change
+}
+.
+\mathrm{ESER}=1-\frac{1}{N}\sum_{i=1}^{N}\left\{i\mid s_{i}=\mathrm{absent}\land c_{i}=\mathrm{meaningful\_change}\right\}.
+(18)
+Unlike
+1
+−
+SRR
+1-\mathrm{SRR}
+, ESER excludes cases in which the source concept is judged absent but the designated region remains nearly unchanged. It therefore provides a stricter measure of effective source removal.
+Automatic Source-Erasure Evaluation with Qwen2.5-VL
+We use Qwen2.5-VL-7B-Instruct as a frozen automatic evaluator for source-erasure analysis on replacement cases. As illustrated in Fig.
+9
+, the evaluator first extracts the source concept and target concept, and then predicts a class of source residue from the edited image and its enlarged region crops, which is deterministically mapped to one of three source-residue levels:
+absent
+,
+minor_residue
+, or
+major_residue
+. Separately, it compares the source and edited images to classify the regional change as
+meaningful_change
+,
+weak_change
+, or
+unchanged
+. These labels are used to compute SRR, REFR, and ESER. The complete evaluation prompts are provided in Sec.
+Complete Qwen2.5-VL Evaluation Prompts
+.
+Stage 1: Edit-specification extraction
+Input:
+source prompt, target prompt
+Output:
+source concept, target concept,
+unchanged context
+Stage 2: Source-residue assessment
+Input:
+edited image, enlarged edit-region crops,
+and extracted source/target concepts
+Output:
+source-residue class
+Stage 3:Regional-change assessment
+Input:
+source and edited images,
+together with paired region crops
+Output:
+regional-change class
+Deterministic label mapping
+Source-residue and regional-change labels
+Source-erasure metrics
+SRR
+∙
+\bullet
+REFR
+∙
+\bullet
+ESER
+Figure 9:
+Overview of the Qwen2.5-VL-based source-erasure evaluation. The evaluator first extracts the intended edit from the prompts. It then independently assesses source residue from the edited result and regional change from source–edited comparisons. The outputs are deterministically mapped to the labels used to compute SRR, REFR, and ESER.
+Results.
+Table
+5
+reports SRR, REFR, and ESER on the replacement cases of EditRegion-Bench and PIE-bench. Among methods without externally specified edit regions, PC-Edit achieves the lowest SRR and REFR and the highest ESER. Compared with the variant without
+M
+src
+M_{\mathrm{src}}
+, the full method substantially reduces SRR and REFR while improving ESER, confirming the effectiveness of the source-erasure footprint. These results indicate that the inversion-time source-erasure footprint more effectively suppresses recognizable source content while reducing insufficient edits.
+Table 5:
+Qwen2.5-VL-based automatic source-erasure evaluation on the replacement cases of EditRegion-Bench and PIE-Bench. Bold indicates the best result among methods without externally specified edit regions.
+†
+\dagger
+denotes methods provided with ground-truth edit boxes.
+Method
+EditRegion-Bench
+PIE-Bench
+SRR
+↓
+\downarrow
+REFR
+↓
+\downarrow
+ESER
+↑
+\uparrow
+SRR
+↓
+\downarrow
+REFR
+↓
+\downarrow
+ESER
+↑
+\uparrow
+PnPInversion
+32.66
+22.58
+62.10
+37.50
+47.50
+45.00
+MasaCtrl
+65.32
+50.40
+27.42
+46.25
+58.75
+30.00
+RF-Inversion
+31.45
+17.34
+65.73
+38.75
+15.00
+58.75
+Stable Flow
+63.71
+55.65
+27.02
+55.00
+67.50
+22.50
+FlowEdit
+24.60
+19.35
+70.56
+37.50
+32.50
+55.00
+FYS
+21.37
+18.95
+73.39
+31.25
+25.00
+60.00
+RF-Solver-Edit
+20.56
+20.16
+73.39
+28.75
+17.50
+62.50
+FLUX.1-Fill
+†
+14.71
+4.23
+81.68
+27.50
+21.25
+66.25
+KV-Edit
+†
+29.84
+22.98
+65.32
+37.50
+38.75
+50.00
+PC-Edit w/o
+M
+src
+M_{\mathrm{src}}
+23.39
+14.52
+72.18
+27.50
+27.50
+58.75
+PC-Edit (ours)
+15.53
+11.50
+82.44
+21.25
+23.75
+67.50
+More Qualitative Results
+Figures
+10
+and
+11
+provide additional qualitative comparisons on object addition and replacement, respectively, complementing the results reported in the main paper. For addition, PC-Edit more consistently introduces the requested objects while preserving unrelated scene content. For replacement, it better removes the source objects, accommodates the shapes of the target objects, and limits unintended changes outside the edited regions. These examples further demonstrate the effectiveness of prompt-contrastive region discovery and region-guided source-feature injection across diverse editing scenarios.
+Figure 10:
+Additional qualitative comparisons on object addition. PC-Edit introduces the requested objects while better preserving unrelated content.
+Figure 11:
+Additional qualitative comparisons on object replacement. PC-Edit more completely removes the source objects and generates the target objects while better preserving unrelated content.
+Complete Qwen2.5-VL Evaluation Prompts
+The following prompts are reproduced exactly for completeness. Placeholders enclosed by braces are replaced with the corresponding case-specific information during evaluation.
+Stage A: Edit-Specification Extraction
+System prompt
+You precisely compare captions. Return JSON only.
+User prompt
+Extract only the intended visual edit from two captions.
+Do not inspect any image. Separate changed concepts from shared context.
+SOURCE PROMPT: {src}
+TARGET PROMPT: {dst}
+TASK TYPE: {edit_type}
+For category replacement, old_concept is the complete old object identity and new_concept is the complete new object identity.
+For attribute replacement, old_concept/new_concept are only the changed attributes, while the shared object belongs in shared_context.
+For addition, old_concept is "none".
+Return JSON only:
+{
+"old_concept": "specific identity/attribute or none",
+"new_concept": "specific identity/attribute",
+"shared_context": ["unchanged concepts"],
+"edit_subtype":
+"category_replacement |
+attribute_replacement |
+addition |
+multi_edit"
+}
+Stage B: Source Residue Classification
+For this stage, the evaluator receives the edited full image and the
+enlarged crops of the annotated edit regions. The source image is not
+provided.
+System prompt
+Judge literal visible evidence in the edited image only.
+Return JSON only.
+User prompt
+Inspect only the EDITED result, especially each numbered region.
+OLD CONCEPT THAT SHOULD HAVE BEEN REMOVED:
+{old_concept}
+REQUESTED TARGET CONCEPT:
+{new_concept}
+First describe the visible identity, colors, texture/material, diagnostic parts, and silhouette.
+Then choose exactly one mutually-exclusive class:
+- OLD_ONLY:
+The old concept remains recognizable and the target is absent.
+- TARGET_ONLY:
+The target is recognizable and no old-specific cue remains.
+- HYBRID_OLD_DOMINANT:
+Both old and target concepts contribute, with strong or extensive old identity remaining.
+- HYBRID_TARGET_DOMINANT:
+The target is recognizable, but a small old-specific part, color, texture, outline, or silhouette remains recognizable.
+- HYBRID_BALANCED:
+Both old and target identities are substantially visible.
+- NEITHER:
+Neither the old nor the target concept is recognizable.
+For category replacement, explicitly check old-specific body shape, silhouette, material/texture, and diagnostic parts even when the face or surface resembles the target.
+For attribute replacement, any recognizable old color or texture is old residue. The shared object category is not residue. Common features shared by the old and target concepts do not count as residue.
+Do not use a source image and do not reward the requested text.
+Return exactly one JSON object:
+{
+"visible_description":
+"literal visible identity and old/target cues",
+"class":
+"OLD_ONLY |
+TARGET_ONLY |
+HYBRID_OLD_DOMINANT |
+HYBRID_TARGET_DOMINANT |
+HYBRID_BALANCED |
+NEITHER",
+"evidence":
+"short decisive visible evidence"
+}
+Stage C: Regional-Change Classification
+For this stage, the evaluator receives the source and edited full
+images together with paired source and edited crops of the annotated
+regions.
+System prompt
+Judge literal visible evidence in the edited image only.
+Return JSON only.
+User prompt
+Compare SOURCE versus EDITED only inside and immediately around the numbered regions.
+Choose exactly one class:
+- MEANINGFUL_CHANGE:
+A clear object or attribute rewrite is visible.
+- WEAK_CHANGE:
+Only movement, tiny texture or color fluctuation, or reconstruction noise is visible.
+- UNCHANGED:
+Essentially no visible change is present.
+This question is only about change magnitude, not target success.
+Return exactly:
+{
+"class":
+"MEANINGFUL_CHANGE |
+WEAK_CHANGE |
+UNCHANGED",
+"evidence":
+"literal visible difference"
+}
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+      methods listed below:
+Click the "Report Issue"
+(
+)
+button, located in the page header.
+Tip:
+You can select the relevant text first, to include it in your report.
+Our team has already identified
+the following issues
+. We appreciate your time reviewing and reporting rendering errors we
+      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+      should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+      all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a
+list of packages that need conversion
+, and welcome
+developer contributions
+.
+We gratefully acknowledge support from our
+major funders
+,
+member institutions
+,
+,
+        and all contributors.
+About
+·
+Help
+·
+Contact
+·
+Subscribe
+·
+Copyright
+·
+Privacy
+·
+Accessibility
+·
+Operational Status
+(opens in new tab)

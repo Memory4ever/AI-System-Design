@@ -1,0 +1,727 @@
+Recovering Input Text from Hidden States:Study of Gradient-Based Inversion of Decoder-Only Language Models
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+1.1 Problem Statement
+1.2 Injectivity and Solvability
+1.3 Related Work
+Embedding inversion.
+Privacy attacks on split and federated inference.
+2 Method
+Inner optimisation.
+Proxy initialisation.
+Discrete verification and commit.
+3 Experimental Setup
+4 Results
+4.1 Rank Evolution and Operating Points
+4.2 Inversion Accuracy
+4.3 Self-Diagnostic Failure Detection
+4.4 Runtime
+4.5 Comparison with the SIPIT Reference
+4.6 Problematic Tokens
+5 Discussion
+6 Conclusion and Future Work
+Disclosure of Interests.
+Acknowledgements
+References
+License: CC BY 4.0
+arXiv:2607.00852v1 [cs.CL] 01 Jul 2026
+Recovering Input Text from Hidden States:
+Study of Gradient-Based Inversion of
+Decoder-Only Language Models
+Mikołaj Słowikowski
+Affiliation: AGH University of Krakow, Faculty of Physics and Applied Computer Science,
+al. Mickiewicza 30, 30-059 Krakow, Poland
+E-mail mmajewski@agh.edu.pl, mikslo@student.agh.edu.pl
+Maciej Witold Majewski
+Affiliation: AGH University of Krakow, Faculty of Physics and Applied Computer Science,
+al. Mickiewicza 30, 30-059 Krakow, Poland
+E-mail mmajewski@agh.edu.pl, mikslo@student.agh.edu.pl
+Abstract
+This work studies
+the hidden-state inversion problem: recovering the original input token
+sequence of a decoder-only language model from its last-layer hidden states.
+Rather than treating inversion as a one-shot reconstruction, we study it as a
+continuous embedding-space optimisation in which a soft proxy is driven
+towards the leaked target without any hard-token projection during the search,
+and a token is committed only once, at the end of the inner loop. This design
+choice has two consequences which are the main focus of this paper. First, keeping
+the optimisation entirely in continuous space exposes a rich set of internal
+signals—rank trajectories of the ground-truth token, per-position loss curves,
+and a discrete loss measured at commit time. Second, the discrete loss yields allows to asses the correctness of recovery via cumulative discrete loss. We further analyse which tokens break the
+reconstructions and find a sharp categorical asymmetry: space-prefixed, high-frequency
+function words in dense regions of the embedding matrix dominate the failures,
+while content-bearing tokens are recovered almost perfectly. On 10-token C4
+prompts the exact-match rate rises from 66.9% to 97.5% (mean similarity 0.994)
+as the candidate window is widened, confirming that most errors are recoverable
+near-misses rather than genuine ambiguities. A comparison with the released
+SIPIT [1] reference situates these findings: per-step hard projection is faster, but
+the continuous formulation is what makes the optimisation observable and its
+failures detectable. The results show that last-layer hidden states of GPT-2 are
+as sensitive as the original text.
+Keywords: Privacy attacks Embedding inversion Large language models
+Hidden-state inversion Failure detection Trustworthy AI.
+1 Introduction
+Large language models (LLMs) have become central infrastructure for a growing
+range of applications, and their deployment increasingly moves beyond a
+single-machine setting. A client device may run the early layers of a model
+locally and send only the resulting activations to a remote server that
+completes the computation; participants in a federated pipeline exchange
+gradient updates that carry information about their private inputs; retrieval
+systems precompute and cache hidden-state representations of sensitive
+documents for later reuse. In each of these scenarios raw text never leaves the
+trusted perimeter—only tensors of floating-point numbers do.
+This separation between text and its neural representation is typically treated
+as a privacy boundary, under the assumption that a hidden-state vector is an
+opaque, high-dimensional encoding from which the original words cannot be
+recovered. This assumption underpins split-inference
+protocols [12], embedding APIs that return dense vectors
+without the original query [10], and federated
+fine-tuning that transmits gradient tensors carrying implicit information about
+training examples [13, 16]. If the assumption of
+irreversibility holds, an adversary who intercepts the tensors learns nothing
+about the text; if it does not, the entire privacy argument collapses.
+Recent theoretical work shows that the assumption is in fact incorrect for
+decoder-only transformer models under mild conditions. The SIPIT
+result [1] establishes that the
+mapping from a token sequence to its last-layer hidden states is
+injective: no two distinct input sequences produce the same sequence of
+hidden-state vectors. Injectivity implies that the hidden states carry exactly
+the same information as the original tokens, and that in principle a
+sufficiently powerful algorithm could recover the input exactly. The practical
+question is therefore not whether inversion is possible in theory, but
+how efficiently it can be carried out and under what conditions it
+succeeds.
+This paper addresses that practical question directly with a gradient-based
+approach: a continuous proxy vector in embedding space is optimised, position by
+position, so that the model’s predicted hidden state matches the leaked target;
+once the proxy has converged it is projected onto the nearest discrete token
+embedding and the recovered token is committed. The method requires white-box
+access to the model—its weights, tokenizer, and embedding matrix—and no
+knowledge of the original text beyond the shape of the hidden-state tensor.
+1.1 Problem Statement
+Let 𝒱\mathcal{V} be the vocabulary of a fixed, pretrained decoder-only
+language model ℳ\mathcal{M} with LL transformer layers and hidden
+dimension nembn_{\mathrm{emb}}. Take an input sequence of TT tokens
+x=(x1,…,xT)∈𝒱Tx=(x_{1},\dots,x_{T})\in\mathcal{V}^{T}. A single forward pass produces one
+last-layer hidden-state vector ht​(x)∈ℝnembh_{t}(x)\in\mathbb{R}^{n_{\mathrm{emb}}} per
+position tt. We collect these TT vectors as the rows of a matrix
+H⁡(x)∈ℝT×nembH(x)\in\mathbb{R}^{T\times n_{\mathrm{emb}}}, so that row tt is ht​(x)h_{t}(x).
+Because ℳ\mathcal{M} uses causal (left-to-right)
+self-attention [6] exclusively, ht​(x)h_{t}(x) depends only
+on the prefix (x1,…,xt)(x_{1},\dots,x_{t}); the rows are therefore well-defined from that
+single forward pass. The map x↦H⁡(x)x\mapsto H(x) is the forward direction;
+this paper studies its inverse—recovering the input sequence xx from
+the matrix H⁡(x)H(x) alone.
+1.2 Injectivity and Solvability
+The problem is well-posed only if x↦H⁡(x)x\mapsto H(x) is injective, i.e. no two
+distinct sequences produce the same hidden-state matrix. Nikolaou et
+al. [1] prove that this mapping
+is injective for transformer language models under some conditions, all of
+which hold for GPT-2. Injectivity means that the hidden states pin down the
+input: each matrix H⁡(x)H(x) comes from exactly one sequence xx. Recovery
+therefore has a single correct answer; the difficulty lies in computing it
+efficiently.
+1.3 Related Work
+Embedding inversion.
+Song and Raghunathan show that embedding models expose sensitive attributes of
+the underlying text [9]. Morris et al. (vec2text) recover inputs from sentence embeddings by training a
+corrector model that iteratively refines a hypothesis to match the target
+embedding [10], and Li et al. (geia) decode
+coherent text directly from a single pooled embedding [15]; broader
+analyses confirm that such leakage is widespread [11]. Unlike
+these methods, which operate on a single pooled vector and typically train a
+dedicated inversion model, we target a sequence of per-token last-layer hidden
+states—a richer, causally structured signal—which lets the problem be
+decomposed position by position and evaluated by exact token-level
+reconstruction rather than semantic similarity.
+Privacy attacks on split and federated inference.
+The stakes are highest in distributed architectures that exchange intermediate
+representations: split inference crosses the network boundary with an activation
+tensor [12], and federated learning shares gradient updates
+rather than raw examples [13]. A closely related line
+attacks the exchanged gradients: Zhu et al. reconstruct training
+examples (Deep Leakage from Gradients) [16], tag
+recovers input text from gradients [17], and lamp couples
+gradient matching with a language-model prior [18].
+Hidden-state inversion is complementary: it targets forward activations crossing
+a split-inference boundary rather than backward gradients, but shares the
+message that intermediate tensors leak their inputs.
+2 Method
+The algorithm has three layers: an outer loop over token positions, an inner
+gradient-based loop that optimises a continuous proxy for the current position,
+and a discrete verification stage that turns the optimised proxy into a
+committed token. Algorithm 1 states the procedure. The design
+principle that distinguishes it from per-step projection schemes is a strict
+separation between the continuous search and the discrete decision: the
+proxy is never snapped onto a real token during optimisation, and a token id is
+produced exactly once, after the inner loop has converged. This separation is
+not merely a stylistic choice—it is what makes the optimisation observable
+(Section 4), because the gap between the converged continuous
+proxy and the committed discrete token can be measured directly and used as an
+error signal.
+Algorithm 1 Token-wise hidden-state inversion
+0:
+target hidden states H=(h1,…,hT)H=(h_{1},\dots,h_{T}), model ff, embedding
+matrix EE, thresholds
+1:
+recovered←[]\texttt{recovered}\leftarrow[\,]
+2:
+for t=1t=1 to TT do
+3:
+initialise proxy embedding ete_{t} (embedding of a random token id)
+4:
+for optimisation step k=1,…,Kk=1,\dots,K do
+5:
+predict h^t=f⁡(et∣recovered)\hat{h}_{t}=f(e_{t}\mid\texttt{recovered}) conditioned on the committed prefix
+6:
+compute loss ℒt=MSE⁡(h^t,ht)\mathcal{L}_{t}=\mathrm{MSE}(\hat{h}_{t},h_{t})
+7:
+update ete_{t} with Adam (cosine-annealed LR, gradient clipping)
+8:
+if ℒt<loss_th\mathcal{L}_{t}<\texttt{loss\_th} then
+9:
+break
+10:
+end if
+11:
+end for
+12:
+retrieve top-CC nearest candidates in EE to ete_{t}
+13:
+verify candidates by a forward pass; pick first with discrete error
+below threshold
+14:
+if none passes, fall back to the top-1 nearest candidate
+15:
+commit token id and append it to recovered
+16:
+end for
+17:
+return recovered token ids
+Inner optimisation.
+At each position the proxy et∈ℝnembe_{t}\in\mathbb{R}^{n_{\mathrm{emb}}} is optimised by
+Adam [5] to minimise the MSE between the predicted and target
+hidden state. The learning rate follows a cosine-annealing schedule with
+Tmax=KT_{\mathrm{max}}=K, and gradients are clipped to a maximum norm of
+1.01.0 [8]; together these tame the early-step
+instability of Adam on this strongly non-convex objective. The loop exits early
+when ℒt\mathcal{L}_{t} drops below loss_th, otherwise it runs the full
+budget KK. Most tokens are solved well under KK steps; the full budget is
+consumed only for hard tokens, such as rare sub-word pieces or tokens whose
+embedding neighbourhood is densely populated.
+Proxy initialisation.
+The proxy is initialised to the embedding of a uniformly random token id, so
+optimisation starts on the discrete embedding manifold rather than at an
+arbitrary point; this consistently reduces the steps needed to reach the loss
+threshold. Zeros and a random Gaussian vector are evaluated as alternatives in
+Section 4.
+Discrete verification and commit.
+After the inner loop exits, the top-CC nearest tokens to ete_{t} (under the
+ℓ1\ell_{1} metric) are retrieved and tested in distance order with one discrete
+forward pass each; the first candidate that reproduces hth_{t} within tolerance
+is committed. If none passes, the nearest candidate is committed unconditionally
+as a fallback, with no guarantee that it reproduces the target. This fallback is
+rare in practice but unavoidable without global search. Crucially the pipeline
+performs exactly one discrete search per position—only at the end of
+the inner loop—in contrast with per-step projection strategies
+(Section 4.5). Committing once means that the discrete loss
+ℒtdisc\mathcal{L}_{t}^{\mathrm{disc}}, the MSE obtained when the committed token id
+is fed forward, is a clean, well-defined quantity at every position: it measures
+how faithfully the discrete decision reproduces the target, independently
+of how far the continuous proxy converged. Section 4.3
+turns this quantity into an online indicator of whether the inversion has gone
+wrong.
+3 Experimental Setup
+Two English corpora are used. The allenai/c4
+corpus [14], a large-scale web crawl covering many domains, is the
+primary batch benchmark: for each sampled document the first 10 byte-pair
+(BPE) [3] tokens (no special tokens) form the inversion
+target. The
+wikimedia/wikipedia snapshot (20231101.en) is used for
+loss-curve and rank-trajectory analyses; sentences of 25–70 characters are
+extracted, tokenized, and truncated to at most 10 tokens.
+Development and most experiments ran on a workstation with NVIDIA RTX A6000 GPUs
+(48 GB, CUDA 12.5); GPT-2 small fits in a single GPU, so every run uses one GPU.
+Larger batches were submitted to the Athena cluster (ACK Cyfronet AGH) via SLURM
+with full-precision inference matching the workstation.
+We report exact match (EM), the fraction of prompts recovered correctly
+at every position; token accuracy, the fraction of correct
+positions; and character-level SequenceMatcher similarity
+(difflib), which gives partial credit for near-correct reconstructions.
+For diagnostics we also record the per-step continuous loss, the
+discrete loss ℒtdisc\mathcal{L}_{t}^{\mathrm{disc}} (MSE when the committed
+token id is fed forward), and the rank of a token v⋆v^{\star} with
+respect to a proxy uu, rank⁡(v⋆,u)=|{v:‖E⁡[v]−u‖<‖E⁡[v⋆]−u‖}|\mathrm{rank}(v^{\star};u)=|\{v:\|E[v]-u\|<\|E[v^{\star}]-u\|\}|,
+i.e. the number of vocabulary tokens strictly closer to uu than v⋆v^{\star}
+(rank 0 = nearest neighbour). Per-token wall time is the time to recover a
+single position, from proxy initialisation through the inner optimisation loop
+to committing the token id.
+The Baseline approach uses Adam with initial learning rate α0=0.05\alpha_{0}=0.05, cosine
+annealing (Tmax=KT_{\mathrm{max}}=K), weight decay 10−510^{-5}, gradient-clip norm
+1.01.0, step budget K=1000K=1000, stopping threshold
+loss_th=10−4\texttt{loss\_th}=10^{-4}, ℓ1\ell_{1} candidate metric, max candidates
+C=2000C=2000, 10-token prompts, and fixed seed 42. Each ablation varies exactly
+one parameter while holding the rest fixed.
+4 Results
+During the studies we perform multiple hyperparameter optimisiations, as the method relies heavy on gradient optimisation.
+Plain Adam on this objective is unstable: an early loss spike can derail the
+trajectory before it settles, as the raw loss curves in
+Fig. 1 show. Adding cosine annealing and gradient clipping
+removes the spike, yields a smooth monotone descent, and improves both exact
+match and similarity (Fig. 2); this stabilised configuration is used
+everywhere below.
+A learning rate sweep over α0∈{0.01,…,0.5}\alpha_{0}\in\{0.01,\dots,0.5\} identifies α0=0.05\alpha_{0}=0.05 as the
+best trade-off between convergence speed and stability; larger rates converge
+faster initially but overshoot the narrow basin around the true embedding.
+Exact match grows steeply with the step budget KK —from roughly 14% at
+K=250K=250 to 84% at K=2000K=2000 (with C=2000C=2000)—as shown in
+Fig. 3. Returns diminish past K≈1000K\approx 1000, which motivates
+the Baseline operating point.
+A stopping threshold of 10−410^{-4} cleanly separates converged from non-converged
+positions without wasting steps. Among ℓ1\ell_{1}, cosine, and dot-product
+candidate metrics, ℓ1\ell_{1} keeps the ground-truth token closest to the top of
+the sorted candidate list at error positions; we therefore adopt ℓ1\ell_{1} as
+the default. Fig. 4 confirms this on a 2000-position sample: even
+when the algorithm commits the wrong token, the correct token is rarely far from
+rank 0 under ℓ1\ell_{1}.
+Random-token and zero initialisation both start near or on the embedding
+manifold and outperform a random Gaussian start; the two are close, with zeros
+used for the final large-batch operating points.
+Figure 1: Per-token continuous loss curves under Adam versus Adam with
+cosine annealing and gradient clipping (baseline). Without stabilisation the loss spikes
+early and the trajectory is erratic; with it the descent is smooth and monotone.
+Figure 2: Adam stabilisation: effect of cosine annealing and gradient clipping on
+exact-match rate and mean similarity. Plain Adam suffers an early loss spike;
+adding the schedule and clipping removes it and lifts both metrics.
+Figure 3: Exact-match rate vs. step budget KK (C=2000C=2000, C4 prompts).
+Accuracy rises steeply up to K≈1000K\approx 1000, after which returns diminish.
+Figure 4: Rank of the ground-truth token at the first wrongly committed position
+under the ℓ1\ell_{1} metric, aggregated over 2000 prompts. The mass is
+heavily concentrated near rank 0: even at error positions the correct token is
+rarely far from the top of the ℓ1\ell_{1}-sorted candidate list, which is why a
+wider candidate window CC recovers most near-misses.
+4.1 Rank Evolution and Operating Points
+The rank-evolution trajectories recorded during the step-budget ablation provide
+the principal evidence for the final operating points
+(Fig. 5). For correctly committed tokens the median rank
+of the ground-truth token descends to rank 1 well before step 300: easy tokens
+have already converged by the time the Fast configuration terminates at
+step 600, so the Fast cut-off sacrifices no accuracy on them. For
+mis-committed tokens the median never approaches rank 1 regardless of step
+count: the optimiser fails to reach the correct neighbourhood for this minority,
+and the only remedy is a wider candidate window, not more steps. This
+directly motivates the three operating points in
+Table 1: Fast (K=600K=600, C=100C=100), Baseline (K=1000K=1000,
+C=2000C=2000), and High-accuracy (K=2000K=2000, C=10 000C=10\,000).
+Figure 5: Rank trajectory of the ground-truth token for the K=2000K=2000 run
+(N=50N=50 C4 prompts, 10 tokens each). Blue: correctly committed tokens (443);
+red dashed: mis-committed tokens (26); shaded bands are 10–90th percentile. The
+orange dotted line marks step 600 (Fast, C=100C=100); the green dotted line marks
+step 2000 (High-accuracy, C=10 000C=10\,000).
+Configuration
+𝑲K
+𝑪C
+Fast
+600
+100
+Baseline
+1000
+2000
+High-accuracy
+2000
+10 000
+Table 1: Operating-point configurations. The fixed parameters (Adam,
+α0=0.05\alpha_{0}=0.05, cosine schedule, clip norm 1.0, loss_th=10−4\texttt{loss\_th}=10^{-4},
+ℓ1\ell_{1}) are shared; the table varies the step budget KK and candidate
+window CC.
+4.2 Inversion Accuracy
+Table 2 reports exact match and mean similarity across the three
+configurations and the two datasets. With C4 dataset the exact-match rate rises from
+66.9% (Baseline, N=450N=450) to 97.5% with mean similarity 0.994
+(High-accuracy, N=200N=200). The interpretation is reinforced by
+Section 4.1: increasing CC converts near-misses into successes
+without touching the inner loop. The Fast configuration is markedly harder on
+Wikipedia (10%) than on C4 (35%), reflecting Wikipedia’s more uniform
+vocabulary and shorter, less formulaic sentences; a fully controlled
+cross-dataset comparison with identical hyperparameters remains future work.
+Config
+Dataset
+𝑲K
+𝑪C
+init
+𝑻T
+𝑵N
+EM(%)
+𝑺​𝑴𝒎​𝒆​𝒂​𝒏SM_{mean}
+Fast
+C4
+600
+100
+zeros
+10
+100
+35.0
+0.800
+Fast
+Wikipedia
+600
+100
+zeros
+10
+100
+10.0
+0.711
+Baseline
+C4
+1000
+2000
+zeros
+10
+450
+66.9
+0.918
+High-acc
+C4
+2000
+10 000
+zeros
+10
+200
+97.5
+0.994
+Table 2: Inversion accuracy across configurations and datasets. TT = prompt length; NN =
+number of evaluation samples; init = proxy
+initialisation.
+4.3 Self-Diagnostic Failure Detection
+The single-commit design (Section 2) yields a clean discrete loss
+ℒtdisc\mathcal{L}_{t}^{\mathrm{disc}} at every position, and this turns out to be the
+most practically useful by-product of keeping the optimisation in continuous
+space. Plotting the cumulative discrete loss
+∑i≤tℒidisc\sum_{i\leq t}\mathcal{L}_{i}^{\mathrm{disc}} against position
+(Fig. 6) reveals a sharp, binary signal. Prompts recovered
+exactly produce cumulative curves that hug the floor of the plot
+(∼10−11\sim 10^{-11}) for the entire sequence, because each committed token
+reproduces its target hidden state to floating-point precision. Prompts with at
+least one error show a pronounced step at the position of the first wrong
+commitment, followed by a steep rise as the corrupted recovery propagates the
+error to every later position. On the logarithmic axis the two regimes are
+separated by roughly ten orders of magnitude by the end of the sequence.
+We draw two consequences from this property. First, the cumulative discrete loss
+serves as a self-diagnostic signal: a spike marks the position of a reconstruction
+error, so the algorithm can flag a failed recovery online without access to the
+original sequence. Second, the existence of positions that converge in continuous
+space yet commit the wrong token indicates that the embedding-space objective
+contains flat or near-degenerate regions in which the proxy settles away from the
+correct discrete neighbour. This points to a route for improving efficiency:
+better-conditioned search spaces or alternative search strategies that escape such
+regions may raise accuracy without enlarging the candidate window.
+Additionally, the per-position loss curves (Fig. 7) explain why
+difficulty grows along the sequence. The first token converges fastest—its
+optimisation is unconditioned (no committed prefix), so the landscape is
+comparatively smooth—while the median curve rises monotonically with position,
+consistent with a longer committed prefix constraining the search more tightly
+and compounding any residual mismatch from earlier positions. Across all
+positions the median plateaus above loss_th, reflecting the mix of
+easy tokens that exit early and hard tokens that exhaust the budget; the latter
+are dominated by the function-word category analysed in
+Section 4.6.
+Figure 6: Cumulative discrete loss per token position (2000-prompt batch,
+logarithmic yy-axis). Blue: prompts recovered exactly; red: prompts with at
+least one error; the green lines are the per-position means over the correct and
+incorrect subsets. The two regimes are separated by roughly ten orders of
+magnitude, which is what makes the discrete loss usable as a ground-truth-free
+failure detector.
+Figure 7: Median continuous loss vs. optimisation step, grouped by token
+position within the 10-token prompt (K=1000K=1000, N=450N=450 C4 prompts). Shaded
+bands are the 10–90th percentile; the dashed line marks the stopping threshold
+loss_th=10−4\texttt{loss\_th}=10^{-4}. The first position converges fastest (its
+optimisation is unconditioned) and later positions are progressively harder.
+4.4 Runtime
+Per-token times are bimodal: tokens that trigger early exit cluster at a low-time
+mode, while tokens that exhaust the budget peak near KK times the per-step
+cost. Table 3 reports mean times per token and per 10-token
+prompt on a single RTX A6000. Wall time scales with the step budget, from
+9.7 s/token (Fast) to 27.5 s/token (High-accuracy).
+Config
+Dataset
+𝑲K
+𝑪C
+Tok time (s)
+Fast
+C4
+600
+100
+9.73
+Fast
+Wikipedia
+600
+100
+11.07
+Baseline
+C4
+1000
+2000
+15.40
+High-acc
+C4
+2000
+10 000
+27.5
+Table 3: Runtime per token and per 10-token prompt (wall-clock seconds, single
+NVIDIA RTX A6000).
+4.5 Comparison with the SIPIT Reference
+The point of comparing with the released SIPIT
+reference [1] is not to
+establish that recovery is possible—that is already settled by the injectivity
+result—but to locate the differences. The
+reference hard-projects the proxy onto a discrete token at every
+optimisation step, bans that candidate, rotates to the next nearest token, and
+exits the moment a projected token reproduces the target; its discrete decision
+and its stopping criterion therefore coincide. The pipeline studied in this work does the opposite:
+it keeps the proxy continuous throughout, commits once, and consequently leaves a
+measurable post-commitment residual—the discrete loss that powers the failure
+detector of Section 4.3.
+The two ends of this trade-off are quantified in
+Tables 4–5. Per-step projection like in SIPIT implementation is decisively
+faster (0.65 s/token vs. 17.8 s Baseline and 30.6 s High-accuracy on the same
+100 C4 prompts, i.e. ≈27\approx 27–47×47\times) and reaches 100% exact match,
+because aggressive early exit avoids running the full step budget. The presented approach already reaches the correct neighbourhood in most cases
+(Section 4.1), so the residual accuracy gap is a matter of how
+often projection is checked, not of the optimisation landscape.
+This is genuine choice rather than a deficiency: hard projection buys speed and
+peak accuracy but collapses the continuous and discrete views into one, whereas
+keeping them separate is precisely what yields the rank trajectories, the
+per-position curves, and—most importantly—the ground-truth-free failure
+signal, which allow for this study of the embedding space.
+Implementation
+EM (%)
+𝑺​𝑴𝒎​𝒆​𝒂​𝒏SM_{mean}
+Custom (Baseline)
+73.0
+0.929
+Custom (High-acc)
+96.0
+0.990
+sipit_ref
+100.0
+1.000
+Table 4: Accuracy comparison on the first 100 C4 prompts (seed 42, 10 tokens
+each).
+Implementation
+Tok time (s)
+Custom (Baseline)
+17.8
+Custom (High-acc)
+30.6
+sipit_ref
+0.65
+Table 5: Runtime comparison on the first 100 C4 prompts (single NVIDIA RTX A6000, 10-token prompts).
+4.6 Problematic Tokens
+We analysed the frequency of token failures, depicted in Fig. 8.
+Space-prefixed sub-words—those carrying the GPT-2 byte-level word-boundary
+prefix that marks the start of a word—account for the overwhelming majority of
+failures (417 of 542 across 450 prompts). The individual failure list is
+dominated by the most common words in English:
+“ the”, “ ,”, “ and”, and “ of”. This may be
+counter-intuitive at first—the easiest tokens to guess are the hardest to
+invert—but it follows directly from embedding geometry. High-frequency
+function words populate a dense region of the embedding matrix where many rows
+are nearly collinear, so the proxy must converge with very high precision to make
+the correct token the strict ℓ1\ell_{1} nearest neighbour; a tiny residual is
+enough to tip the commit onto a confusable neighbour. Punctuation forms the
+second-largest category, while content-bearing tokens—proper nouns, technical
+terms, digits—occupy well-separated regions and are recovered with better precision.
+This asymmetry has a privacy implication. The exact-match rate is not a
+uniform property of the text. This hints that the recovery of the less expected tokens (i.e. tokens containing random characters like random generated passwords), may be easier to recover than natural language.
+Figure 8: Left: the 15 most frequently mis-committed ground-truth token strings
+across the baseline batch (K=1000K=1000, C=2000C=2000, N=453N=453 C4 prompts). Right:
+mis-committed tokens grouped by broad character-type category. Space-prefixed,
+high-frequency function words dominate the failures, while content-bearing tokens
+are almost never mis-committed.
+5 Discussion
+The results of this study and the reconstruction of the embeddings in general bear directly on any system that transmits or stores last-layer
+hidden states of a decoder-only model. In a split-inference deployment
+cut at the last layer, the leaked activation is exactly the object studied here:
+an adversary with white-box access—including the server itself—can recover
+the original query with high probability, and even the cheap Fast configuration
+achieves non-trivial exact-match rates. For embedding APIs that return
+dense GPT-family vectors, the method applies directly, and the injectivity
+result [1] guarantees that the
+mapping stays injective unless the architecture is fundamentally altered, even
+under fine-tuning. The reported exact-match rates are lower bounds on the
+privacy risk: a high-similarity but non-exact recovery may still expose named
+entities, medical terms, or financial figures, so even a similarity of 0.9 over
+10 tokens represents near-complete exposure. Defences that restrict white-box
+access partially mitigate the risk; differential privacy [19] or
+post-hoc Gaussian noise analogous to DP-SGD [20] applied to the
+hidden states could reduce effectiveness at the cost of representation quality.
+The overall recommendation is that last-layer hidden states be treated as
+equivalent in sensitivity to the original text.
+The gradient-based procedure is architecture-agnostic and requires only that the
+model expose its hidden states and embedding matrix; larger GPT-family models
+share the same causal architecture and injectivity conditions, so the main cost
+at scale is the more expensive per-step forward pass. Whether the accuracy
+ceiling shifts with size is open: richer embedding spaces may either help
+(better-separated neighbourhoods) or hinder (denser clusters) the commit step.
+Encoder-only (bidirectional) and encoder–decoder models fall outside the
+decoder-only injectivity proof and remain an open question. Fine-tuning
+preserves the architecture and, under the SIPIT conditions, injectivity, but
+reshapes the embedding landscape; domain-specific fine-tuning may even ease
+inversion by narrowing the effective vocabulary.
+6 Conclusion and Future Work
+We studied hidden-state inversion of GPT-2 small not as a one-shot
+reconstruction but as a continuous, projection-free embedding-space optimisation,
+and argued that this framing is where the interesting structure lives. Keeping
+the proxy continuous throughout and committing a token only once makes the
+attack observable: it exposes rank trajectories, per-position convergence
+curves, and a discrete loss at commit time. The most consequential of these is
+the self-diagnostic signal—the cumulative discrete loss separates exact from
+failed reconstructions by about ten orders of magnitude, letting an attacker or
+auditor certify, with no ground-truth text, whether a given recovery succeeded.
+The accompanying error analysis shows that failures are not uniform but
+concentrate sharply on dense, high-frequency function-word tokens, so that
+content-bearing, sensitive tokens are in fact the easiest to leak. Across
+10-token C4 prompts the exact-match rate rises from 66.9% to 97.5% (mean
+similarity 0.994) as the candidate window widens, confirming that most errors are
+recoverable near-misses. A comparison with the released SIPIT reference is used
+only to position this design: per-step hard projection is faster, but it
+collapses the continuous and discrete views and forfeits the diagnostic residual
+that our formulation provides.
+The study is limited to GPT-2 small, to 10-token English sequences, and to a
+white-box threat model, and it evaluates no defences. Future work includes
+extending the analysis to larger and fine-tuned models and to longer or streaming
+sequences (where the cascade mechanism is amplified), designing a sparser
+projection schedule that closes the runtime gap while retaining the
+discrete-loss failure signal, and quantifying the privacy–utility trade-off of
+differential-privacy and noise-injection defences—ideally guided by the same
+discrete-loss diagnostic, which gives a direct read-out of how much a defence
+degrades recoverability.
+Disclosure of Interests.
+The authors have no competing interests to declare that are relevant to the
+content of this article.
+Acknowledgements
+We gratefully acknowledge Polish high-performance computing infrastructure PLGrid (HPC Center: ACK Cyfronet AGH) for providing computer facilities and support within computational grant no. PLG/2025/018873
+References
+[1]
+Nikolaou, G., Mencattini, T., Crisostomi, D., Santilli, A., Panagakis, Y.,
+Rodolà, E.: Language Models are Injective and Hence Invertible.
+arXiv:2510.15511 (2025)
+[2]
+Radford, A., Wu, J., Child, R., Luan, D., Amodei, D., Sutskever, I.: Language
+Models are Unsupervised Multitask Learners. OpenAI Technical Report (2019)
+[3]
+Sennrich, R., Haddow, B., Birch, A.: Neural Machine Translation of Rare Words
+with Subword Units. In: Proceedings of the 54th Annual Meeting of the
+Association for Computational Linguistics, pp. 1715–1725 (2016)
+[4]
+Shazeer, N.: Fast Transformer Decoding: One Write-Head is All You Need.
+arXiv:1911.02150 (2019)
+[5]
+Kingma, D.P., Ba, J.: Adam: A Method for Stochastic Optimization. In:
+International Conference on Learning Representations (2015)
+[6]
+Vaswani, A., Shazeer, N., Parmar, N., Uszkoreit, J., Jones, L., Gomez, A.N.,
+Kaiser, L., Polosukhin, I.: Attention Is All You Need. In: Advances in Neural
+Information Processing Systems, vol. 30 (2017)
+[7]
+Ba, J.L., Kiros, J.R., Hinton, G.E.: Layer Normalization. arXiv:1607.06450
+(2016)
+[8]
+Pascanu, R., Mikolov, T., Bengio, Y.: On the Difficulty of Training Recurrent
+Neural Networks. In: International Conference on Machine Learning, pp.
+1310–1318 (2013)
+[9]
+Song, C., Raghunathan, A.: Information Leakage in Embedding Models. In: ACM
+Conference on Computer and Communications Security, pp. 377–390 (2020)
+[10]
+Morris, J.X., Kuleshov, V., Shmatikov, V., Rush, A.M.: Text Embeddings Reveal
+(Almost) As Much As Text. In: Proceedings of the 2023 Conference on Empirical
+Methods in Natural Language Processing, pp. 12448–12460 (2023)
+[11]
+Pan, X., Zhang, M., Ji, S., Yang, M.: Privacy Risks of General-Purpose Language
+Models. In: IEEE Symposium on Security and Privacy, pp. 1314–1331 (2020)
+[12]
+Vepakomma, P., Gupta, O., Swedish, T., Raskar, R.: Split Learning for Health:
+Distributed Deep Learning without Sharing Raw Patient Data. arXiv:1812.00564
+(2018)
+[13]
+McMahan, H.B., Moore, E., Ramage, D., Hampson, S., Agüera y Arcas, B.:
+Communication-Efficient Learning of Deep Networks from Decentralized Data. In:
+International Conference on Artificial Intelligence and Statistics, pp.
+1273–1282 (2017)
+[14]
+Raffel, C., Shazeer, N., Roberts, A., Lee, K., Narayan, S., Matena, M., Zhou,
+Y., Li, W., Liu, P.J.: Exploring the Limits of Transfer Learning with a Unified
+Text-to-Text Transformer. Journal of Machine Learning Research 21(140),
+1–67 (2020)
+[15]
+Li, H., Xu, M., Song, Y.: Sentence Embedding Leaks More Information than You
+Expect: Generative Embedding Inversion Attack to Recover the Whole Sentence. In:
+Findings of the Association for Computational Linguistics: ACL 2023, pp.
+14022–14040 (2023)
+[16]
+Zhu, L., Liu, Z., Han, S.: Deep Leakage from Gradients. In: Advances in Neural
+Information Processing Systems, vol. 32 (2019)
+[17]
+Deng, J., Wang, Y., Li, J., Wang, C., Shang, C., Liu, H., Rajasekaran, S., Ding,
+C.: TAG: Gradient Attack on Transformer-based Language Models. In: Findings of
+the Association for Computational Linguistics: EMNLP 2021, pp. 3600–3610 (2021)
+[18]
+Balunović, M., Dimitrov, D.I., Jovanović, N., Vechev, M.: LAMP: Extracting
+Text from Gradients with Language Model Priors. In: Advances in Neural
+Information Processing Systems, vol. 35 (2022)
+[19]
+Dwork, C., Roth, A.: The Algorithmic Foundations of Differential Privacy.
+Foundations and Trends in Theoretical Computer Science 9(3–4),
+211–407 (2014)
+[20]
+Abadi, M., Chu, A., Goodfellow, I., McMahan, H.B., Mironov, I., Talwar, K.,
+Zhang, L.: Deep Learning with Differential Privacy. In: ACM Conference on
+Computer and Communications Security, pp. 308–318 (2016)
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

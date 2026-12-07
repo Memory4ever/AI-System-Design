@@ -2,15 +2,18 @@
 
 **规范：** V3
 **窗口：** 2026-06-28T09:00:00+08:00 ～ 2026-06-29T09:00:00+08:00
+**窗口说明：** 用户授权固定2026既有Daily只补遗漏；保留旧小时窗、原候选日期及评分，不搬移归属。
+**补充窗口：** 2026-06-28 ～ 2026-06-28
+**冻结候选日期：** [补查前原档案](../_sources/daily-20260629/baseline-before-supplement-20261106.md)
 **状态：** 完成
 **Books：** 纳入本次
-**检查时间：** 2026-09-14T09:36:20+08:00
+**检查时间：** 2026-11-06T13:57:24+08:00
 
 ## 1. 结论
 
-本窗恢复 380 个 canonical arXiv identity，逐项以完整题摘按当前“大模型与大模型基础设施”贡献门槛重审，冻结 24 个候选。旧 V2.1 的 63 个候选只作 provenance，39 项因垂直任务、领域 benchmark、局部表示/方法或仅能映射 ROADMAP 而在候选前关闭；没有以 Books trace 反向证明准入。
+以下380个identity/24候选及旧关闭数字是原小时窗研究的历史范围，不是本次Jun28自然日新增材料或全量重审计数。旧 V2.1 的63个候选保留provenance，原24候选及有效工作不搬移；“局部方法/benchmark/无跨系统contract”本身不是当前贡献排除理由，已发现的具体误排只作定点恢复，不重开无关旧池。
 
-本轮候选前关闭（不计入 Candidate Denominator）：
+原小时窗历史候选前关闭（不计入当时 Candidate Denominator，本次未重审）：
 
 - `2606.27558` / `SF-2026-ARXIV-2606-27558` — LinkedIn race/ethnicity fairness measurement 的通用产品 ML 隐私方案；不是大模型或大模型基础设施贡献
 - `2606.27841` / `SF-2026-ARXIV-2606-27841` — 面向 295 个通用 neural architectures 的 task-independent layer-wise energy estimator；没有形成 LLM-specific inference/service contract
@@ -20,28 +23,32 @@
 
 2026-09-14 按当前来源清单重放 13 个机构每日源并复用仍匹配的 arXiv / exact-v1 / Evidence / Books 证据。机构源补查没有新增候选或 Books 工作；冻结分母仍为 24。详细过程见 [当前合同再认证](../_sources/daily-20260629/CURRENT_CONTRACT_RECERTIFICATION_20260914.md)。/root 非作者独立复核已通过。
 
+2026-11-06仅补Jun28自然日：13机构按官方日期切片检查，arXiv七主题及登记窗查询、有界标题补检与六份完整题摘分流已执行；新增确定候选0、评分0、Books改动0，原24保留。CalBrief与Recall Before Rerank有潜在评价/检索增量，但实际公开日联合界跨日，隔离而非计零；Google Publications和MiniMax旧Agent目录的必要历史子段未恢复。两项明确Jun29的模型学习机制只留窗外恢复线索。来源/原字段与停止域见[本次补查](../_sources/daily-20260629/SUPPLEMENT_20261106.md)；本次独立日级验收R2通过，普通可执行工作0，四保留项不授正面覆盖/采用或无遗漏，旧完成声明未替代本次验收。
+
 ## 2. 来源覆盖
 
 | 来源 | 检查范围与依据 | 结果 | 缺口 |
 | --- | --- | --- | --- |
-| SRC-OPENAI | [当前合同再认证](../_sources/daily-20260629/CURRENT_CONTRACT_RECERTIFICATION_20260914.md)：官方 Research 时间序列与窗口定点检索；本窗无范围内新增 | 已检查 | 无 |
-| SRC-ANTHROPIC | [当前合同再认证](../_sources/daily-20260629/CURRENT_CONTRACT_RECERTIFICATION_20260914.md)：官方 Research 时间序列；本窗无范围内新增 | 已检查 | 无 |
-| SRC-GOOGLE-AI | [当前合同再认证](../_sources/daily-20260629/CURRENT_CONTRACT_RECERTIFICATION_20260914.md)：DeepMind / Google Research 官方索引；本窗无范围内新增 | 已检查 | 无 |
-| SRC-META-AI | [当前合同再认证](../_sources/daily-20260629/CURRENT_CONTRACT_RECERTIFICATION_20260914.md)：官方 Research 时间序列；本窗无范围内新增 | 已检查 | 无 |
-| SRC-QWEN | [当前合同再认证](../_sources/daily-20260629/CURRENT_CONTRACT_RECERTIFICATION_20260914.md)：官方博客时间序列；本窗无新 family / 重要 revision | 已检查 | 无 |
-| SRC-DEEPSEEK | [当前合同再认证](../_sources/daily-20260629/CURRENT_CONTRACT_RECERTIFICATION_20260914.md)：官方 Research / 发布索引；本窗无新 family / 重要 revision | 已检查 | 无 |
-| SRC-MOONSHOT | [当前合同再认证](../_sources/daily-20260629/CURRENT_CONTRACT_RECERTIFICATION_20260914.md)：Kimi Blog 与官方仓库发布时序；本窗无范围内新增 | 已检查 | 无 |
-| SRC-TENCENT-HUNYUAN | [当前合同再认证](../_sources/daily-20260629/CURRENT_CONTRACT_RECERTIFICATION_20260914.md)：官方 publicList 8/8 条按展示首发日期检查；本窗无范围内新增 | 已检查 | 无 |
-| SRC-ZAI | [当前合同再认证](../_sources/daily-20260629/CURRENT_CONTRACT_RECERTIFICATION_20260914.md)：官方 Research 时间序列；本窗无范围内新增 | 已检查 | 无 |
-| SRC-BYTEDANCE-SEED | [当前合同再认证](../_sources/daily-20260629/CURRENT_CONTRACT_RECERTIFICATION_20260914.md)：官方 Research、论文目录与发布页；本窗无范围内新增 | 已检查 | 无 |
-| SRC-BAIDU-ERNIE | [当前合同再认证](../_sources/daily-20260629/CURRENT_CONTRACT_RECERTIFICATION_20260914.md)：官方技术博客与仓库发布时序；本窗无范围内新增 | 已检查 | 无 |
-| SRC-XIAOMI-MIMO | [当前合同再认证](../_sources/daily-20260629/CURRENT_CONTRACT_RECERTIFICATION_20260914.md)：官方 Paper / Blog 与仓库；本窗无范围内新增 | 已检查 | 无 |
-| SRC-MINIMAX | [当前合同再认证](../_sources/daily-20260629/CURRENT_CONTRACT_RECERTIFICATION_20260914.md)：中英文博客与 Agent Tech Blog；相邻条目为 06-09/06-01，本窗无新增 | 已检查 | 无 |
-| SRC-ARXIV | [canonical raw inventory](../_sources/daily-20260629/canonical-raw-identity-inventory-v2.1.json.gz)；380 个 owner identity 完成题摘筛选；[V3 audit](../_sources/daily-20260629/v3-admission-audit-20260910.json) | 已检查 | 无 |
+| SRC-OPENAI | [本次原件/停止范围](../_sources/daily-20260629/SUPPLEMENT_20261106.md#2-机构源实际停止范围)：RSS Jun30→Jun26；Jun28 17Z合作条目实属BJT Jun29，无补充窗研究项 | 已检查 | 只授该序列，不授全渠道无遗漏 |
+| SRC-ANTHROPIC | Research及七team官方原件日期切片已跨Jun28；Economics Jun26/16、Frontier Jul09/Jun18、Interpretability Jul06/May07等，见本次原件记录 | 已检查 | 无该切片新增；未遍历全站 |
+| SRC-GOOGLE-AI | DeepMind page2 June组与11篇datePublished、Google June博客索引Jun30→Jun26均跨目标日 | 受阻 | 博客切片已检查；Publications Jun28历史日切片未恢复，§5隔离 |
+| SRC-META-AI | Nov05实际IAB year2026零基page2原字段12项，Jun29→Jun05；本作者Nov06独立核原字段；Blog2 Jun29→Mar27 | 已检查 | 只授可见目标切片，不声称日过滤/全渠道零发布 |
+| SRC-QWEN | Nov05实际IAB一次加载更多后十项原字段，Jul21→Jun23→Jun16；Nov06独立核Jun28切片，仍有加载更多 | 已检查 | 不称全部旧目录耗尽 |
+| SRC-DEEPSEEK | 官方news研究首屏10项Jun24→Feb25，动态Sep10→Apr24；已跨Jun28 | 已检查 | 未扩扫独立仓库活动 |
+| SRC-MOONSHOT | 当前Research19项至2024，Jul16→Apr20/footer；Code changelog Jun30/29→Jun26→Jun24；旧platform Blog停2025不代2026 | 已检查 | 无该切片Jun28项；未把Jun26安全变更搬移 |
+| SRC-TENCENT-HUNYUAN | Nov05实际Safari AX原字段，research?page=1全部13项、Jul06→May21及footer无page2；Nov06独立核目标切片 | 已检查 | 不沿旧8/8条数，不称本作者亲测Safari |
+| SRC-ZAI | Research实际15项日期切片Aug14→Jun16→May20；已越过Jun28 | 已检查 | 未展开无关更旧目录 |
+| SRC-BYTEDANCE-SEED | Publications p1实际1–20/247、Jun30→Jun19，Research及五topic跨目标窗；仅有限切片，不逐条扫247项 | 已检查 | 不授全站所有论文召回 |
+| SRC-BAIDU-ERNIE | 中文Blog p1实际10项至2025，最新May09，下一页更旧；越过Jun28停止 | 已检查 | 未扩大为仓库fix队列 |
+| SRC-XIAOMI-MIMO | Paper八项Jun29→Mar13；Blog More展开15项；官方docs bundle Jun10/08/May30/Sep27，模型detail Mar/Apr/Dec2025与V2.6 Sep22 | 已检查 | 依原始detail日期，不以无日期卡序造零；HSS应用不入范围 |
+| SRC-MINIMAX | EN/ZH博客14/15卡Jul31→Jun09→Jun01；旧Agent入口及docs index仅现Sep19后Code Research | 受阻 | 博客切片已核；旧Agent Tech Blog Jun28历史子段隔离 |
+| SRC-ARXIV | [本次查询/原字段](../_sources/daily-20260629/SUPPLEMENT_20261106.md#3-arxiv本窗主题查询正控及有界标题)：合法client-id+registered七主题/全窗均0，另同参数查询正控成功；12分类有界27行/23身份导航、六份完整题摘；旧380非本轮队列 | 受阻 | 27383/27401实际公开日/精确v1资格跨界；隔离不授“当日零研究” |
 
 ## 3. 候选与判断
 
 评分依次为 Design Delta + System Reach + Durability；只有当前题摘贡献成立时才复用旧分数与 exact-v1 定位。
+
+下表24行为原候选，原日期/评分及有效层不变。本次补充窗新增确定候选0；日期未定潜贡献在§5隔离，不评分或先列确定候选。旧证据身份原件已[逐项绑定](../_sources/daily-20260629/SUP_OLD_IDENTITY_BINDING_20261106.json)，不是重读24篇Methods或引用旧86/86收据代签。
 
 | 材料 | 公开时间 | 项目贡献与评分 | 审阅结果 | Books决定 |
 | --- | --- | --- | --- | --- |
@@ -241,16 +248,31 @@
 
 **Books。** 当前唯一 owner 为 `AGENT-WORKFLOW`。[books/part-07-agent/81-workflow.md](../../../../books/part-07-agent/81-workflow.md) 顶层 Review notes 前的“Template、Realized Graph 与 Trace 不是同一个对象”已覆盖通用命题，不重复追加。
 
+本次原件绑定补注（不修改上面旧§4原块）：[27806 exact-v1官方摘要页](https://arxiv.org/abs/2606.27806v1)及既存HTML的当前正文标题为“Grounded Iterative Language Planning: How Parameterized World Models Reduce Hallucination Propagation in LLM Agents”；旧Report的“Agent vs. Parametric World Models…”保留为历史标题。独立reader已窄核同一ID/作者/v1及GILP、graph tasks、learned dynamics与imagined state的对象绑定，未发现ID串错；只复用未变化的采用命题，不宣称标题逐字未变，不重审数字或搬动原日期。原V2的291xx/86项收据不为现24代签。
+
 ## 5. 缺口与下一步
 
-无
+普通研究、Methods、Books及必要修改待办0。本次独立日级语义验收已通过，已实际保存完成态；同一reader仅续核真实终存，不新增技术审阅队列。
 
-闭合账目：raw=380；旧候选 provenance=63；V3 候选=24；旧候选降级=39。FP 全量重裁与 24 项 FN 分层抽检均未发现待处理问题；全部 Integrate 已反查当前 owner 的顶层 Review notes 前正文；全部 Existing Coverage 已绑定正文命题锚点。
+本窗终态保留项（不支持正面证据、Books或无遗漏断言，不授Coverage/Evidence通过；定点重开条件如下）：
+
+- Google Publications：缺Jun28历史日级论文切片；已有博客不能替代。官方现页/过滤与原件未恢复必要日证；接受当期官方列表/可核日期的论文入口后只重开这一切片。
+- MiniMax旧Agent Tech Blog：旧入口现只到Sep19后的Code Research，不能证明Jun28历史零事件；接受当期官方目录/文章或原始snapshot后定点恢复，不重跑博客。
+- [CalBrief 2606.27383](https://arxiv.org/abs/2606.27383)：标签空间与pipeline保守性混杂是潜在评价增量，但v1 Jun11与findable registered Jun29只构成跨日区间，不能认定Jun28或用created强判Jun29。缺官方日公告/作者原始公开记录；当前不评分/Methods/Books。
+- [Recall Before Rerank 2606.27401](https://arxiv.org/abs/2606.27401)：code recall规模反证有潜贡献；v1 Jun24与registered Jun29跨界，当前摘要为Sep18 v2，不可回填v1。需官方当期公告/作者公开日期及必要精确v1；现不评分/Methods/Books。
+
+窗外定点线索，不属于Jun28补充窗：[Prism Transformer 2606.27449](https://arxiv.org/abs/2606.27449)与[Developmental NLM 2606.27460](https://arxiv.org/abs/2606.27460)均由合法v1下界＋findable registered上界限定Jun29。小模型/局部机制或无跨系统contract不构成排除理由；只交Jun29真实归属的06-30补查定位，不移本表旧24归属、不扩本轮380重审。六项实际日期字段、准入分流与恢复停止见[补查§4](../_sources/daily-20260629/SUPPLEMENT_20261106.md#4-六份题摘分流不是新增候选)。
+
+历史闭合账目：raw=380；旧候选provenance=63；V3候选=24；旧候选关闭=39。原24 Evidence/Books有效层保留；原“FP/FN未见问题”只属历史复核范围，不替代本轮发现的具体误排/日期资格分流，也不把旧V2的291xx/86收据当现24证明。
 
 ## 6. 复核
 
-复核者：V3 恢复语义复核（独立于旧 V2.1 报告作者；2026-09-10）
+复核者：`jun29_supp_reader_nov06`（独立于本次作者）。
 
 结论：通过
+
+本次[R1准入/来源与R2 DAY](../_sources/daily-20260629/REVIEW_20261106.md)实际核14来源的主题/停止域、全部六份新增题摘分流（四潜贡献/两具体排除）、八查询原响应及两个同形正控、四终态项隔离、两Jun29窗外路由、旧24行/小时窗/旧§4完整保护及24精确原件身份绑定；不把23身份导航或抽检称旧380全量FN。27806标题差异只窄核同ID/对象，不重Methods；本轮无Books改动，不另作POST。V3、本地链接和限定working/cached diffcheck通过。完成态实际FINAL与终存hash见同一复核记录R3，不为行政接收重存报告；机器检查不替上述语义验收。
+
+历史复核者：V3 恢复语义复核（独立于旧 V2.1 报告作者；2026-09-10）；历史结论：通过。以下仅保留原历史范围，不代签本次补查。
 
 独立复核覆盖 canonical owner 日期、撤回排除、旧候选 FP 全量重裁、24 项 FN 分层抽样、closure taxonomy、exact-v1 定位、每个 Integrate 的顶层 Review notes 前正文，以及每个 Existing Coverage 的正文命题锚点。审计明确区分“题摘准入”与“Books trace”，并排除 AI for Science、纯领域 benchmark、局部模型/表示改进和仅凭 ROADMAP 映射的材料。机器校验只证明结构一致性。

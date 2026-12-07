@@ -1,0 +1,1044 @@
+OmniView-Space: Reinforcing Spatial Reasoning via Multi-Perspective Spatial Mapping
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Related Work
+3 Methodology
+3.1 Multi-Perspective Spatial Mapping
+3.2 Tool-Guided Egocentric Reasoning
+3.3 Distilling Cognitive-Map Reasoning
+4 Experiments
+4.1 Experimental Settings and Evaluation Benchmarks
+4.2 Main Results
+4.3 Ablation Studies
+5 Conclusion
+References
+A Appendix Overview
+B MPSM-guided SFT Data Construction
+B.1 Initial Cogmap Trajectory Generation
+B.2 Three-round Filtering and Repair
+B.3 Quality Checks
+B.4 Final SFT Mixture
+C Limitations
+License: arXiv.org perpetual non-exclusive license
+arXiv:2607.00881v1 [cs.CV] 01 Jul 2026
+OmniView-Space: Reinforcing Spatial Reasoning via Multi-Perspective Spatial Mapping
+Xudong Li
+Mengdan Zhang
+††thanks: Equal Contribution.
+Affiliation: Tencent Youtu Lab
+Peixian Chen
+Affiliation: Tencent Youtu Lab
+Jiaxi Tan
+Affiliation: Key Laboratory of Multimedia Trusted Perception and Efficient ComputingMinistry of Education of China, Xiamen University, 361005, P.R. China
+Zihao Huang
+Affiliation: Beijing Institute of Technology{lxd761050753, zhangmengdanrz}@gmail.com, {zhengxiawu, rrji}@xmu.edu.cn
+Jingyuan Zheng
+Affiliation: Key Laboratory of Multimedia Trusted Perception and Efficient ComputingMinistry of Education of China, Xiamen University, 361005, P.R. China
+Yan Zhang
+Affiliation: Key Laboratory of Multimedia Trusted Perception and Efficient ComputingMinistry of Education of China, Xiamen University, 361005, P.R. China
+Xiawu Zheng
+Affiliation: Key Laboratory of Multimedia Trusted Perception and Efficient ComputingMinistry of Education of China, Xiamen University, 361005, P.R. China
+Xing Sun
+Affiliation: Tencent Youtu Lab
+Rongrong Ji
+Affiliation: Key Laboratory of Multimedia Trusted Perception and Efficient ComputingMinistry of Education of China, Xiamen University, 361005, P.R. China
+Abstract
+Spatial intelligence remains a persistent challenge for Multimodal Large Language Models (MLLMs), as it requires coherent spatial scene representations beyond basic object recognition. Existing methods typically build such representations through textual reasoning or 3D reconstruction. However, they often falter during multi-step reasoning, particularly when required to dynamically re-anchor evidence to the specific camera-, object-, or direction-centric reference frames demanded by complex queries. To address this, we propose OmniView-Space, a framework designed to maintain spatial consistency through multimodal egocentric evidence. Our approach consists of three core components: (1) Multi-Perspective Spatial Mapping (MPSM), which re-anchors reconstructed geometry into a query-aligned visual cognitive map and a textual spatial graph; (2) Tool-Guided Egocentric Reasoning, an interleaved policy trained to actively select the ego anchor required by the query and request the corresponding MPSM evidence; and (3) Cognitive-Map Distillation, which uses MPSM-generated trajectories and ego-frame rewards to train the model to reason with self-generated cognitive maps. Experiments on single- and multi-image spatial reasoning benchmarks show that OmniView-Space achieves state-of-the-art performance. Furthermore, the distilled model maintains this performance while reducing reliance on external geometry pipelines.
+1 Introduction
+Spatial intelligence refers to the ability to reason about the geometric and physical structure of the world from visual observations. Although Multi-modal Large Language Models (MLLMs) have made substantial progress in general visual understanding [1, 2, 3, 4, 5], they still struggle with spatial questions involving relative localization, viewpoint taking, cross-view association, or camera-motion reasoning [6, 7, 8]. Unlike conventional visual question answering, which mainly focuses on semantic recognition in static images, spatial intelligence requires maintaining a consistent spatial state throughout the reasoning process. The challenge is therefore not only to recognize scene content, but also to preserve spatial consistency as intermediate reasoning steps unfold. For example, when asked what lies to the right of a chair from the point of view of the chair, knowing the room layout is insufficient. The model also needs to establish a chair-centered spatial state and reason within that reference frame; otherwise, judgments regarding left and right can easily become confused.
+Figure 1: (a) 3D visual evidence preserves the metric structure, but raw reconstruction outputs are difficult for MLLMs to interpret directly. (b) Textual spatial graphs are language-accessible, but coordinate-style reasoning can lead to the loss of fine-grained geometry. (c) OmniView-Space builds multimodal egocentric evidence: a visual BEV cognitive map and a textual spatial graph aligned to the query-specified ego frame. Bottom: existing evidence can be frame-mismatched, while OmniView-Space aligns it to the camera-, object-, or direction-centric frame required by the question.
+While textual chain-of-thought excels in symbolic and mathematical domains [9, 10], it is less reliable for spatial intelligence [11, 12]. Purely textual traces often distort object correspondence, relative orientation, and topology, causing spatial errors to compound. To provide MLLMs with stronger spatial grounding, recent work explores two main forms of intermediate evidence (Fig. 1(a,b)). One form injects 3D visual evidence through 3D-aware inputs or external reconstruction [13, 14]. It preserves metric structure, but raw 3D outputs are often challenging for MLLMs to interpret. The other form constructs textual spatial graphs or grid maps [6, 15, 16]. It makes relations more language-accessible, but coordinate-style reasoning can lose fine-grained geometry and topology.
+More importantly, both forms usually express evidence in a system-chosen reference frame (e.g., the first camera view or a world system), creating a mismatch with many spatial questions that require a query-specified ego frame. As shown in Fig. 1, individual questions anchor this frame to distinct ego anchors, such as cameras, objects, or directions. However, existing methods rely on textual coordinate representations to translate system-frame evidence into the query-specified frame, where performing such a geometric transformation purely through text is highly unreliable and easily breaks spatial consistency during multi-step reasoning.
+Humans handle such ego-frame shifts naturally: we can keep a coherent mental scene, imagine it from the query-specified ego frame, and then make a spatial judgment. In contrast, current MLLMs often struggle when the query-specified ego frame differs from the observed camera or system-defined frame [17, 18].
+To address this challenge, we propose OmniView-Space, a framework for multimodal egocentric evidence construction and reasoning, as shown in Fig. 1(c). This design reframes diverse camera-, object-, and direction-centric queries as reasoning in the query-specified ego frame, following the intuition that if a model can perceive the scene in this frame, spatial reasoning becomes easier to ground. The framework uses two complementary forms of MPSM evidence: a visual BEV cognitive map for inspectable 2D layout and a textual spatial graph for explicit relational structure. It follows a progressive design that moves from external spatial evidence to tool-using reasoning and finally to self-generated cognitive-map reasoning. 1 First, we develop Multi-Perspective Spatial Mapping (MPSM), which constructs multimodal egocentric evidence from multi-view images, task-relevant objects, and the ego anchor. MPSM returns both forms of evidence in the same query-specified ego frame, making object layout, relative direction, and topology directly usable for reasoning. 2 Second, we train an interleaved tool-using policy with reinforcement learning (RL). The model learns to analyze the question, identify the ego anchor, request either the visual map or textual graph, and ground its answer in the returned multimodal egocentric evidence. 3 Finally, we distill this tool-guided behavior into the model itself. MPSM-generated trajectories teach the model to predict an egocentric cognitive map before answering, and during GRPO [9], MPSM further serves as a reward reference for refining the predicted objects, camera layout, and final answer.
+Experiments on multi-image and single-image spatial reasoning benchmarks show that OmniView-Space significantly improves spatial reasoning over strong MLLM baselines. Notably, the distilled model closes much of the gap to the tool-augmented pipeline while removing the need to invoke the full geometry pipeline at inference time. Our contributions are summarized as follows:
+1
+Query-aligned egocentric evidence. We identify reference-frame mismatch as a bottleneck in multi-step spatial reasoning: evidence is often expressed in a system-defined frame, while spatial questions require judgment from a camera-, object-, or direction-centric ego frame. This motivates query-aligned egocentric evidence as the interface for spatial reasoning.
+2
+Multi-perspective spatial mapping. We introduce the MPSM toolkit, which converts scene observations into multimodal egocentric evidence: a query-aligned visual BEV cognitive map and a textual spatial graph that combine 2D interpretability with explicit geometry.
+3
+Tool-guided reasoning and distillation. We train an interleaved tool-using policy with RL to select the ego anchor required by the query and actively call MPSM for visual cognitive map or textual spatial graph construction. We then distill this tool-guided reasoning into self-generated cognitive maps using MPSM-generated trajectories and ego-frame rewards.
+2 Related Work
+Spatial reasoning in MLLMs.
+Spatial reasoning remains a foundational challenge for Multi-modal Large Language Models (MLLMs) [19, 20, 12]. Recent progress has been driven by stronger MLLMs [5, 3, 2], broader benchmarks [8, 7, 6, 17], and training or prompting strategies that use 3D reconstruction, depth cues [21], large-scale 3D spatial VQA data [22, 23], spatial prompts [24, 25, 26, 27], mental simulation [28, 29], visual chain-of-thought or RL-based reasoning [30, 31, 32, 24], and explicit visual grounding [33]. In multi-view settings, multiple observations can help recover 3D structure and reduce single-view ambiguity, and multiview-augmented MLLMs [34, 35, 24, 36, 37, 38, 39] improve geometric understanding and perspective taking. However, these advances still leave a gap in maintaining spatial evidence in the query-specified ego frame, especially when the answer must be judged from a camera-, object-, or direction-centric perspective rather than a system-defined frame.
+Geometry-augmented tool use.
+Tool calling strengthens MLLMs by invoking external specialists through prompting, code generation, or learned policies [40, 14, 13, 33, 41]. In spatial domains, these tools provide depth, segmentation, 3D reconstruction, camera poses, or viewpoint exploration as intermediate evidence [42, 43, 44, 14]. Other approaches inject 3D-aware features or camera-guided representations directly into the network [28, 45]. While demonstrating the value of explicit geometry, raw 3D outputs are often hard for MLLMs to interpret, widening the gap between geometry and language-level reasoning. Furthermore, their evidence remains fixed to a system-defined frame, motivating our approach to treat geometry as callable evidence aligned with the query’s ego anchor.
+Cognitive maps and frame grounding.
+Spatial cognition includes mental rotation, spatial visualization, and object assembly [46, 47, 48], and is often linked to Spatial Mental Models (SMMs) [49, 50]. Recent MLLM studies probe these abilities via coordinate-aware prompting, CoT reasoning, representation alignment, and RL [51, 52, 53, 54, 55, 56]. A related cognitive-map paradigm uses coordinate or grid representations for spatial reasoning [6, 57, 58, 10, 15]. However, many maps are discrete, fixed to a world or first-camera frame, or limited to single-frame inputs [35, 53], restricting their utility when answers depend on a query-specified ego frame. Recent allocentric-reasoning work similarly notes that MLLMs struggle when a query requires instantiating a target frame rather than using the observed view [59]. OmniView-Space addresses this by constructing multimodal egocentric evidence—including a visual BEV cognitive map and a textual spatial graph—and internalizing tool-guided reasoning through MPSM trajectories and ego-frame rewards.
+3 Methodology
+Given a question qq and images ℐ\mathcal{I}, the proposed OmniView-Space grounds spatial reasoning in evidence expressed in the ego frame required by the query. We first define MPSM as an external evidence constructor (Sec. 3.1). As shown in Fig. 2, the model then analyzes the question and images, selects the ego anchor required by the query, calls MPSM for a query-aligned visual BEV cognitive map or textual spatial graph, and continues reasoning over the returned evidence (Sec. 3.2). Finally, we distill this tool-guided process into the model itself, so that it can reason with self-generated query-aligned cognitive maps without calling the full geometry pipeline at inference (Sec. 3.3).
+Figure 2: Overview of the OmniView-Space. Given a question and an image, the policy analyzes the ego anchor to either invoke MPSM (Sec. 3.1) or directly predict (Sec. 3.3) a query-aligned visual BEV cognitive map or textual spatial graph across multiple reasoning turns, where this trajectory is optimized via reinforcement learning (RL) solely using an answer reward. During the distillation phase, MPSM generates trajectories for cold-start training and provides a reward for map alignment during RL, which instructs the model to reason using internally generated cognitive maps (Sec. 3.3).
+3.1 Multi-Perspective Spatial Mapping
+Role and interface.
+As shown in Fig. 3, MPSM is an evidence constructor that takes the multi-view images ℐ\mathcal{I}, task-relevant object hints ℋ\mathcal{H}, and an ego anchor rr selected by the MLLM as input. The hints ℋ\mathcal{H} can be object names and 2D boxes, while rr can be an input camera, an object with an estimated facing direction, or a direction defined by a source-to-target object relation. The MPSM operator Ω\Omega returns two forms of the same query-aligned scene evidence: cogmap_visualization renders a visual BEV cognitive map Πr\Pi_{r}, while cogmap_graph exports a textual spatial graph 𝒯r\mathcal{T}_{r} with object attributes, containment/support edges, distances, and ego-relative directions. Formally,
+𝒢r=Ω⁡(ℐ,ℋ,r):={r,Πr,𝒯r},\mathcal{G}_{r}=\Omega(\mathcal{I},\mathcal{H},r):=\bigl\{r,\Pi_{r},\mathcal{T}_{r}\},
+(1)
+where 𝒢r\mathcal{G}_{r} is the spatial state re-anchored to ego reference rr, Πr\Pi_{r} and 𝒯r\mathcal{T}_{r} are the rendered BEV cogmap and the relation graph expressed in the same ego frame. Here, the index rr denotes outputs transformed into the ego frame (Eq. 3). To construct this spatial state, MPSM performs two main steps:
+Figure 3: MPSM toolkit. Given multi-view images, object hints, and an ego reference, MPSM reconstructs a metric scene, re-anchors it to the query-specified frame, and returns both a rendered BEV cogmap and a textual spatial graph.
+Step 1: Scene Reconstruction in the default reference frame.
+To obtain metric evidence, MPSM reconstructs a 3D scene from the input views. For each image ItI_{t} of resolution H×WH\times W and pixel (u,v)(u,v), a dense geometry model [42] predicts a point map XtX_{t}, a validity mask UtU_{t}, a confidence map CtC_{t}, and the camera pose. A promptable segmenter [43] grounds the object hints ℋ\mathcal{H} into foreground masks, using text prompts, boxes, or both depending on the available hint type. We keep only pixels and frames that pass a confidence gate,
+Vt\displaystyle V_{t}
+=𝟏[Ut=1]⋅𝟏[Ct>τpix]⋅𝟏[C¯t>τfrm],\displaystyle=\mathbf{1}[U_{t}{=}1]\cdot\mathbf{1}[C_{t}{>}\tau_{\mathrm{pix}}]\cdot\mathbf{1}[\bar{C}_{t}{>}\tau_{\mathrm{frm}}],
+(2)
+C¯t\displaystyle\bar{C}_{t}
+=1H​W​∑u,vCt​(u,v).\displaystyle=\frac{1}{HW}\sum_{u,v}C_{t}(u,v).
+where VtV_{t} is the retained-pixel mask, C¯t\bar{C}_{t} is the average frame confidence, and τpix\tau_{\mathrm{pix}} and τfrm\tau_{\mathrm{frm}} are pixel- and frame-level thresholds. The retained foreground points are fused across views, voxelized, assigned semantic labels by majority vote, and clustered into object instances. Each instance is represented by a 3D box and BEV footprint, with its intrinsic facing direction estimated using [60] when required for object-centric queries.
+Step 2: Ego-frame Instantiation.
+Since the reconstructed scene is initially expressed in the default reference frame, we should re-express it in the query-specified ego frame. After gravity alignment, the ego anchor rr defines an origin oro_{r} and a forward direction frf_{r} on the ground plane. The pair (or,fr)(o_{r},f_{r}) is instantiated differently for each anchor type: (1) a camera anchor uses the camera center and optical axis, (2) an object anchor uses the object centroid and estimated facing direction, and (3) a direction anchor uses a source-object centroid with the source-to-target vector as forward. Let p~∈ℝ3\tilde{p}\in\mathbb{R}^{3} be a point in the gravity-aligned scene coordinate system, and let RrR_{r} be the yaw rotation that maps frf_{r} to the positive BEV YY axis. The coordinate of p~\tilde{p} in the query-specified ego frame is:
+p(r)=Rr​(p~−or).p^{(r)}=R_{r}(\tilde{p}-o_{r}).
+(3)
+The same transformation is applied to object boxes, BEV footprints, and camera poses. MPSM renders Πr\Pi_{r} with the ego at the origin and exports 𝒯r\mathcal{T}_{r} with the same ego-relative geometry, so the visual BEV cognitive map and textual spatial graph remain consistent views of one spatial state.
+3.2 Tool-Guided Egocentric Reasoning
+To leverage MPSM’s egocentric evidence, we train the MLLM as an interleaved tool-use policy. The model learns to analyze the query, select the required ego anchor and object hints, invoke the visual BEV cognitive map or textual spatial graph, and ground its answer in the returned spatial state.
+Interleaved rollout.
+At the decoding step tt, the policy conditions on both generated text and multimodal observations returned by tools. We denote the rollout state and action distribution as
+st={X≤t;M≤t},at∼πθ​(a∣st),s_{t}=\{X_{\leq t};\,M_{\leq t}\},\qquad a_{t}\sim\pi_{\theta}(a\mid s_{t}),
+(4)
+where X≤tX_{\leq t} is the model-generated text history, M≤tM_{\leq t} contains the original images and any MPSM observations, ata_{t} is the next text or tool action, and πθ\pi_{\theta} is the MLLM policy with parameters θ\theta. Tokens from tool observations are masked from the policy gradient, so optimization is applied only to the model’s analysis, tool parameters, reasoning, and answer.
+Figure 4: Comparison of evidence formats. On MindCube, using a visual BEV cognitive map outperforms text-coordinate reasoning overall, suggesting that visualized egocentric evidence is a more usable intermediate representation for current MLLMs.
+Complementary visual and textual evidence.
+Prior spatial reasoning methods often keep intermediate maps in textual or coordinate-based form, requiring the model to infer spatial relations from serialized layouts or JSON-style representations [6, 16]. We train and evaluate two variants on the MindCube benchmark, one using text-coordinate maps and the other using visual BEV cognitive maps. As shown in Fig. 4, the visual-map condition achieves better overall performance, suggesting that visual layouts are more suitable for qualitative viewpoint reasoning such as left–right, front–back, and between-object judgments. The textual spatial graph remains complementary: it provides more explicit numerical and structural evidence for distance comparisons, height or support relations, and object attributes, which is consistent with the tool-call analysis in Fig. 8, where graph calls become more frequent on 3D relation tasks. The original views remain reliable for visual identity. We therefore allow the policy to choose among the original images, the visual BEV cognitive map Πr\Pi_{r}, and the textual spatial graph 𝒯r\mathcal{T}_{r} according to the spatial demand of each query, rather than imposing a fixed modality schedule.
+Policy optimization.
+During a rollout, the model interactively invokes the MPSM tool—specifying the target hints, ego reference, and desired modality (visual map Πr\Pi_{r} or relation graph 𝒯\mathcal{T})—to gather spatial observations. For a complete trajectory τ\tau terminating with a final answer a^\hat{a}, we optimize the MLLM policy via GRPO [9] with the reward objective:
+Rtool​(τ)=Rans​(a^)+λfmt​Rfmt​(τ),R_{\mathrm{tool}}(\tau)=R_{\mathrm{ans}}(\hat{a})+\lambda_{\mathrm{fmt}}R_{\mathrm{fmt}}(\tau),
+(5)
+where RansR_{\mathrm{ans}} scores answer correctness, RfmtR_{\mathrm{fmt}} enforces the tool-call and answer format [61], and λfmt\lambda_{\mathrm{fmt}}=0.2 controls the strength of the format reward. This trajectory-level objective trains ego-frame selection, tool invocation, map/graph reading, and final answering jointly.
+3.3 Distilling Cognitive-Map Reasoning
+The tool-using policy provides reliable egocentric evidence, but it still depends on external geometry tools. Next, we will explore how to distill the tool-guided reasoning ability into the model: given (q,ℐ)(q,\mathcal{I}), the model learns to predict a JSON-format ego-frame cognitive map, which is rendered into a visual BEV cognitive map for subsequent reasoning, as shown in Fig. 2.
+MPSM-guided SFT Data.
+To enable the model to actively generate such cognitive maps without relying on external tools, we first collect expert trajectories that combine geometric tool outputs with reasoning traces. Specifically, we construct Supervised Fine-Tuning (SFT) trajectories, leveraging MPSM for intermediate cognitive mapping and Qwen3-VL-235B [5] for generating reasoning traces. For each sample, the MLLM first extracts relevant object hints and predicts the required ego anchor. Next, MPSM constructs a query-aligned visual BEV cognitive map (Sec. 3.1), denoted as JsJ_{s}. The MLLM then generates two rationales: R1R_{1}, which explains the construction of JsJ_{s}, and R2R_{2}, which infers the predicted answer a^s\hat{a}_{s} from the inputs and JsJ_{s}. The resulting SFT trajectory is assembled as: <think> R1R_{1} </think> →\rightarrow <cogmap> JsJ_{s} </cogmap> →\rightarrow [Rendered Image] →\rightarrow <think> R2R_{2} </think> →\rightarrow <answer> a^s\hat{a}_{s} </answer>. Before training, we filter noisy trajectories via answer checking, critic-based repair, and missing-object refinement. Refer to the appendix for more details.
+Map Alignment Reward.
+SFT initializes the model to generate cogmaps and map-grounded rationales, but 1D token-level imitation does not explicitly reward 2D map geometric alignment. We therefore further train with GRPO using both answer rewards and map-quality rewards. Let J^\hat{J} be the predicted JSON-format cogmap and a^\hat{a} be the final answer. The total reward is defined as:
+R⁡(J^,a^)=Rans​(a^)+λfmt​Rfmt​(J^,a^)+g⁡(a^)​(α⋅Robject​(J^)+β⋅Rcam​(J^)),R(\hat{J},\hat{a})=R_{\mathrm{ans}}(\hat{a})+\lambda_{\mathrm{fmt}}R_{\mathrm{fmt}}(\hat{J},\hat{a})+g(\hat{a})\Bigl(\alpha\cdot R_{\mathrm{object}}(\hat{J})+\beta\cdot R_{\mathrm{cam}}(\hat{J})\Bigr),
+(6)
+where RansR_{\mathrm{ans}} and RfmtR_{\mathrm{fmt}} evaluate answer correctness and format compliance, α\alpha, β\beta are hyper-parameters balancing different reward components, and g(a^)=𝟏[a^=a∗]g(\hat{a})=\mathbf{1}[\hat{a}=a^{\ast}] applies map alignment only to correct predictions. The alignment term has two parts. (1) Object alignment Robject=∑c∈𝒞ncNo​RcR_{\mathrm{object}}=\sum_{c\in\mathcal{C}}\frac{n_{c}}{N_{o}}R_{c}, which first performs category-wise Hungarian matching in the query-specified ego BEV frame, then computes RcR_{c} from matched object pairs using BEV bbox center accuracy and size consistency. (2) Camera alignment Rcam=1Nc​∑i(rposi+rorii)R_{\mathrm{cam}}=\frac{1}{N_{c}}\sum_{i}(r_{\mathrm{pos}}^{i}+r_{\mathrm{ori}}^{i}) measures camera position, pairwise direction consistency, and facing-angle agreement, with rorii=(1+cos⁡Δ​θi)/2r_{\mathrm{ori}}^{i}=(1+\cos\Delta\theta_{i})/2.
+4 Experiments
+4.1 Experimental Settings and Evaluation Benchmarks
+Implementation Details.
+OmniView-Space is built on Qwen3-VL-4B [5]. For the supervised fine-tuning (SFT) stage, we utilize 26K training data (Refer to the Appendix B for details). For the reinforcement learning (RL) phase in both tool-guided reasoning and cognitive-map distillation, the training data is drawn from an 11K subset filtered from SpatialLadder-26K [62] and an additional 10K samples from MindCube [16]. The tool-guided reasoning stage is trained directly with GRPO, without SFT warm-up. Cognitive-map distillation uses both SFT and RL: we first perform SFT for 3 epochs with a learning rate of 1×10−51\times 10^{-5}, and then apply GRPO for 2 epochs with a smaller learning rate of 1×10−61\times 10^{-6} for stable policy updates. We sample K=8K=8 trajectories to compute group-relative advantages. All training is conducted on 8 GPUs, each equipped with 90GB of memory.
+Evaluation Settings.
+We evaluate OmniView-Space on six spatial reasoning benchmarks covering multi-view aggregation, viewpoint-dependent reasoning, perspective transformation, and embodied spatial cognition. For multi-image reasoning, we report main results on MindCube-Tiny [16], MMSI-Bench [7], SPAR-Bench [8], and SPBench [62]. For single-image spatial reasoning, we evaluate on the Allocentric subset of 3DSRBench [17] and the Perspective subset of OmniSpatial [19]. The results are reported as accuracy following [6], and proprietary models are shown in gray for reference.
+Table 1: Main results on multi-view spatial reasoning benchmarks. We report accuracy on MindCube-Tiny, MMSI-Bench, and SPAR-Bench. The bold and underlined indicate the best and second-best open-source results; proprietary models are shown in gray italic for reference.
+Model
+MindCube-Tiny
+MMSI-Bench
+SPAR-Bench
+Overall
+Aro.
+Rot.
+Amo.
+All
+Pos.
+Att.
+Mot.
+MSR
+All
+Low
+Mid.
+High
+All
+Proprietary Models
+GPT-4.1 [63]
+59.6
+49.5
+47.2
+50.6
+29.3
+33.8
+38.7
+31.3
+31.7
+38.2
+37.0
+43.1
+39.9
+40.7
+GPT-5.2 [64]
+69.2
+95.5
+41.5
+58.4
+42.9
+47.6
+36.0
+40.4
+42.0
+43.7
+41.5
+66.4
+52.6
+51.0
+Gemini-3-Pro [65]
+51.6
+54.5
+46.0
+49.0
+42.9
+50.0
+38.0
+40.9
+42.7
+40.6
+21.7
+58.0
+43.1
+44.9
+Open-source General Models
+InternVL3-8B [66]
+53.6
+36.5
+38.1
+41.5
+30.8
+23.8
+24.6
+14.6
+25.7
+28.1
+39.3
+45.0
+37.3
+34.8
+Qwen2.5-VL-7B-Instruct [3]
+21.4
+38.8
+29.5
+29.3
+28.4
+21.5
+29.3
+25.8
+27.1
+27.6
+27.6
+41.8
+33.8
+30.1
+Qwen3-VL-4B-Instruct [5]
+41.6
+34.1
+20.0
+35.9
+34.2
+32.3
+26.0
+23.7
+27.7
+30.8
+33.1
+40.5
+35.6
+33.1
+Qwen3-VL-8B-Instruct [5]
+53.6
+36.0
+32.8
+38.4
+31.0
+26.9
+31.3
+28.8
+30.1
+35.6
+32.9
+39.6
+36.5
+35.0
+Spatial Intelligence Models
+MindCube-3B [16]
+67.6
+34.0
+51.0
+51.7
+23.9
+24.6
+18.7
+25.3
+23.9
+16.8
+22.6
+23.9
+20.8
+32.1
+SpatialLadder-3B [62]
+50.8
+35.0
+43.2
+43.4
+30.3
+23.3
+16.0
+21.2
+25.4
+24.9
+29.4
+42.4
+32.9
+33.9
+Spatial-MLLM-4B [36]
+36.0
+39.0
+30.5
+33.4
+28.5
+25.4
+18.0
+26.3
+26.1
+22.3
+32.4
+35.2
+30.4
+30.0
+SpaceR-7B [10]
+49.2
+35.0
+34.2
+37.9
+29.1
+29.4
+21.9
+22.5
+26.9
+27.0
+23.9
+44.6
+34.2
+33.0
+ViLaSR-7B [33]
+44.4
+35.5
+31.0
+35.0
+35.9
+26.0
+21.0
+23.2
+29.8
+35.3
+29.0
+42.5
+37.4
+34.1
+Cambrian-S-7B [67]
+50.8
+37.0
+35.9
+39.7
+-
+-
+-
+-
+27.1
+29.7
+31.3
+49.6
+37.9
+34.9
+Tool-Integrated
+OmniView-Space-Zero
+53.6
+32.5
+52.8
+49.1
+36.6
+22.3
+27.3
+28.4
+31.7
+33.5
+35.8
+46.3
+39.6
+40.1
+OmniView-Space-R1†\dagger
+68.0
+53.0
+79.2
+71.5
+41.2
+35.4
+28.7
+25.8
+35.5
+44.1
+38.1
+47.8
+44.8
+50.6
+Tool-Distillation
+OmniView-Space-SFT
+55.8
+47.0
+49.8
+50.9
+32.6
+31.5
+22.7
+25.8
+29.6
+26.6
+32.5
+38.9
+33.1
+37.9
+OmniView-Space-R1‡\ddagger
+71.2
+48.5
+69.2
+65.7
+36.2
+31.5
+24.7
+24.7
+31.6
+43.2
+34.3
+44.2
+42.3
+46.5
+Table 2: Results on the Allocentric subset of 3DSRBench. Bold and underlined numbers indicate the best and second-best performance.
+Model
+Front.
+Left.
+Twd.
+Avg
+RoboBrain2.0-32B [68]
+60.17
+38.54
+27.92
+42.21
+Spatial-SSRL-7B [69]
+57.41
+33.95
+21.72
+37.69
+Cosmos-Reason1-7B [70]
+60.61
+40.40
+21.65
+40.89
+SenseNova-SI-1.1-7B [11]
+56.10
+34.81
+22.96
+37.96
+SpatialThinker-7B [58]
+58.14
+34.81
+21.65
+38.20
+REVPT-7B [71]
+61.05
+35.24
+21.94
+39.41
+OmniView-Space-R1
+67.15
+48.71
+30.03
+48.63
+Table 3: Results on the Perspective subset of OmniSpatial. Bold and underlined numbers indicate the best and second-best performance.
+Model
+Ego.
+Allo.
+Hypo.
+Avg
+SpaceMantis-13B [54]
+49.22
+38.25
+39.28
+42.25
+SpaceR-7B [10]
+-
+-
+-
+41.35
+SpaceThinker-7B [58]
+58.04
+35.11
+31.08
+41.41
+SpatialBot-3B [51]
+47.06
+36.17
+37.35
+40.19
+V2LO-7B [15]
+-
+-
+-
+46.70
+RoboPoint-13B [72]
+49.02
+37.66
+33.49
+40.06
+OmniView-Space-R1
+63.73
+42.02
+57.83
+54.53
+4.2 Main Results
+Obs 1. Egocentric cognitive maps improve spatial reasoning across input settings.
+Table 1 shows that OmniView-Space outperforms all open-source baselines on three multi-image benchmarks, scoring 71.5 on MindCube-Tiny, 35.5 on MMSI-Bench, and 44.8 on SPAR-Bench. The significant gains on MindCube-Tiny, which requires re-anchoring multi-view observations to query-specific viewpoints, suggest that egocentric cognitive maps provide a more effective reasoning interface than raw images or text alone. MMSI-Bench shows improved robustness across position, attribute, motion, and multi-step questions, while SPAR-Bench confirms the utility of explicit spatial evidence across difficulty levels. The tool-distilled model reaches 46.5 overall, compared with 50.6 for the tool-integrated pipeline, suggesting that distillation retains part of the tool-guided gain. Beyond multi-image reasoning, Tables 3 and 3 evaluate single-image spatial reasoning, where models infer viewpoint-sensitive relations from one observation. OmniView-Space achieves the highest open-source average on the 3DSRBench allocentric tasks and leads on the Allo., Hypo., and Avg. metrics of OmniSpatial, while ranking second on Ego. These results indicate that egocentric map supervision improves internal spatial abstraction rather than only serving as a multi-view fusion mechanism.
+Obs 2. Egocentric maps excel in re-anchoring and spatial relations.
+The fine-grained performance breakdown highlights the strengths of OmniView-Space. On MindCube-Tiny, the model excels in the Around, Rotation, and Among subtasks, which directly benefit from egocentric maps due to their reliance on complex relative positioning. On MMSI-Bench, it leads in Position and Attribute categories and remains competitive in Motion and Multi-step reasoning, indicating that explicit spatial grounding supports object-centric decisions. The SPAR-Bench results show similar utility across difficulty levels. Single-image results follow this trend: the model performs best on 3DSRBench (Front, Left, Towards) and OmniSpatial (Allo., Hypo.), which all demand scene transformation into query-specified frames. These consistent gains confirm that egocentric maps are highly effective when tasks require dynamic re-anchoring, spatial comparison, or structuring.
+Figure 5: (a) Accuracy on MMSI-Bench by the number of input images. Tool-integrated RL remains more stable as views increase. (b) Training dynamics of answer accuracy and BEV quality. Image-cogmap supervision improves both metrics more consistently than text-cogmap supervision.
+Figure 6: Ablation across six benchmarks. OmniView-Space broadly improves over the baseline.
+4.3 Ablation Studies
+Egocentric Cognitive Map vs. Text-Only Reasoning Baseline.
+Fig. 6 compares reasoning using multimodal egocentric cognitive maps against text-only approaches. OmniView-Space averages 53.9%, outperforming the text-only baseline of 46.3%. This 7.6-point improvement demonstrates that mapping observations into egocentric cognitive maps yields more reliable evidence than relying solely on the textual chain-of-thought. MindCube and SPAR-Bench show the largest gains (19.2 and 15.9 points, respectively), confirming the method’s value in tasks requiring viewpoint re-anchoring and structured relational reasoning. The consistent improvements on MMSI-Bench, 3DSRBench, and OmniSpatial suggest this mapping strategy generalizes well to various multi-view settings. The only exception is single-image SPBench, where the text baseline slightly outperforms OmniView-Space (63.0% versus 60.0%). This implies that existing language priors can adequately handle single-image tasks with limited viewpoint dependency, reducing the need for explicit spatial mapping.
+Table 4: Ablation study. We isolate the effects of MPSM evidence, tool-guided reasoning, evidence modality, and map-alignment reward.
+Model
+MindCube
+MMSI
+AVG.
+Qwen3-VL-4B
+35.9
+27.7
+31.8
++ MPSM-Map only
+48.4
+30.3
+39.4
++ Multimoda MPSM
+49.1
+31.7
+40.4
+OmniView-Space-R1
+65.7
+31.6
+48.7
+- Map Alignment
+63.6
+29.1
+46.4
+Effectiveness of Multimodal Maps and Map Alignment Reward.
+As shown in Table 4, first, adding MPSM evidence as prompts improves over Qwen3-VL-4B, showing that query-aligned spatial evidence is useful even without RL training. Second, map-alignment reward improves the distilled model from 46.4 to 48.7 on average, with gains on both MindCube and MMSI-Bench. This supports the role of ego-frame map supervision in producing more useful self-generated cognitive maps.
+Robustness to Number of Input Views.
+Fig. 5(a) reports the MMSI-Bench accuracy grouped by the number of input images. The two baselines, Text-RL and Qwen3-VL-4B, are competitive only for two-view inputs. Their accuracy fluctuates sharply and drops below 10% when given more than four images, revealing an inability to aggregate evidence across multiple viewpoints. Our tool-integrated RL method is substantially more stable across different image counts. It achieves 35.7% with two views, maintains 20% to 30% for three to six views, and increases to 40.0% and 46.7% for seven and eight views. Explicit cognitive-map tool calls appear to convert additional viewpoints into cumulative spatial evidence rather than distracting context, which explains the widening performance gap over the baselines as the input scale grows.
+Figure 7: Case study. The model first identifies the query anchor and requests a bed-centered BEV map, which makes the window and parking-lot layout directly inspectable. It then calls the graph tool to verify ego-relative relations and grounds the final answer in the query-specified frame.
+Cogmap Accuracy and Training Dynamics.
+Fig. 5(b) compares performance and Cogmap Acc. across training steps. Ours shows the greatest and most consistent improvement, with task performance increasing from 53.3% to 65.6% and Cogmap Acc. from 39.4% to 52.9%. Ours w/o map reward also improves in performance, from 48.2% to 63.6%, but its Cogmap Acc. grows more slowly and is clearly surpassed by Ours in later training. Text-RL remains weaker on both axes: its performance rises only from 40.9% to 53.3%, while Cogmap Acc. stays around 31–35%. These trends indicate that the benefit does not come merely from introducing an intermediate representation. Rendering the egocentric cognitive map as an image gives the model a more faithful spatial state, and the map-alignment reward further links higher-quality self-generated maps with stronger reasoning.
+Figure 8: Tool-call distribution across benchmarks. The Visual Map is preferred for qualitative relative-position questions, whereas the textual graph excels in quantitative queries requiring precise numerical evidence.
+Tool-Call Distribution Analysis.
+Fig. 8 analyzes how our model uses the cognitive map and graph tools on correctly answered samples. MindCube and MMSI-Bench show a balanced use of the two modalities, with image/graph ratios of 50/50 and 46/54, respectively. This matches their emphasis on qualitative viewpoint reasoning, where a visual map provides an intuitive layout for relative-position judgments. By contrast, 3DSRBench places more weight on graph evidence, with graph calls accounting for 60% of tool usage. This reflects the need for more explicit numerical or structural evidence in detailed 3D relation reasoning. Ultimately, this distribution suggests that different evidence forms are used for different demands.
+Qualitative Analysis.
+Fig. 7 illustrates the OmniView-Space reasoning workflow. Based on the input views and spatial question, the model identifies relevant objects and the required reference frame to construct an egocentric cognitive map. This map explicitly represents the target frame, object layout, and relative directions within a visual BEV state. By using this representation as intermediate evidence, the model can accurately evaluate spatial relations from the correct viewpoint. This transparent process enhances interpretability, clarifying the rationale behind specific spatial judgments while mitigating the risk of relying on inconsistent reference frames.
+5 Conclusion
+We present OmniView-Space, a framework for multimodal egocentric reasoning that shifts spatial analysis from a default system perspective to a query-specified ego frame. To achieve this, we first propose the MPSM module constructs query-aligned visual BEV cognitive maps and textual spatial graphs. We further introduce a tool-guided policy that selects the required ego anchor and grounds answers based on MPSM. Finally, we distill this pipeline using MPSM trajectories and map rewards, enabling the model to reason through internally generated maps. Results confirm that query-aligned egocentric evidence effectively bridges metric geometry and language-based spatial reasoning.
+References
+[1]
+H. Liu, C. Li, Q. Wu, and Y. J. Lee (2023)
+Visual instruction tuning.
+arXiv preprint arXiv:2304.08485.
+Cited by: §1.
+[2]
+B. Li, Y. Zhang, D. Zhang, et al. (2024)
+LLaVA-onevision: easy visual task transfer.
+arXiv preprint arXiv:2408.03326.
+Cited by: §1,
+§2.
+[3]
+P. Wang, S. Bai, S. Tan, et al. (2024)
+Qwen2-vl: enhancing vision-language model’s perception of the world at any resolution.
+arXiv preprint arXiv:2409.12191.
+Cited by: §1,
+§2,
+Table 1.
+[4]
+Z. Chen, W. Wang, Y. Cao, et al. (2024)
+InternVL2: scaling up vision foundation models and aligning for generic visual-linguistic tasks.
+arXiv preprint arXiv:2412.05271.
+Cited by: §1.
+[5]
+S. Bai, Y. Cai, R. Chen, K. Chen, X. Chen, Z. Cheng, L. Deng, W. Ding, C. Gao, C. Ge, et al. (2025)
+Qwen3-vl technical report.
+arXiv preprint arXiv:2511.21631.
+Cited by: Appendix B,
+§1,
+§2,
+§3.3,
+§4.1,
+Table 1,
+Table 1.
+[6]
+J. Yang, S. Yang, A. W. Gupta, R. Han, L. Fei-Fei, and S. Xie (2025)
+Thinking in space: how multimodal large language models see, remember, and recall spaces.
+In Proceedings of the Computer Vision and Pattern Recognition Conference,
+pp. 10632–10643.
+Cited by: §1,
+§1,
+§2,
+§2,
+§3.2,
+§4.1.
+[7]
+S. Yang, R. Xu, Y. Xie, S. Yang, M. Li, J. Lin, C. Zhu, X. Chen, H. Duan, X. Yue, et al. (2025)
+Mmsi-bench: a benchmark for multi-image spatial intelligence.
+arXiv preprint arXiv:2505.23764.
+Cited by: §1,
+§2,
+§4.1.
+[8]
+J. Zhang, Y. Chen, Y. Zhou, Y. Xu, Z. Huang, J. Mei, J. Chen, Y. Yuan, X. Cai, G. Huang, et al. (2025)
+From flatland to space: teaching vision-language models to perceive and reason in 3d.
+arXiv preprint arXiv:2503.22976.
+Cited by: §1,
+§2,
+§4.1.
+[9]
+Z. Shao, P. Wang, Q. Zhu, R. Xu, J. Song, X. Bi, H. Zhang, M. Zhang, Y. Li, Y. Wu, et al. (2024)
+Deepseekmath: pushing the limits of mathematical reasoning in open language models.
+arXiv preprint arXiv:2402.03300.
+Cited by: §1,
+§1,
+§3.2.
+[10]
+K. Ouyang, Y. Liu, H. Wu, Y. Liu, H. Zhou, J. Zhou, F. Meng, and X. Sun (2025)
+Spacer: reinforcing mllms in video spatial reasoning.
+arXiv preprint arXiv:2504.01805.
+Cited by: §1,
+§2,
+Table 1,
+Table 3.
+[11]
+Z. Cai, R. Wang, C. Gu, F. Pu, J. Xu, Y. Wang, W. Yin, Z. Yang, C. Wei, Q. Sun, et al. (2025)
+Scaling spatial intelligence with multimodal foundation models.
+arXiv preprint arXiv:2511.13719.
+Cited by: §1,
+Table 3.
+[12]
+R. Yang, Z. Zhu, Y. Li, J. Huang, S. Yan, S. Zhou, Z. Liu, X. Li, S. Li, W. Wang, et al. (2025)
+Visual spatial tuning.
+arXiv preprint arXiv:2511.05491.
+Cited by: Table 5,
+§1,
+§2.
+[13]
+Z. Luo, C. Zhang, S. Yong, C. Dai, Q. Wang, H. Ran, G. Shi, K. Sycara, and Y. Xie (2026)
+Pyspatial: generating 3d visual programs for zero-shot spatial reasoning.
+arXiv preprint arXiv:2603.00905.
+Cited by: §1,
+§2.
+[14]
+Z. Zhang, Y. Wu, L. Jia, Y. Wang, Z. Zhang, Y. Li, B. Ran, F. Zhang, Z. Sun, Z. Yin, L. Wang, and H. Lu (2026)
+Think3D: thinking with space for spatial reasoning.
+arXiv preprint arXiv:2601.13029.
+Cited by: §1,
+§2.
+[15]
+Y. Huang, W. Xu, W. Zhang, H. Zhi, J. Huang, Y. Xu, Y. Sun, C. Zhu, and T. Zhao (2025)
+Video2Layout: recall and reconstruct metric-grounded cognitive map for spatial reasoning.
+arXiv preprint arXiv:2511.16160.
+Cited by: §1,
+§2,
+Table 3.
+[16]
+B. Yin, Q. Wang, P. Zhang, J. Zhang, K. Wang, Z. Wang, J. Zhang, K. Chandrasegaran, H. Liu, R. Krishna, et al. (2025)
+Spatial mental modeling from limited views.
+In Structural Priors for Vision Workshop at ICCV’25,
+Cited by: Table 5,
+§1,
+§3.2,
+§4.1,
+§4.1,
+Table 1.
+[17]
+W. Ma, H. Chen, G. Zhang, Y. Chou, J. Chen, C. de Melo, and A. Yuille (2025)
+3dsrbench: a comprehensive 3d spatial reasoning benchmark.
+In Proceedings of the IEEE/CVF International Conference on Computer Vision,
+pp. 6924–6934.
+Cited by: §1,
+§2,
+§4.1.
+[18]
+Z. Zhang, F. Hu, J. Lee, F. Shi, P. Kordjamshidi, J. Chai, and Z. Ma (2024)
+Do vision-language models represent space and how? evaluating spatial frame of reference under ambiguities.
+arXiv preprint arXiv:2410.17385.
+Cited by: §1.
+[19]
+M. Jia, Z. Qi, S. Zhang, W. Zhang, X. Yu, J. He, H. Wang, and L. Yi (2025)
+Omnispatial: towards comprehensive spatial reasoning benchmark for vision language models.
+arXiv preprint arXiv:2506.03135.
+Cited by: §2,
+§4.1.
+[20]
+W. Chow, J. Mao, B. Li, D. Seita, V. Guizilini, and Y. Wang (2025)
+Physbench: benchmarking and enhancing vision-language models for physical world understanding.
+arXiv preprint arXiv:2501.16411.
+Cited by: §2.
+[21]
+R. Roy, D. Das, A. Banerjee, A. Bhattacharjee, K. Dasgupta, and S. Tripathi (2025)
+ByDeWay: boost your multimodal llm with depth prompting in a training-free way.
+In Proceedings of the IEEE/CVF International Conference on Computer Vision,
+pp. 6058–6064.
+Cited by: §2.
+[22]
+V. Balazadeh, M. Ataei, H. Cheong, A. Hosein Khasahmadi, and R. G. Krishnan (2024)
+Synthetic vision: training vision-language models to understand physics.
+arXiv e-prints, pp. arXiv–2412.
+Cited by: §2.
+[23]
+H. Zhang, M. Liu, Z. Li, H. Wen, W. Guan, Y. Wang, and L. Nie (2025)
+Spatial understanding from videos: structured prompts meet simulation data.
+arXiv preprint arXiv:2506.03642.
+Cited by: §2.
+[24]
+P. Y. Lee, J. Je, C. Park, M. A. Uy, L. Guibas, and M. Sung (2025)
+Perspective-aware reasoning in vision-language models via mental imagery simulation.
+In Proceedings of the IEEE/CVF International Conference on Computer Vision,
+pp. 9241–9251.
+Cited by: §2.
+[25]
+B. Liu, Y. Dong, Y. Wang, Z. Ma, Y. Tang, L. Tang, Y. Rao, W. Ma, and R. Krishna (2025)
+Coarse correspondences boost spatial-temporal reasoning in multimodal language model.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 3783–3792.
+Cited by: §2.
+[26]
+D. Marsili, R. Agrawal, Y. Yue, and G. Gkioxari (2025)
+Visual agentic ai for spatial reasoning with a dynamic api.
+In Proceedings of the Computer Vision and Pattern Recognition Conference,
+pp. 19446–19455.
+Cited by: §2.
+[27]
+S. Taguchi, H. Deguchi, T. Hamazaki, and H. Sakai (2025)
+Spatialprompting: keyframe-driven zero-shot spatial reasoning with off-the-shelf multimodal large language models.
+arXiv preprint arXiv:2505.04911.
+Cited by: §2.
+[28]
+Z. Chen, M. Zhang, X. Yu, X. Luo, M. Sun, Z. Pan, X. An, Y. Feng, P. Pei, X. Cai, et al. (2025)
+Think with 3d: geometric imagination grounded spatial reasoning from limited views.
+arXiv preprint arXiv:2510.18632.
+Cited by: §2,
+§2.
+[29]
+V. Leroy, Y. Cabon, and J. Revaud (2024)
+Grounding image matching in 3d with mast3r.
+In European conference on computer vision,
+pp. 71–91.
+Cited by: §2.
+[30]
+Y. Fan, X. He, D. Yang, K. Zheng, C. Kuo, Y. Zheng, S. J. Narayanaraju, X. Guan, and X. E. Wang (2025)
+Grit: teaching mllms to think with images.
+arXiv preprint arXiv:2505.15879.
+Cited by: §2.
+[31]
+H. Shao, S. Qian, H. Xiao, G. Song, Z. Zong, L. Wang, Y. Liu, and H. Li (2024)
+Visual cot: advancing multi-modal language models with a comprehensive dataset and benchmark for chain-of-thought reasoning.
+Advances in Neural Information Processing Systems 37, pp. 8612–8642.
+Cited by: §2.
+[32]
+Y. Wang, S. Wang, Q. Cheng, Z. Fei, L. Ding, Q. Guo, D. Tao, and X. Qiu (2025)
+Visuothink: empowering lvlm reasoning with multimodal tree search.
+In Proceedings of the 63rd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers),
+pp. 21707–21719.
+Cited by: §2.
+[33]
+J. Wu, J. Guan, K. Feng, Q. Liu, S. Wu, L. Wang, W. Wu, and T. Tan (2025)
+Reinforcing spatial reasoning in vision-language models with interwoven thinking and visual drawing.
+arXiv preprint arXiv:2506.09965.
+Cited by: §2,
+§2,
+Table 1.
+[34]
+E. Daxberger, N. Wenzel, D. Griffiths, H. Gang, J. Lazarow, G. Kohavi, K. Kang, M. Eichner, Y. Yang, A. Dehghan, et al. (2025)
+Mm-spatial: exploring 3d spatial understanding in multimodal llms.
+In Proceedings of the IEEE/CVF International Conference on Computer Vision,
+pp. 7395–7408.
+Cited by: §2.
+[35]
+F. Chang, S. Li, Y. Li, and L. He (2025)
+Vlm-3d: end-to-end vision-language models for open-world 3d perception.
+arXiv preprint arXiv:2508.09061.
+Cited by: §2,
+§2.
+[36]
+D. Wu, F. Liu, Y. Hung, and Y. Duan (2025)
+Spatial-mllm: boosting mllm capabilities in visual-based spatial intelligence.
+arXiv preprint arXiv:2505.23747.
+Cited by: §2,
+Table 1.
+[37]
+R. Xu, W. Wang, H. Tang, X. Chen, X. Wang, F. Chu, D. Lin, M. Feiszli, and K. J. Liang (2025)
+Multi-spatialmllm: multi-frame spatial understanding with multi-modal large language models.
+arXiv preprint arXiv:2505.17015.
+Cited by: §2.
+[38]
+B. Zhao, Z. Wang, J. Fang, C. Gao, F. Man, J. Cui, X. Wang, X. Chen, Y. Li, and W. Zhu (2025)
+Embodied-r: collaborative framework for activating embodied spatial reasoning in foundation models via reinforcement learning.
+In Proceedings of the 33rd ACM International Conference on Multimedia,
+pp. 11071–11080.
+Cited by: §2.
+[39]
+D. Zheng, S. Huang, Y. Li, and L. Wang (2025)
+Learning from videos for 3d world: enhancing mllms with 3d vision geometry priors.
+arXiv preprint arXiv:2505.24625.
+Cited by: §2.
+[40]
+Z. Chen, X. Lu, Z. Zheng, P. Li, L. He, Y. Zhou, J. Shao, B. Zhuang, and L. Sheng (2025)
+Geometrically-constrained agent for spatial reasoning.
+arXiv preprint arXiv:2511.22659.
+Cited by: §2.
+[41]
+Y. Han, E. Zhou, S. Rong, J. An, P. Wang, Z. Wang, C. Chi, L. Sheng, and S. Zhang (2025)
+TIGeR: tool-integrated geometric reasoning in vision-language models for robotics.
+arXiv preprint arXiv:2510.07181.
+Cited by: §2.
+[42]
+H. Lin, S. Chen, J. Liew, D. Y. Chen, Z. Li, G. Shi, J. Feng, and B. Kang (2025)
+Depth anything 3: recovering the visual space from any views.
+arXiv preprint arXiv:2511.10647.
+Cited by: §2,
+§3.1.
+[43]
+N. Carion, L. Gustafson, Y. Hu, S. Debnath, R. Hu, D. Suris, C. Ryali, K. V. Alwala, H. Khedr, A. Huang, et al. (2025)
+Sam 3: segment anything with concepts.
+arXiv preprint arXiv:2511.16719.
+Cited by: §2,
+§3.1.
+[44]
+J. Wang, M. Chen, N. Karaev, A. Vedaldi, C. Rupprecht, and D. Novotny (2025)
+Vggt: visual geometry grounded transformer.
+In Proceedings of the Computer Vision and Pattern Recognition Conference,
+pp. 5294–5306.
+Cited by: §2.
+[45]
+R. Zhao, Z. Zhang, J. Xu, J. Chang, D. Chen, L. Li, W. Sun, and Z. Wei (2025)
+SpaceMind: camera-guided modality fusion for spatial reasoning in vision-language models.
+arXiv preprint arXiv:2511.23075.
+Cited by: §2.
+[46]
+W. Wang, R. Tan, P. Zhu, J. Yang, Z. Yang, L. Wang, A. Kolobov, J. Gao, and B. Gong (2025)
+Site: towards spatial intelligence thorough evaluation.
+In Proceedings of the IEEE/CVF International Conference on Computer Vision,
+pp. 9058–9069.
+Cited by: §2.
+[47]
+W. Xu, D. Lyu, W. Wang, J. Feng, C. Gao, and Y. Li (2025)
+Defining and evaluating visual language models’ basic spatial abilities: a perspective from psychometrics.
+In Proceedings of the 63rd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers),
+pp. 11571–11590.
+Cited by: §2.
+[48]
+J. Zha, Y. Fan, X. Yang, C. Gao, and X. Chen (2025)
+How to enable llm with 3d capacity? a survey of spatial reasoning in llm.
+arXiv preprint arXiv:2504.05786.
+Cited by: §2.
+[49]
+P. N. Johnson-Laird (1980)
+Mental models in cognitive science.
+Cognitive science 4 (1), pp. 71–115.
+Cited by: §2.
+[50]
+P. N. Johnson-Laird (1983)
+Mental models: towards a cognitive science of language, inference, and consciousness.
+Harvard University Press.
+Cited by: §2.
+[51]
+W. Cai, I. Ponomarenko, J. Yuan, X. Li, W. Yang, H. Dong, and B. Zhao (2025)
+Spatialbot: precise spatial understanding with vision language models.
+In 2025 IEEE International Conference on Robotics and Automation (ICRA),
+pp. 9490–9498.
+Cited by: §2,
+Table 3.
+[52]
+Y. Liu, D. Chi, S. Wu, Z. Zhang, Y. Hu, L. Zhang, Y. Zhang, S. Wu, T. Cao, G. Huang, et al. (2025)
+Spatialcot: advancing spatial reasoning through coordinate alignment and chain-of-thought for embodied task planning.
+arXiv preprint arXiv:2501.10074.
+Cited by: §2.
+[53]
+W. Ma, Y. Chou, Q. Liu, X. Wang, C. de Melo, J. Xie, and A. Yuille (2025)
+Spatialreasoner: towards explicit and generalizable 3d spatial reasoning.
+arXiv preprint arXiv:2504.20024.
+Cited by: §2.
+[54]
+B. Chen, Z. Xu, S. Kirmani, B. Ichter, D. Sadigh, L. Guibas, and F. Xia (2024)
+Spatialvlm: endowing vision-language models with spatial reasoning capabilities.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 14455–14465.
+Cited by: §2,
+Table 3.
+[55]
+A. Cheng, H. Yin, Y. Fu, Q. Guo, R. Yang, J. Kautz, X. Wang, and S. Liu (2024)
+Spatialrgpt: grounded spatial reasoning in vision-language models.
+Advances in Neural Information Processing Systems 37, pp. 135062–135093.
+Cited by: §2.
+[56]
+Z. Pan and H. Liu (2025)
+Metaspatial: reinforcing 3d spatial reasoning in vlms for the metaverse.
+arXiv preprint arXiv:2503.18470.
+Cited by: §2.
+[57]
+Z. Chen, H. Wang, and D. Huang (2026)
+EgoMind: activating spatial cognition through linguistic reasoning in mllms.
+arXiv preprint arXiv:2604.03318.
+Cited by: §2.
+[58]
+H. Batra, H. Tu, H. Chen, Y. Lin, C. Xie, and R. Clark (2025)
+SpatialThinker: reinforcing 3d reasoning in multimodal llms via spatial rewards.
+arXiv preprint arXiv:2511.07403.
+Cited by: §2,
+Table 3,
+Table 3.
+[59]
+H. Wang, R. Zhang, C. Liu, G. Wang, Z. Ma, H. Fang, and W. Zhang (2026)
+Allocentric perceiver: disentangling allocentric reasoning from egocentric visual priors via frame instantiation.
+arXiv preprint arXiv:2602.05789.
+Cited by: §2.
+[60]
+Z. Wang, Z. Zhang, J. Xu, J. Wang, T. Pang, C. Du, H. Zhao, and Z. Zhao (2026)
+Orient anything v2: unifying orientation and rotation understanding.
+arXiv preprint arXiv:2601.05573.
+Cited by: §3.1.
+[61]
+Z. Zheng, M. Yang, J. Hong, C. Zhao, G. Xu, L. Yang, C. Shen, and X. Yu (2025)
+Deepeyes: incentivizing" thinking with images" via reinforcement learning.
+arXiv preprint arXiv:2505.14362.
+Cited by: §3.2.
+[62]
+H. Li, D. Li, Z. Wang, Y. Yan, H. Wu, W. Zhang, Y. Shen, W. Lu, J. Xiao, and Y. Zhuang (2025)
+Spatialladder: progressive training for spatial reasoning in vision-language models.
+arXiv preprint arXiv:2510.08531.
+Cited by: Table 5,
+§4.1,
+§4.1,
+Table 1.
+[63]
+A. Hurst, A. Lerer, A. P. Goucher, A. Perelman, A. Ramesh, A. Clark, A. Ostrow, A. Welihinda, A. Hayes, A. Radford, et al. (2024)
+Gpt-4o system card.
+arXiv preprint arXiv:2410.21276.
+Cited by: Table 1.
+[64]
+A. Singh, A. Fry, A. Perelman, A. Tart, A. Ganesh, A. El-Kishky, A. McLaughlin, A. Low, A. Ostrow, A. Ananthram, et al. (2025)
+Openai gpt-5 system card.
+arXiv preprint arXiv:2601.03267.
+Cited by: Table 1.
+[65]
+S. Pichai, D. Hassabis, and K. Kavukcuoglu (2025)
+A new era of intelligence with gemini 3.
+Google. URL: https://blog.google/products-and-platforms/products/gemini/gemini-3/ (accessed: 2026-01-16).
+Cited by: Table 1.
+[66]
+J. Zhu, W. Wang, Z. Chen, Z. Liu, S. Ye, L. Gu, H. Tian, Y. Duan, W. Su, J. Shao, et al. (2025)
+Internvl3: exploring advanced training and test-time recipes for open-source multimodal models.
+arXiv preprint arXiv:2504.10479.
+Cited by: Table 1.
+[67]
+S. Yang, J. Yang, P. Huang, E. L. Brown II, Z. Yang, Y. Yu, S. Tong, Z. Zheng, Y. Xu, M. Wang, et al. (2025)
+Cambrian-s: towards spatial supersensing in video.
+In The Fourteenth International Conference on Learning Representations,
+Cited by: Table 1.
+[68]
+B. R. Team, M. Cao, H. Tan, Y. Ji, X. Chen, M. Lin, Z. Li, Z. Cao, P. Wang, E. Zhou, et al. (2025)
+Robobrain 2.0 technical report.
+arXiv preprint arXiv:2507.02029.
+Cited by: Table 3.
+[69]
+Y. Liu, B. Zhang, Y. Zang, Y. Cao, L. Xing, X. Dong, H. Duan, D. Lin, and J. Wang (2025)
+Spatial-ssrl: enhancing spatial understanding via self-supervised reinforcement learning.
+arXiv preprint arXiv:2510.27606.
+Cited by: Table 3.
+[70]
+A. Azzolini, J. Bai, H. Brandon, J. Cao, P. Chattopadhyay, H. Chen, J. Chu, Y. Cui, J. Diamond, Y. Ding, et al. (2025)
+Cosmos-reason1: from physical common sense to embodied reasoning.
+arXiv preprint arXiv:2503.15558.
+Cited by: Table 3.
+[71]
+Z. Zhou, D. Chen, Z. Ma, Z. Hu, M. Fu, S. Wang, Y. Wan, Z. Zhao, and R. Krishna (2025)
+Reinforced visual perception with tools.
+arXiv preprint arXiv:2509.01656.
+Cited by: Table 3.
+[72]
+W. Yuan, J. Duan, V. Blukis, W. Pumacay, R. Krishna, A. Murali, A. Mousavian, and D. Fox (2024)
+Robopoint: a vision-language model for spatial affordance prediction for robotics.
+arXiv preprint arXiv:2406.10721.
+Cited by: Table 3.
+Appendix A Appendix Overview
+This appendix provides supplementary implementation details to support the main paper. Section B elicits the detailed construction, filtering, and repair pipeline for the MPSM-guided SFT data. Section C discusses the limitations of our approach and highlights future research directions.
+Appendix B MPSM-guided SFT Data Construction
+The goal of the SFT data construction pipeline is to teach the model not only to answer spatial questions, but also to externalize an intermediate ego-frame cognitive map before answering. Each full cogmap trajectory is organized as:
+<think>​R1​</think>→<cogmap>​J​</cogmap>\displaystyle\texttt{<think>}~R_{1}~\texttt{</think>}\rightarrow\texttt{<cogmap>}~J~\texttt{</cogmap>}
+(7)
+→<think>​R2​</think>→<answer>​a^​</answer>.\displaystyle\rightarrow\texttt{<think>}~R_{2}~\texttt{</think>}\rightarrow\texttt{<answer>}~\hat{a}~\texttt{</answer>}.
+where JJ is a JSON-format ego-frame cogmap, R1R_{1} explains how the cogmap is constructed from the images and the query, and R2R_{2} performs forward reasoning from the cogmap to the final answer. We use Qwen3-VL-235B [5] to produce the language rationales and MPSM to produce the intermediate visual/spatial evidence.
+B.1 Initial Cogmap Trajectory Generation
+For each raw sample with question qq, image set ℐ\mathcal{I}, and ground-truth answer a∗a^{\ast}, the pipeline first extracts task-relevant object hints and determines the query-specified ego reference. The ego reference can be camera-centric, object-centric, or direction-centric, following the same representation used by MPSM. The object hints and ego reference are then passed to the unified MPSM pipeline, which combines dense geometry, segmentation, and orientation estimation to generate a rendered BEV map and an AST-style spatial tree. The spatial tree is serialized into a JSON cogmap JJ containing the ego reference, object entries with image-space boxes and BEV footprints, and camera entries with BEV positions and facing angles.
+After obtaining JJ, we generate two rationales. The first rationale R1R_{1} explains the map construction process: which objects are relevant, why the selected ego frame is appropriate, and how the generated cogmap represents the scene. The second rationale R2R_{2} is generated in a forward-reasoning mode: the model is given the question, images, and generated cogmap, and it derives a predicted answer a^\hat{a} without being shown the ground-truth answer. The final supervised example is assembled in the format of Eq. 7. This construction is used for MindCube and SpatialLadder-derived samples, with dataset-specific preprocessing for extracting object hints from grounding annotations, spatial questions, or existing answers.
+B.2 Three-round Filtering and Repair
+The automatically generated trajectories can contain noise from segmentation failures, missing objects, imperfect ego-reference selection, or rationales that reach the right answer through shortcuts. We therefore use a three-round filtering and repair procedure for the full cogmap trajectories.
+Round 1: forward-correct filtering.
+We first keep samples whose predicted answer a^\hat{a} is already correct under the task metric. For multiple-choice questions, this requires exact option-letter agreement. For numerical questions, we use a thresholded relative-error score. These samples are retained directly because their rationales are generated in a forward manner from cogmap evidence to answer.
+Round 2: answer-guided repair with critic filtering.
+For samples that fail Round 1, we ask whether the generated cogmap contains sufficient information to derive the ground-truth answer. If the cogmap is insufficient, the sample is deferred to Round 3. If the cogmap is sufficient, we generate a repaired R2R_{2} conditioned on the ground-truth answer, but explicitly require the rationale to remain forward-style rather than saying that the answer is correct by assumption. A separate critic then checks for answer leakage, backward reasoning, circular reasoning, shortcut logic, and factual errors. Only critic-approved repaired trajectories are retained.
+Round 3: missing-object refinement.
+For samples whose cogmap is insufficient, the most common failure mode is missing task-relevant objects. We identify objects mentioned by the answer options or question but absent from the cogmap, and use Qwen3-VL-235B to self-ground these missing objects with normalized 2D boxes. These supplemental detections are added to the original object hints, MPSM is rerun to produce an updated BEV map and spatial tree, and R1R_{1}, R2R_{2}, and a^\hat{a} are regenerated. A sample is retained only if the regenerated answer is correct. This step recovers examples where the original MPSM reference was incomplete due to segmentation or object-filtering noise.
+B.3 Quality Checks
+After construction, we apply lightweight structural and accuracy checks before training. The format checker verifies the presence and nesting of the required tags, including <think>, <cogmap>, and <answer>. It also verifies that the cogmap JSON can be parsed and contains valid object and camera fields. For image-form trajectories, we check that input-image placeholders and rendered-BEV observations are consistent with the conversation structure. We also remove trajectories whose final answer fails the task metric, and flag abnormal samples with missing images, malformed boxes, repeated text, empty cogmaps, or excessive response length. These checks are used to reduce formatting noise before SFT.
+Table 5: SFT data mixture. We combine direct-answer samples with MPSM-guided cogmap trajectories from SpatialLadder, MindCube, and ViewFusion.
+Source
+Size
+Format / Filtering
+SpatialLadder grounding
+5K
+Learn to predict the BEV Map directly from the input image through <think> R1R_{1} </think> →\rightarrow <cogmap> JJ </cogmap> trajectories.
+SpatialLadder spatial
+7K
+Multi-turn reasoning trajectories filtered from SpatialLadder [62] after three-round filtering.
+MindCube $ VST
+14K
+Multi-turn reasoning trajectories filtered from mindcube [16] and VST-500K [12] after three-round filtering.
+B.4 Final SFT Mixture
+The final SFT mixture combines direct-answer data, grounding-style cogmap data, and full cogmap-reasoning trajectories. Table 5 summarizes the sources.
+Overall, the mixture contains approximately 26K samples. The direct-answer subset maintains answer-level spatial reasoning ability, while the cogmap subsets teach the model to write structured ego-frame maps and to reason from those maps. The three-round filtering procedure is applied to the full cogmap-reasoning trajectories, while the grounding-only SpatialLadder cogmap data is used directly because it supervises map construction rather than final answer derivation.
+Appendix C Limitations
+One potential limitation is that the tool-augmented pipeline still depends on the quality of depth estimation, segmentation, and object-orientation estimation. Visual truncation, occlusion, or missing task-relevant objects can lead to incomplete egocentric evidence and incorrect spatial judgments. Although the internalized model reduces reliance on external geometry tools at inference time, its self-generated cognitive maps can still drift geometrically, especially for out-of-domain layouts, sparse views, or ambiguous object orientations. These limitations suggest several directions for future work, including more robust open-vocabulary spatial mapping, stronger map-level supervision, and reasoning policies that can detect when their self-generated maps are unreliable. More broadly, we view ego-frame grounding as a step toward MLLMs that not only describe visual scenes, but also re-instantiate them from the viewpoint required by a task.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)
