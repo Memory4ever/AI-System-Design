@@ -1,0 +1,7 @@
+# 2024-02-06 Daily：首三项确版证据独立复核
+
+复核者：本对话主协调者，非作者。对照同一 [02-05 公告原榜](DISCOVERY.md#官方公告原件)与[首批准入](INDEPENDENT_FIRST.md)，只签三篇 §3/4 的证据和对应 Books 判断。TravelPlanner 未加入三项，不重试验证站点或改变候选日期。
+
+- N80 [Repeat After Me v1](https://arxiv.org/html/2402.01032v1)：Cor. 2.5 和 Thm. 2.7 是两套前提，分别核查两层构造和均匀整串复制的有限状态约束。Fig. 1 的训练端/外推和 Fig. 4 的重复冲突反侧分读；长度 50→1000 是合成整串测试，不和自然问答 F1 或论文中的 pre-trained comparison 混用。Fig. 5–6 变更 query 到达顺序，不能外推所有状态模型不适合回读。[Ch22 的容量与读取](../../../../../books/part-02-model/22-long-context.md#长上下文容量必须同时声明计算状态与读取合同)已区分固定状态、可读取历史、近似和最坏情形，报告保留精确例子。
+- N82 [Getting the Most out of Your Tokenizer v1](https://arxiv.org/html/2402.01035v1)：Table 1 Identity 的 .69/1.16 定义为各自相对长度，Table 2 为同 500B 见词元数的 1.5B 代码微调，非同原文字节。Fig. 4 的估计是固定长度测词表后再换算压缩，不是线上端到端测量。Fig. 6 所测约 50B 迁移不是统一阈值；Table 4 的初始化/扩表均仍训练。Ch11 [V/T](../../../../../books/part-02-model/11-tokenizer.md#vocabulary-与序列长度的系统权衡)及[联合迁移](../../../../../books/part-02-model/11-tokenizer.md#vocabulary-adaptation-是-tokenizer-与-checkpoint-的联合迁移)已有同一决策分责，不写新段。
+- N153 [Efficient Prompt Caching v1](https://arxiv.org/html/2402.01173v1)：[2023 公开稿](https://mlforsystems.org/assets/papers/neurips2023/paper40.pdf)已有同答复用监督及 .85→.92、未做模拟。v1 §§4.1/4.3 新设 37,382 难对截取、250/250 测试对及 1,000 序列；.51 是取样后的 AUC，54.0/52.4/46.0 是 `(正确命中−误命中)/250` 的所试最好点，均不证明生产。按重要新对照定点深入，不重报旧机制。[Ch76 的工作点](../../../../../books/part-07-agent/76-rag.md#语义-cache-的发布标准必须绑定工作点而不是只看排序分数)已分缓存身份、候选、阈值和错误代价，保原读口。

@@ -1,0 +1,8 @@
+# 2024-01-15 独立复核
+
+复核者为主协调者，非作者。范围为北京时间 01-14，UTC `[01-13 16:00,01-14 16:00)`。
+
+- **常规公告。** 重核本窗 [05:03:10Z](https://web.archive.org/web/20240114050310id_/https://arxiv.org/list/cs/new) 和独立补取 [15:47:32Z](https://web.archive.org/web/20240114154732id_/https://arxiv.org/list/cs/new)，两份均三栏 Fri, 12 Jan 24，310/74/192，同哈希 `eef5ca3f6aed69e1572ade7a5609b1dcb4705f5e25cc0a9acfb3580e3bbc8ddc`。随后 01-15 差分只验证换榜、没有拿其列表筛当窗。附 [DataCite 登记](https://api.datacite.org/dois?client-id=arxiv.content&query=registered:%5B2024-01-13T16:00:00Z%20TO%202024-01-14T15:59:59Z%5D&page%5Bsize%5D=2)为 0，限新登记辅助，不替代原榜、不评价旧 DOI 修订或站外首发。
+- **每日来源。** 核 14 条入口及可见范围，已做的查询与外部档案缺口分开。额外实查 [DeepMind Publications 第 7 页](https://deepmind.google/research/publications/page/7/)，本窗在 01-16 与 01-11 条目之间；[百度千帆 2024 年 1 月更新](https://ai.baidu.com/ai-doc/WENXINWORKSHOP/flxu4ej5u)邻接 01-12/01-19，不替代其技术目录。Seed 只把读到的 47 篇与可见博客用元数据切片，未返回的记录不等于 0。暂停混元仍未访问；小米不适用限 MiMo 家族。
+- **代表样本 3 项。** Anthropic 首选检查：实取 [现介绍页](https://www.anthropic.com/research/sleeper-agents-training-deceptive-llms-that-persist-through-safety-training)和 [01-19 Research 原件](https://web.archive.org/web/20240119234101id_/https://www.anthropic.com/research)，确见 `datePublished=2024-01-14T00:00:00.000Z` 与同 slug `publishedOn=2024-01-14T22:10:00.000Z`，分属两个北京时间日。和旧榜 01-12 的 [论文 v1](https://arxiv.org/abs/2401.05566v1)同家族，介绍没有可分离的新防御实验或机制，不把字段冲突升级为待准入候选。仅核防御性成果边界，不记录攻击流程。另查 [ChatGLM3 精确补丁](https://github.com/zai-org/ChatGLM3/commit/f17ec0262a9e4657e3c55a7a11a40c788ecf3686.patch)是 01-13 本地时段的文档小修、OpenAI 的 [选举政策说明](https://openai.com/index/how-openai-is-approaching-2024-worldwide-elections/)为 01-15。未检查旧榜全文。
+- **收口。** 0 家族达当窗准入，未从缺证条目形成 Books 或安全结论。已核日报指定的各缺口需同步期可定日的不同原件，§5 从通过项目中隔离，不保留可由同样现目录继续访问解决的重复待办。

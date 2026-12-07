@@ -1,0 +1,54 @@
+# 2024-02-16 Daily｜原榜与作者停点
+
+- 作者工作只属 02-16 README 与本目录；主会话独立复核。无既有当日 README 或 `_sources` 停点，按 02-15 北京自然日重建（UTC `[2024-02-14T16:00:00Z, 2024-02-15T16:00:00Z)`）。不使用 Catchup，不查已暂停的混元，不扫描 Weekly。共享 Books 只按后来明确授权改 RTC 的 Ch66 单处。
+- [同期 arXiv 官方 CS 原榜](https://web.archive.org/web/20240215022106id_/https://arxiv.org/list/cs/new)对应本机原样缓存 `/private/tmp/asd240102-boards/20240215-20240215022106.html`，SHA-256 `7e3e9ef616bccaf1ef21d101c3d97003c8cfe12a5df3dc7bbfc0cd19b2ccf267`。页首为 Computer Science / New submissions；dateline 原文的收稿日为 13–14 日，公告为 Thu, 15 Feb 24，不能以收稿日或捕获时刻充公告日。版头称 1–619，单页上限 2000；实际逐序号和链接重算 619 个不同 ID，尾止 #619。
+
+| 段 | 条数 | 首尾 |
+| --- | --- | --- |
+| New | 326 | #1 2402.08690 → #326 2402.09404 |
+| Cross | 63 | #327 2402.00478 → #389 2402.09387 |
+| Replace | 230 | #390 1606.00963 → #619 2402.08638 |
+
+## 首批准入校准
+
+作者在上面的同期榜逐项读完以下 8 项完整标题与摘要。只送贡献准入和代表排除；精确版本、是否有更早正文、证据和 Books 判断单做，不能用摘要或 arXiv 当窗事件替代首次公开结论。
+
+| 原榜位置和精确版本 | 初判的不同设计选项及复核边界 |
+| --- | --- |
+| [N4](https://web.archive.org/web/20240215022106id_/https://arxiv.org/list/cs/new#item4) [Round-Trip Correctness v1](https://arxiv.org/abs/2402.08699v1) | 从人工小测集扩大到从真实域抽样；先描述或逆编辑、再回译并查语义等价。需要分开两段模型能力与检查器覆盖，不把回译成功当证明或单向任务质量。Ch66 评价。 |
+| [N9](https://web.archive.org/web/20240215022106id_/https://arxiv.org/list/cs/new#item9) [PRDP v1](https://arxiv.org/abs/2402.08714v1) | 扩散奖励微调在更广的 prompt 下不稳；以轨迹对奖励差回归及近端更新替代原直接求解。核精确最优等价的假设、上线奖励采样、与 RL 对照的预算，不把理论最优等同随机优化稳定。Ch24 生成后训练。 |
+| [N64](https://web.archive.org/web/20240215022106id_/https://arxiv.org/list/cs/new#item64) [SLAM-ASR v1](https://arxiv.org/abs/2402.08846v1) | 固定语音编码器和语言底座，只调线性投影，反驳复杂投影或语言参数适配在所测 ASR 中总是必需；核帧率与尺度、不推任意音频理解。Ch23 连接器。 |
+| [N97](https://web.archive.org/web/20240215022106id_/https://arxiv.org/list/cs/new#item97) [MaxMin-RLHF v1](https://arxiv.org/abs/2402.08925v1) | 平均单奖励压平异质偏好；把潜在人群偏好分布与最大化最低组效用分设。核不可能结果的假设、分组定义、群体权重及平均值与最差组的边界。Ch31 反馈聚合。 |
+| [N148](https://web.archive.org/web/20240215022106id_/https://arxiv.org/list/cs/new#item148) [SLEB v1](https://arxiv.org/abs/2402.09025v1) | 非结构稀疏不保证端到端收益；比较从整个 Transformer block 删除着手的硬件可用性。不把相似度当输入无关证明，需对读删减比例、质量和实际推理设置。Ch17/49 的结构与执行取舍。 |
+| [N267](https://web.archive.org/web/20240215022106id_/https://arxiv.org/list/cs/new#item267) [Transformers and logarithmic depth v1](https://arxiv.org/abs/2402.09268v1) | 把注意力层数与 MPC 通信轮数建立双向联系，因而对一些图计算基本任务给出对数深度解释；核宽度、精度、内存假设与不能推实际训练或运行加速。Ch14 注意力。 |
+| [N304](https://web.archive.org/web/20240215022106id_/https://arxiv.org/list/cs/new#item304) [HiRE v1](https://arxiv.org/abs/2402.09360v1) | 数据依赖稀疏的索引若需全量矩阵就吃掉带宽收益；用低成本高召回选集，再只算选集，并单列跨设备 top-k 开销。核单 TPU 与多设备算子，不套用到已有密集权重模型。Ch16/54。 |
+| [N323](https://web.archive.org/web/20240215022106id_/https://arxiv.org/list/cs/new#item323) [LESS v1](https://arxiv.org/abs/2402.09398v1) | KV 驱逐会失去累计历史；把固定大小的递归摘要同稀疏精确 KV 结合。核摘要容量、同预算比较、精确位置检索未必恢复，不声称保留完整 KV。Ch45。 |
+
+代表排除请核 [N40](https://web.archive.org/web/20240215022106id_/https://arxiv.org/list/cs/new#item40) BEFUnet（完整题摘：专域医学分割的 body/edge 结构与局部融合，不把可映射通用术语当主线已证增量）与 [N276](https://web.archive.org/web/20240215022106id_/https://arxiv.org/list/cs/new#item276) 对话安全综述（完整题摘：分类整理，未报新受控防御证据；不展开工具或利用）。N164/N175/N193/N206/N217 仅作安全信号定位；无明确良性防御依据不采为正面证据，也不记录利用、复现或实施步骤。
+
+## 首批确版回执与缓存
+
+主会话（非本日报作者）独立复算 619 和公告日，逐项读了上述 8 篇完整题摘及 N40/N276，准入和代表排除判准一致。其后独立核了 8 份确版原文：RTC §2–4/T2；PRDP §3/Eq14/15、§3.3、A.3；SLAM-ASR T3/T4；MaxMin §3–5/T1–3；SLEB T3/4；MPC Thm3.1/3.4、Cor3.5；HiRE T2/3/4；LESS T4–6。具体限定已投影至同日 §4。这是逐项必要证据回执，不是人工用户复核或整日验收。
+
+缓存 `/private/tmp/asd0216-source.n5JmyK/` 下，按对应 arXiv 确版 URL 末段 + `.html` 命名；同日公告、历史回放和 Gemini 后版报告也分别缓存。RTC 的主会话 PRE 已核 exact-v1 §2 Eq. 1/forward lift、§4 及 Ch66 前后，明确授权在 RTL 往返段「应共同保存」前一处融合；作者已落盘，待独立 POST。LESS 的精确主路和残余摘要由 Ch45「从‘保留或删除’到 Exact Main 与 Approximate Residual」及其两小节承载。
+
+主会话（非本日报作者）又独立核了 15 个 v1 与 5 个修订：CyclePrompt T3、RanDumb T1、Premise T2、Counterfactual T2、aespa T3、BlindTuner T2、Representations F1/理论口径、TestGen §3–4/T3、IN3 T3、Sinks F6–9、Factuality T2、Length §4、Editing T1、AQA T3、Extreme T1；LongForm T4、cuSync T4、Ssd-2 人评、DPZero T2/T3、diff History T1。已提出 TestGen 摘要 11.5% 与贡献段约 10% 的分母不合，作者限定摘要口径，T3 trials 独立。Gemini 1.5 另核公告两个时区字段及不外推边界，后来又核早报告身份和响应头。主会话已完成 R482/R563 父子实读，无其他问题；未签日级 §6。
+
+## 机构来源与跨日归属
+
+- **Google 公告。** `gemini-blog.html` 原厂 JSON-LD `datePublished` 和 `meta name="published_time"` 同为 `2024-02-15T15:00:00+00:00`（北京 23:00），[Google 官方视频](https://www.youtube.com/watch?v=LHKL_210CcU)精确字段 `publishDate=2024-02-15T07:00:29-08:00` 为旁证。[旧路径回放](https://web.archive.org/web/20240215160156id_/https://blog.google/technology/ai/google-gemini-next-generation-model-february-2024/)捕获 16:01:56Z，不把 date-only 与抓取用作定时。Google Research [二月档](https://research.google/blog/2024/02/)可见 02、06、13、14、21、22 日，读至尾；研究出版列表仍缺日级同期对象，不从博客推零。
+- **Google 当窗原报告恢复。** Russell 恢复[同 URL 15:34:30Z 原样回放](https://web.archive.org/web/20240215153430id_/https://storage.googleapis.com/deepmind-media/gemini/gemini_v1_5_report.pdf)，主会话与作者均核本地原件 `/private/tmp/asd02017/gemini-direct.headers`、`gemini-direct.pdf`。响应 `HTTP/2 200`、`application/pdf`，`memento-datetime=2024-02-15T15:34:30Z`（北京时间 23:34:30），`x-archive-orig-date=2024-02-15T15:00:44Z`，`x-archive-orig-last-modified=2024-02-15T14:49:00Z`，GCS generation `1708008540048003`。实际 58 页，SHA-256 `6ebd34bed5bf8cb36f282b9c4725e8082b1bcc2ff4f774b86dfdb44be616e11f`；PDF 创建 `D:20240215142124Z` 是字节身份校验，不单独证明发布。原站响应和当窗抓取证早版可得，与 15:00Z 公告归并一项。作者必要证据止于 p.3 §2、p.9 Fig.7、p.12 Fig.10、p.16 T4，页级判断见同日 §4。
+- **Google 后版隔离。** [原先取得的 02-16 01:06:47Z 快照](https://web.archive.org/web/20240216010647id_/https://storage.googleapis.com/deepmind-media/gemini/gemini_v1_5_report.pdf)同为 58 页，SHA-256 `994475bf37b9fe70e4bf67baa4901e27755382832da5e635a6f4848a411e923b`、创建 `D:20240215173421Z`；与早版是不同字节版本，仍不得用于当窗证据。早版可得性缺口已闭，未新发现另一独立 Gemini 候选，也不以当前同 URL 后来报告替代。
+- **OpenAI。** [RSS](https://openai.com/news/rss.xml)实读 1,444 项，同题 [Sora 技术文](https://openai.com/index/video-generation-models-as-world-simulators/)为 `Thu, 15 Feb 2024 08:00:00 GMT`（北京 16:00），但主文只写日期。同期原 [技术文回放](https://web.archive.org/web/20240216004954id_/https://openai.com/research/video-generation-models-as-world-simulators) 02-16 00:49:54Z，页面构建字段 `prerenderedAt=1708043717208`（02-16 00:35:17.208Z）；[落地页回放](https://web.archive.org/web/20240215181732id_/https://openai.com/sora)为 02-15 18:17:32Z，构建 17:59:07.911Z。CEO [当时的宣布帖](https://twitter.com/sama/status/1758193609927721350)原站未打开，以 [同期嵌入链接](https://www.sfchronicle.com/tech/article/openai-unveils-tool-sora-blurring-line-reality-18670253.php)核账号和 ID；ID 时序推算 `18:16:36.921Z`，只证该帖子，不能倒推正文此前不存在。现 RSS 集中出现多个整点，不能只靠这一字段解决历史首次可访问问题。隔离技术文归窗冲突，不否认日期标签，不用后来的 [Sora System Card](https://openai.com/index/sora-system-card/)补写；要同一技术正文在 16:00Z 前公开的材料、或证明现 RSS 当时已公开的同期 feed 回放才重开。
+- **Meta。** 官方 [V-JEPA 公告](https://ai.meta.com/blog/v-jepa-yann-lecun-ai-model-video-joint-embedding-predictive-architecture/)和[发布稿](https://ai.meta.com/research/publications/revisiting-feature-prediction-for-learning-visual-representations-from-video/)仅标公历 02-15。最早可定时的 [作者仓首个 commit](https://github.com/facebookresearch/jepa/commit/0f772c5a1ace97e4899220bc8c99dbf212d557ca)是 16:34:47Z，不证代码首次公开；[厂商宣布帖](https://twitter.com/AIatMeta/status/1758176023588577326)原站未打开，以 [公开嵌入的原始链接](https://weel.co.jp/media/tech/v-jepa/)核账号和 ID，ID 时序推算 17:06:44.011Z，只证该帖。同期 [论文页回放](https://web.archive.org/web/20240216220845id_/https://ai.meta.com/research/publications/revisiting-feature-prediction-for-learning-visual-representations-from-video/)为次日之后；arXiv [v1](https://arxiv.org/abs/2404.08471v1)提交 02-15 18:59:11Z、[登记](https://api.datacite.org/dois/10.48550/arXiv.2404.08471)在 04-15，PDF 也标 04-15，不与 02-15 的作者披露混成同一事件。仅等 16:00Z 前可见的论文/公告证据才重开；不移入本报告。若以后能用本窗原稿，机制也仅限视频遮蔽的特征预测与冻结下游评价，不是生成像素、动作条件世界模型或现实控制。
+- **其余每日入口。** Anthropic 两侧 Research 都是精选卡；[Claude 3 原公告](https://www.anthropic.com/news/claude-3-family)确为 03-04，不由标题后移；复开需同期 News 完整列表或具名技术稿。Qwen [p8](https://qwenlm.github.io/blog/page/8/)实际把 02-04 Qwen1.5 排在 03-28 MoE 后、01-25 前，可见博客段止于窗前；多个 artifact 未逐个检查。DeepSeek [02-22 官网](https://web.archive.org/web/20240222013928id_/https://www.deepseek.com/)只有入口；[DeepSeekMath](https://arxiv.org/abs/2402.03300v1)精确早稿是 2 月上旬，不重报。Kimi [02-14](https://web.archive.org/web/20240214200505id_/https://kimi.moonshot.cn/)为产品页，[官方仓](https://api.github.com/orgs/MoonshotAI/repos?sort=created&direction=asc&per_page=10)按首建排序十项只作旁证（awesome-moonshot-api 02-06 建库不证明正文发布）。Z.ai Research 历史最近定位 2026-06-28，[现发布说明](https://docs.z.ai/release-notes/new-released)不代表同期；百度 [现技术博客](https://ernie.baidu.com/blog/zh/)和 [ERNIE 仓](https://github.com/PaddlePaddle/ERNIE)没有可核的历史日级切片。上述需各自同期目录或具名原文才补。
+- **目录实返限制。** Seed 2024 论文 API token 0/20/40 实返分页链 20/40/末，声明 52，但没有论文对象；[现博客](https://seed.bytedance.com/en/blog)与 2025-04 Research 回放不能补 2024 历史。这不是“0 篇”，需恢复目录实际对象或具名发布。MiniMax 中文/英文 API p9 各 5 条、`hasMore=false`，末项分别 2024-10-23T09:11:47.380Z 和 2025-02-09T16:00:00.000Z；[现 Agent 技术博客](https://agent.minimax.io/docs/techblog)不替同期新闻。复开需同期作者公告或具体技术正文。小米 [MiMo 作者仓](https://github.com/XiaomiMiMo/MiMo)与其投资者报告相符，为 2025 年后来源。混元不访问，只待共享暂停授权被明确恢复。
+
+## 作者冻结原榜与收口
+
+- 以首尾复算的单页 619 为发现范围，两轮按模型能力/训练、生成与表示、推理/GPU、检索/评价/Agent 浏览三段。首批具名题摘及其代表排除见上，第二轮定点读题摘后仅将有可核机制、反侧证据或重要修订投影；不把 619 当逐项待办。证据、边界和章节对照在 [日报 §3/4](../../16/README.md#3-候选与判断)。同一 arXiv 家族只一次计数。
+- Cross：C355 来自 eess.IV，按 [同期公告规则](https://github.com/arXiv/arxiv-docs/blob/f5ae15ba6afd7151d45e950355595a2fc0875458/source/help/availability.md#L10-L51)由 [唯一 v1](https://arxiv.org/abs/2402.08934v1)提交 02-14 04:23:05Z 得最早界 02-15 01:00Z；[DataCite 登记](https://api.datacite.org/dois/10.48550/arXiv.2402.08934)客户端 `arxiv.content`、状态 `findable`、`registered=2024-02-15T02:26:59.000Z` 为最晚界，全段在 02-15 北京日。原类 Wayback 最接近为 02-27，本次实际取到但不是当日榜；不把登记时刻称公告。C347 是 stat.ML，作者摘要的联合随机过程及数值合成未给可转移的基础生成模型收益，表述也将更快采样留作未来，按贡献关，不因 Cross 缺当日列表判零。
+- 代表普通排除：N36 的分领域任务和代码式图格式尚不能将精度收益分离到可迁移接口；N76 带 Adapter 的树筛选用于专用分类/回归，不是模型自注意力执行变更；N107 科学代理应用的 GPU 可移植性不当大模型 kernel 同负载比较；N134 的观察性因果轨迹不是干预证明；N142 主要是小范围生成 criteria 的一致性，不足以独立核用户效用；N195 跨数据混合的代码指令榜分未分离多目标的稳定增益。N6 的普通离线受控任务结果只见任务规则和筛选配方共同更换，缺匹配调用预算的单独归因；N201 自造训练信号不能单凭同一 hallucination proxy 证明独立知识提升；N289 不采用对齐代理的提示或安全操作，N319 不把组合流程和引用权重榜差直接认作新的检索状态机制。
+- 安全边界：N37、N276 只核防御评价能否分开上游训练/编辑与测量，不从综述当新防御对照；N164/N175/N193/N206/N217/N219 及版权/训练集成员检测线索仅看风险、评测边界和普通排除，不记录可操作手段，不据此说模型不存在脆弱点。R482、R563 只采通用质量对照与缺证据输入的防御性负结果，不保利用/复现。
+- Replace 已审具体重要差额 7 项：R440 v2、R451 v3、R452 v2、R482 v3、R510 v2、R545 v2、R563 v2。其中 R451 T4 的首个 GeMM 调度配置变而同表时延不变；R563 v1 的四个模型行原样保留，仅 v2 新增两行的任务反退影响判断。R516/R609 父子版规范化段落、节题、表无可见重要差分；R567 受检差文章句、表中配置/结果与融合循环次数公式不变；R577 是既有定理的描述澄清，未见所核公式/表差；R592 为 v3（另外提交的 v4 晚于这次公告时限），对照 v2 所查表值和机制相同；R596 所查主结果表无数值变，只见描述变化；R597 摘要和致谢变，受检表不变；R601 主干效果表相同，其它差异在断行、术语和致谢，未见新的检索对照；R533 已有 access 与 compute-scaling 论点，v2 扩展叙述/归档图，不将模型化投资趋势当新的训练机制或实证成本结果。
+- **冻结交接：** 31 个候选和 §4 证据同序；22 New、1 Cross、7 Replace、1 机构家族。原榜缓存见页首；论文确版、重要修订父子版及机构回放一般在 `/private/tmp/asd0216-source.n5JmyK/`，恢复的 Gemini 早版 PDF 和响应头按上节路径。R482/R563 已有主会话实读回执。RTC 只写授权的 Ch66 正文落点，不加节；Gemini 早版页级采用与 RTC 写后相邻段待主会话复核，不代签 §6。

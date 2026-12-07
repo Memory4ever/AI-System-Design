@@ -1,0 +1,22 @@
+# 2024-02-18｜非作者日级复核
+
+复核者：Aquinas（非本日日报作者）。结论：通过；只覆盖[本日日报](../../18/README.md)的 §§2–5，窗口为北京时间 2024-02-17，即 UTC `[02-16 16:00,02-17 16:00)`。先做准入，再独立补原作者断线后的必要判断。主会话补检已落盘后才签日报；不涉及其他日期。
+
+## #5525 版本与反证
+
+- [主线查询](https://api.github.com/repos/ggml-org/llama.cpp/commits?since=2024-02-16T16%3A00%3A00Z&until=2024-02-17T15%3A59%3A59Z&per_page=100)实回 HTTP 200、1 条、无下一页。[PR #5525](https://api.github.com/repos/ggml-org/llama.cpp/pulls/5525)的 `created_at=2024-02-16T11:16:33Z` 与 `merged_at=2024-02-16T17:05:56Z` 分属北京 02-16 与 02-17；`base=master`、`merge_commit_sha=5bf2b94dd4fb74378b78604023b31512fec55f8f`，确认本窗为主线合入，不是首次提出或某个未核发行标签的日期。分支活动不由这个查询覆盖。
+- 对读[精确父版](https://github.com/ggml-org/llama.cpp/blob/d2819d5577b35507be83d0c3f4d2d3c0ab1488ca/CMakeLists.txt)与[合入版 CMake](https://github.com/ggml-org/llama.cpp/blob/5bf2b94dd4fb74378b78604023b31512fec55f8f/CMakeLists.txt#L429-L536)，另读合入版 `ggml OBJECT` 的 sources 列表（约 1052–1071 行）。后端对象并合不是所有后端都改为缺依赖即失败：普通 Vulkan 找不到仍告警，Kompute 另有独立 `Vulkan/glslc REQUIRED`；`LLAMA_HIPBLAS` 的三个依赖改为必需，显式 HIP 静态链接仍拒绝。这个约束变化是准入理由，保留评分 `2 + 1 + 2 = 5` 并按变更及纠错要求定点深入。
+- 合入版的 `LLAMA_SYCL` 分支写 `GML_USE_SYCL`；同 SHA 的 [ggml.c](https://github.com/ggml-org/llama.cpp/blob/5bf2b94dd4fb74378b78604023b31512fec55f8f/ggml.c#L14957) 与 [llama.cpp](https://github.com/ggml-org/llama.cpp/blob/5bf2b94dd4fb74378b78604023b31512fec55f8f/llama.cpp#L1392)仍读 `GGML_USE_SYCL`。[后续精确补丁](https://github.com/ggml-org/llama.cpp/commit/f3f28c5395cd25b371617981b341616dbdd31e85)只改回宏，作者与提交者字段均为 `2024-02-18T17:17:00Z`，北京 02-19，作窗外纠错旁证。没有实机构建、运行时、速度、延迟、吞吐或 SLO 结论。
+- **仅报告。** 实读 [Ch49](../../../../../books/part-05-inference-system/49-tensorrt-llm.md#执行计划的下一阶段可移植语义局部精度与闭环验证)关于可移植不等于性能等价、可实现性先于排序及模型内复测的论点。#5525 的净增量只在该版本的构建目标、依赖失败规则及宏回归；不需要 Books 写入，也不借相关章节把版本事实提升为普遍机制。
+
+## 来源及停止点
+
+- **arXiv。** 同期日程得本窗美东 [周五 11:00, 周六 11:00)，无名义公告。重取[早档](https://web.archive.org/web/20240217042620id_/https://arxiv.org/list/cs/new)、[晚档原样](https://web.archive.org/web/20240217105717id_/https://arxiv.org/list/cs/new)以及读作者落盘晚档，均为 Friday 16 Feb，366/84/242，有序 692 个唯一 ID 同一 SHA-256 `bf6987e66471be5e15e3428183de57c0f4f0ce0752d854c5d8e8a5bcd86e45dd`（换行分隔的 ID 串）；不同注入/回放响应字节不据以判断换榜。重跑 `arxiv.content` / `findable` / `registered` 窗口 0 条，窗前阳性对照 806 条，止于对照首页。样本 DOI `2402.09656` 的登记时刻复得，但当前元数据版本为 `4`，不把它当精确 v1 证书；原旧榜 New 是该样本的直接旁证。两份快照只支持常规 CS 无新批次，旧 DOI 修订、临时例外和作者站不由登记覆盖；未用 Catchup、未筛旧榜 692 项。
+- **主会话已补的来源。** 按 [原件与检查范围](DISCOVERY.md#当窗机构目录补检)核对报告列与落盘原件。OpenAI Research 345,208 B、Anthropic 03-02 Research 99,795 B、Qwen Blog 12,734 B 的实际本地哈希均与发现尾节一致。RSS 日期统计沿用主会话本窗解析，不重复扫描；各自限 RSS/可见研究和新闻索引/同期博客，不能从这些切片推所有渠道零发布。
+- **Google Research / FAIR。** [Google Publications 02-16 原档](https://web.archive.org/web/20240216035518id_/https://research.google/pubs/)15 张论文卡中实见 Conformal Language Modeling、Chain-of-Table 等，未提供这些卡片的日级公开字段；本窗缺口只限该日级目录，不影响两个已检查日期索引。独立实取 [02-17 FAIR 根](https://web.archive.org/web/20240217053129id_/https://ai.meta.com/research/)与 [02-15 Publications 首屏](https://web.archive.org/web/20240215174934id_/https://ai.meta.com/results/?content_types%5B0%5D=publication)，后二十四张可见卡首项为 02-14；其 `rel=next` 指向 page=2，精确路径 CDX 02-12～02-22 无该页原件。只在后续历史页、日级目录或具名同期作者正文恢复时重开相应源。
+- **DeepSeek / Moonshot。** [02-22 DeepSeek 归档](https://web.archive.org/web/20240222013928id_/https://www.deepseek.com/)是 Chat/API 入口；精确窗内 DeepSeekMath 的 README 提交 API 返回空，不外推到所有文件、论文公开或机构。 [02-14 UTC Kimi 原站](https://web.archive.org/web/20240214200505id_/https://kimi.moonshot.cn/)为 4,890 B 产品壳；平台 Blog 在近窗 CDX 无原件，不用晚期博客反推。两源保留可定日技术目录或具名原件的恢复条件。
+- **Seed / 智谱 / ERNIE / MiniMax。** [Seed 论文 API](https://seed.bytedance.com/api/get_article_list_v2?article_type=1&publish_year=2024&order_desc=false&count=20&page_token=0)及 `article_type=2` 的技术博客同样在正反排序读 token `0→20→40`，均回明确 `has_more=false` 停止；论文总计字段 52 但没有条目数组，博客总计字段 43、只见两条不同记录，`PublishDate` 在 10-11、12-12（北京时间）。不能把空数组描述为当日无发表。智谱 `/zh/research`、Seed `/en/public_papers` 与 `/en/research`、ERNIE `/blog/zh/`、MiniMax 中文/英文博客的精确 URL CDX 02-12～02-22 无 HTTP 200 原件；与初查的可见替代入口合并后，只留同期带日目录或具名正文重开，不无限扫描。MiMo 按 [2025 一季度官方披露](https://ir.mi.com/static-files/ad8fe815-6b9f-4ee5-bd3c-5a83c1c76f9a#page=3)限该产品线不适用；混元按授权停止，不视为技术缺档或零命中。
+
+## 排除与签收边界
+
+分层回查 #5544（本窗创建，但窗外合入且只改 `.gitignore`）、#5555（纠错迹象实核但窗外）、Sora（机制相关、发布窗外）、OpenAI 社区帖子（用户问题不具官方证据权限）、V-JEPA（官方发布稿 02-15）、LMP（目录 02-18；[精确 arXiv v1](https://arxiv.org/abs/2402.11450v1)也只显示 02-18 UTC 提交，非本窗公告证据）、MiniMax Partner Day（官方 08-31，窗外）。不把这些样本算全量重筛；无其他触发需进入本窗深审。#5525 已独立从准入推进至深入证据和 Books 终局，原作者暂不可达不再列为待办或外部缺证。其余外部缺口均隔离，不支持正面证据、Books 或无遗漏断言。

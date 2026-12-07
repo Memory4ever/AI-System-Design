@@ -1,0 +1,28 @@
+# 2024-04-30 Daily 发现记录
+
+本窗只覆盖北京时间 2024-04-29；检查于 2026-12-03。候选、收录证据和恢复点见[日报](../../30/README.md)。
+
+## 原始清单与停止边界
+
+- [arXiv cs/new 2024-04-29 原始快照](https://web.archive.org/web/20240429020235id_/https://arxiv.org/list/cs/new)，捕获 02:02:35 UTC，原件 SHA-256 为 `2bb0e209be53f517e11059fb27c43d186e53efbba0339c58f3f41dd40355fcbf`。取各分区 New 323 / Cross 43 / Replacement 237，捕获时间只用于固化原件，不推成论文逐篇发布时间。官方榜单及 [公告口径](https://info.arxiv.org/help/availability.html) 主证本窗 arXiv 事件，具体版本核相关 `abs/id` 版本史，不以提交或推荐日期当公告日。
+- 仅通过主四类 `cs.CL/cs.LG/cs.DC/cs.AI` 的模型结构、Attention/MoE、训练量化、长上下文/压缩、推理调度和验证、Agent/RAG 及系统评价切片初筛；在 `cs.CV/RO, cs.AR/PL, cs.OS/PF, cs.IR/MA` 补 multimodal、视频、世界模型、可执行动作表征，硬件、通信、压缩/精度、队列和检索等主题。再查早停、逐步验证、latent/world model、scale、cache、wear/reset、pruning、pooling、collective 等同义和相关题名以免漏掉特有命名。跨分类按 ID 归一；疑似项读完整题摘，Replacement 仅对具体安全、纠错、重要评测补充或系统信号核对前后精确版本。不是逐一处理整板，不扫无关视觉分割、符号推理应用、机器人控制等，不用 Catchup。
+- [OpenAI RSS](https://openai.com/news/rss.xml)查北京时间 4/26～5/02：同窗机构 RSS 只有 FT 合作线索；[Help Center 的 4/29 段](https://help.openai.com/en/articles/6825453-chatgpt-release-notes)和 [2/13 原告](https://openai.com/index/memory-and-new-controls-for-chatgpt/)确认同功能从小规模测试到 Plus 大范围可用、欧洲与韩国未覆盖；记产品可用变化，不作为存储、删除、权限或机制增量另评分。不同网页上的 2025 后续 memory 不是本窗输入。
+- Anthropic 官方 Research 及具名 4/29 核对停在相邻 4/26 [Circuits](https://www.anthropic.com/research/circuits-updates-april-2024)已发布事件；Google Research 4 月档晚端 4/23，DeepMind Blog 页面 8–9 交接；Meta AI Blog 第 8 页历史与具名 Llama 3 4/18 首发及 4/25 更新；Qwen 第 7/8 页约束 4/25 Qwen1.5-110B 到 5/11 可见切片。使用入口真实现状，不声称这些页面是完整全天发布记录。
+- ByteDance Seed 2024 年官方回执：type 1 论文 page(`0→20→40`) 共 19+18+10=47，`total=52` 且 `has_more=false`；type 2 博客 page(`0→20`) 共 2+0，`total=31`，终点再试 40 为空。按 `ArticleMeta.PublishDate` 转北京时间贴近日界查；命中 4/29 ID 73 的 PLLaVA，同一正文由 arXiv board 与 [作者仓库](https://github.com/magic-research/PLLaVA)归并。5/01 ID100 的 DINOISER 对应更早的 [2302.10025](https://arxiv.org/abs/2302.10025)，不是本窗。组织搜索 `GET /search/repositories?q=org:<org>+created:2024-04-29` 对 deepseek-ai、MoonshotAI、zai-org、MiniMax-AI 各得 `total_count=0, incomplete_results=false`，只证可搜索新仓库，不证 release、已有仓库或机构原档零命中。机构对应原入口与恢复条件在 §2、§5；腾讯暂停，OpenReview 不进入，周度分组不扫描。
+
+## 代表性排除、边界修订与来源去重
+
+| 原始材料或线索 | 本窗处置 |
+| --- | --- |
+| [NVIDIA Llama 3 TensorRT-LLM／Triton 原文](https://developer.nvidia.com/blog/turbocharging-meta-llama-3-performance-with-nvidia-tensorrt-llm-and-nvidia-triton-inference-server/) | [WP JSON](https://developer.nvidia.com/blog/wp-json/wp/v2/posts/81223) 的 `date_gmt=2024-04-28T18:07:15` 闭合 BJT 04-29；日期可纳，技术增量不纳。核心示例是已有 [v0.9.0](https://github.com/NVIDIA/TensorRT-LLM/releases/tag/v0.9.0)（官方 release `2024-04-16T04:38:00Z`）的引擎构建/批处理、paged KV 和 Triton/TensorRT-LLM backend 使用，原文未给可核实的不同执行合同；不把教程当版本首发。 |
+| [Ollama v0.1.33](https://github.com/ollama/ollama/releases/tag/v0.1.33)／[v0.1.34](https://github.com/ollama/ollama/releases/tag/v0.1.34)、[Candle #2137](https://github.com/huggingface/candle/pull/2137) | 两个本窗实现增量分别核代码后的数值/执行边界；后续 v0.1.34 UTC 5/07 05:13:41 只对照修复，不能补给 v0.1.33；Candle 只采直接 FP16 解码、可选 matmul 与精度对照测试，不把旧 CUDA fallback 算第二遍。 |
+| [Gradient 1048K](https://huggingface.co/gradientai/Llama-3-8B-Instruct-Gradient-1048k/commits/main) | Ollama release 日是目录提及；HF Git 最早的创建 `10:36:56Z` 在 BJT 4/29，但权重提交 `89f0785 / 16:29:03Z` 和首卡 `848a82c / 18:17:38Z` 都在 BJT 4/30。没有找到能证明 4/29 真实可下载这一变体的历史 Ollama manifest；不能用空仓或目录提及推模型机制首发，后续落日报外。 |
+| [Qwen1.5-110B-Chat-GGUF](https://huggingface.co/Qwen/Qwen1.5-110B-Chat-GGUF/commit/c20013a045da1bf62125008ee886011f838e6f05) | 4/28 18:16:05 UTC（BJT 4/29）确有当窗公开格式 artifact；[AWQ 权重](https://huggingface.co/Qwen/Qwen1.5-110B-Chat-AWQ/commit/80d079d18270c7419216b4e42457bff4bcb76dc4)先前已上传。两种部署选择不相同，但本次权重投放未提供新的量化网格、loader/后端支持变更或控制对照；仅认交付形态，不重收技术家族。 |
+| [GitHub Copilot Workspace preview](https://github.blog/news-insights/product-news/github-copilot-workspace/) | article meta、schema `datePublished`、`<time>` 同为 `2024-04-29T16:00:02Z`，即北京时间 4/30 00:00:02；正文日界优于当地日历标题。本窗无早发正文证据，不扩大日期。 |
+| [PLLaVA](https://arxiv.org/html/2404.16994v1)、[MovieChat+](https://arxiv.org/html/2404.17176v1) | 前者旧开源报告由仓库注明 4/24，静态 [7B 首个上传](https://huggingface.co/ermu2001/pllava-7b/commit/e20a49bf8d94ebc5082eba72b65da2993a990d04)当天支持；本窗只采精确论文 §3 的尺度/证据差额。后者定点比较原系列 [2307.16449v4](https://arxiv.org/html/2307.16449v4) 的记忆，再审新增问题条件合并和表 XII–XIV；不凭新 ID 重评分。 |
+| [Structured Packing v5](https://arxiv.org/html/2312.17296v5)、[Batched Low-Rank Adaptation v3](https://arxiv.org/html/2312.05677v3)、[In2 v2](https://arxiv.org/html/2404.16811v2) | 对比前一精确版与技术方法和评价的主要差额：相关几乎全同，未找到新 packing 语义/适配评测或长上下文判定。不是仅凭当前版本号排除。 |
+| [RAG 多轮泄漏 v2](https://arxiv.org/html/2404.16251v2)、[形式公平 v2](https://arxiv.org/html/2404.16663v2) | 核受影响防守结论、已有测试与语句说明，未见新评价人口、主要结果或安全约束的变化；不复现注册表中的攻击或展开注入细节。 |
+| [Kosmos-G v3](https://arxiv.org/html/2310.02992v3)、[ULIP-2 v4](https://arxiv.org/html/2305.08275v4)、[Probe v3](https://arxiv.org/html/2304.03659v3)、[PythonSaga v3](https://arxiv.org/html/2401.03855v3) | 只核目次、方法与对应实验变化；Kosmos-G 增伦理说明不改当窗采用的机制，ULIP-2 和 PythonSaga 核心对照未见增量；Probe 主图调整并重编号，Probe-R/C/B 与合成修订的关键协议已见 v2。 |
+| [AutoGenesisAgent](https://arxiv.org/pdf/2404.17017v1)、[Agentive Permissions](https://arxiv.org/html/2404.17053v1)、[生成式搜索综述](https://arxiv.org/abs/2404.16924) | 前者题摘是角色链的概念验证，未提出具执行语义的部署 gate 或同预算对照；形式权限论文不证 LLM/tool runtime 权限；综述的分类不等系统反例。没有因缺 HTML 就拒绝已可在题摘判断的其他项。 |
+| [2404.16873](https://arxiv.org/abs/2404.16873)、[2404.16891](https://arxiv.org/abs/2404.16891)、[2404.17120](https://arxiv.org/abs/2404.17120) | 不把攻击生成、工具操纵或可绕过性本身当本项目的采用结论；防守上应独立验证不可信工具输出、留出安全回归和实际授权，不提供构建/复现方法。以防护变化而非题名为深审条件。 |
+| [NEPENTHE](https://arxiv.org/abs/2404.16890)、[Stage-wise Learngene](https://arxiv.org/abs/2404.16897)、[ViT PEFT](https://arxiv.org/abs/2404.17245) | 定点对照其视觉架构和拟采用的结论；熵剪枝/初始化的主要模型为指定 CV 训练，未改变本窗已采大模型部署数值合同；ViT 保留旧域表现的经验与一般 PEFT 既有范围重合，没有需要重开的安全或候选日期信号。 |

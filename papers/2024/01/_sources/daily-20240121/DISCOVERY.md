@@ -1,0 +1,21 @@
+# 2024-01-21 Daily｜周末原榜和工程事件线索
+
+接力 `ASD-DAILY-2024-0102-RELAY`；本日窗口北京时间 2024-01-20。
+
+- CDX 定位后实取 [20240120050151](https://web.archive.org/web/20240120050151id_/https://arxiv.org/list/cs/new)、[20240120120228](https://web.archive.org/web/20240120120228id_/https://arxiv.org/list/cs/new)、[20240121050304](https://web.archive.org/web/20240121050304id_/https://arxiv.org/list/cs/new)。H1 Computer Science、dateline 与三栏都是 Fri, 19 Jan 24；按位置复算均 311 / 54 / 215，580 个唯一 ID。三份 SHA-256 依次 `147dedfdc2227a01c102fc700d4d0f175b77704c331556a435ab892ccd71c98b`、`e6e50176fb48bb6ff77c376152fea81b8ed7fafeb09236172bddead77a3ee642`、`147dedfdc2227a01c102fc700d4d0f175b77704c331556a435ab892ccd71c98b`。同期 arXiv 在 ET 星期五无常规公告；原档确认本窗未把旧榜换成新榜。旧名单排除按身份和窗，不重读、不用 Catchup。
+- [OpenAI RSS](https://openai.com/news/rss.xml)解析 January 部分，01-16 Democratic Inputs 与 01-25 Embeddings/API 之间没有 01-20 条目；仅限该 feed。[Google Research 一月博客](https://research.google/blog/2024/01/) 在 01-18 ASPIRE 与 01-23 Exphormer 之间无另条。Google 的其他出版物入口不由 Blog 代验。具名线索中的 [DeepSeek-R1](https://deepseek.com/en/news/deepseek-r1/) 是 2025-01-20，年份不合；不取索引结果当日期原件。
+
+## 表外拟入选：FastGen 版本说明
+
+已取 DeepSpeed [新增文档历史](https://api.github.com/repos/deepspeedai/DeepSpeed/commits?path=blogs%2Fdeepspeed-fastgen%2F2024-01-19%2FREADME.md&per_page=100)和[精确稿](https://raw.githubusercontent.com/deepspeedai/DeepSpeed/79564203c66e90a95454315c4a3ac493f90f4066/blogs/deepspeed-fastgen/2024-01-19/README.md)。文档新增 SHA `79564203c66e90a95454315c4a3ac493f90f4066` 的 commit 时钟 `2024-01-19T22:58:27Z`，换算北京 01-20；仍需原 public 事件约束公开，不能只用目录名或 commit 时钟。PR API 返回 403。与 [2023-11-05 FastGen 正文](https://www.deepspeed.ai/2023/11/05/deepspeed-fastgen.html) 分开：新稿把 ragged batching/sampling 的 scheduler 负担和模型支持列为具体改动，并给同硬件分负载曲线；不是 SplitFuse 首发。新增稿引言还含 `a.bX` 占位符，不能当实测；图 1–2 和 §性能的样本预算、负载和实际可比性须单核。停点在公开事件与独立校准。
+
+已补日期原件：[GHArchive 01-19 22 UTC](https://data.gharchive.org/2024-01-19-22.json.gz)的 `microsoft/DeepSpeed` public PR 关闭事件 `34975272049`（`created_at=18:56:34Z`、`merged_at=22:58:27Z`）和 public PushEvent `34975272339`（`22:58:29Z`，head 为上述 SHA）均为北京时间 01-20。同窗的 PR、合入、公开工件记同一版本差分，不迁回北京 01-19；也不把后来填补占位符的不同 SHA 内容倒灌此日。
+
+## 来源停止与工程差分
+
+- [Anthropic 当窗 News 回放](https://web.archive.org/web/20240120053220id_/https://www.anthropic.com/news)返 22,822 字节普通索引，近邻 [01-19 Research](https://web.archive.org/web/20240119234101id_/https://www.anthropic.com/research)所见最新可定日研究为 01-14；无本窗逐日完整 Research。Google 普通论文库请求 01-20 将重放跳到 [01-21 03:42:15Z](https://web.archive.org/web/20240121034215id_/https://research.google/pubs/)，不把后窗快照当当天目录；[DeepMind P7](https://deepmind.google/research/publications/page/7/)和当月 blog 只覆盖实际可见日期。Meta [01-19 原档](https://web.archive.org/web/20240119022346id_/https://ai.meta.com/research/)是策展，工程博客仅作另一工件入口。
+- [Qwen](https://github.com/QwenLM/Qwen/commits/main/?since=2024-01-19&until=2024-01-21)、[DeepSeekMoE](https://github.com/deepseek-ai/DeepSeek-MoE/commits/main/?since=2024-01-19&until=2024-01-21)、[ChatGLM3](https://github.com/zai-org/ChatGLM3/commits/main/?since=2024-01-19&until=2024-01-21)、[ERNIE](https://github.com/PaddlePaddle/ERNIE/commits/develop/?since=2024-01-19&until=2024-01-21)的官方主线日期页面 200，嵌入条目均为空；限查询对应仓及日期，非公开研究索引。Qwen 博客近邻 01-23；Kimi [01-18 档](https://web.archive.org/web/20240118134234id_/https://kimi.moonshot.cn/)为前端壳，智谱 Research 现清单不枚举当窗，[千帆一月表](https://ai.baidu.com/ai-doc/WENXINWORKSHOP/flxu4ej5u#2024年1月)最近模型产品事件 01-19/01-25，不是整体文心技术目录。
+- [Seed 2024 公开目录 API](https://seed.bytedance.com/api/get_article_list_v2?article_type=1&publish_year=2024&count=20&page_token=0&order_desc=true)的 US 论文总 47/52、末页已终止，日期近邻为 01-19 ID 28 和 02-23 ID 21，技术博客 US/CN 两条实际日期均窗外。不能把未返实体计为没有；需补同期原件和公开日。[MiniMax 中文接口末页](https://www.minimaxi.com/api/news?page=9&locale=zh)实取最早 2024-10-23，无目标日早期研究目录。小米 MiMo 首次开源为 2025-04，不适用。混元不查。
+- [llama.cpp 主线日期页面](https://github.com/ggml-org/llama.cpp/commits/master/?since=2024-01-19&until=2024-01-21)真实嵌入 20 条、无后页，UTC 转北京日后 6 条落窗。#5049 的跨后端图和 #5033 的分配器寿命临时修正独立入选；#5043 精确补丁把 MSVC 不接受的局部常量表达改成预处理常量，相同 chunk=4，不改变判分机制；#4975 精确补丁只调整 Jetson CUDA 头文件顺序以先有 half，非新 CUDA 数据通路；#5002 ccache 只改工具链构建缓存，#4882 是 README 新增 binding 链接。对前两个 build fix 深核受影响源码，不推设备回归。未把 01-21 的下一批主线状态挪入本窗。
+
+停止处：来源已判到可见边界，三项作者证据及 Books 判断见日报；非作者尚需审入选版本、来源和排除。外部缺口只定点重开，不作无漏证明。

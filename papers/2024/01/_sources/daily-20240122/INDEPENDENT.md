@@ -1,0 +1,21 @@
+# 2024-01-22 Daily 非作者独立复核
+
+复核者：Aquinas（非日报作者）。仅核[日报](../../22/README.md)和[当日发现记录](DISCOVERY.md)。北京时间来源日为 2024-01-21，UTC `[2024-01-20T16:00Z, 2024-01-21T16:00Z)`。未用 Catchup，混元未查。
+
+## 四项证据与 Books
+
+| 身份与当窗事件 | 核验与处置 |
+| --- | --- |
+| [#5041 / b43ebde](https://github.com/ggml-org/llama.cpp/commit/b43ebde3b0ccbc42d9dd782b32e2fd8eb35b43b5.patch)，01-20T23:14:18Z 合入 | 原 PR 编号提前出现；只采当窗合入的转换纠错、部分撤回 #4818。GGML 转换器调用 `VocabFactory` 共同取得 vocab/special vocab，但 special 仍以 model metadata dir 查找；`--vocab-dir` 的 FIXME 留在同版工厂，不认证指定词表目录的一致性。HF `scales` 分支只对有映射的名称重写；缺映射回原「无法映射」分支，而不是对 `None` 调用替换或补缺省名。不据此确认 tokenizer ID、输出 logits 或完整工具链。在 [Ch35 格式转换与在线交接](../../../../../books/part-04-training-system/35-checkpoint.md#格式转换与在线交接让目标消费者接收到同一候选)实读权重、配置、词表及目标端等价验收，维持已有覆盖；5 分，纠错受影响域深核。 |
+| [#5047 / 7dcbe39](https://github.com/ggml-org/llama.cpp/commit/7dcbe39d36b76389f6c5cd3b151928472b7e22ff.patch)，01-21T12:42:44Z 合入 | 每个候选先整体 tokenize 题目与答案拼接，再求所有 token 序列的最长共同前缀；共同部分不必正好等于题干 token。共享前缀末 token 的 logits 评分首个分叉 token，后续取各分支条件 logprob，归一化分母是未共享 suffix 长度；取最大者与 MC1 标签对照。MC2 可反序列化但未评分；不是任意选项形状、完整答案序列概率或开放生成能力的证据。没有设备、排名或量化损失实测。[Ch66 区分选择题与自由作答](../../../../../books/part-06-ai-infrastructure/66-evaluation-system.md#抽取答案语义匹配与再次求解是不同协议)已有覆盖；6 分标准完成。 |
+| [#5050 / 726c0fa](https://github.com/ggml-org/llama.cpp/commit/726c0fa9a2da976e9c5d5c51e185d9dd453fc9e5.patch)，01-21T06:01:20Z 主线接收 | 默认保留 PPL；`--no-ppl` 仅跳过该工具显式保留的历史与统计分支，不关校准 `llama_decode` 或 imatrix callback，也不证明模型内部不算 logits。开启 PPL 时单批只读 context 指针，多批继续拷贝。[完整同版源码](https://github.com/ggml-org/llama.cpp/blob/726c0fa9a2da976e9c5d5c51e185d9dd453fc9e5/examples/imatrix/imatrix.cpp#L293-L336)外层向量的 `reserve` 实际被循环内同名向量遮蔽，不能确认多批复用分配或从提交标题推出加速。5 分标准完成；只留版本事实，不改书。 |
+| [#5063 量化讨论](https://github.com/ggml-org/llama.cpp/discussions/5063)，根帖 01-21T12:33:45Z，即北京时间 20:33:45 | 从根帖读按行 scale、非线性映射与行级聚类三个设想。此处只采量化格式须同时验行宽、块/打包限制、scale/codebook 额外字节与支持的实现；更换标度粒度可放松特定 256 对齐限制，但不能证明支持任意形状或小模型 PPL 推及其它版本。私仓 enum、零散 PPL/位率及次窗跟帖都不是正式发布或匹配配置下的实验。5 分标准完成，仅报告；不把根帖提及 #5060 当其精确公开或合入证据。 |
+
+## 来源边界与排除
+
+- 重取 [05:03:04Z](https://web.archive.org/web/20240121050304id_/https://arxiv.org/list/cs/new) 与 [12:03:53Z](https://web.archive.org/web/20240121120353id_/https://arxiv.org/list/cs/new) 两份窗内 arXiv CS 原件，和 [01-19 原榜](https://web.archive.org/web/20240119050021id_/https://arxiv.org/list/cs/new)同为 SHA-256 `147dedfdc2227a01c102fc700d4d0f175b77704c331556a435ab892ccd71c98b`、Fri, 19 Jan 24、311/54/215、580 个唯一 ID；代表 New `2401.09426`、Replace `2401.09242` 不重列。右邻为 01-22 291/46/182，不移入。[DataCite 当窗](https://api.datacite.org/dois?client-id=arxiv.content&query=registered:%5B2024-01-20T16:00:00Z%20TO%202024-01-21T15:59:59.999Z%5D&page%5Bsize%5D=2)为 0/0；[OAI UTC 01-21 CS](https://oaipmh.arxiv.org/oai?verb=ListRecords&metadataPrefix=arXivRaw&from=2024-01-21&until=2024-01-21&set=cs)实返 1 条 `2401.06133`，其[同 DOI](https://api.datacite.org/dois/10.48550/arXiv.2401.06133)已于 01-15T02:27:40Z 登记，[版本史](https://arxiv.org/abs/2401.06133v1)只有原 v1，并非本窗新例行公告。不把 OAI 维护日期、抓取时间或周末规则当新发日期。
+- 14 个每日 ID 的停止点全部逐行对照，重核原始样本。OpenAI News RSS 1,441 项，UTC 01-16 08:00 与 01-25 08:00 为近邻、窗内零；新增[当窗 Research 原档](https://web.archive.org/web/20240121032655id_/https://openai.com/research)实返 336,199 B，是 Research index，前列为 2023 研究，只认其可见面。Google 普通论文原档 194,779 B 重计 15 个详情路径，无按日切片；Meta 239,722 B 为精选，Anthropic 98,272 B 是前邻 Research 页，Kimi 2,287 B（解压 4,522 B）是壳。不能用任一近邻替完整技术历史目录。Qwen/Qwen-VL、DeepSeek-LLM/DeepSeekMoE、ERNIE、ChatGLM3 六个所查主线原响应各为空，仅这些项目切片；Seed 官方 US 论文三页复算 19/18/10、47/52，首两日 01-19/02-23，窗内可见实体为零，未返实体仍有缺。保留其他机构可见渠道的局部止点，不重扫每周来源或其他日期。
+- [llama.cpp 当窗主线原响应](https://api.github.com/repos/ggml-org/llama.cpp/commits?since=2024-01-20T16:00:00Z&until=2024-01-21T15:59:59Z&per_page=100)五条精确提交，三项收入，两个排除查 diff：[#5051](https://github.com/ggml-org/llama.cpp/commit/6c5629d4d2d15557c38a0e609b30c1a42abad80d.patch)补 `<string>` 头文件依赖，属真实构建卫生修正，没改 Unicode 表、tokenization 或行为；[#5054](https://github.com/ggml-org/llama.cpp/commit/942c0107a7301434c0a5e7da46bc4cf2393aa556.patch)只改 nixpkgs 的 rev/hash/time。另只按具体事件采样 DeepSpeed-FastGen [公开差分](https://github.com/deepspeedai/DeepSpeed/commit/79564203c66e90a95454315c4a3ac493f90f4066)，不搬上一日的已知合入，不扫描每周组。
+- #5060 的保存 API 响应是公共配额 403，五个主线 SHA 中无 #5060；未重试、换凭证或用其他入口绕过。只在正常可访问的官方带时戳原件和精确贡献差分齐全后定点重开，当前不判其公开日期、不入候选与 Books。
+
+结论：四项和 Books 处置通过。两项已有覆盖、两项仅报告；不改书，不承诺覆盖无遗漏、构建成功或实测性能。真实外部保留项按日报 §5 隔离。
