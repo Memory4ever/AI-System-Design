@@ -1,0 +1,21 @@
+# 2025-03-02 Daily：arXiv 与 DeepSeek 来源记录
+
+检查时间：2026-12-02T10:21:44+08:00。窗口：北京时间 2025-03-01 自然日。只处理本日日榜，未用 Catchup、旧 Weekly 或旧日报判断。
+
+## arXiv：窗口无例行公告
+
+- [当时生效的官方规则](https://raw.githubusercontent.com/arXiv/arxiv-docs/46793211923f3e84140efe04524a250a93b2577b/source/help/availability.md)与[现行公开时刻表](https://info.arxiv.org/help/availability.html#announcement-schedule)均为美东时间周日至周四 20:00；周五、周六不发例行 New/Cross/Replacement，撤回通知等也按该公告流程。此时 EST 为 UTC−5；本窗相当于 `[2025-02-28 16:00Z, 2025-03-01 16:00Z)`，前一公告按计划从美东 02-27 周四 20:00 落北京时间 02-28 09:00，后一公告从美东 03-02 周日 20:00 落北京时间 03-03 09:00。同期规则的 2025 节假调整未列本窗；官方状态页现行仅显示近期，不能独证当年无额外事件。
+- 用 [CDX 精确 CS 原榜路径](https://web.archive.org/cdx/search/cdx?url=arxiv.org%2Flist%2Fcs%2Fnew&from=20250228&to=20250303&output=json&filter=statuscode%3A200&fl=timestamp%2Coriginal%2Cstatuscode)只找可回放原件，不以归档抓取时间当公告日。实际核页头与 New/Cross/Replacement 分区：[窗内较早 02-28 20:00Z](https://web.archive.org/web/20250228200054id_/https://arxiv.org/list/cs/new)、[03-01 00:10Z](https://web.archive.org/web/20250301001056id_/https://arxiv.org/list/cs/new)、[窗内末段 03-01 15:58Z](https://web.archive.org/web/20250301155816id_/https://arxiv.org/list/cs/new)，三份仍列官方 02-28 批；[03-02 23:42Z](https://web.archive.org/web/20250302234242id_/https://arxiv.org/list/cs/new)仍为同日期批，[03-03 03:50Z](https://web.archive.org/web/20250303035013id_/https://arxiv.org/list/cs/new)已更新为 03-03 批。以同时代官方日程和原榜分区互证，不把 02-28 或 03-03 的条目计入本窗。保存的是分区日期验证，不对窗外条目逐项取回。
+- 主题边界涵盖 CL/LG（foundation、上下文、训练和优化）、DC/AR/PL/OS/PF（分布式、kernel、运行时）、CV/RO（多模态、生成、世界模型、VLA）、AI/MA/IR（推理、Agent、RAG）；同一公告门统一适用。具名的 [s1 v3](https://arxiv.org/abs/2501.19393v3) 只显示 03-01 06:07:39Z 的修订**提交**，仅检查版本历史，不凭此接纳，未迁移日期或扩大为旧版本审阅。此结论限定 arXiv 的公开公告，不否定作者在其他平台同日发表；若出现带日期的异常公告或这样一个作者正文，只重开该事件。
+
+## DeepSeek：Day 6 固定正文与实际窗
+
+1. [官方 Open Infra Index](https://github.com/deepseek-ai/open-infra-index#day-6---one-more-thing-deepseek-v3r1-inference-system-overview)给 Day 5 / Day 6 关系。[精确路径的 GitHub history](https://api.github.com/repos/deepseek-ai/open-infra-index/commits?path=202502OpenSourceWeek%2Fday_6_one_more_thing_deepseekV3R1_inference_system_overview.md&per_page=20)返回一条、无续页，SHA `3122a25220273cb0806f591e52c4171bd869d8ad`，作者与提交者均为 03-01 04:03:12Z。该提交确证哪个文本，不单证实际公开瞬间。[作者公告 #51](https://t.me/s/deepseek_ai/51)的原页面 `<time datetime>` 为 `2025-03-01T04:30:48+00:00`，标题及阶段、吞吐内容与固定原件对应，足够确认报告公开披露落在北京时间 03-01；不拿 02-27/28 的遥测日归档。
+2. [第一版公开技术报告](https://github.com/deepseek-ai/open-infra-index/blob/3122a25220273cb0806f591e52c4171bd869d8ad/202502OpenSourceWeek/day_6_one_more_thing_deepseekV3R1_inference_system_overview.md)以分离的 Prefill/Decode 展示同一 MoE 中阶段不同的并行配置和负载。Prefill 的 DP 发端既看核心 Attention 负载，又约束输入 token 分布；Decode 发端既看 KV 使用又看请求数；专家接收侧另以最重一张卡的 receive 负载为目标。配置分别为前者 EP32/DP32（四台）、后者 EP144/DP144（十八台）；各自额外布置 32 个 routed expert 副本槽。两个节拍的 overlap 是执行办法，不意味着网络免费或质量已证明等价；报告没有隔离这三个 balancer 的各自因果贡献。
+3. 旧 [Day 4 profiling README](https://github.com/deepseek-ai/profile-data/blob/247ffba7ebad149ee69fd96ab6e2c6b1b4f62271/README.md#inference)由[作者公告 #49 附近的 Day 4 链接](https://t.me/s/deepseek_ai?before=51)与仓库文件历史定为窗前；不是第二次发布。固定 README 说明所测是人工均衡路由，Prefill EP32/TP1、4K prompt、每 GPU 16K-token batch；Decode 描述 EP128/TP1、4K、每 GPU 128 requests，并标 JSON 未就绪。报告生产 EP144 不等于该 profile 的 EP128；旧图不能检验热专家偏斜、当前生产延迟或因果收益。
+4. 公开的运行时统计是 H800（8 GPU/节点）、两种模型混合、FP8 MatMul/dispatch 与 BF16 core MLA/combine，窗口 02-27 12:00 到 02-28 12:00 BJT、Web/App/API 合并样本。608B 输入中 342B 为磁盘 KV 命中（56.3% 是输入 token 分母，不是请求比例）；~73.7k input tokens/s/Prefill 节点含命中、~14.8k output tokens/s/Decode 节点是不同阶段速率。输入/输出全长分布、各阶段逐时 GPU 时间、并发/SLO 与 matched baseline 为 Not Disclosed。不能相加作节点吞吐，不能据其倒推当前命中率或从单组统计独立归因。按 226.75 平均节点、每卡每小时 2 美元 24h 复算 GPU 租赁假设为 87,072 美元；545% 是用全部流量按 R1 标价计的收入扣假设租赁费再除该费的比例，不是实际利润率或总 TCO。
+5. 同一聚合事件不把 Day 6 帖、Git 文、Day 4 profile 当三份。官方开放周索引与可见作者贴按 Day 5/6 和下一条 V3-0324 定界；[官方 API 更新入口](https://api-docs.deepseek.com/updates/)另核具名近窗变化，API 更新列 03-24，作者下一贴（#52）为 03-25 16:26:45Z，二者都不回填到 03-01。无新 DeepEP/DeepGEMM 发布事件证据；旧工具只在核验报告披露的机制时按需引用。
+
+### 与窗前原文的差异
+
+[V3 技术报告固定 v1 §3.4](https://arxiv.org/html/2412.19437v1#S3.SS4)已公开 P/D、跨节点 EP、热专家冗余与两 microbatch 重叠。该版本 Prefill Attention 为 TP4/DP8、Decode 为 TP4/DP80 且 EP320；与 Day 6 的不同生产配置不是 controlled baseline。Day 6 新增的是 Prefill/Decode 各自的 DP 负载目标与 expert receive 最大值的生产公开分账，以及带口径的单窗线上统计。DP 调整实际请求分配，专家副本分配不改变模型 top-k；后者实际重排机制的具体算法不由 Day 6 短文证明。

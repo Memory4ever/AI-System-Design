@@ -1,0 +1,20 @@
+# 2025-03-23 Daily：发现与独立准入交接
+
+作者 Harvey。仅北京时间 2025-03-22，自 `2025-03-21T16:00:00Z` 起，到 `2025-03-22T16:00:00Z` 前。此前本日无工作树稿。这里记录作者筛选和停点，不代非作者签收。
+
+## arXiv 公告日期
+
+- 实取 [2025-01-06 固定版 arXiv 公告规则](https://raw.githubusercontent.com/arXiv/arxiv-docs/46793211923f3e84140efe04524a250a93b2577b/source/help/availability.md) HTTP 200、2,428 bytes；周五、六美国东部无例行公告。该北京窗覆盖美东 EDT 03-21 12:00 至 03-22 12:00；相邻惯例发榜时间周四／周日 20:00 EDT 折合北京 03-21／03-24 08:00。这是日程边界，不造实际分钟，也不借周末推其他机构零发布。
+- [精确官方 CS 路径的 CDX](https://web.archive.org/cdx/search/cdx?url=arxiv.org%2Flist%2Fcs%2Fnew&from=20250320&to=20250325&filter=statuscode%3A200&output=json&fl=timestamp,original,statuscode&collapse=timestamp:8) 只用来定位。窗内 [03-22 00:00:59Z 原样响应](https://web.archive.org/web/20250322000059id_/https://arxiv.org/list/cs/new) 与窗后、按例下次公告前的 [03-24 00:05:27Z 原样响应](https://web.archive.org/web/20250324000527id_/https://arxiv.org/list/cs/new) 都实取 HTTP 200，各 2,453,945 bytes，同 SHA-256 `f8fed9a7428dfb874e4a9c73d38b6c10ccc77f4cc3578de6d1cfb8159916abdc`。两响应页头均是 Friday, 21 March 2025；469 New、45 Cross、305 Replacement 是旧榜，不是本窗命中。[窗前 03-21 05:18:15Z 同页头原榜](https://web.archive.org/web/20250321051815id_/https://arxiv.org/list/cs/new)已有前日报实取记录，本日仅用于时界，不重扫或移动候选。日程＋实际跨窗旧榜足够关闭本窗正常批次；异常公告只凭具名官榜或状态通知重开。未用 Catchup、提交日查询或旧榜逐项筛选。
+
+## 具名线索和代表排除
+
+- **SeedVR：03-22 官目录命中，旧家族稿卡不重复采用。** [Seed 稿卡](https://seed.bytedance.com/en/public_papers/seedvr-seeding-infinity-in-diffusion-transformer-towards-generic-video-restoration)实际给 03-22、指向不带版本的 `2501.01320`；[v1](https://arxiv.org/abs/2501.01320v1) 和[作者项目](https://iceclear.github.io/projects/seedvr/)同一 Swin-MMDiT 分窗和因果视频编码主线。[v4 版本史](https://arxiv.org/abs/2501.01320v4) 为 03-22 07:44:02Z **提交**，注为 camera-ready、增作者，不能倒作当日 arXiv 发布；[项目当前仓](https://github.com/ByteDance-Seed/SeedVR#-news)自报建仓 June 11，不能将现代码或权重倒填 03-22。
+- **SeedVR 精确修订定点。** 实取 [v3](https://arxiv.org/html/2501.01320v3)／[v4](https://arxiv.org/html/2501.01320v4) 原 HTML（289,366／283,182 bytes），按 `<article>` 段落、标题、表行、图注分别对照 124／113 块。v4 摘要、主方法和关键对照保留；主要可见变化是作者、引文以及不再附 v3 的 Supplementary Material（Fig. 5、视频演示、§7 细化说明）。这是现版可读细节变少，不能叫正文逐字相同；仍可回读 v3，不见当窗新增方法、评测或资产发布。未逐图/验权重；若有独立带时界的新增实现、许可或改变主要对照的当窗原件才重开。
+- **TensorRT-LLM GitHub-first：已触发定点，暂不入候选。** [官仓 README](https://github.com/NVIDIA/TensorRT-LLM#news)只写历史 `[03/22]` 和研发移到 GitHub；[维护者官方公告 #3047](https://github.com/NVIDIA/TensorRT-LLM/discussions/3047) HTML 的首发 `2025-03-24T23:39:48Z` 为北京 03-25 07:39:48。明确变化是日常变更直接进入公有 main，不是首次开放整仓或同窗有新 kernel、行为、兼容性、许可的证明。[近窗 README 文件历史](https://github.com/NVIDIA/TensorRT-LLM/commits/main/README.md?since=2025-03-20&until=2025-03-27) 实见唯一条目 `2631f210…`（GitHub `committedDate=2025-03-23T16:39:35+08:00`，不当公开时刻）；[v0.17.0](https://github.com/NVIDIA/TensorRT-LLM/releases/tag/v0.17.0) 与 [v0.18.0](https://github.com/NVIDIA/TensorRT-LLM/releases/tag/v0.18.0) 原 HTML 发布时钟分别是 02-07 05:59:24Z 与 04-02 09:08:36Z。历史短日期与后到公告是不同事件，不能互相覆盖。两条 GitHub REST 定点查询返回 403 `rate limit exceeded`，不重试。若能补 03-22 的同一迁移公告/历史工件且能显示具体工程或兼容增量，只重开这一触发；现有制造流程说明不写书。
+- **AMD GAIA：日期排除。** [AMD 英文原技术文章](https://www.amd.com/en/developer/resources/technical-articles/gaia-an-open-source-project-from-amd-for-running-local-llms-on-ryzen-ai.html) HTML JSON-LD `datePublished=2025-03-20T13:09:00-07:00`，北京 03-21 04:09，实文是本地模型应用经既有 SDK 接入设备。后来的报道时间、现资产品牌和四月修改字段不重定日期；不动任何其他日报。
+- **两项原件交叉校验。** SeedVR 的 [arXiv DOI 正式登记](https://api.datacite.org/dois/10.48550/arXiv.2501.01320)已是 `findable`，登记字段 `2025-01-03T03:57:26.000Z`，非 03-22 官网才首次分配 ID。TensorRT-LLM 的 [v0.17.0](https://raw.githubusercontent.com/NVIDIA/TensorRT-LLM/v0.17.0/LICENSE) 与 [v0.18.0](https://raw.githubusercontent.com/NVIDIA/TensorRT-LLM/v0.18.0/LICENSE) 根 `LICENSE` 实取同为 Apache 2.0、11,358 bytes、同 SHA-256 `cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30`，因此历史卡的「fully open-source」不证明这次才出现 Apache 根许可，也不据此承诺所有资产同许可。README 历史条目的 patch 端返回 502，没有把该条目的存在当差分证据，未重试。
+
+## 交非作者的首批准入
+
+当前拟入 **0**（仅限截至此记录已经定案的线索，不是全机构零）。请独立核 03-22 的北京时间窗、arXiv 日程与实际停在 03-21 的两个响应，及三条具名排除的证据区别：SeedVR 技术稿家族与修订日期、TensorRT-LLM 的研发流程与公开时点、AMD 明示时区。作者继续处理机构可读切片与外部缺口；本段不是日级验收。最终若仍无候选，也请不同作者核来源、代表排除和终态。

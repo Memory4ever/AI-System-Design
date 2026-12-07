@@ -1,0 +1,29 @@
+# 04-07 Daily：独立准入校准
+
+2026-12-02，北京时间。主会话非本日报作者。只复核北京 2025-04-06 自然日的首批与代表排除，不在本回执签正式证据、Books 或整日。
+
+- **无常规 arXiv 公告，范围通过。** 重读 [2025 版官方日程](https://raw.githubusercontent.com/arXiv/arxiv-docs/46793211923f3e84140efe04524a250a93b2577b/source/help/availability.md)，本窗是纽约周六中午至周日中午，周日 20:00 对应北京 04-07 08:00，窗外。未转扫周末提交、相邻榜或 Catchup，不限制其他来源。
+- **Llama 4 官方发布，3+2+2=7，准入通过。** 实取在上日检查中保存的 [AI at Meta 原帖](https://www.linkedin.com/posts/aiatmeta_today-is-the-start-of-a-new-era-of-natively-activity-7314365947975217152-bDKM)的 `datePublished=2025-04-05T19:18:56.322Z` 与组织作者，同族官发日期为北京 04-06。已有原件足够，不再请求限流页面。英文归属不由这次后继官发倒推；取 [英文历史实页](https://web.archive.org/web/20250405185132id_/https://ai.meta.com/blog/llama-4-multimodal-intelligence/)和 exact code/card 验正文，避免现行英文连竞争模型标注都与历史材不完全一致。两个模型同 17B 激活但总参数、标称长度和层限制不同，原始技术内容独立于第三方引擎。正式核最初配置和训练长度、KV 预算及实际可用长文证据；Behemoth 尚在训练，Arena 试验版不能证明发布权重的评价；不绕过 HF 受控权重。
+- **vLLM v0.8.3，2+2+2=6，准入通过，具名 FA2/FA3 边界必要深入。** 对照 [正式 Release](https://github.com/vllm-project/vllm/releases/tag/v0.8.3)的 V1 Llama 4、native SWA/hybrid allocator、MooncakeStore 及错误修复，与 [rc1](https://github.com/vllm-project/vllm/releases/tag/v0.8.3rc1)或 [PyPI 制品](https://pypi.org/pypi/vllm/0.8.3/json)区分为同一发布家族。重新打开 [#15492](https://github.com/vllm-project/vllm/pull/15492)：normal/chunked 混批可带零长度子状态，FA2 的 `+inf` 和 FA3 的 `-inf` 编码不同，按具名归并调用修复，时间是以前合入但此次发布包含，不能在本日重复报独立修复首发。 [#12957](https://github.com/vllm-project/vllm/pull/12957)正文的旧 `KVTransferParams` 方案已划除，最终以 MooncakeStore 和示例 proxy 分开；该文本将逐层传输列为下一步，不给本版逐层证明。后续查 exact tag 的实际 allocator/connector 和分母，不把配套 feature 列表拼作已验证、可同时启用的部署。
+- **Transformers v4.51.0，2+2+2=6，准入通过，静态 KV 正确性定点加深。** [正式 Release](https://github.com/huggingface/transformers/releases/tag/v4.51.0)含 [#37014](https://github.com/huggingface/transformers/pull/37014)；实际 PR 正文明确旧身份只按 module name 末尾数字，跨模态塔同数字可能污染 decoder 静态 KV placement。有 `get_decoder()` 才先确定 decoder 所属路径，无方法仍用旧 fallback；不泛化到所有自定义分片、缓存类型或迁移。正式验同 tag 代码和初始版本，#36991 仅作防御措施的调用点范围，#36828 dtype 解码不代表原生计算。不能因这次接口支持而改 Qwen3 或 Llama 4 本身日期。
+- **代表排除。** NVIDIA 的当窗 [配套文章](https://developer.nvidia.com/blog/nvidia-accelerates-inference-on-meta-llama-4-scout-and-maverick/)不给可比配对、硬件软件条件及 SLO 以隔离贡献，现只作适配旁证；[llama.cpp #12767](https://github.com/ggml-org/llama.cpp/pull/12767)因实际合入在本窗而须核，但没有新点积或量化机制，前稿 #12722 的正确性不能移入本事件；不把尚训练的 Behemoth 记模型发布。ICASSP 日期只证会期，不能按参会资料列表填本窗论文。
+
+本阶段只通过上述 3 个拟入选事件和代表排除。后续应查清到期来源、实际证据与具体书章差额，不能直接以本回执写作日级完成。
+
+## 三项正式复核与两处书稿差额
+
+- **Llama 4 证据和已有覆盖通过。** 独立回读 [公告历史实页](https://web.archive.org/web/20250405185132id_/https://ai.meta.com/blog/llama-4-multimodal-intelligence/)及不可变 [5fdf831 模型卡](https://github.com/meta-llama/llama-models/blob/5fdf83110cc9daa7435dfba6eb304892cc0041b8/models/llama4/MODEL_CARD.md)和 [代码](https://github.com/meta-llama/llama-models/blob/5fdf83110cc9daa7435dfba6eb304892cc0041b8/models/llama4/model.py#L219)。同 17B 激活没有抹去 109B/400B 总权重区别；原 Attention 中对绝对位置的量级乘到 Q，不是采样温度，也不等对历史 KV 进行压缩。BF16 例按 48×8×128×2 元素（K/V）×2 字节，10M 对应约 1.79 TiB，是全层全窗口的估算，不是相同负载的设备预算或支持 10M 的测量。书中 [Ch22 互补算子](../../../../../books/part-02-model/22-long-context.md#local-与-global-attention-是互补算子不只是精度成本折中)与前置长距评价已管可见性、远距能力和局部/全局不能仅以成本比较；本版特定实现与实验边界留日报，不再写新段。
+- **vLLM v0.8.3 正式证据需一处限定。** exact-tag [hybrid spec](https://github.com/vllm-project/vllm/blob/v0.8.3/vllm/v1/core/kv_cache_utils.py#L601)中滑窗与全局共存转全局分配规格；不改模型 mask，不能把各层保留长度由逻辑图直接推成节省。exact-tag [V1 oracle](https://github.com/vllm-project/vllm/blob/v0.8.3/vllm/engine/arg_utils.py#L1489)拒绝非默认 transfer 配置，结合 [#12957](https://github.com/vllm-project/vllm/pull/12957)的交付与后续逐层传输文字，不能把 V0 store 与本版 V1-only Llama 4 拼作已支持组合。归并 [v0.8.2](https://github.com/vllm-project/vllm/blob/v0.8.2/vllm/attention/ops/triton_merge_attn_states.py)和 [v0.8.3](https://github.com/vllm-project/vllm/blob/v0.8.3/vllm/attention/ops/triton_merge_attn_states.py#L55)实码对照支持新增 `+inf → -inf` 映射、另一 LSE 有限时空块归并权重为零；但仍无条件载入两个输出向量并乘权求和。若空侧向量已有 NaN，`0 × NaN` 仍传播；两侧为空也无归并内特殊路径。证据和 Ch14 拟文须明确向量为有限值或被另行屏蔽的前提，不能仅由零权重推出输出必不受影响。已通知作者；暂不签这处 PRE。
+- **Transformers v4.51.0 正式证据与完整 Ch45 PRE 通过。** 拉取 [v4.50.3](https://github.com/huggingface/transformers/blob/v4.50.3/src/transformers/generation/utils.py#L1659)和 [v4.51.0](https://github.com/huggingface/transformers/blob/v4.51.0/src/transformers/generation/utils.py#L1746)条目实码核差分；对象 `is` 找名后用子串在 device map 中缩范围，层级条数不足时查整个 decoder 或上探父模块；没有 `get_decoder()` 时仍是旧编号匹配，缺层报错。两版均将 offload 的 storage map 换作 execution map；有限回归并非实测通用 placement、分层迁移或性能。现读 [Ch45 实际两肩](../../../../../books/part-05-inference-system/45-why-kv-cache-speeds-up.md#从连续-tensor-到-block-管理)，旧段讲连续容量与分页，没有先解析消费模块身份；[拟稿的 Ch45 单段](BOOKS_PRE.md#ch45先锁定-kv-消费层的命名空间再谈物理放置)逐句保持上述边界，适合在原预留段和按需扩展段之间，仅该段，不重写 Ch19/Ch23。若共享段 owner 许可且两肩未变，可按已审文本写入，自读后另验实际 POST。
+
+本回执不预签 Ch14 修订文本、Ch45 实际写后或整日。未运行任一原项目的回归、负载或性能测试。
+
+### Ch14 修正后正式证据及完整 PRE
+
+复读实际 [EVIDENCE 中的归并段](EVIDENCE.md#vllm-v083原生窗口兼容门与空-attention-子状态)、日报证据段与[完整新拟文](BOOKS_PRE.md#ch14跨后端归并先统一空子状态)。现已区分另一 LSE 有限时的零权重、空侧 V 结果仍参与乘加和双空无定义；有限向量/生产端置零/归并 mask 的说法是采用边界，不误写为 exact-tag patch 已做的检查。上肩旧重标公式、下肩合法 Key 的模型语义均未改，单段只解释 producer/consumer 约定，不重写归并公式、vLLM allocator 或模型 mask。vLLM 正式证据及唯一拟段 PRE 通过，限这版完整文本；作者对同一段有共享写入协调后才能实际落盘，之后另核实际 POST。
+
+## 两处实际写后与日级签收
+
+主会话非书稿写者，独立逐字对读 [Ch14 实稿](../../../../../books/part-02-model/14-self-attention.md#flashattention-优化的是执行不是模型语义)与 [Ch45 实稿](../../../../../books/part-05-inference-system/45-why-kv-cache-speeds-up.md#从连续-tensor-到-block-管理)，分别与已核 PRE 单段完全一致，两个来源标记在各自 owner 文档内唯一。Ch14 上肩原重标推导、下肩语义职责仍在，只增后端局部状态编码、输出有限条件、双空和费用；Ch45 夹在原预留与按需分配之间，只增首次放置前的模块身份，不把权重 offload 等同执行设备，也不重写分页或动态迁移。两个实际写后均通过，无运行时复现或生产性能背书。
+
+日级复核通过：既有三个不同发布家族的准入、技术证据、具体书稿处置和两份实际写后已核；1 项已有覆盖、2 项窄整合，不将同家族的 rc、配套适配或早期 PR 作为独立候选。回读 [来源](SOURCES.md)、[代表排除及限域](DISCOVERY.md#代表排除和限域)与本窗公告时钟，NVIDIA 配套与 llama.cpp 调参未给独立新增机制、SGLang 已定时的正式版本在下窗；具名资料未把周频扫描扩大。百度、智谱、MiniMax 旧目录及用户暂停项仅保受阻范围，不用于正面证据、Books 或无遗漏声明。请作者同步正文最后状态后，保留此独立回执为签收依据。

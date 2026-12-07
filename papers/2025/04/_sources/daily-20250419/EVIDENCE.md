@@ -1,0 +1,28 @@
+# 2025-04-19：首批原件证据与 Books 比差
+
+作者预取并核了以下指定证据位置，便于在独立校准后直接投影；不把本页替作非作者回执，未采用进 Books。FramePack 已从本窗池移出，精确理由留在 DISCOVERY。
+
+## 训练、能力与评价
+
+- **#76 [Default MoE v1 §§3.1–3.2, App A.1](https://arxiv.org/html/2504.12463v1#S3.SS2)**：Eq.10 是从**实际被选 token**的专家输出更新 EMA，当前 batch 也参与；Eq.11 将未选专家的 EMA 代入前向合成，不只是 backward hook；App A.1 另比较不送进前向、只改反传。没有执行未选专家 MLP，也不替这些专家制造该 token 的参数梯度。均值部分不能自动证明条件选择下完整任务梯度无偏。§4.1–4.4 是 8 experts/dropless，2B 主设、Top-1、2,048 长度，另有不同隐藏宽度；Table 2 的单卡 token/s 约退 1.85%（1.96B），与「到目标 PPL 约少 9%」的训练量口径分开；8/32 experts 的 EMA 调节与稀疏度影响早段反侧。正文 §4.1 的 FineWeb 和 Fig.1 FineWeb-Edu 表述不一致，不补精确数据身份。拟 Books 差额：[Ch21「任务信用与负载代理沿不同梯度路径进入」](../../../../../books/part-02-model/21-moe.md#任务信用与负载代理沿不同梯度路径进入)已有任务/aux 与 Top-1 断梯度；**以被选输出替未选项并改变前向合成**不是现有的加大 k 曝光，独立正式证据通过后才交窄 PRE；现无书稿写权。
+- **#87 [Pre-training Indicators v1 §§2,4–5 / Table 2, Fig.4](https://arxiv.org/html/2504.12491v1#S4.SS2)**：50 个 1B 模型在模型层先做 60/40 分割，再在两份各自构成训练/测试 pair，20 次随机分割；这比随机拆 pair 避免同模型跨集，但不证跨模型族或任务配方可外推。LightGBM 对 CMS/CBQA 改善、对 RAG 接近最佳单代理；最低差距的模型对接近 chance。保预训练变项、SFT recipe、任务与排序尺度，不否认跨尺度 scaling。拟仅报告：同族 checkpoint 的预筛学习，不是普适指标。
+- **#286 [Exact Learning Dynamics v1 §§2.2–4, Figs.1–7](https://arxiv.org/html/2504.12916v1#S3)**：线性回归输入为零均值 Gaussian，任务矩阵和输入协方差在同一特征基对角化；小步连续极限平均任务/数据随机性，谱模态时标随协方差特征值平方的倒数，能复现该模型的阶段与平台。非线性部分的 rank/subspace 指标是 attention-only 与模块算术实验的诊断，不是相同闭式解、商业 LLM 的阈值或 causal 机制证明。拟仅报告：精确受限定理与经验诊断，不改通用机制。
+- **#336 [NoisyRollout v1 §2, §§3.2–3.4](https://arxiv.org/html/2504.13055v1#S2)**：同一问题用 clean/noisy 两组轨迹探索；反传统一以 clean 观测（不是分别按原观测更新）。Fig.4／Table 2 对照 vanilla 总 12 与 split 6+6，常规提高温度同样早期增多样性但效果不等；实际 noisy 更新条件两边也改图时没有明显改善，crop/rotation 丢信息可使全零奖励，不能由加噪自动推出探索增益。等采样数不等固定输入处理、动作长度或整机成本。拟仅报告：Ch33 对 rollout population/优势归因的例证，非新的通用 GRPO 目标。
+- **#382 [MIB v1 §3.3/Table 2、§4.7/Table 3、App A](https://arxiv.org/html/2504.13151v1#S4.SS7)**：circuits 比固定干预对照下稀疏电路能否保行为，变量轨比交换干预下能否对齐事先给的高层变量；不可互换。EAP-IG-inputs 在所测反事实消融多数好，精确单边 patch 在 IOI/GPT-2 的优势未迁移到另外模型，且成本导致可用样本不同；DAS 唯使用高层监督，不是等信息的 SAE 比较；通常 SAE 不胜简单维度，但非所有列。完整 causal ground truth 只在 InterpBench 一支；变量干预也不证明完整 high-level graph 正确。拟已有覆盖：[Ch66「重建、解释预测与干预效度分别验收」](../../../../../books/part-06-ai-infrastructure/66-evaluation-system.md#重建解释预测与干预效度分别验收) 已分机制与可比测量，局部指标优势留报。
+- **#387 [CLIMB v1 §§3.1–3.2、5 / Tables 1–2, App A.6](https://arxiv.org/html/2504.13161v1#S3.SS2)**：先 embedding 聚类，再实训小代理取混合配比的结果，回归预测后将新实测反馈下一轮；目标为题目任务校准而非语义簇自然等于最优域。40B 同起点续训检验混合方法，400B 续训与不同既有模型比较不能只归因给配比；公告的 +2.0 出自约 1B 跨训练配方比较。62M 代理在特定测法仍有用，不意味着任意尺度或无搜索算力。拟仅报告：Ch27 的目标/人口/搜索费用已分责，实测代理、聚类与再训应全部入账。
+
+## 推理与运行时
+
+- **#23 [Speculative Thinking v1 §3 Fig.4、§4.3、Limitations](https://arxiv.org/html/2504.12329v1#S3)**：小模型先按段生成，满足反思/验证等启发后，大模型重写或续写一小段，小者接着生成；不验证整条 token 分布，也不保证生成等价。Table 2 把 1.5/7/32B 数学题的准确、输出长度、干预率与**估算**速度分列，§4.3 选择同族词表的 7B/32B 对比之模型人口又不同；缓存结构共享、prompt 和触发规则敏感，没证部署 p95 或跨族可用。拟仅报告：Ch48 没有把改变策略的协作误当 exact speculation。
+- **#106 [MOM v1 §§3.1–3.3 / Algorithm 1、4.2–4.5](https://arxiv.org/html/2504.12526v1#S3)**：按层小片推进 MLP 等激活、仅当前注意力需要的 KV 驻 GPU，其它可 offload；decode 恢复需要的缓存以避免重复搬运，和仅减 prefill chunk 不同。单 A100 80G/BF16 的 Fig.6 是 OOM fit 而非解码质量；原称「Llama 3.2 8B」而引言又称 Meta-Llama-3-8B，未披露可确认 checkpoint ID，保原不确定。Table 2 固定生 200 token，48–112K 上 MOM 比 standard 稍慢，144K standard 只 prefill，不能作端到端速度比；logit 随机输入核对/needle 属特定验证。拟仅报告：Ch45/54 分持久状态与运行峰值，局部内存收益不写成精确普适阈。
+- **#310 [Tilus v1 §§3–7、8.1–8.4](https://arxiv.org/html/2504.12984v1#S8.SS1)**：thread-block 级对象让访问位宽、跨字节打包、寄存器内布局和 Tensor Core 前的转换明确拆开，非硬件直接计算所有任意位宽。算子 Fig.9/10 对应特定形状/位宽，报告平均倍数分基线能力；端到端 Fig.11 是在 vLLM 集成测 Gemma-2-9B、Qwen2.5-32B、Llama-3.3-70B-Instruct，主 L40S 48GiB，A100/H100 有分平台结果，不能把最强 operator 比例移给 70B serving。读写布局、调优、解包和逐形状实际字节为重新签的条件。拟已有覆盖：[Ch49「低位码必须交给匹配的算术消费者」](../../../../../books/part-05-inference-system/49-tensorrt-llm.md#低位码必须交给匹配的算术消费者)实际有紧位编码反慢、在寄存器恢复 FP16 与原生低位的区别；此编译工具对照不写新通则。
+- **#393 [Sleep-time Compute v1 §§3–5、7 / Fig.9–10](https://arxiv.org/html/2504.13171v1#S5.SS3)**：请求前只给 `c`，预生成衍生文本，见 `q` 后再读；对照既有标准到达后处理，也有 context-only 猜答案和 pass@k。多请求成本图对在线 token 预设 10 倍权重，在线计算下降不能写为等价总 GPU/美元；predictability 以 Llama2-70B 后验题目 log-prob 分箱，关联不等部署前已知。单/多问、过期和多轮变化均限定。拟已有覆盖：[Ch77「从 Write-time Summary 转向 Query-conditioned Late Construction」](../../../../../books/part-07-agent/77-memory.md#从-write-time-summary-转向-query-conditioned-late-construction)已讲同一冻结上下文、多个未知查询、写时费用交点、未来问题所需细节丢失与原始证据退路；此次分箱及固定价格权重只作论文边界。
+- **[Gemini 2.5 Flash preview](https://developers.googleblog.com/en/start-building-with-gemini-25-flash/)**：固定 04-17-preview，当时对 AI Studio、Vertex AI 和 API 暴露范围 0–24,576，预算上限不等用量或收费，相同请求在非零时还由模型决定实际工作量；0 是当时明确关闭。两个模式分开报的榜图只支持作者公开端点选择，不支持相同外部 API 负载的延迟 SLO。非推理分支亦可能相对 2.0 Flash 改善，说明不能将代际指标差全归思考预算；不用后来的稳定版配置。拟仅报告：发布时 API 事实，Ch44/56 不需为这一个具体上限新增通则。
+
+## Default MoE：Ch21 实际写入，待独立 POST
+
+按[精确 PRE](BOOKS_PRE_DEFAULT_MOE.md)及[非作者正式证据与 PRE](INDEPENDENT.md#default-moe-v1正式证据和-ch21-精确-pre)，仅在 [Ch21 的 MODEL-MOE 段（当前 L580）](../../../../../books/part-02-model/21-moe.md#L580)写入批准文字及唯一 `SF-2025-ARXIV-2504-12463` marker。作者保存时已顺读上一段「固定 Top-k 集合内部」（当时 576 行）、实际新段「给 router 增加任务信号」（当时 578 行）和下一段「均衡目标还可能在概率层面看似改善」（当时 580 行）。三段依次区分任务损失的可微路径、不增加 expert dispatch 的任务反馈代理，以及增加实际 dispatch 的训练曝光。
+
+- 写前整文件 SHA-256：`7db5c9523ac94702371d98668768c7b1d58892b53105c224df44907bcc170f06`；写后：`0b90d61dc9a941af0793e89bf0f341956288d9bf6c3fc98934b1951799955747`。只从写后删除第 578 行整段与第 579 行空行，逐字节恢复写前 SHA-256，原有 diff 保留。
+- 上肩／新增／下肩 SHA-256（均不含行尾）：`c566ba90bc945e6dbf9f0917fea0449b8c3469a6353136d767966af7dad6e2ae`／`a07ae7127018338b1db4eb9df12d98c49899e8748c8e50fb472430c53182f03b`／`2a657d34f0575744a13bc9eec7fbb004b4ffed42bb15ef9e7b91a5b6a1e0e942`。新增段逐字等于 PRE，marker 唯一。Ch21 的 `git diff --check` 和 04-19 V3 通过。
+- [主会话独立 POST](INDEPENDENT.md#default-moech21-实际写后通过)已通过：实盘位置因并行改动移为 L580，两肩现在 L578／L582，三段哈希不变。日报已同步本项整合；未修改 Ch21 的并行改动，未签 DAY。
